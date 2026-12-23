@@ -525,6 +525,17 @@ namespace Divide
         CHECK_FALSE( write( 43u ) );
         CHECK( read( "current_save.sav" ) == 17u );
         CHECK( read( "save.bak" ) == 17u );
+
+        // Neither does a backup that cannot be restored
+        CHECK_FALSE( LoadSave::restoreBackupSave( folder ) );
+        CHECK( read( "current_save.sav" ) == 17u );
+
+        REQUIRE( removeDirectory( folder / "current_save.sav.tmp" ) == FileError::NONE );
+        REQUIRE( write( 44u ) );
+        REQUIRE( LoadSave::restoreBackupSave( folder ) );
+        CHECK( read( "current_save.sav" ) == 17u );
+        CHECK( read( "save.bak" ) == 17u );
+        CHECK_FALSE( fileExists( folder / "current_save.sav.tmp" ) );
     }
 
     TEST_CASE( "A scene override applies to the initial selection and is strict", "[startup_launch]" )

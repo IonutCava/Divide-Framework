@@ -1392,6 +1392,23 @@ namespace Divide
         constexpr const char* g_saveFile = "current_save.sav";
         constexpr const char* g_bakSaveFile = "save.bak";
         constexpr const char* g_tempSaveFile = "current_save.sav.tmp";
+
+        /// Renames the temporary file over the current save if it was written completely, and deletes it otherwise.
+        /// A current save that is only half written would replace the backup on the next save.
+        [[nodiscard]] bool ReplaceCurrentSave( const ResourcePath& path, const bool isTempFileComplete )
+        {
+            if ( isTempFileComplete && moveFile( path, g_tempSaveFile, path, g_saveFile ) == FileError::NONE )
+            {
+                return true;
+            }
+
+            if ( fileExists( path, g_tempSaveFile ) )
+            {
+                const FileError error = deleteFile( path, g_tempSaveFile );
+                DIVIDE_UNUSED( error );
+            }
+            return false;
+        }
     }
 
     bool LoadSave::loadScene( Scene* activeScene )
@@ -1417,7 +1434,7 @@ namespace Divide
             {
                 if ( file == g_bakSaveFile )
                 {
-                    return copyFile( path, g_bakSaveFile, path, g_saveFile, true ) == FileError::NONE;
+                    return restoreBackupSave( path );
                 }
                 return true;
             }
@@ -1460,18 +1477,12 @@ namespace Divide
             return false;
         }
 
-        // Renamed into place only once it is complete: the next save copies the current file over the backup
-        if ( data.dumpToFile( path, g_tempSaveFile ) && moveFile( path, g_tempSaveFile, path, g_saveFile ) == FileError::NONE )
-        {
-            return true;
-        }
+        return ReplaceCurrentSave( path, data.dumpToFile( path, g_tempSaveFile ) );
+    }
 
-        if ( fileExists( path, g_tempSaveFile ) )
-        {
-            const FileError error = deleteFile( path, g_tempSaveFile );
-            DIVIDE_UNUSED( error );
-        }
-        return false;
+    bool LoadSave::restoreBackupSave( const ResourcePath& path )
+    {
+        return ReplaceCurrentSave( path, copyFile( path, g_bakSaveFile, path, g_tempSaveFile, true ) == FileError::NONE );
     }
 
     bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )

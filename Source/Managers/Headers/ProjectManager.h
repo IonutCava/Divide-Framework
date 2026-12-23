@@ -59,6 +59,8 @@ namespace Divide
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
         // File I/O only; safe on any thread.
         [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
+        /// Puts a copy of the backup in the place of a current save that can't be read
+        [[nodiscard]] static bool restoreBackupSave( const ResourcePath& path );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
         static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node );
