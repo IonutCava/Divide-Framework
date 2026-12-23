@@ -39,7 +39,8 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
     void resizeTargets();
     /// Registers (or re-registers after a resize) the raw march target in the GFXDevice debug view grid.
     void refreshDebugView();
-    [[nodiscard]] float2 sceneFogParameters() const;
+    /// The medium: the active scene's fog (x = falloff, y = scatter), or zero with fog disabled or no scene.
+    [[nodiscard]] float2 sceneFog() const;
 
    private:
     std::array<RenderTargetHandle, 2> _history{};
