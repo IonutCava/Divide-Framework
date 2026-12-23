@@ -344,6 +344,8 @@ namespace Divide
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
 
         void waitForSaveTask();
+        /// Queued by the autosave timer and by every save to the scene files. Stays queued while another save still writes
+        void saveQueuedSceneState();
 
     protected:
         [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;

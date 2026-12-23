@@ -651,6 +651,14 @@ namespace Divide
         parent().platformContext().taskPool(TaskPoolType::LOW_PRIORITY).wait( *_saveTask );
     }
 
+    void ProjectManager::saveQueuedSceneState()
+    {
+        if ( _autoSaveQueued )
+        {
+            _autoSaveQueued = !saveActiveScene( true, true );
+        }
+    }
+
     void ProjectManager::initPostLoadState( [[maybe_unused]] const bool openEditor ) noexcept
     {
         processInput(true);
@@ -809,14 +817,7 @@ namespace Divide
                 return false;
             }
 
-            if ( _autoSaveQueued )
-            {
-                _autoSaveQueued = false;
-                if ( !saveActiveScene( true, true ) )
-                {
-                    NOP();
-                }
-            }
+            saveQueuedSceneState();
 
             return Attorney::SceneProjectManager::frameEnded( activeProject()->getActiveScene() );
         }
@@ -1048,7 +1049,10 @@ namespace Divide
     {
         // A scene save can still be writing the same file
         waitForSaveTask();
-        return LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
+        const bool saved = LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
+        // The last saved state can hold the edit of another node that shares the file, and still knows the file as it was
+        _autoSaveQueued = _autoSaveQueued || parent().userDataEnabled();
+        return saved;
     }
 
     bool ProjectManager::loadNode( SceneGraphNode* targetNode )
@@ -1554,6 +1558,8 @@ namespace Divide
                     finishCallback( ret );
                 }
             });
+            // Edits in the last saved state belong to the files as they were before this save
+            _autoSaveQueued = true;
         }
         pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME );
 

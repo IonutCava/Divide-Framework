@@ -161,7 +161,7 @@ class SceneGraph final : NonCopyable,
     void postLoad();
 
     bool saveNodeToXML(const SceneGraphNode* node);
-    bool loadNodeFromXML( const ResourcePath& assetsFile, SceneGraphNode* node) const;
+    bool loadNodeFromXML( const ResourcePath& assetsFile, SceneGraphNode* node);
 
     // Adds the hierarchy file and every node's file to snapshotOut.
     // A later save of any kind reads the result of the write, so let the write end first.

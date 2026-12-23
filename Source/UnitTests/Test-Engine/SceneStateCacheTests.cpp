@@ -253,6 +253,15 @@ namespace Divide
                 REQUIRE( ManagerAccess::LoadNode( _manager, scene.node( path ) ) );
             }
 
+            /// Does what the end of a frame does after a save. The program can stop at any time after that
+            void endFrame( TestScene& scene )
+            {
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                ManagerAccess::SaveQueuedState( _manager );
+            }
+
+            void waitForSave() { ManagerAccess::WaitForSave( _manager ); }
+
             /// Asks the file system. Both nodes must have been saved
             [[nodiscard]] static bool haveOneFile( TestScene& scene, const NodePath lhs, const NodePath rhs )
             {
@@ -496,6 +505,62 @@ namespace Divide
                 scene.edit( lamp, 7 );
                 checkNextSession( 7, 6 );
             }
+
+            SECTION( "A node is read again after another program changed its file" )
+            {
+                scene.edit( lamp, 5 );
+                REQUIRE( files.save( scene ) );
+                {
+                    TestScene otherProgram{ context, project, description };
+                    otherProgram.edit( lamp, 6 );
+                    REQUIRE( files.saveNode( otherProgram, lamp ) );
+                }
+                files.loadNode( scene, lamp );
+                REQUIRE( scene.state( lamp ) == 6 );
+                scene.edit( lamp, 7 );
+                checkNextSession( 7, 0 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A transform edit survives a crash after a save of another node with the same file name", "[scene_graph][scene_save][transform_edit]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath first = { 0u };
+            const NodePath last  = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            files.endFrame( scene );
+            files.waitForSave();
+            scene.edit( first, 5 );
+            REQUIRE( files.save( scene, true ) );
+            scene.edit( last, 6 );
+
+            SECTION( "The other node is saved" )
+            {
+                REQUIRE( files.saveNode( scene, last ) );
+            }
+
+            SECTION( "The scene is saved" )
+            {
+                files.startSlowSave( scene );
+                // The files are not written yet, so the state has to wait for a later frame
+                files.endFrame( scene );
+                files.waitForSave();
+            }
+
+            files.endFrame( scene );
+            files.waitForSave();
+
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, first );
+            REQUIRE( nextScene.state( first ) == 6 );
+            REQUIRE( LoadSave::loadScene( &nextScene.scene() ) );
+            CHECK( nextScene.state( first ) == 5 );
         } );
     }
 

@@ -1364,8 +1364,11 @@ namespace Divide
         return ret;
     }
 
-    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node ) const
+    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node )
     {
+        // A later end of that write would replace what the node reads from its file here
+        finishSceneFileWrite();
+
         node->loadFromXML( Scene::GetSceneFullPath( parentScene() ) );
         return true;
     }

@@ -67,6 +67,12 @@ namespace Divide::Attorney
         {
             managerInOut.waitForSaveTask();
         }
+
+        /// Runs the end of a frame as far as saving goes
+        static void SaveQueuedState( ProjectManager& managerInOut )
+        {
+            managerInOut.saveQueuedSceneState();
+        }
     };
 }
 
