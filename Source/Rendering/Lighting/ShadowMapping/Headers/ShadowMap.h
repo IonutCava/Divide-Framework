@@ -62,6 +62,7 @@ class SceneRenderState;
 struct WorldAOCacheKey;
 struct WorldAOLevelData;
 class WorldAOGenerator;
+struct ShadowRefreshFeedback;
 struct ShadowRefreshPlan;
 struct ShadowStaticCacheKey;
 
@@ -109,7 +110,14 @@ protected:
     explicit ShadowMapGenerator(GFXDevice& context, ShadowType type) noexcept;
 
     friend class ShadowMap;
-    virtual void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) = 0;
+    /// Returns the layers it redrew: the plan's update mask plus any of its view layers whose view changed.
+    [[nodiscard]] virtual U32 render( const Camera& playerCamera,
+                                      Light& light,
+                                      U16 lightIndex,
+                                      ShadowRefreshFeedback& feedbackOut,
+                                      GFX::CommandBuffer& bufferInOut,
+                                      GFX::MemoryBarrierCommand& memCmdInOut,
+                                      const ShadowRefreshPlan& refreshPlan ) = 0;
 
     virtual void updateMSAASampleCount([[maybe_unused]] const U8 sampleCount) { }
     virtual void finishRender() { }
@@ -222,7 +230,14 @@ NOINITVTABLE_CLASS(ShadowMap)
     static bool freeShadowMapOffset(const Light& light);
     static bool tryReuseShadowMaps(const Light& light);
     static bool markShadowMapsUsed(Light& light);
-    static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
+    /// refreshedLayersOut receives the layers that were redrawn, which can be none when only the view was in question.
+    static bool generateShadowMaps( const Camera& playerCamera,
+                                    Light& light,
+                                    ShadowRefreshFeedback& feedbackOut,
+                                    GFX::CommandBuffer& bufferInOut,
+                                    GFX::MemoryBarrierCommand& memCmdInOut,
+                                    const ShadowRefreshPlan& refreshPlan,
+                                    U32& refreshedLayersOut );
     static void finishShadowMaps();
     /// Returns the number of slots that contribute volumetric scattering.
     [[nodiscard]] static U32 writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;

@@ -43,6 +43,28 @@ namespace Divide
 
     namespace
     {
+        /// The cascades a moved dynamic caster now reaches, judged against the views they were last drawn from.
+        /// A cascade whose view moves this frame is redrawn for that reason anyway.
+        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster ) noexcept
+        {
+            const U8 cascadeCount = std::min( light.csmSplitCount(), Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
+            std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
+            for ( U8 i = 0u; i < cascadeCount; ++i )
+            {
+                splitEnds[i] = light.getShadowFloatValues( i );
+            }
+            U32 reached = 0u;
+            for ( U8 i = 0u; i < cascadeCount; ++i )
+            {
+                const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), cascadeCount }, i );
+                if ( CSMCasterReachesCascade( light.getShadowVPMatrix( i ), caster._sphere.center, caster._sphere.radius, minCasterExtent ) )
+                {
+                    reached |= 1u << i;
+                }
+            }
+            return reached;
+        }
+
         /// intensity: the light's contribution after scene modulation (LightPool::contribution).
         [[nodiscard]] float4 ScatteringForLight( const Light& light, const F32 intensity ) noexcept
         {
@@ -353,18 +375,23 @@ namespace Divide
                 light->staticShadowsDirty( true );
                 light->dynamicShadowsDirty( true );
             }
-            else if ( ( rangeCameraMoved && light->getLightType() == LightType::SPOT ) ||
-                      ( cameraChanged && light->getLightType() == LightType::DIRECTIONAL ) )
+            else if ( rangeCameraMoved && light->getLightType() == LightType::SPOT )
             {
                 // The static cache key decides whether the camera move invalidates the static base.
                 light->dynamicShadowsDirty( true );
+            }
+            else if ( cameraChanged && light->getLightType() == LightType::DIRECTIONAL )
+            {
+                // Cascades snap to a grid. Only those the move pushed onto a new cell are redrawn.
+                light->shadowViewDirty( true );
             }
         }
 
         struct ShadowRefresh
         {
-            Light* _light = nullptr;
-            bool _pendingCasters = false;
+            Light*                _light  = nullptr;
+            U32                   _layers = 0u;
+            ShadowRefreshFeedback _feedback{};
         };
         std::array<ShadowRefresh, Config::Lighting::MAX_SHADOW_CASTING_LIGHTS> refreshes{};
         size_t refreshCount = 0u;
@@ -403,10 +430,16 @@ namespace Divide
 
             const bool cacheValid = ShadowMap::tryReuseShadowMaps( *light );
             const U8 layerCount = to_U8(ShadowMap::getLightLayerRequirements(*light));
-            const ShadowRefreshPlan refreshPlan = BuildShadowRefreshPlan(
-                layerCount, light->shadowLayersDirty(), cacheValid, light->staticShadowsDirty(), light->dynamicShadowsDirty());
+            const ShadowRefreshPlan refreshPlan = BuildShadowRefreshPlan( layerCount,                        //layerCount
+                                                                          light->shadowLayersDirty(),        //dirtyLayers
+                                                                          cacheValid,                        //cacheValid
+                                                                          light->staticShadowsDirty(),       //staticDirty
+                                                                          light->dynamicShadowsDirty(),      //dynamicDirty
+                                                                          light->pendingShadowCascades(),    //pendingCascades
+                                                                          light->dynamicShadowLayersDirty(), //dynamicLayers
+                                                                          light->shadowViewDirty() );        //viewDirty
             const U32 updateMask = refreshPlan.updateMask();
-            const bool reuseCached = updateMask == 0u;
+            const bool reuseCached = refreshPlan.candidateMask() == 0u;
             if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )
             {
                 Console::printfn( "[ShadowMetrics] frame={} type={} light={} name={} layers={} mask={} cacheValid={} fullInvalidation={} cameraChanged={} movedVolumes={} staticMask={} dynamicMask={}",
@@ -415,7 +448,15 @@ namespace Divide
                                   cameraChanged, movementSnapshot._count, refreshPlan._staticMask, refreshPlan._dynamicMask );
             }
             ShadowRefresh& refresh = refreshes[refreshCount];
-            if ( !reuseCached && !ShadowMap::generateShadowMaps( playerCamera, *light, refresh._pendingCasters, bufferInOut, memCmdInOut, refreshPlan ) )
+            refresh._feedback = {};
+            refresh._layers   = 0u;
+            if ( !reuseCached && !ShadowMap::generateShadowMaps( playerCamera,       //playerCamera
+                                                                 *light,             //light
+                                                                 refresh._feedback,  //feedbackOut
+                                                                 bufferInOut,        //bufferInOut
+                                                                 memCmdInOut,        //memCmdInOut
+                                                                 refreshPlan,        //refreshPlan
+                                                                 refresh._layers ) ) //refreshedLayersOut
             {
                 continue;
             }
@@ -471,15 +512,20 @@ namespace Divide
             {
                 refresh._light = light;
                 ++refreshCount;
-
+            }
+            // A view-only request can end with no layer redrawn.
+            if ( refresh._layers != 0u )
+            {
+                GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Shadow Mip Chain";
                 GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
                 computeMipMapsCommand._texture = ShadowMap::getShadowMap( lType )._rt->getAttachment( RTAttachmentType::COLOUR )->texture();
                 computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-                ForEachShadowLayerRange(updateMask, layerCount, [&](const U8 first, const U8 count)
+                ForEachShadowLayerRange(refresh._layers, layerCount, [&](const U8 first, const U8 count)
                 {
                     computeMipMapsCommand._layerRange = {to_U16(light->getShadowArrayOffset() + first), count};
                     GFX::EnqueueCommand(bufferInOut, computeMipMapsCommand);
                 });
+                GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
             }
         }
 
@@ -498,7 +544,9 @@ namespace Divide
         {
             ShadowRefresh& refresh = refreshes[i];
             refresh._light->cleanShadowProperties();
-            if ( refresh._pendingCasters )
+            refresh._light->pendingShadowCascades( refresh._feedback.pendingCascadeMask() );
+            refresh._light->dynamicShadowLayers( ShadowDynamicLayersAfterRefresh( refresh._light->dynamicShadowLayers(), refresh._layers, refresh._feedback.dynamicCascadeMask() ) );
+            if ( refresh._feedback._hasPendingCasters )
             {
                 refresh._light->dynamicShadowsDirty( true );
             }
@@ -809,6 +857,8 @@ namespace Divide
 
         if ( movedVolumeCount > 0u )
         {
+            U32 dynamicLayers = 0u;
+            bool dynamicCasterMoved = false;
             const BoundingSphere& lightBounds = light->boundingVolume();
             SharedLock<SharedMutex> r_lock( _movedSceneVolumesLock );
             DIVIDE_ASSERT( movedVolumeCount <= _movedSceneVolumes.size() );
@@ -829,6 +879,11 @@ namespace Divide
                     {
                         light->staticShadowsDirty( true );
                     }
+                    else if ( light->getLightType() == LightType::DIRECTIONAL )
+                    {
+                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume );
+                        dynamicCasterMoved = true;
+                    }
                     else
                     {
                         light->dynamicShadowsDirty( true );
@@ -838,6 +893,10 @@ namespace Divide
                         return true;
                     }
                 }
+            }
+            if ( dynamicCasterMoved )
+            {
+                light->dynamicShadowLayersDirty( light->dynamicShadowLayersDirty() | ShadowLayersForMovedCasters( dynamicLayers, light->dynamicShadowLayers() ) );
             }
         }
         return light->staticShadowsDirty() || light->dynamicShadowsDirty();

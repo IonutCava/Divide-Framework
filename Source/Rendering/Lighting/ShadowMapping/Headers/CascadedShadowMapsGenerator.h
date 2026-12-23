@@ -59,7 +59,13 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
     explicit CascadedShadowMapsGenerator(GFXDevice& context);
     ~CascadedShadowMapsGenerator() override;
 
-    void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) override;
+    [[nodiscard]] U32 render( const Camera& playerCamera,
+                              Light& light,
+                              U16 lightIndex,
+                              ShadowRefreshFeedback& feedbackOut,
+                              GFX::CommandBuffer& bufferInOut,
+                              GFX::MemoryBarrierCommand& memCmdInOut,
+                              const ShadowRefreshPlan& refreshPlan ) override;
 
    protected:
     using SplitDepths = std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT>;
@@ -76,11 +82,14 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
     {
         ShadowStaticCacheState _state{};
         ShadowStaticCacheKey _pendingKey{};
+        /// What the layer's shadow map was last drawn from. A view-only request skips the layer while this still matches.
+        ShadowStaticCacheKey _drawnKey{};
         ShadowCasterBounds _staticBounds{};
         ShadowCasterBounds* _combinedBounds = nullptr;
         bool* _pendingOut = nullptr;
         bool _pendingCasters = false;
         bool _rebuilt = false;
+        bool _hasDrawnKey = false;
     };
     std::array<StaticCacheLayer, ShadowMap::CSM_LAYER_COUNT> _staticLayers{};
 

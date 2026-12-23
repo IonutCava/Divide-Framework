@@ -45,10 +45,12 @@ struct RenderPassManager::ViewRecording
     GFX::CommandBuffer _commands;
     GFX::MemoryBarrierCommand _memory;
     size_t _position = 0u;
+    bool* _pendingShaderOut = nullptr;
+    bool* _dynamicNodesOut = nullptr;
     U32 _commandCount = 0u;
     U32 _nodeCount = 0u;
     bool _pendingShader = false;
-    bool* _pendingShaderOut = nullptr;
+    bool _dynamicNodes = false;
 };
 
 void SetDefaultDrawDescriptor( RenderPassParams& params )
@@ -648,6 +650,12 @@ void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParam
         {
             view._params._pendingShaderOut = &view._pendingShader;
         }
+        view._dynamicNodes = false;
+        view._dynamicNodesOut = params._dynamicNodesOut;
+        if ( params._dynamicNodesOut != nullptr )
+        {
+            view._params._dynamicNodesOut = &view._dynamicNodes;
+        }
         view._lightData = params._refreshLightData
             ? Attorney::ProjectManagerRenderPass::prepareLightData( _parent.projectManager().get(), params._stagePass, view._camera, memCmdInOut )
             : LightDataBinding{};
@@ -715,6 +723,10 @@ void RenderPassManager::finishViewBatch( const RenderStage stage, GFX::MemoryBar
         if ( view._pendingShaderOut != nullptr )
         {
             *view._pendingShaderOut |= view._pendingShader;
+        }
+        if ( view._dynamicNodesOut != nullptr )
+        {
+            *view._dynamicNodesOut |= view._dynamicNodes;
         }
     }
     if ( batch._usedViews > 0u )

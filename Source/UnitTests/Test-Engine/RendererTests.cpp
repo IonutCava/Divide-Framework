@@ -1383,6 +1383,42 @@ namespace Divide
         CHECK_FALSE(ShadowLayerSelected(U32_MAX, 32u));
     }
 
+    TEST_CASE( "Pending casters only retry affected cascades and preserve other invalidations", "[renderer][shadow]" )
+    {
+        ShadowRefreshFeedback feedback{};
+        feedback._pendingCascades[1] = true;
+        feedback._pendingCascades[3] = true;
+        const U32 retries = feedback.pendingCascadeMask();
+        const auto retry = BuildShadowRefreshPlan( 4u,        //layerCount
+                                                   0u,        //dirtyLayers
+                                                   true,      //cacheValid
+                                                   false,     //staticDirty
+                                                   false,     //dynamicDirty
+                                                   retries ); //pendingCascades
+        CHECK( retry._staticMask == 0u );
+        CHECK( retry._dynamicMask == 10u );
+        const auto resized = BuildShadowRefreshPlan( 3u,        //layerCount
+                                                     1u,        //dirtyLayers
+                                                     true,      //cacheValid
+                                                     false,     //staticDirty
+                                                     false,     //dynamicDirty
+                                                     retries ); //pendingCascades
+        CHECK( resized._staticMask == 1u );
+        CHECK( resized._dynamicMask == 3u );
+        CHECK( BuildShadowRefreshPlan( 4u,                              //layerCount
+                                       0u,                              //dirtyLayers
+                                       false,                           //cacheValid
+                                       false,                           //staticDirty
+                                       false,                           //dynamicDirty
+                                       retries ).updateMask() == 15u ); //pendingCascades
+        CHECK( BuildShadowRefreshPlan( 4u,                              //layerCount
+                                       0u,                              //dirtyLayers
+                                       true,                            //cacheValid
+                                       false,                           //staticDirty
+                                       true,                            //dynamicDirty
+                                       retries ).updateMask() == 15u ); //pendingCascades
+    }
+
     TEST_CASE("Shadow refresh plans separate static rebuilds from dynamic recomposition", "[renderer][shadow][render_smoke]")
     {
         const auto check = [](const U8 layers, const U32 dirtyLayers, const bool cacheValid,
@@ -1461,6 +1497,170 @@ namespace Divide
         CHECK_FALSE(cache.needsRefresh(key, false));
         cache._valid = false;
         CHECK(cache.needsRefresh(key, false));
+    }
+
+    TEST_CASE( "Shadow static caches are written only once a base proves stable", "[renderer][shadow][render_smoke]" )
+    {
+        ShadowStaticCacheKey key
+        {
+            ._owner = 42,
+            ._resolution = { 2048u, 2048u },
+            ._samples = 2u,
+            ._splitCount = 4u
+        };
+        const auto refresh = []( ShadowStaticCacheState& cache, const ShadowStaticCacheKey& requested, const bool staticDirty, const bool allowBuild )
+        {
+            const ShadowStaticCacheAction action = cache.plan( requested, staticDirty, allowBuild );
+            if ( action == ShadowStaticCacheAction::BUILD )
+            {
+                cache.complete( requested, false );
+            }
+            return action;
+        };
+
+        ShadowStaticCacheState cache{};
+        // A base seen for the first time is drawn without the cache.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK_FALSE( cache._valid );
+        // The same base again earns its cache, and is reused from then on.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+        CHECK( refresh( cache, key, false, false ) == ShadowStaticCacheAction::REUSE );
+
+        // A static caster that changes on every refresh never writes the cache and never reuses a stale one.
+        for ( U32 step = 0u; step < 4u; ++step )
+        {
+            CAPTURE( step );
+            CHECK( refresh( cache, key, true, true ) == ShadowStaticCacheAction::BYPASS );
+            CHECK_FALSE( cache._valid );
+        }
+        // Once it settles, the next refresh rebuilds the base.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+
+        // A view that changes on every refresh never writes the cache either. The base it leaves behind is untouched,
+        // so coming straight back to that view reuses it.
+        const ShadowStaticCacheKey cachedKey = key;
+        for ( U32 step = 1u; step <= 4u; ++step )
+        {
+            key._viewProjection[12] = to_F32( step );
+            CAPTURE( step );
+            CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+        }
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::REUSE );
+        // Unless a static caster changed while the view was away.
+        CHECK( refresh( cache, key, true, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+
+        // Without the caller's permission a stable base keeps bypassing, then builds once permitted.
+        CHECK( refresh( cache, key, false, false ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, key, false, false ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+
+        // Casters still loading leave the base incomplete, so the next refresh builds it again.
+        CHECK( cache.plan( key, true, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( cache.plan( key, false, true ) == ShadowStaticCacheAction::BUILD );
+        cache.complete( key, true );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::REUSE );
+    }
+
+    TEST_CASE( "Shadow refresh plans separate forced layers from view-dependent ones", "[renderer][shadow][render_smoke]" )
+    {
+        // A moved player view asks about every layer but forces none.
+        const ShadowRefreshPlan view = BuildShadowRefreshPlan( 4u,     //layerCount
+                                                               0u,     //dirtyLayers
+                                                               true,   //cacheValid
+                                                               false,  //staticDirty
+                                                               false,  //dynamicDirty
+                                                               0u,     //pendingCascades
+                                                               0u,     //dynamicLayers
+                                                               true ); //viewDirty
+        CHECK( view.updateMask() == 0u );
+        CHECK( view._viewMask == 0b1111u );
+        CHECK( view.candidateMask() == 0b1111u );
+
+        // Moved dynamic casters redraw their layers over the cached static base.
+        const ShadowRefreshPlan casters = BuildShadowRefreshPlan( 4u,      //layerCount
+                                                                  0u,      //dirtyLayers
+                                                                  true,    //cacheValid
+                                                                  false,   //staticDirty
+                                                                  false,   //dynamicDirty
+                                                                  0b0100u, //pendingCascades
+                                                                  0b0001u, //dynamicLayers
+                                                                  false ); //viewDirty
+        CHECK( casters._staticMask == 0u );
+        CHECK( casters._dynamicMask == 0b0101u );
+        CHECK( casters._viewMask == 0u );
+
+        // Layers outside the light are never selected.
+        const ShadowRefreshPlan clipped = BuildShadowRefreshPlan( 2u,      //layerCount
+                                                                  0u,      //dirtyLayers
+                                                                  true,    //cacheValid
+                                                                  false,   //staticDirty
+                                                                  false,   //dynamicDirty
+                                                                  0u,      //pendingCascades
+                                                                  0b1100u, //dynamicLayers
+                                                                  true );  //viewDirty
+        CHECK( clipped.candidateMask() == 0b0011u );
+    }
+
+    TEST_CASE( "A dynamic caster that changes cascade has the one it left redrawn once", "[renderer][shadow][render_smoke]" )
+    {
+        U32 holding = 0u;
+        const auto move = [&holding]( const U32 reached, const U32 drewDynamic )
+        {
+            const U32 redrawn = ShadowLayersForMovedCasters( reached, holding );
+            holding = ShadowDynamicLayersAfterRefresh( holding, redrawn, drewDynamic );
+            return redrawn;
+        };
+
+        // The caster moves inside cascade 1.
+        CHECK( move( 0b0010u, 0b0010u ) == 0b0010u );
+        // It crosses into cascade 2. Cascade 1 is redrawn to drop its old shadow.
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0110u );
+        // From then on only cascade 2 follows it.
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0100u );
+        // A cascade redrawn for another reason without drawing it changes nothing for the caster.
+        holding = ShadowDynamicLayersAfterRefresh( holding, 0b1000u, 0u );
+        CHECK( holding == 0b0100u );
+        // A cascade it reaches without being drawn into is redrawn for that move and not remembered.
+        CHECK( move( 0b0101u, 0b0100u ) == 0b0101u );
+        CHECK( move( 0b0100u, 0b0100u ) == 0b0100u );
+
+        std::array<bool, 4> flags{};
+        flags[0] = true;
+        flags[3] = true;
+        CHECK( ShadowLayerFlagMask( flags ) == 0b1001u );
+    }
+
+    TEST_CASE( "Moved casters reach only the cascades they overlap across the light", "[renderer][shadow][render_smoke]" )
+    {
+        // A light pointing straight down whose map covers x and z in [-10, 10] around the origin.
+        const mat4<F32> view         = Camera::LookAt( float3{ 0.f, 50.f, 0.f }, float3{ 0.f, 0.f, 0.f }, float3{ 0.f, 0.f, -1.f } );
+        const mat4<F32> projection   = Camera::Ortho( -10.f,   //left
+                                                      10.f,    //right
+                                                      -10.f,   //bottom
+                                                      10.f,    //top
+                                                      0.1f,    //zNear
+                                                      100.f ); //zFar
+        const mat4<F32> shadowMatrix = ShadowMap::BiasedViewProjection( mat4<F32>::Multiply( projection, view ) );
+
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 0.f ) );
+        // Where the caster sits along the light does not matter.
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 9.f, 500.f, -9.f }, 1.f, 0.f ) );
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 9.f, -500.f, -9.f }, 1.f, 0.f ) );
+        // A sphere that crosses the edge reaches the map. One fully outside does not.
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 10.9f, 0.f, 0.f }, 1.f, 0.f ) );
+        CHECK_FALSE( CSMCasterReachesCascade( shadowMatrix, float3{ 11.1f, 0.f, 0.f }, 1.f, 0.f ) );
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, -10.9f }, 1.f, 0.f ) );
+        CHECK_FALSE( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 11.1f }, 1.f, 0.f ) );
+        // A caster too small for the cascade's size cull never draws into it.
+        CHECK_FALSE( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 2.5f ) );
+        CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 2.f ) );
     }
 
     TEST_CASE("CSM cached bounds preserve static and dynamic scene-fit coverage", "[renderer][shadow][render_smoke]")

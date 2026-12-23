@@ -72,6 +72,8 @@ namespace Divide
         float3 _minExtents{ 0.f, 0.f, 0.f };
         ShadowCasterBounds* _shadowBoundsFeedback{ nullptr };
         bool* _pendingShaderOut{ nullptr };
+        /// Set when the pass sees a node that is not static. Left untouched otherwise.
+        bool* _dynamicNodesOut{ nullptr };
         const SceneGraphNode* _sourceNode{ nullptr }; // Node that triggered the pass (a light for shadows, a reflector for reflection or refraction); may be null
         Str<64> _passName{};
         I64 _singleNodeRenderGUID{ -1 };  //-1 = none;

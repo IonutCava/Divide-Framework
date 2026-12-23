@@ -793,8 +793,15 @@ namespace Divide
         return true;
     }
 
-    bool ShadowMap::generateShadowMaps( const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan )
+    bool ShadowMap::generateShadowMaps( const Camera& playerCamera,
+                                        Light& light,
+                                        ShadowRefreshFeedback& feedbackOut,
+                                        GFX::CommandBuffer& bufferInOut,
+                                        GFX::MemoryBarrierCommand& memCmdInOut,
+                                        const ShadowRefreshPlan& refreshPlan,
+                                        U32& refreshedLayersOut )
     {
+        refreshedLayersOut = 0u;
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         const U8 shadowTypeIdx = to_base( getShadowTypeForLightType( light.getLightType() ) );
@@ -806,7 +813,13 @@ namespace Divide
 
         if ( markShadowMapsUsed( light ) ) [[likely]]
         {
-            s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera, light, s_shadowPassIndex[shadowTypeIdx]++, pendingCastersOut, bufferInOut, memCmdInOut, refreshPlan );
+            refreshedLayersOut = s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera,                       //playerCamera
+                                                                               light,                              //light
+                                                                               s_shadowPassIndex[shadowTypeIdx]++, //lightIndex
+                                                                               feedbackOut,                        //feedbackOut
+                                                                               bufferInOut,                        //bufferInOut
+                                                                               memCmdInOut,                        //memCmdInOut
+                                                                               refreshPlan );                      //refreshPlan
             return true;
         }
 
