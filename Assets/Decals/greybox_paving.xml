@@ -14,6 +14,6 @@
 </channels>
 <angleFade start="60" end="80"/>
 <distanceFade start="0" end="0"/>
-<parallax scale="0.025" distance="0" minSteps="8" maxSteps="32"/>
+<parallax selfShadow="true" scale="0.025" distance="0" minSteps="8" maxSteps="32"/>
 <sortPriority>0</sortPriority>
 <projectsOnto>1</projectsOnto>

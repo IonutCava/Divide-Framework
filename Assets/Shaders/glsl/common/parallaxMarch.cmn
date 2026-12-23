@@ -201,10 +201,17 @@ float PARALLAX_SHADOW_NAME(const ParallaxRay ray, const ParallaxHit hit, const v
     const bool curved = (ray._flags & PARALLAX_FLAG_CURVED) != 0u;
     const float riseStep = hit._t / float(steps);
     float occlusion = 0.f;
-    for (int i = 1; i <= steps; ++i)
+    // The last planar sample is at the top of the height field and cannot
+    // occlude. Keep the original spacing and weights for all earlier samples.
+    const int samples = curved ? steps : steps - 1;
+    for (int i = 1; i <= samples; ++i)
     {
         const float rise = riseStep * float(i);
         const vec2 uv = vec2(hit._uv.x - lightShift.x * rise, hit._uv.y - lightShift.y * rise);
+        if ( ( ray._flags & PARALLAX_FLAG_CLIP_UV ) != 0u && !ParallaxInsideUVBounds( uv, ray._uvBounds ) )
+        {
+            break;
+        }
         const float drop = curved ? ParallaxSurfaceDropAtOffset(ray, vec2(uv.x - ray._uv.x, uv.y - ray._uv.y)) : 0.f;
         const float surfaceDepth = 1.f - PARALLAX_SAMPLE_HEIGHT(uv, ray._dUVdx, ray._dUVdy) + drop;
         const float penetration = (hit._t - rise) - surfaceDepth;

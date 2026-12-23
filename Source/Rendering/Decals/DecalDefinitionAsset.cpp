@@ -33,7 +33,7 @@ namespace Divide::Decals
                 valueOut = *value;
                 return true;
             }
-            AppendError( errorOut, Util::StringFormat( "<{}> attribute '{}' is not a number", node.name(), name ) );
+            AppendError( errorOut, Util::StringFormat( "<{}> attribute '{}' has an invalid value", node.name(), name ) );
             return false;
         }
 
@@ -226,8 +226,18 @@ namespace Divide::Decals
             }
         }
 
+        definition._flags = to_U8( definition._flags & ~DefinitionFlags::SELF_SHADOW );
         if ( const XML::Node parallax = root.child( "parallax" ) )
         {
+            bool selfShadow = false;
+            if ( !ReadAttribute( parallax, "selfShadow", selfShadow, errorOut ) )
+            {
+                valid = false;
+            }
+            if ( selfShadow )
+            {
+                definition._flags |= DefinitionFlags::SELF_SHADOW;
+            }
             F32 scale = definition._parallaxScale;
             F32 distance = definition._parallaxDistance;
             U8 minSteps = definition._parallaxMinSteps;
@@ -290,6 +300,7 @@ namespace Divide::Decals
         distanceFade.setAttribute( "end", definition._fadeEndDistance );
 
         const XML::Node parallax = root.ensureChild( "parallax" );
+        parallax.setAttribute( "selfShadow", ( definition._flags & DefinitionFlags::SELF_SHADOW ) != 0u );
         parallax.setAttribute( "scale", definition._parallaxScale );
         parallax.setAttribute( "distance", definition._parallaxDistance );
         parallax.setAttribute( "minSteps", to_U32( definition._parallaxMinSteps ) );

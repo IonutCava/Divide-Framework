@@ -52,6 +52,7 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_SURFACE_ARRAY) uniform sampler2DArray d
 #include "decalParallax.frag"
 
 #define DECAL_HAS_HEIGHT (1u << 24u)
+#define DECAL_SELF_SHADOW (1u << 25u)
 #define DECAL_NO_LAYER 255u
 #define DECAL_CHANNEL_ALBEDO 0u
 #define DECAL_CHANNEL_NORMAL 1u
@@ -135,23 +136,24 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
         const uint normalLayer = (definition._layers >> 8u) & 0xFFu;
         const uint surfaceLayer = (definition._layers >> 16u) & 0xFFu;
 
+        ParallaxHit hit = ParallaxHit( uv, 0.f, false );
         if (dvd_ParallaxQuality > 0 && normalLayer != DECAL_NO_LAYER && (definition._layers & DECAL_HAS_HEIGHT) != 0u)
         {
             const vec3 toEye = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz * cameraDistance
                                                                   : dvd_CameraPosition - positionW;
-            const ParallaxHit hit = decalParallaxHit( uv,                             //uv
-                                                      dUVdx,                          //dx
-                                                      dUVdy,                          //dy
-                                                      record._uvScaleOffset,          //cell
-                                                      definition._parallax,           //settings
-                                                      positionDx,                     //px
-                                                      positionDy,                     //py
-                                                      toEye,                          //toEye
-                                                      cameraDistance,                 //distanceToEye
-                                                      normalLayer,                    //layer
-                                                      colourLayer != DECAL_NO_LAYER,  //hasColour
-                                                      surfaceLayer != DECAL_NO_LAYER, //hasSurface
-                                                      dvd_ParallaxQuality );          //quality
+            hit = decalParallaxHit( uv,                             //uv
+                                    dUVdx,                          //dx
+                                    dUVdy,                          //dy
+                                    record._uvScaleOffset,          //cell
+                                    definition._parallax,           //settings
+                                    positionDx,                     //px
+                                    positionDy,                     //py
+                                    toEye,                          //toEye
+                                    cameraDistance,                 //distanceToEye
+                                    normalLayer,                    //layer
+                                    colourLayer != DECAL_NO_LAYER,  //hasColour
+                                    surfaceLayer != DECAL_NO_LAYER, //hasSurface
+                                    dvd_ParallaxQuality );          //quality
             if (hit._clipped)
             {
                 continue;
@@ -170,6 +172,22 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
             continue;
         }
 
+#if defined( DECAL_RELIEF_SHADOW )
+        if ( normalLayer != DECAL_NO_LAYER && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )
+        {
+            vec2 visibility = vec2( 1.f );
+            if ( hit._t > 0.f && ( definition._layers & DECAL_SELF_SHADOW ) != 0u )
+            {
+                visibility = decalLightVisibility( hit, record._uvScaleOffset.xy, positionDx, positionDy, receiverNormalW );
+            }
+            // Height owns its own coverage. A flat overlay only replaces the
+            // underlying relief where it also replaces the receiver normal.
+            const float coverage = ( definition._layers & DECAL_HAS_HEIGHT ) != 0u
+                                 ? opacity
+                                 : opacity * DecalChannelStrength( definition, DECAL_CHANNEL_NORMAL );
+            g_decalVisibility = mix( g_decalVisibility, visibility, coverage );
+        }
+#endif
         const vec3 albedo = colour.rgb * record._tintOpacity.rgb;
         if (colourLayer != DECAL_NO_LAYER)
         {
