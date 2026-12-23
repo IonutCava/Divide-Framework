@@ -31,11 +31,11 @@ void ByteBuffer::clear() noexcept {
 
 void ByteBuffer::onReadPastEnd(const size_t pos, const size_t len) const
 {
-    if (!_readFailed)
+    if (!_readFailed && _logFailedRead)
     {
-        _readFailed = true;
         Console::errorfn(LOCALE_STR("BYTE_BUFFER_ERROR"), "read", pos, len, _storage.size());
     }
+    _readFailed = true;
 }
 
 std::string_view ByteBuffer::peekText() const

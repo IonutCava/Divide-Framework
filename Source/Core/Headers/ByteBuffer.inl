@@ -285,6 +285,11 @@ inline bool ByteBuffer::readFailed() const noexcept
     return _readFailed;
 }
 
+inline void ByteBuffer::logFailedRead(const bool state) noexcept
+{
+    _logFailedRead = state;
+}
+
 inline void ByteBuffer::failRead()
 {
     onReadPastEnd(_rpos, 0u);
