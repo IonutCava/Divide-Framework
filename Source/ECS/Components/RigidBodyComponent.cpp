@@ -19,7 +19,8 @@ namespace Divide {
             "Kinematic",
             "Ragdoll",
             "Vehicle",
-            "Ignore"
+            "Ignore",
+            "Debris"
         };
         static_assert(std::size(g_physicsGroupNames) == to_base(PhysicsGroup::GROUP_COUNT), "Every PhysicsGroup needs an editor name");
 
@@ -137,9 +138,14 @@ namespace Divide {
         _physicsCollisionGroup = group;
     }
 
-    bool RigidBodyComponent::filterCollision([[maybe_unused]] const RigidBodyComponent& collider) {
-        // filter by mask, type, etc
-        return true;
+    bool RigidBodyComponent::isPickedByBounds( const bool includeActiveColliders ) const noexcept
+    {
+        return _physicsCollisionGroup != PhysicsGroup::GROUP_DEBRIS && ( includeActiveColliders || !hasActiveCollider() );
+    }
+
+    bool RigidBodyComponent::filterCollision( const RigidBodyComponent& collider )
+    {
+        return _physicsCollisionGroup != PhysicsGroup::GROUP_DEBRIS && collider._physicsCollisionGroup != PhysicsGroup::GROUP_DEBRIS;
     }
 
     void RigidBodyComponent::onCollision(const RigidBodyComponent& collider) {

@@ -801,8 +801,8 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
         // If we hit a bounding sphere, we proceed to the more expensive OBB test
         if (bounds != nullptr && traverseChildren)
         {
-            const RigidBodyComponent* body = includeActiveColliders ? nullptr : get<RigidBodyComponent>();
-            if (body == nullptr || !body->hasActiveCollider())
+            const RigidBodyComponent* body = get<RigidBodyComponent>();
+            if ( body == nullptr || body->isPickedByBounds( includeActiveColliders ) )
             {
                 const RayResult result = bounds->getOBB().intersect(ray, range.min, range.max);
                 if (result.hit)

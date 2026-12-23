@@ -7,6 +7,11 @@
 #include "Physics/Headers/PhysicsFluidSettings.h"
 #include "Physics/Headers/PhysicsCharacterSettings.h"
 
+namespace JPH
+{
+    class PhysicsSystem;
+}
+
 namespace Divide
 {
     class PhysicsJolt;
@@ -18,6 +23,9 @@ namespace Divide
     class PhysicsJoltRayTestAccess
     {
     public:
+        /// The simulated world, for tests that create Jolt bodies of their own
+        [[nodiscard]] static JPH::PhysicsSystem& world( PhysicsJolt& backend );
+
         struct ScratchStats
         {
             const void* _rayHitData = nullptr;
@@ -223,6 +231,8 @@ namespace Divide
             /// Slope rising towards +Z, in degrees (a rotation about the world X axis)
             F32 _pitchDegrees = 0.f;
             bool _dynamic = false;
+            /// Puts a dynamic box on the debris layer
+            bool _debris = false;
         };
 
         struct CharacterProbeSetup
