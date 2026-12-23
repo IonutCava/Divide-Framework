@@ -18,6 +18,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
@@ -1048,5 +1049,118 @@ namespace Divide
         graph.unload();
         CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon", "Bystander" } );
         CHECK( scene._destroyedWithoutComponents.empty() );
+    }
+
+    namespace
+    {
+        /// A loaded node of a chosen type and size
+        class SizedNode final : public SceneNode
+        {
+          public:
+            SizedNode( const SceneNodeType type, const float3& size )
+                : SceneNode( ResourceDescriptorBase{ "SizeLimitTestNode" }, type, 0u )
+            {
+                setBounds( BoundingBox{ size * -0.5f, size * 0.5f } );
+                setState( ResourceState::RES_LOADED );
+            }
+        };
+    }
+
+    TEST_CASE( "A pass's size limit judges animated parts by their whole character", "[scene_graph][animation][shadows]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        context.config().rendering.decals.enabled = false;
+
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
+
+        std::atomic_uint loadTasks{ 0u };
+        Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+        WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+        SCOPE_EXIT
+        {
+            Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+            ResourceCache::OnFrameStart();
+        };
+
+        // Declared before the scene, because its nodes point at them until the graph unloads
+        SizedNode character{ SceneNodeType::TYPE_MESH, float3{ 1.f, 2.f, 1.f } };
+        SizedNode group{ SceneNodeType::TYPE_TRANSFORM, float3{ 0.5f } };
+        SizedNode part{ SceneNodeType::TYPE_SUBMESH, float3{ 0.25f } };
+
+        Project project{ *kernel.projectManager(), ProjectID{ ._name = "SizeLimitTest" } };
+        DestroyRecordingScene scene{ context, project };
+        SceneGraph& graph = *scene.sceneGraph();
+        graph.load();
+        SCOPE_EXIT
+        {
+            graph.unload();
+        };
+
+        const auto addNode = []( SceneGraphNode& parent, SizedNode& sceneNode, const char* const name, const U32 extraComponents = 0u )
+        {
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name                = name;
+            descriptor._usageContext        = NodeUsageContext::NODE_DYNAMIC;
+            descriptor._nodeHandle._handle  = Handle<SceneNode>{ ._generation = 0u, ._index = 0u };
+            descriptor._nodeHandle._nodePtr = &sceneNode;
+            descriptor._nodeHandle._type    = sceneNode.type();
+            descriptor._nodeHandle._deleter = [] {};
+            descriptor._componentMask       = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | extraComponents;
+            return parent.addChildNode( descriptor );
+        };
+        constexpr U32 ANIMATED = to_base( ComponentType::ANIMATION );
+
+        SceneGraphNode& root          = *graph.getRoot();
+        SceneGraphNode* model         = addNode( root, character, "Character" );
+        SceneGraphNode* modelGroup    = addNode( *model, group, "CharacterGroup" );
+        SceneGraphNode* animatedPart  = addNode( *model, part, "AnimatedPart", ANIMATED );
+        SceneGraphNode* nestedPart    = addNode( *modelGroup, part, "NestedAnimatedPart", ANIMATED );
+        SceneGraphNode* staticPart    = addNode( *model, part, "StaticPart" );
+        SceneGraphNode* sceneGroup    = addNode( root, group, "SceneGroup" );
+
+        const auto isKept = [&context]( SceneGraphNode* const node, const F32 minExtent )
+        {
+            NodeCullParams params{};
+            params._minExtents.set( minExtent );
+            VisibleNodeList<> visible;
+            RenderPassCuller::FrustumCull( context, params, 0u, { node }, visible );
+            return visible.size() == 1u;
+        };
+
+        // Larger than every part and smaller than the character: animated parts stay, along with the nodes that lead to them
+        constexpr F32 BELOW_CHARACTER = 1.75f;
+        CHECK( isKept( model, BELOW_CHARACTER ) );
+        CHECK( isKept( animatedPart, BELOW_CHARACTER ) );
+        CHECK( isKept( modelGroup, BELOW_CHARACTER ) );
+        CHECK( isKept( nestedPart, BELOW_CHARACTER ) );
+        CHECK_FALSE( isKept( staticPart, BELOW_CHARACTER ) );
+        CHECK_FALSE( isKept( sceneGroup, BELOW_CHARACTER ) );
+
+        // Larger than the character: everything goes at once
+        constexpr F32 ABOVE_CHARACTER = 3.f;
+        for ( SceneGraphNode* const node : { model, animatedPart, modelGroup, nestedPart, staticPart, sceneGroup } )
+        {
+            CHECK_FALSE( isKept( node, ABOVE_CHARACTER ) );
+            CHECK( isKept( node, 0.f ) );
+        }
     }
 }
