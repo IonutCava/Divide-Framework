@@ -42,10 +42,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 7u;
+        constexpr U16 GRASS_CACHE_VERSION = 10u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 9u;
+        constexpr U16 TREE_CACHE_VERSION = 12u;
 
         U8 TreeLoDCounterGroup()
         {
@@ -1261,8 +1261,9 @@ namespace Divide
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
+                // mat4 'a * b' composes as b·a, so name the order: the cull shader expects P·V, as GFXDevice::occlusionCull passes it
                 uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
-                               cameraSnapshot._projectionMatrix * cameraSnapshot._viewMatrix );
+                               mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix ) );
 
                 // Cull in every pass that can still draw the instances, even at zero distance: the dispatch then writes
                 // an empty visible count that replaces the previous results. Grass never draws into shadow maps and
