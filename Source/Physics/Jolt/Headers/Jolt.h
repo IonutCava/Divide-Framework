@@ -57,6 +57,7 @@ class PhysicsJolt final : public PhysicsAPIWrapper
 {
 #if defined(ENABLE_UNIT_TESTING)
     friend class PhysicsJoltRayTestAccess;
+    friend class JoltTestBodies;
 #endif
     friend class PhysicsCharacterJolt;
 

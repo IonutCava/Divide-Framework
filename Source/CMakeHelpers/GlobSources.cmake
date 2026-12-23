@@ -558,11 +558,13 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 )
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
+                  Physics/Jolt/JoltTestBodies.cpp
                   Physics/Jolt/JoltWaterVolumes.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
                           Physics/Jolt/Headers/JoltLayers.h
+                          Physics/Jolt/Headers/JoltTestBodies.h
                           Physics/Jolt/Headers/JoltWaterVolumes.h
 )
 
