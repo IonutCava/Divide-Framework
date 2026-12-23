@@ -449,6 +449,7 @@ set( GRAPHS_SOURCE_HEADERS Graphs/Headers/IntersectionRecord.h
                            Graphs/Headers/SceneNodeRemovalQueue.h
                            Graphs/Headers/SceneNodeFwd.h
                            Graphs/Headers/SceneNodeRenderState.h
+                           Graphs/Headers/SceneStateCache.h
                            Graphs/Headers/SGNRelationshipCache.h
 )
 
@@ -457,6 +458,7 @@ set( GRAPHS_SOURCE Graphs/IntersectionRecord.cpp
                    Graphs/SceneGraphNode.cpp
                    Graphs/SceneNode.cpp
                    Graphs/SceneNodeRenderState.cpp
+                   Graphs/SceneStateCache.cpp
                    Graphs/SGNRelationshipCache.cpp
 )
 
@@ -1052,6 +1054,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
+                        UnitTests/Test-Engine/SceneStateCacheTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
@@ -1089,6 +1092,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
+                          UnitTests/Test-Platform/TemporaryDirectory.h
                           UnitTests/Test-Platform/ThreadingTests.cpp
 )
 
