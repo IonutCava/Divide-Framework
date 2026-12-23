@@ -554,7 +554,7 @@ void main()
 #endif //!USE_GLOBAL_INIT
 
     // Guess work based on what "looks right"
-    const float lerpValue = SKY_NIGHT_WEIGHT(sunDirection.y);
+    const float lerpValue = SKY_NIGHT_WEIGHT( sunDirection.y );
     const vec3 rayDirection = normalize(VAR._vertexW.xyz - dvd_CameraPosition);
 
 #if defined(MAIN_DISPLAY_PASS)

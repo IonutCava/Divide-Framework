@@ -31,8 +31,8 @@ namespace Divide
     {
         [[nodiscard]] F32 SkyTestSmoothStep( const F32 edge0, const F32 edge1, const F32 x ) noexcept
         {
-            const F32 t = SKY_SATURATE( (x - edge0) / (edge1 - edge0) );
-            return t * t * (3.f - 2.f * t);
+            const F32 t = SKY_SATURATE( ( x - edge0 ) / ( edge1 - edge0 ) );
+            return t * t * ( 3.f - 2.f * t );
         }
 
         [[nodiscard]] XML::Document MakeTunedSkyXML()
@@ -154,9 +154,9 @@ namespace Divide
             CHECK( weightsAt( altitude ) == std::pair{ 0.f, 1.f } );
         }
 
-        // A quarter of a degree is one frame of the fastest day change in use
+        // Each fade spans several degrees, so a step this small changes little. A picture that switched would change by 1.
         constexpr F32 STEP = 0.25f;
-        F32 largest = 0.f;
+        F32 largest  = 0.f;
         U32 wrongWay = 0u;
         for ( F32 altitude = 15.f; altitude > -15.f; altitude -= STEP )
         {
