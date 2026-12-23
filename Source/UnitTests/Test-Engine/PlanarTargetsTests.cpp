@@ -17,14 +17,6 @@ namespace Divide
         using Reflect = RenderTargetNames::REFLECT;
         using Refract = RenderTargetNames::REFRACT;
 
-        [[nodiscard]] size_t LiveTargets( const GFXRTPool& pool )
-        {
-            return static_cast<size_t>( std::ranges::count_if( pool.getRenderTargets(), []( const RenderTarget_uptr& target )
-            {
-                return target != nullptr;
-            } ) );
-        }
-
         [[nodiscard]] size_t HeldSlots( const std::span<const RenderTargetID> targets )
         {
             return static_cast<size_t>( std::ranges::count_if( targets, []( const RenderTargetID target )
@@ -76,7 +68,7 @@ namespace Divide
         SECTION( "No surfaces, no targets" )
         {
             CHECK_FALSE( targets.update( {}, RESOLUTION ) );
-            CHECK( LiveTargets( pool ) == 0u );
+            CHECK( pool.liveTargetCount() == 0u );
             CHECK( Reflect::PLANAR[0] == INVALID_RENDER_TARGET_ID );
             CHECK( Reflect::UTILS.HI_Z == INVALID_RENDER_TARGET_ID );
             CHECK( Refract::UTILS.BLUR == INVALID_RENDER_TARGET_ID );
@@ -85,7 +77,7 @@ namespace Divide
         SECTION( "Reflections and refractions are held apart and capped" )
         {
             CHECK_FALSE( targets.update( { ._reflectors = 1u }, RESOLUTION ) );
-            CHECK( LiveTargets( pool ) == PER_KIND + PER_SLOT );
+            CHECK( pool.liveTargetCount() == PER_KIND + PER_SLOT );
             CHECK( HeldSlots( Reflect::PLANAR ) == 1u );
             CHECK( HeldSlots( Reflect::PLANAR_OIT ) == 1u );
             CHECK( HeldSlots( Refract::PLANAR ) == 0u );
@@ -94,7 +86,7 @@ namespace Divide
             CHECK_FALSE( targets.update( { ._reflectors = 100u, ._refractors = 1u }, RESOLUTION ) );
             CHECK( HeldSlots( Reflect::PLANAR ) == Reflect::PLANAR.size() );
             CHECK( HeldSlots( Refract::PLANAR ) == 1u );
-            CHECK( LiveTargets( pool ) == 2u * PER_KIND + (Reflect::PLANAR.size() + 1u) * PER_SLOT );
+            CHECK( pool.liveTargetCount() == 2u * PER_KIND + (Reflect::PLANAR.size() + 1u) * PER_SLOT );
         }
 
         SECTION( "Growing keeps the textures in use, shrinking reports stale ones and frees everything" )
@@ -110,7 +102,7 @@ namespace Divide
             CHECK( Reflect::PLANAR[1] == INVALID_RENDER_TARGET_ID );
 
             CHECK( targets.update( {}, RESOLUTION ) );
-            CHECK( LiveTargets( pool ) == 0u );
+            CHECK( pool.liveTargetCount() == 0u );
 
             // A later scene takes the freed places instead of growing the pool
             const size_t poolSize = pool.getRenderTargets().size();

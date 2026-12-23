@@ -120,13 +120,14 @@ namespace Divide
                 allocateSlot( kind, held );
             }
 
-            Console::printfn( "{} planar targets: {} of {} slots at {}x{} ({:.2f} ms).",
-                              names._label,
-                              held,
-                              names._planar.size(),
-                              _resolution.width,
-                              _resolution.height,
-                              Time::MicrosecondsToMilliseconds( Time::App::ElapsedMicroseconds() - startUS ) );
+            const D64 durationMS = Time::MicrosecondsToMilliseconds( Time::App::ElapsedMicroseconds() - startUS );
+            Console::printfn( "{} planar targets: {} of {} slots at {}x{} ({:.2f} ms).", //format
+                              names._label,                                              //kind
+                              held,                                                      //slots held
+                              names._planar.size(),                                      //slot limit
+                              _resolution.width,                                         //width
+                              _resolution.height,                                        //height
+                              durationMS );                                              //duration
         }
 
         return texturesReplaced;
