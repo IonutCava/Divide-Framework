@@ -2346,6 +2346,22 @@ namespace Divide
         }
 
         _rtPool->getRenderTarget( RenderTargetNames::BACK_BUFFER )->resize( w, h );
+        _renderingResolution.set( w, h );
+        // The screen-sized targets follow the view, not the back buffer: the Kernel sizes them once it lays the views out
+        // in the resized back buffer
+
+        fitViewportInWindow();
+    }
+
+    void GFXDevice::setViewResolution( const vec2<U16> resolution )
+    {
+        const U16 w = resolution.width;
+        const U16 h = resolution.height;
+        if ( w < 1 || h < 1 || _viewResolution == resolution )
+        {
+            return;
+        }
+
         _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->resize( w, h );
         _rtPool->getRenderTarget( RenderTargetNames::NORMALS_RESOLVED )->resize( w, h );
         for ( const RenderTargetID previousScreen : RenderTargetNames::SCREEN_PREV )
@@ -2367,9 +2383,7 @@ namespace Divide
         _rtPool->getRenderTarget( RenderTargetNames::GOD_RAYS_RESULT )->resize( w / 2, h / 2);
 
         _renderer->updateResolution( w, h );
-        _renderingResolution.set( w, h );
-
-        fitViewportInWindow();
+        _viewResolution = resolution;
     }
 
     void GFXDevice::fitViewportInWindow()

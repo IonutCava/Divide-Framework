@@ -1452,7 +1452,7 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     float4 tessEye( cameraSnapshot._eye, 0.f );
     if ( TerrainTessFromPlayerEye( renderStagePass._stage ) )
     {
-        tessEye = float4( playerSnapshot._eye, playerSnapshot._projectionMatrix.m[0][0] * to_F32( sgn->context().gfx().renderingResolution().width ) );
+        tessEye = float4( playerSnapshot._eye, playerSnapshot._projectionMatrix.m[0][0] * to_F32( sgn->context().gfx().viewResolution().width ) );
     }
     uniforms->set(_ID("dvd_tessEye"), PushConstantType::VEC4, tessEye);
     uniforms->set(_ID("dvd_frustumPlanes"), PushConstantType::VEC4, cameraSnapshot._frustumPlanes );

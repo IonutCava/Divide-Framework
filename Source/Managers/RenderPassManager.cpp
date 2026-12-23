@@ -307,7 +307,10 @@ void RenderPassManager::render(const RenderParams& params)
             probes->prepareDebugData();
         }
 
+        // This player's view in the back buffer. The screen target holds only this view, so drawing into it covers all of it.
         const Rect<I32>& targetViewport = params._targetViewport;
+        const vec2<U16> viewResolution = gfx.viewResolution();
+        const Rect<I32> screenViewport{ 0, 0, to_I32( viewResolution.width ), to_I32( viewResolution.height ) };
         {
             const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
             context.gui().preDraw( gfx, targetViewport, *postFXCmdBuffer, memCmd );
@@ -332,11 +335,11 @@ void RenderPassManager::render(const RenderParams& params)
             beginRenderPassCmd._clearDescriptor[to_base(RTColourAttachmentSlot::SLOT_0)]._enabled = false;
             GFX::EnqueueCommand(*postFXCmdBuffer, beginRenderPassCmd);
 
-            Attorney::ProjectManagerRenderPass::drawCustomUI(projectManager, targetViewport, *postFXCmdBuffer, memCmd);
+            Attorney::ProjectManagerRenderPass::drawCustomUI(projectManager, screenViewport, *postFXCmdBuffer, memCmd);
             if constexpr(Config::Build::ENABLE_EDITOR)
             {
                 const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };
-                context.editor().drawScreenOverlay(cam, targetViewport, *postFXCmdBuffer, memCmd);
+                context.editor().drawScreenOverlay(cam, screenViewport, *postFXCmdBuffer, memCmd);
             }
 
             GFX::EnqueueCommand(*postFXCmdBuffer, GFX::EndRenderPassCommand{});
