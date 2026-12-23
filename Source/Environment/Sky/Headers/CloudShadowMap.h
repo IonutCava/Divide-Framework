@@ -52,12 +52,12 @@ class CloudShadowSchedule
 {
   public:
     /// The rows to redraw this frame: all of them the first time, then one or more strips per frame until every row was drawn since
-    /// the key last changed, then none.
-    [[nodiscard]] CloudShadowRows next( const CloudShadowKey& key ) noexcept;
+    /// the key last changed, then none. sceneTimeUS is the scene's run time, by which the light moves.
+    [[nodiscard]] CloudShadowRows next( const CloudShadowKey& key, U64 sceneTimeUS ) noexcept;
 
   private:
-    /// Whether the light turns fast without a pause. Call it once per frame.
-    [[nodiscard]] bool lightRaces( const float3& directionToLight ) noexcept;
+    /// Whether the light turns fast without a pause. Compares with the last key, so call it before that changes.
+    [[nodiscard]] bool lightRaces( const float3& directionToLight, U64 sceneTimeUS ) noexcept;
 
   private:
     static constexpr U32 STRIPS = Config::Sky::CLOUD_SHADOW_RESOLUTION / Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
@@ -65,10 +65,9 @@ class CloudShadowSchedule
     /// What each strip was last drawn with
     std::array<CloudShadowKey, STRIPS> _drawnWith{};
     CloudShadowKey _key{};
+    U64 _lastTurnUS = 0u;
     U32 _nextStrip = 0u;
     U32 _staleStrips = 0u;
-    /// Starts out late, so the first turn never counts as a race
-    U32 _framesSinceTurn = Config::Sky::CLOUD_SHADOW_RACE_GAP_FRAMES;
     bool _drawn = false;
     bool _lightRaces = false;
 };
@@ -96,7 +95,8 @@ class CloudShadowMap final
     ~CloudShadowMap();
 
     /// Redraws the rows that are due, once per frame however many views call it. Call it on the frame's render thread, outside a render pass.
-    void update( const CloudShadowKey& key, const CloudTextures& textures, GFX::CommandBuffer& bufferInOut );
+    /// sceneTimeUS is the scene's run time.
+    void update( const CloudShadowKey& key, U64 sceneTimeUS, const CloudTextures& textures, GFX::CommandBuffer& bufferInOut );
     /// False until the map has contents
     [[nodiscard]] bool ready() const noexcept { return _target._rt != nullptr; }
 

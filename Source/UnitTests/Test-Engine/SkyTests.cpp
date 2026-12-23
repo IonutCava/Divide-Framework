@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Application.h"
+#include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "Environment/Sky/Headers/CloudShadowMap.h"
@@ -98,16 +99,19 @@ namespace Divide
         constexpr U32 STRIP = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
 
         CloudShadowSchedule schedule;
+        U64 timeUS = 0u;
         CloudShadowKey key{ ._coverage = 0.5f };
-        REQUIRE( schedule.next( key ) == CloudShadowRows{ ._first = 0u, ._count = ROWS } );
-        CHECK( schedule.next( key )._count == 0u );
+        // One tick of the simulation per frame
+        const auto next = [&]() { return schedule.next( key, timeUS += FIXED_UPDATE_RATE_US ); };
+        REQUIRE( next() == CloudShadowRows{ ._first = 0u, ._count = ROWS } );
+        CHECK( next()._count == 0u );
 
         vector<U32> draws( ROWS, 0u );
         const auto run = [&]( const U32 frames )
         {
             for ( U32 frame = 0u; frame < frames; ++frame )
             {
-                const CloudShadowRows rows = schedule.next( key );
+                const CloudShadowRows rows = next();
                 REQUIRE( rows._first + rows._count <= ROWS );
                 for ( U32 row = 0u; row < rows._count; ++row )
                 {
@@ -142,8 +146,8 @@ namespace Divide
         }
         SECTION( "A low light that turns quickly never leaves a row far behind" )
         {
-            // About 27 degrees above the horizon, where a small turn moves the shadows far
-            F32 turned = 1.1f;
+            // About 21 degrees above the horizon, where a small turn moves the shadows far
+            F32 turned = 1.2f;
             key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
             key._layerHeights = { 1500.f, 4000.f };
             run( ROWS / STRIP );
@@ -156,9 +160,9 @@ namespace Divide
             U32 mostRows = 0u;
             for ( U32 frame = 0u; frame < FRAMES; ++frame )
             {
-                turned += 0.0004f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
+                turned += 0.0002f * std::sin( M_PI_f * to_F32( frame ) / to_F32( FRAMES ) );
                 key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
-                const CloudShadowRows rows = schedule.next( key );
+                const CloudShadowRows rows = next();
                 REQUIRE( rows._first + rows._count <= ROWS );
                 mostRows = std::max( mostRows, rows._count );
                 std::fill_n( drawnAt.begin() + rows._first, rows._count, std::tan( turned ) );
@@ -171,83 +175,7 @@ namespace Divide
 
             // Once it stands still, the rows that are behind follow and the map rests
             run( ROWS / STRIP );
-            CHECK( schedule.next( key )._count == 0u );
-        }
-        SECTION( "A light that races keeps all rows together, and an ordinary one takes one strip per frame again" )
-        {
-            const U32 framesPerSecond = GENERATE( 20u, 60u, 240u );
-            CAPTURE( framesPerSecond );
-
-            constexpr U32 TICKS_PER_SECOND = 60u;
-            constexpr F32 METRES_ABOVE_TEXELS = 2500.f - Config::Sky::CLOUD_SHADOW_REFERENCE_METRES;
-            F32 turned = -0.4f;
-            U32 frame = 0u;
-            U32 tick = 0u;
-            key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
-            key._layerHeights = { 1500.f, 4000.f };
-            run( ROWS / STRIP );
-
-            vector<F32> drawnAt( ROWS, std::tan( turned ) );
-            // The light moves with the simulation, not with the frames
-            const auto turn = [&]( const F32 degreesPerTick, const F32 seconds, const auto& onFrame )
-            {
-                const U32 last = frame + to_U32( seconds * to_F32( framesPerSecond ) );
-                for ( ; frame < last; ++frame )
-                {
-                    for ( ; tick < frame * TICKS_PER_SECOND / framesPerSecond; ++tick )
-                    {
-                        turned += Angle::to_RADIANS( Angle::DEGREES_F{ degreesPerTick } ).value;
-                    }
-                    key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
-                    const CloudShadowRows rows = schedule.next( key );
-                    REQUIRE( rows._first + rows._count <= ROWS );
-                    std::fill_n( drawnAt.begin() + rows._first, rows._count, std::tan( turned ) );
-                    onFrame( rows._count );
-                }
-            };
-
-            U32 mostRows = 0u;
-            const auto countRows = [&]( const U32 rows ) { mostRows = std::max( mostRows, rows ); };
-            // A day of 20 minutes
-            constexpr F32 ORDINARY = 0.005f;
-            turn( ORDINARY, 4.f, countRows );
-            CHECK( mostRows == STRIP );
-
-            // Half the sky in 12 seconds and more. It takes a few moves to tell a race from a jump.
-            constexpr F32 RACE = 0.19f;
-            turn( RACE, 0.2f, countRows );
-            F32 worst = 0.f;
-            F32 before = std::tan( turned );
-            F32 fastest = 0.f;
-            turn( RACE, 3.f, [&]( const U32 )
-            {
-                const F32 now = std::tan( turned );
-                fastest = std::max( fastest, now - before );
-                before = now;
-                worst = std::max( worst, now - *std::min_element( drawnAt.cbegin(), drawnAt.cend() ) );
-            } );
-            CHECK( worst * METRES_ABOVE_TEXELS < Config::Sky::CLOUD_SHADOW_RACE_MAX_SHIFT + 2.f * fastest * METRES_ABOVE_TEXELS );
-
-            // The last move of the race may still count as one
-            turn( ORDINARY, 0.2f, []( const U32 ) {} );
-            mostRows = 0u;
-            turn( ORDINARY, 4.f, countRows );
-            CHECK( mostRows == STRIP );
-        }
-        SECTION( "Neither one jump of the light nor clouds that change shape fast count as a race" )
-        {
-            key._directionToLight = { std::sin( 0.5f ), std::cos( 0.5f ), 0.f };
-            key._layerHeights = { 1500.f, 4000.f };
-            run( ROWS / STRIP );
-
-            U32 mostRows = 0u;
-            key._directionToLight = { std::sin( 0.6f ), std::cos( 0.6f ), 0.f };
-            for ( U32 frame = 0u; frame < 240u; ++frame )
-            {
-                key._shapeOffset += 20.f;
-                mostRows = std::max( mostRows, schedule.next( key )._count );
-            }
-            CHECK( mostRows == Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+            CHECK( next()._count == 0u );
         }
         SECTION( "An ordinary sun and slow clouds never take more than one strip per frame" )
         {
@@ -267,9 +195,117 @@ namespace Divide
                 }
                 key._directionToLight = { std::sin( turned ), std::cos( turned ), 0.f };
                 key._shapeOffset = AdvanceCloudShape( key._shapeOffset, Config::Sky::DEFAULT_CLOUD_SHAPE_SPEED, 1.f / 60.f );
-                mostRows = std::max( mostRows, schedule.next( key )._count );
+                mostRows = std::max( mostRows, next()._count );
             }
             CHECK( mostRows == STRIP );
+        }
+    }
+
+    TEST_CASE( "All rows of the cloud shadow map follow a light that races", "[sky]" )
+    {
+        constexpr U32 ROWS = Config::Sky::CLOUD_SHADOW_RESOLUTION;
+        constexpr U32 STRIP = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
+        constexpr F32 METRES_ABOVE_TEXELS = 2500.f - Config::Sky::CLOUD_SHADOW_REFERENCE_METRES;
+
+        const auto direction = []( const F32 radians ) { return float3{ std::sin( radians ), std::cos( radians ), 0.f }; };
+
+        CloudShadowSchedule schedule;
+        CloudShadowKey key{ ._directionToLight = direction( -0.35f ), ._layerHeights = { 1500.f, 4000.f } };
+        U64 timeUS = Time::SecondsToMicroseconds( 5u );
+        REQUIRE( schedule.next( key, timeUS )._count == ROWS );
+
+        SECTION( "Whether it moves smoothly or in steps, at any frame rate, and an ordinary one takes one strip per frame" )
+        {
+            const U32 framesPerSecond = GENERATE( 20u, 60u, 144u, 240u );
+            const bool steps = GENERATE( false, true );
+            // Simulated seconds per second. The last turns more than a third of the sky in 12 seconds.
+            const F32 fast = GENERATE( 340.f, 500.f, 2700.f );
+            CAPTURE( framesPerSecond, steps, fast );
+
+            struct Seen
+            {
+                /// Metres
+                F32 _farthestBehind = 0.f;
+                F32 _longestMove = 0.f;
+                U32 _mostRows = 0u;
+            };
+
+            F32 turned = -0.35f;
+            F32 waiting = 0.f;
+            U32 frame = 0u;
+            U32 tick = 0u;
+            vector<F32> drawnAt( ROWS, std::tan( turned ) );
+            const auto play = [&]( const F32 timeFactor, const F32 seconds )
+            {
+                Seen seen{};
+                const U32 last = frame + to_U32( seconds * to_F32( framesPerSecond ) );
+                for ( ; frame < last; ++frame )
+                {
+                    const F32 before = std::tan( turned );
+                    for ( ; tick < frame * TICKS_PER_SECOND / framesPerSecond; ++tick )
+                    {
+                        timeUS += FIXED_UPDATE_RATE_US;
+                        waiting += timeFactor / to_F32( TICKS_PER_SECOND );
+                        // A sun in steps moves once it is more than 30 seconds behind
+                        if ( !steps || waiting > 30.f )
+                        {
+                            turned += waiting * 2.f * M_PI_f / 86400.f;
+                            waiting = 0.f;
+                        }
+                    }
+                    key._directionToLight = direction( turned );
+                    const CloudShadowRows rows = schedule.next( key, timeUS );
+                    REQUIRE( rows._first + rows._count <= ROWS );
+                    const F32 now = std::tan( turned );
+                    std::fill_n( drawnAt.begin() + rows._first, rows._count, now );
+                    seen._mostRows = std::max( seen._mostRows, rows._count );
+                    seen._longestMove = std::max( seen._longestMove, ( now - before ) * METRES_ABOVE_TEXELS );
+                    seen._farthestBehind = std::max( seen._farthestBehind, ( now - *std::min_element( drawnAt.cbegin(), drawnAt.cend() ) ) * METRES_ABOVE_TEXELS );
+                }
+                return seen;
+            };
+
+            constexpr F32 ORDINARY = 72.f;
+            CHECK( play( ORDINARY, 4.f )._mostRows == STRIP );
+
+            // It takes a move or two to notice either change
+            play( fast, 0.3f );
+            const Seen seen = play( fast, 2.f );
+            CHECK( seen._mostRows > STRIP );
+            CHECK( seen._farthestBehind < Config::Sky::CLOUD_SHADOW_RACE_MAX_SHIFT + 2.f * seen._longestMove );
+
+            play( ORDINARY, 0.6f );
+            CHECK( play( ORDINARY, 4.f )._mostRows == STRIP );
+        }
+        SECTION( "A jump after a rest is no race" )
+        {
+            // The clouds change shape fast at the same time
+            const auto mostRows = [&]()
+            {
+                U32 most = 0u;
+                for ( U32 frame = 0u; frame < 240u; ++frame )
+                {
+                    timeUS += FIXED_UPDATE_RATE_US;
+                    key._shapeOffset += 20.f;
+                    most = std::max( most, schedule.next( key, timeUS )._count );
+                }
+                return most;
+            };
+            key._directionToLight = direction( 1.f );
+            CHECK( mostRows() == Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+
+            // Nobody asks for rows while the light casts no shadows, at night for example
+            timeUS += Time::SecondsToMicroseconds( 60u );
+            key._directionToLight = direction( -1.f );
+            CHECK( mostRows() == Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+        }
+        SECTION( "An edit while the scene is paused is no race" )
+        {
+            for ( U32 frame = 0u; frame < 20u; ++frame )
+            {
+                key._directionToLight = direction( -0.35f + 0.05f * to_F32( frame ) );
+                CHECK( schedule.next( key, timeUS )._count <= Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+            }
         }
     }
 

@@ -131,7 +131,8 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     /// light, the one the sky controls. Without one there are no shadows.
     [[nodiscard]] float4 cloudShadowDetails( const Light* light ) const noexcept;
     /// For every rendered view, before anything is lit: brings the sky's cloud shadow map up to date and binds it. Takes no sky or no light as well.
-    static void PrepareCloudShadows( Sky* sky, const Light* light, GFX::CommandBuffer& bufferInOut );
+    /// sceneTimeUS is the scene's run time.
+    static void PrepareCloudShadows( Sky* sky, const Light* light, U64 sceneTimeUS, GFX::CommandBuffer& bufferInOut );
 
    protected:
     friend class ResourceCache;

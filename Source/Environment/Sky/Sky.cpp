@@ -990,7 +990,7 @@ float4 Sky::cloudShadowDetails( const Light* light ) const noexcept
     return { _cloudOffset.x, _cloudOffset.y, _atmosphere._cloudLayerMinMaxHeight.min, ready ? cloudShadowStrength( light ) : 0.f };
 }
 
-void Sky::PrepareCloudShadows( Sky* sky, const Light* light, GFX::CommandBuffer& bufferInOut )
+void Sky::PrepareCloudShadows( Sky* sky, const Light* light, const U64 sceneTimeUS, GFX::CommandBuffer& bufferInOut )
 {
     CloudShadowMap* const map = sky != nullptr ? sky->_cloudShadowMap.get() : nullptr;
     if ( map != nullptr && sky->cloudShadowStrength( light ) > 0.f )
@@ -1017,7 +1017,7 @@ void Sky::PrepareCloudShadows( Sky* sky, const Light* light, GFX::CommandBuffer&
                 ._curl    = sky->_curlNoiseTex,
                 ._sampler = sky->_cloudSampler
             };
-            map->update( key, textures, bufferInOut );
+            map->update( key, sceneTimeUS, textures, bufferInOut );
         }
     }
     CloudShadowMap::Bind( map, bufferInOut );

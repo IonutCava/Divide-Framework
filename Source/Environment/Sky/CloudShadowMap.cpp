@@ -40,24 +40,28 @@ namespace
     }
 }
 
-bool CloudShadowSchedule::lightRaces( const float3& directionToLight ) noexcept
+bool CloudShadowSchedule::lightRaces( const float3& directionToLight, const U64 sceneTimeUS ) noexcept
 {
-    ++_framesSinceTurn;
-    const bool inTime = _framesSinceTurn <= Config::Sky::CLOUD_SHADOW_RACE_GAP_FRAMES;
+    const F32 seconds = Time::MicrosecondsToSeconds<F32>( sceneTimeUS - _lastTurnUS );
+    const bool recent = seconds <= Config::Sky::CLOUD_SHADOW_RACE_PAUSE_SECONDS;
     if ( _key._directionToLight == directionToLight )
     {
-        _lightRaces = _lightRaces && inTime;
+        _lightRaces = _lightRaces && recent;
         return _lightRaces;
     }
 
-    // The distance between two unit vectors is their angle for so small a turn. Its cosine would round to 1.
-    static const F32 minTurn = Angle::to_RADIANS( Angle::DEGREES_F{ Config::Sky::CLOUD_SHADOW_RACE_STEP_DEGREES } ).value;
-    _lightRaces = inTime && (directionToLight - _key._directionToLight).lengthSquared() > SQUARED( minTurn );
-    _framesSinceTurn = 0u;
+    // An edit while the scene is paused takes no time and says nothing about the speed
+    if ( sceneTimeUS != _lastTurnUS )
+    {
+        // The distance between two unit vectors is their angle for a small turn. Its cosine would round to 1.
+        static const F32 radiansPerSecond = Angle::to_RADIANS( Angle::DEGREES_F{ Config::Sky::CLOUD_SHADOW_RACE_DEGREES_PER_SECOND } ).value;
+        _lightRaces = recent && (directionToLight - _key._directionToLight).lengthSquared() > SQUARED( radiansPerSecond * seconds );
+        _lastTurnUS = sceneTimeUS;
+    }
     return _lightRaces;
 }
 
-CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
+CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key, const U64 sceneTimeUS ) noexcept
 {
     constexpr U32 STRIP_ROWS = Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
 
@@ -69,7 +73,7 @@ CloudShadowRows CloudShadowSchedule::next( const CloudShadowKey& key ) noexcept
         return { ._first = 0u, ._count = Config::Sky::CLOUD_SHADOW_RESOLUTION };
     }
 
-    const bool races = lightRaces( key._directionToLight );
+    const bool races = lightRaces( key._directionToLight, sceneTimeUS );
     const U32 maxStrips = races ? STRIPS : Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME / STRIP_ROWS;
     const F32 maxShift = races ? Config::Sky::CLOUD_SHADOW_RACE_MAX_SHIFT : Config::Sky::CLOUD_SHADOW_MAX_SHIFT;
 
@@ -180,7 +184,7 @@ void CloudShadowMap::allocateTarget()
     _target = _context.renderTargetPool().allocateRT( desc );
 }
 
-void CloudShadowMap::update( const CloudShadowKey& key, const CloudTextures& textures, GFX::CommandBuffer& bufferInOut )
+void CloudShadowMap::update( const CloudShadowKey& key, const U64 sceneTimeUS, const CloudTextures& textures, GFX::CommandBuffer& bufferInOut )
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -197,7 +201,7 @@ void CloudShadowMap::update( const CloudShadowKey& key, const CloudTextures& tex
         allocateTarget();
     }
 
-    const CloudShadowRows rows = _schedule.next( key );
+    const CloudShadowRows rows = _schedule.next( key, sceneTimeUS );
     if ( RenderSmokeTest::PerfModeRequested() && frame % 64u == 0u )
     {
         Console::printfn( "[CloudShadowMetrics] frame={} rows={} coverage={:.3f}", frame, rows._count, key._coverage );

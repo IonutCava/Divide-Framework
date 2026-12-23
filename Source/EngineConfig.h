@@ -765,11 +765,11 @@ namespace Sky {
     /// The same while the light races, when any number of rows may be redrawn: rows that lag behind in turns look like steps
     /// that run across the landscape
     constexpr F32 CLOUD_SHADOW_RACE_MAX_SHIFT = 10.f;
-    /// A light races if it turns by more than this at a time, several moves in a row. A day of 20 minutes takes 0.005 degrees at 60 Hz.
-    constexpr F32 CLOUD_SHADOW_RACE_STEP_DEGREES = 0.025f;
-    /// Frames from one move of a racing light to the next, at most: a light that moves at 60 Hz needs 4 at 240 frames per second.
-    /// A sun that jumps now and then does not race, however far it jumps.
-    constexpr U32 CLOUD_SHADOW_RACE_GAP_FRAMES = 8u;
+    /// A light races if it turns faster than this: a day that lasts less than 8 minutes. The sun of a day of 20 minutes turns 0.3 degrees per second.
+    constexpr F32 CLOUD_SHADOW_RACE_DEGREES_PER_SECOND = 0.75f;
+    /// Seconds without a move after which a light no longer races. A sun may move in steps of half a minute, but one fast enough to
+    /// race takes less time than this between two of them. So a jump after a rest is no race, however far it goes.
+    constexpr F32 CLOUD_SHADOW_RACE_PAUSE_SECONDS = 0.25f;
     /// Samples along each ray through the cloud layer
     constexpr U32 CLOUD_SHADOW_STEPS = 32u;
     /// Workgroup width and height of cloudShadow.glsl
