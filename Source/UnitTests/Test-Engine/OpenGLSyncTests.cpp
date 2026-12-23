@@ -446,4 +446,73 @@ namespace Divide
             }
         }
     }
+
+    TEST_CASE( "OpenGL writes new data to buffers that are normally written once", "[.window_context][gl_buffer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const GLTestContext context;
+        if ( !context.error().empty() )
+        {
+            SKIP( "No OpenGL context on this machine. " << context.error() );
+        }
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& platformContext = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            platformContext.terminate();
+        };
+
+        constexpr size_t BUFFER_BYTES = 4096u;
+        BufferImplParams params{};
+        params._updateFrequency = BufferUpdateFrequency::ONCE;
+        params._hostVisible = true;
+        params._target = gl46core::GL_SHADER_STORAGE_BUFFER;
+        params._elementCount = 1u;
+        params._elementSize = BUFFER_BYTES;
+        params._dataSize = BUFFER_BYTES;
+        GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( params._target ) );
+        allocator.init( COPY_BYTES );
+        SCOPE_EXIT
+        {
+            allocator.deallocate();
+        };
+        {
+            vector<Byte> expected( BUFFER_BYTES, Byte{ 1u } );
+            // Shares its memory with the buffer after it, which the writes must leave alone
+            glBufferImpl buffer{ platformContext.gfx(), params, { expected.data(), expected.size() }, "OpenGL write test" };
+            glBufferImpl earlierCopy{ platformContext.gfx(), params, { nullptr, 0u }, "OpenGL write test, copy" };
+            REQUIRE( buffer.hasPersistentMapping() );
+            REQUIRE( earlierCopy.hasPersistentMapping() );
+
+            const auto contents = []( glBufferImpl& source )
+            {
+                vector<Byte> ret( BUFFER_BYTES );
+                source.readBytes( 0u, ret.size(), { ret.data(), ret.size() } );
+                return ret;
+            };
+            REQUIRE( contents( buffer ) == expected );
+
+            // A GPU command from before the write still sees the old contents
+            gl46core::glCopyNamedBufferSubData( buffer.getBufferHandle(), earlierCopy.getBufferHandle(), buffer.getDataOffset(), earlierCopy.getDataOffset(), BUFFER_BYTES );
+
+            constexpr size_t OFFSET = 512u;
+            vector<Byte> update( 1024u, Byte{ 2u } );
+            BufferLock lock = buffer.writeOrClearBytes( OFFSET, update.size(), update.data() );
+            DIVIDE_UNUSED( lock );
+            CHECK( contents( earlierCopy ) == expected );
+            std::copy( update.cbegin(), update.cend(), expected.begin() + OFFSET );
+            CHECK( contents( buffer ) == expected );
+
+            // Without data, the range is cleared
+            lock = buffer.writeOrClearBytes( OFFSET, 256u, nullptr );
+            std::fill_n( expected.begin() + OFFSET, 256u, Byte{ 0u } );
+            CHECK( contents( buffer ) == expected );
+            CHECK( contents( earlierCopy ) == vector<Byte>( BUFFER_BYTES, Byte{ 1u } ) );
+            CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
+        }
+    }
 }

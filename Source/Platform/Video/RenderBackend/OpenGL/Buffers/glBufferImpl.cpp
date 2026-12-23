@@ -136,6 +136,11 @@ namespace Divide
             }
             ret._range = { offsetInBytes, rangeInBytes };
         }
+        else if ( data != nullptr )
+        {
+            // These buffers have no fences, and the GPU may still read the old contents. The driver runs this after the commands before it.
+            gl46core::glNamedBufferSubData( _memoryBlock._bufferHandle, _memoryBlock._offset + offsetInBytes, rangeInBytes, data );
+        }
         else
         {
             gl46core::GLuint zero = 0;
