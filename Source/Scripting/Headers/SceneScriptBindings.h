@@ -127,7 +127,8 @@ private:
     [[nodiscard]] RectangleEmitter* activeRectangle( I32 handle );
 
 private:
-    /// What the script set last, to tell its values from those of others
+    /// What the script set last, to tell its values from those of others. A player replaced with no call in between keeps the
+    /// old record, so an equal value from a second owner still ends with the script.
     std::array<ViewEffects, Config::MAX_LOCAL_PLAYER_COUNT> _writtenEffects;
     vector<NodeEntry> _nodes;
     FindPlayerEffects _findPlayerEffects;
