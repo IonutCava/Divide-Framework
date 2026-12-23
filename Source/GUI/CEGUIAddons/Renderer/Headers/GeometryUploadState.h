@@ -4,6 +4,7 @@
 #ifndef DVD_GEOMETRY_UPLOAD_STATE_H_
 #define DVD_GEOMETRY_UPLOAD_STATE_H_
 
+#include "Core/TemplateLibraries/Headers/Vector.h"
 #include "Platform/Headers/PlatformDataTypes.h"
 
 namespace Divide
@@ -70,6 +71,52 @@ namespace Divide
         U64  _lastUploadFrame = U64_MAX;
         U32  _capacity        = 0u;
         bool _isPending       = false;
+    };
+
+    /// Owns the buffer that a CEGUI geometry buffer draws from, and the ones it outgrew in the last frame that needed more room
+    template<typename BufferPtr>
+    class GeometryBufferChain
+    {
+    public:
+        using Buffer = typename BufferPtr::element_type;
+
+        explicit GeometryBufferChain( BufferPtr buffer ) noexcept
+            : _current( MOV( buffer ) )
+        {
+        }
+
+        /// Call once per draw, also when nothing needs an upload. Afterwards the current buffer is ready for that upload.
+        template<typename Create>
+        void prepare( const GeometryUploadState::Upload& upload, const U64 frameNumber, Create&& create )
+        {
+            if ( frameNumber != _replacedFrame )
+            {
+                // Every draw and lock that points at these has been submitted. The GPU may still be reading them, but both
+                // backends hold on to the memory of a destroyed buffer until it is done.
+                _replaced.clear();
+            }
+            if ( upload._needsNewBuffer )
+            {
+                // An earlier view of this frame may have recorded a draw that points at the buffer, even without an upload
+                _replaced.push_back( MOV( _current ) );
+                _replacedFrame = frameNumber;
+                _current = create();
+            }
+            if ( upload._advancesRing )
+            {
+                _current->incQueue();
+            }
+        }
+
+        [[nodiscard]] Buffer& current() const noexcept
+        {
+            return *_current;
+        }
+
+    private:
+        vector<BufferPtr> _replaced;
+        BufferPtr         _current;
+        U64               _replacedFrame = U64_MAX;
     };
 } // namespace Divide
 

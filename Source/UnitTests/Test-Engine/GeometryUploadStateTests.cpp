@@ -5,6 +5,76 @@
 
 namespace Divide
 {
+    namespace
+    {
+        constexpr U32 EMPTY_SLOT = U32_MAX;
+
+        /// A buffer with the ring of a GPUBuffer. Slots hold the version of the geometry last written to them
+        struct RingBuffer
+        {
+            RingBuffer() noexcept { _slots.fill( EMPTY_SLOT ); }
+
+            void incQueue() noexcept { _slot = ( _slot + 1u ) % _slots.size(); }
+
+            // The length DVDGeometryBuffer gives its ring
+            std::array<U32, Config::MAX_FRAMES_IN_FLIGHT + 1u> _slots;
+            size_t _slot = 0u;
+        };
+        using RingBufferPtr = std::shared_ptr<RingBuffer>;
+
+        /// Draws geometry the way DVDGeometryBuffer does, and remembers what the current frame recorded
+        class GeometryDrawer
+        {
+          public:
+            void change( const U32 vertexCount )
+            {
+                _vertexCount = vertexCount;
+                ++_version;
+                _state.markChanged();
+            }
+
+            /// Returns the buffer that the draw points at. The frame does not own it.
+            [[nodiscard]] std::weak_ptr<RingBuffer> draw( const U64 frameNumber )
+            {
+                const GeometryUploadState::Upload upload = _state.next( _vertexCount, frameNumber );
+                _buffers.prepare( upload, frameNumber, [this]()
+                {
+                    RingBufferPtr buffer = std::make_shared<RingBuffer>();
+                    _created.push_back( buffer );
+                    return buffer;
+                } );
+                RingBuffer& buffer = _buffers.current();
+                if ( upload._isNeeded )
+                {
+                    buffer._slots[buffer._slot] = _version;
+                }
+                for ( const std::weak_ptr<RingBuffer>& created : _created )
+                {
+                    if ( created.lock().get() == &buffer )
+                    {
+                        return created;
+                    }
+                }
+                return {};
+            }
+
+            [[nodiscard]] size_t liveBuffers() const
+            {
+                return to_size( std::ranges::count_if( _created, []( const std::weak_ptr<RingBuffer>& buffer ) { return !buffer.expired(); } ) );
+            }
+
+            [[nodiscard]] U32 version() const noexcept { return _version; }
+
+          private:
+            RingBufferPtr _first = std::make_shared<RingBuffer>();
+            vector<std::weak_ptr<RingBuffer>> _created{ _first };
+            GeometryBufferChain<RingBufferPtr> _buffers{ MOV( _first ) };
+            GeometryUploadState _state{ 256u };
+            U32 _vertexCount = 0u;
+            U32 _version = 0u;
+        };
+    }
+
     TEST_CASE( "Geometry built from many pieces uploads once, at its first draw", "[gui][geometry-upload]" )
     {
         constexpr U32 verticesPerLetter = 6u;
@@ -110,5 +180,76 @@ namespace Divide
             lastReadFrame[slot] = frame;
         }
         CHECK( uploads == ( draw + drawsPerChange - 1u ) / drawsPerChange );
+    }
+
+    TEST_CASE( "A buffer that a frame already drew from survives its replacement in that frame", "[gui][geometry-upload]" )
+    {
+        GeometryDrawer geometry;
+        geometry.change( 6u );
+        const std::weak_ptr<RingBuffer> uploaded = geometry.draw( 1u );
+        const U32 firstVersion = geometry.version();
+
+        SECTION( "The frame drew it without an upload" )
+        {
+            const std::weak_ptr<RingBuffer> unchanged = geometry.draw( 2u );
+            geometry.change( 300u );
+            const std::weak_ptr<RingBuffer> grown = geometry.draw( 2u );
+
+            // Draws look up their slot when the frame is submitted
+            const RingBufferPtr first = unchanged.lock();
+            const RingBufferPtr second = grown.lock();
+            REQUIRE( first != nullptr );
+            REQUIRE( second != nullptr );
+            CHECK( first != second );
+            CHECK( first->_slots[first->_slot] == firstVersion );
+            CHECK( second->_slots[second->_slot] == geometry.version() );
+        }
+
+        SECTION( "The frame uploaded to it, then outgrew two buffers" )
+        {
+            geometry.change( 300u );
+            const std::weak_ptr<RingBuffer> second = geometry.draw( 1u );
+            geometry.change( 3000u );
+            const std::weak_ptr<RingBuffer> third = geometry.draw( 1u );
+            CHECK_FALSE( uploaded.expired() );
+            CHECK_FALSE( second.expired() );
+            CHECK_FALSE( third.expired() );
+        }
+
+        // Outgrown buffers do not outlive the next frame that draws, even if the geometry never changes again
+        CHECK( geometry.liveBuffers() > 1u );
+        DIVIDE_UNUSED( geometry.draw( 3u ) );
+        CHECK( geometry.liveBuffers() == 1u );
+    }
+
+    TEST_CASE( "Every draw of a frame finds its buffer and a written slot at submission", "[gui][geometry-upload]" )
+    {
+        // The geometry changes and grows at different draws of a frame
+        const U32 drawsPerChange = GENERATE( 1u, 2u, 3u, 5u, 7u );
+        const U32 viewCount = GENERATE( 1u, 2u, 4u );
+        CAPTURE( drawsPerChange, viewCount );
+
+        GeometryDrawer geometry;
+        U32 draw = 0u;
+        U32 vertexCount = 200u;
+        for ( U64 frame = 0u; frame < 64u; ++frame )
+        {
+            vector<std::weak_ptr<RingBuffer>> recorded;
+            for ( U32 view = 0u; view < viewCount; ++view, ++draw )
+            {
+                if ( draw % drawsPerChange == 0u )
+                {
+                    vertexCount += 60u;
+                    geometry.change( vertexCount );
+                }
+                recorded.push_back( geometry.draw( frame ) );
+            }
+            for ( const std::weak_ptr<RingBuffer>& drawn : recorded )
+            {
+                const RingBufferPtr buffer = drawn.lock();
+                REQUIRE( buffer != nullptr );
+                REQUIRE( buffer->_slots[buffer->_slot] != EMPTY_SLOT );
+            }
+        }
     }
 } // namespace Divide

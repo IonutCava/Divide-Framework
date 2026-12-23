@@ -101,8 +101,8 @@ protected:
     //! perform batch management operations prior to adding new geometry.
     void performBatchManagement();
     void updateMatrix() const;
-    //! makes an empty Divide specific geometry buffer with room for the capacity of the upload state
-    void createBuffer() const;
+    //! makes an empty Divide specific geometry buffer with room for this many vertices
+    [[nodiscard]] static Divide::GPUBuffer_uptr createBuffer( CEGUIRenderer& owner, Divide::U32 capacity );
     //! sends the vertices to the GPU if they changed since the last upload. Draws are the only callers.
     void uploadVertices() const;
 
@@ -120,9 +120,7 @@ protected:
     RenderEffect* _effect{nullptr};
     mutable Divide::GeometryUploadState _uploadState{INITIAL_VERTEX_CAPACITY};
     Divide::SamplerDescriptor _sampler{};
-    mutable Divide::GPUBuffer_uptr _gvd;
-    //! outgrown buffers that the current frame may still draw from
-    mutable Divide::vector<Divide::GPUBuffer_uptr> _replacedBuffers;
+    mutable Divide::GeometryBufferChain<Divide::GPUBuffer_uptr> _buffers;
     mutable glm::mat4 _matrix;
     mutable bool _matrixValid{false};
 };
