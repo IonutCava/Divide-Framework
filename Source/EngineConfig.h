@@ -546,8 +546,8 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
-/// e.g. For TARGET_FRAME_RATE = 60, TICK_DIVISOR = 2 => update at 30Hz, render at 60Hz.
-constexpr U8 TICK_DIVISOR = 2u;
+/// TICK_DIVISOR = 1 ticks at the target frame rate (60Hz). See Docs/Decisions/0046-fixed-tick-rate.md.
+constexpr U8 TICK_DIVISOR = 1u;
 
 /// The minimum threshold needed for a threaded loop to use sleep. Update intervals below this threshold will not use sleep!
 constexpr U16 MIN_SLEEP_THRESHOLD_MS = 5u;

@@ -640,6 +640,30 @@ void Kernel::onLoop()
     }
 }
 
+void Kernel::recordSimulationPerf( const U64 frameTickUS )
+{
+    // Means per simulated frame over the interval, then reset. Frozen and minimised frames run no ticks and are not counted.
+    constexpr U32 LOG_INTERVAL = 64u;
+
+    _simulationPerf._totalUS += frameTickUS;
+    _simulationPerf._maxFrameUS = std::max( _simulationPerf._maxFrameUS, frameTickUS );
+    if ( ++_simulationPerf._frames < LOG_INTERVAL )
+    {
+        return;
+    }
+
+    const SimulationPerfCounters& perf = _simulationPerf;
+    Console::printfn( "[PerfMetrics] simulation frames={} ticks={} tickHz={} frameMS mean={:.3f} max={:.3f} tickMS mean={:.3f} max={:.3f}",
+                      perf._frames,
+                      perf._ticks,
+                      TICKS_PER_SECOND,
+                      Time::MicrosecondsToMilliseconds<D64>( perf._totalUS ) / to_D64( perf._frames ),
+                      Time::MicrosecondsToMilliseconds<D64>( perf._maxFrameUS ),
+                      perf._ticks > 0u ? Time::MicrosecondsToMilliseconds<D64>( perf._totalUS ) / to_D64( perf._ticks ) : 0.0,
+                      Time::MicrosecondsToMilliseconds<D64>( perf._maxTickUS ) );
+    _simulationPerf = {};
+}
+
 bool Kernel::mainLoopScene(FrameEvent& evt)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
@@ -683,7 +707,11 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
             _timingData.updateLoops(0u);
 
-            constexpr U8 MAX_FRAME_SKIP = 4u;
+            // At 60 Hz, six ticks keep the simulation in real time down to 10 fps; below that it slows down rather than
+            // spending ever longer frames catching up
+            constexpr U8 MAX_FRAME_SKIP = 6u;
+            const bool measureTicks = RenderSmokeTest::PerfModeRequested();
+            U64 frameTickUS = 0u;
 
             {
                 PROFILE_SCOPE("GUI Update", Profiler::Category::IO );
@@ -707,6 +735,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 PROFILE_SCOPE("Run Update Loop", Profiler::Category::IO);
                 // Everything inside here should use fixed timesteps, apart from GFX updates which should use both!
                 // Some things (e.g. tonemapping) need to resolve even if the simulation is paused (might not remain true in the future)
+                const auto tickStart = measureTicks ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 
                 if (_timingData.updateLoops() == 0u)
                 {
@@ -738,6 +767,14 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 }
 
+                if ( measureTicks ) [[unlikely]]
+                {
+                    const U64 tickUS = to_U64( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - tickStart ).count() );
+                    frameTickUS += tickUS;
+                    _simulationPerf._maxTickUS = std::max( _simulationPerf._maxTickUS, tickUS );
+                    ++_simulationPerf._ticks;
+                }
+
                 _timingData.updateLoops(_timingData.updateLoops() + 1u);
                 _timingData.accumulator(_timingData.accumulator() - FIXED_UPDATE_RATE_US);
                 cameraSimTicksThisFrame = _timingData.updateLoops();
@@ -752,6 +789,11 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     _timingData.accumulator(FIXED_UPDATE_RATE_US);
                     break;
                 }
+            }
+
+            if ( measureTicks ) [[unlikely]]
+            {
+                recordSimulationPerf( frameTickUS );
             }
         }
     }
