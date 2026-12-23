@@ -590,7 +590,8 @@ void main(void) {
 void main(void) {
 
 #if defined( RELIEF_FORWARD_ONLY )
-    // No screen-space pass reads this surface, so the colour pass marches once and derives its own normal and roughness.
+    // Reflections and ambient occlusion are off, so only the colour pass marches and derives the relief normal and
+    // roughness. Contact traces for local shadows still read this normal and accept the smooth surface.
     writeGBuffer( GetTerrainSurfaceNormalWV(), 1.f );
 #else
     const vec4 normalWVAndRoughness = GetTerrainNormalWVAndRoughness();
