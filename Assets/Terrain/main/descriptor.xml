@@ -55,11 +55,12 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     <grassMap channelMask="8">alpha_maps_Alpha2.png</grassMap>
     <!--
     How the grass meets the ground. The lowest rootHeight of every card (a share of its height) fades into the ground's colour
-    by rootStrength, shaded by rootOcclusion. Where grass grows but thins out with distance the ground takes the tint colour
-    (as the terrain's albedo maps store colour) by tintStrength, fading in between tintStart and tintEnd as fractions of the
-    grass draw distance.
+    by rootStrength, shaded by rootOcclusion. Small clumps sink a little, and footLift moves their picture up by that share of
+    the buried part, so the blades' uneven feet meet the ground. Where grass grows but thins out with distance the ground takes
+    the tint colour (as the terrain's albedo maps store colour) by tintStrength, fading in between tintStart and tintEnd as
+    fractions of the grass draw distance.
     -->
-    <groundBlend rootHeight="0.22" rootStrength="0.9" rootOcclusion="0.3" tintRed="0.13" tintGreen="0.21" tintBlue="0.04" tintStrength="0.8" tintStart="0.35" tintEnd="0.95"/>
+    <groundBlend rootHeight="0.22" rootStrength="0.9" rootOcclusion="0.3" footLift="1" tintRed="0.13" tintGreen="0.21" tintBlue="0.04" tintStrength="0.8" tintStart="0.35" tintEnd="0.95"/>
     <!--
     Where grass clumps stand and how they differ. Each clump moves up to jitter metres from its pattern point along each
     ground axis. Patches patchSize metres across grow up to patchVariation (a share of the billboard's scale) taller than

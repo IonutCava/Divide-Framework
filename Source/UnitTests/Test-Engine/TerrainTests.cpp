@@ -2070,6 +2070,7 @@ namespace Divide
             CHECK( settings._rootHeight == Catch::Approx( defaults._rootHeight ) );
             CHECK( settings._rootStrength == Catch::Approx( defaults._rootStrength ) );
             CHECK( settings._rootOcclusion == Catch::Approx( defaults._rootOcclusion ) );
+            CHECK( settings._footLift == Catch::Approx( 0.f ) );
             CHECK( settings._tintColour == defaults._tintColour );
             CHECK( settings._tintStrength == Catch::Approx( defaults._tintStrength ) );
             CHECK( settings._tintStart == Catch::Approx( defaults._tintStart ) );
@@ -2080,11 +2081,13 @@ namespace Divide
         {
             XML::Document node;
             UnitTests::PutXML( node.root(), "groundBlend@rootHeight", 0.5f );
+            UnitTests::PutXML( node.root(), "groundBlend@footLift", 0.6f );
             UnitTests::PutXML( node.root(), "groundBlend@tintGreen", 0.75f );
             UnitTests::PutXML( node.root(), "groundBlend@tintStart", 0.25f );
             UnitTests::PutXML( node.root(), "groundBlend@tintEnd", 0.5f );
             const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
             CHECK( settings._rootHeight == Catch::Approx( 0.5f ) );
+            CHECK( settings._footLift == Catch::Approx( 0.6f ) );
             CHECK( settings._rootStrength == Catch::Approx( defaults._rootStrength ) );
             CHECK( settings._tintColour.r == Catch::Approx( defaults._tintColour.r ) );
             CHECK( settings._tintColour.g == Catch::Approx( 0.75f ) );
@@ -2098,11 +2101,13 @@ namespace Divide
             UnitTests::PutXML( node.root(), "groundBlend@rootHeight", 0.f );
             UnitTests::PutXML( node.root(), "groundBlend@rootStrength", 4.f );
             UnitTests::PutXML( node.root(), "groundBlend@rootOcclusion", -1.f );
+            UnitTests::PutXML( node.root(), "groundBlend@footLift", 2.f );
             UnitTests::PutXML( node.root(), "groundBlend@tintStrength", "strong" );
             const GrassGroundBlendSettings settings = ReadGrassGroundBlend( node.root(), "test" );
             CHECK( settings._rootHeight == Catch::Approx( GrassGroundBlendSettings::MIN_ROOT_HEIGHT ) );
             CHECK( settings._rootStrength == Catch::Approx( 1.f ) );
             CHECK( settings._rootOcclusion == Catch::Approx( 0.f ) );
+            CHECK( settings._footLift == Catch::Approx( 1.f ) );
             CHECK( settings._tintStrength == Catch::Approx( defaults._tintStrength ) );
         }
 

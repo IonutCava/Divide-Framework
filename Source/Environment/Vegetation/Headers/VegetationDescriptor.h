@@ -325,6 +325,9 @@ struct GrassGroundBlendSettings
     F32 _rootStrength = 0.9f;
     /// How much the blades around a root shade it, 0 to 1
     F32 _rootOcclusion = 0.3f;
+    /// Small clumps sink a little into the ground. How far their picture moves up the card in return, as a share of the
+    /// buried part, 0 to 1. At 1 the blades' uneven feet show at the ground instead of under it.
+    F32 _footLift = 0.f;
     /// How much of the tint colour the ground takes at full coverage, 0 to 1
     F32 _tintStrength = 0.8f;
     /// The tint fades in between these fractions of the grass draw distance, and the roots' fade lets go over the same band

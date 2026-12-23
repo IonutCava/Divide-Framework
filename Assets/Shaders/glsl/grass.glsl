@@ -33,6 +33,7 @@ layout(location = ATTRIB_FREE_START + 5) flat out vec3  _groundTint;
 // xy: world XZ of the ground colour map's first corner. zw: one over its world size.
 uniform vec4 dvd_grassGroundUV;
 // x: share of the card's height that fades into the ground. y: strength of the fade at the root. z: contact occlusion at the root.
+// w: share of the card's buried foot by which its picture moves up.
 uniform vec4 dvd_grassRootBlend;
 // Camera distances between which the foot's fade lets go, because the ground there takes the grass's colour instead
 uniform vec2 dvd_grassRootFade;
@@ -51,6 +52,15 @@ uniform vec4 dvd_grassLayerHeight[GRASS_LAYER_BEND_VECTORS];
 #define GRASS_HEIGHT_STRETCH_MAX 1.15f
 // How far the normal leans out towards a card's edges, so each clump shades like a rounded tuft rather than flat cards
 #define GRASS_NORMAL_ROUNDING 0.6f
+
+// The height in the card's picture that a vertex shows. The picture starts at the blades' uneven feet, which a sunken card
+// would bury, leaving the ground to cut its solid middle in a straight line. Moving the picture up to the ground keeps the
+// tips where they are. Heights below the picture are negative and show the sampler's transparent border. The result is
+// linear in cardFraction, so every LoD draws the same picture.
+float grassFootPictureHeight(in float cardFraction, in float sink, in float cardHeight) {
+    const float buried = min(dvd_grassRootBlend.w * sink / max(cardHeight, 1e-4f), 0.5f);
+    return cardFraction - (1.f - cardFraction) * buried / (1.f - buried);
+}
 
 // What turns a card's surface, gathered once per vertex and evaluated at every row the bend traces
 struct GrassBend {
@@ -217,10 +227,13 @@ void main() {
     const bool animate = nearLoD && cardFraction > 0.f;
 #endif //!VEGETATION_WIND_DISABLED
 
-    dvd_Vertex.y *= heightStretch * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
+    const float layerHeight = heightStretch * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
+    dvd_Vertex.y *= layerHeight;
     dvd_Vertex.xyz *= scale;
     // Small clumps sink a little. Large ones stay rooted instead of rising off the ground.
-    dvd_Vertex.y -= max(1.f - scale, 0.f) * scale * 0.25f;
+    const float sink = max(1.f - scale, 0.f) * scale * 0.25f;
+    dvd_Vertex.y -= sink;
+    VAR._texCoord.t = grassFootPictureHeight(cardFraction, sink, scale * layerHeight);
     // The card's foot follows the ground. Its blades grow along the clump's axis, turned towards straight up on a slope.
     const vec3 axis = QuaternionRotate(data.orientationQuad, vec3(0.f, 1.f, 0.f));
     const vec3 growth = grassGrowthDirection(axis);
