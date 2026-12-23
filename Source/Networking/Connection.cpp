@@ -347,6 +347,15 @@ namespace Divide::Networking
         return _waitingPackets.load() > 0u;
     }
 
+    void Connection::onPacketHandled( const NetworkPacket& packet )
+    {
+        if ( packet.isMalformed() && !_isMalformedPacketLogged )
+        {
+            _isMalformedPacketLogged = true;
+            Console::errorfn( LOCALE_STR( "NETWORK_MALFORMED_PACKET" ), to_base( packet.header()._opCode ), id() );
+        }
+    }
+
     bool Connection::acceptsHeader( const NetworkPacket::Header& header )
     {
         const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( header._opCode, _ownerType == Owner::SERVER ? PacketSender::CLIENT : PacketSender::SERVER );
