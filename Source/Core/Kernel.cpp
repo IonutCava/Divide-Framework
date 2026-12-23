@@ -1319,6 +1319,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.rendering.MSAASamples = msaaSamples;
         }
+        if ( const U8 quality = RenderSmokeTest::RequestedParallaxQuality(); quality != RenderSmokeTest::PARALLAX_QUALITY_FROM_CONFIG )
+        {
+            config.rendering.parallax.quality = quality;
+        }
     }
 
 #if DVD_ALLOCATION_TRACKING
