@@ -7,6 +7,10 @@
 #include "Environment/Sky/Headers/Sky.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
+#define SKY_SATURATE(X) std::clamp((X), 0.f, 1.f)
+#define SKY_SMOOTHSTEP(LO, HI, X) SkyTestSmoothStep((LO), (HI), (X))
+#include "../../../Assets/Shaders/glsl/common/skyTwilight.cmn"
+
 namespace Divide
 {
     namespace Attorney
@@ -25,6 +29,12 @@ namespace Divide
 
     namespace
     {
+        [[nodiscard]] F32 SkyTestSmoothStep( const F32 edge0, const F32 edge1, const F32 x ) noexcept
+        {
+            const F32 t = SKY_SATURATE( (x - edge0) / (edge1 - edge0) );
+            return t * t * (3.f - 2.f * t);
+        }
+
         [[nodiscard]] XML::Document MakeTunedSkyXML()
         {
             XML::Document input;
@@ -122,6 +132,41 @@ namespace Divide
         XML::Document resaved;
         reloaded.saveToXML( resaved.root() );
         CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
+    }
+
+    TEST_CASE( "The sky's day and night pictures fade with the sun and never switch", "[sky]" )
+    {
+        const auto weightsAt = []( const F32 altitudeDegrees )
+        {
+            const F32 night = SKY_NIGHT_WEIGHT( std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ altitudeDegrees } ).value ) );
+            return std::pair{ SKY_DAY_PICTURE_WEIGHT( night ), SKY_NIGHT_PICTURE_WEIGHT( night ) };
+        };
+
+        // The full day keeps its picture and the full night its own, untouched by the fade
+        for ( const F32 altitude : { 90.f, 45.f, 10.f, 8.7f } )
+        {
+            CAPTURE( altitude );
+            CHECK( weightsAt( altitude ) == std::pair{ 1.f, 0.f } );
+        }
+        for ( const F32 altitude : { -1.2f, -5.f, -15.f, -90.f } )
+        {
+            CAPTURE( altitude );
+            CHECK( weightsAt( altitude ) == std::pair{ 0.f, 1.f } );
+        }
+
+        // A quarter of a degree is one frame of the fastest day change in use
+        constexpr F32 STEP = 0.25f;
+        F32 largest = 0.f;
+        U32 wrongWay = 0u;
+        for ( F32 altitude = 15.f; altitude > -15.f; altitude -= STEP )
+        {
+            const auto [day, night]         = weightsAt( altitude );
+            const auto [nextDay, nextNight] = weightsAt( altitude - STEP );
+            largest   = std::max( { largest, std::abs( nextDay - day ), std::abs( nextNight - night ) } );
+            wrongWay += nextDay > day || nextNight < night ? 1u : 0u;
+        }
+        CHECK( wrongWay == 0u );
+        CHECK( largest < 0.12f );
     }
 
 } //namespace Divide
