@@ -31,6 +31,7 @@
 #include "../../../Assets/Shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
+#include <set>
 #include <glm/common.hpp>
 
 namespace Divide
@@ -1918,41 +1919,112 @@ namespace Divide
         CHECK_FALSE(TryReuseShadowLayers(layers, 20, 4u, 4u, 3u));
     }
 
-    TEST_CASE( "Every directional light fits the configured CSM layers", "[lighting][shadows][csm]" )
+    TEST_CASE( "Every directional light and local player fits the CSM slots", "[lighting][shadows][csm][split-screen]" )
     {
         constexpr U8 MAX_CASCADES = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
         constexpr U8 LIGHT_COUNT  = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS;
+        constexpr U8 PLAYER_COUNT = Config::MAX_LOCAL_PLAYER_COUNT;
         STATIC_CHECK( CSMCascadeCount( 0u, MAX_CASCADES ) == 1u );
         STATIC_CHECK( CSMCascadeCount( U8_MAX, MAX_CASCADES ) == MAX_CASCADES );
 
         struct Layer
         {
+            I64 _owner = -1;
             U8 _lifetime = ShadowMap::MAX_SHADOW_FRAME_LIFETIME;
         };
 
         for ( U8 splitCount = 1u; splitCount <= MAX_CASCADES; ++splitCount )
         {
-            CAPTURE( splitCount );
-            const U8 cascades = CSMCascadeCount( splitCount, MAX_CASCADES );
-            REQUIRE( cascades == splitCount );
-
-            std::array<Layer, ShadowMap::CSM_LAYER_COUNT> storage{};
-            const size_t layerCount = ShadowMap::CSMLayerCount( cascades );
-            REQUIRE( layerCount <= storage.size() );
-            const std::span<Layer> layers{ storage.data(), layerCount };
-            const size_t count = ShadowReservationCount( cascades, cascades, true );
-            REQUIRE( count == cascades );
-            for ( U8 light = 0u; light < LIGHT_COUNT; ++light )
+            for ( U8 lights = 1u; lights <= LIGHT_COUNT; ++lights )
             {
-                const size_t offset = FindAvailableShadowLayers( layers, count, ShadowMap::MAX_SHADOW_FRAME_LIFETIME );
-                REQUIRE( offset != layers.size() );
-                for ( Layer& layer : layers.subspan( offset, count ) )
+                for ( U8 players = 1u; players <= PLAYER_COUNT; ++players )
                 {
-                    layer._lifetime = 0u;
+                    CAPTURE( splitCount, lights, players );
+                    const U8 cascades = CSMCascadeCount( splitCount, MAX_CASCADES );
+                    const CSMSlotLayout layout = ComputeCSMSlotLayout( lights, players, cascades, 2048u,
+                                                                       Config::Lighting::MIN_CSM_SLOTS,
+                                                                       Config::Lighting::MIN_CSM_SLOT_RESOLUTION );
+                    REQUIRE( layout.layerCount() <= ShadowMap::CSM_LAYER_COUNT );
+
+                    std::array<Layer, ShadowMap::CSM_LAYER_COUNT> storage{};
+                    const std::span<Layer> layers{ storage.data(), layout.layerCount() };
+                    const size_t count = ShadowReservationCount( cascades, layout._cascadesPerSlot, true );
+                    REQUIRE( count == cascades );
+                    for ( U8 light = 0u; light < lights; ++light )
+                    {
+                        for ( U8 view = 0u; view < players; ++view )
+                        {
+                            const size_t offset = FindAvailableShadowLayers( layers, count, ShadowMap::MAX_SHADOW_FRAME_LIFETIME );
+                            REQUIRE( offset != layers.size() );
+                            for ( Layer& layer : layers.subspan( offset, count ) )
+                            {
+                                layer = { ShadowLayerOwner( light, view, PLAYER_COUNT ), 0u };
+                            }
+                        }
+                    }
+                    // Every pair owns its own layers.
+                    for ( U8 light = 0u; light < lights; ++light )
+                    {
+                        for ( U8 view = 0u; view < players; ++view )
+                        {
+                            const I64 owner = ShadowLayerOwner( light, view, PLAYER_COUNT );
+                            CHECK( std::ranges::count_if( layers, [owner]( const Layer& layer ) { return layer._owner == owner; } ) == cascades );
+                        }
+                    }
                 }
             }
-            CHECK( FindAvailableShadowLayers( layers, 1u, ShadowMap::MAX_SHADOW_FRAME_LIFETIME ) == layers.size() );
         }
+    }
+
+    TEST_CASE( "CSM slots double and halve their resolution as local players join", "[lighting][shadows][csm][split-screen]" )
+    {
+        constexpr U8 MIN_SLOTS = 2u;
+        constexpr U16 FLOOR = 512u;
+        // One player uses one of the two slots; the second player takes the spare.
+        STATIC_CHECK( ComputeCSMSlotLayout( 1u, 1u, 4u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 2048u, 2u, 4u } );
+        STATIC_CHECK( ComputeCSMSlotLayout( 1u, 2u, 4u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 2048u, 2u, 4u } );
+        // A third player doubles the slots at half resolution, and the fourth takes the new spare.
+        STATIC_CHECK( ComputeCSMSlotLayout( 1u, 3u, 4u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 1024u, 4u, 4u } );
+        STATIC_CHECK( ComputeCSMSlotLayout( 1u, 4u, 4u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 1024u, 4u, 4u } );
+        // Lights count like players.
+        STATIC_CHECK( ComputeCSMSlotLayout( 2u, 2u, 4u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 1024u, 4u, 4u } );
+        STATIC_CHECK( ComputeCSMSlotLayout( 2u, 4u, 4u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 512u, 8u, 4u } );
+        // The cascade count rides along and does not change the slots.
+        STATIC_CHECK( ComputeCSMSlotLayout( 1u, 3u, 2u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 1024u, 4u, 2u } );
+        STATIC_CHECK( ComputeCSMSlotLayout( 1u, 3u, 2u, 2048u, MIN_SLOTS, FLOOR ).layerCount() == 8u );
+        // The floor stops the halving, and a configured resolution below it is kept.
+        STATIC_CHECK( ComputeCSMSlotLayout( 2u, 4u, 4u, 1024u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 512u, 8u, 4u } );
+        STATIC_CHECK( ComputeCSMSlotLayout( 1u, 4u, 4u, 256u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 256u, 4u, 4u } );
+        // No light or player still keeps the minimum layout.
+        STATIC_CHECK( ComputeCSMSlotLayout( 0u, 0u, 3u, 2048u, MIN_SLOTS, FLOOR ) == CSMSlotLayout{ 2048u, 2u, 3u } );
+
+        // Above the floor, adding slots never takes more memory than the minimum layout.
+        constexpr U64 minimumTexels = U64{ MIN_SLOTS } * 2048u * 2048u;
+        for ( U8 lights = 1u; lights <= Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS; ++lights )
+        {
+            for ( U8 players = 1u; players <= Config::MAX_LOCAL_PLAYER_COUNT; ++players )
+            {
+                CAPTURE( lights, players );
+                const CSMSlotLayout layout = ComputeCSMSlotLayout( lights, players, 4u, 2048u, MIN_SLOTS, FLOOR );
+                CHECK( layout._slotCount >= lights * players );
+                CHECK( isPowerOfTwo( layout._slotCount ) );
+                CHECK( U64{ layout._slotCount } * layout._resolution * layout._resolution <= minimumTexels );
+            }
+        }
+    }
+
+    TEST_CASE( "Each local player owns its own layers of a directional light", "[lighting][shadows][csm][split-screen]" )
+    {
+        constexpr U8 VIEWS = Config::MAX_LOCAL_PLAYER_COUNT;
+        std::set<I64> owners;
+        for ( I64 guid = 0; guid < 16; ++guid )
+        {
+            for ( U8 view = 0u; view < VIEWS; ++view )
+            {
+                CHECK( owners.insert( ShadowLayerOwner( guid, view, VIEWS ) ).second );
+            }
+        }
+        CHECK( ShadowLayerOwner( 7, 0u, VIEWS ) != ShadowLayerOwner( 7, 1u, VIEWS ) );
     }
 
     TEST_CASE("Shadow slots cover the budget and repack cached lights safely", "[lighting][shadows]")

@@ -47,48 +47,145 @@ namespace Divide
 
     inline F32 Light::distanceSquared( const float3& pos ) const noexcept { return positionCache().distanceSquared( pos ); }
 
-    inline const Light::ShadowProperties& Light::getShadowProperties() const noexcept { return _shadowProperties; }
+    inline Light::ShadowView& Light::activeShadowView() noexcept { return _shadowViews[_shadowView]; }
 
-    inline const mat4<F32>& Light::getShadowVPMatrix( const U8 index ) const noexcept { DIVIDE_ASSERT( index < 6 ); return _shadowProperties._lightVP[index]; }
+    inline const Light::ShadowView& Light::activeShadowView() const noexcept { return _shadowViews[_shadowView]; }
 
-    inline F32 Light::getShadowFloatValues( const U8 index ) const noexcept { DIVIDE_ASSERT( index < 6 ); return _shadowProperties._lightPosition[index].w; }
+    inline const Light::ShadowProperties& Light::getShadowProperties() const noexcept { return activeShadowView()._properties; }
 
-    inline const float4& Light::getShadowLightPos( const U8 index ) const noexcept { DIVIDE_ASSERT( index < 6 ); return _shadowProperties._lightPosition[index]; }
+    inline const mat4<F32>& Light::getShadowVPMatrix( const U8 index ) const noexcept { DIVIDE_ASSERT( index < 6 ); return getShadowProperties()._lightVP[index]; }
 
-    inline void Light::setShadowVPMatrix( const U8 index, const mat4<F32>& newValue ) noexcept { DIVIDE_ASSERT( index < 6 ); _shadowProperties._lightVP[index].set( newValue ); _shadowProperties._dirty = true; }
+    inline F32 Light::getShadowFloatValues( const U8 index ) const noexcept { DIVIDE_ASSERT( index < 6 ); return getShadowProperties()._lightPosition[index].w; }
 
-    inline void Light::setShadowFloatValue( const U8 index, const F32 newValue ) noexcept { DIVIDE_ASSERT( index < 6 ); _shadowProperties._lightPosition[index].w = newValue; _shadowProperties._dirty = true; }
+    inline const float4& Light::getShadowLightPos( const U8 index ) const noexcept { DIVIDE_ASSERT( index < 6 ); return getShadowProperties()._lightPosition[index]; }
 
-    inline void Light::setShadowLightPos( const U8 index, const float3& newValue ) noexcept { _shadowProperties._lightPosition[index].xyz = newValue; _shadowProperties._dirty = true; }
+    inline void Light::setShadowVPMatrix( const U8 index, const mat4<F32>& newValue ) noexcept
+    {
+        DIVIDE_ASSERT( index < 6 );
+        ShadowProperties& properties = activeShadowView()._properties;
+        properties._lightVP[index].set( newValue );
+        properties._dirty = true;
+    }
+
+    inline void Light::setShadowFloatValue( const U8 index, const F32 newValue ) noexcept
+    {
+        DIVIDE_ASSERT( index < 6 );
+        ShadowProperties& properties = activeShadowView()._properties;
+        properties._lightPosition[index].w = newValue;
+        properties._dirty = true;
+    }
+
+    inline void Light::setShadowLightPos( const U8 index, const float3& newValue ) noexcept
+    {
+        ShadowProperties& properties = activeShadowView()._properties;
+        properties._lightPosition[index].xyz = newValue;
+        properties._dirty = true;
+    }
 
     inline void Light::setShadowArrayOffset( const U16 offset ) noexcept {
         if ( getShadowArrayOffset() != offset )
         {
-            _shadowProperties._lightDetails.y = offset == ALL_LAYERS ? -1.f : to_F32( offset );
-            _shadowProperties._dirty = true;
+            ShadowProperties& properties = activeShadowView()._properties;
+            properties._lightDetails.y = offset == ALL_LAYERS ? -1.f : to_F32( offset );
+            properties._dirty = true;
         }
     }
 
     inline void Light::cleanShadowProperties() noexcept
     {
-        _shadowProperties._dirty = false;
-        staticShadowsDirty( false );
-        dynamicShadowsDirty( false );
-        shadowLayersDirty( 0u );
-        pendingShadowCascades( 0u );
-        dynamicShadowLayersDirty( 0u );
-        shadowViewDirty( false );
+        ShadowView& view = activeShadowView();
+        view._properties._dirty = false;
+        view._staticDirty = false;
+        view._dynamicDirty = false;
+        view._layersDirty = 0u;
+        view._pendingCascades = 0u;
+        view._dynamicLayersDirty = 0u;
+        view._viewDirty = false;
     }
 
     inline U16 Light::getShadowArrayOffset() const noexcept
     {
-        if ( _shadowProperties._lightDetails.y < 0.f )
+        const F32 offset = getShadowProperties()._lightDetails.y;
+        if ( offset < 0.f )
         {
             return ALL_LAYERS;
         }
 
-        return to_U16( _shadowProperties._lightDetails.y );
+        return to_U16( offset );
     }
+
+    inline void Light::shadowView( const U8 view ) noexcept
+    {
+        DIVIDE_ASSERT( view < _shadowViews.size() );
+        _shadowView = view;
+        // Bias and strength are edited once for every view.
+        float4& details = activeShadowView()._properties._lightDetails;
+        details.x = _shadowDetails.x;
+        details.z = _shadowDetails.z;
+        details.w = _shadowDetails.w;
+    }
+
+    inline U8 Light::shadowView() const noexcept { return _shadowView; }
+
+    inline U8 Light::shadowViewCount() const noexcept { return to_U8( _shadowViews.size() ); }
+
+    inline void Light::invalidateShadows() noexcept
+    {
+        for ( ShadowView& view : _shadowViews )
+        {
+            view._staticDirty = true;
+            view._dynamicDirty = true;
+        }
+    }
+
+    inline void Light::clearShadowArrayOffsets() noexcept
+    {
+        for ( ShadowView& view : _shadowViews )
+        {
+            view._properties._lightDetails.y = -1.f;
+            view._properties._dirty = true;
+        }
+    }
+
+    inline bool Light::hasShadowArrayOffset() const noexcept
+    {
+        for ( const ShadowView& view : _shadowViews )
+        {
+            if ( view._properties._lightDetails.y >= 0.f )
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    inline bool Light::staticShadowsDirty() const noexcept { return activeShadowView()._staticDirty; }
+
+    inline void Light::staticShadowsDirty( const bool state ) noexcept { activeShadowView()._staticDirty = state; }
+
+    inline bool Light::dynamicShadowsDirty() const noexcept { return activeShadowView()._dynamicDirty; }
+
+    inline void Light::dynamicShadowsDirty( const bool state ) noexcept { activeShadowView()._dynamicDirty = state; }
+
+    inline U32 Light::shadowLayersDirty() const noexcept { return activeShadowView()._layersDirty; }
+
+    inline void Light::shadowLayersDirty( const U32 mask ) noexcept { activeShadowView()._layersDirty = mask; }
+
+    inline U32 Light::pendingShadowCascades() const noexcept { return activeShadowView()._pendingCascades; }
+
+    inline void Light::pendingShadowCascades( const U32 mask ) noexcept { activeShadowView()._pendingCascades = mask; }
+
+    inline U32 Light::dynamicShadowLayersDirty() const noexcept { return activeShadowView()._dynamicLayersDirty; }
+
+    inline void Light::dynamicShadowLayersDirty( const U32 mask ) noexcept { activeShadowView()._dynamicLayersDirty = mask; }
+
+    inline U32 Light::dynamicShadowLayers() const noexcept { return activeShadowView()._dynamicLayers; }
+
+    inline void Light::dynamicShadowLayers( const U32 mask ) noexcept { activeShadowView()._dynamicLayers = mask; }
+
+    inline bool Light::shadowViewDirty() const noexcept { return activeShadowView()._viewDirty; }
+
+    inline void Light::shadowViewDirty( const bool state ) noexcept { activeShadowView()._viewDirty = state; }
 
 } //namespace Divide
 

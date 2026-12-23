@@ -292,6 +292,29 @@ bool RenderTarget::resize(const U16 width, const U16 height)
     return false;
 }
 
+bool RenderTarget::resizeLayers(const U16 width, const U16 height, const U16 layerCount)
+{
+    DIVIDE_ASSERT(layerCount > 0u);
+
+    bool changed = _descriptor._resolution != vec2<U16>(width, height);
+    for (InternalRTAttachmentDescriptor& attDesc : _descriptor._attachments)
+    {
+        if (IsArrayTexture(attDesc._texDescriptor._texType) && attDesc._texDescriptor._layerCount != layerCount)
+        {
+            attDesc._texDescriptor._layerCount = layerCount;
+            changed = true;
+        }
+    }
+
+    if (changed)
+    {
+        _descriptor._resolution.set(width, height);
+        return create();
+    }
+
+    return false;
+}
+
 U8 RenderTarget::getSampleCount() const noexcept
 {
     return _descriptor._msaaSamples;

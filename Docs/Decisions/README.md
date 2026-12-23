@@ -40,6 +40,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
 - [0047 · Per-cascade directional shadow refresh](0047-per-cascade-shadow-refresh.md)
+- [0053 · Split-screen shadow cache slots](0053-split-screen-shadow-slots.md)
 
 ## Recording a decision
 
