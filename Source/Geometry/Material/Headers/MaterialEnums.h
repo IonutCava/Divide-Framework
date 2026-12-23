@@ -65,9 +65,22 @@ namespace Divide {
         SHADOW_PENUMBRA,
         VOLUMETRIC_SCATTERING,
         DECAL_HEATMAP,
+        PARALLAX_HEIGHT,
+        PARALLAX_DEPTH,
+        PARALLAX_STEPS,
+        PARALLAX_SHADOW,
+        PARALLAX_OVERDRAW,
+        PARALLAX_METRICS,
+        PARALLAX_SOURCES,
         LOD_LEVELS,
         COUNT
     };
+    // Data views must survive the screen copy without post-processing.
+    [[nodiscard]] constexpr bool DebugViewEncodesData( const MaterialDebugFlag flag ) noexcept
+    {
+        return flag == MaterialDebugFlag::PARALLAX_METRICS || flag == MaterialDebugFlag::PARALLAX_SOURCES;
+    }
+
     namespace Names {
         static const char* materialDebugFlag[] = {
             "ALBEDO",
@@ -100,6 +113,13 @@ namespace Divide {
             "SHADOW_PENUMBRA",
             "VOLUMETRIC_SCATTERING",
             "DECAL_HEATMAP",
+            "PARALLAX_HEIGHT",
+            "PARALLAX_DEPTH",
+            "PARALLAX_STEPS",
+            "PARALLAX_SHADOW",
+            "PARALLAX_OVERDRAW",
+            "PARALLAX_METRICS",
+            "PARALLAX_SOURCES",
             "LOD_LEVELS",
             "NONE"
         };

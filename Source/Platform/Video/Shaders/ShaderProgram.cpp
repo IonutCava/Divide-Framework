@@ -1106,11 +1106,19 @@ namespace Divide
 
         AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define SHADING_COUNT {}", to_base( ShadingMode::COUNT ) ) );
 
+        Str<256> dataViewTest = "#define DEBUG_ENCODES_DATA(V) (false";
         for ( U8 i = 0u; i < to_U8( MaterialDebugFlag::COUNT ) + 1u; ++i )
         {
             const MaterialDebugFlag flag = static_cast<MaterialDebugFlag>(i);
             AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define DEBUG_{} {}", TypeUtil::MaterialDebugFlagToString( flag ), i ) );
+            if ( DebugViewEncodesData( flag ) )
+            {
+                dataViewTest.append( " || (V) == DEBUG_" );
+                dataViewTest.append( TypeUtil::MaterialDebugFlagToString( flag ) );
+            }
         }
+        dataViewTest.append( ")" );
+        AppendToShaderHeader( ShaderType::FRAGMENT, dataViewTest.c_str() );
 
         AppendToShaderHeader( ShaderType::COUNT, "#if defined(PRE_PASS) || defined(SHADOW_PASS)" );
         AppendToShaderHeader( ShaderType::COUNT, "#   define DEPTH_PASS" );

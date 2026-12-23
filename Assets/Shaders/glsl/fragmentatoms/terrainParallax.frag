@@ -123,6 +123,14 @@ vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade 
     ray._dUVdx = vec2( widthUV, 0.f );
     ray._dUVdy = vec2( 0.f, widthUV );
     const ParallaxHit hit = terrainMarch( ray );
+#if defined( MATERIAL_DEBUG_VIEWS )
+    if ( ray._steps > 0 )
+    {
+        recordReliefWork( g_secondHeightWeight > 0.f ? 3 : 2 );
+        g_terrainSources = g_heightLayers;
+        recordReliefHit( hit._t );
+    }
+#endif
 #if defined( SURFACE_RELIEF_SHADOW )
     g_surfaceRay  = ray;
     g_surfaceHit  = hit;
