@@ -75,6 +75,14 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     return name;
 }
 
+TerrainHeightSample TerrainHeightSampleAt( const F32 coordinate, const U32 sampleCount ) noexcept
+{
+    DIVIDE_ASSERT( sampleCount > 1u );
+    const F32 position = std::clamp( coordinate * to_F32( sampleCount ) - 0.5f, 0.f, to_F32( sampleCount - 1u ) );
+    const U32 first    = std::min( to_U32( position ), sampleCount - 2u );
+    return TerrainHeightSample{ ._first = first, ._blend = position - to_F32( first ) };
+}
+
 U32 TerrainDecodedRawSampleIndex( const U32 width, const U32 height, const U32 terrainWidth, const U32 terrainHeight, const bool flipHeight ) noexcept
 {
     const U32 coordY = flipHeight ? (terrainHeight - 1u - height) : height;
@@ -1539,17 +1547,10 @@ Terrain::Vert Terrain::getSmoothVert(const F32 x_clampf, const F32 z_clampf) con
     const float3& bbMin = _boundingBox._min;
     const float3& bbMax = _boundingBox._max;
 
-    const float2 posF(x_clampf * dim.width,    z_clampf * dim.height);
-          int2 posI(to_I32(posF.width),      to_I32(posF.height));
-    const float2 posD(posF.width - posI.width, posF.height - posI.height);
-
-    if (posI.width >= to_I32(dim.width) - 1) {
-        posI.width = dim.width - 2;
-    }
-
-    if (posI.height >= to_I32(dim.height) - 1) {
-        posI.height = dim.height - 2;
-    }
+    const auto [column, columnBlend] = TerrainHeightSampleAt( x_clampf, dim.width );
+    const auto [row, rowBlend]       = TerrainHeightSampleAt( z_clampf, dim.height );
+    const int2 posI( to_I32( column ), to_I32( row ) );
+    const float2 posD( columnBlend, rowBlend );
 
     DIVIDE_ASSERT(posI.width  >= 0 && posI.width  < to_I32(dim.width)  - 1 &&
            posI.height >= 0 && posI.height < to_I32(dim.height) - 1);
