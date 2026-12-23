@@ -219,7 +219,7 @@ namespace Divide
     void Set( DescriptorSetBindingData& dataInOut, const ImageView& view, ImageUsage usage) noexcept;
     void Set( DescriptorSetBindingData& dataInOut, const ImageView& view, SamplerDescriptor sampler ) noexcept;
 
-    // Standalone sets are PER_DRAW sets (material textures, bone and instance buffers, shader uniforms).
+    // Standalone sets are PER_DRAW sets (material textures, instance buffers, shader uniforms).
     // Bind commands use the AddBinding overload in Commands.inl, which takes a slot from any set.
     [[nodiscard]] DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, PerDrawSlot slot, U16 stageVisibilityMask );
     [[nodiscard]] DescriptorSetBinding& AddBinding( DescriptorSet& setInOut, PerDrawSlot slot, ShaderStageVisibility stageVisibility );
