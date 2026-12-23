@@ -188,10 +188,18 @@ void DoFPreRenderOperator::drawPass(const PushConstantsStruct& constants, const 
     const auto& screenTex = Get(screenAtt->texture())->getView();
     const auto& extraTex  = Get(extraAtt->texture())->getView();
 
+    SamplerDescriptor screenSampler = screenAtt->_descriptor._sampler;
+    if ( constants.data[1]._vec[1].x == g_ownFocusGather )
+    {
+        // Every sample is the average of 2x2 texels
+        screenSampler._minFilter = TextureFilter::LINEAR;
+        screenSampler._magFilter = TextureFilter::LINEAR;
+    }
+
     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
     {
         DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-        Set( binding._data, screenTex, screenAtt->_descriptor._sampler );
+        Set( binding._data, screenTex, screenSampler );
     }
     {
         DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );

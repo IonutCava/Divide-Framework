@@ -187,13 +187,13 @@ float vignette(in vec2 coord) {
 #define OWN_FOCUS_SMOOTH 2u
 #define OWN_FOCUS_SAMPLES 24
 
-//blur radius of one texel, in texels
-float ownFocusRadius(in ivec2 coord, in float viewHeight)
+//blur radii of four texels, in texels
+vec4 ownFocusRadii(in vec4 depths, in float viewHeight)
 {
-    const float offset = texelFetch(texLinearDepth, coord, 0).r - focalDepth;
-    const float amount = offset > 0.f ? Saturate((offset - fdofstart) / fdofdist) * farRadius
-                                      : Saturate((-offset - ndofstart) / ndofdist) * nearRadius;
-    return amount * strength * viewHeight;
+    const vec4 offset = depths - focalDepth;
+    const vec4 far = clamp((offset - fdofstart) / fdofdist, 0.f, 1.f) * farRadius;
+    const vec4 near = clamp((-offset - ndofstart) / ndofdist, 0.f, 1.f) * nearRadius;
+    return mix(near, far, greaterThan(offset, vec4(0.f))) * strength * viewHeight;
 }
 
 //a texel spreads no farther than its own blur, so sharp texels stay out of their blurred neighbours
@@ -209,7 +209,7 @@ vec4 ownFocusGather()
     const ivec2 centre = clamp(ivec2(VAR._texCoord * texels), ivec2(0), texels - 1);
     vec3 col = texelFetch(texScreen, centre, 0).rgb;
 
-    const float radius = ownFocusRadius(centre, texels.y);
+    const float radius = ownFocusRadii(texelFetch(texLinearDepth, centre, 0).rrrr, texels.y).x;
     if (radius < 0.5f)
     {
         return vec4(col, radius);
@@ -224,9 +224,11 @@ vec4 ownFocusGather()
     for (int i = 0; i < OWN_FOCUS_SAMPLES; ++i)
     {
         const float dist = sqrt((float(i) + 0.5f) / OWN_FOCUS_SAMPLES) * radius;
-        const ivec2 coord = clamp(centre + ivec2(round(direction * dist)), ivec2(0), texels - 1);
-        const float weight = ownFocusWeight(ownFocusRadius(coord, texels.y), dist);
-        col += texelFetch(texScreen, coord, 0).rgb * weight;
+        //the corner between 2x2 texels: a small highlight reaches four times as many samples, so its disc has no holes
+        const vec2 corner = clamp(floor(vec2(centre) + direction * dist) + 1.f, vec2(1.f), vec2(texels - 1)) / texels;
+        const vec4 radii = ownFocusRadii(textureGather(texLinearDepth, corner), texels.y);
+        const float weight = ownFocusWeight(min(min(radii.x, radii.y), min(radii.z, radii.w)), dist);
+        col += textureLod(texScreen, corner, 0.f).rgb * weight;
         weights += weight;
         direction = goldenAngle * direction;
     }
