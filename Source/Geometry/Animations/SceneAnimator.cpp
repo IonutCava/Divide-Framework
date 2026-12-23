@@ -212,8 +212,8 @@ U32 SceneAnimator::bakedFrameNear( const U32 animationIndex, const D64 seconds )
     const AnimEvaluator& clip = animationByIndex( animationIndex );
     U32 lastFrame             = std::max( clip.frameCount(), 1u ) - 1u;
     U32 startFrame            = 0u;
-    // Baked frames start one step into the clip, so the last one can lie past its end. In a clip of whole steps that is its start again,
-    // which no other frame shows.
+    // Baked frames start one step into the clip, so the last one can lie past its end. In a clip of whole steps that is its
+    // start again, which no other frame shows.
     while ( lastFrame > 0u && BakedFrameTime( lastFrame ) * clip.ticksPerSecond() >= clip.duration() )
     {
         const D64 past = BakedFrameTime( lastFrame ) - clip.duration() / clip.ticksPerSecond();

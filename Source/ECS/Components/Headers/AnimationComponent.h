@@ -92,8 +92,11 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     void resetTimers(D64 parentTimeStamp) noexcept;
 
     /// Stops playing and shows the baked pose nearest to this time of the current clip, from the next drawn frame on.
-    /// Never wraps: a time after the clip shows the last baked pose before its end, which can be up to one bake step short of it.
+    /// Never wraps: a time after the clip shows the last baked pose before its end, up to one bake step short of it.
+    /// A time before the clip, or one that is not a number, shows its start.
     /// A clip that is not a whole number of bake steps long starts with the pose one step in.
+    /// Needs an animator: before setAnimator it only stops the playback, and the time is not remembered.
+    /// Selecting another clip drops the hold: the new clip waits at its first frame until something plays or holds it.
     /// Only for this component: every submesh needs its own call. Shadow maps follow with the next scene update.
     /// playAnimations( true ) goes on from where the clock stood before the hold, not from the held pose.
     /// Call it from the thread that updates the scene.
