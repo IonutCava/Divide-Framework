@@ -1657,6 +1657,14 @@ namespace Divide
 
             DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
+
+            if ( params._target == RenderTargetNames::SCREEN && params._useMSAA )
+            {
+                // Opaque fragments on an edge read the sample they cover. The resolved value blends every surface in the pixel.
+                RTAttachment* samplesAtt = target.getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
+                DescriptorSetBinding& samplesBinding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS_MS, ShaderStageVisibility::FRAGMENT );
+                Set( samplesBinding._data, samplesAtt->texture(), samplesAtt->_descriptor._sampler );
+            }
         }
         if ( hasHiZ )
         {
