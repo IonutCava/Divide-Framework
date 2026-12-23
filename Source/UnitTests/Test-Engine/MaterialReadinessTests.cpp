@@ -616,6 +616,38 @@ namespace Divide
             rendering.parallax.quality = 1u;
             CHECK_FALSE( defines( colourPass, "PARALLAX_OFF" ) );
             CHECK_FALSE( defines( displayPrePass, "PARALLAX_OFF" ) );
+
+            // Relief leaves the pre-pass only when it is on, nothing reads the normals and no cutout depends on it.
+            const BumpMethod bump = material->properties().bumpMethod();
+            SCOPE_EXIT
+            {
+                material->properties().bumpMethod( bump );
+                material->properties().alphaTested( false );
+                MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            };
+            const auto skipsPrePass = [&defines, &colourPass, &displayPrePass]()
+            {
+                const bool skips = defines( displayPrePass, "RELIEF_FORWARD_ONLY" );
+                CHECK( defines( colourPass, "RELIEF_FORWARD_ONLY" ) == skips );
+                return skips;
+            };
+            rendering.postFX.ssao.enable = false;
+            CHECK_FALSE( skipsPrePass() );
+            material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            CHECK( skipsPrePass() );
+            CHECK_FALSE( defines( reflectionPass, "RELIEF_FORWARD_ONLY" ) );
+            rendering.postFX.ssao.enable = true;
+            CHECK_FALSE( skipsPrePass() );
+            rendering.postFX.ssao.enable = false;
+            rendering.postFX.ssr.enabled = true;
+            CHECK_FALSE( skipsPrePass() );
+            rendering.postFX.ssr.enabled = false;
+            rendering.parallax.quality   = 0u;
+            CHECK_FALSE( skipsPrePass() );
+            rendering.parallax.quality = 1u;
+            material->properties().alphaTested( true );
+            CHECK_FALSE( skipsPrePass() );
             return;
         }
 

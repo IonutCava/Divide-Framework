@@ -322,6 +322,8 @@ class Material final : public CachedResource {
     static void OnStartup();
     static void OnShutdown();
     static void RecomputeShaders();
+    /// True when only the display colour pass marches relief, because no screen-space pass reads the pre-pass normals
+    [[nodiscard]] static bool ShadesReliefForward( const Configuration& config ) noexcept;
     /// Display colour passes draw with the dedicated debug programs while a view that the material shaders draw is selected
     static void SelectDebugView(MaterialDebugFlag flag) noexcept;
     /// True for the views that the material shaders draw. The others are drawn by post-processing.

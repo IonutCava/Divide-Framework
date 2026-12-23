@@ -184,7 +184,7 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
                     const vec2 dx = uvDx * factor;
                     const vec2 dy = uvDy * factor;
                     albedoOut += sampleNearTerrain( texDiffuse0, coords, false, dx, dy ) * weight;
-#if defined( PRE_PASS )
+#if defined( PRE_PASS ) || defined( SHADE_RELIEF_NORMALS )
                     normalOut += sampleNearTerrain( texNormalMap, coords, true, dx, dy ).rgb * weight;
 #endif
                 }
@@ -192,7 +192,7 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
             }
 #endif
             albedoOut += SampleTextureNoTile( texDiffuse0, coords ) * weight;
-#if defined( PRE_PASS ) || !defined( MAIN_DISPLAY_PASS )
+#if defined( PRE_PASS ) || defined( SHADE_RELIEF_NORMALS ) || !defined( MAIN_DISPLAY_PASS )
             normalOut += SampleNormalTextureNoTile( texNormalMap, coords ).rgb * weight;
 #endif
         }
@@ -256,9 +256,15 @@ vec4 BuildTerrainData( out vec3 normalWV )
 
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS)
     vec2 uv = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
+#if defined( SHADE_RELIEF_NORMALS )
+    const mat3 tbnWV           = GetTerrainTBNWV();
+    const vec3 surfaceNormalWV = tbnWV[2];
+#elif defined( TERRAIN_POM )
+    const vec3 surfaceNormalWV = GetTerrainSurfaceNormalWV();
+#endif
 #if defined( TERRAIN_POM )
     const vec3 eyeTS = terrainNeedsRay( VAR._vertexWV.xyz, waterData.x, VAR._LoDLevel )
-                     ? terrainEyeTS( GetTerrainSurfaceNormalWV() )
+                     ? terrainEyeTS( surfaceNormalWV )
                      : vec3( 0.f );
 #elif defined( TERRAIN_HEIGHT_BLEND )
     const vec3 eyeTS = vec3( 0.f );
@@ -272,7 +278,11 @@ vec4 BuildTerrainData( out vec3 normalWV )
                           VAR._LoDLevel );            //ring
 #endif
     buildBlendedSurface( uv, terrainAlbedo, normalWV );
+#if defined( SHADE_RELIEF_NORMALS )
+    normalWV = normalize( tbnWV * mix( normalWV, getUnderwaterNormal(), waterData.x ) );
+#else
     normalWV = normalize( unpackNormal( sampleTexSceneNormals().rg ) );
+#endif
 #else //MAIN_DISPLAY_PASS && !PRE_PASS
     vec3 blendedNormal = vec3(0.f);
     buildBlendedSurface( ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE ), terrainAlbedo, blendedNormal );
