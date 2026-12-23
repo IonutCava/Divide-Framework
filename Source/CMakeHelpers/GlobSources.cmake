@@ -535,6 +535,7 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
+                            Physics/Headers/PhysicsRagdoll.h
                             Physics/Headers/PhysicsSceneInterface.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
@@ -545,6 +546,7 @@ set( PHYSICS_SOURCE Physics/PhysicsAPIWrapper.cpp
                     Physics/PhysicsAsset.cpp
                     Physics/PhysicsCharacter.cpp
                     Physics/PhysicsCharacterSettings.cpp
+                    Physics/PhysicsRagdoll.cpp
                     Physics/PhysicsSceneSettings.cpp
                     Physics/PhysicsFluidSettings.cpp
                     Physics/PXDevice.cpp
@@ -558,11 +560,13 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 )
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
+                  Physics/Jolt/JoltRagdoll.cpp
                   Physics/Jolt/JoltWaterVolumes.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
                           Physics/Jolt/Headers/JoltLayers.h
+                          Physics/Jolt/Headers/JoltRagdoll.h
                           Physics/Jolt/Headers/JoltWaterVolumes.h
 )
 
@@ -1050,6 +1054,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsDebrisTests.cpp
+                        UnitTests/Test-Engine/PhysicsRagdollTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp

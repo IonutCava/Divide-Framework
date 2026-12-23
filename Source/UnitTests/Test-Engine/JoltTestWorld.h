@@ -57,6 +57,19 @@ namespace Divide
             return id;
         }
 
+        JPH::BodyID addStatic( const JPH::Shape* shape, const float3& position )
+        {
+            const JPH::BodyCreationSettings settings( shape,
+                                                      JPH::RVec3( position.x, position.y, position.z ),
+                                                      JPH::Quat::sIdentity(),
+                                                      JPH::EMotionType::Static,
+                                                      Layers::NON_MOVING );
+            const JPH::BodyID id = bodies().CreateAndAddBody( settings, JPH::EActivation::DontActivate );
+            REQUIRE_FALSE( id.IsInvalid() );
+            _bodies.push_back( id );
+            return id;
+        }
+
         JPH::BodyID addGround()
         {
             return addBox( Layers::NON_MOVING, { 0.f, -0.5f, 0.f }, { 50.f, 0.5f, 50.f } );
