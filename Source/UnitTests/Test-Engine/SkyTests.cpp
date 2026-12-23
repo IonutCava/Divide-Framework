@@ -307,6 +307,52 @@ namespace Divide
                 CHECK( schedule.next( key, timeUS )._count <= Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
             }
         }
+        SECTION( "A race ends with an edit while the scene is paused, or with a scene time that starts again, and can go on afterwards" )
+        {
+            F32 turned = -0.35f;
+            const auto mostRowsOfRace = [&]()
+            {
+                U32 most = 0u;
+                for ( U32 frame = 0u; frame < 10u; ++frame )
+                {
+                    timeUS += FIXED_UPDATE_RATE_US;
+                    turned += 0.006f;
+                    key._directionToLight = direction( turned );
+                    most = std::max( most, schedule.next( key, timeUS )._count );
+                }
+                return most;
+            };
+            REQUIRE( mostRowsOfRace() > Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+
+            SECTION( "Pause" )
+            {
+                // A sun that moves in steps can rest for a tick before the pause
+                if ( GENERATE( false, true ) )
+                {
+                    timeUS += FIXED_UPDATE_RATE_US;
+                    CHECK( schedule.next( key, timeUS )._count <= ROWS );
+                }
+                for ( U32 frame = 0u; frame < 5u; ++frame )
+                {
+                    CHECK( schedule.next( key, timeUS )._count <= ROWS );
+                }
+                for ( U32 frame = 0u; frame < 20u; ++frame )
+                {
+                    turned += 0.05f;
+                    key._directionToLight = direction( turned );
+                    CHECK( schedule.next( key, timeUS )._count <= Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+                }
+                turned = -0.35f;
+            }
+            SECTION( "Start again" )
+            {
+                timeUS = FIXED_UPDATE_RATE_US;
+                turned = -0.35f;
+                key._directionToLight = direction( turned );
+                CHECK( schedule.next( key, timeUS )._count <= Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+            }
+            CHECK( mostRowsOfRace() > Config::Sky::CLOUD_SHADOW_MAX_ROWS_PER_FRAME );
+        }
     }
 
     TEST_CASE( "Cloud shadows fade out with a low sun", "[sky]" )
