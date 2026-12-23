@@ -344,8 +344,14 @@ namespace Divide
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
             // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
-            const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) );
+            const Config::Lighting::CSMCasterSizeBand& sizeBand =
+                ShadowMap::CascadeCasterSizeBand( { splitEnds.data(), numSplits }, to_U8( i ) );
+            const F32 minCasterExtent = sizeBand._minExtent;
             params._minExtents.set( minCasterExtent );
+            if ( sizeBand._drawsMarkedCasters )
+            {
+                params._cullFlags |= to_base( CullOptions::KEEP_ANY_SIZE_CASTERS );
+            }
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )

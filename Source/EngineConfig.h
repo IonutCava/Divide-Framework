@@ -669,11 +669,12 @@ namespace Lighting {
     {
         F32 _fromDistance{ 0.f };
         F32 _minExtent{ 0.f };
+        bool _drawsMarkedCasters{ false }; ///< Casters flagged SHADOW_AT_ANY_SIZE are drawn even if they are smaller
     };
     inline constexpr CSMCasterSizeBand CSM_CASTER_SIZE_BANDS[] = {
-        { ._fromDistance = 0.f,  ._minExtent = 0.025f },
-        { ._fromDistance = 15.f, ._minExtent = 1.75f },
-        { ._fromDistance = 90.f, ._minExtent = 75.f },
+        { ._fromDistance = 0.f,  ._minExtent = 0.025f, ._drawsMarkedCasters = true },
+        { ._fromDistance = 15.f, ._minExtent = 1.75f,  ._drawsMarkedCasters = true },
+        { ._fromDistance = 90.f, ._minExtent = 75.f,   ._drawsMarkedCasters = false },
     };
 
     /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
