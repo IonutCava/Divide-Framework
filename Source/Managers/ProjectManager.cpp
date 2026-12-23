@@ -35,6 +35,7 @@
 #include "Scenes/Headers/SceneShaderData.h"
 #include "Scripting/Headers/SceneScript.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneStateCache.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Physics/Headers/PXDevice.h"
@@ -57,8 +58,6 @@
 
 namespace Divide
 {
-
-    constexpr U16 BYTE_BUFFER_VERSION = 1u;
 
     namespace
     {
@@ -1408,15 +1407,28 @@ namespace Divide
 
         for ( const char* file : { g_saveFile, g_bakSaveFile } )
         {
-            ByteBuffer save;
-            if ( !save.loadFromFile( path, file ) || save.bufferSize() <= sizeof( BYTE_BUFFER_VERSION ) )
+            if ( !fileExists( path, file ) )
             {
                 continue;
             }
 
-            auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
-            save >> version;
-            if ( version == BYTE_BUFFER_VERSION && Attorney::SceneLoadSave::load( activeScene, save ) )
+            ByteBuffer save;
+            U16 version = 0u;
+            const SceneStateCache::OpenResult result = save.loadFromFile( path, file, 0u ) ? SceneStateCache::OpenFile( save, version )
+                                                                                           : SceneStateCache::OpenResult::DAMAGED;
+            if ( result == SceneStateCache::OpenResult::OTHER_VERSION )
+            {
+                Console::warnfn( "Ignoring the saved scene state '{}': it has format version {} and this build reads version {}.",
+                                 path / file, version, SceneStateCache::VERSION );
+                continue;
+            }
+            if ( result == SceneStateCache::OpenResult::DAMAGED )
+            {
+                Console::warnfn( "Ignoring the damaged saved scene state '{}'.", path / file );
+                continue;
+            }
+
+            if ( Attorney::SceneLoadSave::load( activeScene, save ) )
             {
                 if ( file == g_bakSaveFile )
                 {
@@ -1446,8 +1458,13 @@ namespace Divide
             return true;
         }
 
-        dataOut << BYTE_BUFFER_VERSION;
-        return Attorney::SceneLoadSave::save( activeScene, dataOut );
+        SceneStateCache::BeginFile( dataOut );
+        if ( !Attorney::SceneLoadSave::save( activeScene, dataOut ) )
+        {
+            return false;
+        }
+        SceneStateCache::EndFile( dataOut );
+        return true;
     }
 
     bool LoadSave::writeSceneCache( const ResourcePath& path, ByteBuffer& data )
