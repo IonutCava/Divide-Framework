@@ -239,7 +239,7 @@ SceneGraphNode::~SceneGraphNode()
 
     if ( _sceneGraph != nullptr )
     {
-        Attorney::SceneGraphSGN::onNodeDestroy( _sceneGraph, this );
+        Attorney::SceneGraphSGN::onNodeDestroyed( _sceneGraph, this );
         // Bottom up
         {
             LockGuard<SharedMutex> w_lock( _children._lock );
@@ -1407,8 +1407,11 @@ bool SceneGraphNode::saveCache(ByteBuffer& outputBuffer) const
 {
     outputBuffer << BYTE_BUFFER_VERSION;
 
-    return getNode().saveCache(outputBuffer) &&
-           _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    const size_t block = outputBuffer.beginBlock();
+    const bool nodeSaved = getNode().saveCache(outputBuffer);
+    outputBuffer.endBlock(block);
+
+    return nodeSaved && _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
 }
 
 bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
@@ -1416,9 +1419,14 @@ bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
     auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
     inputBuffer >> tempVer;
 
-    return tempVer == BYTE_BUFFER_VERSION &&
-           getNode().loadCache(inputBuffer) &&
-           _sceneGraph->GetECSManager().loadCache(this, inputBuffer);
+    size_t blockEnd = 0u;
+    if (tempVer != BYTE_BUFFER_VERSION || !inputBuffer.readBlock(blockEnd) || !getNode().loadCache(inputBuffer))
+    {
+        return false;
+    }
+    DIVIDE_UNUSED(inputBuffer.rpos(blockEnd));
+
+    return _sceneGraph->GetECSManager().loadCache(this, inputBuffer);
 }
 
 void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut) const
