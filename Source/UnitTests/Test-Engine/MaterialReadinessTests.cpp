@@ -662,7 +662,8 @@ namespace Divide
             CHECK( skipsPrePass() );
             material->properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
             material->properties().alphaTested( true );
-            static_cast<void>( material->update( 0u ) );
+            const U32 updateResult = material->update( 0u );
+            DIVIDE_UNUSED( updateResult );
             REQUIRE( material->isAlphaTested() );
             CHECK_FALSE( skipsPrePass() );
             return;
