@@ -6,6 +6,17 @@
 
 namespace Divide::Animation
 {
+    namespace
+    {
+        /// Shorter fades are never visible, and dividing by them could overflow
+        constexpr F32 MIN_FADE_SECONDS = 1e-4f;
+
+        [[nodiscard]] F32 UsableFade( const F32 seconds ) noexcept
+        {
+            return seconds < MIN_FADE_SECONDS ? 0.f : seconds;
+        }
+    } // namespace
+
     BlendedPose::BlendedPose( const Skeleton& skeleton, const std::span<const AnimationClip> clips, const bool useDualQuaternions )
         : _local( skeleton.jointCount() )
         , _model( skeleton.jointCount(), MAT4_IDENTITY )
@@ -63,16 +74,17 @@ namespace Divide::Animation
 
         syncBase( from );
 
-        Layer& base = _layers[0];
-        if ( fadeSeconds > 0.f && base._previous._clip == targetClip )
+        const F32 usableFade = UsableFade( fadeSeconds );
+        Layer& base          = _layers[0];
+        if ( usableFade > 0.f && base._previous._clip == targetClip )
         {
             std::swap( base._previous, base._current );
             base._crossfade   = 1.f - base._crossfade;
-            base._fadeSeconds = fadeSeconds;
+            base._fadeSeconds = usableFade;
             return base._current._seconds;
         }
 
-        StartCrossfade( base, { ._seconds = startSeconds, ._clip = targetClip }, fadeSeconds );
+        StartCrossfade( base, { ._seconds = startSeconds, ._clip = targetClip }, usableFade );
         return startSeconds;
     }
 
@@ -82,15 +94,26 @@ namespace Divide::Animation
         DIVIDE_ASSERT( clip._loop || _clips[clip._clip].duration() > 0.0 );
         DIVIDE_ASSERT( jointWeights.empty() || jointWeights.size() == _skeleton.jointCount() );
 
-        LayerSource target{ ._clip = clip._clip, ._loop = clip._loop };
-        target._jointWeights.assign( jointWeights.data(), jointWeights.data() + jointWeights.size() );
+        const F32 fadeSeconds      = UsableFade( clip._fadeSeconds );
+        Layer& entry               = _layers[layer];
+        const LayerSource& current = entry._current;
+        const bool playsAlready    = clip._loop && current._loop && current._clip == clip._clip &&
+                                     std::equal( jointWeights.begin(), jointWeights.end(), current._jointWeights.begin(), current._jointWeights.end() );
+        if ( !playsAlready )
+        {
+            LayerSource target{ ._clip = clip._clip, ._loop = clip._loop };
+            target._jointWeights.assign( jointWeights.data(), jointWeights.data() + jointWeights.size() );
+            StartCrossfade( entry, MOV( target ), entry._weight > 0.f ? fadeSeconds : 0.f );
+        }
+        else if ( fadeSeconds <= 0.f )
+        {
+            entry._previous  = {};
+            entry._crossfade = 1.f;
+        }
 
-        Layer& entry         = _layers[layer];
-        const bool isVisible = entry._weight > 0.f;
-        StartCrossfade( entry, MOV( target ), isVisible ? clip._fadeSeconds : 0.f );
-        entry._fadeSeconds   = clip._fadeSeconds;
-        entry._stopping      = false;
-        if ( clip._fadeSeconds <= 0.f )
+        entry._fadeSeconds = fadeSeconds;
+        entry._stopping    = false;
+        if ( fadeSeconds <= 0.f )
         {
             entry._weight = 1.f;
         }
@@ -100,10 +123,11 @@ namespace Divide::Animation
     {
         DIVIDE_ASSERT( layer > 0u && layer < MAX_LAYERS );
 
-        Layer& entry = _layers[layer];
-        if ( fadeSeconds > 0.f && entry._weight > 0.f )
+        const F32 usableFade = UsableFade( fadeSeconds );
+        Layer& entry         = _layers[layer];
+        if ( usableFade > 0.f && entry._weight > 0.f )
         {
-            entry._fadeSeconds = fadeSeconds;
+            entry._fadeSeconds = usableFade;
             entry._stopping    = true;
         }
         else
