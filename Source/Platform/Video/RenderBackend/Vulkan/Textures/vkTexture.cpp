@@ -306,14 +306,15 @@ namespace Divide
                 DIVIDE_UNEXPECTED_CALL();
         }
 
-        VkImageSubresourceRange subResourceRange = {
+        const VkImageSubresourceRange layerRange = {
             .aspectMask = GetAspectFlags( _descriptor ),
             .baseMipLevel = baseLevel,
             .levelCount = 1u,
             .baseArrayLayer = baseLayer,
             .layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount
         };
-        subResourceRange.levelCount = 1u;
+        // prepareTextureData creates every 3D image 2D-array compatible
+        const bool barriersNameDepthSlices = vkType() == VK_IMAGE_TYPE_3D && VK_API::GetStateTracker().supportsMaintenance9();
 
         VkImageBlit image_blit{};
         image_blit.srcSubresource.aspectMask = GetAspectFlags( _descriptor );
@@ -345,7 +346,7 @@ namespace Divide
             image_blit.dstOffsets[1].y = mipHeightDst > 1 ? mipHeightDst : 1;
             image_blit.dstOffsets[1].z = std::max( 1, to_I32( _depth ) >> m );
 
-            subResourceRange.baseMipLevel = m;
+            const VkImageSubresourceRange subResourceRange = MipBarrierRange( layerRange, m, barriersNameDepthSlices, _depth );
 
             // Prepare current mip level as image blit destination
             FlushPipelineBarrier(cmdBuffer, TransitionType::COPY_READ_TO_COPY_WRITE, subResourceRange, namedImage );
@@ -1395,7 +1396,7 @@ namespace Divide
         }
     }
 
-    ImageReadbackData vkTexture::readData( const U16 mipLevel, const PixelAlignment& pixelPackAlignment ) const noexcept
+    ImageReadbackData vkTexture::readData( const U16 mipLevel, [[maybe_unused]] const PixelAlignment& pixelPackAlignment ) const noexcept
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -1408,145 +1409,90 @@ namespace Divide
         DIVIDE_ASSERT(mipLevel < mipCount());
 
         ImageReadbackData ret{};
-        VK_API::GetStateTracker().IMCmdContext( QueueType::GRAPHICS )->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const bool isDedicatedQueue )
+        VMABuffer_uptr staging;
+        VKImmediateCmdContext* context = VK_API::GetStateTracker().IMCmdContext( QueueType::GRAPHICS );
+        const U64 serial = context->flushCommandBuffer( [&]( VkCommandBuffer cmd, [[maybe_unused]] const QueueType queue, [[maybe_unused]] const U32 queueIndex )
         {
-            PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmd );
-
-            ret = readData(cmd, mipLevel, pixelPackAlignment );
+            staging = recordReadback( cmd, mipLevel, ret );
         }, "vkTexture::readData()" );
+
+        if ( serial == 0u || staging == nullptr )
+        {
+            return {};
+        }
+
+        const VkResult waitResult = context->waitForSerial( serial );
+        if ( waitResult != VK_SUCCESS )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_GENERIC_VK" ), VKErrorString( waitResult ).c_str() );
+            return {};
+        }
+
+        ResolveReadback( *staging, ret );
         return ret;
     }
 
-    ImageReadbackData vkTexture::readData( VkCommandBuffer cmdBuffer, const U16 mipLevel, [[maybe_unused]] const PixelAlignment& pixelPackAlignment) const noexcept
+    VMABuffer_uptr vkTexture::recordReadback( VkCommandBuffer cmdBuffer, const U16 mipLevel, ImageReadbackData& layoutOut ) const
     {
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
-        ImageReadbackData grabData{};
-        grabData._numComponents = numChannels();
+        layoutOut = {};
+        layoutOut._numComponents = numChannels();
+        layoutOut._sourceIsBGR = IsBGRTexture( _descriptor._baseFormat );
+        layoutOut._bpp = GetBytesPerPixel( _descriptor._dataType, _descriptor._baseFormat, _descriptor._packing );
 
-        const auto desiredDataFormat = _descriptor._dataType;
-        const auto desiredImageFormat = _descriptor._baseFormat;
-        const auto desiredPacking = _descriptor._packing;
+        DIVIDE_GPU_ASSERT( (layoutOut._bpp == 3 || layoutOut._bpp == 4) && _depth == 1u && !IsCubeTexture( _descriptor._texType ), "vkTexture::recordReadback: unsupported image for readback. Support is very limited!" );
+        layoutOut._width = to_U16( std::max( _width >> mipLevel, 1 ) );
+        layoutOut._height = to_U16( std::max( _height >> mipLevel, 1 ) );
+        layoutOut._depth = _depth;
 
-        grabData._sourceIsBGR = IsBGRTexture( desiredImageFormat );
-        grabData._bpp = GetBytesPerPixel( desiredDataFormat, desiredImageFormat, desiredPacking );
+        const size_t byteCount = to_size( layoutOut._width ) * layoutOut._height * _descriptor._layerCount * layoutOut._bpp;
+        VMABuffer_uptr staging = VKUtil::createStagingBuffer( byteCount, "STAGING_BUFFER_READ_TEXTURE", true );
 
-        DIVIDE_GPU_ASSERT( (grabData._bpp == 3 || grabData._bpp == 4) && _depth == 1u && !IsCubeTexture( _descriptor._texType ), "vkTexture:readData: unsupported image for readback. Support is very limited!" );
-        grabData._width = _width >> mipLevel;
-        grabData._height = _height >> mipLevel;
-        grabData._depth = _depth;
-
-        const size_t sizeDest = grabData._width * grabData._height * grabData._depth * _descriptor._layerCount * grabData._bpp;
-
-        auto stagingBuffer = VKUtil::createStagingBuffer( sizeDest, "STAGING_BUFFER_READ_TEXTURE", true );
-
-        grabData._data.resize(sizeDest);
-
-        // Create the linear tiled destination image to copy to and to read the memory from
-        VkImageCreateInfo imageCreateCI = vk::imageCreateInfo();
-        imageCreateCI.tiling = VK_IMAGE_TILING_LINEAR;
-        imageCreateCI.format = VK_FORMAT_R8G8B8A8_UNORM;
-        imageCreateCI.imageType = vkType();
-        imageCreateCI.extent.width = to_U32( grabData._width );
-        imageCreateCI.extent.height = to_U32( grabData._height );
-        imageCreateCI.extent.depth = to_U32( grabData._depth );
-        imageCreateCI.arrayLayers = _descriptor._layerCount;
-        imageCreateCI.mipLevels = 1;
-        imageCreateCI.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        imageCreateCI.samples = VK_SAMPLE_COUNT_1_BIT;
-        imageCreateCI.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-
-        VmaAllocationCreateInfo vmaallocinfo = {};
-        vmaallocinfo.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-        vmaallocinfo.flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
-        vmaallocinfo.priority = 1.f;
-
-        VkImage dstImage;
-        VmaAllocation allocation{ VK_NULL_HANDLE };
+        const VkImageSubresourceRange range
         {
-            LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
-            VK_CHECK( vmaCreateImage( *VK_API::GetStateTracker()._allocatorInstance._allocator,
-                                      &imageCreateCI,
-                                      &vmaallocinfo,
-                                      &dstImage,
-                                      &allocation,
-                                      nullptr));
-        }
+            .aspectMask = GetAspectFlags( _descriptor ),
+            .baseMipLevel = mipLevel,
+            .levelCount = 1u,
+            .baseArrayLayer = 0u,
+            .layerCount = _descriptor._layerCount
+        };
+        const NamedVKImage source{ _image->_image, resourceName().c_str(), HasUsageFlagSet( _descriptor, ImageUsage::RT_RESOLVE_TARGET ) };
 
-        VK_API::RegisterCustomAPIDelete( [dstImage, allocation]( [[maybe_unused]] VkDevice device )
-                                         {
-                                             LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
-                                             vmaDestroyImage( *VK_API::GetStateTracker()._allocatorInstance._allocator, dstImage, allocation );
-                                         }, true );
+        FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_COPY_READ, range, source );
 
-        CopyTexParams copyParams{};
-        copyParams._layerRange = { 0u, _descriptor._layerCount };
-        copyParams._depthRange = { 0u, grabData._depth };
-        copyParams._sourceMipLevel = mipLevel;
-        copyParams._targetMipLevel = mipLevel;
-        copyParams._dimensions.width = grabData._width;
-        copyParams._dimensions.height = grabData._height;
+        VkBufferImageCopy copyRegion{};
+        copyRegion.imageSubresource = { range.aspectMask, range.baseMipLevel, range.baseArrayLayer, range.layerCount };
+        copyRegion.imageExtent = { layoutOut._width, layoutOut._height, 1u };
+        VK_PROFILE( vkCmdCopyImageToBuffer, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging->_buffer, 1u, &copyRegion );
 
-        VkImageAspectFlags aspectFlags = GetAspectFlags( _descriptor );
+        FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_READ_TO_SHADER_READ, range, source );
 
-        CopyInternal(cmdBuffer,
-                     { image()->_image, resourceName().c_str(), HasUsageFlagSet(descriptor(), ImageUsage::RT_RESOLVE_TARGET) },
-                     aspectFlags,
-                     IsDepthTexture( _descriptor._packing ) ? CopyTextureType::DEPTH : CopyTextureType::COLOUR,
-                     { dstImage, "STAGING_BUFFER_READ_TEXTURE", false } ,
-                     aspectFlags,
-                     CopyTextureType::GENERAL,
-                     copyParams );
-
-        VkBufferMemoryBarrier2 bufferBarrier = vk::bufferMemoryBarrier2();
-        // Enable destination buffer to be written to
-        {
-            bufferBarrier.srcAccessMask = 0;
-            bufferBarrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            bufferBarrier.srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-            bufferBarrier.dstStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-            bufferBarrier.offset = 0;
-            bufferBarrier.size = sizeDest;
-            bufferBarrier.buffer = stagingBuffer->_buffer;
-        }
+        VkBufferMemoryBarrier2 hostBarrier = vk::bufferMemoryBarrier2();
+        hostBarrier.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        hostBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        hostBarrier.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        hostBarrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        hostBarrier.buffer = staging->_buffer;
+        hostBarrier.offset = 0u;
+        hostBarrier.size = byteCount;
 
         VkDependencyInfo dependencyInfo = vk::dependencyInfo();
         dependencyInfo.bufferMemoryBarrierCount = 1u;
-        dependencyInfo.pBufferMemoryBarriers = &bufferBarrier;
+        dependencyInfo.pBufferMemoryBarriers = &hostBarrier;
+        FlushPipelineBarriers( cmdBuffer, dependencyInfo );
 
-        FlushPipelineBarriers(cmdBuffer, dependencyInfo);
+        return staging;
+    }
 
-        VkBufferImageCopy image_copy_region{};
-        image_copy_region.bufferOffset = 0u;
-        image_copy_region.bufferRowLength = grabData._width;
-        image_copy_region.bufferImageHeight = grabData._height;
-        image_copy_region.imageSubresource.aspectMask = aspectFlags;
-        image_copy_region.imageSubresource.mipLevel = mipLevel;
-        image_copy_region.imageSubresource.baseArrayLayer = copyParams._layerRange.offset;
-        image_copy_region.imageSubresource.layerCount = copyParams._layerRange.count;
-        image_copy_region.imageOffset.x = 0;
-        image_copy_region.imageOffset.y = 0;
-        image_copy_region.imageOffset.z = copyParams._depthRange.offset;
-        image_copy_region.imageExtent.width = grabData._width;
-        image_copy_region.imageExtent.height = grabData._height;
-        image_copy_region.imageExtent.depth = copyParams._depthRange.count;
+    /*static*/ void vkTexture::ResolveReadback( const VMABuffer& staging, ImageReadbackData& dataInOut )
+    {
+        const size_t byteCount = staging._params._elementSize;
+        dataInOut._data.resize( byteCount );
 
-        VK_PROFILE( vkCmdCopyImageToBuffer, cmdBuffer, dstImage, VK_IMAGE_LAYOUT_GENERAL, stagingBuffer->_buffer, 1u, &image_copy_region );
-
-
-        // Enable destination buffer to map memory
-        {
-            bufferBarrier.srcStageMask  = VK_PIPELINE_STAGE_2_TRANSFER_BIT;
-            bufferBarrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            bufferBarrier.dstStageMask  = VK_PIPELINE_STAGE_2_HOST_BIT;
-            bufferBarrier.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
-        }
-
-        FlushPipelineBarriers(cmdBuffer, dependencyInfo);
-
-        memcpy(grabData._data.data(), (Byte*)stagingBuffer->_allocInfo.pMappedData, sizeDest);
-
-        return grabData;
+        LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
+        VK_CHECK( vmaInvalidateAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator, staging._allocation, 0u, byteCount ) );
+        std::memcpy( dataInOut._data.data(), staging._allocInfo.pMappedData, byteCount );
     }
 
     VkImageSubresourceRange vkTexture::GetViewSubresourceRange( const TextureType targetType, const ImageSubRange& range,
