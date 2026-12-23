@@ -142,6 +142,8 @@ class SceneAnimator
     /// frame. Zero for matrix skinning.
     PROPERTY_R_IW( F32, skinBoundsPadding, 0.f );
     PROPERTY_R(bool, useDualQuaternion, true);
+    /// Identifies the baked poses. Changes whenever they do, and no other pose source ever has the same one.
+    PROPERTY_R( U64, poseSourceID, 0u );
 
    private:
     bool init(PlatformContext& context);

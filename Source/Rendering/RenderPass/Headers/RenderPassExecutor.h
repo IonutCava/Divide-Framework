@@ -365,6 +365,8 @@ public:
     static void PrepareSkinPalettes(GFXDevice& context);
     /// Filled between beginFrame and PrepareSkinPalettes, then read only until the next frame
     [[nodiscard]] static Animation::SkinPaletteTable& SkinPalettes() noexcept { return s_skinPalettes; }
+    /// This frame's palettes on the GPU. Never null.
+    [[nodiscard]] static ShaderBuffer* SkinPaletteBuffer() noexcept { return s_skinPaletteBuffer.get(); }
     void prepareCommandBuffers(PlayerIndex index);
     static void OnStartup(GFXDevice& gfx);
     static void OnShutdown(GFXDevice& gfx);

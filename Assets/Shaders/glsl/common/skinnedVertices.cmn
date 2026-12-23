@@ -1,0 +1,62 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _SKINNED_VERTICES_CMN_
+#define _SKINNED_VERTICES_CMN_
+
+#include "normalPacking.cmn"
+
+#if !defined(SKINNED_VERTEX_ACCESS)
+#define SKINNED_VERTEX_ACCESS ACCESS_R
+#endif //SKINNED_VERTEX_ACCESS
+
+// The positions of every vertex, three floats each, followed by one word per vertex for its normal and tangent.
+// Shadow passes and motion vectors read only positions, and ray tracing can use them as they are.
+// The number of words is WORDS_PER_VERTEX in SkinnedVertexPool.cpp.
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, SKINNED_VERTICES, std430) SKINNED_VERTEX_ACCESS buffer dvd_SkinnedVertexBlock
+{
+    uint dvd_SkinnedVertices[];
+};
+
+#define SKINNED_POSITION_WORD(INDEX) ((INDEX) * 3u)
+#define SKINNED_TANGENT_FRAME_WORD(INDEX) ((uint(dvd_SkinnedVertices.length()) / 4u) * 3u + (INDEX))
+
+// A tangent frame takes 11 bits for each half of the packed normal, and 10 bits for the angle of the tangent around the normal
+#define TANGENT_FRAME_NORMAL_STEPS 2047.f
+#define TANGENT_FRAME_RADIANS_PER_STEP (TWO_M_PI / 1024.f)
+
+// Two directions at right angles to the normal and to each other. Packing and unpacking have to use the same ones.
+void tangentFrameAxes(in vec3 n, out vec3 axis0, out vec3 axis1)
+{
+    // https://graphics.pixar.com/library/OrthonormalB/paper.pdf
+    const float s = n.z >= 0.f ? 1.f : -1.f;
+    const float a = -1.f / (s + n.z);
+    const float b = n.x * n.y * a;
+    axis0 = vec3(1.f + s * n.x * n.x * a, s * b, -s * n.x);
+    axis1 = vec3(b, s + n.y * n.y * a, -n.y);
+}
+
+vec3 unpackTangentFrameNormal(in uint tangentFrame)
+{
+    return unpackNormal(vec2(tangentFrame & 0x7FFu, (tangentFrame >> 11u) & 0x7FFu) / TANGENT_FRAME_NORMAL_STEPS);
+}
+
+vec3 unpackTangentFrameTangent(in uint tangentFrame, in vec3 n)
+{
+    vec3 axis0, axis1;
+    tangentFrameAxes(n, axis0, axis1);
+    const float angle = float(tangentFrame >> 22u) * TANGENT_FRAME_RADIANS_PER_STEP;
+    return cos(angle) * axis0 + sin(angle) * axis1;
+}
+
+uint packTangentFrame(in vec3 n, in vec3 tangent)
+{
+    const uvec2 normalSteps = uvec2(round(packNormal(n) * TANGENT_FRAME_NORMAL_STEPS));
+    const uint packedNormal = normalSteps.x | (normalSteps.y << 11u);
+
+    vec3 axis0, axis1;
+    tangentFrameAxes(unpackTangentFrameNormal(packedNormal), axis0, axis1);
+    const float angle = atan(dot(tangent, axis1), dot(tangent, axis0));
+    return packedNormal | ((uint(int(round(angle / TANGENT_FRAME_RADIANS_PER_STEP))) & 0x3FFu) << 22u);
+}
+
+#endif //_SKINNED_VERTICES_CMN_
