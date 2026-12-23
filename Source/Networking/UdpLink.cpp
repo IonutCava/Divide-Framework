@@ -39,6 +39,8 @@ namespace Divide::Networking
 
         /// Between two knocks
         constexpr U32 KNOCK_TICKS = 15u;
+        /// Five seconds. A host that is there answers the first one, unless it gets lost.
+        constexpr U32 UNANSWERED_KNOCKS = 20u;
         /// A token proves an address for one to two of these
         constexpr U32 TOKEN_TICKS = 600u;
         /// So long can a late knock still have a good token
@@ -361,6 +363,7 @@ namespace Divide::Networking
             {
                 // Only the first token hurries. A host that never accepts one would otherwise get a knock for each answer.
                 _mustKnock   = _mustKnock || _token == 0u;
+                _knocks      = 0u;
                 _token       = token;
                 _isConnected = kind == Kind::WELCOME;
             }
@@ -385,8 +388,17 @@ namespace Divide::Networking
         }
     }
 
+    bool UdpLink::isUnanswered() const noexcept
+    {
+        return _knocks > UNANSWERED_KNOCKS;
+    }
+
     void UdpLink::knock( const U32 tick ) noexcept
     {
+        if ( _token == 0u && ++_knocks == UNANSWERED_KNOCKS + 1u )
+        {
+            Console::warnfn( LOCALE_STR( "NETWORK_UNANSWERED" ), _host.address().to_string(), _host.port() );
+        }
         _mustKnock = false;
         _knockTick = tick;
         std::array<Byte, KNOCK_BYTES> bytes{ static_cast<Byte>( Kind::KNOCK ) };
@@ -483,6 +495,7 @@ namespace Divide::Networking
             }
             else if ( !hasLeft( salt ) )
             {
+                // Can overtake the knock that proves the address. The link that knock opens stays until its owner notices the silence.
                 socket.reportForeign();
             }
             return;

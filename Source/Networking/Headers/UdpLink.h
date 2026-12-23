@@ -28,7 +28,8 @@ namespace Divide::Networking
 
         UdpSocket() : _socket( _context ) {}
 
-        /// Fails if another program has the port. Port 0 picks a free one.
+        /// Fails if another program has the port. Port 0 picks a free one. With the address for all interfaces the operating system
+        /// picks the one that answers come from, which may not be the one that somebody asked.
         [[nodiscard]] boost::system::error_code listen( const Endpoint& local ) noexcept;
         /// From then on only datagrams of that address come in
         [[nodiscard]] boost::system::error_code connect( const Endpoint& remote ) noexcept;
@@ -62,6 +63,9 @@ namespace Divide::Networking
     /// The joining end of a path over a network. It knocks until the host lets it in, and until then everything sent is lost. It
     /// never gives up by itself: the channel above notices the silence.
     ///
+    /// Only answers from the address it asked reach it. A host with several addresses in one network, such as cable and Wi-Fi, or
+    /// with a temporary IPv6 address, may answer from another one. That one works. See isUnanswered.
+    ///
     /// The host answers the first knock with a token. Only the owner of the address gets that answer, so whoever knocks with the
     /// token has not forged the address. Every later datagram carries it too. Nothing is encrypted: anyone on the path between the
     /// machines can read and change all of it.
@@ -81,6 +85,8 @@ namespace Divide::Networking
 
         /// The host has let this link in
         [[nodiscard]] bool isConnected() const noexcept { return _isConnected; }
+        /// Nobody has answered for several seconds, which the log also says once. The link goes on knocking.
+        [[nodiscard]] bool isUnanswered() const noexcept;
         [[nodiscard]] U32 foreignDatagrams() const noexcept { return _socket.foreignDatagrams(); }
 
     private:
@@ -95,6 +101,8 @@ namespace Divide::Networking
         /// 0 until the host has sent one
         U64 _token        = 0u;
         U32 _knockTick    = 0u;
+        /// Until the first answer
+        U32 _knocks       = 0u;
         bool _mustKnock   = true;
         bool _isConnected = false;
         bool _isOpen      = false;

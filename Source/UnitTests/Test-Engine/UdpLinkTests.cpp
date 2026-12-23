@@ -855,6 +855,29 @@ namespace Divide
             network._tick = 60u;
             CHECK( network.connect( client ).isOpen() );
         }
+        SECTION( "The client says so after some seconds, until the host answers" )
+        {
+            const Language language{};
+            UdpLink client( THIS_MACHINE, deadPort );
+            const auto wait = [&]( const U32 firstTick, const U32 lastTick )
+            {
+                for ( U32 tick = firstTick; tick <= lastTick; ++tick )
+                {
+                    client.advance( tick );
+                }
+            };
+            wait( 1u, 240u );
+            CHECK_FALSE( client.isUnanswered() );
+            wait( 241u, 420u );
+            CHECK( client.isUnanswered() );
+            CHECK( client.isOpen() );
+
+            network._host = std::make_unique<UdpHost>( deadPort, ListenScope::LOOPBACK );
+            REQUIRE( network._host->isOpen() );
+            network._tick = 420u;
+            CHECK( network.connect( client ).isOpen() );
+            CHECK_FALSE( client.isUnanswered() );
+        }
         SECTION( "The host serves the others when one vanishes without a word" )
         {
             const auto client = network.join();
