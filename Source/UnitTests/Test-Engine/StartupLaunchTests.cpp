@@ -493,7 +493,7 @@ namespace Divide
         CHECK( value == 42u );
     }
 
-    TEST_CASE( "A scene save that cannot be written leaves the current save as it was", "[startup_launch][scene_save]" )
+    TEST_CASE( "A scene save that cannot be written leaves the current save and the backup as they were", "[startup_launch][scene_save]" )
     {
         platformInitRunListener::PlatformInit();
         TempProject temp;
@@ -513,29 +513,31 @@ namespace Divide
             return value;
         };
 
+        const ResourcePath tempFile = folder / "current_save.sav.tmp";
+
         REQUIRE( write( 17u ) );
-        CHECK_FALSE( fileExists( folder / "current_save.sav.tmp" ) );
+        REQUIRE( write( 42u ) );
+        CHECK_FALSE( fileExists( tempFile ) );
 
         // A folder in the place of the temporary file makes writing it fail
-        REQUIRE( createDirectory( folder / "current_save.sav.tmp" ) == FileError::NONE );
-        CHECK_FALSE( write( 42u ) );
-        CHECK( read( "current_save.sav" ) == 17u );
-
-        // The save after a failed one must not put a damaged file in the place of the backup
+        REQUIRE( createDirectory( tempFile ) == FileError::NONE );
         CHECK_FALSE( write( 43u ) );
-        CHECK( read( "current_save.sav" ) == 17u );
+        CHECK_FALSE( LoadSave::restoreBackupSave( folder ) );
+        CHECK( read( "current_save.sav" ) == 42u );
         CHECK( read( "save.bak" ) == 17u );
 
-        // Neither does a backup that cannot be restored
-        CHECK_FALSE( LoadSave::restoreBackupSave( folder ) );
-        CHECK( read( "current_save.sav" ) == 17u );
-
-        REQUIRE( removeDirectory( folder / "current_save.sav.tmp" ) == FileError::NONE );
-        REQUIRE( write( 44u ) );
+        REQUIRE( removeDirectory( tempFile ) == FileError::NONE );
         REQUIRE( LoadSave::restoreBackupSave( folder ) );
         CHECK( read( "current_save.sav" ) == 17u );
         CHECK( read( "save.bak" ) == 17u );
-        CHECK_FALSE( fileExists( folder / "current_save.sav.tmp" ) );
+        CHECK_FALSE( fileExists( tempFile ) );
+
+        // A folder in the place of the backup stops the save before it touches the current one
+        REQUIRE( deleteFile( folder, "save.bak" ) == FileError::NONE );
+        REQUIRE( createDirectory( folder / "save.bak" ) == FileError::NONE );
+        CHECK_FALSE( write( 44u ) );
+        CHECK( read( "current_save.sav" ) == 17u );
+        CHECK_FALSE( fileExists( tempFile ) );
     }
 
     TEST_CASE( "A scene override applies to the initial selection and is strict", "[startup_launch]" )

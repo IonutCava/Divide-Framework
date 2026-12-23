@@ -1393,11 +1393,11 @@ namespace Divide
         constexpr const char* g_bakSaveFile = "save.bak";
         constexpr const char* g_tempSaveFile = "current_save.sav.tmp";
 
-        /// Renames the temporary file over the current save if it was written completely, and deletes it otherwise.
-        /// A current save that is only half written would replace the backup on the next save.
-        [[nodiscard]] bool ReplaceCurrentSave( const ResourcePath& path, const bool isTempFileComplete )
+        /// Renames the temporary file over the current save if that is ready, and deletes it otherwise.
+        /// A current save that is only half written would become the backup on the next save.
+        [[nodiscard]] bool ReplaceCurrentSave( const ResourcePath& path, const bool isTempFileReady )
         {
-            if ( isTempFileComplete && moveFile( path, g_tempSaveFile, path, g_saveFile ) == FileError::NONE )
+            if ( isTempFileReady && moveFile( path, g_tempSaveFile, path, g_saveFile ) == FileError::NONE )
             {
                 return true;
             }
@@ -1471,13 +1471,15 @@ namespace Divide
             return true;
         }
 
-        if ( createDirectory( path ) != FileError::NONE ||
-             ( fileExists( path / g_saveFile ) && copyFile( path, g_saveFile, path, g_bakSaveFile, true ) != FileError::NONE ) )
+        if ( createDirectory( path ) != FileError::NONE )
         {
             return false;
         }
 
-        return ReplaceCurrentSave( path, data.dumpToFile( path, g_tempSaveFile ) );
+        // The backup may be the only save that can be read, so it is replaced last: by renaming, once the new save is complete
+        const bool isTempFileReady = data.dumpToFile( path, g_tempSaveFile ) &&
+                                     ( !fileExists( path / g_saveFile ) || moveFile( path, g_saveFile, path, g_bakSaveFile ) == FileError::NONE );
+        return ReplaceCurrentSave( path, isTempFileReady );
     }
 
     bool LoadSave::restoreBackupSave( const ResourcePath& path )
