@@ -517,6 +517,54 @@ namespace Divide::Networking
             return server.pendingPackets() == count;
         }
 
+        /// Runs the console, which tests otherwise leave stopped, and counts the error lines that reach it
+        class ErrorLineCounter
+        {
+        public:
+            ErrorLineCounter()
+            {
+#if defined(IS_WINDOWS_BUILD)
+                constexpr std::string_view nullDevice = "NUL";
+#else
+                constexpr std::string_view nullDevice = "/dev/null";
+#endif
+                std::streambuf* const out = std::cout.rdbuf();
+                std::streambuf* const err = std::cerr.rdbuf();
+                Console::Start( ResourcePath{}, nullDevice, nullDevice, false );
+                std::cout.rdbuf( out );
+                std::cerr.rdbuf( err );
+                Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, false );
+                _callback = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
+                {
+                    if ( entry._type == Console::EntryType::ERR )
+                    {
+                        _lines.fetch_add( 1u );
+                    }
+                } );
+            }
+
+            ~ErrorLineCounter()
+            {
+                const bool unbound = Console::UnbindConsoleOutput( _callback );
+                DIVIDE_UNUSED( unbound );
+                // Puts the default flags back too
+                Console::Stop();
+            }
+
+            ErrorLineCounter( const ErrorLineCounter& ) = delete;
+            ErrorLineCounter& operator=( const ErrorLineCounter& ) = delete;
+
+            [[nodiscard]] U32 count() const
+            {
+                Console::Flush();
+                return _lines.load();
+            }
+
+        private:
+            size_t _callback = SIZE_MAX;
+            std::atomic<U32> _lines{ 0u };
+        };
+
         /// The number of a client's first request
         constexpr U32 FIRST_REQUEST_ID = 1u;
 
@@ -594,27 +642,7 @@ namespace Divide::Networking
         platformInitRunListener::LocalizationScope localization;
         using boost::asio::ip::tcp;
 
-#if defined(IS_WINDOWS_BUILD)
-        constexpr std::string_view nullDevice = "NUL";
-#else
-        constexpr std::string_view nullDevice = "/dev/null";
-#endif
-        auto* out = std::cout.rdbuf();
-        auto* err = std::cerr.rdbuf();
-        Console::Start(ResourcePath{}, nullDevice, nullDevice, false);
-        std::cout.rdbuf(out);
-        std::cerr.rdbuf(err);
-        SCOPE_EXIT { Console::Stop(); };
-        const Console::ScopedFlags flags{0u, to_U32(to_base(Console::Flags::PRINT_TO_STD_CONSOLE))};
-        size_t errors = 0u;
-        size_t callback = Console::BindConsoleOutput([&errors](const Console::OutputEntry& entry)
-        {
-            if (entry._type == Console::EntryType::ERR)
-            {
-                ++errors;
-            }
-        });
-        SCOPE_EXIT { (void)Console::UnbindConsoleOutput(callback); };
+        const ErrorLineCounter errors;
 
         boost::asio::io_context context;
         tcp::acceptor acceptor(context, tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
@@ -708,8 +736,7 @@ namespace Divide::Networking
 
         REQUIRE(sentFin);
         CHECK(connection->waitUntilClosed(std::chrono::milliseconds{ 0 }));
-        Console::Flush();
-        CHECK(errors == (sendPartialHeader ? 1u : 0u));
+        CHECK(errors.count() == (sendPartialHeader ? 1u : 0u));
     }
 
     TEST_CASE("Disconnect from a stalled peer completes after a bounded wait", "[networking_tests]")
@@ -1806,6 +1833,93 @@ namespace Divide::Networking
             replies.push_back( peer.receive( server )._opCode );
         }
         CHECK( replies == vector<OPCodes>{ OPCodes::SMSG_ACCEPT, OPCodes::SMSG_PONG, OPCodes::SMSG_SEND_FILE } );
+    }
+
+    TEST_CASE( "A connection logs only its first malformed packet", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-malformed-packet-log" );
+        const ResourcePath received = directory._path / "client" / Config::Networking::RECEIVED_FOLDER_NAME;
+        WriteBinary( directory._path / "server", "file.txt", "file" );
+        FileServer server;
+        server.sceneFolder( directory._path / "server", SCENE_ID );
+        REQUIRE( server.start() );
+        constexpr U32 rounds = 3u;
+
+        SECTION( "Server" )
+        {
+            // The folder lacks its terminator, so it takes in the whole file name and leaves none
+            NetworkPacket cutOffFolder{ OPCodes::CMSG_REQUEST_FILE };
+            cutOffFolder << RawPeer::REQUEST_ID;
+            cutOffFolder << SCENE_ID;
+            for ( const char c : std::string_view{ "props" } )
+            {
+                cutOffFolder << c;
+            }
+            cutOffFolder << string{ "file.txt" };
+
+            const ErrorLineCounter errors;
+            for ( U32 connection = 1u; connection <= 2u; ++connection )
+            {
+                RawPeer peer( server.port() );
+                for ( U32 round = 0u; round < rounds; ++round )
+                {
+                    peer.send( cutOffFolder );
+                    for ( const OPCodes opCode : { OPCodes::CMSG_HEARTBEAT, OPCodes::CMSG_PING, OPCodes::CMSG_ENTITY_UPDATE, OPCodes::CMSG_REQUEST_FILE } )
+                    {
+                        peer.send( NetworkPacket{ opCode } );
+                    }
+                }
+                NetworkPacket ping{ OPCodes::CMSG_PING };
+                ping << D64{ 1. };
+                peer.send( ping );
+                peer.requestFile( "", "file.txt" );
+
+                CHECK( peer.receive( server )._opCode == OPCodes::SMSG_ACCEPT );
+                CHECK( peer.receive( server )._opCode == OPCodes::SMSG_PONG );
+                CHECK( peer.receiveFile( server ).ends_with( "file" ) );
+                CHECK( errors.count() == connection );
+            }
+        }
+
+        SECTION( "Client" )
+        {
+            for ( U32 round = 0u; round < rounds; ++round )
+            {
+                for ( const OPCodes opCode : { OPCodes::SMSG_PONG, OPCodes::SMSG_MSG, OPCodes::SMSG_ENTITY_UPDATE, OPCodes::SMSG_SEND_FILE } )
+                {
+                    server._injected.emplace_back( opCode );
+                }
+            }
+
+            const ErrorLineCounter errors;
+            FileClient client;
+            client.sceneFolder( directory._path / "client", SCENE_ID );
+            REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+            REQUIRE( UpdateUntil( server, client, [&]() { return server._injected.empty(); } ) );
+            // Packets arrive in order, so the malformed ones were processed before this file is here
+            REQUIRE( client.requestFile( ResourcePath{}, "file.txt" ) );
+            REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "file.txt" ); } ) );
+            CHECK( errors.count() == 1u );
+            client.disconnect();
+        }
+
+        SECTION( "Other buffers log their own failed reads" )
+        {
+            const ErrorLineCounter errors;
+            for ( U32 i = 1u; i <= 2u; ++i )
+            {
+                ByteBuffer buffer;
+                U32 value = 0u;
+                buffer >> value;
+                buffer >> value;
+                CHECK( buffer.readFailed() );
+                CHECK( errors.count() == i );
+            }
+        }
+        server.stop();
     }
 
     TEST_CASE( "A server accepts only local connections unless told otherwise", "[networking_tests][packet_limits]" )

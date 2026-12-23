@@ -167,6 +167,8 @@ class ByteBuffer
     /// True once a read asked for more than the buffer holds, until the contents are replaced. Such a read returns zero or an empty value.
     /// If it moves the read head, every later read fails too, so one check after the last read from an untrusted source is enough.
     [[nodiscard]] bool readFailed() const noexcept;
+    /// Whether the first failed read writes to the log. Turn it off where the contents come from another machine, which could fill the log
+    void logFailedRead(bool state) noexcept;
     /// For readers that find a value which cannot be right: fails this and every later read
     void failRead();
     /// Check a stored element count with this before sizing a container by it. Fails the read if the remaining bytes cannot hold that many elements
@@ -225,6 +227,7 @@ class ByteBuffer
     size_t _rpos = 0u, _wpos = 0u;
     vector<Byte> _storage;
     mutable bool _readFailed = false;
+    bool _logFailedRead = true;
 };
 
 namespace Attorney
