@@ -5,6 +5,7 @@
 #include "Core/Headers/Configuration.h"
 
 #if defined( DVD_HAS_NVAPI )
+#include <cwctype>
 DISABLE_MSVC_WARNING_PUSH( 4865 ) // the underlying type of an enum changes with /Zc:enumTypes
 #include <nvapi.h>
 #include <NvApiDriverSettings.h>
