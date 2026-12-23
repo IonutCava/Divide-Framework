@@ -712,7 +712,8 @@ namespace Divide
 
         if ( node->HasComponents( ComponentType::ANIMATION ) )
         {
-            const AnimationComponent* animComp = node->get<AnimationComponent>();
+            AnimationComponent* animComp = node->get<AnimationComponent>();
+            transformOut._prevTransform._scale.w = to_F32(animComp->advanceDrawnPose(GFXDevice::FrameCount()));
             transformOut._data.x = to_F32(animComp->renderedFrameIndex());
             transformOut._data.y = to_F32(animComp->boneCount());
         }

@@ -2595,7 +2595,6 @@ namespace Divide
         {
             mat4<F32>::Multiply( frameData._previousProjectionMatrix, frameData._previousViewMatrix, frameData._previousViewProjectionMatrix );
         }
-        prevViewProjectionMatrix( frameData._previousViewProjectionMatrix );
     }
 
     bool GFXDevice::setViewport( const Rect<I32>& viewport )
@@ -2909,6 +2908,12 @@ namespace Divide
 
                     renderFromCamera( _cameraSnapshots.top() );
                     _cameraSnapshots.pop();
+                } break;
+                case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
+                {
+                    PROFILE_SCOPE( "SET_PREVIOUS_VIEW_PROJECTION", Profiler::Category::Graphics );
+
+                    prevViewProjectionMatrix( cmd->As<GFX::SetPreviousViewProjectionCommand>()->_viewProjectionMatrix );
                 } break;
                 case GFX::CommandType::SET_CLIP_PLANES:
                 {
