@@ -1152,10 +1152,12 @@ namespace Divide
         U32 changedCount = 0u;
         vector<const SceneGraphNode*> changedNodes;
         // What a node generates belongs to it: another model can have a part with the same path as one of the old model.
+        // Submeshes always come from a model, and their resource names can repeat between models as well.
         // Parents come first in the file, so the parent was already checked
         const auto isPartOfChangedNode = [&changedNodes]( const SceneGraphNode* node )
         {
-            return node->generated() && std::ranges::find( changedNodes, node->parent() ) != changedNodes.end();
+            const bool isPart = node->generated() || node->getNode().type() == SceneNodeType::TYPE_SUBMESH;
+            return isPart && std::ranges::find( changedNodes, node->parent() ) != changedNodes.end();
         };
 
         for ( U32 i = 0u; i < nodeCount; ++i )
