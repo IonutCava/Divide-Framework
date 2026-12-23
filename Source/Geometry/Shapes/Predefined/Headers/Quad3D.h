@@ -48,6 +48,9 @@ DEFINE_3D_OBJECT_TYPE(Quad3D, SceneNodeType::TYPE_QUAD_3D)
         CORNER_ALL
     };
 
+    /// Local +Z margin that keeps the bounds of a flat quad from collapsing. It grows with the node's scale.
+    static constexpr F32 BOUNDS_DEPTH_MARGIN = 0.0025f;
+
     explicit Quad3D( const ResourceDescriptor<Quad3D>& descriptor );
 
     bool load( PlatformContext& context ) override;

@@ -123,6 +123,40 @@ namespace Divide::Networking
         }
     }
 
+    void Connection::onPacketSent()
+    {
+        if (_messagesOut.front().header()._opCode == OPCodes::SMSG_SEND_FILE)
+        {
+            _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+        }
+        _messagesOut.pop_front();
+
+        if (!_messagesOut.empty())
+        {
+            writeHeader();
+        }
+        else
+        {
+            onWriteQueueDrained();
+        }
+    }
+
+    void Connection::onWriteFailed(const std::error_code& ec)
+    {
+        Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+        closeSocket();
+
+        // The owner may keep a dead connection for a while, so its files must not stay in memory with it.
+        // Closing the socket from elsewhere ends the pending write here too.
+        while (!_messagesOut.empty())
+        {
+            if (_messagesOut.pop_front().header()._opCode == OPCodes::SMSG_SEND_FILE)
+            {
+                _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+            }
+        }
+    }
+
     void Connection::shutdownSend()
     {
         boost::system::error_code ec;
@@ -183,15 +217,29 @@ namespace Divide::Networking
         return _socket.is_open() && !_closeRequested;
     }
 
-    void Connection::send(const NetworkPacket& p)
+    bool Connection::hasUnsentFile() const noexcept
     {
+        return _unsentFiles.load(std::memory_order_relaxed) > 0u;
+    }
+
+    void Connection::send(NetworkPacket p)
+    {
+        if (p.header()._opCode == OPCodes::SMSG_SEND_FILE)
+        {
+            _unsentFiles.fetch_add(1u, std::memory_order_relaxed);
+        }
+
         boost::asio::post
         (
             _asioContext,
-            [this, lifetime = weak_from_this().lock(), p]()
+            [this, lifetime = weak_from_this().lock(), p = MOV(p)]() mutable
             {
                 if (_closeRequested || !_socket.is_open())
                 {
+                    if (p.header()._opCode == OPCodes::SMSG_SEND_FILE)
+                    {
+                        _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+                    }
                     return;
                 }
 
@@ -201,7 +249,7 @@ namespace Divide::Networking
                 // were available to be written, then start the process of writing the
                 // message at the front of the queue.
                 const bool writingMessage = !_messagesOut.empty();
-                _messagesOut.push_back(p);
+                _messagesOut.push_back(MOV(p));
 
                 if (!writingMessage)
                 {
@@ -234,18 +282,8 @@ namespace Divide::Networking
                     }
                     else
                     {
-                        // ...it didn't, so we are done with this message. Remove it from the outgoing message queue
-                        _messagesOut.pop_front();
-
-                        // If the queue is not empty, there are more messages to send, so make this happen by issuing the task to send the next header.
-                        if (!_messagesOut.empty())
-                        {
-                            writeHeader();
-                        }
-                        else
-                        {
-                            onWriteQueueDrained();
-                        }
+                        // ...it didn't, so we are done with this message
+                        onPacketSent();
                     }
                 }
                 else
@@ -254,8 +292,7 @@ namespace Divide::Networking
                     // for now simply assume the connection has died by closing the
                     // socket. When a future attempt to write to this client fails due
                     // to the closed socket, it will be tidied up.
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    closeSocket();
+                    onWriteFailed(ec);
                 }
             }
         );
@@ -276,25 +313,12 @@ namespace Divide::Networking
                 if (!ec)
                 {
                     // Sending was successful, so we are done with the message
-                    // and remove it from the queue
-                    _messagesOut.pop_front();
-
-                    // If the queue still has messages in it, then issue the task to 
-                    // send the next messages' header.
-                    if (!_messagesOut.empty())
-                    {
-                        writeHeader();
-                    }
-                    else
-                    {
-                        onWriteQueueDrained();
-                    }
+                    onPacketSent();
                 }
                 else
                 {
                     // Sending failed, see WriteHeader() equivalent for description
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    closeSocket();
+                    onWriteFailed(ec);
                 }
             }
         );
