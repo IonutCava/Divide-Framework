@@ -55,6 +55,8 @@ namespace GFX {
 
 DEFINE_COMMAND_BEGIN(BindPipelineCommand, CommandType::BIND_PIPELINE);
     const Pipeline* _pipeline = nullptr;
+    /// Optional failure flag for a standalone bind. Must outlive command execution.
+    std::atomic_bool* _bindFailure{ nullptr };
 DEFINE_COMMAND_END(BindPipelineCommand);
 
 DEFINE_COMMAND_BEGIN(SendPushConstantsCommand, CommandType::SEND_PUSH_CONSTANTS);
@@ -120,6 +122,7 @@ DEFINE_COMMAND_BEGIN( ReadTextureCommand, CommandType::READ_TEXTURE );
     Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
     PixelAlignment _pixelPackAlignment{};
     U8 _mipLevel{0u};
+    /// Vulkan calls this from the main thread a few frames later, once the GPU has copied the texture, or never if the window closes first
     DELEGATE_STD<void, const ImageReadbackData&> _callback;
 DEFINE_COMMAND_END( ReadTextureCommand );
 
@@ -151,6 +154,11 @@ DEFINE_COMMAND_BEGIN(PushCameraCommand, CommandType::PUSH_CAMERA);
 DEFINE_COMMAND_END(PushCameraCommand);
 
 DEFINE_COMMAND(PopCameraCommand, CommandType::POP_CAMERA);
+
+/// The view's camera from the previous frame, for motion vectors. Each player's view needs its own.
+DEFINE_COMMAND_BEGIN(SetPreviousViewProjectionCommand, CommandType::SET_PREVIOUS_VIEW_PROJECTION);
+    mat4<F32> _viewProjectionMatrix;
+DEFINE_COMMAND_END(SetPreviousViewProjectionCommand);
 
 DEFINE_COMMAND_BEGIN(SetClipPlanesCommand, CommandType::SET_CLIP_PLANES);
     FrustumClipPlanes _clippingPlanes;
@@ -200,6 +208,15 @@ DEFINE_COMMAND_END(AddDebugMessageCommand);
 
 DEFINE_COMMAND_BEGIN(DispatchShaderTaskCommand, CommandType::DISPATCH_SHADER_TASK);
     uint3 _workGroupSize;
+    /// Optional count of compute dispatches issued to the API. Must outlive command execution.
+    std::atomic_uint* _issuedCount{ nullptr };
+    void noteIssued() const noexcept
+    {
+        if ( _issuedCount != nullptr )
+        {
+            _issuedCount->fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
 DEFINE_COMMAND_END(DispatchShaderTaskCommand);
 
 DEFINE_COMMAND_BEGIN(MemoryBarrierCommand, CommandType::MEMORY_BARRIER);
