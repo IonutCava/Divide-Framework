@@ -241,9 +241,9 @@ void main()
     const float daylight = WATER_DAYLIGHT(nightWeight);
     const float moonlight = WATER_MOONLIGHT(nightWeight);
 
-    // Keep distant planar target edges hidden even when the fog is moonlit.
+    // Hides the edges of the planar targets in the distance. From sunset on it has the colour of the fog on the land there.
     const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));
-    const vec3 fogColour = _waterDistanceFogColour * WATER_FOG_LIGHT(sunDirection.y);
+    const vec3 fogColour = mix( dvd_fogDetails._colourAndDensity.rgb, _waterDistanceFogColour, WATER_FOG_DAYLIGHT( sunDirection.y ) );
     vec3 outColour = mix(ApplyFog(surfaceColour), fogColour, fogDensity);
 
     // Opposing sun and moon reflections share a cosine with opposite signs.

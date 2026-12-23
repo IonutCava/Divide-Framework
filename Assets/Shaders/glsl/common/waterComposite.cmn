@@ -18,12 +18,12 @@
 #define WATER_DAYLIGHT(NIGHT_WEIGHT) (1.f - (NIGHT_WEIGHT))
 #define WATER_NIGHT_FLOOR 0.01f
 #define WATER_MOONLIGHT(NIGHT_WEIGHT) (WATER_NIGHT_FLOOR * (NIGHT_WEIGHT))
-// Keep the far horizon moonlit until sunrise, then reach the authored fog
-// colour at the same elevation where the sky finishes its twilight blend.
 #ifndef WATER_SMOOTHSTEP
 #define WATER_SMOOTHSTEP(LO, HI, X) smoothstep((LO), (HI), (X))
 #endif
-#define WATER_FOG_LIGHT(SUN_HEIGHT) (WATER_NIGHT_FLOOR + (1.f - WATER_NIGHT_FLOOR) * WATER_SMOOTHSTEP(0.f, 0.15f, SUN_HEIGHT))
+// Share of the water's own fog colour in its distance. The scene's fog colour, which follows the sky into the night, makes
+// up the rest: all of it while the sun is down, none once the sun is as high as where the sky's twilight ends.
+#define WATER_FOG_DAYLIGHT( SUN_HEIGHT ) WATER_SMOOTHSTEP( 0.f, 0.15f, SUN_HEIGHT )
 #define WATER_HIGHLIGHT_WEIGHT(SUN_HEIGHT, COSINE, DAY, NIGHT) ((COSINE) > 0.f ? (DAY) * WATER_SATURATE((SUN_HEIGHT) / 0.15f) : (NIGHT) * WATER_SATURATE(-(SUN_HEIGHT) / 0.15f))
 
 // Foam where the water meets a surface. The refraction pass stores the edge in its alpha channel: 1 where the refracted
