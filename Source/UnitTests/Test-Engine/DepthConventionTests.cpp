@@ -238,6 +238,75 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Hi-Z culls the same bounds behind an occluder in both conventions", "[depth_convention][renderer][vegetation][hiz]" )
+    {
+        using std::max;
+        using std::min;
+
+        const mat4<F32> forward = Camera::Perspective<true, false>( 60.f, 16.f / 9.f, 0.1f, 1000.f );
+        const mat4<F32> reversed = Camera::Perspective<true, true>( 60.f, 16.f / 9.f, 0.1f, 1000.f );
+        const auto deviceDepth = []( const mat4<F32>& projection, const F32 viewDistance )
+        {
+            const float4 clip = projection * float4{ 0.f, 0.f, -viewDistance, 1.f };
+            return clip.z / clip.w;
+        };
+
+        U32 culled = 0u;
+        for ( const F32 occluder : { 0.5f, 2.f, 10.f, 50.f, 200.f, 500.f } )
+        {
+            // Two texels under the footprint: the farther one has to decide
+            const F32 forwardHiZ = DEPTH_FARTHEST_FORWARD( deviceDepth( forward, occluder * 0.5f ), deviceDepth( forward, occluder ) );
+            const F32 reversedHiZ = DEPTH_FARTHEST_REVERSED( deviceDepth( reversed, occluder * 0.5f ), deviceDepth( reversed, occluder ) );
+            CHECK_FALSE( HIZ_OCCLUDED_FORWARD( deviceDepth( forward, 900.f ), ToDeviceDepth<false>( 1.f ) ) );
+            CHECK_FALSE( HIZ_OCCLUDED_REVERSED( deviceDepth( reversed, 900.f ), ToDeviceDepth<true>( 1.f ) ) );
+
+            for ( const F32 radius : { 0.1f, 1.f, 8.f } )
+            {
+                for ( F32 centre = 0.2f; centre < 990.f; centre *= 1.03f )
+                {
+                    CAPTURE( occluder, radius, centre );
+                    bool projectableForward = true;
+                    bool projectableReversed = true;
+                    F32 nearestForward = 1.f;
+                    F32 nearestReversed = 0.f;
+                    for ( const F32 side : { -1.f, 1.f } )
+                    {
+                        const float4 corner{ side * radius, radius, side * radius - centre, 1.f };
+                        const float4 clipForward = forward * corner;
+                        const float4 clipReversed = reversed * corner;
+                        projectableForward = projectableForward && HIZ_PROJECTABLE_CORNER_FORWARD( clipForward.w, clipForward.z );
+                        projectableReversed = projectableReversed && HIZ_PROJECTABLE_CORNER_REVERSED( clipReversed.w, clipReversed.z );
+                        nearestForward = DEPTH_NEAREST_FORWARD( nearestForward, clipForward.z / clipForward.w );
+                        nearestReversed = DEPTH_NEAREST_REVERSED( nearestReversed, clipReversed.z / clipReversed.w );
+                    }
+                    REQUIRE( projectableForward == projectableReversed );
+
+                    const F32 nearestDistance = centre - radius;
+                    if ( !projectableForward )
+                    {
+                        CHECK( nearestDistance < 0.11f );
+                        continue;
+                    }
+
+                    const bool occludedForward = HIZ_OCCLUDED_FORWARD( nearestForward, forwardHiZ );
+                    const bool occludedReversed = HIZ_OCCLUDED_REVERSED( nearestReversed, reversedHiZ );
+                    if ( nearestDistance <= occluder )
+                    {
+                        CHECK_FALSE( occludedForward );
+                        CHECK_FALSE( occludedReversed );
+                    }
+                    // Rounding may only change the answer right at the depth tolerance
+                    if ( std::abs( ( reversedHiZ - nearestReversed ) - 0.00001f ) > 0.0000005f )
+                    {
+                        CHECK( occludedForward == occludedReversed );
+                    }
+                    culled += occludedReversed ? 1u : 0u;
+                }
+            }
+        }
+        CHECK( culled > 100u );
+    }
+
     TEST_CASE( "Shader depth defines match the engine depth convention", "[depth_convention][shader]" )
     {
         CHECK( DepthConventionShaderDefines<false>()[0] == "#define DEPTH_REVERSED 0" );
