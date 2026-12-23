@@ -2930,7 +2930,9 @@ namespace Divide
 
         gl46core::glFlush();
         constexpr gl46core::GLuint64 WAIT_TIMEOUT_NS = 30'000'000'000ull;
-        const gl46core::GLenum result = gl46core::glClientWaitSync( fence, gl46core::SyncObjectMask::GL_NONE_BIT, WAIT_TIMEOUT_NS );
+        const gl46core::GLenum result = gl46core::glClientWaitSync( fence,
+                                                                    gl46core::SyncObjectMask::GL_NONE_BIT,
+                                                                    WAIT_TIMEOUT_NS );
         const bool isComplete = result == gl46core::GL_ALREADY_SIGNALED || result == gl46core::GL_CONDITION_SATISFIED;
         if ( isComplete )
         {
@@ -2939,7 +2941,8 @@ namespace Divide
         }
         else
         {
-            Console::errorfn( "OpenGL: the wait before handing objects to other contexts failed (status {})", to_U32( result ) );
+            Console::errorfn( "OpenGL: the wait before handing objects to other contexts failed (status {})",
+                              to_U32( result ) );
         }
         DestroyFenceSync( fence );
         return isComplete;
