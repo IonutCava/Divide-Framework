@@ -54,9 +54,10 @@ uniform vec4 dvd_grassLayerHeight[GRASS_LAYER_BEND_VECTORS];
 #define GRASS_NORMAL_ROUNDING 0.6f
 
 // The height in the card's picture that a vertex shows. The picture starts at the blades' uneven feet, which a sunken card
-// would bury, leaving the ground to cut its solid middle in a straight line. Moving the picture up to the ground keeps the
-// tips where they are. Heights below the picture are negative and show the sampler's transparent border. The result is
-// linear in cardFraction, so every LoD draws the same picture.
+// would bury, leaving the ground to cut its solid middle in a straight line. Moving the picture up by the buried height keeps
+// the tips where they are. cardHeight is the clump's. Its cards are a little taller or lower than that, so their pictures
+// start within about 2 cm of the ground. Heights below the picture are negative and show the sampler's transparent border.
+// The result is linear in cardFraction, so every LoD draws the same picture.
 float grassFootPictureHeight(in float cardFraction, in float sink, in float cardHeight) {
     const float buried = min(dvd_grassRootBlend.w * sink / max(cardHeight, 1e-4f), 0.5f);
     return cardFraction - (1.f - cardFraction) * buried / (1.f - buried);
