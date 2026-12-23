@@ -101,7 +101,10 @@ class PreRenderBatch {
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
 
     [[nodiscard]] F32 adaptiveExposureValue() const noexcept;
+    /// The scene depth, in metres, of the last view that wrote it
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
+    /// Whether the last executed view wrote its linear depth. Only depth of field and the depth debug view need it.
+    [[nodiscard]] bool hasLinearDepth() const noexcept;
 
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
     PROPERTY_RW(EdgeDetectionMethod, edgeDetectionMethod, EdgeDetectionMethod::Luma);
@@ -146,6 +149,9 @@ class PreRenderBatch {
 
     [[nodiscard]] bool operatorsReady() const noexcept;
 
+    /// Writes the current scene depth, in metres, to the linear depth target
+    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
+
     [[nodiscard]] RenderTargetHandle getTarget(bool hdr, bool swapped) const noexcept;
 
   private:
@@ -178,6 +184,7 @@ class PreRenderBatch {
     RenderTargetHandle _linearDepthRT{};
     F32 _adaptiveExposureValue{1.f};
     mutable bool _adaptiveExposureValueNeedsUpdate{false};
+    bool _hasLinearDepth{false};
 };
 
 }  // namespace Divide

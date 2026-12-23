@@ -107,6 +107,7 @@ namespace Divide
         postFXShaderDescriptor._globalDefines.emplace_back( "noiseStrength PushData0[2].x" );
         postFXShaderDescriptor._globalDefines.emplace_back( "randomCoeffNoise PushData0[2].y" );
         postFXShaderDescriptor._globalDefines.emplace_back( "randomCoeffFlash PushData0[2].z" );
+        postFXShaderDescriptor._globalDefines.emplace_back( "showLinearDepth uint(PushData0[2].w)" );
         postFXShaderDescriptor._globalDefines.emplace_back( "vignetteColour PushData0[3].rgb" );
         _postProcessingShader = CreateResource( postFXShader, loadTasks );
 
@@ -232,7 +233,7 @@ namespace Divide
         pushData.data[0]._vec[2].set( _recordedViewEffects._noise,
                                       _randomNoiseCoefficient,
                                       _randomFlashCoefficient,
-                                      0.f );
+                                      _context.gfx().materialDebugFlag() == MaterialDebugFlag::DEPTH ? 1.f : 0.f );
         pushData.data[0]._vec[3].set( _recordedViewEffects._vignetteColour, 0.f );
 
         const auto& rtPool = context().gfx().renderTargetPool();
@@ -258,8 +259,9 @@ namespace Divide
             Set( binding._data, _preRenderBatch.ssrTexture( getFilterState( FilterType::FILTER_SS_REFLECTIONS ) ), ssrDataAtt->_descriptor._sampler );
         }
         {
+            // Only the depth debug view reads this. A view that did not write its linear depth binds its colour, which is always written.
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_4, ShaderStageVisibility::FRAGMENT );
-            Set( binding._data, linDepthDataAtt->texture(), defaultSampler );
+            Set( binding._data, _preRenderBatch.hasLinearDepth() ? linDepthDataAtt->texture() : prbAtt->texture(), defaultSampler );
         }
         {
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_3, ShaderStageVisibility::FRAGMENT );

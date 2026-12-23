@@ -39,6 +39,10 @@ namespace Divide {
         return _linearDepthRT;
     }
 
+    [[nodiscard]] inline bool PreRenderBatch::hasLinearDepth() const noexcept {
+        return _hasLinearDepth;
+    }
+
     [[nodiscard]] inline RenderTargetHandle PreRenderBatch::getTarget(const bool hdr, const bool swapped) const noexcept {
         if (hdr) {
             return swapped ? _screenRTs._hdr._screenCopy : _screenRTs._hdr._screenRef;
