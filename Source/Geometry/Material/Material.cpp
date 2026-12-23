@@ -407,6 +407,8 @@ namespace Divide
         cloneMat->_baseMaterial = src;
 
         cloneMat->_properties = srcMat->_properties;
+        // The shader slots copied below may predate a global rebuild that the source has not applied yet
+        cloneMat->_shaderEpoch = srcMat->_shaderEpoch;
         cloneMat->_extensionsDirty.store( true, std::memory_order_release );
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
