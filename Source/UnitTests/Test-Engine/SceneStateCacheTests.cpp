@@ -253,6 +253,14 @@ namespace Divide
                 REQUIRE( ManagerAccess::LoadNode( _manager, scene.node( path ) ) );
             }
 
+            /// Asks the file system. Both nodes must have been saved
+            [[nodiscard]] static bool haveOneFile( TestScene& scene, const NodePath lhs, const NodePath rhs )
+            {
+                const ResourcePath nodes = Scene::GetSceneFullPath( scene.scene() ) / Paths::g_nodesSaveLocation;
+                return pathsAreEquivalent( nodes / ( scene.node( lhs ).saveFileName() + ".xml" ),
+                                           nodes / ( scene.node( rhs ).saveFileName() + ".xml" ) );
+            }
+
             /// Runs body while the file of the node cannot be written. The file keeps its content
             template<typename Body>
             void whileBlocked( TestScene& scene, const NodePath path, Body&& body )
@@ -498,18 +506,28 @@ namespace Divide
             // The later one owns the file after a scene save
             const NodePath first = { 0u };
             const NodePath last  = { 1u };
-            TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } };
+            const char* lastName = GENERATE( "Lamp", "lamp" );
+            CAPTURE( lastName );
+            TestNode description{ "ROOT", 0, false, { { "Lamp" }, { lastName } } };
 
             SceneFiles files{ context, project };
             TestScene scene{ context, project, description };
-            REQUIRE( scene.node( first ).saveFileName() == scene.node( last ).saveFileName() );
             REQUIRE( files.save( scene ) );
+            // Names that differ only in letter case are two files on Linux
+            const bool isOneFile = files.haveOneFile( scene, first, last );
+            I32 ownFileState = 5;
             scene.edit( first, 5 );
             scene.edit( last, 6 );
+
+            SECTION( "Both are saved" )
+            {
+                REQUIRE( files.save( scene ) );
+            }
 
             SECTION( "Only the other node is saved" )
             {
                 REQUIRE( files.saveNode( scene, last ) );
+                ownFileState = 0;
             }
 
             SECTION( "The other node is gone before the end of the save is noticed" )
@@ -522,7 +540,7 @@ namespace Divide
             const ByteBuffer state = scene.save();
             TestScene nextScene{ context, project, description };
             files.loadNode( nextScene, first );
-            REQUIRE( nextScene.state( first ) == 6 );
+            REQUIRE( nextScene.state( first ) == ( isOneFile ? 6 : ownFileState ) );
             nextScene.load( state );
             CHECK( nextScene.state( first ) == 5 );
         } );

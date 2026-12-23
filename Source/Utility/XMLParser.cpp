@@ -310,7 +310,7 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         ret = ret && written;
         if ( file._nodeGUID != -1 )
         {
-            const U64 fileHash = _ID( path.string() );
+            const U64 fileHash = filePathKey( path.string() );
             // After a failed write nobody knows what the file has
             fileContents[fileHash] = written ? &file : nullptr;
             writtenNodes.push_back( { ._guid = file._nodeGUID } );

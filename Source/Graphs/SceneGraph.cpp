@@ -1330,7 +1330,7 @@ namespace Divide
             {
                 if ( const auto it = transformFileIDs.find( file._nodeGUID ); it != transformFileIDs.end() )
                 {
-                    transformFileIDsByName[_ID( file._fileName )] = it->second;
+                    transformFileIDsByName[filePathKey( file._fileName )] = it->second;
                 }
             }
 
@@ -1340,7 +1340,7 @@ namespace Divide
                 {
                     continue;
                 }
-                const auto it = transformFileIDsByName.find( _ID( node->saveFileName() + ".xml" ) );
+                const auto it = transformFileIDsByName.find( filePathKey( node->saveFileName() + ".xml" ) );
                 if ( it != transformFileIDsByName.end() )
                 {
                     writtenNodes.push_back( { ._guid = node->getGUID(), ._transformFileID = it->second } );
