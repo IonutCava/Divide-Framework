@@ -34,9 +34,9 @@
 #define DVD_SCENE_INPUT_H_
 
 #include "SceneInputActions.h"
-#include "Platform/Input/Headers/InputAggregatorInterface.h"
 #include "Platform/Input/Headers/DeviceBindings.h"
 #include "Platform/Input/Headers/GamepadSlots.h"
+#include "Platform/Input/Headers/InputAggregatorInterface.h"
 
 #include <EASTL/bonus/fixed_ring_buffer.h>
 

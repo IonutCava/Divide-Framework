@@ -122,6 +122,7 @@ DEFINE_COMMAND_BEGIN( ReadTextureCommand, CommandType::READ_TEXTURE );
     Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
     PixelAlignment _pixelPackAlignment{};
     U8 _mipLevel{0u};
+    /// Vulkan calls this from the main thread a few frames later, once the GPU has copied the texture, or never if the window closes first
     DELEGATE_STD<void, const ImageReadbackData&> _callback;
 DEFINE_COMMAND_END( ReadTextureCommand );
 
@@ -153,6 +154,11 @@ DEFINE_COMMAND_BEGIN(PushCameraCommand, CommandType::PUSH_CAMERA);
 DEFINE_COMMAND_END(PushCameraCommand);
 
 DEFINE_COMMAND(PopCameraCommand, CommandType::POP_CAMERA);
+
+/// The view's camera from the previous frame, for motion vectors. Each player's view needs its own.
+DEFINE_COMMAND_BEGIN(SetPreviousViewProjectionCommand, CommandType::SET_PREVIOUS_VIEW_PROJECTION);
+    mat4<F32> _viewProjectionMatrix;
+DEFINE_COMMAND_END(SetPreviousViewProjectionCommand);
 
 DEFINE_COMMAND_BEGIN(SetClipPlanesCommand, CommandType::SET_CLIP_PLANES);
     FrustumClipPlanes _clippingPlanes;
