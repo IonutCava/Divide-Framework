@@ -50,7 +50,7 @@ vec2 GetTerrainWaterData()
 // where distant terrain is coarsely tessellated.
 vec3 GetTerrainSurfaceNormalWV()
 {
-    // Copy out of the coherent buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
+    // Copy out of the buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
     TransformData nodeTransform = dvd_Transforms[TRANSFORM_IDX]._transform;
     return normalize(mat3(dvd_ViewMatrix) * getNormal(VAR._texCoord, nodeTransform));
 }

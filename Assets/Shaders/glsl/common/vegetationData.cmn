@@ -24,7 +24,7 @@ struct VegetationData {
 
 #if defined(MAX_TREE_INSTANCES)
 #if defined(VEGETATION_TREE_DRAW)
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent COMP_ONLY_RW buffer dvd_treeTransformBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) COMP_ONLY_RW buffer dvd_treeTransformBlock {
 #else
 DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, TREE_DATA, std430) coherent COMP_ONLY_RW buffer dvd_treeTransformBlock {
 #endif
@@ -47,7 +47,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, VISIBLE_INSTANCE_COUNTS, std430) cohere
 
 #if defined(MAX_GRASS_INSTANCES)
 #if defined(VEGETATION_GRASS_DRAW)
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent COMP_ONLY_RW buffer dvd_grassTransformBlock {
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) COMP_ONLY_RW buffer dvd_grassTransformBlock {
 #else
 DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, GRASS_DATA, std430) coherent COMP_ONLY_RW buffer dvd_grassTransformBlock {
 #endif
