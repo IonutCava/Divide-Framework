@@ -36,12 +36,15 @@ namespace Divide
         _editedSinceWriteStart = false;
     }
 
-    void TransformEdit::onFileWriteEnd( const bool written ) noexcept
+    void TransformEdit::onFileWriteEnd( const U64 writtenFileID ) noexcept
     {
-        if ( written && _pendingFileID != 0u )
+        if ( writtenFileID != 0u )
         {
-            _fileID = _pendingFileID;
-            _edited = _editedSinceWriteStart;
+            _fileID = writtenFileID;
+            if ( writtenFileID == _pendingFileID )
+            {
+                _edited = _editedSinceWriteStart;
+            }
         }
         _pendingFileID = 0u;
     }
@@ -73,7 +76,12 @@ namespace Divide
         inputBuffer >> values._translation;
         inputBuffer >> values._scale;
         inputBuffer >> values._orientation;
-        if ( editedFileID != _fileID )
+        if ( _fileID == 0u )
+        {
+            // Nothing tells what the file has, so the next load decides
+            _fileID = editedFileID;
+        }
+        else if ( editedFileID != _fileID )
         {
             return LoadResult::OUTDATED;
         }

@@ -50,6 +50,7 @@ class SceneGraphNode;
 namespace XML
 {
     struct SaveSnapshot;
+    struct WrittenNode;
 }
 
 struct Ray;
@@ -260,7 +261,7 @@ class SceneGraph final : NonCopyable,
     /// Tells every node whether its file from the last saveToXML snapshot was written
     void finishSceneFileWrite();
     /// See XML::SaveSnapshot::_writtenNodes. Null if no write is left to finish
-    std::shared_ptr<const vector<I64>> _writtenNodes;
+    std::shared_ptr<const vector<XML::WrittenNode>> _writtenNodes;
 
     mutable Mutex _nodeParentChangeLock;
     fixed_vector<SceneGraphNode*, 256, true> _nodeParentChangeQueue;

@@ -105,7 +105,7 @@ namespace Divide
 
         SECTION( "The file has the edit" )
         {
-            first._edit.onFileWriteEnd( true );
+            first._edit.onFileWriteEnd( first._edit.pendingFileID() );
             CHECK_FALSE( first._edit.edited() );
             CHECK( Session{ EDITED_X, first.save() }.x() == EDITED_X );
 
@@ -115,7 +115,7 @@ namespace Divide
 
         SECTION( "The write failed" )
         {
-            first._edit.onFileWriteEnd( false );
+            first._edit.onFileWriteEnd( 0u );
             CHECK( Session{ FILE_X, first.save() }.x() == EDITED_X );
         }
 
@@ -123,23 +123,68 @@ namespace Divide
         {
             constexpr F32 LATER_X = 9.f;
             first.editTo( LATER_X );
-            first._edit.onFileWriteEnd( true );
+            first._edit.onFileWriteEnd( first._edit.pendingFileID() );
             CHECK( Session{ EDITED_X, first.save() }.x() == LATER_X );
         }
 
         SECTION( "The node was edited again after the write" )
         {
             constexpr F32 LATER_X = 9.f;
-            first._edit.onFileWriteEnd( true );
+            first._edit.onFileWriteEnd( first._edit.pendingFileID() );
             first.editTo( LATER_X );
             CHECK( Session{ EDITED_X, first.save() }.x() == LATER_X );
         }
 
         SECTION( "A later write without this node changes nothing" )
         {
-            first._edit.onFileWriteEnd( false );
-            first._edit.onFileWriteEnd( true );
+            first._edit.onFileWriteEnd( 0u );
+            first._edit.onFileWriteEnd( first._edit.pendingFileID() );
             CHECK( Session{ FILE_X, first.save() }.x() == EDITED_X );
+        }
+    }
+
+    TEST_CASE( "A node keeps its transform edit when another node's values replace it in a shared file", "[transform_edit]" )
+    {
+        constexpr F32 OTHER_X = 9.f;
+
+        Session first{ FILE_X };
+        first.editTo( EDITED_X );
+        first._edit.onFileWriteStart( FileIDAt( EDITED_X ) );
+        first._edit.onFileWriteEnd( FileIDAt( OTHER_X ) );
+        CHECK( first._edit.edited() );
+
+        const Session second{ OTHER_X, first.save() };
+        CHECK( second._loadResult == TransformEdit::LoadResult::RESTORED );
+        CHECK( second.x() == EDITED_X );
+    }
+
+    TEST_CASE( "A transform edit survives a session that could not read the scene file", "[transform_edit]" )
+    {
+        Session first{ FILE_X };
+        first.editTo( EDITED_X );
+
+        // The node's file did not load, so nothing called onFileRead
+        TransformEdit unread{};
+        TransformValues values{};
+        ByteBuffer state = first.save();
+        CHECK( unread.load( state, values ) == TransformEdit::LoadResult::RESTORED );
+        CHECK( values._translation.x == EDITED_X );
+        ByteBuffer laterState;
+        unread.save( values, laterState );
+
+        SECTION( "The file is readable again" )
+        {
+            const Session later{ FILE_X, laterState };
+            CHECK( later._loadResult == TransformEdit::LoadResult::RESTORED );
+            CHECK( later.x() == EDITED_X );
+        }
+
+        SECTION( "The file has another transform by then" )
+        {
+            constexpr F32 NEW_FILE_X = 7.f;
+            const Session later{ NEW_FILE_X, laterState };
+            CHECK( later._loadResult == TransformEdit::LoadResult::OUTDATED );
+            CHECK( later.x() == NEW_FILE_X );
         }
     }
 
@@ -228,6 +273,33 @@ namespace Divide
             CHECK( values._translation.x == fileValues._translation.x );
             CHECK( values._translation.y == 8.f );
         }
+    }
+
+    TEST_CASE( "The scene file gets a transform edit that no update has resolved yet", "[transform_edit][transform][serialisation]" )
+    {
+        using Attorney::TransformComponentTestAccess;
+
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+
+        TransformValues editedValues{};
+        editedValues._translation = float3{ EDITED_X, 2.f, 3.f };
+        editedValues._scale = float3{ 2.f, 3.f, 4.f };
+        editedValues._orientation.set( 0.f, 0.6f, 0.f, 0.8f );
+
+        const UnitTests::TransformOnlyNode saved{ context };
+        TransformComponentTestAccess::Edit( saved.transform(), editedValues );
+        XML::Document file;
+        saved.transform().saveToXML( file.root() );
+
+        const UnitTests::TransformOnlyNode loaded{ context };
+        loaded.transform().loadFromXML( file.root() );
+        const TransformValues values = TransformComponentTestAccess::PendingLocalValues( loaded.transform() );
+        CHECK( values._translation == editedValues._translation );
+        CHECK( values._scale == editedValues._scale );
+        CHECK( values._orientation.compare( editedValues._orientation, 0.01f ) );
     }
 
     TEST_CASE( "Any part of a transform changes its scene file ID", "[transform_edit]" )

@@ -194,13 +194,23 @@ namespace XML
         Backup _backup{ Backup::NONE };
     };
 
+    /// A scene graph node whose file was written
+    struct WrittenNode
+    {
+        I64 _guid{ -1 };
+        /// The node whose values the file has now. Another one than _guid if both have the same file name: the later write wins
+        I64 _fileOwnerGUID{ -1 };
+
+        [[nodiscard]] bool operator==( const WrittenNode& ) const = default;
+    };
+
     struct SaveSnapshot
     {
         vector<ResourcePath> _directories;
         vector<FileSnapshot> _files;
-        /// Sorted GUIDs of the nodes whose files writeSnapshot has written. A skipped file does not count. Outlives the
+        /// The nodes whose files writeSnapshot has written, sorted by GUID. A skipped file does not count. Outlives the
         /// snapshot for whoever collected it. Read it only after the write ended
-        std::shared_ptr<vector<I64>> _writtenNodes = std::make_shared<vector<I64>>();
+        std::shared_ptr<vector<WrittenNode>> _writtenNodes = std::make_shared<vector<WrittenNode>>();
     };
 
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each

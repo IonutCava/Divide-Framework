@@ -237,6 +237,10 @@ namespace Attorney
 {
     class TransformComponentEditor
     {
+        [[nodiscard]] static TransformValues pendingLocalValues(const TransformComponent& comp)
+        {
+            return comp.pendingLocalValues();
+        }
         /// The values are the exact numbers in the scene file
         static void onFileRead(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
         {

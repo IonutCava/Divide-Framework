@@ -21,7 +21,8 @@ namespace Divide
             /// The state holds no edit
             NONE = 0u,
             RESTORED,
-            /// The scene file has another transform than the one that was edited, so the edit was dropped
+            /// The scene file has another transform than the one that was edited, so the edit was dropped. Never the answer while
+            /// that is unknown, because the node's file is missing or unreadable
             OUTDATED
         };
 
@@ -34,8 +35,11 @@ namespace Divide
         void onFileRead( U64 fileID ) noexcept;
         /// The transform was collected for the scene file. The edit stays until onFileWriteEnd tells that the file has it
         void onFileWriteStart( U64 fileID ) noexcept;
-        /// Does nothing if the transform was not part of the write
-        void onFileWriteEnd( bool written ) noexcept;
+        /// writtenFileID is the transform that the node's file has now, or 0 if this node's file was not written. It is another one
+        /// than this node's if a node with the same file name was written later. The edit then stays.
+        void onFileWriteEnd( U64 writtenFileID ) noexcept;
+        /// The transform in a write that has not ended yet, or 0
+        [[nodiscard]] U64 pendingFileID() const noexcept { return _pendingFileID; }
 
         /// Saving changes nothing: every later save writes the edit again
         void save( const TransformValues& values, ByteBuffer& outputBuffer ) const;
@@ -45,9 +49,8 @@ namespace Divide
         [[nodiscard]] bool edited() const noexcept { return _edited; }
 
       private:
-        /// The transform in the scene file, or 0 if the file has none for this node
+        /// The transform in the scene file, or 0 if the file has none for this node or could not be read
         U64  _fileID = 0u;
-        /// The transform in a write that has not ended yet, or 0
         U64  _pendingFileID = 0u;
         bool _edited = false;
         bool _editedSinceWriteStart = false;

@@ -273,8 +273,11 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         }
     }
 
-    vector<I64>& writtenNodes = *snapshot._writtenNodes;
+    vector<WrittenNode>& writtenNodes = *snapshot._writtenNodes;
     writtenNodes.clear();
+    // The file of each written node, and by file the node whose values it has now
+    vector<U64> writtenFiles;
+    hashMap<U64, I64> fileOwners;
 
     bool ret = true;
     for ( const FileSnapshot& file : snapshot._files )
@@ -302,17 +305,36 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
             }
         }
 
-        if ( !writeXML( file._folder / file._fileName, file._document ) )
+        const ResourcePath path = file._folder / file._fileName;
+        const bool written = writeXML( path, file._document );
+        ret = ret && written;
+        if ( file._nodeGUID != -1 )
         {
-            ret = false;
-        }
-        else if ( file._nodeGUID != -1 )
-        {
-            writtenNodes.push_back( file._nodeGUID );
+            const U64 fileHash = _ID( path.string() );
+            // After a failed write nobody knows what the file has
+            fileOwners[fileHash] = written ? file._nodeGUID : -1;
+            if ( written )
+            {
+                writtenNodes.push_back( { ._guid = file._nodeGUID } );
+                writtenFiles.push_back( fileHash );
+            }
         }
     }
 
-    std::ranges::sort( writtenNodes );
+    size_t sharedCount = 0u;
+    for ( size_t i = 0u; i < writtenNodes.size(); ++i )
+    {
+        WrittenNode& node = writtenNodes[i];
+        node._fileOwnerGUID = fileOwners[writtenFiles[i]];
+        sharedCount += node._fileOwnerGUID != -1 && node._fileOwnerGUID != node._guid ? 1u : 0u;
+    }
+    if ( sharedCount > 0u )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_XML_SHARED_NODE_FILES" ), sharedCount );
+    }
+    dvd_erase_if( writtenNodes, []( const WrittenNode& node ) { return node._fileOwnerGUID == -1; } );
+
+    std::ranges::sort( writtenNodes, {}, &WrittenNode::_guid );
     return ret;
 }
 

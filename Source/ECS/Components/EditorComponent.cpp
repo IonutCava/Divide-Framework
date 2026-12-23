@@ -156,11 +156,11 @@ namespace Divide {
                 {
                     TransformComponent* transform = field.getPtr<TransformComponent>();
 
-                    const float3 scale = transform->getLocalScale();
-                    const float3 position = transform->getLocalPosition();
-
-                    const quatf orientation = transform->getLocalOrientation();
-                    const vec3<Angle::DEGREES_F> orientationEuler = Angle::to_DEGREES(orientation.getEuler());
+                    // Like the cached state: an edit may still wait for the next transform update
+                    const TransformValues values = Attorney::TransformComponentEditor::pendingLocalValues(*transform);
+                    const float3& scale = values._scale;
+                    const float3& position = values._translation;
+                    const vec3<Angle::DEGREES_F> orientationEuler = Angle::to_DEGREES(values._orientation.getEuler());
                     const XML::Node entry = EnsureFieldNode(component, field._name);
 
                     entry.ensureChild("position").setAttribute("x", position.x);

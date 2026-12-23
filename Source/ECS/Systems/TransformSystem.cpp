@@ -7,6 +7,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Utility/Headers/XMLParser.h"
 
 namespace Divide {
     namespace
@@ -197,12 +198,45 @@ namespace Divide {
         return false;
     }
 
-    void TransformSystem::onSceneFileWriteEnd(const std::span<const I64> writtenNodes)
+    void TransformSystem::onSceneFileWriteEnd(const std::span<const XML::WrittenNode> writtenNodes)
     {
         refreshComponentCache();
+
+        const auto findWritten = [writtenNodes](const TransformComponent* comp) -> const XML::WrittenNode*
+        {
+            const I64 guid = comp->parentSGN()->getGUID();
+            const auto it = std::ranges::lower_bound(writtenNodes, guid, {}, &XML::WrittenNode::_guid);
+            return it != writtenNodes.end() && it->_guid == guid ? &*it : nullptr;
+        };
+
+        // By the GUID of the node whose values are in a file that several nodes share
+        hashMap<I64, U64> sharedFileIDs;
+        for (const XML::WrittenNode& node : writtenNodes)
+        {
+            if (node._fileOwnerGUID != node._guid)
+            {
+                sharedFileIDs[node._fileOwnerGUID] = 0u;
+            }
+        }
+        if (!sharedFileIDs.empty())
+        {
+            for (const TransformComponent* comp : _componentCache)
+            {
+                if (const auto it = sharedFileIDs.find(comp->parentSGN()->getGUID()); it != sharedFileIDs.end())
+                {
+                    it->second = comp->_edit.pendingFileID();
+                }
+            }
+        }
+
         for (TransformComponent* comp : _componentCache)
         {
-            comp->_edit.onFileWriteEnd(std::ranges::binary_search(writtenNodes, comp->parentSGN()->getGUID()));
+            U64 fileID = 0u;
+            if (const XML::WrittenNode* node = findWritten(comp))
+            {
+                fileID = node->_fileOwnerGUID == node->_guid ? comp->_edit.pendingFileID() : sharedFileIDs[node->_fileOwnerGUID];
+            }
+            comp->_edit.onFileWriteEnd(fileID);
         }
     }
 } //namespace Divide

@@ -212,12 +212,17 @@ namespace Divide
 
         // A skipped file is no failure, but it was not written
         CHECK( XML::writeSnapshot( snapshot, {} ) );
-        CHECK( *snapshot._writtenNodes == vector<I64>{ 9 } );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 9, 9 } } );
 
         addFile( 7, folder / "missingFolder" );
         addFile( 5, folder );
         CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
-        CHECK( *snapshot._writtenNodes == vector<I64>{ 5, 9 } );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 5, 5 }, { 9, 9 } } );
+
+        // Two nodes with the same file name: the file has the values of the later one
+        addFile( 4, folder )._fileName = "node9.xml";
+        CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 4, 4 }, { 5, 5 }, { 9, 4 } } );
     }
 
     TEST_CASE( "Scene asset entries read generated marks and count repeated sibling names", "[xml][scene_load]" )

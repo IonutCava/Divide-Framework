@@ -31,7 +31,7 @@ namespace Divide::Attorney
 
         static void EndFileWrite( TransformComponent& transformInOut, const bool written )
         {
-            transformInOut._edit.onFileWriteEnd( written );
+            transformInOut._edit.onFileWriteEnd( written ? transformInOut._edit.pendingFileID() : 0u );
         }
 
         /// Stands in for TransformSystem on a node without a parent

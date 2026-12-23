@@ -40,6 +40,10 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
 
     class SceneGraphNode;
+    namespace XML
+    {
+        struct WrittenNode;
+    }
 
     class TransformSystem final : public PlatformContextComponent,
                                   public ECSSystem<TransformSystem, TransformComponent> {
@@ -54,8 +58,8 @@ namespace Divide {
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
 
-        /// See TransformEdit::onFileWriteEnd. writtenNodes holds the sorted GUIDs of the nodes whose files were written
-        void onSceneFileWriteEnd(std::span<const I64> writtenNodes);
+        /// See TransformEdit::onFileWriteEnd and XML::SaveSnapshot::_writtenNodes
+        void onSceneFileWriteEnd(std::span<const XML::WrittenNode> writtenNodes);
 
 
        protected:
