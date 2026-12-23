@@ -5,7 +5,9 @@
 namespace Divide::ThreadPoolSizing
 {
     constexpr U32 MIN_TOTAL_WORKERS = 16u;
-    constexpr U32 RENDER_WORKERS = 6u;
+    /// Covers every render stage's task and the extra recording lanes of one stage, usually shadows. Views of several stages
+    /// that use lanes may still queue.
+    constexpr U32 RENDER_WORKERS = 8u;
     /// The low-priority pool runs DDS cache conversions. Every conversion holds its source, filtered mips and encoded
     /// blocks, up to about 37 bytes per texel (about 150 MB for 2048 x 2048), so the pool is capped to bound peak memory.
     constexpr U32 MIN_LOW_PRIORITY_WORKERS = 2u;
