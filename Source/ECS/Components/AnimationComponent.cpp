@@ -56,6 +56,22 @@ namespace
 
 bool AnimationComponent::s_globalAnimationState = true;
 
+U32 DrawnPoseHistory::advance( const U32 clip, const U32 frame, const U64 renderFrame ) noexcept
+{
+    const bool isSameClip = _renderFrame != NEVER_DRAWN && _clip == clip;
+    if ( isSameClip && _renderFrame == renderFrame )
+    {
+        return _previousFrame;
+    }
+
+    _previousFrame = isSameClip && _renderFrame + 1u == renderFrame ? _frame : frame;
+    _renderFrame   = renderFrame;
+    _clip          = clip;
+    _frame         = frame;
+
+    return _previousFrame;
+}
+
 AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContext& context)
     : BaseComponentType<AnimationComponent, ComponentType::ANIMATION>(parentSGN, context)
 {
