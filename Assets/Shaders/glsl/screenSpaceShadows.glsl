@@ -123,8 +123,8 @@ float marchRay(in Surface surface, in vec3 direction, in float jitter, in vec2 r
     // starts behind that surface, so thin cards lit from behind mostly do not shadow themselves.
     bool wasInFront = dot(surface.normal, direction) > MIN_FACING_COSINE;
     // A texel holds the depth at its centre, up to half a texel from the ray. A surface turned towards the sun allows for that
-    // on all its rays, or open ground would shade itself: under a low sun the lower rays of the cone pass below it. Surfaces
-    // turned away do without, because the depth between thin blades would hide their shadows.
+    // on all its rays, or open ground would shade itself: under a low sun the lower rays of the cone pass below it. On other
+    // surfaces only rays that start in front do, because the depth between thin blades would hide their shadows.
     const bool facesSun = dot(surface.normal, directionToSun) > MIN_FACING_COSINE;
     const float texelBias = wasInFront || facesSun ? 0.5f * surface.texelDepth : 0.f;
     const float bias = SURFACE_BIAS_BASE + SURFACE_BIAS_SLOPE * viewDistance + texelBias;
