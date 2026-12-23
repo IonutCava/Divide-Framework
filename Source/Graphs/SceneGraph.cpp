@@ -487,7 +487,28 @@ namespace Divide
 
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
-        invalidateWorldAO(*oldNode);
+        invalidateWorldAO( *oldNode );
+        if ( oldNode == _root )
+        {
+            return;
+        }
+
+        if ( !_unloading )
+        {
+            const BoundsComponent* bounds = oldNode->get<BoundsComponent>();
+            if ( bounds != nullptr && IsShadowCaster( *oldNode ) )
+            {
+                LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
+                pool->onVolumeMoved( bounds->getBoundingSphere(),
+                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
+            }
+        }
+
+        Attorney::SceneGraph::onNodeDestroy( &parentScene(), oldNode );
+    }
+
+    void SceneGraph::onNodeDestroyed( SceneGraphNode* oldNode )
+    {
         invalidateStructure();
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
@@ -506,16 +527,6 @@ namespace Divide
         if ( !isRoot )
         {
             invalidateStaticGeometryBounds( *oldNode );
-            if ( !_unloading )
-            {
-                const BoundsComponent* bounds = oldNode->get<BoundsComponent>();
-                if ( bounds != nullptr && IsShadowCaster(*oldNode) )
-                {
-                    LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-                    pool->onVolumeMoved( bounds->getBoundingSphere(),
-                                         oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
-                }
-            }
         }
         {
             LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
@@ -538,8 +549,6 @@ namespace Divide
                           return node && node->getGUID() == guid;
                       } );
         }
-
-        Attorney::SceneGraph::onNodeDestroy( &parentScene(), oldNode );
 
         _nodeListChanged = true;
     }
@@ -945,6 +954,9 @@ namespace Divide
                 Console::errorfn( "Scene graph nodes cannot be destroyed during event dispatch; queue removal instead." );
                 return;
             }
+
+            // The components go before the node's destructor runs
+            onNodeDestroy( node );
 
             if ( inPlace )
             {
