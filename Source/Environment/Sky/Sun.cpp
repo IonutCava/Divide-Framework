@@ -331,3 +331,5 @@ const SunInfo& Sun::GetDetails() const
 }
 
 } //namespace Divide
+
+#undef SKY_SATURATE

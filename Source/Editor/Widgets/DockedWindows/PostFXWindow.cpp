@@ -254,7 +254,11 @@ namespace
                     };
                     tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* colour, [[maybe_unused]] void* user_data ) noexcept
                     {
-                        sceneState->renderState().nightFogColour( *static_cast<const FColour3*>( colour ) );
+                        // Undoing an older edit must not bring back a colour that has been turned off since
+                        if ( sceneState->renderState().nightFogColour().has_value() )
+                        {
+                            sceneState->renderState().nightFogColour( *static_cast<const FColour3*>( colour ) );
+                        }
                     };
                     Util::PushNarrowLabelWidth();
                     sceneChanged = Util::colourInput3( _parent, tempField ) || sceneChanged;
