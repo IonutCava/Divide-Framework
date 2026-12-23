@@ -22,6 +22,7 @@ For source locations, use the [component map](Architecture/index.md).
 | Solution Explorer | The editor's tree of scene objects. |
 | `PXDevice` | The engine's physics service. |
 | Debris | Cosmetic physics bodies that only static bodies stop, not moving platforms or doors, and that ray queries miss unless asked for them (`GROUP_DEBRIS`). |
+| Ragdoll | A set of physics bodies held together by joints, which falls limp and never affects gameplay (`PhysicsRagdoll`). |
 | Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene (`PhysicsPlayTools`). |
 | Selection pick | A point or rectangle query that finds the nodes a player or the editor can select, with collision shapes hiding what is behind them (`SelectionPicker`). |
 | `SFXDevice` | The engine's sound and music service. |

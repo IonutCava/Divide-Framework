@@ -24,6 +24,11 @@ namespace Divide
         _perfSync.addTick(syncUS);
     }
 
+    PhysicsRagdoll_uptr PhysicsAPIWrapper::createRagdoll( [[maybe_unused]] const PhysicsRagdollDescription& description )
+    {
+        return nullptr;
+    }
+
     PhysicsCharacter* PhysicsAPIWrapper::createCharacter([[maybe_unused]] SceneGraphNode* node, [[maybe_unused]] CharacterControllerComponent& parentComp)
     {
         return nullptr;

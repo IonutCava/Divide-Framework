@@ -8,8 +8,12 @@
 
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyLock.h>
+#include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 JPH_SUPPRESS_WARNING_POP
 
 namespace Divide
@@ -82,6 +86,32 @@ namespace Divide
         return _bodies.emplace_back( body.GetIndexAndSequenceNumber() );
     }
 
+    U32 JoltTestBodies::addMesh( const std::span<const float3> triangles )
+    {
+        const auto corner = [&triangles]( const size_t index )
+        {
+            return JPH::Float3( triangles[index].x, triangles[index].y, triangles[index].z );
+        };
+        JPH::TriangleList list;
+        for ( size_t i = 0u; i + 2u < triangles.size(); i += 3u )
+        {
+            list.emplace_back( corner( i ), corner( i + 1u ), corner( i + 2u ) );
+        }
+        const JPH::ShapeSettings::ShapeResult shape = JPH::MeshShapeSettings( list ).Create();
+        if ( !shape.IsValid() )
+        {
+            return INVALID_BODY;
+        }
+
+        const JPH::BodyCreationSettings settings( shape.Get(),
+                                                  JPH::RVec3::sZero(),
+                                                  JPH::Quat::sIdentity(),
+                                                  JPH::EMotionType::Static,
+                                                  Layers::NON_MOVING );
+        const JPH::BodyID body = _backend._physicsSystem->GetBodyInterface().CreateAndAddBody( settings, JPH::EActivation::DontActivate );
+        return body.IsInvalid() ? INVALID_BODY : _bodies.emplace_back( body.GetIndexAndSequenceNumber() );
+    }
+
     float3 JoltTestBodies::position( const U32 body ) const
     {
         const JPH::RVec3 value = _backend._physicsSystem->GetBodyInterface().GetPosition( JPH::BodyID( body ) );
@@ -91,6 +121,36 @@ namespace Divide
     bool JoltTestBodies::isActive( const U32 body ) const
     {
         return _backend._physicsSystem->GetBodyInterface().IsActive( JPH::BodyID( body ) );
+    }
+
+    F32 JoltTestBodies::speed( const U32 body ) const
+    {
+        return _backend._physicsSystem->GetBodyInterface().GetLinearVelocity( JPH::BodyID( body ) ).Length();
+    }
+
+    JoltTestBodies::DebrisTotals JoltTestBodies::debrisTotals() const
+    {
+        JPH::BodyIDVector bodies;
+        _backend._physicsSystem->GetBodies( bodies );
+        DebrisTotals totals{};
+        for ( const JPH::BodyID body : bodies )
+        {
+            const JPH::BodyLockRead lock( _backend._physicsSystem->GetBodyLockInterface(), body );
+            if ( lock.Succeeded() && lock.GetBody().GetObjectLayer() == Layers::DEBRIS )
+            {
+                totals._mass += 1.f / lock.GetBody().GetMotionProperties()->GetInverseMass();
+                ++totals._count;
+            }
+        }
+        return totals;
+    }
+
+    bool JoltTestBodies::crossesDebris( const float3& from, const float3& to ) const
+    {
+        const float3 reach = to - from;
+        const JPH::RRayCast ray{ JPH::RVec3( from.x, from.y, from.z ), JPH::Vec3( reach.x, reach.y, reach.z ) };
+        JPH::RayCastResult hit;
+        return _backend._physicsSystem->GetNarrowPhaseQuery().CastRay( ray, hit, {}, JPH::SpecifiedObjectLayerFilter( Layers::DEBRIS ) );
     }
 
     void JoltTestBodies::tick( const U32 count )
