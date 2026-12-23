@@ -541,8 +541,22 @@ void main(void) {
     normalWV = decals._normalWV;
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
-    const PBRMaterial material = initMaterialProperties(materialData, decalAlbedo, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq(),
-                                                        decals._roughness, decals._metalness, decals._occlusion, decals._emissive);
+#if defined( SHADE_RELIEF_NORMALS )
+    // The terrain pre-pass stores its roughness without specular anti-aliasing. Match it.
+    const float normalDerivativesSq = 0.f;
+#else
+    const float normalDerivativesSq = vertexNormalDerivativesSq();
+#endif
+    const PBRMaterial material = initMaterialProperties( materialData,          //matData
+                                                         decalAlbedo,           //albedo
+                                                         VAR._texCoord,         //uv
+                                                         normalWV,              //N
+                                                         NdotV,                 //nDotV
+                                                         normalDerivativesSq,   //normalDerivativesSq
+                                                         decals._roughness,     //decalRoughness
+                                                         decals._metalness,     //decalMetalness
+                                                         decals._occlusion,     //decalOcclusion
+                                                         decals._emissive );    //decalEmissive
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
     colourOut = getPixelColour(vec4(decalAlbedo, 1.f), materialData, normalWV, material, viewVec, gradients, positionDx, positionDy);
 #endif //TOGGLE_BLEND_MAP
@@ -575,8 +589,13 @@ void main(void) {
 
 void main(void) {
 
+#if defined( RELIEF_FORWARD_ONLY )
+    // No screen-space pass reads this surface, so the colour pass marches once and derives its own normal and roughness.
+    writeGBuffer( GetTerrainSurfaceNormalWV(), 1.f );
+#else
     const vec4 normalWVAndRoughness = GetTerrainNormalWVAndRoughness();
     writeGBuffer( dvd_Materials[MATERIAL_IDX], normalWVAndRoughness.xyz, normalWVAndRoughness.w );
+#endif
 }
 
 --Fragment.Shadow

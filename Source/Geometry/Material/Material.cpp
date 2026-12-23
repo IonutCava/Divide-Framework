@@ -315,6 +315,11 @@ namespace Divide
         s_shadersDirty = true;
     }
 
+    bool Material::ShadesReliefForward( const Configuration& config ) noexcept
+    {
+        return config.rendering.parallax.quality != 0u && !PostFX::ReadsSceneNormals( config );
+    }
+
     void Material::Update( [[maybe_unused]] const U64 deltaTimeUS )
     {
         s_shadersDirty = false;
@@ -1460,6 +1465,11 @@ namespace Divide
              UsesStandardMaterialStages( shaderDescriptor ) )
         {
             shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+            // A cutout's pre-pass still marches, because its coverage must match the colour pass at the shifted UV
+            if ( ShadesReliefForward( config ) && !isAlphaTested() && !properties().overrides().useAlphaDiscard() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "RELIEF_FORWARD_ONLY", true );
+            }
             if ( reliefPass )
             {
                 if ( !isAlphaTested() )
