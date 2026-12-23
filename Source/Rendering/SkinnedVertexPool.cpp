@@ -47,6 +47,11 @@ namespace Divide
             return Util::GetAlignmentCorrected( count, std::max( alignment, elementSize ) / elementSize );
         }
 
+        [[nodiscard]] constexpr size_t GroupCount( const size_t vertexCount ) noexcept
+        {
+            return (vertexCount + Config::SkinnedVertices::GROUP_SIZE - 1u) / Config::SkinnedVertices::GROUP_SIZE;
+        }
+
         /// The mesh that a component draws, or null if it cannot be skinned ahead of the draws
         [[nodiscard]] const VertexBuffer* SkinnableMesh( const AnimationComponent& component )
         {
@@ -58,8 +63,10 @@ namespace Divide
 
             Object3D& object = node->getNode<Object3D>();
             const VertexBuffer* const mesh = object.hasGeometryBuffer() ? object.geometryBuffer() : nullptr;
-            // Meshes that do not keep their vertices on the CPU cannot be copied
-            return mesh != nullptr && !mesh->getVertices().empty() ? mesh : nullptr;
+            // Meshes that do not keep their vertices on the CPU cannot be copied, and one dispatch has to cover the whole mesh
+            return mesh != nullptr && !mesh->getVertices().empty() && GroupCount( mesh->getVertexCount() ) <= GFXDevice::GetDeviceInformation()._maxWorkgroupCount[0]
+                       ? mesh
+                       : nullptr;
         }
     } // namespace
 
@@ -314,7 +321,7 @@ namespace Divide
             {
                 return other._mesh != job._mesh || other._useDualQuaternions != job._useDualQuaternions;
             } );
-            const size_t jobCount = to_size( last - _pendingJobs.begin() ) - first;
+            const size_t jobCount = std::min( to_size( last - _pendingJobs.begin() ) - first, to_size( GFXDevice::GetDeviceInformation()._maxWorkgroupCount[1] ) );
             const U32 vertexCount = to_U32( job._mesh->getVertexCount() );
 
             GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _pipelines[job._useDualQuaternions ? 1u : 0u];
@@ -336,7 +343,7 @@ namespace Divide
 
             GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize =
             {
-                (vertexCount + Config::SkinnedVertices::GROUP_SIZE - 1u) / Config::SkinnedVertices::GROUP_SIZE,
+                to_U32( GroupCount( vertexCount ) ),
                 to_U32( jobCount ),
                 1u
             };
