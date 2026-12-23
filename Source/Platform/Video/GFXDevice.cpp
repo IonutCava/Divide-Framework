@@ -3300,14 +3300,11 @@ namespace Divide
             };
 
             DebugView_ptr HiZ = std::make_shared<DebugView>();
-            HiZ->_shader = _renderTargetDraw;
+            HiZ->_shader = _previewDepthMapShader;
             HiZ->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.HI_Z )->getAttachment( RTAttachmentType::COLOUR ) );
             HiZ->_name = "Hierarchical-Z";
             HiZ->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.f );
-            HiZ->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
-            HiZ->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+            HiZ->_shaderData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( Camera::s_minNearZ, _context.config().runtime.cameraViewDistance ) );
             HiZ->_cycleMips = true;
 
             DebugView_ptr DepthPreview = std::make_shared<DebugView>();
