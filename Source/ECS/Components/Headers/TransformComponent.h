@@ -259,6 +259,11 @@ namespace Attorney
         {
             comp.onParentUsageChanged(context);
         }
+        /// The transform that was last collected for the scene file
+        [[nodiscard]] static U64 pendingFileID(const TransformComponent& comp) noexcept
+        {
+            return comp._edit.pendingFileID();
+        }
         
         [[nodiscard]] static bool prepareParentChange(const TransformComponent& comp, const SceneGraphNode* oldParent,
                                                       const SceneGraphNode* newParent, TransformValues& localOut)

@@ -97,6 +97,14 @@ namespace Divide
                 TransformComponentTestAccess::ResolvePendingValues( transform );
             }
 
+            void remove( const NodePath path )
+            {
+                SceneGraphNode* removed = &node( path );
+                REQUIRE( removed->parent()->removeChildNode( removed, false, false ) );
+                graph().destroySceneGraphNode( removed );
+                REQUIRE( removed == nullptr );
+            }
+
             [[nodiscard]] Scene& scene() noexcept { return _scene; }
 
           private:
@@ -480,6 +488,43 @@ namespace Divide
                 scene.edit( lamp, 7 );
                 checkNextSession( 7, 6 );
             }
+        } );
+    }
+
+    TEST_CASE( "A transform edit survives a save of another node with the same file name", "[scene_graph][scene_save][transform_edit]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            // The later one owns the file after a scene save
+            const NodePath first = { 0u };
+            const NodePath last  = { 1u };
+            TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( scene.node( first ).saveFileName() == scene.node( last ).saveFileName() );
+            REQUIRE( files.save( scene ) );
+            scene.edit( first, 5 );
+            scene.edit( last, 6 );
+
+            SECTION( "Only the other node is saved" )
+            {
+                REQUIRE( files.saveNode( scene, last ) );
+            }
+
+            SECTION( "The other node is gone before the end of the save is noticed" )
+            {
+                REQUIRE( files.save( scene ) );
+                scene.remove( last );
+                description._children.pop_back();
+            }
+
+            const ByteBuffer state = scene.save();
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, first );
+            REQUIRE( nextScene.state( first ) == 6 );
+            nextScene.load( state );
+            CHECK( nextScene.state( first ) == 5 );
         } );
     }
 

@@ -275,9 +275,9 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
 
     vector<WrittenNode>& writtenNodes = *snapshot._writtenNodes;
     writtenNodes.clear();
-    // The file of each written node, and by file the node whose values it has now
-    vector<U64> writtenFiles;
-    hashMap<U64, I64> fileOwners;
+    // The file of each node in writtenNodes, and what each file has now
+    vector<U64> nodeFiles;
+    hashMap<U64, const FileSnapshot*> fileContents;
 
     bool ret = true;
     for ( const FileSnapshot& file : snapshot._files )
@@ -312,27 +312,35 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         {
             const U64 fileHash = _ID( path.string() );
             // After a failed write nobody knows what the file has
-            fileOwners[fileHash] = written ? file._nodeGUID : -1;
-            if ( written )
-            {
-                writtenNodes.push_back( { ._guid = file._nodeGUID } );
-                writtenFiles.push_back( fileHash );
-            }
+            fileContents[fileHash] = written ? &file : nullptr;
+            writtenNodes.push_back( { ._guid = file._nodeGUID } );
+            nodeFiles.push_back( fileHash );
         }
     }
 
     size_t sharedCount = 0u;
+    const FileSnapshot* sharedFile = nullptr;
     for ( size_t i = 0u; i < writtenNodes.size(); ++i )
     {
         WrittenNode& node = writtenNodes[i];
-        node._fileOwnerGUID = fileOwners[writtenFiles[i]];
-        sharedCount += node._fileOwnerGUID != -1 && node._fileOwnerGUID != node._guid ? 1u : 0u;
+        const FileSnapshot* content = fileContents[nodeFiles[i]];
+        if ( content == nullptr )
+        {
+            node._guid = -1;
+            continue;
+        }
+        node._transformFileID = content->_transformFileID;
+        if ( content->_nodeGUID != node._guid )
+        {
+            ++sharedCount;
+            sharedFile = content;
+        }
     }
-    if ( sharedCount > 0u )
+    if ( sharedFile != nullptr )
     {
-        Console::warnfn( LOCALE_STR( "WARN_XML_SHARED_NODE_FILES" ), sharedCount );
+        Console::warnfn( LOCALE_STR( "WARN_XML_SHARED_NODE_FILES" ), sharedCount, sharedFile->_fileName );
     }
-    dvd_erase_if( writtenNodes, []( const WrittenNode& node ) { return node._fileOwnerGUID == -1; } );
+    dvd_erase_if( writtenNodes, []( const WrittenNode& node ) { return node._guid == -1; } );
 
     std::ranges::sort( writtenNodes, {}, &WrittenNode::_guid );
     return ret;

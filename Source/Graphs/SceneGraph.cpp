@@ -1313,6 +1313,43 @@ namespace Divide
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );
     }
 
+    namespace
+    {
+        /// The snapshot of a single node can replace the file of a node outside it: names are not unique
+        void AddNodesOfWrittenFiles( const std::span<SceneGraphNode* const> nodes, XML::SaveSnapshot& snapshotInOut )
+        {
+            vector<XML::WrittenNode>& writtenNodes = *snapshotInOut._writtenNodes;
+            hashMap<I64, U64> transformFileIDs;
+            for ( const XML::WrittenNode& node : writtenNodes )
+            {
+                transformFileIDs[node._guid] = node._transformFileID;
+            }
+
+            hashMap<U64, U64> transformFileIDsByName;
+            for ( const XML::FileSnapshot& file : snapshotInOut._files )
+            {
+                if ( const auto it = transformFileIDs.find( file._nodeGUID ); it != transformFileIDs.end() )
+                {
+                    transformFileIDsByName[_ID( file._fileName )] = it->second;
+                }
+            }
+
+            for ( const SceneGraphNode* node : nodes )
+            {
+                if ( transformFileIDs.contains( node->getGUID() ) )
+                {
+                    continue;
+                }
+                const auto it = transformFileIDsByName.find( _ID( node->saveFileName() + ".xml" ) );
+                if ( it != transformFileIDsByName.end() )
+                {
+                    writtenNodes.push_back( { ._guid = node->getGUID(), ._transformFileID = it->second } );
+                }
+            }
+            std::ranges::sort( writtenNodes, {}, &XML::WrittenNode::_guid );
+        }
+    }
+
     bool SceneGraph::saveNodeToXML( const SceneGraphNode* node )
     {
         finishSceneFileWrite();
@@ -1320,6 +1357,9 @@ namespace Divide
         XML::SaveSnapshot snapshot{};
         node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
         const bool ret = XML::writeSnapshot( snapshot, {} );
+        vector<SceneGraphNode*> nodes;
+        Attorney::SceneGraphNodeSceneGraph::getAllNodes( _root, nodes );
+        AddNodesOfWrittenFiles( nodes, snapshot );
         GetECSManager().onSceneFileWriteEnd( *snapshot._writtenNodes );
         return ret;
     }

@@ -200,6 +200,7 @@ namespace Divide
             file._folder = fileFolder;
             file._fileName = ( "node" + std::to_string( nodeGUID ) + ".xml" ).c_str();
             file._nodeGUID = nodeGUID;
+            file._transformFileID = to_U64( nodeGUID + 100 );
             file._document.root().appendChild( "value" ).setValue( 1 );
             return file;
         };
@@ -212,17 +213,17 @@ namespace Divide
 
         // A skipped file is no failure, but it was not written
         CHECK( XML::writeSnapshot( snapshot, {} ) );
-        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 9, 9 } } );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 9, 109u } } );
 
         addFile( 7, folder / "missingFolder" );
         addFile( 5, folder );
         CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
-        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 5, 5 }, { 9, 9 } } );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 5, 105u }, { 9, 109u } } );
 
         // Two nodes with the same file name: the file has the values of the later one
         addFile( 4, folder )._fileName = "node9.xml";
         CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
-        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 4, 4 }, { 5, 5 }, { 9, 4 } } );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 4, 104u }, { 5, 105u }, { 9, 104u } } );
     }
 
     TEST_CASE( "Scene asset entries read generated marks and count repeated sibling names", "[xml][scene_load]" )

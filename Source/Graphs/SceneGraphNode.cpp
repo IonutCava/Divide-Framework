@@ -1470,6 +1470,10 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
     {
         Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, root);
     }
+    if (const TransformComponent* transform = get<TransformComponent>())
+    {
+        file._transformFileID = Attorney::TransformComponentSGN::pendingFileID(*transform);
+    }
 
     saveChildSnapshots(sceneLocation, location, snapshotOut);
 }
