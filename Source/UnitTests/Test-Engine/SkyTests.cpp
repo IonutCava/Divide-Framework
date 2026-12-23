@@ -185,7 +185,7 @@ namespace Divide
             return std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ altitudeDegrees } ).value );
         };
 
-        SECTION( "A sun above 2 degrees keeps the sky it had" )
+        SECTION( "A sun above 2 degrees gets no afterglow" )
         {
             for ( const F32 altitude : { 90.f, 45.f, 10.f, 3.f, 2.01f } )
             {
@@ -241,7 +241,7 @@ namespace Divide
             // The clouds still show some sun when it sets
             CHECK( cloudLight( 0.f ) > 0.3f );
         }
-        SECTION( "A cloud keeps its share of the clear sky's light, and its own colour while it is brighter" )
+        SECTION( "A cloud keeps its share of the clear sky's light, and its own colour once it is twice as bright" )
         {
             const F32 clearSky = GENERATE( 0.02f, 0.05f, 0.2f );
             const F32 alpha    = GENERATE( 0.3f, 1.f );
@@ -283,7 +283,7 @@ namespace Divide
             CAPTURE( bright );
             CHECK( SKY_CLOUD_WARMTH( bright, CLEAR_SKY, heightAt( 2.f ) ) > 0.6f );
             CHECK( SKY_CLOUD_WARMTH( bright, CLEAR_SKY, heightAt( -5.1f ) ) == 0.f );
-            // No sunlight, no colour to take over, and nothing to divide by
+            // No sunlight, no colour to take over, and nothing to divide by. The shader's Luminance() never returns 0.
             CHECK( SKY_CLOUD_WARMTH( 0.f, CLEAR_SKY, heightAt( 2.f ) ) == 0.f );
             CHECK( SKY_CLOUD_WARMTH( 0.f, 0.f, heightAt( 2.f ) ) == 0.f );
 

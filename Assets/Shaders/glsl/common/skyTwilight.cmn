@@ -24,8 +24,8 @@
 #define SKY_DAY_PICTURE_WEIGHT(NIGHT_WEIGHT) (1.f - SKY_SMOOTHSTEP(0.f, 0.2f, NIGHT_WEIGHT))
 
 // Afterglow. SUN_HEIGHT is the sine of the sun's altitude here too. A sun higher than SKY_TWILIGHT_HEIGHT lights the
-// sky as if there were no afterglow. Only two rules reach further up: no stars show by day, and thick clouds keep a
-// least light (SKY_CLOUD_SHARE).
+// sky as if there were no afterglow. Only two rules reach further up: neither stars nor the night picture show by
+// day, and thick clouds keep a least light (SKY_CLOUD_SHARE).
 #define SKY_TWILIGHT_HEIGHT 0.0349f // 2 degrees
 #define SKY_NIGHT_HEIGHT -0.18898f // SKY_NIGHT_WEIGHT reaches 1
 #define SKY_CLOUD_DUSK_HEIGHT -0.0872f // -5 degrees
