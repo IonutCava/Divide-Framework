@@ -44,6 +44,14 @@ namespace
         return true;
     }
 
+    void CheckFinite( const F32 value )
+    {
+        if ( !std::isfinite( value ) )
+        {
+            throw std::invalid_argument( "Expected a finite number" );
+        }
+    }
+
     constexpr const char* g_callNames[] =
     {
         "findNode",
@@ -60,12 +68,21 @@ namespace
         "getRectangleRadiance",
         "setRectangleRadiance",
         "fadeToBlack",
-        "fadeFromBlack"
+        "fadeFromBlack",
+        "setPlayerDepthOfField",
+        "setPlayerMotionBlur",
+        "setPlayerNoise",
+        "setPlayerVignette",
+        "setPlayerUnderwater",
+        "setPlayerFade",
+        "clearPlayerEffect",
+        "clearPlayerEffects"
     };
 }
 
-SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph )
-    : _sceneGraph( sceneGraph )
+SceneScriptBindings::SceneScriptBindings( SceneGraph* sceneGraph, FindPlayerEffects&& findPlayerEffects )
+    : _findPlayerEffects( MOV( findPlayerEffects ) )
+    , _sceneGraph( sceneGraph )
 {
 }
 
@@ -92,6 +109,78 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
+    ret = script.registerFunction( "setPlayerDepthOfField", [this, &script]( const I32 player, const F32 strength, const F32 focus, const vec3<F32> nearSide, const vec3<F32> farSide )
+    {
+        for ( const F32 value : { strength, focus, nearSide.x, nearSide.y, nearSide.z, farSide.x, farSide.y, farSide.z } )
+        {
+            CheckFinite( value );
+        }
+        return changePlayerEffects( script, player, [&]( ViewEffects& effects )
+        {
+            effects._depthOfField = ViewDepthOfField
+            {
+                ._strength   = strength,
+                ._focalDepth = focus,
+                ._nearStart  = nearSide.x,
+                ._nearRange  = nearSide.y,
+                ._farStart   = farSide.x,
+                ._farRange   = farSide.y,
+                ._nearRadius = nearSide.z,
+                ._farRadius  = farSide.z
+            };
+        } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerMotionBlur", [this, &script]( const I32 player, const F32 strength )
+    {
+        CheckFinite( strength );
+        return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._motionBlur = strength; } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerNoise", [this, &script]( const I32 player, const F32 strength )
+    {
+        CheckFinite( strength );
+        return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._noise = strength; } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerVignette", [this, &script]( const I32 player, const F32 strength, const vec3<F32> colour )
+    {
+        CheckFinite( strength );
+        if ( !IsColourInRange( colour, 1.f ) )
+        {
+            throw std::invalid_argument( "setPlayerVignette: each colour channel must be finite and in [0, 1]" );
+        }
+        return changePlayerEffects( script, player, [strength, colour]( ViewEffects& effects )
+        {
+            effects._vignette = strength;
+            effects._vignetteColour = colour;
+        } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerUnderwater", [this, &script]( const I32 player, const F32 strength )
+    {
+        CheckFinite( strength );
+        return changePlayerEffects( script, player, [strength]( ViewEffects& effects ) { effects._underwater = strength; } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerFade", [this, &script]( const I32 player, const F32 strength, const vec3<F32> colour )
+    {
+        CheckFinite( strength );
+        if ( !IsColourInRange( colour, 1.f ) )
+        {
+            throw std::invalid_argument( "setPlayerFade: each colour channel must be finite and in [0, 1]" );
+        }
+        return changePlayerEffects( script, player, [strength, colour]( ViewEffects& effects )
+        {
+            effects._fadeStrength = strength;
+            effects._fadeColour = colour;
+        } );
+    } ) && ret;
+    ret = script.registerFunction( "clearPlayerEffect", [this, &script]( const I32 player, const std::string_view name )
+    {
+        if ( name.empty() )
+        {
+            throw std::invalid_argument( "clearPlayerEffect: expected the name of an effect" );
+        }
+        return clearPlayerEffects( script, player, name );
+    } ) && ret;
+    ret = script.registerFunction( "clearPlayerEffects", [this, &script]( const I32 player ) { return clearPlayerEffects( script, player, {} ); } ) && ret;
+    script.onInterrupted( [this]() { releasePlayerEffects(); } );
     return ret;
 }
 
@@ -108,6 +197,87 @@ bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const 
         return false;
     }
     return _sceneGraph != nullptr && _sceneGraph->parentScene().setScreenFade( toBlack, durationMS );
+}
+
+ViewEffects* SceneScriptBindings::playerEffects( const Script& script, const I32 player )
+{
+    if ( player < 0 || player >= to_I32( Config::MAX_LOCAL_PLAYER_COUNT ) )
+    {
+        throw std::out_of_range( "Expected a local player's index, counted from 0" );
+    }
+    // The interruption that follows a new body would drop values set by it
+    if ( script.runningBody() )
+    {
+        return nullptr;
+    }
+
+    ViewEffects* effects = findPlayerEffects( to_U8( player ) );
+    if ( effects == nullptr )
+    {
+        // The next player with this index must not lose values that happen to match
+        _writtenEffects[to_size( player )] = {};
+    }
+    return effects;
+}
+
+ViewEffects* SceneScriptBindings::findPlayerEffects( const PlayerIndex idx ) const
+{
+    if ( _findPlayerEffects )
+    {
+        return _findPlayerEffects( idx );
+    }
+    return _sceneGraph != nullptr ? _sceneGraph->parentScene().playerViewEffects( idx ) : nullptr;
+}
+
+template<typename Change>
+bool SceneScriptBindings::changePlayerEffects( const Script& script, const I32 player, Change&& change )
+{
+    ViewEffects* effects = playerEffects( script, player );
+    if ( effects == nullptr )
+    {
+        return false;
+    }
+
+    change( *effects );
+    change( _writtenEffects[to_size( player )] );
+    return true;
+}
+
+bool SceneScriptBindings::clearPlayerEffects( const Script& script, const I32 player, const std::string_view name )
+{
+    // A wrong name is an error even while the player is not in the game
+    if ( !name.empty() && !IsViewEffect( name ) )
+    {
+        throw std::invalid_argument( "clearPlayerEffect: no effect has that name" );
+    }
+
+    ViewEffects* effects = playerEffects( script, player );
+    if ( effects == nullptr )
+    {
+        return false;
+    }
+
+    ReleaseViewEffects( *effects, _writtenEffects[to_size( player )], name );
+    return true;
+}
+
+void SceneScriptBindings::releasePlayerEffects()
+{
+    for ( PlayerIndex idx = 0u; idx < Config::MAX_LOCAL_PLAYER_COUNT; ++idx )
+    {
+        ViewEffects& written = _writtenEffects[idx];
+        if ( written == ViewEffects{} )
+        {
+            continue;
+        }
+
+        // A player who left took the values with them
+        if ( ViewEffects* effects = findPlayerEffects( idx ) )
+        {
+            ReleaseViewEffects( *effects, written );
+        }
+        written = {};
+    }
 }
 
 I32 SceneScriptBindings::findNode( const std::string_view name )

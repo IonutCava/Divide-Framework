@@ -211,6 +211,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
         [[nodiscard]] bool setScreenFade( bool toBlack, D64 durationMS );
+        /// The post effects of one player's view, or nullptr if this scene has no such player
+        [[nodiscard]] ViewEffects* playerViewEffects( PlayerIndex idx ) noexcept;
 
 #pragma region Logic Loop
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );

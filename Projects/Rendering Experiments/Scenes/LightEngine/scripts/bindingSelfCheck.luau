@@ -116,6 +116,22 @@ function checkLiveNodes(originalRadiance: number, targetRadiance: number)
     setRotation(roll, 0, 0, 90)
 end
 
+-- LightEngine compares player 0's effects with these values. Player 3 is not in the game.
+function setEffects()
+    if not setPlayerNoise(0, 0.25) or not setPlayerFade(0, 0.75, vector.create(0, 0, 1)) then
+        checkFailed("a call for player 0's effects was refused")
+    end
+    if setPlayerNoise(3, 1) then
+        checkFailed("a missing player accepted effects")
+    end
+end
+
+function clearEffects()
+    if not clearPlayerEffects(0) then
+        checkFailed("clearPlayerEffects was refused for player 0")
+    end
+end
+
 function checkDestroyedNode()
     -- A destroyed node's handle reads as the origin and ignores every call
     expectPosition(destroyed, vector.zero, "getPosition on a destroyed node")

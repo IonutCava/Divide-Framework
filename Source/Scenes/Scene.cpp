@@ -1678,6 +1678,18 @@ namespace Divide
         return _context.gfx().getRenderer().postFX().setSceneFade( getGUID(), toBlack, durationMS );
     }
 
+    ViewEffects* Scene::playerViewEffects( const PlayerIndex idx ) noexcept
+    {
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr && player->index() == idx )
+            {
+                return &state()->playerState( idx ).viewEffects();
+            }
+        }
+        return nullptr;
+    }
+
     void Scene::onRemoveActive()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );

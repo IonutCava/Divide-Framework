@@ -47,6 +47,30 @@ namespace Divide
         bool operator==( const ViewEffects& ) const = default;
     };
 
+    /// Calls `visitor( name, members... )` with the member pointers of each effect
+    template<typename Visitor>
+    constexpr void VisitViewEffects( Visitor&& visitor )
+    {
+        // Does not compile while a member is missing here. List it below as well, and give it a script call.
+        [[maybe_unused]] constexpr auto countMembers = []( const ViewEffects& effects )
+        {
+            [[maybe_unused]] const auto& [depthOfField, fadeColour, vignetteColour, motionBlur, noise, vignette, underwater, fadeStrength] = effects;
+        };
+
+        visitor( "DepthOfField", &ViewEffects::_depthOfField );
+        visitor( "MotionBlur", &ViewEffects::_motionBlur );
+        visitor( "Noise", &ViewEffects::_noise );
+        visitor( "Vignette", &ViewEffects::_vignette, &ViewEffects::_vignetteColour );
+        visitor( "Underwater", &ViewEffects::_underwater );
+        visitor( "Fade", &ViewEffects::_fadeStrength, &ViewEffects::_fadeColour );
+    }
+
+    [[nodiscard]] bool IsViewEffect( std::string_view name ) noexcept;
+
+    /// Unsets the effects in `effects` that still hold the value in `written` and forgets them there. Values somebody else set
+    /// since then stay. An empty name means every effect.
+    void ReleaseViewEffects( ViewEffects& effects, ViewEffects& written, std::string_view name = {} ) noexcept;
+
     /// Effects that are on for every view: configuration, editor and menus
     struct SharedViewEffects
     {
