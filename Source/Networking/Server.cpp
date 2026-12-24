@@ -6,8 +6,11 @@
 
 namespace Divide::Networking
 {
-    Server::Server(const U16 port)
-        : _asioAcceptor(_asioContext, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), port))
+    Server::Server(const U16 port, const ListenScope scope)
+        : _asioAcceptor(_asioContext,
+                        boost::asio::ip::tcp::endpoint(scope == ListenScope::ALL_INTERFACES ? boost::asio::ip::address_v4::any()
+                                                                                            : boost::asio::ip::address_v4::loopback(),
+                                                       port))
     {
     }
 
@@ -259,15 +262,16 @@ namespace Divide::Networking
         }
 
         // Process as many messages as you can up to the value
-        // specified
-        size_t nMessageCount = 0;
-        while (nMessageCount < nMaxMessages && !_messagesIn.empty())
+        // specified. Later ones wait for the next update, so a client
+        // that keeps sending cannot hold this one up
+        const size_t messageCount = std::min(nMaxMessages, _messagesIn.count());
+        for (size_t i = 0u; i < messageCount; ++i)
         {
             auto msg = _messagesIn.pop_front();
+            msg._remote->onPacketTaken();
 
             receiveMessage(msg._remote, msg._msg);
-
-            nMessageCount++;
+            msg._remote->onPacketHandled(msg._msg);
         }
 
         answerFileRequest();
@@ -293,12 +297,20 @@ namespace Divide::Networking
             {
                 U8 codeIn{U8_MAX};
                 msg >> codeIn;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_HEARTBEAT"), codeIn, client->id());
             } break;
             case OPCodes::CMSG_PING:
             {
                 D64 timeIn = 0.;
                 msg >> timeIn;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_PING"), timeIn, client->id());
 
                 NetworkPacket msgOut{ OPCodes::SMSG_PONG };
@@ -320,6 +332,10 @@ namespace Divide::Networking
                 U32 frameCount{0u};
                 msg >> guid;
                 msg >> frameCount;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
 
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_ENTITY_UPDATE"), client->id(), guid);
 
@@ -345,25 +361,16 @@ namespace Divide::Networking
     {
         U32 requestID{ 0u };
         U64 sceneID{ 0u };
-        if ( msg.body().bufferSize() < sizeof( requestID ) + sizeof( sceneID ) )
-        {
-            logRefusedFile( client, FileTransferError::MALFORMED_REQUEST );
-            return;
-        }
-
-        msg >> requestID;
-        msg >> sceneID;
-        const ByteBuffer& body = msg.body();
-        if ( !StartsWithStrings( { body.contents() + body.rpos(), body.bufferSize() }, 2u ) )
-        {
-            logRefusedFile( client, FileTransferError::MALFORMED_REQUEST );
-            return;
-        }
-
         string folder;
         string fileName;
+        msg >> requestID;
+        msg >> sceneID;
         msg >> folder;
         msg >> fileName;
+        if ( msg.isMalformed() )
+        {
+            return;
+        }
 
         TransferPath path;
         FileTransferError error = ResolveTransferPath( _sceneFolder, folder, fileName, path );
