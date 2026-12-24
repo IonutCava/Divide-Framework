@@ -84,6 +84,18 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_SCENE, std140) uniform dvd_LightS
     vec4 _light_padding1[2];
 };
 
+// Direction to the light that the clouds shade, or 0 if this view has none
+vec3 getCloudShadedLightDirectionWV()
+{
+    for ( uint lightIdx = 0u; lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx )
+    {
+        if ( IsShadedByClouds( dvd_LightSource[lightIdx] ) )
+        {
+            return normalize( -dvd_LightSource[lightIdx]._directionWV.xyz );
+        }
+    }
+    return vec3( 0.f );
+}
 
 #if defined(FRAG_SHADER) || defined(COMPUTE_SHADER)
 
