@@ -2099,6 +2099,8 @@ namespace Divide
         {
             if ( player != nullptr )
             {
+                // The editor's gizmo points at the selected nodes, and this scene may be unloaded next
+                Attorney::ProjectManagerScene::clearSelection( _parent.parent(), this, player->index() );
                 Attorney::ProjectManagerScene::removePlayer( _parent.parent(), this, player->getBoundNode(), false );
                 player = nullptr;
             }
