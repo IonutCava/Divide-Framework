@@ -408,6 +408,10 @@ void SceneGraphNode::setParentInternal()
 SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
 {
     sgn->setParent(this);
+    if ( sgn->HasComponents( ComponentType::RENDERING ) && !sgn->savedWithScene() )
+    {
+        sgn->get<RenderingComponent>()->copyParentRenderOptions();
+    }
 
     if ( sgn->_node->getState() == ResourceState::RES_LOADED)
     {
@@ -419,6 +423,16 @@ SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
     }
 
     return sgn;
+}
+
+bool SceneGraphNode::savedWithScene() const noexcept
+{
+    const SceneGraphNode* node = this;
+    while ( node != nullptr && node->serialize() )
+    {
+        node = node->parent();
+    }
+    return node == nullptr;
 }
 
 void SceneGraphNode::PostLoad(SceneNode* sceneNode, SceneGraphNode* sgn)

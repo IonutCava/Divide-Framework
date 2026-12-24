@@ -164,6 +164,63 @@ void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bo
     }
 }
 
+void RenderingComponent::loadRenderOption( const RenderOptions option, const bool state )
+{
+    toggleRenderOption( option, state, false );
+    ForEachChildRenderable( *_parentSGN, [option, state]( RenderingComponent& child )
+    {
+        if ( !child._parentSGN->savedWithScene() )
+        {
+            child.toggleRenderOption( option, state );
+        }
+    } );
+}
+
+void RenderingComponent::copyParentRenderOptions()
+{
+    const SceneGraphNode* parent = _parentSGN->parent();
+    while ( parent != nullptr && !parent->HasComponents( ComponentType::RENDERING ) )
+    {
+        parent = parent->parent();
+    }
+    if ( parent != nullptr )
+    {
+        const RenderingComponent* source = parent->get<RenderingComponent>();
+        for ( const RenderOptions option : { RenderOptions::IS_VISIBLE, RenderOptions::CAST_SHADOWS } )
+        {
+            toggleRenderOption( option, source->renderOptionEnabled( option ), false );
+        }
+    }
+}
+
+EditorComponentField::UndoSetter RenderingComponent::makeRenderOptionUndoSetter( const RenderOptions option, const bool newState )
+{
+    // Only the nodes that the edit is about to change, so that the others keep their own state
+    vector<I64> changedNodes;
+    const auto collect = [option, newState, &changedNodes]( const auto& self, const RenderingComponent& renderable ) -> void
+    {
+        if ( renderable.renderOptionEnabled( option ) != newState )
+        {
+            changedNodes.push_back( renderable._parentSGN->getGUID() );
+        }
+        ForEachChildRenderable( *renderable._parentSGN, [&self]( RenderingComponent& child ) { self( self, child ); } );
+    };
+    collect( collect, *this );
+
+    return [this, option, changedNodes = MOV( changedNodes )]( const void* data )
+    {
+        const bool state = *static_cast<const bool*>( data );
+        for ( const I64 guid : changedNodes )
+        {
+            const SceneGraphNode* node = _parentSGN->sceneGraph()->findNodeByGUID( guid );
+            if ( node != nullptr && node->HasComponents( ComponentType::RENDERING ) )
+            {
+                node->get<RenderingComponent>()->toggleRenderOption( option, state, false );
+            }
+        }
+    };
+}
+
 bool RenderingComponent::renderOptionEnabled(const RenderOptions option) const noexcept
 {
     return _renderMask & to_base(option);

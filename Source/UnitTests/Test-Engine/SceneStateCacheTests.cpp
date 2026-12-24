@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneStateCache.h"
@@ -17,6 +18,7 @@
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -195,6 +197,93 @@ namespace Divide
             };
             return TestNode{ "ROOT", state( 1 ), false, { robot( "Robot1", 10 ), robot( "Robot2", 20 ), { "Lamp", state( 30 ) } } };
         }
+    }
+
+    TEST_CASE( "A render switch changes the nodes below it, but its undo and its file keep their own values", "[scene_graph][editor][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+
+            Scene scene{ context, project, SceneEntry{ ._name = "RenderSwitchTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const bool renders, const bool saved = true )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._serialize     = saved;
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | (renders ? to_base( ComponentType::RENDERING ) : 0u);
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* model = addNode( *graph.getRoot(), "Model", true );
+            SceneGraphNode* body  = addNode( *model, "Body", true );
+            SceneGraphNode* bone  = addNode( *model, "Bone", false );
+            SceneGraphNode* grass = addNode( *model, "Grass", false, false );
+            const std::array<RenderingComponent*, 5> nodes
+            {
+                model->get<RenderingComponent>(),
+                body->get<RenderingComponent>(),
+                addNode( *body, "Hand", true )->get<RenderingComponent>(),
+                addNode( *bone, "Sleeve", true )->get<RenderingComponent>(),
+                addNode( *grass, "Chunk", true )->get<RenderingComponent>()
+            };
+
+            const auto [name, option] = GENERATE( table<const char*, RenderOptions>( { { "Visible", RenderOptions::IS_VISIBLE },
+                                                                                       { "Casts Shadows", RenderOptions::CAST_SHADOWS } } ) );
+            CAPTURE( name );
+            using States = std::array<bool, 5>;
+            const auto states = [&nodes, option]()
+            {
+                States ret{};
+                std::ranges::transform( nodes, ret.begin(), [option]( const RenderingComponent* node ) { return node->renderOptionEnabled( option ); } );
+                return ret;
+            };
+            constexpr States BODY_OFF{ true, false, true, true, true };
+            constexpr States ALL_OFF{};
+            nodes[1]->toggleRenderOption( option, false, false );
+            REQUIRE( states() == BODY_OFF );
+
+            vector<EditorComponentField>& fields = nodes[0]->editorComponent().fields();
+            const auto field = std::ranges::find_if( fields, [name]( const EditorComponentField& it ) { return it._name == name; } );
+            REQUIRE( field != fields.end() );
+
+            SECTION( "Undo and redo" )
+            {
+                constexpr bool OLD_VALUE = true;
+                constexpr bool NEW_VALUE = false;
+                const EditorComponentField::UndoSetter undoSetter = field->_undoDataSetterFactory( &OLD_VALUE, &NEW_VALUE );
+                field->set<bool>( NEW_VALUE );
+                CHECK( states() == ALL_OFF );
+                undoSetter( &OLD_VALUE );
+                CHECK( states() == BODY_OFF );
+                undoSetter( &NEW_VALUE );
+                CHECK( states() == ALL_OFF );
+            }
+
+            SECTION( "Loading" )
+            {
+                XML::Document file;
+                nodes[0]->toggleRenderOption( option, false, false );
+                nodes[0]->saveToXML( file.root() );
+                nodes[0]->toggleRenderOption( option, true, false );
+                nodes[0]->loadFromXML( file.root() );
+                CHECK( states() == States{ false, false, true, true, false } );
+            }
+
+            SECTION( "Nodes added later" )
+            {
+                nodes[0]->toggleRenderOption( option, false, false );
+                CHECK( addNode( *bone, "Shoe", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
+                CHECK_FALSE( addNode( *grass, "Tree", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
+            }
+        } );
     }
 
     TEST_CASE( "The saved state of a scene graph returns to the nodes it came from", "[scene_graph][serialisation]" )

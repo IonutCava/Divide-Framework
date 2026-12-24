@@ -225,6 +225,11 @@ namespace Divide {
     {
         if (const XML::Node component = pt.child(_name.c_str()); component.firstChild().valid())
         {
+            _loading = true;
+            SCOPE_EXIT
+            {
+                _loading = false;
+            };
             for (EditorComponentField& field : _fields)
             {
                 if (!field._serialise)

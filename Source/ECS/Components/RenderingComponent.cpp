@@ -107,6 +107,35 @@ namespace Divide
 
         _showAxis = renderOptionEnabled( RenderOptions::RENDER_AXIS );
         _receiveShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
+        const auto registerRenderSwitch = [this]( const char* name, const char* tooltip, const RenderOptions option )
+        {
+            EditorComponentField field = {};
+            field._name                  = name;
+            field._tooltip               = tooltip;
+            field._type                  = EditorComponentFieldType::PUSH_TYPE;
+            field._basicType             = PushConstantType::BOOL;
+            field._dataGetter            = [this, option]( void* dataOut, [[maybe_unused]] void* userData )
+            {
+                *static_cast<bool*>( dataOut ) = renderOptionEnabled( option );
+            };
+            field._dataSetter            = [this, option]( const void* data, [[maybe_unused]] void* userData )
+            {
+                const bool state = *static_cast<const bool*>( data );
+                if ( _editorComponent.loading() )
+                {
+                    loadRenderOption( option, state );
+                }
+                else
+                {
+                    toggleRenderOption( option, state );
+                }
+            };
+            field._undoDataSetterFactory = [this, option]( [[maybe_unused]] const void* oldValue, const void* newValue )
+            {
+                return makeRenderOptionUndoSetter( option, *static_cast<const bool*>( newValue ) );
+            };
+            _editorComponent.registerField( MOV( field ) );
+        };
         {
             EditorComponentField occlusionCullField = {};
             occlusionCullField._name = "HiZ Occlusion Cull";
@@ -116,22 +145,9 @@ namespace Divide
             occlusionCullField._readOnly = false;
             _editorComponent.registerField( MOV( occlusionCullField ) );
         }
-        {
-            EditorComponentField visibleField = {};
-            visibleField._name        = "Visible";
-            visibleField._tooltip     = "Also applies to child nodes. A hidden node casts no shadow and keeps its collision.";
-            visibleField._type        = EditorComponentFieldType::PUSH_TYPE;
-            visibleField._basicType   = PushConstantType::BOOL;
-            visibleField._dataGetter  = [this]( void* dataOut, [[maybe_unused]] void* userData )
-            {
-                *static_cast<bool*>( dataOut ) = renderOptionEnabled( RenderOptions::IS_VISIBLE );
-            };
-            visibleField._dataSetter  = [this]( const void* data, [[maybe_unused]] void* userData )
-            {
-                toggleRenderOption( RenderOptions::IS_VISIBLE, *static_cast<const bool*>( data ) );
-            };
-            _editorComponent.registerField( MOV( visibleField ) );
-        }
+        registerRenderSwitch( "Visible",
+                              "Also applies to child nodes. A hidden node casts no shadow and keeps its collision.",
+                              RenderOptions::IS_VISIBLE );
         {
             EditorComponentField vaxisField = {};
             vaxisField._name = "Show Debug Axis";
@@ -186,21 +202,7 @@ namespace Divide
             };
             _editorComponent.registerField(MOV(worldAOField));
         }
-        {
-            EditorComponentField castsShadowsField = {};
-            castsShadowsField._name       = "Casts Shadows";
-            castsShadowsField._type       = EditorComponentFieldType::PUSH_TYPE;
-            castsShadowsField._basicType  = PushConstantType::BOOL;
-            castsShadowsField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData )
-            {
-                *static_cast<bool*>( dataOut ) = renderOptionEnabled( RenderOptions::CAST_SHADOWS );
-            };
-            castsShadowsField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
-            {
-                toggleRenderOption( RenderOptions::CAST_SHADOWS, *static_cast<const bool*>( data ) );
-            };
-            _editorComponent.registerField( MOV( castsShadowsField ) );
-        }
+        registerRenderSwitch( "Casts Shadows", "Also applies to child nodes.", RenderOptions::CAST_SHADOWS );
         _editorComponent.onChangedCbk( [this]( const std::string_view field )
                                        {
                                            if ( field == "Show Debug Axis" )

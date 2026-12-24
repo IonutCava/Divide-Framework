@@ -208,6 +208,8 @@ namespace XML
 
         PROPERTY_RW(Str<128>, name, "");
         PROPERTY_R( ComponentType, componentType, ComponentType::COUNT );
+        /// True while the fields get their values from a scene file
+        PROPERTY_R( bool, loading, false );
 
       protected:
         void onChanged(const EditorComponentField& field) const;

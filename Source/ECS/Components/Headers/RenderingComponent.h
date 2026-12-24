@@ -211,6 +211,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] bool renderOptionEnabled(RenderOptions option) const noexcept;
                   void toggleRenderOption(RenderOptions option, bool state, bool recursive = true);
+    /// For a new node that is not saved, so no file can give it its own values
+                  void copyParentRenderOptions();
 
                          void             setMinRenderRange(F32 minRange)                        noexcept;
                          void             setMaxRenderRange(F32 maxRange)                        noexcept;
@@ -293,6 +295,12 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     /// Calls back with the nearest renderable node on every branch below the given one
     static void ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback);
+
+    /// Call this before the edit: undo and redo only touch the nodes that a recursive change to newState would change
+    [[nodiscard]] EditorComponentField::UndoSetter makeRenderOptionUndoSetter(RenderOptions option, bool newState);
+
+    /// Child nodes that are saved load their own value, the others follow this node
+    void loadRenderOption(RenderOptions option, bool state);
 
                   void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
