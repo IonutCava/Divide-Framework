@@ -58,6 +58,7 @@ namespace Divide
 
         Util::Hash_combine( hash,
                             descriptor._active,
+                            descriptor._layerLookup,
                             descriptor._textureLayers,
                             descriptor._altitudeRange.x,
                             descriptor._altitudeRange.y,

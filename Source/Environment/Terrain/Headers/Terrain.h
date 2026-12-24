@@ -222,7 +222,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
 
-    [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames()
+    [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames(), NO_LAYER unless the descriptor enables layerLookup
     [[nodiscard]] std::span<const string> layerNames() const noexcept { return _layerNames; }
 
     void saveToXML(const XML::Node& pt) const override;

@@ -345,7 +345,10 @@ bool Terrain::load( PlatformContext& context )
         layerOffsetStr = Util::to_string(i);
         for (const auto& [channelName, channel] : channels) {
             currentMaterial = GetVariable( _descriptor, channelName + layerOffsetStr + "_mat");
-            _layerNames.push_back( currentMaterial );
+            if ( _descriptor._layerLookup )
+            {
+                _layerNames.push_back( currentMaterial );
+            }
             if (currentMaterial.empty()) {
                 continue;
             }
@@ -740,7 +743,10 @@ bool Terrain::load( PlatformContext& context )
 
     setMaterialTemplate( terrainMaterialHandle, vertexFormat );
 
-    bakeLayerMap( context, splatTextures );
+    if ( _descriptor._layerLookup )
+    {
+        bakeLayerMap( context, splatTextures );
+    }
 
     if (!loadResources(context))
     {

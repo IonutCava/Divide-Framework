@@ -3,10 +3,12 @@
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
 
+#include <chrono>
 #include <sstream>
 
 namespace Divide
@@ -571,6 +573,43 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
+    }
+
+    TEST_CASE( "A terrain looks up texture layers only if its descriptor asks for it", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const ResourcePath source = Paths::g_heightmapLocation / "main";
+        const ResourcePath folder = getTemporaryDirectory() / Util::StringFormat( "divide-terrain-{}", std::chrono::steady_clock::now().time_since_epoch().count() );
+        REQUIRE( createDirectory( folder ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( folder ) == FileError::NONE );
+        };
+        REQUIRE( copyFile( source, "alpha_maps.xml", folder, "alpha_maps.xml", true ) == FileError::NONE );
+
+        const auto loadDescriptor = [&source, &folder]( const std::optional<bool> layerLookup )
+        {
+            XML::Document file;
+            REQUIRE( XML::readXML( source / "descriptor.xml", file ) );
+            if ( layerLookup.has_value() )
+            {
+                file.root().child( "alphaMaps" ).setAttribute( "layerLookup", *layerLookup );
+            }
+            REQUIRE( XML::writeXML( folder / "descriptor.xml", file ) );
+
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "descriptor", folder.string().c_str() );
+            TerrainDescriptor descriptor{};
+            Init( descriptor, "TerrainLayerLookup" );
+            REQUIRE( LoadFromXML( descriptor, node.root(), "TerrainLayerLookup" ) );
+            return descriptor;
+        };
+        const TerrainDescriptor missing = loadDescriptor( std::nullopt );
+        const TerrainDescriptor enabled = loadDescriptor( true );
+        CHECK_FALSE( missing._layerLookup );
+        CHECK_FALSE( loadDescriptor( false )._layerLookup );
+        CHECK( enabled._layerLookup );
+        CHECK( GetHash( missing ) != GetHash( enabled ) );
     }
 
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )

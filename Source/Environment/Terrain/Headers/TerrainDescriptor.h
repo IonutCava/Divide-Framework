@@ -69,6 +69,7 @@ struct PropertyDescriptor<Terrain>
     U8                   _ringCount{4u};
     U8                   _textureLayers{1u};
     bool                 _active{false};
+    bool                 _layerLookup{false}; // <alphaMaps layerLookup="true">, needed by Terrain::dominantLayer()
 };
 
 using TerrainDescriptor = PropertyDescriptor<Terrain>;
