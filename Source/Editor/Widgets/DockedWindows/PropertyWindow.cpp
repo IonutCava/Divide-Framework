@@ -848,7 +848,7 @@ namespace Divide
 
     bool PropertyWindow::drawSunToggle( const SceneGraphNode& sgnNode )
     {
-        const DirectionalLightComponent* light = sgnNode.get<DirectionalLightComponent>();
+        DirectionalLightComponent* light = sgnNode.get<DirectionalLightComponent>();
         if ( light == nullptr )
         {
             return false;
@@ -870,13 +870,16 @@ namespace Divide
 
         UndoEntry<I64> undo = {};
         undo._name = "Use as sun";
-        undo._ownerGUID = activeScene->getGUID();
+        undo._ownerGUID = light->editorComponent().getGUID();
         undo._oldVal = currentSun != nullptr ? currentSun->sgn()->getGUID() : I64{ -1 };
         undo._newVal = isSun ? sgnNode.getGUID() : I64{ -1 };
         undo._dataSetter = [this, activeScene]( const I64& sunGUID )
         {
             const SceneGraphNode* sun = node( sunGUID );
-            activeScene->setSun( sun != nullptr ? sun->get<DirectionalLightComponent>() : nullptr );
+            if ( sun != nullptr || sunGUID == -1 )
+            {
+                activeScene->setSun( sun != nullptr ? sun->get<DirectionalLightComponent>() : nullptr );
+            }
         };
         undo._dataSetter( undo._newVal );
         _parent.registerUndoEntry( undo );
