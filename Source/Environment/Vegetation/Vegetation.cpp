@@ -48,8 +48,12 @@ namespace Divide
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
         constexpr U16 TREE_CACHE_VERSION = 10u;
-        /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
+        /// Steps from root to tip in which grass.glsl traces a bent blade (GRASS_CARD_SEGMENTS)
         constexpr U8 g_grassCardSegments = 6u;
+        /// Quads from root to tip of each grass card. Their corners lie on the traced blade, so fewer of them cut its curve
+        /// shorter but leave the tip where it is.
+        constexpr U8 g_grassCardRows = 3u;
+        static_assert( g_grassCardSegments % g_grassCardRows == 0u, "Every row of a grass card must end on a step of the bend's trace" );
         /// Columns across each grass card. They curve its foot, and grass.glsl sways the inner ones as blade groups of their own
         /// near the camera (GRASS_CARD_COLUMNS). Three is the least that follows a foot curving both ways. The colour pass
         /// pays for every vertex.
@@ -743,15 +747,15 @@ namespace Divide
 
         // Each card is a grid of rows and columns, so the wind can bend it from a still root and move the blades across it
         // apart. The texture's V is the row's fraction up the card, which grass.glsl bends by.
-        constexpr U8 cardSegments = g_grassCardSegments;
+        constexpr U8 cardRows = g_grassCardRows;
         constexpr U8 cardColumns = g_grassCardColumns;
         constexpr U8 rowVertices = cardColumns + 1u;
         // Rows and columns each LoD partition steps over. The first two draw their cards alike, so a card that stays keeps its
-        // shape when the LoD changes. The last partition is drawn past the range where grass sways, so its cards are flat.
-        constexpr std::array<U8, 3> partitionRowSteps{ 2u, 2u, cardSegments };
+        // shape when the LoD changes. The last draws flat cards. A whole chunk switches to it at once, by the terrain's LoD
+        // distances, so its nearest clumps can still sway.
+        constexpr std::array<U8, 3> partitionRowSteps{ 1u, 1u, cardRows };
         constexpr std::array<U8, 3> partitionColumnSteps{ 1u, 1u, cardColumns };
-        static_assert( cardSegments % partitionRowSteps[0] == 0u && cardSegments % partitionRowSteps[1] == 0u, "Every partition must end on the card's top row" );
-        constexpr U16 cardVertices = (cardSegments + 1u) * rowVertices;
+        constexpr U16 cardVertices = (cardRows + 1u) * rowVertices;
         constexpr U8 billboardsPlaneCount = to_U8( std::size( transform ) );
 
         vector<float3> vertices{};
@@ -766,9 +770,9 @@ namespace Divide
             const float3 cardTangent = Normalized( float3( transform[i] * float4( 1.f, 0.f, 0.f, 0.f ) ) );
             DIVIDE_ASSERT( (i == 0u) == (cardTangent.x >= g_grassFlatCardMinTangentX), "Only the first grass card may run along the clump's x axis" );
             const float3 curveDirection = Normalized( float3( -cardTangent.z, 0.f, cardTangent.x ) );
-            for ( U8 row = 0u; row <= cardSegments; ++row )
+            for ( U8 row = 0u; row <= cardRows; ++row )
             {
-                const F32 cardFraction = to_F32( row ) / cardSegments;
+                const F32 cardFraction = to_F32( row ) / cardRows;
                 for ( U8 column = 0u; column <= cardColumns; ++column )
                 {
                     const F32 across = to_F32( column ) / cardColumns;
@@ -819,7 +823,7 @@ namespace Divide
                         _buffer->addRestartIndex();
                     }
                     firstStrip = false;
-                    for ( U8 row = 0u; row <= cardSegments; row += rowStep )
+                    for ( U8 row = 0u; row <= cardRows; row += rowStep )
                     {
                         const U32 rowStart = to_U32( i ) * cardVertices + to_U32( row ) * rowVertices + column;
                         _buffer->addIndex( rowStart );
