@@ -729,7 +729,8 @@ namespace Divide
             }
         }
 
-        playerNode->get<UnitComponent>()->setUnit( players[i] );
+        const bool isBound = playerNode->get<UnitComponent>()->setUnit( players[i] );
+        DIVIDE_ASSERT( isBound, "ProjectManager::addPlayerInternal: the node already belongs to another player" );
         Attorney::SceneProjectManager::onPlayerAdd( parentScene, players[i] );
     }
 

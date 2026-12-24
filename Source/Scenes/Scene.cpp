@@ -1774,7 +1774,8 @@ namespace Divide
         const string playerName = GetPlayerSGNName( slot );
 
         SceneGraphNode* playerSGN( _sceneGraph->findNode( playerName.c_str() ) );
-        if ( !playerSGN )
+        // The slot is free, so a node that still holds a unit is the previous player's: it stays in the graph until the end of the frame
+        if ( !playerSGN || playerSGN->get<UnitComponent>()->getUnit() != nullptr )
         {
             ResourceDescriptor<TransformNode> playerDescriptor{ playerName };
             playerDescriptor.ID( slot );
@@ -1799,8 +1800,6 @@ namespace Divide
             _reservedPlayerSlots |= to_U8( 1u << slot );
         }
         Attorney::ProjectManagerScene::addPlayer( _parent.parent(), this, playerSGN, slot, queue );
-        // A queued player gets its unit when the project manager drains the queue
-        DIVIDE_ASSERT( queue || playerSGN->get<UnitComponent>()->getUnit() != nullptr );
     }
 
     void Scene::removePlayerInternal( const PlayerIndex idx )
