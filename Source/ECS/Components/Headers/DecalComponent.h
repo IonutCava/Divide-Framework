@@ -51,7 +51,8 @@ private:
 
 /// An authored decal placement. The box is the node's world transform: it projects along the node's local -Z, and its size
 /// in metres is the component size times the node's world scale. Author the orientation on the node with yaw, pitch and roll.
-/// DecalSystem writes changes into the scene's DecalPool; the component itself never touches the pool.
+/// DecalSystem writes changes into the scene's DecalPool; the component itself never touches the pool. A component without a
+/// definition name draws nothing. In editor builds a name the scene did not load is loaded after the frame that names it.
 BEGIN_COMPONENT(Decal, ComponentType::DECAL)
     public:
         /// Called after every accepted field edit; definitionChanged is true when the definition name changed
@@ -93,6 +94,10 @@ BEGIN_COMPONENT(Decal, ComponentType::DECAL)
             [[nodiscard]] static U32& slot(DecalComponent& comp) noexcept { return comp._slot; }
             [[nodiscard]] static U16& definition(DecalComponent& comp) noexcept { return comp._definition; }
             [[nodiscard]] static bool& reportedMissingDefinition(DecalComponent& comp) noexcept { return comp._reportedMissingDefinition; }
+            static void MarkDirty( DecalComponent& componentInOut ) noexcept
+            {
+                componentInOut.markDirty();
+            }
 
             friend class Divide::DecalSystem;
         };

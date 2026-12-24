@@ -78,6 +78,15 @@ public:
     void loadDefinitions( std::span<const Str<64>> names );
     /// INVALID_DEFINITION when no definition of that name was loaded
     [[nodiscard]] U16 findDefinition( std::string_view name ) const noexcept;
+
+    /// Queues a definition the scene has not loaded, for the editor. frameEnded() loads queued definitions on an asset
+    /// loader task, after the loaded ones, and rebuilds the texture arrays; definitionGeneration() changes once they are
+    /// in. Loaded definitions keep their indices and stay loaded until the scene reloads. True when the definition is
+    /// loaded or on its way; false when the definition table is full.
+    [[nodiscard]] bool requestDefinition( std::string_view name );
+    /// Adopts a finished definition load and starts the next one. Call once per frame, at frame end, on the main thread.
+    void frameEnded();
+
     /// index must come from findDefinition
     [[nodiscard]] const Decals::DefinitionAsset& definitionAsset( const U16 index ) const noexcept { return _definitionAssets[index]; }
 
@@ -109,14 +118,45 @@ private:
         U32 _viewTotal{ 0u };
     };
 
+    using TextureArrays = std::array<Handle<Texture>, to_base( Decals::TextureArray::COUNT )>;
+
+    /// Definitions being read and texture arrays being built, by loadDefinitions() inline or by an asset loader task.
+    /// Only that load touches it until the load finishes.
+    struct DefinitionLoad
+    {
+        Decals::LayerFiles _files{};
+        /// Every definition the arrays will hold: the loaded ones, then the new ones from _firstNew on
+        vector<Decals::DefinitionAsset> _assets;
+        TextureArrays                  _textureArrays{};
+        size_t                         _firstNew{ 0u };
+        U32                            _droppedLayers{ 0u };
+        bool                           _arraysBuilt{ false };
+    };
+
+    /// Reads the new descriptors, assigns layers to every texture and builds the arrays, named for generation
+    void runDefinitionLoad( DefinitionLoad& loadInOut, U32 generation ) const;
+    /// Replaces the arrays and adds the new definitions to the store. Main thread, or the loading thread before the scene runs.
+    void adoptDefinitionLoad( DefinitionLoad& loadInOut );
     /// False when an array with layers could not be built. An array without layers stays invalid and binds the default array.
-    [[nodiscard]] bool buildTextureArrays( const Decals::LayerFiles& files );
+    [[nodiscard]] bool buildTextureArrays( const Decals::LayerFiles& files,
+                                           U32 generation,
+                                           TextureArrays& arraysOut ) const;
 
     std::unique_ptr<Decals::DecalStore> _store;
     ShaderBuffer_uptr _recordBuffer;
     /// Index-aligned with the store's definitions table
     vector<Decals::DefinitionAsset> _definitionAssets;
-    std::array<Handle<Texture>, to_base( Decals::TextureArray::COUNT )> _textureArrays{};
+    TextureArrays _textureArrays{};
+    /// Layers in each of _textureArrays
+    std::array<U16, to_base( Decals::TextureArray::COUNT )> _textureArrayLayers{};
+    /// The editor's queued definition names, not yet handed to a load
+    vector<Str<64>> _requestedDefinitions;
+    /// Names the running load adds, so a repeated request is not queued twice
+    vector<Str<64>> _loadingDefinitions;
+    /// Reused by the editor's on-demand load; ~DecalPool waits on the task before destroying it
+    DefinitionLoad _definitionLoad{};
+    /// The task slot can be recycled before the main thread consumes the result.
+    std::atomic_bool _definitionLoadFinished{ false };
     SamplerDescriptor _textureSampler{};
     std::array<StageViews, to_base( RenderStage::COUNT )> _stageViews{};
     std::array<Decals::UploadRange, Decals::DecalStore::MAX_UPLOAD_RANGES> _uploadRanges{};
@@ -128,6 +168,8 @@ private:
     bool _recordsReady{ true };
     /// False when a texture array failed to build; views then bind no decals rather than sample an undefined image
     bool _textureArraysReady{ true };
+
+    PROPERTY_R( U32, definitionGeneration, 0u );
 };
 
 FWD_DECLARE_MANAGED_CLASS( DecalPool );

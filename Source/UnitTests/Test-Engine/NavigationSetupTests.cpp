@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "EditorComponentTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
@@ -11,23 +12,6 @@
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class EditorComponentTestAccess
-        {
-        public:
-            static void Save(const EditorComponent& component, const XML::Node& tree)
-            {
-                component.saveToXML(tree);
-            }
-
-            static void Load(EditorComponent& component, const XML::Node& tree)
-            {
-                component.loadFromXML(tree);
-            }
-        };
-    }
-
     namespace
     {
         // A flat width x height heightfield with the same triangle layout Terrain::postBuild produces
