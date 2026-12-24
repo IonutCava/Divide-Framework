@@ -55,6 +55,9 @@ namespace Divide {
     /// into Config::DayNight::SUN_YEAR, so a cycle that crosses the year boundary never leaves the sun year.
     time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept;
 
+    /// Takes unit vectors towards the sun, or a zero `capturedSunDirection` if nothing has been captured yet
+    [[nodiscard]] bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept;
+
     struct SunPosition
     {
         [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude);

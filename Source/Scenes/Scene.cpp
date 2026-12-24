@@ -2328,6 +2328,16 @@ namespace Divide
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
             }
 
+            if ( updateSun || updateProbes )
+            {
+                const float3 toSun = _dayNightData._skyInstance->getSunDirection();
+                if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
+                {
+                    _dayNightData._skyLightSunDirection = toSun;
+                    SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
+                }
+            }
+
             if ( updateProbes && _envProbePool != nullptr )
             {
                 SceneEnvironmentProbePool::OnTimeOfDayChange( *_envProbePool );

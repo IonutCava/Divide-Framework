@@ -173,6 +173,7 @@ class Scene : public Resource, public PlatformContextComponent {
         {
             // Largest members first to minimise padding.
             std::tm _timeOfDay{};
+            float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
             SimpleLocation _location = { 51.4545f, -2.5879f };

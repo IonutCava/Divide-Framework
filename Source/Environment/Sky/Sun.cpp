@@ -125,6 +125,18 @@ time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept
     return mktime( &dateTime );
 }
 
+bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept
+{
+    using namespace Config::DayNight;
+    static const F32 s_lowSunMinHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_MIN_DEGREES } ).value );
+    static const F32 s_lowSunMaxHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_MAX_DEGREES } ).value );
+    static const F32 s_step       = 2.f * std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_SUN_STEP_DEGREES } ).value * 0.5f );
+    static const F32 s_lowSunStep = 2.f * std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_STEP_DEGREES } ).value * 0.5f );
+
+    const bool lowSun = sunDirection.y > s_lowSunMinHeight && sunDirection.y < s_lowSunMaxHeight;
+    return capturedSunDirection.distanceSquared( sunDirection ) > SQUARED( lowSun ? s_lowSunStep : s_step );
+}
+
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude)
 {
     const Angle::DEGREES_D longit = to_D64(longitude);
