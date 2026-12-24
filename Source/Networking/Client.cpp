@@ -132,10 +132,14 @@ namespace Divide::Networking
             return;
         }
 
-        while (!_messagesIn.empty())
+        // Packets that arrive from now on wait for the next update, so a server that keeps sending cannot hold this one up
+        const size_t messageCount = _messagesIn.count();
+        for (size_t i = 0u; i < messageCount; ++i)
         {
             NetworkPacket msg = _messagesIn.pop_front()._msg;
+            _connection->onPacketTaken();
             receiveMessage(msg);
+            _connection->onPacketHandled(msg);
         }
 
         if (!_heartbeatStarted)
@@ -214,12 +218,20 @@ namespace Divide::Networking
                 D64 timeClient = 0., timeServer = 0.;
                 msg >> timeClient;
                 msg >> timeServer;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_PONG"), timeClient, timeServer);
             } break;
             case OPCodes::SMSG_MSG:
             {
                 U32 srcID{0u};
                 msg >> srcID;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_MSG"), srcID);
             } break;
             case OPCodes::SMSG_ENTITY_UPDATE:
@@ -230,6 +242,10 @@ namespace Divide::Networking
                 msg >> srcID;
                 msg >> targetGUID;
                 msg >> frameCount;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_ENTITY_UPDATE"), targetGUID, srcID, frameCount);
                 NetworkingComponent* comp = NetworkingComponent::GetReceiver(targetGUID);
                 if ( comp != nullptr )
@@ -249,23 +265,19 @@ namespace Divide::Networking
     {
         U32 requestID{ 0u };
         bool flag{ false };
-        TransferPath path;
-        FileTransferError requestError = FileTransferError::MALFORMED_REPLY;
-        // The flag takes one byte
-        if ( msg.body().bufferSize() > sizeof( requestID ) )
+        string folder;
+        string fileName;
+        msg >> requestID;
+        msg >> flag;
+        msg >> folder;
+        msg >> fileName;
+        if ( msg.isMalformed() )
         {
-            msg >> requestID;
-            msg >> flag;
-            const ByteBuffer& body = msg.body();
-            if ( StartsWithStrings( { body.contents() + body.rpos(), body.bufferSize() }, 2u ) )
-            {
-                string folder;
-                string fileName;
-                msg >> folder;
-                msg >> fileName;
-                requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
-            }
+            return;
         }
+
+        TransferPath path;
+        const FileTransferError requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
 
         // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
         if ( requestError != FileTransferError::NONE )
@@ -351,6 +363,7 @@ namespace Divide::Networking
         msg << _sceneID;
         msg << request._path._folder;
         msg << request._path._fileName;
+        _connection->expectFile();
         send(msg);
         return true;
     }
