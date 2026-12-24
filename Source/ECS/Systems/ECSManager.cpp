@@ -29,8 +29,7 @@
 
 namespace Divide {
     /// Each system writes an entry per node, so adding a system changes the layout
-    constexpr U16 BYTE_BUFFER_VERSION = 2u;
-    constexpr U32 g_cacheMarkerByteValue[2]{ 0xBADDCAFE, 0xDEADBEEF };
+    constexpr U16 BYTE_BUFFER_VERSION = 3u;
 
 #define STUB_SYSTEM(Name) \
     class Name##System final : public ECSSystem<Name##System, Name##Component> {\
@@ -95,12 +94,13 @@ bool ECSManager::saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) 
     const auto saveSystemCache = [sgn, &outputBuffer](ECS::ISystem* system)
     {
         ECSSerializerProxy& serializer = static_cast<ECSSerializerProxy&>(system->GetSerializer());
+        const size_t block = outputBuffer.beginBlock();
         if (!serializer.saveCache(sgn, outputBuffer))
         {
             Console::errorfn(LOCALE_STR("ECS_SAVE_ERROR"), system->GetSystemTypeName());
         }
 
-        outputBuffer.addMarker(g_cacheMarkerByteValue);
+        outputBuffer.endBlock(block);
         return true;
     };
 
@@ -115,19 +115,29 @@ bool ECSManager::loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const
     inputBuffer >> tempVer;
     if (tempVer == BYTE_BUFFER_VERSION)
     {
-        const auto loadSystemCache = [sgn, &inputBuffer](ECS::ISystem* system)
+        bool complete = true;
+        const auto loadSystemCache = [sgn, &inputBuffer, &complete](ECS::ISystem* system)
         {
+            size_t blockEnd = 0u;
+            if (!complete || !inputBuffer.readBlock(blockEnd))
+            {
+                complete = false;
+                return false;
+            }
+
+            // A system writes only its version for a node without its component. The node may have gained the component since
+            const bool hasState = blockEnd - inputBuffer.rpos() > sizeof(BYTE_BUFFER_VERSION_ECS_MANAGER);
             ECSSerializerProxy& serializer = static_cast<ECSSerializerProxy&>(system->GetSerializer());
-            if (!serializer.loadCache(sgn, inputBuffer))
+            if (hasState && !serializer.loadCache(sgn, inputBuffer))
             {
                 Console::errorfn(LOCALE_STR("ECS_LOAD_ERROR"), system->GetSystemTypeName());
             }
-            inputBuffer.readSkipToMarker(g_cacheMarkerByteValue);
+            DIVIDE_UNUSED(inputBuffer.rpos(blockEnd));
             return true;
         };
 
         _ecsEngine.GetSystemManager()->ForEachSystem(loadSystemCache);
-        return true;
+        return complete;
     }
 
     return false;

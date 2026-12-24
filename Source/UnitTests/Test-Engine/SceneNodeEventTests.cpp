@@ -674,7 +674,7 @@ namespace Divide
             CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == Spatial );
         }
         for ( const Flags flag : { Flags::HOVERED, Flags::SELECTED, Flags::VISIBILITY_LOCKED, Flags::SELECTION_LOCKED,
-                                   Flags::IS_CONTAINER, Flags::VEGETATION_TREE } )
+                                   Flags::IS_CONTAINER, Flags::VEGETATION_TREE, Flags::SHADOW_AT_ANY_SIZE } )
         {
             CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == None );
         }
@@ -1137,12 +1137,12 @@ namespace Divide
         SceneGraphNode* staticPart    = addNode( *model, part, "StaticPart" );
         SceneGraphNode* sceneGroup    = addNode( root, group, "SceneGroup" );
 
-        const auto isKept = [&context]( SceneGraphNode* const node, const F32 minExtent )
+        const auto isKept = [&context]( SceneGraphNode* const node, const F32 minExtent, const U16 cullFlags = 0u )
         {
             NodeCullParams params{};
             params._minExtents.set( minExtent );
             VisibleNodeList<> visible;
-            RenderPassCuller::FrustumCull( context, params, 0u, { node }, visible );
+            RenderPassCuller::FrustumCull( context, params, cullFlags, { node }, visible );
             return visible.size() == 1u;
         };
 
@@ -1162,5 +1162,12 @@ namespace Divide
             CHECK_FALSE( isKept( node, ABOVE_CHARACTER ) );
             CHECK( isKept( node, 0.f ) );
         }
+
+        // A node marked to cast a shadow at any size passes in the passes that ask for it
+        constexpr U16 KEEP_MARKED = to_base( CullOptions::KEEP_ANY_SIZE_CASTERS );
+        CHECK_FALSE( isKept( staticPart, ABOVE_CHARACTER, KEEP_MARKED ) );
+        staticPart->setFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE );
+        CHECK( isKept( staticPart, ABOVE_CHARACTER, KEEP_MARKED ) );
+        CHECK_FALSE( isKept( staticPart, ABOVE_CHARACTER ) );
     }
 }

@@ -2917,6 +2917,37 @@ namespace Divide
         sync = nullptr;
     }
 
+    bool GL_API::CompleteForOtherContexts()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        gl46core::GLsync fence = CreateFenceSync();
+        if ( fence == nullptr )
+        {
+            Console::errorfn( "OpenGL: failed to create the fence that hands objects to other contexts" );
+            return false;
+        }
+
+        gl46core::glFlush();
+        constexpr gl46core::GLuint64 WAIT_TIMEOUT_NS = 30'000'000'000ull;
+        const gl46core::GLenum result = gl46core::glClientWaitSync( fence,
+                                                                    gl46core::SyncObjectMask::GL_NONE_BIT,
+                                                                    WAIT_TIMEOUT_NS );
+        const bool isComplete = result == gl46core::GL_ALREADY_SIGNALED || result == gl46core::GL_CONDITION_SATISFIED;
+        if ( isComplete )
+        {
+            // The fence bounds the wait. Finish is what establishes completion for objects shared with other contexts.
+            gl46core::glFinish();
+        }
+        else
+        {
+            Console::errorfn( "OpenGL: the wait before handing objects to other contexts failed (status {})",
+                              to_U32( result ) );
+        }
+        DestroyFenceSync( fence );
+        return isComplete;
+    }
+
     RenderTarget_uptr GL_API::newRenderTarget( const RenderTargetDescriptor& descriptor ) const
     {
         return std::make_unique<glFramebuffer>( _context, descriptor );
