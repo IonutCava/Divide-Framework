@@ -11,6 +11,7 @@
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Networking/Headers/Client.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
@@ -166,6 +167,7 @@ namespace Divide
             context.terminate();
         };
         context.config().rendering.decals.enabled = false;
+        context.networking()._client = std::make_unique<Networking::Client>();
 
         TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
         REQUIRE( loader.init( 1u ) );
