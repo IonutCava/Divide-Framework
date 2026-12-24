@@ -58,6 +58,8 @@ namespace Attorney
 
 enum class ShaderResult : U8;
 
+FWD_DECLARE_MANAGED_STRUCT( VMABuffer );
+
 class VK_API final : public RenderAPIWrapper
 {
     friend class Attorney::VKAPITestAccess;
@@ -124,6 +126,8 @@ private:
     [[nodiscard]] bool recreateSwapChain( VKPerWindowState& windowState );
     void pollBufferReadbacks( VkFence fence, I64 windowGUID = I64_LOWEST );
     void discardBufferReadbacks( I64 windowGUID = I64_LOWEST );
+    /// Delivers the texture readbacks that the given fence, or every fence if null, covers
+    void pollTextureReadbacks( VkFence fence, I64 windowGUID );
 
     bool setViewportInternal( const Rect<I32>& newViewport, VkCommandBuffer cmdBuffer ) noexcept;
     bool setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept;
@@ -151,7 +155,7 @@ private:
     /// Builds the bound pipeline's wireframe variant the first time a wireframe draw needs it. Returns VK_NULL_HANDLE if it has none.
     [[nodiscard]] VkPipeline ensureWireframePipeline( VKStateTracker& stateTracker );
     void notePipelineCacheMisses( U32 misses );
-    void bindDynamicState(const RenderStateBlock& currentState, const RTBlendStates& blendStates, VkCommandBuffer cmdBuffer) noexcept;
+    void bindDynamicState(const RenderStateBlock& currentState, VkCommandBuffer cmdBuffer) noexcept;
     [[nodiscard]] bool bindShaderResources( const DescriptorSetEntries& descriptorSetEntries ) override;
 
 
@@ -206,6 +210,15 @@ private:
         BufferReadbackRequest _request;
     };
     vector<PendingBufferReadback> _pendingBufferReadbacks;
+    struct PendingTextureReadback
+    {
+        ImageReadbackData _data;
+        DELEGATE_STD<void, const ImageReadbackData&> _callback;
+        VMABuffer_uptr _staging;
+        VkFence _fence{ VK_NULL_HANDLE };
+        I64 _windowGUID{ 0 };
+    };
+    vector<PendingTextureReadback> _pendingTextureReadbacks;
     DescriptorLayoutCache_uptr _descriptorLayoutCache{nullptr};
 
     hashMap<I64, VKPerWindowState> _perWindowState;
@@ -262,7 +275,6 @@ public:
 
     static bool s_hasDebugMarkerSupport;
     static bool s_hasDescriptorBufferSupport;
-    static bool s_hasDynamicBlendStateSupport;
     static U32  s_maxDescriptorSetStorageBuffersDynamic;
     static U32  s_maxDescriptorSetUniformBuffersDynamic;
     static U32  s_maxPushDescriptors;

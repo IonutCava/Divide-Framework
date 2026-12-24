@@ -73,6 +73,8 @@
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
+#include <SDL3/SDL_gamepad.h>
+
 namespace Divide
 {
 
@@ -155,6 +157,23 @@ namespace Divide
     ResourcePath Scene::GetSceneRootFolder( const Project& project )
     {
         return Paths::g_projectsLocation / project.id()._name / Paths::g_scenesLocation;
+    }
+
+    U64 Scene::GetNetworkID( const Scene& scene )
+    {
+        // _ID gives a name outside ASCII another value where char is unsigned
+        U64 hash = val_64_const;
+        const auto add = [&hash]( const char* text )
+        {
+            for ( ; *text != '\0'; ++text )
+            {
+                hash = (hash ^ static_cast<U8>( *text )) * prime_64_const;
+            }
+        };
+        add( scene.parent().id()._name.c_str() );
+        add( "/" );
+        add( scene.resourceName().c_str() );
+        return hash;
     }
 
     bool Scene::frameStarted()
@@ -336,11 +355,7 @@ namespace Divide
                 }
             }
 
-            pt.ensureChild("fog").ensureChild("fogDensity").setValue(state()->renderState().fogDetails()._colourAndDensity.a);
-            pt.ensureChild("fog").ensureChild("fogScatter").setValue(state()->renderState().fogDetails()._colourSunScatter.a);
-            pt.ensureChild("fog").ensureChild("fogColour").setAttribute("r", state()->renderState().fogDetails()._colourAndDensity.r);
-            pt.ensureChild("fog").ensureChild("fogColour").setAttribute("g", state()->renderState().fogDetails()._colourAndDensity.g);
-            pt.ensureChild("fog").ensureChild("fogColour").setAttribute("b", state()->renderState().fogDetails()._colourAndDensity.b);
+            SaveSceneFog( pt, state()->renderState().fogDetails() );
 
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("x", state()->renderState().lodThresholds().x);
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("y", state()->renderState().lodThresholds().y);
@@ -424,22 +439,10 @@ namespace Divide
         _dayNightData._speedFactor = pt.child("dayNight").child("timeOfDay").attribute("timeFactor", _dayNightData._speedFactor);
         _dayNightData._resetTime = true;
 
-        FogDetails details = {};
-        details._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
-        details._colourSunScatter.a = config.rendering.fogScatter;
-
-        if ( pt.child( "fog" ).valid() )
-        {
-            details._colourAndDensity = {
-                pt.child("fog").child("fogColour").attribute<F32>("r", details._colourAndDensity.r),
-                pt.child("fog").child("fogColour").attribute<F32>("g", details._colourAndDensity.g),
-                pt.child("fog").child("fogColour").attribute<F32>("b", details._colourAndDensity.b),
-                pt.child("fog").child("fogDensity").value(details._colourAndDensity.a)
-            };
-            details._colourSunScatter.a = pt.child("fog").child("fogScatter").value(details._colourSunScatter.a);
-        }
-
-        state()->renderState().fogDetails( details );
+        FogDetails fogDefaults{};
+        fogDefaults._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
+        fogDefaults._colourSunScatter.a = config.rendering.fogScatter;
+        state()->renderState().fogDetails( LoadSceneFog( pt, fogDefaults ) );
 
         vec4<U16> lodThresholds( config.rendering.lodThresholds );
 
@@ -1227,78 +1230,18 @@ namespace Divide
 
         const auto axisNavigation = [this]( const InputParams params )
         {
-            const U8 axis = params._elementIndex;
-
-            const I16 axisABS  = params._signedData[0];
+            const I16 value    = params._signedData[0];
             const I16 deadZone = params._signedData[1];
+            SceneStatePerPlayer& player = state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
 
-            const U8 axisPercentage = to_U8((axisABS / to_F32(I16_MAX)) * 255.f);
-
-            switch ( axis )
+            // A stick reports right and down as positive
+            switch ( params._elementIndex )
             {
-                case 0:
-                {
-                    if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( { axisPercentage, MoveDirection::POSITIVE } );
-                    }
-                    else if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( { axisPercentage, MoveDirection::NEGATIVE } );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-                case 1:
-                {
-                    if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleLR.push( { axisPercentage, MoveDirection::POSITIVE } );
-                    }
-                    else if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleLR.push( { axisPercentage, MoveDirection::NEGATIVE } );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleLR.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-
-                case 2:
-                {
-                    if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { axisPercentage, MoveDirection::POSITIVE} );
-                    }
-                    else if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { axisPercentage, MoveDirection::NEGATIVE} );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveFB.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-                case 3:
-                {
-                    if ( axisABS < -deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { axisPercentage, MoveDirection::NEGATIVE} );
-                    }
-                    else if ( axisABS > deadZone )
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { axisPercentage, MoveDirection::POSITIVE} );
-                    }
-                    else
-                    {
-                        state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._moveLR.push( { 255u, MoveDirection::NONE} );
-                    }
-                } break;
-                default:
-                    DIVIDE_UNEXPECTED_CALL();
+                case SDL_GAMEPAD_AXIS_LEFTX:  player._moveLR.push( AxisMoveRequest( value, deadZone, MoveDirection::POSITIVE ) );  break;
+                case SDL_GAMEPAD_AXIS_LEFTY:  player._moveFB.push( AxisMoveRequest( value, deadZone, MoveDirection::NEGATIVE ) );  break;
+                case SDL_GAMEPAD_AXIS_RIGHTX: player._angleLR.push( AxisMoveRequest( value, deadZone, MoveDirection::POSITIVE ) ); break;
+                case SDL_GAMEPAD_AXIS_RIGHTY: player._angleUD.push( AxisMoveRequest( value, deadZone, MoveDirection::POSITIVE ) ); break;
+                default: break; // Triggers do not navigate
             }
         };
 

@@ -20,6 +20,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/RenderPackage.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -42,10 +43,17 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 7u;
+        constexpr U16 GRASS_CACHE_VERSION = 10u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 9u;
+        constexpr U16 TREE_CACHE_VERSION = 12u;
+
+        /// Per-frame copies of the cull constants that recorded cull dispatches read. Shared by every vegetation node.
+        [[nodiscard]] UniformDataSnapshots& CullConstantSnapshots()
+        {
+            static UniformDataSnapshots s_snapshots{ 64u };
+            return s_snapshots;
+        }
 
         U8 TreeLoDCounterGroup()
         {
@@ -1300,8 +1308,14 @@ namespace Divide
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
+                // mat4 'a * b' composes as b·a, so name the order: the cull shader expects P·V, as GFXDevice::occlusionCull passes it
                 uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
-                               cameraSnapshot._projectionMatrix * cameraSnapshot._viewMatrix );
+                               mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix ) );
+                // The dispatch runs after every local player's pass is recorded, and each pass prepares this package again
+                CullConstantSnapshots().record( GFXDevice::FrameCount(), *uniforms, [&cullConstantsCmd]( UniformData& snapshot )
+                {
+                    cullConstantsCmd._uniformData = &snapshot;
+                } );
 
                 // Cull in every pass that can still draw the instances, even at zero distance: the dispatch then writes
                 // an empty visible count that replaces the previous results. Grass never draws into shadow maps and
