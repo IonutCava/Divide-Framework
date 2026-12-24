@@ -108,21 +108,34 @@ bool RenderingComponent::worldAOContributor() const
     return drawState(ShadowMap::WorldAOStagePass(), defaultState);
 }
 
+namespace
+{
+    void ToggleChildRenderOption( const SceneGraphNode& node, const RenderingComponent::RenderOptions option, const bool state )
+    {
+        const SceneGraphNode::ChildContainer& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        const U32 childCount = children._count;
+        for ( U32 i = 0u; i < childCount; ++i )
+        {
+            const SceneGraphNode* child = children._data[i];
+            if ( child->HasComponents( ComponentType::RENDERING ) )
+            {
+                child->get<RenderingComponent>()->toggleRenderOption( option, state, true );
+            }
+            else
+            {
+                ToggleChildRenderOption( *child, option, state );
+            }
+        }
+    }
+}
+
 void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bool recursive) {
     if (renderOptionEnabled(option) != state)
     {
         if (recursive)
         {
-            const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                if (children._data[i]->HasComponents(ComponentType::RENDERING))
-                {
-                    children._data[i]->get<RenderingComponent>()->toggleRenderOption(option, state, recursive);
-                }
-            }
+            ToggleChildRenderOption(*_parentSGN, option, state);
         }
 
         const bool previouslyCastShadows = renderOptionEnabled(RenderOptions::CAST_SHADOWS);
