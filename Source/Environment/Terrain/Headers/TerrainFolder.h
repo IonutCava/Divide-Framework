@@ -60,6 +60,7 @@ namespace Divide
     /// Changes only what differs, so elements and comments the settings do not cover survive
     void WriteTerrainSettings( const TerrainSettings& settings, const XML::Node& descriptor, const XML::Node& alphaMaps );
 
+    /// Returns false for files that are missing or describe a terrain that isn't square
     [[nodiscard]] bool LoadTerrainSettings( const ResourcePath& folder, TerrainSettings& settingsOut );
     /// Lists every file of the folder that the settings change, with its new content. Writes nothing. Slow: call it from a task
     [[nodiscard]] bool BuildTerrainFiles( const ResourcePath& folder, const TerrainSettings& settings, vector<TerrainFile>& filesOut, string& errorOut );

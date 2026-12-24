@@ -186,13 +186,17 @@ namespace Divide
     void TerrainEditor::finishJob( const Scene& scene, const Job& job )
     {
         ++_changeCount;
-        if ( job._abandoned )
-        {
-            return;
-        }
         if ( !job._error.empty() )
         {
             showMessage( Util::StringFormat( "ERROR: {}", job._error ), true );
+        }
+        if ( job._abandoned )
+        {
+            // This scene may have loaded the files while they changed
+            reloadTerrains( scene, job._files->_folder );
+        }
+        if ( job._abandoned || !job._error.empty() )
+        {
             return;
         }
 

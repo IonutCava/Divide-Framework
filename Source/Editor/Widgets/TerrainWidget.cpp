@@ -192,7 +192,7 @@ namespace Divide
         }
         if ( !_editable )
         {
-            ImGui::TextWrapped( "Couldn't read the files in Assets/Terrain/%s", folder.c_str() );
+            ImGui::TextWrapped( "Only square terrains can be changed here, and only if the files in Assets/Terrain/%s can be read.", folder.c_str() );
             return;
         }
 

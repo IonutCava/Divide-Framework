@@ -583,7 +583,7 @@ namespace Divide
             return false;
         }
         settingsOut = ReadTerrainSettings( descriptor.root(), alphaMaps.root() );
-        return true;
+        return descriptor.root().child( "heightfieldResolution" ).attribute<U16>( "y", 0u ) == settingsOut._side;
     }
 
     bool BuildTerrainFiles( const ResourcePath& folder, const TerrainSettings& settings, vector<TerrainFile>& filesOut, string& errorOut )

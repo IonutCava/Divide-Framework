@@ -169,6 +169,15 @@ namespace Divide
             CHECK( kept._altitudeRange == settings._altitudeRange );
         }
 
+        SECTION( "A terrain that isn't square is refused" )
+        {
+            XML::Document descriptor;
+            REQUIRE( XML::readXML( folder._path / "descriptor.xml", descriptor ) );
+            descriptor.root().child( "heightfieldResolution" ).setAttribute( "y", 128u );
+            REQUIRE( XML::writeXML( folder._path / "descriptor.xml", descriptor ) );
+            CHECK_FALSE( LoadTerrainSettings( folder._path, loaded ) );
+        }
+
         SECTION( "Another size keeps the heights" )
         {
             Write( folder._path, "heights.png", ImageTools::EncodeGrey16PNG( vector<U16>( 64u * 64u, 40000u ), 64u, 64u ) );
