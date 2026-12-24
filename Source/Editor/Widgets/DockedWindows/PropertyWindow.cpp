@@ -1300,6 +1300,7 @@ namespace Divide
                                             [transform]( const float3& val )
                                             {
                                                 transform->setPosition( val );
+                                                Attorney::TransformComponentEditor::onEdited( *transform );
                                             } );
             transform->setPosition( pos );
         }
@@ -1314,6 +1315,7 @@ namespace Divide
                                                          [transform]( const vec3<Angle::DEGREES_F>& val )
                                                          {
                                                              transform->setRotationEuler( val );
+                                                             Attorney::TransformComponentEditor::onEdited( *transform );
                                                          } );
             transform->setRotationEuler( rot );
         }
@@ -1356,6 +1358,7 @@ namespace Divide
                                                      transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
                                                      transform->setScale( val._scale );
                                                      transform->scalingMode( val._mode );
+                                                     Attorney::TransformComponentEditor::onEdited( *transform );
                                                  } );
         }
 
@@ -1421,6 +1424,7 @@ namespace Divide
                                                   [transform]( const TransformValues& oldVal ) noexcept
                                                   {
                                                       transform->setTransform(oldVal);
+                                                      Attorney::TransformComponentEditor::onEdited( *transform );
                                                   } );
 
             ret = true;

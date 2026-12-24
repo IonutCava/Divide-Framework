@@ -6,6 +6,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
 #include <imgui_internal.h>
@@ -216,6 +217,7 @@ namespace Divide
             case ImGuizmo::UNIVERSAL:
             case ImGuizmo::ROTATE_SCREEN: break;
         }
+        Attorney::TransformComponentEditor::onEdited( *node.tComp );
 
         if (updateGridMatrix)
         {
@@ -250,6 +252,7 @@ namespace Divide
             DIVIDE_ASSERT( node != nullptr );
             TransformComponent* tComp = node->get<TransformComponent>();
             tComp->setTransform( data.first.back() );
+            Attorney::TransformComponentEditor::onEdited( *tComp );
         };
     }
 
@@ -304,6 +307,7 @@ namespace Divide
                     if ( tComp != nullptr )
                     {
                         tComp->setTransform( data.first[i] );
+                        Attorney::TransformComponentEditor::onEdited( *tComp );
                     }
                 }
             }

@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Application.h"
+#include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
@@ -11,6 +12,7 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -72,6 +74,23 @@ namespace Divide
             return !lhs._translation.compare( rhs._translation, TOLERANCE ) ||
                    !lhs._scale.compare( rhs._scale, TOLERANCE ) ||
                    !lhs._orientation.compare( rhs._orientation, TOLERANCE );
+        }
+
+        /// The transform that the next session gets from the saved scene state
+        [[nodiscard]] TransformValues Reopened( PlatformContext& context, const TransformOnlyNode& node )
+        {
+            ByteBuffer state;
+            REQUIRE( node.transform().saveCache( state ) );
+            const TransformOnlyNode reopened{ context };
+            REQUIRE( reopened.transform().loadCache( state ) );
+            return TransformComponentTestAccess::PendingLocalValues( reopened.transform() );
+        }
+
+        void SaveScene( const TransformOnlyNode& node )
+        {
+            XML::Document file;
+            node.transform().saveToXML( file.root() );
+            TransformComponentTestAccess::EndFileWrite( node.transform(), true );
         }
 
         /// Drives a real gizmo through ImGui mouse input, in the order the editor forwards events
@@ -324,6 +343,39 @@ namespace Divide
                 }
             }
             CHECK( editor.UndoStackSize() == 0u );
+        }
+
+        SECTION( "The saved scene state keeps a drag and its undo" )
+        {
+            const size_t nodeCount = GENERATE( size_t{ 1u }, size_t{ 2u } );
+            CAPTURE( nodeCount );
+            const std::array<const TransformOnlyNode*, 2> nodes{ &first, &second };
+            session.select( std::span{ nodes }.first( nodeCount ) );
+
+            std::array<TransformValues, 2> moved{};
+            session.press();
+            session.dragBy( 60.f, 0.f );
+            session.release();
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                moved[i] = nodes[i]->transform().getLocalValues();
+                CheckNear( Reopened( nodeContext, *nodes[i] ), moved[i] );
+            }
+
+            session.press();
+            session.dragBy( 60.f, 0.f );
+            session.release();
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                REQUIRE( Differs( nodes[i]->transform().getLocalValues(), moved[i] ) );
+                SaveScene( *nodes[i] );
+            }
+
+            session.undo();
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                CheckNear( Reopened( nodeContext, *nodes[i] ), moved[i] );
+            }
         }
 
         SECTION( "Keyboard focus moving from a panel to the scene on release keeps the entry" )

@@ -39,9 +39,11 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide 
 {
+class Gizmo;
 class PhysicsAsset;
 class PhysicsAPIWrapper;
 class PhysicsCharacter;
+class PropertyWindow;
 class SceneScriptBindings;
 
 namespace Attorney {
@@ -241,6 +243,10 @@ namespace Attorney
         {
             return comp.pendingLocalValues();
         }
+        static void onEdited(TransformComponent& comp) noexcept
+        {
+            comp._edit.onEdited();
+        }
         /// The values are the exact numbers in the scene file
         static void onFileRead(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
         {
@@ -251,6 +257,8 @@ namespace Attorney
             comp._edit.onFileWriteStart(TransformEdit::FileID(position, orientation, scale));
         }
         friend class Divide::EditorComponent;
+        friend class Divide::Gizmo;
+        friend class Divide::PropertyWindow;
     };
 
     class TransformComponentSGN
