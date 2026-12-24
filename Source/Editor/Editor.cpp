@@ -2188,6 +2188,11 @@ namespace Divide
 
     bool Editor::Undo() const
     {
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( _undoManager->Undo() )
         {
             showStatusMessage(
@@ -2203,6 +2208,11 @@ namespace Divide
 
     bool Editor::Redo() const
     {
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( _undoManager->Redo() )
         {
             showStatusMessage(

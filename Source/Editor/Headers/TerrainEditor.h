@@ -28,6 +28,8 @@ namespace Divide
 
         /// Shown to the user. nullptr if a terrain can be changed now
         [[nodiscard]] const char* blockedReason() const noexcept;
+        /// Shown to the user. nullptr if no change is about to add its own undo entry
+        [[nodiscard]] const char* undoBlockedReason() const noexcept;
         /// Grows whenever files may have changed
         [[nodiscard]] U32 changeCount() const noexcept { return _changeCount; }
 

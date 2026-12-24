@@ -353,27 +353,14 @@ namespace Divide
             return true;
         }
 
-        [[nodiscard]] bool WriteFiles( const ResourcePath& folder, const vector<TerrainFile>& files )
+        [[nodiscard]] bool PutFile( const ResourcePath& folder, const TerrainFile& file )
         {
-            if ( !pathExists( folder ) && createDirectory( folder ) != FileError::NONE )
+            if ( file._exists )
             {
-                return false;
+                const std::array<std::span<const Byte>, 1u> parts{ { std::span{ file._bytes.data(), file._bytes.size() } } };
+                return writeFileReplacing( folder, file._name, parts ) == FileError::NONE;
             }
-
-            bool written = true;
-            for ( const TerrainFile& file : files )
-            {
-                if ( file._exists )
-                {
-                    const std::array<std::span<const Byte>, 1u> parts{ { std::span{ file._bytes.data(), file._bytes.size() } } };
-                    written = writeFileReplacing( folder, file._name, parts ) == FileError::NONE && written;
-                }
-                else if ( fileExists( folder / file._name ) )
-                {
-                    written = deleteFile( folder, file._name ) == FileError::NONE && written;
-                }
-            }
-            return written;
+            return !fileExists( folder / file._name ) || deleteFile( folder, file._name ) == FileError::NONE;
         }
 
         [[nodiscard]] vector<string> SubfolderNames( const ResourcePath& folder )
@@ -652,14 +639,34 @@ namespace Divide
             errorOut = Util::StringFormat( "Couldn't read the terrain files in [ {} ]", folder.string() );
             return false;
         }
-        if ( !WriteFiles( folder, files ) )
+        if ( isNew && createDirectory( folder ) != FileError::NONE )
         {
-            const bool restored = isNew ? removeDirectory( folder ) == FileError::NONE : WriteFiles( folder, previous );
-            errorOut = Util::StringFormat( "Couldn't write the terrain files in [ {} ]{}", folder.string(), restored ? "" : " or put back the old ones" );
+            errorOut = Util::StringFormat( "Couldn't create the folder [ {} ]", folder.string() );
             return false;
         }
-        files = MOV( previous );
-        return true;
+
+        size_t written = 0u;
+        while ( written < files.size() && PutFile( folder, files[written] ) )
+        {
+            ++written;
+        }
+        if ( written == files.size() )
+        {
+            files = MOV( previous );
+            return true;
+        }
+
+        bool restored = true;
+        for ( size_t i = 0u; i < written; ++i )
+        {
+            restored = PutFile( folder, previous[i] ) && restored;
+        }
+        if ( isNew )
+        {
+            restored = removeDirectory( folder ) == FileError::NONE;
+        }
+        errorOut = Util::StringFormat( "Couldn't write [ {} ] in [ {} ]{}", files[written]._name, folder.string(), restored ? "" : " or put back the old files" );
+        return false;
     }
 
     vector<string> TerrainFolderNames()

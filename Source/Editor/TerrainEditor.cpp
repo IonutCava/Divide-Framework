@@ -24,6 +24,8 @@ namespace Divide
             REDO
         };
 
+        constexpr const char* WAIT_REASON = "Wait until the last terrain change is done";
+
         /// The vegetation nodes a terrain adds to its own node. Returns false if there are none
         bool RemoveOwnChildren( const SceneGraphNode& terrainNode )
         {
@@ -105,7 +107,16 @@ namespace Divide
         {
             return "Pause or stop the simulation to change terrains";
         }
-        return _jobs.empty() && _reloads.empty() ? nullptr : "Wait until the last terrain change is done";
+        return _jobs.empty() && _reloads.empty() ? nullptr : WAIT_REASON;
+    }
+
+    const char* TerrainEditor::undoBlockedReason() const noexcept
+    {
+        const bool changing = std::ranges::any_of( _jobs, []( const std::shared_ptr<Job>& job )
+        {
+            return job->_kind == JobKind::CREATE || job->_kind == JobKind::APPLY;
+        } );
+        return changing ? WAIT_REASON : nullptr;
     }
 
     void TerrainEditor::RunJob( Job& job )
