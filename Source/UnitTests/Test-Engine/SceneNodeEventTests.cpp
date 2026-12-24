@@ -617,6 +617,7 @@ namespace Divide
         constexpr U8 Pose = to_base( NodeNotification::POSE_INTERPOLATES );
         constexpr U8 Moved = to_base( NodeNotification::MOVED );
         constexpr U8 ShaderReady = to_base( NodeNotification::SHADER_READY );
+        constexpr U8 Posed = to_base( NodeNotification::POSED );
         constexpr U8 None = to_base( NodeNotification::NONE );
     }
 
@@ -628,7 +629,7 @@ namespace Divide
             switch ( type )
             {
                 case ECS::CustomEvent::Type::TransformUpdated: return Moved | Spatial | Pose;
-                case ECS::CustomEvent::Type::AnimationUpdated:
+                case ECS::CustomEvent::Type::AnimationUpdated: return Posed;
                 case ECS::CustomEvent::Type::AnimationChanged:
                 case ECS::CustomEvent::Type::AnimationReSync:
                 case ECS::CustomEvent::Type::BoundsUpdated: return Spatial;
@@ -690,9 +691,18 @@ namespace Divide
         notifications.add( NotificationEvent( ECS::CustomEvent::Type::BoundsUpdated ) );
 
         // The mask is applied once per drain; the request count still reports how many events asked.
-        CHECK( notifications._mask == (Spatial | Pose | Moved | ShaderReady) );
-        CHECK( notifications._spatialRequests == 4u );
+        CHECK( notifications._mask == (Spatial | Pose | Moved | ShaderReady | Posed) );
+        CHECK( notifications._spatialRequests == 3u );
         CHECK( notifications.has( NodeNotification::POSE_INTERPOLATES ) );
+    }
+
+    TEST_CASE( "A new pose asks for no collision or spatial work", "[scene_graph][notifications]" )
+    {
+        NodeNotifications notifications;
+        notifications.add( NotificationEvent( ECS::CustomEvent::Type::AnimationUpdated ) );
+
+        CHECK( notifications._mask == Posed );
+        CHECK( notifications._spatialRequests == 0u );
     }
 
     TEST_CASE( "Bounds and animation changes alone do not interpolate the pose", "[scene_graph][notifications]" )

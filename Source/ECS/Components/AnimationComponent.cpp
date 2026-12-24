@@ -4,7 +4,6 @@
 
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
-#include "Geometry/Animations/Headers/BlendedPose.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Animations/Headers/SkinBounds.h"
 #include "Geometry/Animations/Headers/SkinPaletteTable.h"
@@ -256,8 +255,8 @@ void AnimationComponent::setAnimator(SceneAnimator* animator)
 {
     if ( _animator != animator )
     {
-        _writtenClipIndex  = U32_MAX;
-        _writtenFrameIndex = U32_MAX;
+        _pose         = {};
+        _observedPose = {};
         leaveBlendedPose();
     }
 
@@ -599,8 +598,6 @@ bool AnimationComponent::CrossfadeParts( const PartList parts, const std::string
             };
             const D64 startSeconds = pose->crossfadeBase( from, target, first._timeOffset, seconds );
             startMilliseconds      = Time::SecondsToMilliseconds<D64>( std::max( startSeconds - first._timeOffset, 0.0 ) );
-            // A frame can be drawn before the next update
-            pose->evaluate();
         }
 
         bool changed = false;
@@ -671,8 +668,6 @@ bool AnimationComponent::PlayLayerOnParts( const PartList parts,
             ._baseClip    = first._animationIndex,
             ._reverse     = first._playInReverse
         } );
-        // A frame can be drawn before the next update
-        pose->evaluate();
         return true;
     } );
 }
@@ -700,8 +695,7 @@ Animation::BlendedPose* AnimationComponent::ShareBlendedPose( const PartList par
             return nullptr;
         }
         pose = std::make_shared<Animation::BlendedPose>( animator.skeleton(),
-                                                         std::span<const Animation::AnimationClip>{ clips.data(), clips.size() },
-                                                         animator.useDualQuaternion() );
+                                                         std::span<const Animation::AnimationClip>{ clips.data(), clips.size() } );
     }
 
     for ( AnimationComponent* const part : parts )
@@ -710,7 +704,6 @@ Animation::BlendedPose* AnimationComponent::ShareBlendedPose( const PartList par
         {
             part->leaveBlendedPose();
             part->_blendedPose = pose;
-            part->resetPoseBounds();
         }
     }
     pose->leader( parts.front() );
@@ -777,20 +770,132 @@ bool AnimationComponent::playPreviousAnimation() noexcept
     return playAnimation( oldIndex - 1u );
 }
 
-const vector<Line>& AnimationComponent::skeletonLines() const
+const Animation::AnimationClip* AnimationComponent::sampledClip() const noexcept
 {
     if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
     {
-        static const vector<Line> s_noLines{};
-        return s_noLines;
+        return nullptr;
     }
 
-    if ( Animation::BlendedPose* const blend = activeBlend() )
+    const vector<Animation::AnimationClip>& clips = _animator->clips();
+    return !_animator->skeleton().empty() && clips.size() == _animator->animations().size() ? &clips[_animationIndex] : nullptr;
+}
+
+F32 AnimationComponent::secondsInClip( const Animation::AnimationClip& clip ) const noexcept
+{
+    return to_F32( Animation::TimeInClip( clip, _playInReverse ? clip.duration() - clipSeconds() : clipSeconds(), true ) );
+}
+
+bool AnimationComponent::hasBakedFrame() const noexcept
+{
+    return _animator != nullptr && _animationIndex < _animator->animations().size() && renderedFrameIndex() < _animator->frameCount( _animationIndex );
+}
+
+Animation::PoseKey AnimationComponent::renderedPose() const noexcept
+{
+    constexpr U64 BIND_POSE = U64_MAX;
+
+    if ( const Animation::BlendedPose* const blend = activeBlend() )
     {
-        return blend->skeletonLines();
+        return blend->key();
+    }
+    if ( _animator == nullptr )
+    {
+        return {};
     }
 
-    return _animator->skeletonLines( _animationIndex, renderedFrameIndex() );
+    const U64 clipBits = to_U64( _animationIndex ) << 32u;
+    if ( const Animation::AnimationClip* const clip = sampledClip() )
+    {
+        return { ._source = _animator->poseSourceID(), ._pose = clipBits | std::bit_cast<U32>( secondsInClip( *clip ) ) };
+    }
+    return { ._source = _animator->poseSourceID(), ._pose = hasBakedFrame() ? clipBits | renderedFrameIndex() : BIND_POSE };
+}
+
+size_t AnimationComponent::describePose( const std::span<Animation::PoseLayer, Animation::BlendedPose::MAX_LAYERS> layersOut ) const noexcept
+{
+    if ( const Animation::BlendedPose* const blend = activeBlend() )
+    {
+        return blend->describe( layersOut );
+    }
+
+    const Animation::AnimationClip* const clip = sampledClip();
+    if ( clip == nullptr )
+    {
+        return 0u;
+    }
+
+    // Located from the time in the key, so that characters with the same key show exactly the same pose. It is already inside the
+    // clip, and rounding must not wrap its end around to the start.
+    layersOut[0] =
+    {
+        ._current =
+        {
+            ._clip   = clip,
+            ._cursor = Animation::LocateTime( *clip, secondsInClip( *clip ), false ),
+            ._weight = 1.f
+        }
+    };
+    return 1u;
+}
+
+const Animation::PoseEvaluator* AnimationComponent::evaluatePose() const
+{
+    struct EvaluatedPose
+    {
+        Animation::PoseEvaluator _evaluator{};
+        Animation::PoseKey _pose{};
+    };
+    // Ray queries can come from any thread, and often ask for the same pose several times
+    static thread_local EvaluatedPose s_evaluated{};
+
+    std::array<Animation::PoseLayer, Animation::BlendedPose::MAX_LAYERS> layers{};
+    const size_t layerCount = describePose( layers );
+    if ( layerCount == 0u )
+    {
+        return nullptr;
+    }
+
+    const Animation::PoseKey pose = renderedPose();
+    if ( s_evaluated._pose != pose )
+    {
+        s_evaluated._evaluator.evaluate( _animator->skeleton(), { layers.data(), layerCount } );
+        s_evaluated._pose = pose;
+    }
+    return &s_evaluated._evaluator;
+}
+
+void AnimationComponent::skeletonLines( vector<Line>& linesOut ) const
+{
+    linesOut.clear();
+
+    const Animation::PoseEvaluator* const pose = evaluatePose();
+    if ( pose == nullptr )
+    {
+        if ( hasBakedFrame() )
+        {
+            linesOut = _animator->skeletonLines( _animationIndex, renderedFrameIndex() );
+        }
+        return;
+    }
+
+    const std::span<const mat4<F32>> model               = pose->model();
+    const std::span<const Animation::JointIndex> parents = _animator->skeleton().parents();
+    for ( size_t joint = 0u; joint < parents.size(); ++joint )
+    {
+        if ( parents[joint] != Animation::INVALID_JOINT )
+        {
+            linesOut.push_back
+            ( {
+                ._positionStart = model[parents[joint]].getRow( 3 ).xyz,
+                ._positionEnd   = model[joint].getRow( 3 ).xyz,
+                ._colourStart   = DefaultColours::RED_U8,
+                ._colourEnd     = DefaultColours::RED_U8,
+                ._widthStart    = 2.f,
+                ._widthEnd      = 2.f
+            } );
+        }
+    }
 }
 
 void AnimationComponent::setSkinBounds( const Animation::SkinBounds* const bounds ) noexcept
@@ -801,9 +906,7 @@ void AnimationComponent::setSkinBounds( const Animation::SkinBounds* const bound
 
 void AnimationComponent::resetPoseBounds() noexcept
 {
-    _boundsClipIndex     = U32_MAX;
-    _boundsFrameIndex    = U32_MAX;
-    _boundsBlendRevision = 0u;
+    _boundsSource = NO_BOUNDS;
 }
 
 bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
@@ -813,55 +916,41 @@ bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
         return false;
     }
 
-    const Animation::BlendedPose* const blend = activeBlend();
-    const U64 blendRevision                   = blend != nullptr ? blend->revision() : 0u;
-    const U32 frameIndex                      = renderedFrameIndex();
-    // The baked frame does not matter while blending, and the other way around
-    const bool sameFrame                      = blend != nullptr || (_boundsClipIndex == _animationIndex && _boundsFrameIndex == frameIndex);
-    if ( _boundsBlendRevision == blendRevision && sameFrame )
+    const U32 source = activeBlend() != nullptr ? BLENDED_BOUNDS : _animationIndex;
+    if ( _boundsSource == source || (source != BLENDED_BOUNDS && source >= _skinBounds->_clipBounds.size()) )
     {
         return false;
     }
 
-    const std::span<const mat4<F32>> palette = renderedPalette();
-    if ( palette.empty() )
-    {
-        return false;
-    }
-
-    boundsOut            = Animation::PoseSkinBounds( *_skinBounds, palette );
-    _boundsClipIndex     = _animationIndex;
-    _boundsFrameIndex    = frameIndex;
-    _boundsBlendRevision = blendRevision;
+    boundsOut     = source == BLENDED_BOUNDS ? _skinBounds->_blendBounds : _skinBounds->_clipBounds[source];
+    _boundsSource = source;
     return true;
 }
 
-std::span<const mat4<F32>> AnimationComponent::renderedPalette() const noexcept
+std::span<const mat4<F32>> AnimationComponent::renderedPalette() const
 {
-    if ( const Animation::BlendedPose* const blend = activeBlend() )
+    if ( const Animation::PoseEvaluator* const pose = evaluatePose() )
     {
-        return blend->palette();
+        return pose->palette();
     }
-
-    const U32 frameIndex = renderedFrameIndex();
-    if ( !hasBakedFrame( _animationIndex, frameIndex ) )
+    if ( !hasBakedFrame() )
     {
         return {};
     }
 
-    const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, frameIndex );
+    const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, renderedFrameIndex() );
     return { palette.data(), palette.size() };
 }
 
 bool AnimationComponent::hasHitVolumes() const noexcept
 {
-    return _skinBounds != nullptr && _skinBounds->hasHitVolumes() && !renderedPalette().empty();
+    return _skinBounds != nullptr && _skinBounds->hasHitVolumes() && (activeBlend() != nullptr || sampledClip() != nullptr || hasBakedFrame());
 }
 
 bool AnimationComponent::intersectHitVolumes( const IntersectionRay& ray,
                                               const mat4<F32>& worldMatrix,
                                               const float2 range,
-                                              SGNRayResult& hitOut ) const noexcept
+                                              SGNRayResult& hitOut ) const
 {
     IntersectionRay meshRay{};
     if ( !hasHitVolumes() || !Animation::ToLocalRay( ray, worldMatrix, meshRay ) )
@@ -882,92 +971,48 @@ bool AnimationComponent::intersectHitVolumes( const IntersectionRay& ray,
     return true;
 }
 
-void AnimationComponent::writeSkinPalettes( Animation::SkinPaletteTable& tableInOut )
+void AnimationComponent::requestSkinPalette( Animation::SkinPaletteTable& tableInOut )
 {
     DIVIDE_ASSERT( _animator != nullptr );
 
-    if ( Animation::BlendedPose* const blend = activeBlend() )
+    _poseReported = false;
+    if ( activeBlend() == nullptr )
     {
-        const Animation::BlendedPose::Written written = blend->write( tableInOut );
+        leaveBlendedPose();
+    }
 
-        _skinPaletteOffset         = written._current;
-        _previousSkinPaletteOffset = written._current;
-        _pose                      = written._currentPose;
-        _previousPose              = written._currentPose;
-        if ( hasBakedFrame( _writtenClipIndex, _writtenFrameIndex ) )
-        {
-            _previousSkinPaletteOffset = addBakedFrame( _writtenClipIndex, _writtenFrameIndex, tableInOut );
-            _previousPose              = bakedPose( _writtenClipIndex, _writtenFrameIndex );
-        }
-        else if ( written._previous != Animation::SkinPaletteTable::INVALID_OFFSET )
-        {
-            _previousSkinPaletteOffset = written._previous;
-            _previousPose              = written._previousPose;
-        }
-        _writtenClipIndex          = U32_MAX;
-        _writtenFrameIndex         = U32_MAX;
+    const Animation::PoseKey lastPose = std::exchange( _pose, renderedPose() );
+    _previousPose                     = lastPose.valid() ? lastPose : _pose;
+    _previousSkinPaletteOffset        = _previousPose != _pose ? tableInOut.findPrevious( _previousPose ) : Animation::SkinPaletteTable::INVALID_OFFSET;
+    _skinPaletteOffset                = tableInOut.find( _pose );
+    if ( _skinPaletteOffset != Animation::SkinPaletteTable::INVALID_OFFSET )
+    {
         return;
     }
 
-    // The first baked frame after blending moves from the last blended pose
-    const std::shared_ptr<Animation::BlendedPose> finishedBlend = _blendedPose;
-    leaveBlendedPose();
-    const U32 lastBlended = finishedBlend != nullptr && _writtenClipIndex == U32_MAX ? finishedBlend->writeLastDrawn( tableInOut )
-                                                                                    : Animation::SkinPaletteTable::INVALID_OFFSET;
-
-    const U32 frameIndex = renderedFrameIndex();
-    if ( !hasBakedFrame( _animationIndex, frameIndex ) )
+    std::array<Animation::PoseLayer, Animation::BlendedPose::MAX_LAYERS> layers{};
+    if ( const size_t layerCount = describePose( layers ); layerCount > 0u )
     {
-        _skinPaletteOffset         = tableInOut.addBindPose( std::max<U32>( boneCount(), 1u ), _animator->useDualQuaternion() );
-        _previousSkinPaletteOffset = _skinPaletteOffset;
-        _pose                      = {};
-        _previousPose              = {};
-        _writtenClipIndex          = U32_MAX;
-        _writtenFrameIndex         = U32_MAX;
-        return;
+        _skinPaletteOffset = tableInOut.add( _pose, *_animator, std::span<const Animation::PoseLayer>{ layers.data(), layerCount } );
     }
-
-    // Most rendered frames fall between two baked ones, so the pose is usually the same as before
-    const bool poseChanged     = _writtenClipIndex != _animationIndex || _writtenFrameIndex != frameIndex;
-    _skinPaletteOffset         = addBakedFrame( _animationIndex, frameIndex, tableInOut );
-    _previousSkinPaletteOffset = _skinPaletteOffset;
-    _pose                      = bakedPose( _animationIndex, frameIndex );
-    _previousPose              = _pose;
-    if ( lastBlended != Animation::SkinPaletteTable::INVALID_OFFSET )
+    else if ( hasBakedFrame() )
     {
-        _previousSkinPaletteOffset = lastBlended;
-        _previousPose              = finishedBlend->lastDrawnPose();
+        const BoneMatrices& palette = _animator->transformMatrices( _animationIndex, renderedFrameIndex() );
+        _skinPaletteOffset          = tableInOut.add( _pose, *_animator, std::span<const mat4<F32>>{ palette.data(), palette.size() } );
     }
-    else if ( poseChanged && hasBakedFrame( _writtenClipIndex, _writtenFrameIndex ) )
+    else
     {
-        _previousSkinPaletteOffset = addBakedFrame( _writtenClipIndex, _writtenFrameIndex, tableInOut );
-        _previousPose              = bakedPose( _writtenClipIndex, _writtenFrameIndex );
+        _skinPaletteOffset = tableInOut.addBindPose( _pose, *_animator );
     }
-    _writtenClipIndex          = _animationIndex;
-    _writtenFrameIndex         = frameIndex;
 }
 
-Animation::PoseKey AnimationComponent::bakedPose( const U32 clipIndex, const U32 frameIndex ) const noexcept
+void AnimationComponent::placeSkinPalettes( const U32 currentBase, const U32 previousBase ) noexcept
 {
-    return { ._source = _animator->poseSourceID(), ._pose = (to_U64( clipIndex ) << 32u) | frameIndex };
-}
+    constexpr U32 INVALID_OFFSET = Animation::SkinPaletteTable::INVALID_OFFSET;
 
-bool AnimationComponent::hasBakedFrame( const U32 clipIndex, const U32 frameIndex ) const noexcept
-{
-    return _animator != nullptr && clipIndex < _animator->animations().size() && frameIndex < _animator->frameCount( clipIndex );
-}
-
-U32 AnimationComponent::addBakedFrame( const U32 clipIndex, const U32 frameIndex, Animation::SkinPaletteTable& tableInOut ) const
-{
-    const AnimEvaluator& clip = _animator->animationByIndex( clipIndex );
-    if ( _animator->useDualQuaternion() )
-    {
-        const BoneQuaternions& palette = clip.transQuaternions()[frameIndex];
-        return tableInOut.add( std::span<const DualQuaternion>{ palette.data(), palette.size() } );
-    }
-
-    const BoneMatrices& palette = clip.transformMatrices( frameIndex );
-    return tableInOut.add( std::span<const mat4<F32>>{ palette.data(), palette.size() } );
+    _skinPaletteOffset        += currentBase;
+    _previousSkinPaletteOffset = _previousSkinPaletteOffset == INVALID_OFFSET || previousBase == INVALID_OFFSET ? _skinPaletteOffset
+                                                                                                                : _previousSkinPaletteOffset + previousBase;
 }
 
 I32 AnimationComponent::frameCount(const U32 animationID) const

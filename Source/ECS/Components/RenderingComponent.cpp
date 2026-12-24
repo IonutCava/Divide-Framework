@@ -1286,7 +1286,7 @@ namespace Divide
         // Get the animation component of any submesh. They should be synced anyway.
         if ( _parentSGN->HasComponents( ComponentType::ANIMATION ) )
         {
-            _skeletonLinesDescriptor._lines = _parentSGN->get<AnimationComponent>()->skeletonLines();
+            _parentSGN->get<AnimationComponent>()->skeletonLines( _skeletonLinesDescriptor._lines );
             // The skeleton sits inside its own skinned mesh, so the overlay ignores depth
             _skeletonLinesDescriptor.noDepth = true;
             _skeletonLinesDescriptor.worldMatrix.set( _parentSGN->get<TransformComponent>()->getWorldMatrix() );

@@ -5,8 +5,8 @@
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
-#include "Geometry/Animations/Headers/BlendedPose.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 
 namespace Divide {
     namespace
@@ -16,7 +16,7 @@ namespace Divide {
             BoundsComponent* const bounds = comp.parentSGN() != nullptr ? comp.parentSGN()->get<BoundsComponent>() : nullptr;
             if ( bounds == nullptr )
             {
-                // A component added later starts without the box, even if the pose is paused
+                // A component added later starts without the box, even if the clip stays the same
                 comp.resetPoseBounds();
                 return;
             }
@@ -66,7 +66,6 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
-            comp->_frameTicked = false;
             const SceneAnimator* animator = comp->animator();
 
             if (!animator)
@@ -88,48 +87,21 @@ namespace Divide {
                                                                               !comp->_sampledReverse );
                 }
             }
-
-            const U32 currentFrame = comp->renderedFrameIndex();
-            comp->_frameTicked = currentFrame != comp->_lastObservedFrameIndex;
-            comp->_lastObservedFrameIndex = currentFrame;
         }
 
-        updateBlendedPoses( dt );
+        advanceBlendedPoses( dt );
 
-        // Each component only reads its own clip and writes its own node's bounds, so crowds can be spread across workers.
-        // The bounds system runs after this one, so the box and the drawn frame change in the same update.
-        constexpr U32 PARALLEL_POSE_THRESHOLD = 128u;
-        constexpr U32 COMPONENTS_PER_PARTITION = 64u;
-        const U32 componentCount = to_U32( _componentCache.size() );
-        if ( componentCount >= PARALLEL_POSE_THRESHOLD )
+        // The bounds system runs after this one, so the box and the drawn pose change in the same update
+        for ( AnimationComponent* const comp : _componentCache )
         {
-            Parallel_For
-            (
-                context().taskPool( TaskPoolType::HIGH_PRIORITY ),
-                ParallelForDescriptor
-                {
-                    ._iterCount = componentCount,
-                    ._partitionSize = COMPONENTS_PER_PARTITION
-                },
-                [this]( const U32 start, const U32 end )
-                {
-                    for ( U32 i = start; i < end; ++i )
-                    {
-                        UpdatePoseBounds( *_componentCache[i] );
-                    }
-                }
-            );
-        }
-        else
-        {
-            for ( AnimationComponent* comp : _componentCache )
-            {
-                UpdatePoseBounds( *comp );
-            }
+            const Animation::PoseKey pose     = comp->renderedPose();
+            const Animation::PoseKey lastPose = std::exchange( comp->_observedPose, pose );
+            comp->_frameTicked                = lastPose.valid() && lastPose != pose;
+            UpdatePoseBounds( *comp );
         }
     }
 
-    void AnimationSystem::updateBlendedPoses( const F32 dt )
+    void AnimationSystem::advanceBlendedPoses( const F32 dt )
     {
         for ( AnimationComponent* const comp : _componentCache )
         {
@@ -139,8 +111,6 @@ namespace Divide {
                 continue;
             }
 
-            // Fades change the pose in every update, not only when the baked frame does
-            comp->_frameTicked = true;
             if ( pose->leader() == nullptr )
             {
                 pose->leader( comp );
@@ -159,43 +129,7 @@ namespace Divide {
                 ._baseClip     = comp->animationIndex(),
                 ._reverse      = comp->playInReverse()
             } );
-            if ( pose->active() )
-            {
-                _blendedPoses.push_back( pose );
-            }
         }
-
-        // Each pose only reads shared clips and writes its own palette
-        constexpr U32 PARALLEL_BLEND_THRESHOLD = 16u;
-        constexpr U32 POSES_PER_PARTITION      = 8u;
-        const U32 poseCount = to_U32( _blendedPoses.size() );
-        if ( poseCount >= PARALLEL_BLEND_THRESHOLD )
-        {
-            Parallel_For
-            (
-                context().taskPool( TaskPoolType::HIGH_PRIORITY ),
-                ParallelForDescriptor
-                {
-                    ._iterCount = poseCount,
-                    ._partitionSize = POSES_PER_PARTITION
-                },
-                [this]( const U32 start, const U32 end )
-                {
-                    for ( U32 i = start; i < end; ++i )
-                    {
-                        _blendedPoses[i]->evaluate();
-                    }
-                }
-            );
-        }
-        else
-        {
-            for ( Animation::BlendedPose* const pose : _blendedPoses )
-            {
-                pose->evaluate();
-            }
-        }
-        _blendedPoses.clear();
     }
 
     void AnimationSystem::PostUpdate(const F32 dt)
@@ -203,17 +137,6 @@ namespace Divide {
         Parent::PostUpdate(dt);
         for (AnimationComponent* const comp : _componentCache)
         {
-            if (comp->frameTicked())
-            {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationUpdated,
-                        ._sourceCmp = comp
-                    }
-                );
-            }
-
             comp->emitAnimationEvents( [comp]( ECS::CustomEvent&& event )
             {
                 comp->parentSGN()->SendEvent( MOV( event ) );
@@ -221,7 +144,7 @@ namespace Divide {
         }
     }
 
-    void AnimationSystem::writeSkinPalettes( Animation::SkinPaletteTable& tableInOut )
+    void AnimationSystem::requestSkinPalettes( Animation::SkinPaletteTable& tableInOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -231,7 +154,18 @@ namespace Divide {
         {
             if ( comp->animator() != nullptr )
             {
-                comp->writeSkinPalettes( tableInOut );
+                comp->requestSkinPalette( tableInOut );
+            }
+        }
+    }
+
+    void AnimationSystem::placeSkinPalettes( const U32 currentBase, const U32 previousBase )
+    {
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            if ( comp->animator() != nullptr )
+            {
+                comp->placeSkinPalettes( currentBase, previousBase );
             }
         }
     }

@@ -53,10 +53,6 @@ class ShaderProgram;
 class RenderPassManager;
 class RenderingComponent;
 
-namespace Animation {
-    class SkinPaletteTable;
-}
-
 namespace GFX {
     class CommandBuffer;
 }
@@ -361,12 +357,6 @@ public:
     static void ResizeGPUBuffers(GFXDevice& context, size_t indirectionCount, size_t transformCount, size_t materialCount, U16 ringLength);
     static void FlushBuffersToGPU(GFX::MemoryBarrierCommand& memCmdInOut);
     static void PrepareGPUBuffers(GFXDevice& context, U8 playerCount);
-    /// Uploads this frame's skin palettes. Call it once per frame, before any render worker of the frame starts.
-    static void PrepareSkinPalettes(GFXDevice& context);
-    /// Filled between beginFrame and PrepareSkinPalettes, then read only until the next frame
-    [[nodiscard]] static Animation::SkinPaletteTable& SkinPalettes() noexcept { return s_skinPalettes; }
-    /// This frame's palettes on the GPU. Never null.
-    [[nodiscard]] static ShaderBuffer* SkinPaletteBuffer() noexcept { return s_skinPaletteBuffer.get(); }
     void prepareCommandBuffers(PlayerIndex index);
     static void OnStartup(GFXDevice& gfx);
     static void OnShutdown(GFXDevice& gfx);
@@ -534,10 +524,6 @@ private:
     static ExecutorBuffer<BufferIndirectionData> s_indirectionBuffer;
     static ExecutorBuffer<BufferMaterialExtensionData> s_materialExtensionBuffer;
     static std::atomic<size_t>                   s_materialUsedSlotBound;
-    static Animation::SkinPaletteTable           s_skinPalettes;
-    static ShaderBuffer_uptr                     s_skinPaletteBuffer;
-    /// Protects this frame's palettes until the draws of every view that reads them have finished
-    static BufferLock                            s_skinPaletteLock;
 
     VisibleNodeList<> _visibleNodesCache;
 

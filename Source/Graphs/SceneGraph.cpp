@@ -316,6 +316,17 @@ namespace Divide
         onNodeUpdated( node );
 
         // A caster whose shadow shader just became ready starts drawing into shadow maps that were built without it
+        refreshShadowsOf( node );
+    }
+
+    void SceneGraph::onNodePosed( const SceneGraphNode& node )
+    {
+        invalidateWorldAO( node );
+        refreshShadowsOf( node );
+    }
+
+    void SceneGraph::refreshShadowsOf( const SceneGraphNode& node )
+    {
         const BoundsComponent* bComp = node.get<BoundsComponent>();
         if ( bComp != nullptr && IsShadowCaster( node ) )
         {

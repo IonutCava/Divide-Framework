@@ -842,6 +842,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
+                              Rendering/Headers/SkinPalettePass.h
                               Rendering/Headers/SkinnedVertexPool.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
@@ -884,6 +885,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
 )
 
 set( RENDERING_SOURCE Rendering/Renderer.cpp
+                      Rendering/SkinPalettePass.cpp
                       Rendering/SkinnedVertexPool.cpp
                       Rendering/Camera/Camera.cpp
                       Rendering/Camera/CameraAnimator.cpp

@@ -12,10 +12,12 @@ Each section says whether it describes implemented behaviour or planned work. [I
 |---|---|---|
 | Import of bones, weights and clips | `DVDConverter` in `Source/Geometry/Importer/DVDConverter.cpp` | Implemented |
 | Per-model import settings and hit volume tags | `MeshImporter::loadMeshDataFromFile` in `Source/Geometry/Importer/MeshImporter.cpp` | Implemented |
-| Old baked palettes and GPU buffers | `SceneAnimator`, `AnimEvaluator` in `Source/Geometry/Animations/` | Implemented, to be replaced |
+| Old baked palettes | `SceneAnimator`, `AnimEvaluator` in `Source/Geometry/Animations/` | Implemented. Drawn only if a model's clips cannot be sampled |
 | Flat skeleton | `Animation::Skeleton` in `Source/Geometry/Animations/Headers/Skeleton.h` | Implemented |
 | Sampled clips | `Animation::AnimationClip` in `Source/Geometry/Animations/Headers/AnimationClip.h` | Implemented |
-| CPU pose evaluator | `Source/Geometry/Animations/Headers/PoseEvaluation.h` | Implemented |
+| CPU pose evaluator | `Source/Geometry/Animations/Headers/PoseEvaluation.h` | Implemented, the reference for the GPU pose source |
+| Layers and crossfades | `BlendedPose` in `Source/Geometry/Animations/` | Implemented |
+| GPU pose source | `SkinPalettePass` in `Source/Rendering/`, `SkinPaletteTable` in `Source/Geometry/Animations/`, `buildSkinPalettes.glsl` | Implemented |
 | Per-joint bounds and hit volume tags | `Source/Geometry/Animations/Headers/JointBounds.h` | Implemented |
 | Greybox test character | `Source/Geometry/Animations/Headers/GreyboxCharacter.h` | Implemented |
 | Playback state | `AnimationComponent`, `AnimationSystem` in `Source/ECS/` | Implemented, to be reworked |
@@ -34,7 +36,7 @@ Implemented. This section describes what the new pipeline replaces.
 - `AnimationComponent::frameTicked` picks a frame index. The vertex shader reads that frame from the clip's buffer, which `SceneGraphNode::prepareRender` binds per draw.
 - `SubMesh::buildBoundingBoxesForAnim` skins every index of a submesh for every baked frame to build one box per clip.
 
-The new types below are built next to the old data at load and do not change rendering yet. Step 1 also fixed two problems in the old path:
+The new types below are built next to the old data at load. Step 1 also fixed two problems in the old path:
 
 - `SceneAnimator::init` puts the bind pose back into the `Bone` tree after baking. Before, the tree kept the last baked frame, and `SceneAnimator::save` wrote that frame to the animation cache as the bind pose.
 - The `AnimEvaluator` constructor keeps all of a channel's scale keys when any of them is not 1. Before, it dropped each unit key on its own, which stretched the neighbouring keys over its time.
@@ -43,7 +45,7 @@ The new types below are built next to the old data at load and do not change ren
 
 ## Pose pipeline
 
-The pipeline has five stages. Stages 1, 2, 4 and 5 are implemented on the CPU. Stage 3 is planned.
+The pipeline has five stages. Stages 1, 2, 4 and 5 are implemented on the CPU and on the GPU. Stage 3 is planned.
 
 1. **Sample.** Read one clip at one time: `SampleClip`.
 2. **Blend.** Combine sampled poses with weights: `BlendPoses`.
@@ -66,18 +68,16 @@ Implemented, so IK and ragdoll can be added as stage 3 without changing the data
 
 ### Pose sources
 
-Planned beyond the CPU reference.
+- **Baked.** Implemented. The pose is a function of clips, times and blend weights. `SkinPalettePass` runs stages 1, 2, 4 and 5 for every distinct pose at frame start.
+- **Live.** Planned. The CPU runs stages 1 to 5 in the fixed simulation step and uploads the palette. IK and ragdoll characters use this source. A character switches source at runtime, for example when it becomes a ragdoll.
 
-- **Baked.** The pose is a function of clips, times and blend weights. A compute pass runs stages 1, 2, 4 and 5 for every baked character at frame start.
-- **Live.** The CPU runs stages 1 to 5 in the fixed simulation step and uploads the palette. IK and ragdoll characters use this source. A character switches source at runtime, for example when it becomes a ragdoll.
-
-The CPU evaluator is the reference for both. A GPU result must match it within the tolerance the tests state.
+The CPU evaluator is the reference for both. Keep `EvaluateLayers` and `buildSkinPalettes.glsl` the same: a change to one needs the same change in the other.
 
 <a id="layers-and-crossfade"></a>
 
 ### Layers and crossfade
 
-Planned for step 3, for both pose sources. Switching clips fades smoothly instead of snapping, and a layer can play on part of the skeleton.
+Implemented for the baked source in `BlendedPose`, which is the authority where this section differs. Switching clips fades smoothly instead of snapping, and a layer can play on part of the skeleton.
 
 - Each character has a fixed stack of up to four layers (planned `Config::Animation::MAX_LAYERS`). Layer 0 covers the whole skeleton. Higher layers blend over the result below them in order, for example a reload on the upper body over running legs.
 - A layer holds a weight, an optional joint mask, and up to two clip slots: the clip it is fading to and the clip it is fading from. Each slot has its own time, speed and loop flag.
@@ -85,8 +85,8 @@ Planned for step 3, for both pose sources. Switching clips fades smoothly instea
 - A joint mask is a per-joint weight array built at load from bone names, for example "spine_01 and its descendants". Masks are shared by every character with the same skeleton, so a layer stores only a mask index.
 - Evaluation per layer: sample both slots, blend them by the fade weight with `BlendPoses`, then blend the layer over the pose below with its weight multiplied by its mask, using the per-joint `BlendPoses`.
 - Fade and layer weights advance only in the fixed simulation step, linearly, so replays reproduce them. Fade times and masks are game data, set from scene XML or scripts, not compiled constants.
-- Culling bounds for a baked character are the union of the per-clip bounds of every clip active in any layer.
-- The GPU source in step 5 evaluates the same stack: up to eight clip samples per character, with masks in a shared buffer.
+- While a baked character blends, its culling bounds are one box that no blend of the model's clips can leave.
+- The GPU source evaluates the same stack: up to eight clip samples per character.
 
 <a id="morph-targets"></a>
 
@@ -160,19 +160,14 @@ Hit boxes have no such guarantee. A blended vertex, for example on a bent elbow,
 
 ### Culling bounds
 
-`PoseBounds(skeleton, bounds, model, out)` returns that union for one pose. It is implemented.
-
-Planned use:
-
-- **Baked characters.** At load, the union over all samples of a clip gives one box per clip. It replaces `SubMesh::buildBoundingBoxesForAnim`.
-- **Live characters.** `PoseBounds` runs on the current pose after the live stages, once per fixed step.
+Culling does not follow the pose of a character. Each submesh gets one box per clip at load, plus one box for anything that crossfades and layers can produce. [SkinBounds.h](../../Source/Geometry/Animations/Headers/SkinBounds.h) builds them. `PoseBounds` gives the box of a single pose, for live stages that no clip box can cover.
 
 ### Hit volumes
 
-Tag resolution is implemented. The ray query is planned for step 2.
+Implemented in [SkinBounds.h](../../Source/Geometry/Animations/Headers/SkinBounds.h) and `AnimationComponent`.
 
 - A hit volume is a palette entry's hit box posed with its joint's model transform and the character's world transform.
-- A ray query first tests the character's culling bounds and only then its hit volumes. Characters are tested on the CPU against the pose of the last fixed step.
+- A ray query first tests the character's culling bounds and only then its hit volumes. Characters are tested on the CPU against the pose they currently show.
 - A ragdolled character is hit through its physics bodies.
 
 ### Tag table
@@ -249,10 +244,11 @@ These budgets are targets until step 3 measures the test scene.
 
 ## Known limitations
 
-- Rendering, playback and culling still use the old baked data.
+- The old baked palettes stay in memory although almost nothing reads them.
+- A character that blends is culled with a box as wide as its joints can reach.
 - Bounds are boxes in joint space, so a posed box can be larger than the vertices it covers, and a posed hit box can miss blended vertices of its joint.
 - Pruning drops nodes that are neither skinned nor animated, such as weapon sockets or IK targets placed as helper nodes. A keep list in the import settings is planned for when attachments or IK need them.
-- `JointTransform` is not laid out for GPU buffers: its scale sits at byte 28, where std430 would expect a `vec3` at 32. The GPU pose source in step 5 repacks clips into an explicit GPU layout instead of uploading samples directly.
+- `JointTransform` is not laid out for GPU buffers: its scale sits at byte 28, where std430 would expect a `vec3` at 32. `SkinPalettePass` repacks the samples instead of uploading them directly.
 - Caches written before this change keep the old bind pose until their geometry is reimported; the geometry cache version bump forces that on the next load.
 - Morph targets are not supported.
 
@@ -261,10 +257,10 @@ These budgets are targets until step 3 measures the test scene.
 ## Implementation steps
 
 1. **Implemented.** Flat parent-first skeleton, sampled parent-relative clips, CPU pose evaluator with tests, per-joint bounds, hit volume tags and the greybox character.
-2. **Planned.** Culling bounds and hit volume ray queries for both sources.
-3. **Planned.** A per-character table with [layers and crossfade](#layers-and-crossfade), and a shared palette buffer skinned in the vertex shader, plus the test scene and baseline numbers.
+2. **Implemented.** Culling bounds and hit volume ray queries.
+3. **Implemented.** [Layers and crossfade](#layers-and-crossfade), and a shared palette buffer skinned in the vertex shader.
 4. **Implemented.** Compute skinning into a demand-sized vertex pool, with motion vectors from the previous pose in the same pool.
-5. **Planned.** The GPU pose source for baked characters, with the same layers, masks and crossfades as the CPU.
+5. **Implemented.** The GPU pose source for baked characters, with the same layers, masks and crossfades as the CPU. Exact bounds of the drawn pose for occlusion culling are planned as a follow-up.
 6. **Planned.** IK, then ragdoll, as live stages.
 7. **Planned.** [Morph targets](#morph-targets): import, weight tracks in clips, and a morph stage before skinning in the compute pass.
 
