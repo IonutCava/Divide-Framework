@@ -284,7 +284,8 @@ namespace Divide {
                 drawContextMenu(sgn);
             }
 
-            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+            const bool rightClicked = !secondaryView && !wasSelected && ImGui::IsItemClicked(ImGuiMouseButton_Right);
+            if (rightClicked || (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()))
             {
                 if (secondaryView)
                 {
