@@ -19,6 +19,24 @@ namespace Divide
         }
     }
 
+    /// Rebuilds a stale node from its own bounds and its direct children, stale descendants first. Current subtrees are
+    /// read but not walked. Every ancestor of a stale node must be stale too.
+    template<typename Node, typename TakeStale, typename Reset, typename ForEachChild, typename Add>
+    void RefreshStaleBounds( Node& node, const TakeStale& takeStale, const Reset& reset, const ForEachChild& forEachChild, const Add& add )
+    {
+        if ( !takeStale( node ) )
+        {
+            return;
+        }
+
+        reset( node );
+        forEachChild( node, [&]( Node& child )
+        {
+            RefreshStaleBounds( child, takeStale, reset, forEachChild, add );
+            add( node, child );
+        } );
+    }
+
     template<typename Sphere>
     [[nodiscard]] bool BoundingSphereChanged(const Sphere& previous, const Sphere& current) noexcept
     {
@@ -152,24 +170,35 @@ namespace Divide
         bool _recomputed = false;
     };
 
-    /// A world-space box that replaces a node's own bounds, for geometry placed per instance rather than by the node's
-    /// transform. The owner sets it outside the bounds update; the bounds system applies it at its next update.
-    class WorldBoundsOverride
+    enum class BoundsSpace : U8
+    {
+        LOCAL = 0u,
+        WORLD = 1u
+    };
+
+    /// A box that replaces a node's own bounds for one instance: in world space for geometry that the node's transform does
+    /// not place, in local space for a shape that differs per instance, such as an animated pose.
+    /// The owner sets it outside the bounds update; the bounds system applies it at its next update.
+    class BoundsOverride
     {
     public:
-        void set(const BoundingBox& worldBounds) noexcept
+        void set( const BoundingBox& bounds, const BoundsSpace space ) noexcept
         {
-            _bounds.set(worldBounds);
+            _bounds.set( bounds );
+            _space = space;
             ++_revision;
         }
 
         [[nodiscard]] bool pending() const noexcept { return _revision != _appliedRevision; }
         [[nodiscard]] bool active() const noexcept { return _appliedRevision != 0u; }
+        /// The space of the last applied box
+        [[nodiscard]] BoundsSpace space() const noexcept { return _appliedSpace; }
 
         /// Applies any pending box. Once one has been applied, it replaces the node's own bounds.
         [[nodiscard]] const BoundingBox& apply(const BoundingBox& nodeBounds) noexcept
         {
             _appliedRevision = _revision;
+            _appliedSpace    = _space;
             return active() ? _bounds : nodeBounds;
         }
 
@@ -177,5 +206,7 @@ namespace Divide
         BoundingBox _bounds{};
         U32 _revision = 0u;
         U32 _appliedRevision = 0u;
+        BoundsSpace _space = BoundsSpace::LOCAL;
+        BoundsSpace _appliedSpace = BoundsSpace::LOCAL;
     };
 }

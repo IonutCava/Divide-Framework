@@ -101,6 +101,51 @@ namespace Divide
         CHECK( reader.boneCount() > 0u );
     }
 
+    TEST_CASE( "Skin bounds padding survives the animation cache", "[mesh_import][animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( {} );
+        vector<VertexBuffer::Vertex> vertices( character._positions.size() );
+        for ( size_t v = 0u; v < vertices.size(); ++v )
+        {
+            vertices[v]._position = character._positions[v];
+            vertices[v]._indices  = character._boneIndices[v];
+            vertices[v]._weights  = character._boneWeights[v];
+        }
+
+        Import::ImportData cookData{ Paths::g_modelsLocation, "anim-cache-skin-padding" };
+        cookData._cacheName = "anim-cache-skin-padding-test";
+        cookData._animationCount = character._clips.size();
+        cookData._animations = MOV( character._clips );
+        cookData._skeleton = MOV( character._root );
+        cookData._sourceHash = 0x5eedu;
+        cookData.fromFile( false );
+
+        const string cacheFile = Util::StringFormat( "{}.DVDAnim", Import::FlatGeometryCacheFileName( cookData ).c_str() );
+        SceneAnimator writer{ true };
+        REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, writer, cookData, { vertices.data(), vertices.size() } ) );
+        CHECK( writer.skinBoundsPadding() > 0.f );
+
+        Import::ImportData cachedData{ Paths::g_modelsLocation, "anim-cache-skin-padding" };
+        cachedData._cacheName = cookData._cacheName;
+        cachedData._animationCount = cookData._animationCount;
+        cachedData._sourceHash = cookData._sourceHash;
+        cachedData.fromFile( true );
+        REQUIRE( Import::AnimationCacheMatches( cachedData, Paths::g_geometryCacheLocation, cachedData._animationCache ) );
+        const FileError removeError = deleteFile( Paths::g_geometryCacheLocation, cacheFile );
+        DIVIDE_UNUSED( removeError );
+
+        SceneAnimator reader{ true };
+        REQUIRE( Attorney::MeshImporterTestAccess::LoadAnimations( context, reader, cachedData ) );
+        CHECK( reader.skinBoundsPadding() == writer.skinBoundsPadding() );
+        CHECK( reader.animations().size() == writer.animations().size() );
+    }
+
     TEST_CASE( "Failed geometry cache write skips animation cache publish", "[mesh_import]" )
     {
         platformInitRunListener::PlatformInit();

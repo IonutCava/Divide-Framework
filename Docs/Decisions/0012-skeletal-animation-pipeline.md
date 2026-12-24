@@ -2,7 +2,7 @@
 
 # 0012. Skeletal animation pipeline
 
-Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, per-joint bounds, hit volume tags and the greybox character are implemented in [`Source/Geometry/Animations`](../../Source/Geometry/Animations/), with tests in [`SkeletalAnimationTests.cpp`](../../Source/UnitTests/Test-Engine/SkeletalAnimationTests.cpp). Culling bounds, the shared palette and layers, compute skinning, the GPU pose source, IK and ragdoll, and morph targets are planned.
+Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, per-joint bounds, posed culling bounds on the CPU, ray queries against tagged hit volumes and the greybox character are implemented in [`Source/Geometry/Animations`](../../Source/Geometry/Animations/), with tests in [`SkeletalAnimationTests.cpp`](../../Source/UnitTests/Test-Engine/SkeletalAnimationTests.cpp). The shared palette and layers, compute skinning, the GPU pose source, IK and ragdoll, and morph targets are planned.
 
 ## Context
 
@@ -10,7 +10,7 @@ Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, p
 - The vertex shader skins with one baked frame (`vbInputData.vert`, `boneTransforms.vert`). Nothing interpolates between frames or blends clips. Velocity skins a second time with the previous baked frame.
 - `SceneGraphNode::prepareRender` binds the clip's buffer per draw, so characters playing different clips cannot share a batch.
 - Animation state lives in one `AnimationComponent` per skinned submesh. `SubMesh::onAnimationChange` and `SubMesh::onAnimationSync` keep siblings in step through events.
-- `SubMesh::buildBoundingBoxesForAnim` builds one box per clip by skinning every index of the submesh for every baked frame on a task.
+- Each submesh used to hold one box per clip, shared by every character drawn with it, so characters on different clips could be culled by each other's bounds.
 - `IKComponent` and `RagdollComponent` exist with stub systems (`STUB_SYSTEM` in `Source/ECS/Systems/ECSManager.cpp`). IK and ragdoll are the next animation features, so the pose data must support them.
 - Games need ray queries against parts of an animated character, for example its head.
 
@@ -24,13 +24,13 @@ Status: in progress. The flat skeleton, sampled clips, the CPU pose evaluator, p
   Both sources use the same clip data and the same math. The CPU evaluator is the reference, and tests hold the GPU source to it.
 - **D3. Clip data.** Clips are stored as parent-relative joint transforms (rotation, translation, scale) sampled on a uniform grid, every joint at every sample. Interpolation between samples is linear for translation and scale and normalized linear with the shortest arc for rotation. Final skinning matrices are not stored.
 - **D4. Skeleton.** The skeleton is a flat array of joints sorted parent-first. A separate skin palette maps each palette index, which is the bone index stored in the vertices, to its joint and inverse bind matrix.
-- **D5. Bounds.** Each palette entry has two joint-space boxes built from the bind-pose vertices: a *cull* box over every vertex it influences and a *hit* box over the vertices it influences most. Culling bounds are the union of the posed cull boxes for the pose being drawn, which is exact under linear blend skinning. Live characters compute them on the CPU from the current pose. Baked characters compute them in the GPU pose pass from the pose drawn that frame, because per-clip boxes built at load miss poses between samples and during crossfades. CPU queries on baked characters test a conservative per-character sphere first, then evaluate the exact pose.
+- **D5. Bounds.** Each palette entry has two joint-space boxes built from the bind-pose vertices: a *cull* box over every vertex it influences and a *hit* box over the vertices it influences most. Culling bounds are the union of the posed cull boxes for the pose being drawn, which is exact under linear blend skinning. Live characters compute them on the CPU from the current pose. Baked characters compute them in the GPU pose pass from the pose drawn that frame, and on the CPU until that pass exists, because per-clip boxes built at load miss poses between samples and during crossfades. CPU queries on baked characters test a conservative per-character sphere first, then evaluate the exact pose.
 - **D6. Hit volumes.** Hit volumes are the posed hit boxes, queried on the CPU and only for characters whose culling bounds the ray reaches. Each volume carries a tag from a bone-name-to-tag table in the model's import settings. The engine stores tags; games give them meaning. A ragdolled character is hit through its physics bodies instead.
 - **D7. No skinning cap.** The pre-skinned vertex pool is sized from demand and never freezes or drops a character. A character that does not fit in a frame is skinned in the vertex shader from the same palette for that frame.
 - **D8. Greybox test character.** A procedural character with configurable joint, vertex and clip counts is the test asset for the whole series. It produces the same structures the importer produces.
 - **D9. Layers and crossfade.** Each character plays a fixed stack of up to four layers. Each layer crossfades between at most two clips and can be limited to part of the skeleton by a per-joint mask. Both pose sources evaluate the same stack, so the GPU source is designed for several clips per character from the start.
 - **D10. Morph targets.** Morph weights are tracks in the same clips and blend through the same layers. Sparse offsets apply before skinning, in the compute pass only. Morphing characters always get vertex-pool space, and characters without morphs take the vertex-shader fallback first. Joint bounds grow at load to cover the largest reachable offset.
-- **D11. Linear blend skinning.** The new skinning paths blend skin matrices linearly, so posed joint boxes bound every skinned vertex. Dual-quaternion skinning, which the current shader uses, can move vertices outside those boxes; it may return later only as a per-model opt-in that pads its bounds.
+- **D11. Linear blend skinning.** The new skinning paths blend skin matrices linearly, so posed joint boxes bound every skinned vertex. Dual-quaternion skinning, which the current shader uses, can move vertices outside those boxes; it may return later only as a per-model opt-in that pads its bounds. Until those paths replace it, the current shader keeps dual quaternions and `measureSkinBoundsPadding` pads the bounds by the largest overshoot over the baked frames. Hit volumes get no padding.
 
 ## Consequences
 

@@ -780,6 +780,44 @@ SceneGraphNode* SceneGraphNode::findChildByGraphNodeGUID(const I64 GUID, const b
 }
 
 
+namespace
+{
+    /// Tests the hit volumes of a mesh's submeshes, including those under intermediate transform nodes.
+    /// Returns true if it has any, and keeps the nearest hit in hitOut.
+    bool IntersectSubMeshHitVolumes( const SceneGraphNode& node, const IntersectionRay& ray, const float2 range, SGNRayResult& hitOut )
+    {
+        bool hasHitVolumes = false;
+
+        const SceneGraphNode::ChildContainer& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            const SceneGraphNode& child = *children._data[i];
+            const SceneNodeType type = child.getNode().type();
+            if ( type == SceneNodeType::TYPE_TRANSFORM )
+            {
+                hasHitVolumes = IntersectSubMeshHitVolumes( child, ray, range, hitOut ) || hasHitVolumes;
+                continue;
+            }
+
+            const AnimationComponent* const animation = type == SceneNodeType::TYPE_SUBMESH ? child.get<AnimationComponent>() : nullptr;
+            if ( animation == nullptr || !animation->hasHitVolumes() )
+            {
+                continue;
+            }
+
+            hasHitVolumes = true;
+            SGNRayResult hit = hitOut;
+            if ( animation->intersectHitVolumes( ray, child.get<TransformComponent>()->getWorldMatrix(), range, hit ) && hit.dist < hitOut.dist )
+            {
+                hitOut = hit;
+            }
+        }
+
+        return hasHitVolumes;
+    }
+} // namespace
+
 bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, const bool includeActiveColliders, vector<SGNRayResult>& intersections) const
 {
     // Root has its own intersection routine, so we ignore it
@@ -804,10 +842,28 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
             const RigidBodyComponent* body = includeActiveColliders ? nullptr : get<RigidBodyComponent>();
             if (body == nullptr || !body->hasActiveCollider())
             {
-                const RayResult result = bounds->getOBB().intersect(ray, range.min, range.max);
-                if (result.hit)
+                SGNRayResult hit{ .sgnGUID = getGUID(), .dist = F32_MAX, .name = name().c_str() };
+
+                const AnimationComponent* const animation = get<AnimationComponent>();
+                const bool isPosed = animation != nullptr && animation->hasHitVolumes();
+                if ( isPosed )
                 {
-                    intersections.push_back({ getGUID(), result.dist, result.inside, false, name().c_str() });
+                    DIVIDE_UNUSED( animation->intersectHitVolumes( ray, get<TransformComponent>()->getWorldMatrix(), range, hit ) );
+                }
+                // A character's mesh answers for its submeshes. Its own bounds would hide the hit volumes inside them.
+                else if ( getNode().type() != SceneNodeType::TYPE_MESH || !IntersectSubMeshHitVolumes( *this, ray, range, hit ) )
+                {
+                    const RayResult result = bounds->getOBB().intersect( ray, range.min, range.max );
+                    if ( result.hit )
+                    {
+                        hit.dist   = result.dist;
+                        hit.inside = result.inside;
+                    }
+                }
+
+                if ( hit.dist < F32_MAX )
+                {
+                    intersections.push_back( hit );
                 }
             }
         }
@@ -1311,6 +1367,37 @@ FrustumCollision SceneGraphNode::clippingCullNode(const NodeCullParams& params) 
     return FrustumCollision::FRUSTUM_IN;
 }
 
+namespace
+{
+    /// A pass can drop nodes that are too small to matter to it. An animated submesh is one part of a character, and its
+    /// box is only as large as its current pose, so the whole character's size decides for all of its parts.
+    /// An attachment that is a model of its own, such as a weapon, goes by its own size.
+    [[nodiscard]] bool IsBelowSizeLimit( const SceneGraphNode& node, const BoundingBox& bounds, const F32 minExtent ) noexcept
+    {
+        if ( bounds.getExtent().maxComponent() >= std::max( minExtent, 0.f ) )
+        {
+            return false;
+        }
+
+        // A model's transform nodes can hold animated parts, and dropping one drops everything below it
+        const SceneNodeType type = node.getNode().type();
+        const bool isAnimatedPart = type == SceneNodeType::TYPE_SUBMESH && node.HasComponents( ComponentType::ANIMATION );
+        if ( !isAnimatedPart && type != SceneNodeType::TYPE_TRANSFORM )
+        {
+            return true;
+        }
+
+        const SceneGraphNode* const model = AnimationComponent::CharacterRoot( node.parent() );
+        if ( model == nullptr || model->getNode().type() != SceneNodeType::TYPE_MESH )
+        {
+            return true;
+        }
+
+        const BoundsComponent* const modelBounds = model->get<BoundsComponent>();
+        return modelBounds == nullptr || modelBounds->getBoundingBox().getExtent().maxComponent() < minExtent;
+    }
+} // namespace
+
 FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
                                                  const U16 cullFlags,
                                                  F32& distanceToClosestPointSQ) const
@@ -1347,8 +1434,7 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
 
     const bool keepAnySize = ( cullFlags & to_base( CullOptions::KEEP_ANY_SIZE_CASTERS ) ) != 0u &&
                              hasFlag( Flags::SHADOW_AT_ANY_SIZE );
-    if ( !keepAnySize &&
-         bounds.getExtent().maxComponent() < std::max( params._minExtents.maxComponent(), 0.f ) )
+    if ( !keepAnySize && IsBelowSizeLimit( *this, bounds, params._minExtents.maxComponent() ) )
     {
         // Node is too small for the current render pass
         return FrustumCollision::FRUSTUM_OUT;

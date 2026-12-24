@@ -2,10 +2,32 @@
 
 #include "Headers/AnimationSystem.h"
 
+#include "Core/Headers/PlatformContext.h"
+#include "ECS/Components/Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 
 namespace Divide {
+    namespace
+    {
+        void UpdatePoseBounds( AnimationComponent& comp )
+        {
+            BoundsComponent* const bounds = comp.parentSGN() != nullptr ? comp.parentSGN()->get<BoundsComponent>() : nullptr;
+            if ( bounds == nullptr )
+            {
+                // A component added later starts without the box, even if the pose is paused
+                comp.resetPoseBounds();
+                return;
+            }
+
+            BoundingBox poseBounds;
+            if ( comp.takePoseBounds( poseBounds ) )
+            {
+                bounds->setLocalBoundsOverride( poseBounds );
+            }
+        }
+    } // namespace
+
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
         : PlatformContextComponent(context)
         , ECSSystem(parentEngine)
@@ -69,6 +91,38 @@ namespace Divide {
             const U32 currentFrame = comp->renderedFrameIndex();
             comp->_frameTicked = currentFrame != comp->_lastObservedFrameIndex;
             comp->_lastObservedFrameIndex = currentFrame;
+        }
+
+        // Each component only reads its own clip and writes its own node's bounds, so crowds can be spread across workers.
+        // The bounds system runs after this one, so the box and the drawn frame change in the same update.
+        constexpr U32 PARALLEL_POSE_THRESHOLD = 128u;
+        constexpr U32 COMPONENTS_PER_PARTITION = 64u;
+        const U32 componentCount = to_U32( _componentCache.size() );
+        if ( componentCount >= PARALLEL_POSE_THRESHOLD )
+        {
+            Parallel_For
+            (
+                context().taskPool( TaskPoolType::HIGH_PRIORITY ),
+                ParallelForDescriptor
+                {
+                    ._iterCount = componentCount,
+                    ._partitionSize = COMPONENTS_PER_PARTITION
+                },
+                [this]( const U32 start, const U32 end )
+                {
+                    for ( U32 i = start; i < end; ++i )
+                    {
+                        UpdatePoseBounds( *_componentCache[i] );
+                    }
+                }
+            );
+        }
+        else
+        {
+            for ( AnimationComponent* comp : _componentCache )
+            {
+                UpdatePoseBounds( *comp );
+            }
         }
     }
 

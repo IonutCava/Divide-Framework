@@ -325,13 +325,13 @@ namespace Divide
         const BoundingBox nodeBounds{ -1.f, -1.f, -1.f, 1.f, 1.f, 1.f };
         const BoundingBox chunkBounds{ 100.f, -5.f, 200.f, 356.f, 40.f, 456.f };
 
-        WorldBoundsOverride worldBounds;
+        BoundsOverride worldBounds;
         CHECK_FALSE(worldBounds.pending());
         CHECK_FALSE(worldBounds.active());
         CHECK(worldBounds.apply(nodeBounds) == nodeBounds);
         CHECK_FALSE(worldBounds.active());
 
-        worldBounds.set(chunkBounds);
+        worldBounds.set( chunkBounds, BoundsSpace::WORLD );
         CHECK(worldBounds.pending());
         CHECK_FALSE(worldBounds.active());
 
@@ -345,11 +345,81 @@ namespace Divide
 
         BoundingBox paddedChunkBounds = chunkBounds;
         paddedChunkBounds.add(float3{ 360.f, 45.f, 460.f });
-        worldBounds.set(paddedChunkBounds);
+        worldBounds.set( paddedChunkBounds, BoundsSpace::WORLD );
         CHECK(worldBounds.pending());
         CHECK(worldBounds.active());
         CHECK(worldBounds.apply(grownNodeBounds) == paddedChunkBounds);
         CHECK_FALSE(worldBounds.pending());
+    }
+
+    TEST_CASE( "A bounds override changes space only once applied", "[bounds][scene_graph]" )
+    {
+        const BoundingBox nodeBounds{ -1.f, -1.f, -1.f, 1.f, 1.f, 1.f };
+        const BoundingBox poseBounds{ -2.f, 0.f, -2.f, 2.f, 3.f, 2.f };
+
+        BoundsOverride bounds;
+        bounds.set( nodeBounds, BoundsSpace::WORLD );
+        CHECK( bounds.apply( nodeBounds ) == nodeBounds );
+        CHECK( bounds.space() == BoundsSpace::WORLD );
+
+        bounds.set( poseBounds, BoundsSpace::LOCAL );
+        CHECK( bounds.space() == BoundsSpace::WORLD );
+        CHECK( bounds.apply( nodeBounds ) == poseBounds );
+        CHECK( bounds.space() == BoundsSpace::LOCAL );
+    }
+
+    TEST_CASE( "Stale reference bounds rebuild one instance's ancestors only", "[bounds][scene_graph]" )
+    {
+        struct Node
+        {
+            vector<Node*> _children;
+            BoundingBox _own{};
+            BoundingBox _box{};
+            U32 _resets = 0u;
+            bool _stale = false;
+        };
+
+        const auto refresh = []( Node& node )
+        {
+            RefreshStaleBounds( node,
+                []( Node& current ) { return std::exchange( current._stale, false ); },
+                []( Node& current ) { current._box.set( current._own ); ++current._resets; },
+                []( Node& current, const auto& visit ) { for ( Node* child : current._children ) { visit( *child ); } },
+                []( Node& current, const Node& child ) { current._box.add( child._box ); } );
+        };
+
+        const BoundingBox unit{ float3{ -1.f }, float3{ 1.f } };
+        const BoundingBox wide{ float3{ -5.f }, float3{ 5.f } };
+
+        Node leafA{ ._own = wide }, leafB{ ._own = unit };
+        Node meshA{ ._children = { &leafA }, ._own = unit }, meshB{ ._children = { &leafB }, ._own = unit };
+        Node root{ ._children = { &meshA, &meshB }, ._own = unit };
+        const std::array<Node*, 5> nodes{ &root, &meshA, &meshB, &leafA, &leafB };
+        for ( Node* node : nodes )
+        {
+            node->_stale = true;
+        }
+        // The order must not matter: a parent pulls its stale descendants up to date first
+        for ( Node* node : nodes )
+        {
+            refresh( *node );
+        }
+        CHECK( root._box._max.x == 5.f );
+        CHECK( meshB._box._max.x == 1.f );
+
+        // One pose shrinks, so its ancestors must shrink too, and the other instance stays untouched
+        leafA._own.set( unit );
+        leafA._stale = meshA._stale = root._stale = true;
+        refresh( leafA );
+        refresh( meshA );
+        refresh( root );
+        CHECK( root._box._max.x == 1.f );
+        CHECK( meshA._box._max.x == 1.f );
+        CHECK( root._resets == 2u );
+        CHECK( meshA._resets == 2u );
+        CHECK( leafA._resets == 2u );
+        CHECK( meshB._resets == 1u );
+        CHECK( leafB._resets == 1u );
     }
 
     TEST_CASE( "New hierarchy transforms interpolate from their initial world pose", "[transform][scene_graph][render_smoke]" )
