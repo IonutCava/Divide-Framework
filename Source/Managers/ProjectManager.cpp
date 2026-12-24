@@ -1242,9 +1242,14 @@ namespace Divide
 
     bool ProjectManager::resetSelection( const PlayerIndex idx, const bool resetIfLocked )
     {
+        return resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked );
+    }
+
+    bool ProjectManager::resetSelection( Scene* scene, const PlayerIndex idx, const bool resetIfLocked )
+    {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        if ( Attorney::SceneProjectManager::resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked ) )
+        if ( Attorney::SceneProjectManager::resetSelection( scene, idx, resetIfLocked ) )
         {
             for ( auto& cbk : _selectionChangeCallbacks )
             {
