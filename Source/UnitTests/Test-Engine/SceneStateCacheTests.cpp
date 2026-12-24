@@ -241,6 +241,16 @@ namespace Divide
                 }, {} ) );
             }
 
+            /// Saves the state like quitting does and returns whether it was saved
+            [[nodiscard]] bool saveOnQuit( TestScene& scene )
+            {
+                bool written = false;
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                const bool started = _manager.saveActiveScene( true, false, {}, [&written]( const bool result ) { written = result; } );
+                ManagerAccess::WaitForSave( _manager );
+                return started && written;
+            }
+
             [[nodiscard]] bool saveNode( TestScene& scene, const NodePath path )
             {
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
@@ -649,6 +659,26 @@ namespace Divide
             TestScene nextScene{ context, project, description };
             CHECK( LoadSave::loadScene( &nextScene.scene() ) );
             CHECK( nextScene.state( lamp ) == expectedState );
+        } );
+    }
+
+    TEST_CASE( "The last save on quit waits for a save that still writes", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            files.startSlowSave( scene );
+            scene.edit( lamp, 5 );
+            CHECK( files.saveOnQuit( scene ) );
+
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, lamp );
+            CHECK( LoadSave::loadScene( &nextScene.scene() ) );
+            CHECK( nextScene.state( lamp ) == 5 );
         } );
     }
 
