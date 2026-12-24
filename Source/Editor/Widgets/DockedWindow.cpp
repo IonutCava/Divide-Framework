@@ -162,7 +162,7 @@ namespace Divide {
             case SceneNodeType::TYPE_WATER: return ICON_FK_SHIP;
             case SceneNodeType::TYPE_PARTICLE_EMITTER: return ICON_FK_FIRE;
             case SceneNodeType::TYPE_SKY: return ICON_FK_CLOUD;
-            case SceneNodeType::TYPE_INFINITEPLANE: return ICON_FK_ARROWS;
+            case SceneNodeType::TYPE_INFINITEPLANE: return ICON_FK_ARROWS_H;
             case SceneNodeType::TYPE_VEGETATION: return ICON_FK_TREE;
             case SceneNodeType::TYPE_SPHERE_3D: return ICON_FK_CIRCLE;
             case SceneNodeType::TYPE_BOX_3D: return ICON_FK_CUBE;
@@ -187,6 +187,14 @@ namespace Divide {
                 else if (sgn->HasComponents(ComponentType::SCRIPT))
                 {
                     return ICON_FK_FILE_TEXT;
+                }
+                else if (sgn->HasComponents(ComponentType::DECAL))
+                {
+                    return ICON_FK_STICKY_NOTE;
+                }
+                else if (sgn->HasComponents(ComponentType::CHARACTER_CONTROLLER))
+                {
+                    return ICON_FK_MALE;
                 }
                 else if (sgn->HasComponents(ComponentType::ENVIRONMENT_PROBE))
                 {

@@ -97,7 +97,7 @@ namespace Divide {
         void printDirectoryStructure(const Directory& dir, bool open) const;
 
         Handle<Texture> getTextureForPath(const ResourcePath& texturePath, std::string_view textureName) const;
-        Handle<Mesh> getModelForPath(const ResourcePath& modelPath, std::string_view modelName) const;
+        void addModel(const ResourcePath& modelPath, I64 parentGUID) const;
         
     private:
         Handle<Texture> _fileIcon = INVALID_HANDLE<Texture>;

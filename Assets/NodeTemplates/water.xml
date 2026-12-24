@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<dimensions width="20" length="20" depth="2" />
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NAVIGATION />
+<BOUNDS />
+<RENDERING />
+<NETWORKING />
+<RIGID_BODY />

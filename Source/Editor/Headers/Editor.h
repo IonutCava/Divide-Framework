@@ -242,6 +242,7 @@ namespace Divide
         class EditorRenderPassExecutor;
         class EditorEditorComponent;
         class EditorKernel;
+        class EditorNodeCreator;
     }
 
     namespace GFX
@@ -279,6 +280,8 @@ namespace Divide
     FWD_DECLARE_MANAGED_CLASS( MenuBar );
     FWD_DECLARE_MANAGED_CLASS( StatusBar );
     FWD_DECLARE_MANAGED_CLASS( EditorOptionsWindow );
+    FWD_DECLARE_MANAGED_CLASS( NodeCreator );
+    FWD_DECLARE_MANAGED_CLASS( AddNodeMenu );
 
     struct Selections;
     struct SizeChangeParams;
@@ -333,8 +336,7 @@ namespace Divide
         friend class Attorney::EditorRenderPassExecutor;
         friend class Attorney::EditorEditorComponent;
         friend class Attorney::EditorKernel;
-
-        struct QueueModelSpawn;
+        friend class Attorney::EditorNodeCreator;
 
         public:
         static std::array<const char*, 3> g_supportedExportPlatforms;
@@ -491,7 +493,6 @@ namespace Divide
         void postRender( RenderStage stage, const CameraSnapshot& cameraSnapshot, RenderTargetID target, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void getCommandBuffer( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
-        void renderModelSpawnModal();
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
         PROPERTY_R_IW( bool, running, false );
@@ -522,10 +523,6 @@ namespace Divide
         [[nodiscard]] bool openProject( const ProjectID& projectID );
         /// Returns true if the window was closed
         [[nodiscard]] bool modalTextureView( std::string_view modalName, Handle<Texture> tex, float2 dimensions, bool preserveAspect, bool useModal ) const;
-        /// Returns true if the model was queued
-        [[nodiscard]] bool modalModelSpawn( Handle<Mesh> mesh, bool showSpawnModalFirst, const float3& scale, const float3& position);
-        /// Return true if the model was spawned as a scene node
-        [[nodiscard]] bool spawnGeometry( SceneGraphNode& root, const QueueModelSpawn& model ) const;
         /// Return true if the specified node passed frustum culling during the main render pass
         [[nodiscard]] bool isNodeInView( const SceneGraphNode& node ) const noexcept;
 
@@ -565,6 +562,8 @@ namespace Divide
         StatusBar_uptr           _statusBar;
         EditorOptionsWindow_uptr _optionsWindow;
         UndoManager_uptr         _undoManager;
+        NodeCreator_uptr         _nodeCreator;
+        AddNodeMenu_uptr         _addNodeMenu;
         Gizmo_uptr               _gizmo ;
         GizmoSelectionRefresh    _gizmoSelectionRefresh;
 
@@ -623,15 +622,6 @@ namespace Divide
         CircularBuffer<SceneEntry, 10> _recentSceneList;
         CameraSnapshot _render2DSnapshot;
         RenderTargetHandle _nodePreviewRTHandle{};
-
-        struct QueueModelSpawn
-        {
-            Handle<Mesh> _mesh{ INVALID_HANDLE<Mesh> };
-            TransformValues transform{};
-            bool _showModal{true};
-        };
-
-        eastl::queue<QueueModelSpawn> _queuedModelSpawns;
 
     }; //Editor
 
@@ -1040,9 +1030,14 @@ namespace Divide
                 return editor.modalTextureView( modalName, tex, dimensions, preserveAspect, useModal );
             }
 
-            [[nodiscard]] static bool modalModelSpawn( Editor& editor, Handle<Mesh> mesh, bool showSpawnModalFirst, const float3& scale, const float3& position )
+            [[nodiscard]] static NodeCreator& nodeCreator( Editor& editor ) noexcept
             {
-                return editor.modalModelSpawn( mesh, showSpawnModalFirst, scale, position );
+                return *editor._nodeCreator;
+            }
+
+            [[nodiscard]] static AddNodeMenu& addNodeMenu( Editor& editor ) noexcept
+            {
+                return *editor._addNodeMenu;
             }
 
             [[nodiscard]] static ImGuiContext& getImGuiContext( Editor& editor, const Editor::ImGuiContextType type ) noexcept
@@ -1094,6 +1089,36 @@ namespace Divide
             friend class Divide::EditorOptionsWindow;
             friend class Divide::ContentExplorerWindow;
             friend class Divide::SolutionExplorerWindow;
+        };
+
+        class EditorNodeCreator
+        {
+            [[nodiscard]] static Scene* activeScene( const Editor& editor ) noexcept
+            {
+                return editor.activeSceneOrNull();
+            }
+
+            [[nodiscard]] static const Camera* sceneViewCamera( const Editor& editor ) noexcept
+            {
+                return editor.effectiveSceneViewCamera();
+            }
+
+            static void clearSelectedCamera( Editor& editor ) noexcept
+            {
+                editor.selectedCamera( nullptr );
+            }
+
+            static void onNodeTransformEdited( const Editor& editor, const SceneGraphNode& node )
+            {
+                editor.onNodeTransformEdited( node, to_base( TransformType::ALL ) );
+            }
+
+            static void registerUnsavedSceneChanges( Editor& editor ) noexcept
+            {
+                editor.unsavedSceneChanges( true );
+            }
+
+            friend class Divide::NodeCreator;
         };
 
         class EditorRenderPassExecutor

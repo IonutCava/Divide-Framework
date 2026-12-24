@@ -45,11 +45,13 @@ class SceneScriptBindings;
 class Scene;
 class Gizmo;
 class PropertyWindow;
+class NodeCreator;
 
 namespace Attorney {
     class TransformComponentScene;
     class TransformComponentGizmo;
     class TransformComponentPropertyWindow;
+    class TransformComponentNodeCreator;
     class TransformComponentSGN;
     class TransformComponentPhysics;
     class TransformComponentScript;
@@ -78,6 +80,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
     friend class Attorney::TransformComponentScene;
     friend class Attorney::TransformComponentGizmo;
     friend class Attorney::TransformComponentPropertyWindow;
+    friend class Attorney::TransformComponentNodeCreator;
 
     public:
         enum class ScalingMode : U8
@@ -312,6 +315,15 @@ namespace Attorney
             return comp.pendingLocalValues();
         }
         friend class Divide::PropertyWindow;
+    };
+
+    class TransformComponentNodeCreator
+    {
+        [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
+        {
+            return comp.pendingLocalValues();
+        }
+        friend class Divide::NodeCreator;
     };
 
 } //namespace Attorney

@@ -3,6 +3,7 @@
 #include "Core/Headers/RenderResolution.h"
 #include "Headers/Editor.h"
 
+#include "Headers/NodeCreator.h"
 #include "Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
@@ -19,6 +20,7 @@
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h"
+#include "Editor/Widgets/Headers/AddNodeMenu.h"
 #include "Editor/Widgets/Headers/EditorOptionsWindow.h"
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
@@ -211,6 +213,8 @@ namespace Divide
         _menuBar = std::make_unique<MenuBar>( context, true );
         _statusBar = std::make_unique<StatusBar>( context );
         _optionsWindow = std::make_unique<EditorOptionsWindow>( context );
+        _nodeCreator = std::make_unique<NodeCreator>( *this );
+        _addNodeMenu = std::make_unique<AddNodeMenu>( *_nodeCreator );
 
         _undoManager = std::make_unique<UndoManager>( 25 );
         g_windowManager = &context.app().windowManager();
@@ -956,6 +960,7 @@ namespace Divide
         DestroyResource(_imguiPreviewProgram);
 
         _gizmo.reset();
+        _nodeCreator->reset();
         _imguiBuffers.clear();
 
         for ( ImGuiContext* context : _imguiContexts )
@@ -1641,7 +1646,7 @@ namespace Divide
             ImGui::ShowDemoWindow( &_showSampleWindow );
         }
 
-        renderModelSpawnModal();
+        _addNodeMenu->drawModelPicker();
 
         if (readOnly)
         {
@@ -1829,24 +1834,9 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        // Spawns confirmed before Play started wait for the next edit state
-        if ( !_queuedModelSpawns.empty() && _simulationState != SimulationState::PLAYING )
+        if ( _simulationState != SimulationState::PLAYING )
         {
-            bool spawn = false;
-            Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-            SceneGraphNode& rootNode = *activeScene->sceneGraph()->getRoot();
-
-            do
-            {
-                const QueueModelSpawn model = _queuedModelSpawns.front();
-                if ( !model._showModal)
-                {
-                    _queuedModelSpawns.pop();
-                    spawn = spawnGeometry(rootNode, model);
-                }
-
-
-            } while(spawn && !_queuedModelSpawns.empty());
+            _nodeCreator->processRequests();
         }
 
         return true;
@@ -2838,6 +2828,7 @@ namespace Divide
         {
             _undoManager->removeEntriesForOwner( _activeSceneUndoGUID );
         }
+        _nodeCreator->reset();
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
         // Players can be queued and added after the switch, so the copy waits for one in update()
@@ -3120,167 +3111,11 @@ namespace Divide
         return closed;
     }
 
-    bool Editor::modalModelSpawn( const Handle<Mesh> mesh,
-                                  const bool showSpawnModalFirst,
-                                  const float3& scale,
-                                  const float3& position )
-    {
-        if ( mesh == INVALID_HANDLE<Mesh> || _simulationState == SimulationState::PLAYING )
-        {
-            return false;
-        }
-
-        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
-
-        _queuedModelSpawns.push(QueueModelSpawn
-        {
-            ._mesh = mesh,
-            .transform 
-            {
-                ._translation = position,
-                ._scale = scale,
-            },
-            ._showModal = showSpawnModalFirst
-        });
-
-        if (!showSpawnModalFirst)
-        {
-            const Camera * playerCam = Attorney::ProjectManagerCameraAccessor::playerCamera(_context.kernel().projectManager().get());
-            _queuedModelSpawns.back().transform._orientation = playerCam->snapshot()._orientation;
-        }
-
-        return true;
-    }
-
-    void Editor::renderModelSpawnModal()
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
-
-        static bool showModal = false;
-        static QueueModelSpawn modelSpawn;
-        static bool uniformScaling = true;
-        using ReturnTypeOfName = std::remove_cvref_t<std::invoke_result_t<decltype(&Resource::resourceName), Resource>>;
-        static char inputBuf[ReturnTypeOfName::kMaxSize + 2] = {};
-
-        if ( !showModal )
-        {
-            if ( _queuedModelSpawns.empty() || !_queuedModelSpawns.front()._showModal )
-            {
-                return;
-            }
-            modelSpawn = _queuedModelSpawns.front();
-            _queuedModelSpawns.pop();
-            showModal = true;
-            modelSpawn._showModal = false;
-        }
-
-        Util::OpenCenteredPopup( "Spawn Entity" );
-        if ( ImGui::BeginPopupModal( "Spawn Entity", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
-        {
-            DIVIDE_ASSERT(modelSpawn._mesh != INVALID_HANDLE<Mesh> );
-            if ( Util::IsEmptyOrNull( inputBuf ) )
-            {
-                strcpy( &inputBuf[0], Get(modelSpawn._mesh)->resourceName().c_str() );
-            }
-            ImGui::Text( "Spawn [ %s ]?", inputBuf );
-            ImGui::Separator();
-
-            ImGui::Text( "Scale:" ); ImGui::SameLine();
-            if ( uniformScaling )
-            {
-                if ( ImGui::InputFloat("##Scale:", &modelSpawn.transform._scale.x, 0.f, 0.f, "%.5f") )
-                {
-                    modelSpawn.transform._scale.set(std::max(modelSpawn.transform._scale.x, EPSILON_F32));
-                }
-            }
-            else
-            {
-                if ( ImGui::InputFloat3( "##Scale:", modelSpawn.transform._scale._v, "%.5f" ) )
-                {
-                    modelSpawn.transform._scale = Max(modelSpawn.transform._scale, VECTOR3_EPSILON);
-                }
-            }
-            if (ImGui::Checkbox("Uniform scaling", &uniformScaling))
-            {
-            }
-
-            ImGui::Text( "Position:" ); ImGui::SameLine();
-            if ( ImGui::InputFloat3( "##Position:", modelSpawn.transform._translation._v ) )
-            {
-            }
-
-            vec3<Angle::DEGREES_F> rotation = Angle::to_DEGREES(modelSpawn.transform._orientation.getEuler());
-            ImGui::Text( "Rotation (euler):" ); ImGui::SameLine();
-            if ( ImGui::InputFloat3( "##Rotation (euler):", &rotation.x.value ) )
-            {
-                modelSpawn.transform._orientation.fromEuler(Angle::to_RADIANS(rotation));
-            }
-            ImGui::Text( "Name:" ); ImGui::SameLine();
-            if ( ImGui::InputText( "##Name:",
-                                   inputBuf,
-                                   IM_ARRAYSIZE( inputBuf ),
-                                   ImGuiInputTextFlags_EnterReturnsTrue ) )
-            {
-            }
-
-            ImGui::Separator();
-            if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
-            {
-                ImGui::CloseCurrentPopup();
-                showModal = false;
-                inputBuf[0] = '\0';
-            }
-
-            ImGui::SetItemDefaultFocus();
-            ImGui::SameLine();
-            if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
-            {
-                ImGui::CloseCurrentPopup();
-                showModal = false;
-                inputBuf[0] = '\0';
-
-                _queuedModelSpawns.push(modelSpawn);
-            }
-
-            ImGui::EndPopup();
-        }
-    }
-
     void Editor::showStatusMessage( const std::string_view message,
                                     const F32 durationMS,
                                     const bool error ) const noexcept
     {
         _statusBar->showMessage( message, durationMS, error );
-    }
-
-    bool Editor::spawnGeometry( SceneGraphNode& root, const QueueModelSpawn& model ) const
-    {
-        PROFILE_SCOPE_AUTO(Profiler::Category::Scene);
-
-        constexpr U32 normalMask = to_base( ComponentType::TRANSFORM ) |
-                                   to_base( ComponentType::BOUNDS ) |
-                                   to_base( ComponentType::NETWORKING ) |
-                                   to_base( ComponentType::RENDERING ) |
-                                   to_base( ComponentType::SELECTION);
-
-        if (model._mesh != INVALID_HANDLE<Mesh>)
-        {
-            SceneGraphNodeDescriptor nodeDescriptor = {};
-            nodeDescriptor._name = Get(model._mesh)->resourceName().c_str();
-            nodeDescriptor._componentMask = normalMask;
-            nodeDescriptor._nodeHandle = FromHandle(model._mesh);
-
-            nodeDescriptor._persistOnReset = true;
-            const SceneGraphNode* node = root.addChildNode( nodeDescriptor );
-            if ( node != nullptr )
-            {
-                node->get<TransformComponent>()->setTransform(model.transform);
-                onNodeTransformEdited( *node, to_base( TransformType::ALL ) );
-                return true;
-            }
-        }
-
-        return false;
     }
 
     const ProjectIDs& Editor::getProjectList() const noexcept

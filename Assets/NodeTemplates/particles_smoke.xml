@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<particles version="1">
+    <capacity>2048</capacity>
+    <enabled>true</enabled>
+    <seed>163</seed>
+    <rate>12</rate>
+    <halfExtent x="0.12" y="0.018" z="0.12" />
+    <velocityMin x="-0.11" y="0.56" z="-0.1" />
+    <velocityMax x="0.24" y="0.84" z="0.1" />
+    <lifetime x="1.4" y="2.9" />
+    <size x="0.41" y="0.76" />
+    <colourStart r="0.053" g="0.052" b="0.051" a="0.17" />
+    <colourEnd r="0.048" g="0.069" b="0.075" a="0" />
+    <gravityScale>0</gravityScale>
+    <texture>NeonSmoke.png</texture>
+</particles>

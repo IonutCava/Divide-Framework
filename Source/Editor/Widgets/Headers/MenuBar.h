@@ -45,11 +45,6 @@ namespace Divide
     class Texture;
 
     class MenuBar final : public PlatformContextComponent, NonMovable {
-        enum class DebugObject : U8 {
-            SPONZA = 0,
-            COUNT
-        };
-
     public:
         explicit MenuBar(PlatformContext& context, bool mainMenu);
         ~MenuBar();
@@ -61,7 +56,7 @@ namespace Divide
         void drawFileMenu(bool modifierPressed);
         void drawEditMenu(bool modifierPressed) const;
         void drawProjectMenu(bool modifierPressed) const;
-        void drawObjectMenu(bool modifierPressed);
+        void drawObjectMenu();
         void drawToolsMenu(bool modifierPressed);
         void drawWindowsMenu(bool modifierPressed) const;
         void drawPostFXMenu(bool modifierPressed) const;
@@ -74,7 +69,6 @@ namespace Divide
         F32 drawUIScaleControl( F32 leftLimit, F32 rightLimit ) const;
         F32 drawDiagnosticsControl( F32 leftLimit, F32 rightLimit ) const;
         void drawAboutDialog();
-        void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
         void saveAndDrawModalPopup( const SceneEntry& targetScene );
 
@@ -87,8 +81,6 @@ namespace Divide
         bool _closePopup = false;
         bool _savePopup = false;
         bool _aboutPopup = false;
-        SceneNodeType _newPrimitiveType = SceneNodeType::COUNT;
-        DebugObject _debugObject = DebugObject::COUNT;
         
         string _errorMsg = "";
         vector<Handle<Texture>> _previewTextures;

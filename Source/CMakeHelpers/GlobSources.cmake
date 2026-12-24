@@ -317,6 +317,8 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/DecalDefinitionPicker.h
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
+                           Editor/Headers/NodeCatalogue.h
+                           Editor/Headers/NodeCreator.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PropertyEditState.h
                            Editor/Headers/Sample.h
@@ -330,6 +332,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/DockedWindows/Headers/PropertyWindow.h
                            Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h
                            Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h
+                           Editor/Widgets/Headers/AddNodeMenu.h
                            Editor/Widgets/Headers/DockedWindow.h
                            Editor/Widgets/Headers/EditorOptionsWindow.h
                            Editor/Widgets/Headers/Gizmo.h
@@ -340,8 +343,11 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 
 set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/DecalDefinitionPicker.cpp
+                   Editor/NodeCatalogue.cpp
+                   Editor/NodeCreator.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
+                   Editor/Widgets/AddNodeMenu.cpp
                    Editor/Widgets/DockedWindow.cpp
                    Editor/Widgets/EditorOptionsWindow.cpp
                    Editor/Widgets/Gizmo.cpp
@@ -1050,6 +1056,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NodeCatalogueTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/ParallaxMathTests.cpp
