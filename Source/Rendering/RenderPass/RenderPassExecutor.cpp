@@ -283,6 +283,7 @@ namespace Divide
         , _lane( lane )
         , _laneCount( laneCount )
         , _occlusionSnapshots( TotalPassCountForStage( stage ) * Config::MAX_LOCAL_PLAYER_COUNT )
+        , _drawSnapshots( TotalPassCountForStage( stage ) * Config::MAX_LOCAL_PLAYER_COUNT )
     {
         if ( laneCount == 0u || lane >= laneCount )
         {
@@ -1567,7 +1568,7 @@ namespace Divide
                     shaderScopeOpen = true;
                 }
             }
-            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( rComp, pkg, bufferInOut );
+            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( rComp, pkg, _drawSnapshots, bufferInOut );
         }
         if ( shaderScopeOpen )
         {
