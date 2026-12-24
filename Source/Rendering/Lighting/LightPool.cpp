@@ -459,7 +459,12 @@ namespace Divide
                 } break;
                 case LightType::DIRECTIONAL:
                 {
-                    directionalShadows[shadowIndex] = { static_cast<const DirectionalLightComponent*>( light ), output._intensity };
+                    directionalShadows[shadowIndex] =
+                    {
+                        ._light          = static_cast<const DirectionalLightComponent*>( light ),
+                        ._intensity      = output._intensity,
+                        ._shadedByClouds = light->getGUID() == _lightingFrame._modulatedLightGUID
+                    };
                 } break;
 
                 case LightType::COUNT:

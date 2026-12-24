@@ -9,6 +9,7 @@
 #define MAX_STORED_DISTANCE 65000.f
 #define MAX_STORED_RADIANCE 65000.f
 #include "shadowMapping.frag"
+#include "cloudShadow.frag"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
@@ -155,7 +156,9 @@ void main()
         {
             if (dvd_CSMShadowTransforms[light].dvd_shadowLightScattering.w > 0.f)
             {
-                lit += lightPhaseColour[light] * getVolumeShadowDirectional(light, positionW);
+                const vec4 lightDirection = dvd_CSMShadowTransforms[light].dvd_shadowLightDirection;
+                const float cloudShadow = lightDirection.w > 0.f ? getCloudShadowW( positionW, -lightDirection.xyz ) : 1.f;
+                lit += lightPhaseColour[light] * ( getVolumeShadowDirectional( light, positionW ) * cloudShadow );
             }
         }
 
