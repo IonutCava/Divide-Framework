@@ -562,38 +562,30 @@ void Quaternion<T>::getAxisAngle(vec3<T>& axis, Angle::RADIANS<T>& angle) const
 template <typename T>
 vec3<Angle::RADIANS<T>> Quaternion<T>::getEuler() const noexcept
 {
+    const T x = X();
+    const T y = Y();
+    const T z = Z();
+    const T w = W();
+
+    // Rotation matrix terms, all scaled by the squared length
+    const T forwardX = w * w + x * x - y * y - z * z;
+    const T forwardY = 2 * ( x * y + w * z );
+    const T cosYaw = std::hypot( forwardX, forwardY );
+
+    // Yaw at a quarter turn: pitch and roll turn around the same axis, so pitch takes all of it
+    const bool gimbalLock = cosYaw < static_cast<T>( 1e-5 ) * ( w * w + x * x + y * y + z * z );
+    const T roll = gimbalLock ? T{ 0 } : std::atan2( forwardY, forwardX );
+
+    // Measured after undoing the roll, so an imprecise roll near a quarter turn cannot change the rotation
+    const T sinRoll = std::sin( roll );
+    const T cosRoll = std::cos( roll );
+    const T sinPitch = 2 * ( sinRoll * ( x * z + w * y ) - cosRoll * ( y * z - w * x ) );
+    const T cosPitch = cosRoll * ( w * w - x * x + y * y - z * z ) - 2 * sinRoll * ( x * y - w * z );
+
     vec3<Angle::RADIANS<T>> euler;
-
-    const T& x = X();
-    const T& y = Y();
-    const T& z = Z();
-    const T& w = W();
-    const T sqx = x * x;
-    const T sqy = y * y;
-    const T sqz = z * z;
-    const T sqw = w * w;
-    const T test = x * y + z * w;
-    // if normalized is one, otherwise is correction factor
-    const T unit = sqx + sqy + sqz + sqw;  
-
-    if (test > (0.5f - EPSILON_F32) * unit)
-    {  // singularity at north pole
-        euler.roll  = 0;
-        euler.pitch = 2 * std::atan2(x, w);
-        euler.yaw   = -static_cast<T>(M_PI_DIV_2);
-    }
-    else if (test < -(0.5f - EPSILON_F32) * unit)
-    {  // singularity at south pole
-        euler.roll  = 0;
-        euler.pitch = -2 * std::atan2(x, w);
-        euler.yaw   = static_cast<T>(M_PI_DIV_2);
-    } 
-    else
-    {
-        euler.roll  = std::atan2(2 * x * y + 2 * w * z, sqw + sqx - sqy - sqz);
-        euler.pitch = std::atan2(2 * y * z + 2 * w * x, sqw - sqx - sqy + sqz);
-        euler.yaw   = std::asin(-2 * (x * z - w * y));
-    }
+    euler.pitch = std::atan2( sinPitch, cosPitch );
+    euler.yaw   = std::atan2( 2 * ( w * y - x * z ), cosYaw );
+    euler.roll  = roll;
 
     return euler;
 }
