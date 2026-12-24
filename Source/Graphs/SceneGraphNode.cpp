@@ -1345,9 +1345,7 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
         return FrustumCollision::FRUSTUM_OUT;
     }
 
-    const bool keepAnySize = ( cullFlags & to_base( CullOptions::KEEP_ANY_SIZE_CASTERS ) ) != 0u &&
-                             hasFlag( Flags::SHADOW_AT_ANY_SIZE );
-    if ( !keepAnySize &&
+    if ( !RenderPassCuller::KeepAnySize( cullFlags, hasFlag( Flags::SHADOW_AT_ANY_SIZE ), hasFlag( Flags::IS_CONTAINER ) ) &&
          bounds.getExtent().maxComponent() < std::max( params._minExtents.maxComponent(), 0.f ) )
     {
         // Node is too small for the current render pass
