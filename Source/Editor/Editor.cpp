@@ -1036,7 +1036,9 @@ namespace Divide
 
     Scene* Editor::activeSceneOrNull() const noexcept
     {
-        return _context.kernel().projectManager()->activeProject()->getActiveScene();
+        const auto& projectManager = _context.kernel().projectManager();
+        const bool hasProject = projectManager != nullptr && projectManager->activeProject() != nullptr;
+        return hasProject ? projectManager->activeProject()->getActiveScene() : nullptr;
     }
 
     void Editor::setSimulationPaused( const bool paused )
@@ -1161,7 +1163,7 @@ namespace Divide
     TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
     {
         const Scene* scene = activeSceneOrNull();
-        return scene != nullptr ? scene->simulationDefaultTransform( node ) : TransformValues{};
+        return scene != nullptr ? scene->simulationDefaultTransform( node ) : node.get<TransformComponent>()->getLocalValues();
     }
 
     U32 Editor::simulationRun() const noexcept

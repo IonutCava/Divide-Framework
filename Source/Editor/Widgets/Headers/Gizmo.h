@@ -156,6 +156,7 @@ namespace Divide {
         fixed_vector<SelectedNode, MAX_SELECTED_NODES, false> _selectedNodes;
         ImGuiContext* _imguiContext = nullptr;
         TransformSettings _transformSettings;
+        DELEGATE_STD<SceneGraphNode*, I64> _findNode; ///< Undo entries hold GUIDs because their nodes may be gone
 
         mat4<F32> _workMatrix;
         mat4<F32> _gridMatrix;

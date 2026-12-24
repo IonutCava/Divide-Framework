@@ -71,6 +71,7 @@ namespace Divide
     Gizmo::Gizmo( Editor& parent, ImGuiContext* targetContext, const F32 clipSpaceSize )
         : _parent( parent )
         , _imguiContext( targetContext )
+        , _findNode( [this]( const I64 guid ) { return Attorney::EditorGizmo::FindSceneNode( _parent, guid ); } )
         , _clipSpaceSize(clipSpaceSize)
     {
         g_undoEntry._name = "Gizmo Manipulation";
@@ -311,7 +312,7 @@ namespace Divide
                                   Attorney::EditorGizmo::SimulationRun( _parent ) != data._simulationRun;
         for ( size_t i = 0u; i < data._nodes.size(); ++i )
         {
-            const SceneGraphNode* node  = Attorney::EditorGizmo::FindSceneNode( _parent, data._nodes[i] );
+            const SceneGraphNode* node  = _findNode( data._nodes[i] );
             TransformComponent*   tComp = node != nullptr ? node->get<TransformComponent>() : nullptr;
             if ( tComp == nullptr )
             {
