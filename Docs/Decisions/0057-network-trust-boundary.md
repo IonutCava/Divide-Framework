@@ -28,7 +28,7 @@ This protects each machine from the other. It does not make a session private or
 Accepted costs:
 
 - Reading a requested file, 16 MiB at most, blocks the game thread. A server reads at most one per update, and the byte limits bound how often a peer can cause it.
-- A file request that gets no answer stays open until the connection ends. A server can therefore send one large body for each open request, 64 at most.
+- The permission for one large body per file request lasts until any file reply arrives or the connection ends, a scene change included. A reply to the previous scene can still be on its way, and taking its permission away would close the connection to an honest server. A server that leaves requests unanswered can therefore send one large body for each of them later, more than the 64 that may be open at once. The client stores only files it still waits for.
 - File names must be ASCII without `~`.
 
 Known gaps, open until a decision covers them:
