@@ -30,6 +30,8 @@ namespace Divide
     {
         // how far to offset the clipping planes for reflections in order to avoid artefacts at water/geometry intersections with high wave noise factors
         constexpr F32 g_reflectionPlaneCorrectionHeight = -1.0f;
+        // Longest side the editor accepts, in metres
+        constexpr F32 MAX_SIDE_LENGTH = 100000.f;
     }
 
     WaterPlane::WaterPlane( const ResourceDescriptor<WaterPlane>& descriptor )
@@ -228,6 +230,29 @@ namespace Divide
         registerEditorComponent( pContext );
         DIVIDE_ASSERT( _editorComponent != nullptr );
 
+        EditorComponentField dimensionsField = {};
+        dimensionsField._name       = "Dimensions";
+        dimensionsField._tooltip    = "Width, length and depth in metres";
+        dimensionsField._type       = EditorComponentFieldType::PUSH_TYPE;
+        dimensionsField._basicType  = PushConstantType::UVEC3;
+        dimensionsField._range      = { 1.f, MAX_SIDE_LENGTH };
+        dimensionsField._serialise  = false; // Saved by saveToXML
+        dimensionsField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData ) noexcept
+        {
+            *static_cast<vec3<U32>*>( dataOut ) = _dimensions;
+        };
+        dimensionsField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
+        {
+            const vec3<U32>& size = *static_cast<const vec3<U32>*>( data );
+            constexpr U32    maxSideLength = to_U32( MAX_SIDE_LENGTH );
+            _dimensions.set( CLAMPED( size.width, 1u, maxSideLength ),
+                             CLAMPED( size.height, 1u, maxSideLength ),
+                             CLAMPED( size.depth, 1u, maxSideLength ) );
+            updateGeometry();
+        };
+
+        _editorComponent->registerField( MOV( dimensionsField ) );
+
         EditorComponentField blurReflectionField = {};
         blurReflectionField._name = "Blur reflections";
         blurReflectionField._data = &_blurReflections;
@@ -413,7 +438,7 @@ namespace Divide
         _editorComponent->onChangedCbk( [this, ctx]( const std::string_view field ) noexcept
         {
             onEditorChange( field );
-            if ( field == "Shoreline width" )
+            if ( field == "Shoreline width" || field == "Dimensions" )
             {
                 auto& sMgr = ctx->kernel().projectManager();
                 if ( sMgr != nullptr && sMgr->activeProject() != nullptr )

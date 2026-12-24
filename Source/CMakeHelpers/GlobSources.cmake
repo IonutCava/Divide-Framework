@@ -414,6 +414,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Shapes/Predefined/Headers/Box3D.h
                              Geometry/Shapes/Predefined/Headers/Box3DGeometry.h
                              Geometry/Shapes/Predefined/Headers/Quad3D.h
+                             Geometry/Shapes/Predefined/Headers/Quad3DGeometry.h
                              Geometry/Shapes/Predefined/Headers/Sphere3D.h
 )
 
@@ -439,6 +440,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Shapes/SubMesh.cpp
                      Geometry/Shapes/Predefined/Box3D.cpp
                      Geometry/Shapes/Predefined/Quad3D.cpp
+                     Geometry/Shapes/Predefined/Quad3DGeometry.cpp
                      Geometry/Shapes/Predefined/Sphere3D.cpp
 )
 
