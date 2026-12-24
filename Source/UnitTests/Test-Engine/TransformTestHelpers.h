@@ -22,6 +22,13 @@ namespace Divide::Attorney
             return transform.pendingLocalValues();
         }
 
+        /// Changes the values like an edit in the property window
+        static void Edit( TransformComponent& transformInOut, const TransformValues& values )
+        {
+            transformInOut.setTransform( values );
+            transformInOut._hasChanged = true;
+        }
+
         /// Stands in for TransformSystem on a node without a parent
         static void ResolvePendingValues( TransformComponent& transformInOut )
         {
