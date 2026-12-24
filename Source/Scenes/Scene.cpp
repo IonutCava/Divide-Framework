@@ -83,6 +83,8 @@ namespace Divide
     namespace
     {
         constexpr U16 BYTE_BUFFER_VERSION = 1u;
+        // The stream stores an index, three position components and four quaternion components without padding.
+        constexpr size_t PLAYER_BYTES = sizeof( U8 ) + 7u * sizeof( F32 );
         constexpr const char* const g_defaultPlayerName = "Player_{}";
 
         template <typename Func> void ForEachSimulationNode( SceneGraphNode& node, const Func& func )
@@ -3374,8 +3376,6 @@ namespace Divide
         U16 version = 0u;
         U8 previousPlayerCount = 0u;
         inputBuffer >> version >> previousPlayerCount;
-        // The stream stores an index, three position components and four quaternion components without padding.
-        constexpr size_t PLAYER_BYTES = sizeof( U8 ) + 7u * sizeof( F32 );
         if ( version != BYTE_BUFFER_VERSION || inputBuffer.bufferSize() <= previousPlayerCount * PLAYER_BYTES )
         {
             return false;
@@ -3398,6 +3398,19 @@ namespace Divide
         }
 
         return _sceneGraph->loadCache( inputBuffer );
+    }
+
+    bool Scene::dropSavedTransformEdits( ByteBuffer& bufferInOut ) const
+    {
+        U16 version = 0u;
+        U8 savedPlayerCount = 0u;
+        bufferInOut >> version >> savedPlayerCount;
+        if ( version != BYTE_BUFFER_VERSION || bufferInOut.bufferSize() <= savedPlayerCount * PLAYER_BYTES )
+        {
+            return false;
+        }
+        bufferInOut.readSkip( savedPlayerCount * PLAYER_BYTES );
+        return _sceneGraph->dropSavedTransformEdits( bufferInOut );
     }
 
     Camera* Scene::playerCamera( const bool skipOverride ) const

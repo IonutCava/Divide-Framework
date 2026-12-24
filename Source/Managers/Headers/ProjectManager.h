@@ -61,6 +61,8 @@ namespace Divide
         [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
         /// Puts a copy of the backup in the place of a current save that can't be read
         [[nodiscard]] static bool restoreBackupSave( const ResourcePath& path );
+        /// The editor's own moves only: the rest of the save and its backup stays as it is
+        static void dropTransformEdits( const Scene& scene );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
         static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
@@ -302,6 +304,7 @@ namespace Divide
 
         /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open
         [[nodiscard]] bool sceneSaveCacheEnabled() const;
+        void dropSavedTransformEdits( const Scene& scene );
 
         [[nodiscard]] AI::Navigation::DivideRecast* recast() const noexcept
         {

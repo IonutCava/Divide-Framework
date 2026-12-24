@@ -59,6 +59,7 @@ namespace Divide {
 
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
+        static bool DropSavedEdit(ByteBuffer& bufferInOut);
 
         /// See TransformEdit::onFileWriteEnd and XML::SaveSnapshot::_writtenNodes
         void onSceneFileWriteEnd(std::span<const XML::WrittenNode> writtenNodes);

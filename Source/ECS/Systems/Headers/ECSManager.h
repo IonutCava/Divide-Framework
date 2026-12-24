@@ -53,6 +53,7 @@ namespace Divide {
 
             [[nodiscard]] bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) const;
             [[nodiscard]] bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const;
+            [[nodiscard]] bool dropSavedTransformEdit(ByteBuffer& bufferInOut) const;
 
             void invalidateComponentCaches();
 

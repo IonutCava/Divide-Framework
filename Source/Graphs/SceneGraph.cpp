@@ -1343,6 +1343,31 @@ namespace Divide
         return true;
     }
 
+    bool SceneGraph::dropSavedTransformEdits( ByteBuffer& bufferInOut ) const
+    {
+        auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
+        U32 nodeCount = 0u;
+        bufferInOut >> version >> nodeCount;
+        if ( version != BYTE_BUFFER_VERSION )
+        {
+            return false;
+        }
+
+        bool dropped = false;
+        for ( U32 i = 0u; i < nodeCount; ++i )
+        {
+            bufferInOut.readSkip<U64>();
+            size_t blockEnd = 0u;
+            if ( !bufferInOut.readBlock( blockEnd ) )
+            {
+                break;
+            }
+            dropped = Attorney::SceneGraphNodeSceneGraph::DropSavedTransformEdit( *_ecsManager, bufferInOut ) || dropped;
+            DIVIDE_UNUSED( bufferInOut.rpos( blockEnd ) );
+        }
+        return dropped;
+    }
+
     namespace
     {
         /// 2: nodes a model generates carry generated="true", restore that node on load and are never created

@@ -92,6 +92,7 @@ class SGNComponent : protected PlatformContextComponent,
 
         virtual bool saveCache(ByteBuffer& outputBuffer) const;
         virtual bool loadCache(ByteBuffer& inputBuffer);
+        static void SkipSavedHeader(ByteBuffer& inputBuffer);
 
         [[nodiscard]] bool simulationRemoved() const noexcept;
         [[nodiscard]] U64 uniqueID() const;

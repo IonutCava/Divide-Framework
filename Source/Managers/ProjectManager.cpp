@@ -448,6 +448,10 @@ namespace Divide
         {
             DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
         }
+        else
+        {
+            parent().dropSavedTransformEdits( *scene );
+        }
 
         parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
         parent().platformContext().gui().onChangeScene( scene );
@@ -684,6 +688,15 @@ namespace Divide
         else
         {
             return true;
+        }
+    }
+
+    void ProjectManager::dropSavedTransformEdits( const Scene& scene )
+    {
+        if ( parent().userDataEnabled() )
+        {
+            waitForSaveTask();
+            LoadSave::dropTransformEdits( scene );
         }
     }
 
@@ -1460,11 +1473,11 @@ namespace Divide
         constexpr const char* g_bakSaveFile = "save.bak";
         constexpr const char* g_tempSaveFile = "current_save.sav.tmp";
 
-        /// Renames the temporary file over the current save if that is ready, and deletes it otherwise.
+        /// Renames the temporary file over a save if that is ready, and deletes it otherwise.
         /// A current save that is only half written would become the backup on the next save.
-        [[nodiscard]] bool ReplaceCurrentSave( const ResourcePath& path, const bool isTempFileReady )
+        [[nodiscard]] bool ReplaceSave( const ResourcePath& path, const char* saveFile, const bool isTempFileReady )
         {
-            if ( isTempFileReady && moveFile( path, g_tempSaveFile, path, g_saveFile ) == FileError::NONE )
+            if ( isTempFileReady && moveFile( path, g_tempSaveFile, path, saveFile ) == FileError::NONE )
             {
                 return true;
             }
@@ -1564,12 +1577,35 @@ namespace Divide
         // The backup may be the only save that can be read, so it is replaced last: by renaming, once the new save is complete
         const bool isTempFileReady = data.dumpToFile( path, g_tempSaveFile ) &&
                                      ( !fileExists( path / g_saveFile ) || moveFile( path, g_saveFile, path, g_bakSaveFile ) == FileError::NONE );
-        return ReplaceCurrentSave( path, isTempFileReady );
+        return ReplaceSave( path, g_saveFile, isTempFileReady );
     }
 
     bool LoadSave::restoreBackupSave( const ResourcePath& path )
     {
-        return ReplaceCurrentSave( path, copyFile( path, g_bakSaveFile, path, g_tempSaveFile, true ) == FileError::NONE );
+        return ReplaceSave( path, g_saveFile, copyFile( path, g_bakSaveFile, path, g_tempSaveFile, true ) == FileError::NONE );
+    }
+
+    void LoadSave::dropTransformEdits( const Scene& scene )
+    {
+        const ResourcePath path = Scene::GetSceneDataPath( scene, Paths::g_saveLocation );
+        for ( const char* file : { g_saveFile, g_bakSaveFile } )
+        {
+            ByteBuffer save;
+            U16 version = 0u;
+            if ( !fileExists( path, file ) ||
+                 !save.loadFromFile( path, file, 0u ) ||
+                 SceneStateCache::OpenFile( save, version ) != SceneStateCache::OpenResult::READY ||
+                 !Attorney::SceneLoadSave::dropSavedTransformEdits( scene, save ) )
+            {
+                continue;
+            }
+
+            SceneStateCache::UpdateHash( save );
+            if ( !ReplaceSave( path, file, save.dumpToFile( path, g_tempSaveFile ) ) )
+            {
+                Console::errorfn( "Failed to remove the editor's object moves from the saved scene state '{}'.", path / file );
+            }
+        }
     }
 
     bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )

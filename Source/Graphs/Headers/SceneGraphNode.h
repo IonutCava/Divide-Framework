@@ -56,6 +56,7 @@ namespace Divide
 
     class SceneNode;
     class SceneGraph;
+    class ECSManager;
     class SceneState;
     class PropertyWindow;
     class BoundsComponent;
@@ -342,6 +343,7 @@ namespace Divide
         bool saveCache( ByteBuffer& outputBuffer ) const;
         /// Similar to the loadFromXML call but is geared towards temporary state (e.g. save game)
         bool loadCache( ByteBuffer& inputBuffer );
+        static bool DropSavedTransformEdit( const ECSManager& ecsManager, ByteBuffer& bufferInOut );
         /// As opposed to "postLoad()" that's called when the SceneNode is ready for processing, this call is used as a callback for when the SceneNode finishes loading as a Resource. postLoad() is called after this always.
         static void PostLoad( SceneNode* sceneNode, SceneGraphNode* sgn );
         /// This indirect is used to avoid including ECS headers in this file, but we still need the ECS engine for templated methods
@@ -469,6 +471,11 @@ namespace Divide
             static bool saveCache( const SceneGraphNode* node, ByteBuffer& outputBuffer )
             {
                 return node->saveCache( outputBuffer );
+            }
+
+            static bool DropSavedTransformEdit( const ECSManager& ecsManager, ByteBuffer& bufferInOut )
+            {
+                return SceneGraphNode::DropSavedTransformEdit( ecsManager, bufferInOut );
             }
 
             static bool loadCache( SceneGraphNode* node, ByteBuffer& inputBuffer )

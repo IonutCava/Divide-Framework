@@ -116,6 +116,11 @@ namespace Divide {
         return true;
     }
 
+    void EditorComponent::SkipSaved(ByteBuffer& inputBuffer)
+    {
+        inputBuffer.readSkip<decltype(BYTE_BUFFER_VERSION)>();
+    }
+
     // May be wrong endpoint
     bool EditorComponent::loadCache(ByteBuffer& inputBuffer)
     {

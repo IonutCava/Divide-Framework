@@ -392,6 +392,7 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Save Load
         [[nodiscard]] virtual bool save(ByteBuffer& outputBuffer) const;
         [[nodiscard]] virtual bool load(ByteBuffer& inputBuffer);
+        [[nodiscard]] bool dropSavedTransformEdits(ByteBuffer& bufferInOut) const;
 
         /// Builds every scene XML file in memory. Reads live scene state, so call it on the main thread outside the
         /// scene update; XML::writeSnapshot() can then write the files on any thread.
@@ -639,6 +640,10 @@ class SceneLoadSave {
 
     static bool load(Scene* scene, ByteBuffer& inputBuffer) {
         return scene->load(inputBuffer);
+    }
+
+    static bool dropSavedTransformEdits(const Scene& scene, ByteBuffer& bufferInOut) {
+        return scene.dropSavedTransformEdits(bufferInOut);
     }
 
     static bool saveNodeToXML(Scene* scene, const SceneGraphNode* node) {

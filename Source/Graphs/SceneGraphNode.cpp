@@ -1539,6 +1539,21 @@ bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
     return _sceneGraph->GetECSManager().loadCache(this, inputBuffer);
 }
 
+bool SceneGraphNode::DropSavedTransformEdit( const ECSManager& ecsManager, ByteBuffer& bufferInOut )
+{
+    auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
+    bufferInOut >> version;
+
+    size_t blockEnd = 0u;
+    if ( version != BYTE_BUFFER_VERSION || !bufferInOut.readBlock( blockEnd ) )
+    {
+        return false;
+    }
+    DIVIDE_UNUSED( bufferInOut.rpos( blockEnd ) );
+
+    return ecsManager.dropSavedTransformEdit( bufferInOut );
+}
+
 void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut) const
 {
     saveToXML(sceneLocation, saveLocation(), snapshotOut);

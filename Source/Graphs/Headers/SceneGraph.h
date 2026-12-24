@@ -181,6 +181,7 @@ class SceneGraph final : NonCopyable,
 
     bool saveCache(ByteBuffer& outputBuffer);
     bool loadCache(ByteBuffer& inputBuffer);
+    [[nodiscard]] bool dropSavedTransformEdits(ByteBuffer& bufferInOut) const;
 
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }

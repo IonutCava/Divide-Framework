@@ -153,6 +153,36 @@ bool ECSManager::loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const
     return false;
 }
 
+bool ECSManager::dropSavedTransformEdit(ByteBuffer& bufferInOut) const
+{
+    auto version = decltype(BYTE_BUFFER_VERSION){0};
+    bufferInOut >> version;
+    if (version != BYTE_BUFFER_VERSION)
+    {
+        return false;
+    }
+
+    bool dropped = false;
+    const ECS::ISystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>();
+    _ecsEngine.GetSystemManager()->ForEachSystem([&bufferInOut, &dropped, transforms](const ECS::ISystem* system)
+    {
+        size_t blockEnd = 0u;
+        if (!bufferInOut.readBlock(blockEnd))
+        {
+            return false;
+        }
+
+        const bool hasState = blockEnd - bufferInOut.rpos() > sizeof(BYTE_BUFFER_VERSION_ECS_MANAGER);
+        if (system == transforms && hasState)
+        {
+            dropped = TransformSystem::DropSavedEdit(bufferInOut);
+        }
+        DIVIDE_UNUSED(bufferInOut.rpos(blockEnd));
+        return true;
+    });
+    return dropped;
+}
+
 void ECSManager::onSceneFileWriteEnd(const std::span<const XML::WrittenNode> writtenNodes)
 {
     if (TransformSystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>())

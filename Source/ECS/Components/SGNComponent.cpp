@@ -51,6 +51,13 @@ namespace Divide {
         return Attorney::EditorComponentSceneGraphNode::loadCache(_editorComponent, inputBuffer);
     }
 
+    void SGNComponent::SkipSavedHeader(ByteBuffer& inputBuffer)
+    {
+        inputBuffer.readSkip<decltype(BYTE_BUFFER_VERSION)>();
+        inputBuffer.readSkip<U64>();
+        Attorney::EditorComponentSceneGraphNode::SkipSaved(inputBuffer);
+    }
+
     void SGNComponent::saveToXML(const XML::Node& pt) const
     {
         Attorney::EditorComponentSceneGraphNode::saveToXML(_editorComponent, pt);

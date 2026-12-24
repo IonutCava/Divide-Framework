@@ -1244,6 +1244,7 @@ namespace Divide
         }
         else
         {
+            sMgr->dropSavedTransformEdits( *activeScene );
             _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
             playerState.overrideCamera( editorCamera() );

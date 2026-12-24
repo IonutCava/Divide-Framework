@@ -213,6 +213,13 @@ namespace Divide {
         return false;
     }
 
+    bool TransformSystem::DropSavedEdit(ByteBuffer& bufferInOut)
+    {
+        bufferInOut.readSkip<decltype(BYTE_BUFFER_VERSION_ECS_MANAGER)>();
+        TransformComponent::SkipSavedHeader(bufferInOut);
+        return TransformEdit::DropSaved(bufferInOut);
+    }
+
     void TransformSystem::onSceneFileWriteEnd(const std::span<const XML::WrittenNode> writtenNodes)
     {
         refreshComponentCache();
