@@ -3042,7 +3042,11 @@ namespace Divide
         _undoManager->removeEntriesForOwner( comp.getGUID() );
         for ( auto& window : _dockedWindows )
         {
-            window->onRemoveComponent( comp );
+            // Nodes can be destroyed before init creates the windows
+            if ( window != nullptr )
+            {
+                window->onRemoveComponent( comp );
+            }
         }
     }
 

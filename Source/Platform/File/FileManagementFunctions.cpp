@@ -1,6 +1,10 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/FileManagement.h"
 
+#include <cstdio>
+#if defined(IS_WINDOWS_BUILD)
+#include <io.h>
+#endif //IS_WINDOWS_BUILD
 
 namespace Divide {
 
@@ -40,6 +44,46 @@ namespace
         const std::u8string extension = path.extension().u8string();
         const std::string_view extensionText{ reinterpret_cast<const char*>(extension.data()), extension.size() };
         return Util::CompareIgnoreCase(extensionText.empty() ? extensionText : extensionText.substr(1), std::string_view{ extensionNoDot });
+    }
+
+    /// Opens a file for writing only when nothing at all exists at the path, checked and created in one step. std::ios::noreplace
+    /// is not enough on Windows: it writes through a link whose target is missing.
+    [[nodiscard]] std::FILE* OpenNewFile(const std::filesystem::path& path)
+    {
+#if defined(IS_WINDOWS_BUILD)
+        // FILE_FLAG_OPEN_REPARSE_POINT makes a link count as the existing entry it is, instead of following it
+        const HANDLE handle = CreateFileW(path.c_str(),                                         //lpFileName
+                                          GENERIC_WRITE,                                        //dwDesiredAccess
+                                          FILE_SHARE_READ,                                      //dwShareMode
+                                          nullptr,                                              //lpSecurityAttributes
+                                          CREATE_NEW,                                           //dwCreationDisposition
+                                          FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, //dwFlagsAndAttributes
+                                          nullptr);                                             //hTemplateFile
+        if (handle == INVALID_HANDLE_VALUE)
+        {
+            return nullptr;
+        }
+
+        // Each step takes over the one before it. A failed one must not leave the empty file behind.
+        const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), 0);
+        std::FILE* file = descriptor != -1 ? _fdopen(descriptor, "wb") : nullptr;
+        if (file == nullptr)
+        {
+            if (descriptor != -1)
+            {
+                _close(descriptor);
+            }
+            else
+            {
+                CloseHandle(handle);
+            }
+            DeleteFileW(path.c_str());
+        }
+        return file;
+#else //IS_WINDOWS_BUILD
+        // "x" refuses links as well
+        return std::fopen(path.c_str(), "wbx");
+#endif //IS_WINDOWS_BUILD
     }
 }
 
@@ -204,6 +248,31 @@ FileError writeFileReplacing(const ResourcePath& filePath, const std::string_vie
     return moveError;
 }
 
+FileError writeNewFile(const ResourcePath& filePath, const std::string_view fileName, const std::span<const Byte> content)
+{
+    if (filePath.empty() || fileName.empty() || content.empty() || !pathExists(filePath))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    std::FILE* outputFile = OpenNewFile((filePath / fileName).fileSystemPath());
+    if (outputFile == nullptr)
+    {
+        return FileError::FILE_CREATE_ERROR;
+    }
+
+    const bool written = std::fwrite(content.data(), sizeof(Byte), content.size(), outputFile) == content.size();
+    const bool closed = std::fclose(outputFile) == 0;
+    if (!written || !closed)
+    {
+        const FileError removeError = deleteFile(filePath, fileName);
+        DIVIDE_UNUSED(removeError);
+        return FileError::FILE_WRITE_ERROR;
+    }
+
+    return FileError::NONE;
+}
+
 string stripQuotes( const std::string_view input)
 {
 
@@ -300,6 +369,32 @@ FileError removeDirectory(const ResourcePath& path)
     } while (ret == FileError::FILE_DELETE_ERROR && ++retryCount < s_maxIORetries);
 
     return ret;
+}
+
+FileError createSymlink(const ResourcePath& target, const ResourcePath& link)
+{
+    if (!entryExists(target))
+    {
+        return FileError::FILE_NOT_FOUND;
+    }
+
+    // A link resolves a relative target from its own folder, not from the working directory the check above used
+    std::error_code ec;
+    const std::filesystem::path absoluteTarget = std::filesystem::absolute(target.fileSystemPath(), ec);
+    if (ec)
+    {
+        return FileError::FILE_CREATE_ERROR;
+    }
+
+    if (pathExists(target))
+    {
+        std::filesystem::create_directory_symlink(absoluteTarget, link.fileSystemPath(), ec);
+    }
+    else
+    {
+        std::filesystem::create_symlink(absoluteTarget, link.fileSystemPath(), ec);
+    }
+    return ec ? FileError::FILE_CREATE_ERROR : FileError::NONE;
 }
 
 bool fileExists(const ResourcePath& filePathAndName)
@@ -404,6 +499,21 @@ bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs)
     std::error_code ec;
     const bool ret = std::filesystem::equivalent(lhs.fileSystemPath(), rhs.fileSystemPath(), ec);
     return !ec && ret;
+}
+
+U64 filePathKey( const std::string_view filePath ) noexcept
+{
+#if defined(IS_WINDOWS_BUILD) || defined(IS_MACOS_BUILD)
+    U64 key = _ID( std::string_view{} );
+    for ( const char character : filePath )
+    {
+        const char folded = character >= 'A' && character <= 'Z' ? static_cast<char>( character - 'A' + 'a' ) : character;
+        key = _ID( std::string_view{ &folded, 1u }, key );
+    }
+    return key;
+#else //IS_WINDOWS_BUILD || IS_MACOS_BUILD
+    return _ID( filePath );
+#endif //IS_WINDOWS_BUILD || IS_MACOS_BUILD
 }
 
 FileError fileLastWriteTime(const ResourcePath& filePathAndName, I64& timeOutSec)
@@ -603,9 +713,8 @@ bool createNewFile(const ResourcePath& filePathAndName)
     }
 
     // Exclusive create: fails when another process already claimed this path
-    std::ofstream file( filePathAndName.fileSystemPath(), std::ios::out | std::ios::binary | std::ios::noreplace );
-    file.close();
-    return file.good();
+    std::FILE* file = OpenNewFile( filePathAndName.fileSystemPath() );
+    return file != nullptr && std::fclose( file ) == 0;
 }
 
 FileError openFile(const std::string_view cmd, const ResourcePath& filePath, const std::string_view fileName)
