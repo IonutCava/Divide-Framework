@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/AddNodeMenu.h"
+#include "Headers/TerrainWidget.h"
 
 #include "Editor/Headers/NodeCreator.h"
 #include "Editor/Headers/Utils.h"
@@ -37,8 +38,9 @@ namespace Divide
         }
     }
 
-    AddNodeMenu::AddNodeMenu( NodeCreator& creator ) noexcept
+    AddNodeMenu::AddNodeMenu( NodeCreator& creator, TerrainWidget& terrainWidget ) noexcept
         : _creator( creator )
+        , _terrainWidget( terrainWidget )
     {
     }
 
@@ -97,6 +99,10 @@ namespace Divide
             if ( kind == NodeKind::MODEL )
             {
                 openModelPicker( parentGUID );
+            }
+            else if ( kind == NodeKind::TERRAIN )
+            {
+                _terrainWidget.openDialog( parentGUID );
             }
             else
             {

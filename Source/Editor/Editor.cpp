@@ -4,6 +4,7 @@
 #include "Headers/Editor.h"
 
 #include "Headers/NodeCreator.h"
+#include "Headers/TerrainEditor.h"
 #include "Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Application.h"
@@ -25,6 +26,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/Headers/StatusBar.h"
+#include "Editor/Widgets/Headers/TerrainWidget.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
@@ -214,7 +216,9 @@ namespace Divide
         _statusBar = std::make_unique<StatusBar>( context );
         _optionsWindow = std::make_unique<EditorOptionsWindow>( context );
         _nodeCreator = std::make_unique<NodeCreator>( *this );
-        _addNodeMenu = std::make_unique<AddNodeMenu>( *_nodeCreator );
+        _terrainEditor = std::make_unique<TerrainEditor>( *this, *_nodeCreator );
+        _terrainWidget = std::make_unique<TerrainWidget>( *_terrainEditor, *_nodeCreator );
+        _addNodeMenu   = std::make_unique<AddNodeMenu>( *_nodeCreator, *_terrainWidget );
 
         _undoManager = std::make_unique<UndoManager>( 25 );
         g_windowManager = &context.app().windowManager();
@@ -961,6 +965,7 @@ namespace Divide
 
         _gizmo.reset();
         _nodeCreator->reset();
+        _terrainEditor->reset();
         _imguiBuffers.clear();
 
         for ( ImGuiContext* context : _imguiContexts )
@@ -1647,6 +1652,7 @@ namespace Divide
         }
 
         _addNodeMenu->drawModelPicker();
+        _terrainWidget->drawDialog();
 
         if (readOnly)
         {
@@ -1837,6 +1843,7 @@ namespace Divide
         if ( _simulationState != SimulationState::PLAYING )
         {
             _nodeCreator->processRequests();
+            _terrainEditor->process();
         }
 
         return true;
@@ -2181,6 +2188,11 @@ namespace Divide
 
     bool Editor::Undo() const
     {
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( _undoManager->Undo() )
         {
             showStatusMessage(
@@ -2196,6 +2208,11 @@ namespace Divide
 
     bool Editor::Redo() const
     {
+        if ( const char* reason = _terrainEditor->undoBlockedReason(); reason != nullptr )
+        {
+            showStatusMessage( reason, Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+            return false;
+        }
         if ( _undoManager->Redo() )
         {
             showStatusMessage(
@@ -2829,6 +2846,7 @@ namespace Divide
             _undoManager->removeEntriesForOwner( _activeSceneUndoGUID );
         }
         _nodeCreator->reset();
+        _terrainEditor->reset();
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
         // Players can be queued and added after the switch, so the copy waits for one in update()

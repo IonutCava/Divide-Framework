@@ -50,14 +50,6 @@ T TER_COORD(T x, T y, T width) noexcept {
     return x + width * y;
 }
 
-enum class TerrainTextureChannel : U8 {
-    TEXTURE_RED_CHANNEL = 0,
-    TEXTURE_GREEN_CHANNEL = 1,
-    TEXTURE_BLUE_CHANNEL = 2,
-    TEXTURE_ALPHA_CHANNEL = 3,
-    COUNT
-};
-
 class Vegetation;
 class VertexBuffer;
 class TerrainChunk;
@@ -230,6 +222,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void onEditorChange(std::string_view field);
 
      void createVegetation( PlatformContext& context );
+     void addVegetationNodes( SceneGraphNode* sgn );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();

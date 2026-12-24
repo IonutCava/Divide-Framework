@@ -239,6 +239,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void rebuildMaterial();
 
                          void             instantiateMaterial(Handle<Material> material);
+                         void             onNodeReplaced();
     [[nodiscard]] inline Handle<Material> getMaterialInstance() const noexcept { return _materialInstance; }
     /// Storage-buffer instances use baseInstance for node identity, not vertex-attribute offsets.
     /// Change this binding only outside render preparation; shaders must use a draw-local instance index.

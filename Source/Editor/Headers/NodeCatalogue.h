@@ -28,6 +28,7 @@ namespace Divide
         PARTICLES_MIST,
         DECAL,
         SKY,
+        TERRAIN,
         WATER,
         REFLECTION_PROBE,
         COLLISION_BOX,
@@ -87,6 +88,7 @@ namespace Divide
     struct NodeAddContext
     {
         size_t _skies = 0u;
+        size_t _terrains = 0u;
         size_t _infinitePlanes = 0u;
         size_t _waterBodies = 0u;
         SceneNodeType _parentType = SceneNodeType::TYPE_TRANSFORM;

@@ -265,6 +265,26 @@ SceneGraphNode::~SceneGraphNode()
     RemoveAllComponents();
 }
 
+void SceneGraphNode::replaceNode( SceneNodeHandle nodeHandle )
+{
+    DIVIDE_ASSERT( nodeHandle._type == _descriptor._nodeHandle._type );
+    DIVIDE_ASSERT( nodeHandle._nodePtr != nullptr && nodeHandle._nodePtr->getState() == ResourceState::RES_LOADED );
+
+    std::swap( _descriptor._nodeHandle, nodeHandle );
+    _node = _descriptor._nodeHandle._nodePtr;
+
+    if ( BoundsComponent* bounds = get<BoundsComponent>() )
+    {
+        bounds->onNodeReplaced();
+    }
+    if ( RenderingComponent* rendering = get<RenderingComponent>() )
+    {
+        rendering->onNodeReplaced();
+    }
+    PostLoad( _node, this );
+    nodeHandle._deleter();
+}
+
 void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
 {
     if (_usageContext != newContext)

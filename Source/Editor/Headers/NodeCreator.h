@@ -5,7 +5,7 @@
 #define DVD_EDITOR_NODE_CREATOR_H_
 
 #include "Editor/Headers/NodeCatalogue.h"
-#include "Core/Resources/Headers/Resource.h"
+#include "Core/Resources/Headers/ResourcePreload.h"
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
 
 namespace Divide
@@ -15,6 +15,7 @@ namespace Divide
     class Mesh;
     class Scene;
     class SceneGraphNode;
+    class Terrain;
     struct TransformValues;
 
     class NodeCreator final : NonCopyable, NonMovable
@@ -29,6 +30,8 @@ namespace Divide
         void add( NodeKind kind, I64 parentGUID );
         /// modelPath is relative to Paths::g_modelsLocation
         void addModel( std::string_view modelPath, I64 parentGUID );
+        /// folder is a name in Paths::g_heightmapLocation
+        void addTerrain( std::string_view folder, std::string_view name, I64 parentGUID );
         [[nodiscard]] I64 lastAddedGUID() const noexcept { return _lastAddedGUID; }
 
         /// Call at the end of the frame, never while the simulation plays
@@ -39,18 +42,18 @@ namespace Divide
         struct AddedNode;
         struct Request
         {
-            std::shared_ptr<AddedNode> _node; ///< Null for a cancelled request that still has to release its model
-            Handle<Mesh> _model = INVALID_HANDLE<Mesh>;
-            bool _modelWasCached = false;
+            std::shared_ptr<AddedNode> _node; ///< Null for a cancelled request that still has to release its resource
+            ResourcePreload<Mesh>      _model;
+            ResourcePreload<Terrain>   _terrain;
             bool _add = true; ///< False for Undo
         };
 
         [[nodiscard]] std::shared_ptr<AddedNode> createFromTemplate( NodeKind kind, I64 parentGUID ) const;
         void queueAdd( const std::shared_ptr<AddedNode>& added );
-        /// Returns false while the request waits for its model
+        /// Returns false while the request waits for its resource
         [[nodiscard]] bool processRequest( Scene& scene, Request& request );
-        /// Returns false while the model still loads
-        [[nodiscard]] static bool ReleaseModel( Request& request );
+        /// Returns false while the resource still loads
+        [[nodiscard]] static bool ReleaseResource( Request& request );
         void addNode( Scene& scene, const std::shared_ptr<AddedNode>& added );
         void removeNode( Scene& scene, AddedNode& added );
         void registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added );
