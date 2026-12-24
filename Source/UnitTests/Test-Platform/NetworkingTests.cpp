@@ -1,10 +1,12 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "TemporaryDirectory.h"
 
+#include "Core/Headers/Configuration.h"
 #include "Networking/Headers/Client.h"
 #include "Networking/Headers/Connection.h"
 #include "Networking/Headers/Server.h"
 #include <boost/asio/ip/tcp.hpp>
+#include <boost/asio/ip/udp.hpp>
 #include <boost/asio/executor_work_guard.hpp>
 #include <boost/asio/post.hpp>
 #include <boost/asio/read.hpp>
@@ -454,6 +456,90 @@ namespace Divide::Networking
             boost::asio::ip::tcp::socket _socket;
         };
 
+        /// One end is a connection under test, the other a plain socket. Runs on the calling thread only
+        struct ConnectionPair
+        {
+            explicit ConnectionPair( const Connection::Owner owner )
+                : _peer( _context )
+            {
+                using boost::asio::ip::tcp;
+                tcp::acceptor acceptor( _context, tcp::endpoint( boost::asio::ip::address_v4::loopback(), 0 ) );
+                const tcp::endpoint endpoint = acceptor.local_endpoint();
+                tcp::socket socket( _context );
+                if ( owner == Connection::Owner::SERVER )
+                {
+                    _peer.connect( endpoint );
+                    acceptor.accept( socket );
+                    _connection = std::make_shared<Connection>( owner, _context, MOV( socket ), _incoming );
+                    _connection->connectToClient();
+                }
+                else
+                {
+                    _connection = std::make_shared<Connection>( owner, _context, MOV( socket ), _incoming );
+                    _connection->connectToServer( tcp::resolver( _context ).resolve( endpoint.address().to_string(), std::to_string( endpoint.port() ) ) );
+                    acceptor.accept( _peer );
+                }
+            }
+
+            ~ConnectionPair()
+            {
+                _connection->closeNow();
+            }
+
+            /// Sends a header and a body from the peer, then runs until the connection has a packet or closes
+            void receive( const OPCodes opCode, const size_t announcedBytes, const std::string_view body )
+            {
+                const NetworkPacket::Header header{ ._byteLength = announcedBytes, ._opCode = opCode };
+                boost::asio::write( _peer, boost::asio::buffer( &header, sizeof( header ) ) );
+                boost::asio::async_write( _peer, boost::asio::buffer( body.data(), body.size() ), []( const boost::system::error_code, const size_t ) {} );
+
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while ( _incoming.empty() && !isClosed() && _context.run_one_until( deadline ) != 0u )
+                {
+                }
+            }
+
+            [[nodiscard]] bool isClosed() const
+            {
+                return _connection->waitUntilClosed( std::chrono::milliseconds{ 0 } );
+            }
+
+            boost::asio::io_context _context;
+            boost::asio::ip::tcp::socket _peer;
+            OwnedPacketQueue _incoming;
+            std::shared_ptr<Connection> _connection;
+        };
+
+        /// The address other machines would use for this one, if it has a network
+        [[nodiscard]] std::optional<boost::asio::ip::address> NetworkAddress()
+        {
+            // Connecting a datagram socket only picks an interface. Nothing is sent to this address, which is reserved for documentation
+            boost::asio::io_context context;
+            boost::asio::ip::udp::socket socket( context );
+            boost::system::error_code error;
+            socket.open( boost::asio::ip::udp::v4(), error );
+            if ( !error )
+            {
+                socket.connect( { boost::asio::ip::make_address( "192.0.2.1" ), 9u }, error );
+            }
+            const boost::asio::ip::udp::endpoint endpoint = error ? boost::asio::ip::udp::endpoint{} : socket.local_endpoint( error );
+            if ( error || endpoint.address().is_unspecified() || endpoint.address().is_loopback() )
+            {
+                return std::nullopt;
+            }
+            return endpoint.address();
+        }
+
+        [[nodiscard]] bool CanConnect( const boost::asio::ip::address& address, const U16 port )
+        {
+            boost::asio::io_context context;
+            boost::asio::ip::tcp::socket socket( context );
+            bool isConnected = false;
+            socket.async_connect( { address, port }, [&isConnected]( const boost::system::error_code error ) { isConnected = !error; } );
+            context.run_for( std::chrono::seconds{ 5 } );
+            return isConnected;
+        }
+
         /// Waits until packets have reached the server, without processing them
         [[nodiscard]] bool WaitForPackets( FileServer& server, const size_t count )
         {
@@ -464,6 +550,54 @@ namespace Divide::Networking
             }
             return server.pendingPackets() == count;
         }
+
+        /// Runs the console, which tests otherwise leave stopped, and counts the error lines that reach it
+        class ErrorLineCounter
+        {
+        public:
+            ErrorLineCounter()
+            {
+#if defined(IS_WINDOWS_BUILD)
+                constexpr std::string_view nullDevice = "NUL";
+#else
+                constexpr std::string_view nullDevice = "/dev/null";
+#endif
+                std::streambuf* const out = std::cout.rdbuf();
+                std::streambuf* const err = std::cerr.rdbuf();
+                Console::Start( ResourcePath{}, nullDevice, nullDevice, false );
+                std::cout.rdbuf( out );
+                std::cerr.rdbuf( err );
+                Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, false );
+                _callback = Console::BindConsoleOutput( [this]( const Console::OutputEntry& entry )
+                {
+                    if ( entry._type == Console::EntryType::ERR )
+                    {
+                        _lines.fetch_add( 1u );
+                    }
+                } );
+            }
+
+            ~ErrorLineCounter()
+            {
+                const bool unbound = Console::UnbindConsoleOutput( _callback );
+                DIVIDE_UNUSED( unbound );
+                // Puts the default flags back too
+                Console::Stop();
+            }
+
+            ErrorLineCounter( const ErrorLineCounter& ) = delete;
+            ErrorLineCounter& operator=( const ErrorLineCounter& ) = delete;
+
+            [[nodiscard]] U32 count() const
+            {
+                Console::Flush();
+                return _lines.load();
+            }
+
+        private:
+            size_t _callback = SIZE_MAX;
+            std::atomic<U32> _lines{ 0u };
+        };
 
         /// The number of a client's first request
         constexpr U32 FIRST_REQUEST_ID = 1u;
@@ -542,27 +676,7 @@ namespace Divide::Networking
         platformInitRunListener::LocalizationScope localization;
         using boost::asio::ip::tcp;
 
-#if defined(IS_WINDOWS_BUILD)
-        constexpr std::string_view nullDevice = "NUL";
-#else
-        constexpr std::string_view nullDevice = "/dev/null";
-#endif
-        auto* out = std::cout.rdbuf();
-        auto* err = std::cerr.rdbuf();
-        Console::Start(ResourcePath{}, nullDevice, nullDevice, false);
-        std::cout.rdbuf(out);
-        std::cerr.rdbuf(err);
-        SCOPE_EXIT { Console::Stop(); };
-        const Console::ScopedFlags flags{0u, to_U32(to_base(Console::Flags::PRINT_TO_STD_CONSOLE))};
-        size_t errors = 0u;
-        size_t callback = Console::BindConsoleOutput([&errors](const Console::OutputEntry& entry)
-        {
-            if (entry._type == Console::EntryType::ERR)
-            {
-                ++errors;
-            }
-        });
-        SCOPE_EXIT { (void)Console::UnbindConsoleOutput(callback); };
+        const ErrorLineCounter errors;
 
         boost::asio::io_context context;
         tcp::acceptor acceptor(context, tcp::endpoint(boost::asio::ip::address_v4::loopback(), 0));
@@ -656,8 +770,7 @@ namespace Divide::Networking
 
         REQUIRE(sentFin);
         CHECK(connection->waitUntilClosed(std::chrono::milliseconds{ 0 }));
-        Console::Flush();
-        CHECK(errors == (sendPartialHeader ? 1u : 0u));
+        CHECK(errors.count() == (sendPartialHeader ? 1u : 0u));
     }
 
     TEST_CASE("Disconnect from a stalled peer completes after a bounded wait", "[networking_tests]")
@@ -938,8 +1051,17 @@ namespace Divide::Networking
         }
         REQUIRE( client.pendingPackets() == 1u );
 
-        // The first heartbeat makes the server send its unrequested files
-        REQUIRE( UpdateUntil( server, client, [&]() { return server._injected.empty(); } ) );
+        // The first heartbeat makes the server send its unrequested files. They must arrive before the first request, because the client
+        // counts any file packet as the answer to one
+        const size_t unrequested = server._injected.size();
+        client.update();
+        while ( client.pendingPackets() < unrequested && std::chrono::steady_clock::now() < deadline )
+        {
+            server.update();
+            std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+        }
+        REQUIRE( client.pendingPackets() == unrequested );
+        client.update();
 
         CHECK_FALSE( client.requestFile( ResourcePath{ ".." }, "server.xml" ) );
         CHECK_FALSE( client.requestFile( ResourcePath{}, "script.luau" ) );
@@ -1434,5 +1556,360 @@ namespace Divide::Networking
         REQUIRE( counts->_dropped == 1u );
         const RawPeer replacement( port );
         CHECK( server.waitForConnections( limit + 1u, timeout ) );
+    }
+
+    TEST_CASE( "A connection closes on a packet header it cannot trust", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        // The rest of the game range stays unregistered
+        constexpr U16 gamePacket = Config::Networking::FIRST_GAME_OPCODE + 1u;
+        REQUIRE( RegisterGamePacket( gamePacket, PacketSender::CLIENT, 8u ) );
+
+        struct Case
+        {
+            Connection::Owner _receiver;
+            U16 _opCode;
+            size_t _bodyBytes;
+            U32 _expectedFiles;
+            bool _isAccepted;
+        };
+
+        constexpr size_t maxBody = Config::Networking::MAX_PACKET_BODY_BYTES;
+        constexpr size_t maxFile = Config::Networking::MAX_FILE_PACKET_BODY_BYTES;
+        constexpr auto server    = Connection::Owner::SERVER;
+        constexpr auto client    = Connection::Owner::CLIENT;
+        const auto [receiver, opCode, bodyBytes, expectedFiles, isAccepted] = GENERATE_COPY( values<Case>( {
+            { server, to_base( OPCodes::MSG_NOP ), maxBody, 0u, true },
+            { client, to_base( OPCodes::MSG_NOP ), maxBody, 0u, true },
+            { client, to_base( OPCodes::SMSG_SEND_FILE ), maxFile, 1u, true },
+            { client, to_base( OPCodes::SMSG_SEND_FILE ), maxBody, 0u, true },
+            { server, gamePacket, 8u, 0u, true },
+            { server, to_base( OPCodes::MSG_NOP ), maxBody + 1u, 0u, false },
+            { client, to_base( OPCodes::MSG_NOP ), maxBody + 1u, 1u, false },
+            { client, to_base( OPCodes::MSG_NOP ), SIZE_MAX, 0u, false },
+            { client, to_base( OPCodes::SMSG_SEND_FILE ), maxFile + 1u, 1u, false },
+            { client, to_base( OPCodes::SMSG_SEND_FILE ), maxBody + 1u, 0u, false },
+            { server, to_base( OPCodes::SMSG_SEND_FILE ), 0u, 0u, false },
+            { server, to_base( OPCodes::SMSG_ACCEPT ), 0u, 0u, false },
+            { client, to_base( OPCodes::CMSG_PING ), 8u, 0u, false },
+            { server, gamePacket, 9u, 0u, false },
+            { client, gamePacket, 8u, 0u, false },
+            { server, U16{ gamePacket + 1u }, 0u, 0u, false },
+            { server, to_base( OPCodes::COUNT ), 0u, 0u, false },
+            { client, to_base( OPCodes::COUNT ), 0u, 0u, false },
+            { client, U16_MAX, 0u, 0u, false } } ) );
+        CAPTURE( to_base( receiver ), opCode, bodyBytes, expectedFiles );
+
+        ConnectionPair pair( receiver );
+        for ( U32 i = 0u; i < expectedFiles; ++i )
+        {
+            pair._connection->expectFile();
+        }
+        const std::string body( isAccepted ? bodyBytes : 0u, 'x' );
+        pair.receive( static_cast<OPCodes>( opCode ), bodyBytes, body );
+
+        CHECK( pair._incoming.empty() != isAccepted );
+        CHECK( pair.isClosed() != isAccepted );
+        CHECK( pair._connection->isConnected() == isAccepted );
+        if ( isAccepted && !pair._incoming.empty() )
+        {
+            CHECK( pair._incoming.pop_front()._msg.body().bufferSize() == bodyBytes );
+        }
+    }
+
+    TEST_CASE( "Each file request lets one large packet in", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        constexpr size_t largeBody = Config::Networking::MAX_PACKET_BODY_BYTES + 1u;
+        const std::string body( largeBody, 'x' );
+        ConnectionPair pair( Connection::Owner::CLIENT );
+        pair._connection->expectFile();
+        pair._connection->expectFile();
+
+        // A refusal answers a request too
+        pair.receive( OPCodes::SMSG_SEND_FILE, 1u, "x" );
+        REQUIRE_FALSE( pair._incoming.empty() );
+        CHECK( pair._incoming.pop_front()._msg.body().bufferSize() == 1u );
+        pair.receive( OPCodes::SMSG_SEND_FILE, largeBody, body );
+        REQUIRE_FALSE( pair._incoming.empty() );
+        CHECK( pair._incoming.pop_front()._msg.body().bufferSize() == largeBody );
+        CHECK_FALSE( pair.isClosed() );
+
+        pair.receive( OPCodes::SMSG_SEND_FILE, largeBody, {} );
+        CHECK( pair._incoming.empty() );
+        CHECK( pair.isClosed() );
+    }
+
+    TEST_CASE( "A connection closes when too many of its packets wait", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        constexpr U32 limit = Config::Networking::MAX_WAITING_PACKETS;
+        for ( const Connection::Owner owner : { Connection::Owner::SERVER, Connection::Owner::CLIENT } )
+        {
+            CAPTURE( to_base( owner ) );
+            ConnectionPair pair( owner );
+            const NetworkPacket::Header header{ ._byteLength = 0u, ._opCode = OPCodes::MSG_NOP };
+            const vector<NetworkPacket::Header> headers( limit, header );
+            const auto runUntil = [&pair]( const auto& condition )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while ( !condition() && pair._context.run_one_until( deadline ) != 0u )
+                {
+                }
+            };
+            boost::asio::async_write( pair._peer, boost::asio::buffer( headers.data(), headers.size() * sizeof( header ) ), []( const boost::system::error_code, const size_t ) {} );
+            runUntil( [&pair]() { return pair._incoming.count() == limit || pair.isClosed(); } );
+            CHECK( pair._incoming.count() == limit );
+            CHECK_FALSE( pair.isClosed() );
+
+            // Taking one packet makes room for one
+            pair._incoming.pop_front();
+            pair._connection->onPacketTaken();
+            boost::asio::write( pair._peer, boost::asio::buffer( headers.data(), 2u * sizeof( header ) ) );
+            runUntil( [&pair]() { return pair.isClosed(); } );
+            CHECK( pair.isClosed() );
+            CHECK( pair._incoming.count() == limit );
+        }
+    }
+
+    TEST_CASE( "Handled packets no longer count as waiting", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-waiting-packets" );
+        FileServer server;
+        REQUIRE( server.start() );
+        const NetworkPacket packet{ OPCodes::MSG_NOP };
+        constexpr size_t perRound = Config::Networking::MAX_WAITING_PACKETS / 2u;
+
+        // More than the limit in total, but never at once
+        RawPeer peer( server.port() );
+        for ( U32 round = 0u; round < 3u; ++round )
+        {
+            for ( size_t i = 0u; i < perRound; ++i )
+            {
+                peer.send( packet );
+            }
+            REQUIRE( WaitForPackets( server, perRound ) );
+            server.update();
+        }
+        NetworkPacket ping{ OPCodes::CMSG_PING };
+        ping << D64{ 1. };
+        peer.send( ping );
+        CHECK( peer.receive( server )._opCode == OPCodes::SMSG_ACCEPT );
+        CHECK( peer.receive( server )._opCode == OPCodes::SMSG_PONG );
+
+        FileClient client;
+        client.sceneFolder( directory._path, SCENE_ID );
+        REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+        REQUIRE( UpdateUntil( server, client, [&]() { return client.isConnected(); } ) );
+        for ( U32 round = 0u; round < 3u; ++round )
+        {
+            server._injected.assign( perRound, packet );
+            REQUIRE( client.requestFile( ResourcePath{}, Util::StringFormat( "{}.txt", round ) ) );
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( client.pendingPackets() < perRound && std::chrono::steady_clock::now() < deadline )
+            {
+                server.update();
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            REQUIRE( client.pendingPackets() >= perRound );
+            client.update();
+        }
+        CHECK( client.isConnected() );
+        client.disconnect();
+        server.stop();
+    }
+
+    TEST_CASE( "Games register their packets once and only in their own range", "[networking_tests][packet_limits]" )
+    {
+        constexpr U16 first      = Config::Networking::FIRST_GAME_OPCODE;
+        constexpr U16 last       = to_U16( first + Config::Networking::MAX_GAME_OPCODES - 1u );
+        constexpr size_t maxBody = Config::Networking::MAX_PACKET_BODY_BYTES;
+
+        CHECK_FALSE( RegisterGamePacket( to_base( OPCodes::SMSG_SEND_FILE ), PacketSender::ANY ) );
+        CHECK_FALSE( RegisterGamePacket( first - 1u, PacketSender::ANY ) );
+        CHECK_FALSE( RegisterGamePacket( last + 1u, PacketSender::ANY ) );
+        CHECK_FALSE( RegisterGamePacket( last, PacketSender::ANY, maxBody + 1u ) );
+        CHECK_FALSE( MaxPacketBodyBytes( static_cast<OPCodes>( last ), PacketSender::SERVER ).has_value() );
+
+        REQUIRE( RegisterGamePacket( last, PacketSender::SERVER ) );
+        CHECK( MaxPacketBodyBytes( static_cast<OPCodes>( last ), PacketSender::SERVER ) == std::optional<size_t>{ maxBody } );
+        CHECK_FALSE( MaxPacketBodyBytes( static_cast<OPCodes>( last ), PacketSender::CLIENT ).has_value() );
+
+        // A scene that loads again registers again
+        CHECK( RegisterGamePacket( last, PacketSender::SERVER ) );
+        CHECK_FALSE( RegisterGamePacket( last, PacketSender::ANY ) );
+        CHECK_FALSE( RegisterGamePacket( last, PacketSender::SERVER, 1u ) );
+        CHECK( MaxPacketBodyBytes( static_cast<OPCodes>( last ), PacketSender::SERVER ) == std::optional<size_t>{ maxBody } );
+    }
+
+    TEST_CASE( "Truncated packets are dropped and later ones still work", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-truncated-packets" );
+        WriteBinary( directory._path, "scene.xml", "scene" );
+        FileServer server;
+        server.sceneFolder( directory._path, SCENE_ID );
+        REQUIRE( server.start() );
+
+        RawPeer peer( server.port() );
+        const auto sendRaw = [&peer]( const OPCodes opCode, const std::string_view body )
+        {
+            NetworkPacket packet{ opCode };
+            for ( const char c : body )
+            {
+                packet << c;
+            }
+            peer.send( packet );
+        };
+
+        // None of these may be answered. The full ping before the empty one checks that a body is not used twice
+        sendRaw( OPCodes::CMSG_PING, "1234567" );
+        sendRaw( OPCodes::CMSG_REQUEST_FILE, "" );
+        sendRaw( OPCodes::CMSG_REQUEST_FILE, "nodes" );
+        sendRaw( OPCodes::CMSG_REQUEST_FILE, std::string_view{ "123412345678\0scene.xml", 22u } );
+        sendRaw( OPCodes::CMSG_ENTITY_UPDATE, "12345678901" );
+        sendRaw( OPCodes::CMSG_HEARTBEAT, "" );
+        sendRaw( OPCodes::CMSG_PING, "12345678" );
+        sendRaw( OPCodes::CMSG_PING, "" );
+        peer.requestFile( "", "scene.xml" );
+
+        vector<OPCodes> replies;
+        while ( replies.empty() || ( replies.back() != OPCodes::SMSG_SEND_FILE && replies.back() != OPCodes::COUNT ) )
+        {
+            replies.push_back( peer.receive( server )._opCode );
+        }
+        CHECK( replies == vector<OPCodes>{ OPCodes::SMSG_ACCEPT, OPCodes::SMSG_PONG, OPCodes::SMSG_SEND_FILE } );
+    }
+
+    TEST_CASE( "A connection logs only its first malformed packet", "[networking_tests][packet_limits]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const TemporaryDirectory directory( "divide-malformed-packet-log" );
+        const ResourcePath received = directory._path / "client" / Config::Networking::RECEIVED_FOLDER_NAME;
+        WriteBinary( directory._path / "server", "file.txt", "file" );
+        FileServer server;
+        server.sceneFolder( directory._path / "server", SCENE_ID );
+        REQUIRE( server.start() );
+        constexpr U32 rounds = 3u;
+
+        SECTION( "Server" )
+        {
+            // The folder lacks its terminator, so it takes in the whole file name and leaves none
+            NetworkPacket cutOffFolder{ OPCodes::CMSG_REQUEST_FILE };
+            cutOffFolder << RawPeer::REQUEST_ID;
+            cutOffFolder << SCENE_ID;
+            for ( const char c : std::string_view{ "props" } )
+            {
+                cutOffFolder << c;
+            }
+            cutOffFolder << string{ "file.txt" };
+
+            const ErrorLineCounter errors;
+            for ( U32 connection = 1u; connection <= 2u; ++connection )
+            {
+                RawPeer peer( server.port() );
+                for ( U32 round = 0u; round < rounds; ++round )
+                {
+                    peer.send( cutOffFolder );
+                    for ( const OPCodes opCode : { OPCodes::CMSG_HEARTBEAT, OPCodes::CMSG_PING, OPCodes::CMSG_ENTITY_UPDATE, OPCodes::CMSG_REQUEST_FILE } )
+                    {
+                        peer.send( NetworkPacket{ opCode } );
+                    }
+                }
+                NetworkPacket ping{ OPCodes::CMSG_PING };
+                ping << D64{ 1. };
+                peer.send( ping );
+                peer.requestFile( "", "file.txt" );
+
+                CHECK( peer.receive( server )._opCode == OPCodes::SMSG_ACCEPT );
+                CHECK( peer.receive( server )._opCode == OPCodes::SMSG_PONG );
+                CHECK( peer.receiveFile( server ).ends_with( "file" ) );
+                CHECK( errors.count() == connection );
+            }
+        }
+
+        SECTION( "Client" )
+        {
+            for ( U32 round = 0u; round < rounds; ++round )
+            {
+                for ( const OPCodes opCode : { OPCodes::SMSG_PONG, OPCodes::SMSG_MSG, OPCodes::SMSG_ENTITY_UPDATE, OPCodes::SMSG_SEND_FILE } )
+                {
+                    server._injected.emplace_back( opCode );
+                }
+            }
+
+            const ErrorLineCounter errors;
+            FileClient client;
+            client.sceneFolder( directory._path / "client", SCENE_ID );
+            REQUIRE( client.connect( LocalHostAddress, server.port() ) );
+            REQUIRE( UpdateUntil( server, client, [&]() { return server._injected.empty(); } ) );
+            // Packets arrive in order, so the malformed ones were processed before this file is here
+            REQUIRE( client.requestFile( ResourcePath{}, "file.txt" ) );
+            REQUIRE( UpdateUntil( server, client, [&]() { return fileExists( received, "file.txt" ); } ) );
+            CHECK( errors.count() == 1u );
+            client.disconnect();
+        }
+
+        SECTION( "Other buffers log their own failed reads" )
+        {
+            const ErrorLineCounter errors;
+            for ( U32 i = 1u; i <= 2u; ++i )
+            {
+                ByteBuffer buffer;
+                U32 value = 0u;
+                buffer >> value;
+                buffer >> value;
+                CHECK( buffer.readFailed() );
+                CHECK( errors.count() == i );
+            }
+        }
+        server.stop();
+    }
+
+    TEST_CASE( "A server accepts only local connections unless told otherwise", "[networking_tests][packet_limits]" )
+    {
+        struct ScopedServer final : Server
+        {
+            using Server::Server;
+
+            [[nodiscard]] boost::asio::ip::tcp::endpoint endpoint() const
+            {
+                return _asioAcceptor.local_endpoint();
+            }
+        };
+
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+        const boost::asio::ip::address loopback = boost::asio::ip::address_v4::loopback();
+        CHECK_FALSE( Configuration{}.allowRemoteConnections );
+
+        // The operating system completes connections while the acceptor is open, so neither server has to start
+        const ScopedServer local( 0u );
+        const ScopedServer remote( 0u, ListenScope::ALL_INTERFACES );
+        CHECK( local.endpoint().address().is_loopback() );
+        CHECK( remote.endpoint().address().is_unspecified() );
+        CHECK( CanConnect( loopback, local.endpoint().port() ) );
+        CHECK( CanConnect( loopback, remote.endpoint().port() ) );
+
+        const std::optional<boost::asio::ip::address> address = NetworkAddress();
+        if ( !address.has_value() )
+        {
+            SKIP( "This machine has no network address besides loopback" );
+        }
+        CHECK_FALSE( CanConnect( *address, local.endpoint().port() ) );
+        CHECK( CanConnect( *address, remote.endpoint().port() ) );
     }
 }
