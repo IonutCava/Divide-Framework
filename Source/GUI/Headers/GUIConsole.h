@@ -56,9 +56,7 @@ class GUIConsole final : public PlatformContextComponent {
     ~GUIConsole() override;
 
     void setVisible(bool visible);
-    /// Shows or hides the console for the key that asked for it, or KC_UNASSIGNED
     void toggle(Input::KeyCode key);
-    /// True for the key that opened the console, while it is open. It closes the console even in the middle of a command.
     [[nodiscard]] bool closesWith(Input::KeyCode key) const;
     bool isVisible() const;
 
@@ -88,8 +86,7 @@ class GUIConsole final : public PlatformContextComponent {
     CEGUI::Listbox* _outputWindow;
     std::unique_ptr<GUIConsoleCommandParser> _cmdParser;
     CEGUI::Window* _consoleWindow;
-    /// The command being typed
-    CEGUI::String _inputBuffer;
+    CEGUI::String _inputBuffer; // the command being typed
     std::deque<CEGUI::String> _inputHistory;
     I16 _inputHistoryIndex;
     Input::KeyCode _toggleKey{ Input::KeyCode::KC_UNASSIGNED };

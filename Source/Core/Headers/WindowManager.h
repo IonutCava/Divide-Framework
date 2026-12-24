@@ -123,10 +123,7 @@ public:
 
     static void ToggleRelativeMouseMode(const DisplayWindow* window, bool state) noexcept;
     static bool IsRelativeMouseMode(const DisplayWindow* window) noexcept;
-    /// Typed characters arrive as text events only while text input is on for the window. On some platforms this also
-    /// shows a screen keyboard or an input method, so ask for it only while one of the consumer's text fields has focus.
-    /// Applies to the focused window, or the main window if none has focus. Call it every frame: that follows focus
-    /// changes and retries what SDL refused.
+    /// Can show a screen keyboard. Call it every frame: that follows focus changes and retries what SDL refused.
     void requestTextInput(InputConsumerType consumer, bool state);
 
     static bool SetCursorPosition(const DisplayWindow* window, I32 x, I32 y) noexcept;
@@ -174,7 +171,6 @@ protected:
 
     static void DestroyAPISettings(DisplayWindow* window) noexcept;
 
-    /// Returns false if SDL refused the change, logging why when logFailure is set. Stopping on a missing window succeeds.
     [[nodiscard]] static bool SetTextInput(const DisplayWindow* window, bool state, bool logFailure) noexcept;
 
 protected:

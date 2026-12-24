@@ -11,14 +11,11 @@
 
 namespace Divide
 {
-    /// Tracks which window each input consumer needs typed characters from. Consumers can share a window, so text input
-    /// stays on until the last one that asked for it lets go.
+    /// Text input of a window stays on until the last consumer that asked for it lets go
     class TextInputRequests
     {
     public:
-        /// Moves the consumer's request to windowID; 0 withdraws it. setTextInput( windowID, state, logFailure ) returns
-        /// false if the change was refused. The request then stays incomplete, so the same call next frame retries it.
-        /// Only the first failure in a row asks to be logged.
+        /// windowID 0 withdraws the request. Call it every frame: that retries a change setTextInput refused.
         template <typename SetTextInput>
         void update( const InputConsumerType consumer, const U32 windowID, SetTextInput&& setTextInput )
         {
@@ -49,7 +46,6 @@ namespace Divide
     private:
         struct Request
         {
-            /// The window text input is on for; 0 for none
             U32  _windowID  = 0u;
             bool _hasFailed = false;
         };

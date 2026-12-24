@@ -201,7 +201,6 @@ CEGUI::Window* CEGUIInput::focusedEditBox() const
         return nullptr;
     }
 
-    // CEGUI sends characters to the innermost active window, below the modal window if there is one
     CEGUI::Window* const modalWindow = context->getModalWindow();
     CEGUI::Window* const target = (modalWindow != nullptr ? modalWindow : context->getRootWindow())->getActiveChild();
     if (target == nullptr || !target->isEffectiveVisible() || target->isEffectiveDisabled())
@@ -239,7 +238,7 @@ bool CEGUIInput::injectKey(const bool pressed, const Input::KeyEvent& evt)
     }
     else
     {
-        // Edit boxes act on key presses but ignore releases, so a repeat has to stop whether or not CEGUI wants this one
+        // Edit boxes ignore releases, but the repeat still has to stop
         end(evt);
         consumed = _parent.getCEGUIContext()->injectKeyUp(CEGUIKey);
     }
@@ -277,7 +276,6 @@ bool CEGUIInput::onKeyInternal(Input::KeyEvent& argInOut)
         return _keyRouting.route(key, pressed, true);
     }
 
-    // What is typed must not also move a player. Only the keyboard is held back: gamepads keep working.
     const bool handled = injectKey(pressed, argInOut);
     return _keyRouting.route(key, pressed, handled || (pressed && editBox != nullptr));
 }
@@ -287,7 +285,7 @@ bool CEGUIInput::onLockedOutKey(Input::KeyEvent& argInOut)
     const bool pressed = argInOut._state == Input::InputState::PRESSED;
     if (!pressed)
     {
-        // CEGUI saw the press before the lock started; without the release the key keeps repeating and modifiers stay held
+        // CEGUI saw the press before the lock started
         auto ret = injectKey(false, argInOut);
         DIVIDE_UNUSED(ret);
     }
@@ -394,10 +392,8 @@ bool CEGUIInput::onTextInputInternal(Input::TextInputEvent& argInOut)
         return true;
     }
 
-    // An edit box keeps what is typed into it, even characters it rejects
     bool consumed = isEditBoxFocused();
 
-    // Later consumers need the start of the text if nothing here takes it
     const char* text = argInOut._utf8Text;
     Uint32 codePoint = 0u;
     while ((codePoint = SDL_StepUTF8(&text, NULL)) != 0)

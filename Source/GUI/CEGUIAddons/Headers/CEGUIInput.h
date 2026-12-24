@@ -54,7 +54,6 @@ class CEGUIInput final : public Input::InputAggregatorInterface,
    public:
     explicit CEGUIInput(GUI& parent) noexcept;
     void init(const Configuration& config) noexcept;
-    /// True while typed characters would go to a visible edit box that accepts them
     [[nodiscard]] bool isEditBoxFocused() const;
     void releaseEditBoxFocus();
 
@@ -75,9 +74,7 @@ class CEGUIInput final : public Input::InputAggregatorInterface,
     GUI& _parent;
     KeyRouting _keyRouting{};
     bool _enabled{ false };
-    /// The last key pressed is not for the edit box, and neither is the character it types
-    bool _ignoreText{ false };
-    /// The visible edit box that typed characters would go to, or nullptr
+    bool _ignoreText{ false }; // the last key pressed closes the console
     [[nodiscard]] CEGUI::Window* focusedEditBox() const;
     /// Called on key events: return true if the input was consumed
     bool injectKey(bool pressed, const Input::KeyEvent& evt);

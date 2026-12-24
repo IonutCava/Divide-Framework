@@ -112,7 +112,6 @@ class GUI final : public GUIInterface,
         [[nodiscard]] CEGUI::Window* rootSheet() const noexcept { return _rootSheet; }
         [[nodiscard]] GUIMessageBox* getDefaultMessageBox() const noexcept { return _defaultMsgBox.get(); }
         void setCursorPosition( I32 x, I32 y );
-        /// Takes the keyboard away from the edit box being typed into, if there is one
         void releaseEditBoxFocus();
         /// Provides direct access to the CEGUI context. Used by plugins  (e.g. GUIConsole, GUIInput, etc)
         [[nodiscard]] CEGUI::GUIContext* getCEGUIContext() noexcept;

@@ -2333,7 +2333,7 @@ namespace Divide
                 updateEditorFocus();
             }
 
-            // The game's interface does not see clicks on the editor's windows, so its edit box would keep the keyboard
+            // CEGUI does not see clicks on the editor's windows
             if ( !_windowFocusState._focusedScenePreview )
             {
                 _context.gui().releaseEditBoxFocus();

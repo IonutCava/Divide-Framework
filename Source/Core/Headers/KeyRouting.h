@@ -10,8 +10,7 @@
 
 namespace Divide
 {
-    /// Gives every held key one owner. The first press decides whether this consumer keeps the key; its repeats and its
-    /// release follow, even if focus moved in between. Without that, a key held while focus changes sticks for one side.
+    /// The first press of a key decides who owns it until its release, even if focus moves in between
     class KeyRouting
     {
     public:
