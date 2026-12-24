@@ -53,6 +53,8 @@ namespace Divide
             { "SceneNode::loadEditorFieldsFromXML", "Sky XML saved by the editor loads back unchanged" },
             { "SceneNode::loadFromXML", "Water settings load from XML before graph insertion" },
             { "SceneNode::saveToXML", "Water settings load from XML before graph insertion" },
+            { "SceneState::LoadSceneReflectionSettings", "Scene reflection settings survive a save and load, and an empty set leaves no element" },
+            { "SceneState::SaveSceneReflectionSettings", "Scene reflection settings survive a save and load, and an empty set leaves no element" },
             { "Terrain::loadFromXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
             { "Terrain::saveToXML", "Saved terrain node vegetation settings survive until the vegetation exists" },
             { "TerrainDescriptor::LoadFromXML", "Terrain descriptors round-trip underwater blend tuning" },

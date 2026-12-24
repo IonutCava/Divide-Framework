@@ -34,6 +34,42 @@ namespace Divide
         fogNode.ensureChild( "fogColour" ).setAttribute( "b", fog._colourAndDensity.b );
     }
 
+    SceneReflectionSettings LoadSceneReflectionSettings( const XML::Node& sceneTree )
+    {
+        SceneReflectionSettings settings{};
+        const XML::Node reflection = sceneTree.child( "reflection" );
+        if ( !reflection )
+        {
+            return settings;
+        }
+
+        const XML::Node dynamicObjects = reflection.child( "includeDynamicObjects" );
+        settings._includeDynamicObjects = dynamicObjects.tryValue<bool>();
+        if ( dynamicObjects && !settings._includeDynamicObjects )
+        {
+            Console::warnfn( "Invalid scene reflection fields will inherit global settings." );
+        }
+        return settings;
+    }
+
+    void SaveSceneReflectionSettings( const XML::Node& sceneTree, const SceneReflectionSettings& settings )
+    {
+        if ( const XML::Node previous = sceneTree.child( "reflection" ) )
+        {
+            sceneTree.removeChild( previous );
+        }
+        if ( settings == SceneReflectionSettings{} )
+        {
+            return;
+        }
+
+        const XML::Node reflection = sceneTree.ensureChild( "reflection" );
+        if ( settings._includeDynamicObjects )
+        {
+            reflection.ensureChild( "includeDynamicObjects" ).setValue( *settings._includeDynamicObjects );
+        }
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();

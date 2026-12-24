@@ -1955,7 +1955,8 @@ namespace Divide
             U16 cullFlags = params._cullFlags;
             if ( _stage == RenderStage::REFLECTION )
             {
-                const auto& reflection = _context.context().config().rendering.reflection;
+                const auto& reflection                   = _context.context().config().rendering.reflection;
+                const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
                 if ( !reflection.includeGrass )
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_GRASS );
@@ -1964,7 +1965,7 @@ namespace Divide
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_TREES );
                 }
-                if ( !reflection.includeDynamicObjects )
+                if ( !sceneRenderState.reflectionSettings().includeDynamicObjects( reflection.includeDynamicObjects, static_cast<ReflectorType>( params._stagePass._variant ) ) )
                 {
                     cullFlags |= to_base( CullOptions::CULL_REFLECTION_DYNAMIC_OBJECTS );
                 }

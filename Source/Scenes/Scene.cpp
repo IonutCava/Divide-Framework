@@ -328,6 +328,7 @@ namespace Divide
 
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
+            SaveSceneReflectionSettings( pt, state()->renderState().reflectionSettings() );
             for ( U8 i = 0u; i < playerCount(); ++i )
             {
                 const Camera* camera = playerCamera( i, true );
@@ -406,6 +407,7 @@ namespace Divide
         {
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
+            state()->renderState().reflectionSettings( SceneReflectionSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
             loadMusicPlaylist( sceneLocation, "musicPlaylist.xml", this, config );
             return true;
@@ -426,6 +428,7 @@ namespace Divide
 
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
+        state()->renderState().reflectionSettings( LoadSceneReflectionSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
 
