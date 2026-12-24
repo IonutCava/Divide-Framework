@@ -72,6 +72,7 @@ namespace Divide
 
         class ProjectManagerScene;
         class ProjectManagerEditor;
+        class ProjectManagerTestAccess;
         class ProjectManagerKernel;
         class ProjectManagerRenderPass;
         class ProjectManagerSSRAccessor;
@@ -157,6 +158,7 @@ namespace Divide
     {
         friend class Attorney::ProjectScenePool;
         friend class Attorney::ProjectManagerProject;
+        friend class Attorney::ProjectManagerTestAccess;
 
       public:
          [[nodiscard]] static bool CreateNewProject( const ProjectID& projectID );
@@ -239,6 +241,7 @@ namespace Divide
 
         friend class Attorney::ProjectManagerScene;
         friend class Attorney::ProjectManagerEditor;
+        friend class Attorney::ProjectManagerTestAccess;
         friend class Attorney::ProjectManagerKernel;
         friend class Attorney::ProjectManagerRenderPass;
         friend class Attorney::ProjectManagerSSRAccessor;
@@ -345,6 +348,8 @@ namespace Divide
         [[nodiscard]] bool resetSelection( Scene* scene, PlayerIndex idx, bool resetIfLocked );
 
         void waitForSaveTask();
+        /// Queued by the autosave timer and by every save to the scene files. Stays queued while another save still writes
+        void saveQueuedSceneState();
 
     protected:
         [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;
@@ -359,8 +364,8 @@ namespace Divide
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
-        bool saveNode( const SceneGraphNode* targetNode ) const;
-        bool loadNode( SceneGraphNode* targetNode ) const;
+        bool saveNode( const SceneGraphNode* targetNode );
+        bool loadNode( SceneGraphNode* targetNode );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -517,12 +522,12 @@ namespace Divide
                 return manager->getEnvProbes();
             }
 
-            static bool saveNode( const Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
+            static bool saveNode( Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
             {
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( const Divide::ProjectManager* mgr, SceneGraphNode* targetNode )
+            static bool loadNode( Divide::ProjectManager* mgr, SceneGraphNode* targetNode )
             {
                 return mgr->loadNode( targetNode );
             }
