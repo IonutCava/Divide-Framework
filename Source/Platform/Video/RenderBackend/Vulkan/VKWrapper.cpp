@@ -2507,7 +2507,7 @@ namespace Divide
                 _pipelineCacheSaving.store( false, std::memory_order_release );
                 _pipelineCacheSaving.notify_all();
             } );
-            _context.context().taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task, TaskPriority::HIGH );
+            _context.context().taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
         }
     }
 
