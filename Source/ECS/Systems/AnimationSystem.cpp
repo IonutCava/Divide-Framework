@@ -91,6 +91,15 @@ namespace Divide {
 
         advanceBlendedPoses( dt );
 
+        ++_tick;
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            if ( comp->_livePose != nullptr )
+            {
+                comp->_livePose->advance( _tick );
+            }
+        }
+
         // The bounds system runs after this one, so the box and the drawn pose change in the same update
         for ( AnimationComponent* const comp : _componentCache )
         {

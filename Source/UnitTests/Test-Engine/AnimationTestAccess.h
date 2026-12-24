@@ -44,6 +44,21 @@ namespace Divide::Attorney
             return AnimationComponent::PlayLayerOnParts( parts, layer, name, settings );
         }
 
+        static bool SetPose( const std::span<AnimationComponent* const> parts, const std::span<const Animation::JointTransform> localPose )
+        {
+            return AnimationComponent::SetPoseOnParts( parts, localPose );
+        }
+
+        static void ClearPose( AnimationComponent& componentInOut )
+        {
+            componentInOut._livePose.reset();
+        }
+
+        [[nodiscard]] static std::span<const mat4<F32>> RenderedPalette( const AnimationComponent& component )
+        {
+            return component.renderedPalette();
+        }
+
         [[nodiscard]] static Animation::PoseKey RenderedPose( const AnimationComponent& component ) noexcept
         {
             return component.renderedPose();
