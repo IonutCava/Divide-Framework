@@ -57,7 +57,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Commands and pipeline state | [GFXDevice](../../Source/Platform/Video/GFXDevice.cpp) · [CommandBuffer](../../Source/Platform/Video/CommandBuffer.cpp) · [Pipeline](../../Source/Platform/Video/Pipeline.cpp) · [RenderStateBlock](../../Source/Platform/Video/RenderStateBlock.cpp) |
 | Shader sources, compilation and reflection | [GLSL](../../Assets/Shaders/glsl/) · [ShaderComputeQueue](../../Source/Geometry/Material/ShaderComputeQueue.cpp) · [ShaderProgram](../../Source/Platform/Video/Shaders/ShaderProgram.cpp) · [GLSLToSPIRV](../../Source/Platform/Video/Shaders/GLSLToSPIRV.cpp) |
 | Descriptors and shader data | [DescriptorSets](../../Source/Platform/Video/DescriptorSets.cpp) · [ShaderDataUploader](../../Source/Platform/Video/Shaders/ShaderDataUploader.cpp) · [SceneShaderData](../../Source/Scenes/SceneShaderData.cpp) |
-| Buffers, render targets and adapters | [Buffers](../../Source/Platform/Video/Buffers/) · [GFXRTPool](../../Source/Platform/Video/GFXRTPool.cpp) · [GPUAdapter](../../Source/Platform/Video/Headers/GPUAdapter.h) |
+| Buffers, render targets and adapters | [Buffers](../../Source/Platform/Video/Buffers/) · [GFXRTPool](../../Source/Platform/Video/GFXRTPool.cpp) · [Planar reflection and refraction targets](../../Source/Platform/Video/PlanarTargets.cpp) · [GPUAdapter](../../Source/Platform/Video/Headers/GPUAdapter.h) |
 | Backend-specific work | [Vulkan](../../Source/Platform/Video/RenderBackend/Vulkan/VKWrapper.cpp) · [vkDevice](../../Source/Platform/Video/RenderBackend/Vulkan/vkDevice.cpp) · [OpenGL](../../Source/Platform/Video/RenderBackend/OpenGL/GLWrapper.cpp) |
 
 ## Platform and editor

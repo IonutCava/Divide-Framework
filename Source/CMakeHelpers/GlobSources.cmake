@@ -654,6 +654,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/GPUCompletionGuard.h
                              Platform/Video/Headers/LockManager.h
                              Platform/Video/Headers/Pipeline.h
+                             Platform/Video/Headers/PlanarTargets.h
                              Platform/Video/Headers/PushConstants.h
                              Platform/Video/Headers/PushConstants.inl
                              Platform/Video/Headers/RenderAPIEnums.h
@@ -760,6 +761,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/IMPrimitive.cpp
                      Platform/Video/LockManager.cpp
                      Platform/Video/Pipeline.cpp
+                     Platform/Video/PlanarTargets.cpp
                      Platform/Video/PushConstants.cpp
                      Platform/Video/RenderPackage.cpp
                      Platform/Video/RenderPackageTable.cpp
@@ -1038,6 +1040,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
+                        UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
