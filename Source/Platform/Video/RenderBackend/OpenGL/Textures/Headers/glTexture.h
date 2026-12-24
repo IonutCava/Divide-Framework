@@ -53,6 +53,9 @@ class glTexture final : public Texture {
     [[nodiscard]] ImageReadbackData readData(U16 mipLevel, const PixelAlignment& pixelPackAlignment) const override;
 
     PROPERTY_R_IW( gl46core::GLuint, textureHandle, GL_NULL_HANDLE);
+    /// Goes up whenever the storage is recreated, for example by a resize. The GUID stays the same and GL reuses handles,
+    /// so neither tells whether a cached view still points at the current storage.
+    PROPERTY_R_IW( U32, storageRevision, 0u );
 
     static void Copy(const glTexture* source, U8 sourceSamples, const glTexture* destination, U8 destinationSamples, const CopyTexParams& params);
 
