@@ -1549,6 +1549,42 @@ namespace Divide
         CHECK( moved.casters().empty() );
     }
 
+    TEST_CASE( "Moved shadow casters refresh both the old and the new place", "[lighting][shadows]" )
+    {
+        struct Volume
+        {
+            BoundingSphere _volume;
+            bool _isStatic = false;
+        };
+
+        const BoundingSphere before{ float3{ 1.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere after{ float3{ 2.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere posed{ float3{ 3.f, 0.f, 0.f }, 1.f };
+
+        const std::array<MovedShadowCaster, 2u> casters
+        {
+            MovedShadowCaster{ ._volume = after, ._previousVolume = before, ._isStatic = true },
+            MovedShadowCaster{ ._volume = posed, ._poseInterpolates = true }
+        };
+
+        vector<Volume> pending{};
+        InterpolatingShadowCasters<vector<Volume>> interpolating{};
+        AppendMovedShadowCasters( pending, interpolating, casters );
+
+        REQUIRE( pending.size() == 3u );
+        CHECK( pending[0]._volume._sphere.center.x == 1.f );
+        CHECK( pending[0]._isStatic );
+        CHECK( pending[1]._volume._sphere.center.x == 2.f );
+        CHECK( pending[1]._isStatic );
+        CHECK( pending[2]._volume._sphere.center.x == 3.f );
+        CHECK_FALSE( pending[2]._isStatic );
+
+        // Only the caster whose pose interpolates is queued again for the next frame
+        interpolating.requeue( pending );
+        REQUIRE( pending.size() == 4u );
+        CHECK( pending[3]._volume._sphere.center.x == 3.f );
+    }
+
     TEST_CASE("Cluster light budgets always resolve to a valid limit", "[lighting][clusters]")
     {
         using namespace ClusteredLighting;

@@ -256,14 +256,7 @@ namespace Divide
         }
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        for ( const MovedShadowCaster& caster : casters )
-        {
-            _movedSceneVolumes.push_back( { caster._volume, caster._isStatic } );
-            if ( caster._poseInterpolates )
-            {
-                _interpolatingCasters.casterMoved( { caster._volume, caster._isStatic } );
-            }
-        }
+        AppendMovedShadowCasters( _movedSceneVolumes, _interpolatingCasters, casters );
     }
 
     void LightPool::onSimulationTick()
