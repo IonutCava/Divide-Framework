@@ -142,20 +142,20 @@ namespace Networking
         // Adds an item to back of Queue
         void push_back(T item)
         {
-            ScopedLock<Mutex> lock(muxQueue);
-            deqQueue.emplace_back(MOV(item));
-
-            UniqueLock<Mutex> ul(muxBlocking);
+            {
+                ScopedLock<Mutex> lock(muxQueue);
+                deqQueue.emplace_back(MOV(item));
+            }
             cvBlocking.notify_one();
         }
 
         // Adds an item to front of Queue
         void push_front(T item)
         {
-            ScopedLock<Mutex> lock(muxQueue);
-            deqQueue.emplace_front(MOV(item));
-
-            UniqueLock<Mutex> ul(muxBlocking);
+            {
+                ScopedLock<Mutex> lock(muxQueue);
+                deqQueue.emplace_front(MOV(item));
+            }
             cvBlocking.notify_one();
         }
 
@@ -180,20 +180,19 @@ namespace Networking
             deqQueue.clear();
         }
 
+        // Blocks until the queue has an item
         void wait()
         {
-            while (empty())
-            {
-                UniqueLock<Mutex> ul(muxBlocking);
-                cvBlocking.wait(ul);
-            }
+            // Checks under the lock that a push takes. Otherwise an item could arrive between the check and the wait, and its
+            // notification would wake nobody
+            UniqueLock<Mutex> lock(muxQueue);
+            cvBlocking.wait(lock, [this]() { return !deqQueue.empty(); });
         }
 
     protected:
         Mutex muxQueue;
         std::deque<T> deqQueue;
         std::condition_variable cvBlocking;
-        Mutex muxBlocking;
     };
 
     using PacketQueue = tsqueue<NetworkPacket>;
