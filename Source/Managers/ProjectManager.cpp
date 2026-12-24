@@ -69,7 +69,6 @@ namespace Divide
             temp._distanceToCameraSq = bComp == nullptr
                                            ? 0.f
                                            : bComp->getBoundingBox().nearestPoint( cameraEye ).distanceSquared( cameraEye );
-            // This traversal is serial. Detached subtrees are absent from the active scene count.
             nodesOut.reserveForAppend( 1u );
             nodesOut.append( temp );
         }

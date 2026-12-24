@@ -146,7 +146,6 @@ namespace Divide
         REQUIRE(state.setEnabled(true, configuredLimit));
         CHECK(configuredLimit == 240);
 
-        // Observing external caps must not rewrite them to the UI's editable range.
         configuredLimit = 480;
         state.observe(configuredLimit);
         CHECK(configuredLimit == 480);
@@ -373,7 +372,7 @@ namespace Divide
             CHECK(COMPARE(localFogColour, previous));
         }
 
-        // Without a getter, get() reads the stale frame-local after set() â€” why getters are required.
+        // Without a getter, get() reads the stale frame-local after set() — why getters are required.
         {
             F32 store = 0.25f;
             F32 local = store;

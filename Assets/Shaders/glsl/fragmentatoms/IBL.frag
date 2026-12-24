@@ -189,7 +189,6 @@ vec3 studioSoftBox( in vec2 uv, in vec2 centre, in vec2 halfSize, in float blur,
 
 vec3 studioEnvironment( in vec3 direction, in float roughness )
 {
-    // Project the studio lights onto an equirectangular environment.
     const vec3  d        = normalize( direction );
     const vec2  uv       = vec2( atan( d.x, d.z ) / ( 2.f * M_PI ) + 0.5f, asin( clamp( d.y, -1.f, 1.f ) ) / M_PI + 0.5f );
     const float blur     = 0.012f + roughness * 0.16f;

@@ -1779,7 +1779,6 @@ bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
         const bool locked = _inputConsumerLock.isLockedOut( inputConsumer._type );
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            // A preview release stays isolated even if the editor was hidden or locked out after the press.
             if ( inputConsumer._type == InputConsumerType::Editor && _platformContext.editor().routeIsolatedMouseButton( argInOut, locked ) )
             {
                 return true;

@@ -735,12 +735,10 @@ namespace Divide
         CHECK_FALSE( routing.owns( MB_Left, DEVICE_B ) );
         CHECK( routing.ownsAnyDevice( MB_Left ) );
 
-        // A second device outside the preview is not cancelled or hijacked by DEVICE_A's ownership.
         CHECK_FALSE( routing.route( MB_Left, true, false, false, DEVICE_B ) );
         CHECK_FALSE( routing.route( MB_Left, false, false, false, DEVICE_B ) );
         CHECK( routing.owns( MB_Left, DEVICE_A ) );
 
-        // Both devices can independently own buttons, and cancel() clears all devices.
         REQUIRE( routing.route( MB_Right, true, true, false, DEVICE_B ) );
         CHECK( routing.owns( MB_Right, DEVICE_B ) );
         CHECK( routing.ownsMotion( DEVICE_B ) );

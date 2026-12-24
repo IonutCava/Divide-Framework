@@ -2655,7 +2655,6 @@ namespace Divide
                 simulationPaused = _context.editor().simulationPaused();
                 if ( !_context.editor().hasFocus() )
                 {
-                    // The first drag motion may already be over a different panel.
                     _context.kernel().lockInputToConsumer( Kernel::InputConsumerType::Scene );
                 }
             }

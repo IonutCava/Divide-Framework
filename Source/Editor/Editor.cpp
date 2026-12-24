@@ -1986,7 +1986,6 @@ namespace Divide
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
         if ( nodes.empty() )
         {
-            // Pause and unrelated node removal reset scene selection, not the asset browser.
             if ( previewMeshNode() == nullptr )
             {
                 _previewNodeGUID = -1;
@@ -2414,7 +2413,6 @@ namespace Divide
 
     void PreviewMouseRouting::cancel() noexcept
     {
-        // A late release after focus loss must not become an unmatched scene pick.
         for ( DeviceState& entry : _devices )
         {
             if ( entry._active )
@@ -2487,7 +2485,6 @@ namespace Divide
                 {
                     updateEditorFocus();
                 }
-                // Keep the ImGui click on the same panel even if the cursor has since moved.
                 ctx.IO.AddMousePosEvent( position.x, position.y );
             }
             SendMouseButton( ctx, event.button(), pressed );

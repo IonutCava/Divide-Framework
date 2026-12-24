@@ -128,7 +128,6 @@ namespace Divide {
         SceneGraphNode* _previewMeshNode    = nullptr;
         bool            _clearPreviewQueued = false;
         bool            _discardPendingMesh = false;
-        // The directory tree is built once at init and outlives pending requests.
         const Directory* _requestedPreviewDir = nullptr;
         const File*      _selectedMesh        = nullptr;
 

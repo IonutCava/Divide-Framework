@@ -178,7 +178,6 @@ namespace Divide {
             bounds = node->Rect();
             if ( !window->DockTabIsVisible )
             {
-                // When another tab is selected, only the preview's own tab is interactive.
                 ImGuiTabBar*        bar = node->TabBar;
                 const ImGuiTabItem* tab = bar != nullptr ? ImGui::TabBarFindTabByID( bar, window->TabId ) : nullptr;
                 if ( tab == nullptr )
