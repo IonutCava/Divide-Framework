@@ -313,6 +313,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 )
 
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
+                           Editor/Headers/EditorAppearance.h
                            Editor/Headers/Editor.inl
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/OutputLogQueue.h
@@ -337,6 +338,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 )
 
 set( EDITOR_SOURCE Editor/Editor.cpp
+                   Editor/EditorAppearance.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/DockedWindow.cpp
@@ -588,6 +590,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/File/Headers/ResourcePath.h
                              Platform/Headers/ConditionalWait.h
                              Platform/Headers/DisplayWindow.h
+                             Platform/Headers/WindowChrome.h
                              Platform/Headers/DisplayWindow.inl
                              Platform/Headers/EnumFlags.inl
                              Platform/Headers/PlatformDataTypes.h
@@ -732,6 +735,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
 
 set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/DisplayWindow.cpp
+                     Platform/WindowChrome.cpp
                      Platform/PlatformDataTypes.cpp
                      Platform/PlatformDefines.cpp
                      Platform/PlatformDefinesUnix.cpp

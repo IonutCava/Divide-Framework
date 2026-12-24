@@ -7,6 +7,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/StartupLaunch.h"
 #include "ProjectManager/SceneLaunch.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include <array>
 #include <fstream>
@@ -78,6 +79,31 @@ namespace Divide
             }
             return nullptr;
         }
+    }
+
+    TEST_CASE( "Launcher icons survive a scene settings round trip", "[startup_launch][xml]" )
+    {
+        XML::Document project;
+        REQUIRE( project.parse( Utf8( u8"<config><Icon> \n\u753b\u50cf/Day  &amp; Night.png\t</Icon></config>" ), XML::Whitespace::KEEP, "project" ) );
+        const std::string icon = ReadIconPath( project.root().child( "config" ) );
+        CHECK( icon == Utf8( u8"\u753b\u50cf/Day  & Night.png" ) );
+
+        XML::Document scene;
+        WriteIconPath( scene.root(), icon );
+        const string saved = scene.toString( XML::Indent::FOUR_SPACES );
+        XML::Document restored;
+        REQUIRE( restored.parse( { saved.c_str(), saved.size() }, XML::Whitespace::KEEP, "scene" ) );
+        CHECK( ReadIconPath( restored.root() ) == icon );
+    }
+
+    TEST_CASE( "Launcher icons are optional and only use the Icon entry", "[startup_launch][xml]" )
+    {
+        XML::Document document;
+        REQUIRE( document.parse( "<logo>old.png</logo><config><Icon>  </Icon></config>", XML::Whitespace::KEEP, "icons" ) );
+        CHECK( ReadIconPath( document.root() ).empty() );
+        CHECK( ReadIconPath( document.root().child( "config" ) ).empty() );
+        WriteIconPath( document.root(), {} );
+        CHECK_FALSE( document.root().child( "Icon" ).valid() );
     }
 
     TEST_CASE( "Startup arguments carry project, scene and editor override as single argv elements", "[startup_launch]" )

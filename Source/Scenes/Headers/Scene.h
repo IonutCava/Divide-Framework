@@ -445,6 +445,8 @@ class Scene : public Resource, public PlatformContextComponent {
         std::array<U32,             Config::MAX_LOCAL_PLAYER_COUNT> _cameraUpdateListeners;
 
     private:
+        std::string _icon;
+
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;

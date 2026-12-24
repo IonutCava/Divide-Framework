@@ -15,6 +15,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/StartupLaunch.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Editor/Headers/Editor.h"
 
@@ -315,6 +316,7 @@ namespace Divide
 
             const XML::Node pt = file._document.root();
             pt.ensureChild("assets").setText(assetsFile.string());
+            StartupLaunch::WriteIconPath( pt, _icon );
             pt.ensureChild("musicPlaylist").setText("musicPlaylist.xml");
 
             pt.ensureChild("vegetation").ensureChild("grassVisibility").setValue(state()->renderState().grassVisibility());
@@ -404,6 +406,7 @@ namespace Divide
         // Data can be added in code for simple scenes
         if ( !fileExists( sceneDataFile ) )
         {
+            _icon.clear();
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
@@ -415,6 +418,7 @@ namespace Divide
         const bool sceneDataRead = XML::readXML( sceneDataFile, document );
         DIVIDE_UNUSED( sceneDataRead );
         const XML::Node pt = document.root();
+        _icon = StartupLaunch::ReadIconPath( pt );
 
         state()->renderState().grassVisibility( pt.child("vegetation").child("grassVisibility").value(state()->renderState().grassVisibility()) );
         state()->renderState().treeVisibility( pt.child("vegetation").child("treeVisibility").value(state()->renderState().treeVisibility()) );

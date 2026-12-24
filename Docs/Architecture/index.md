@@ -67,7 +67,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Displays and windows | [DisplayManager](../../Source/Core/DisplayManager.cpp) · [WindowManager](../../Source/Core/WindowManager.cpp) · [DisplayWindow](../../Source/Platform/DisplayWindow.cpp) |
 | Input and mouse capture | [SDLEventManager](../../Source/Platform/SDLEventManager.cpp) · [InputHandler](../../Source/Platform/Input/InputHandler.cpp) · [SceneInput](../../Source/Scenes/SceneInput.cpp) · [CameraLookLock](../../Source/Scenes/Headers/CameraLookLock.h) · [Bindings](../../Config/KeyBindings.xml) |
 | Game UI and text | [GUI](../../Source/GUI/GUI.cpp) · [GUIText](../../Source/GUI/GUIText.cpp) · [TextLabel](../../Source/Utility/TextLabel.cpp) |
-| Editor, docking and undo | [Editor](../../Source/Editor/Editor.cpp) · [Docked windows](../../Source/Editor/Widgets/DockedWindows/) · [Gizmo](../../Source/Editor/Widgets/Gizmo.cpp) · [UndoManager](../../Source/Editor/UndoManager.cpp) · [Settings](../../Config/Editor/Editor.xml) |
+| Editor, docking and undo | [Editor](../../Source/Editor/Editor.cpp) · [Appearance](../../Source/Editor/Headers/EditorAppearance.h) · [Docked windows](../../Source/Editor/Widgets/DockedWindows/) · [Gizmo](../../Source/Editor/Widgets/Gizmo.cpp) · [UndoManager](../../Source/Editor/UndoManager.cpp) · [Settings](../../Config/Editor/Editor.xml) |
 
 ## Validation
 

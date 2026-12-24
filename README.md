@@ -184,9 +184,28 @@ CMake generates a Doxyfile in the build directory from [Tools/Doxygen/Doxyfile.i
 
 ## Selecting a project and scene
 
-In the Project Manager, select a project in the left column, choose a scene tile on the right, select **Editor** or **Game**, then click **Launch**. The project list scrolls independently; **Duplicate** and **Delete** below it require a selection, and the default project cannot be deleted. **Open VS Code** opens the framework workspace without launching a scene; when VS Code is not detected, the disabled button explains why in its tooltip.
+The Project Manager starts with the editor's saved theme and UI scale. Use the sun,
+moon or monitor in the title bar to select Light, Dark or System. The choice is
+saved for both programs. System follows changes to the OS appearance.
+
+Select a project, choose a scene tile, select **Editor** or **Game**, then click **Launch**. In a narrow window, switch between **Projects** and **Scenes** with the button below the toolbar.
+
+The project list scrolls independently. **Duplicate** and **Delete** below it
+require a selection, and the default project cannot be deleted.
+
+The workspace button opens the checkout in VS Code when available. Otherwise it
+uses the first detected editor or the system file manager. Use the arrow beside it to
+rescan supported editors and choose one, or select **Open Folder**. If a supported editor
+is missing, add its executable to your `PATH` and restart the Project Manager.
 
 Bundled projects under `Projects/` include `Default`, `Feature Tests`, `Games` (e.g. `WarScene`), and `Rendering Experiments` (e.g. `TestPBR`, `TestGLTF`, `TestDecals`, `TestOIT`, `LocalEmitters`).
+
+To change a launcher image, set `<Icon>icon.png</Icon>` inside `<config>` in the
+[project configuration](Projects/Games/config.xml). The path is relative to the project folder.
+For a scene, put `<Icon>preview.jpg</Icon>` alongside `<assets>` in its
+[scene XML](Projects/Games/Scenes/WarScene.xml). The path is relative to the matching
+[scene folder](Projects/Games/Scenes/WarScene/). Use a transparent PNG for a project
+and a small landscape screenshot for a scene. Reopen the launcher to see changes.
 
 To bypass the launcher, run the built engine from the repository root with explicit startup flags. For example, with the Windows Debug editor preset:
 

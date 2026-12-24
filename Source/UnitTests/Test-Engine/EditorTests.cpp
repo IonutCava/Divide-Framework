@@ -8,6 +8,8 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Editor/Headers/Editor.h"
+#include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/XMLParser.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
@@ -20,6 +22,117 @@
 
 namespace Divide
 {
+    TEST_CASE( "Launcher theme updates preserve saved editor preferences", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+
+        std::string error;
+        constexpr std::string_view SETTINGS =
+            "<editor><theme>Light</theme><uiScalePercent>150</uiScalePercent><grid enabled_scene='true'/></editor>";
+        SECTION( "Updating an existing setting" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is missing" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is unreadable" )
+        {
+            constexpr std::string_view TRUNCATED = "<editor><theme>Li";
+            REQUIRE( writeFile( directory, "Editor.xml", TRUNCATED.data(), TRUNCATED.size(), FileType::TEXT ) == FileError::NONE );
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "First run" )
+        {
+            REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            XML::Document saved;
+            REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+            CHECK( saved.root().child( "editor" ).child( "theme" ).text() == "System" );
+            return;
+        }
+        SECTION( "An unreadable document must not be replaced" )
+        {
+            constexpr std::string_view INVALID = "<editor>";
+            REQUIRE( writeFile( directory, "Editor.xml", INVALID.data(), INVALID.size(), FileType::TEXT ) == FileError::NONE );
+            CHECK_FALSE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            CHECK_FALSE( error.empty() );
+            std::string original;
+            REQUIRE( readFile( directory / "Editor.xml", FileType::TEXT, original ) == FileError::NONE );
+            CHECK( original == INVALID );
+            return;
+        }
+
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_DARK, error ) );
+        XML::Document saved;
+        REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+        const XML::Node editor = saved.root().child( "editor" );
+        CHECK( editor.child( "theme" ).text() == "Dark" );
+        CHECK( editor.child( "uiScalePercent" ).value( 0 ) == 150 );
+        CHECK( editor.child( "grid" ).attribute( "enabled_scene", false ) );
+    }
+
+    TEST_CASE( "The editor keeps a launcher theme until its own theme is changed", "[editor]" )
+    {
+        using namespace EditorTheme;
+        // A launcher saved Dark while this editor showed Light.
+        CHECK( ThemeToSave( DIVIDE_LIGHT, false, DIVIDE_DARK ) == DIVIDE_DARK );
+        // Reselecting the starting theme still counts as the user's choice.
+        CHECK( ThemeToSave( DIVIDE_LIGHT, true, DIVIDE_DARK ) == DIVIDE_LIGHT );
+        // Nothing saved yet.
+        CHECK( ThemeToSave( SYSTEM, false, std::nullopt ) == SYSTEM );
+    }
+
+    TEST_CASE( "Repeated editor saves keep a launcher theme equal to the shared default", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-saves-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+        constexpr std::string_view SHARED = "<editor><theme>System</theme></editor>";
+        REQUIRE( writeFile( directory, "Shared.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
+        XML::Document shared{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( shared.load( directory / "Shared.xml", XML::Whitespace::TRIM ) );
+        const XML::Node defaults = shared.root().child( "editor" );
+        const ResourcePath file = directory / EditorTheme::SETTINGS_FILE_NAME;
+
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+
+        // The editor shows Light when the launcher selects the shared default.
+        std::string error;
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_LIGHT, error ) );
+        CHECK( EditorTheme::SavedPreference( file, defaults ) == EditorTheme::DIVIDE_LIGHT );
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+
+        for ( I32 save = 0; save < 2; ++save )
+        {
+            CAPTURE( save );
+            const I32 theme = EditorTheme::ThemeToSave( EditorTheme::DIVIDE_LIGHT, false, EditorTheme::SavedPreference( file, defaults ) );
+            CHECK( theme == EditorTheme::SYSTEM );
+
+            XML::detail::SerializerContext settings;
+            settings._rootNodeName = "editor";
+            settings._defaults     = defaults;
+            const XML::Node editor = settings._document.root().ensureChild( "editor" );
+            REQUIRE( editor.valid() );
+            settings.put( "theme", std::string_view{ EditorTheme::NAMES[theme] } );
+            REQUIRE( settings.write( directory, EditorTheme::SETTINGS_FILE_NAME ) );
+        }
+
+        constexpr std::string_view UNRELATED = "<other/>";
+        REQUIRE( writeFile( directory, EditorTheme::SETTINGS_FILE_NAME, UNRELATED.data(), UNRELATED.size(), FileType::TEXT ) == FileError::NONE );
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+    }
+
     TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();
