@@ -71,6 +71,7 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
+bool SceneEnvironmentProbePool::s_skyLightStale = false;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
 SceneEnvironmentProbePool::SceneEnvironmentProbePool(Scene& parentScene) noexcept
@@ -86,6 +87,11 @@ SceneEnvironmentProbePool::~SceneEnvironmentProbePool()
 bool SceneEnvironmentProbePool::FilterQueue::pending( const U16 layer ) const noexcept
 {
     return eastl::find( _layers.begin(), _layers.end(), layer ) != _layers.end();
+}
+
+bool SceneEnvironmentProbePool::FilterQueue::filtering( const U16 layer ) const noexcept
+{
+    return !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING;
 }
 
 void SceneEnvironmentProbePool::FilterQueue::enqueue( const U16 layer, const I64 owner )
@@ -134,7 +140,7 @@ U16 SceneEnvironmentProbePool::FilterQueue::sampleLayer( const I64 owner ) const
     // Recaptures keep the previous pair through source mip generation. Both outputs
     // are replaced together before scene draws consume this snapshot.
     if ( layer < _slices.size() && !_slices[layer]._needsRepair &&
-         ( _slices[layer]._filtered || ( !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING ) ) )
+         ( _slices[layer]._filtered || ( !_slices[layer]._retired && filtering( layer ) ) ) )
     {
         return layer;
     }
@@ -262,7 +268,8 @@ void SceneEnvironmentProbePool::FilterQueue::advance()
             {
                 ProbeSlice& slice = _slices[front()];
                 slice._hadFilteredPair = slice._filtered;
-                slice._filtered        = true;
+                slice._filtered        = !slice._retired;
+                slice._retired         = false;
             }
             _layers.erase( _layers.begin() );
             _stage = ComputationStages::MIP_MAP_SOURCE;
@@ -298,6 +305,15 @@ void SceneEnvironmentProbePool::FilterQueue::forgetLayer( const U16 layer ) noex
     _slices[layer]._owner           = 0;
     _slices[layer]._filtered        = false;
     _slices[layer]._needsRepair     = false;
+}
+
+void SceneEnvironmentProbePool::FilterQueue::retireFiltered() noexcept
+{
+    for ( U16 layer = 0u; layer < _slices.size(); ++layer )
+    {
+        _slices[layer]._filtered = false;
+        _slices[layer]._retired  = pending( layer );
+    }
 }
 
 void SceneEnvironmentProbePool::FilterQueue::beginPass() noexcept
@@ -380,6 +396,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
     g_captureFrame    = U64_MAX;
     g_skyFailed       = false;
     g_lutFailed       = false;
+    s_skyLightStale   = false;
     s_lutTextureDirty = true;
     for ( FilterResult& result : g_filterResults )
     {
@@ -688,6 +705,7 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         ProcessEnvironmentMap( SkyProbeLayerIndex(), 0 );
 
         SkyLightNeedsRefresh(false);
+        s_skyLightStale = false;
     }
     {
         LockGuard<Mutex> w_lock(s_queueLock);
@@ -1097,14 +1115,23 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
     }
     g_captureFrame = frame;
 
-    const U32 revision   = Warmup::GetRevealGate().contentRevision();
-    const bool redrawAll = _contentRevision != revision;
-    _contentRevision    = revision;
-    if ( g_skyFailed || redrawAll )
+    const U32 revision = Warmup::GetRevealGate().contentRevision();
+    const bool revised = _contentRevision != revision;
+    _contentRevision   = revision;
+    if ( g_skyFailed || revised )
     {
         g_skyFailed = false;
         SkyLightNeedsRefresh( true );
+        if ( revised || _redrawAfterSkyLight )
+        {
+            // Probe captures are lit by the sky light's filtered result, so the probes wait for its new capture
+            _redrawAfterSkyLight = true;
+            s_skyLightStale      = true;
+        }
     }
+    const U16 sky = SkyProbeLayerIndex();
+    bool skyFilterFinished = false;
+    bool skyFilterRetried  = false;
     for ( U16 layer = 0u; layer < g_filterResults.size(); ++layer )
     {
         FilterResult& result = g_filterResults[layer];
@@ -1112,6 +1139,24 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
         {
             LockGuard<Mutex> guard( s_queueLock );
             s_filters.finishFilter( layer, result );
+            if ( layer == sky )
+            {
+                skyFilterFinished = true;
+                skyFilterRetried  = s_filters.pending( sky );
+            }
+        }
+    }
+    if ( skyFilterFinished )
+    {
+        // Probes drawn with a sky light filter that has to run again are drawn again once a retry succeeds.
+        // A filter that keeps failing keeps the previous sky light and does not draw the probes again.
+        if ( std::exchange( _redrawnWithSkyFilter, false ) && skyFilterRetried )
+        {
+            _redrawWhenSkyFiltered = true;
+        }
+        else if ( !skyFilterRetried && std::exchange( _redrawWhenSkyFiltered, false ) )
+        {
+            _redrawAfterSkyLight = true;
         }
     }
 
@@ -1120,6 +1165,24 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
     for ( size_t i = 0u; i < count && !retry; ++i )
     {
         retry = g_captures[i]._failed;
+    }
+
+    bool redrawAll = false;
+    if ( _redrawAfterSkyLight && !s_skyLightStale )
+    {
+        LockGuard<Mutex> guard( s_queueLock );
+        // A probe drawn before the revised sky light is filtered would be lit by the capture that is being replaced.
+        // Filter results are finished above, so UpdateSkyLight records the next filter step before this frame's probe
+        // captures. That step may be the sky's.
+        if ( !s_filters.pending( sky ) || s_filters.filtering( sky ) )
+        {
+            // Nodes inside a probe sample its previous capture, which may also hold skipped draws
+            s_filters.retireFiltered();
+            _redrawnWithSkyFilter  = s_filters.filtering( sky );
+            _redrawWhenSkyFiltered = false;
+            _redrawAfterSkyLight   = false;
+            redrawAll              = true;
+        }
     }
     if ( !retry && !redrawAll )
     {
