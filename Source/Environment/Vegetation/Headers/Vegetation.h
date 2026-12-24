@@ -93,9 +93,11 @@ struct TrunkCollider
     float3 _centre{};
     F32    _radius             = 0.f;
     F32    _halfCylinderHeight = 0.f;
+    U8     _mesh               = 0u; // index into treeMeshNames()
 };
 
 [[nodiscard]] std::optional<TrunkCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
+[[nodiscard]] const TrunkCollider* NearestTrunk( std::span<const TrunkCollider> trunks, const float3& point ) noexcept;
 void DropSubmergedTrunks( vector<TrunkCollider>& trunks, std::span<const WaterBodyData> waterBodies );
 
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
@@ -402,6 +404,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 
     void finalizeInstance(SceneGraphNode* sgn, const SceneState& sceneState);
     [[nodiscard]] std::span<const TrunkCollider> trunkColliders( U32 chunkID ) const;
+    [[nodiscard]] std::span<const Str<256>> treeMeshNames() const noexcept { return _treeMeshNames; }
 
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );

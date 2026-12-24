@@ -1587,7 +1587,24 @@ namespace Divide
         {
             return std::nullopt;
         }
-        return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+        return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius, to_U8( placement._data.x ) };
+    }
+
+    const TrunkCollider* NearestTrunk( const std::span<const TrunkCollider> trunks, const float3& point ) noexcept
+    {
+        const TrunkCollider* nearest = nullptr;
+        F32 smallest = std::numeric_limits<F32>::max();
+        for ( const TrunkCollider& trunk : trunks )
+        {
+            const F32 up = std::clamp( point.y - trunk._centre.y, -trunk._halfCylinderHeight, trunk._halfCylinderHeight );
+            const F32 distance = std::abs( ( point - trunk._centre - WORLD_Y_AXIS * up ).length() - trunk._radius );
+            if ( distance < smallest )
+            {
+                smallest = distance;
+                nearest  = &trunk;
+            }
+        }
+        return nearest;
     }
 
     void DropSubmergedTrunks( vector<TrunkCollider>& trunks, const std::span<const WaterBodyData> waterBodies )
