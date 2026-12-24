@@ -12,6 +12,7 @@
 #include <boost/asio/read.hpp>
 #include <boost/asio/write.hpp>
 #include <array>
+#include <atomic>
 #include <thread>
 
 namespace Divide::Networking
@@ -959,6 +960,55 @@ namespace Divide::Networking
         CHECK(codes[1] == OPCodes::CMSG_HEARTBEAT);
         CHECK(codes[2] == OPCodes::CMSG_HEARTBEAT);
         CHECK(codes.back() == OPCodes::CMSG_PING);
+    }
+
+    TEST_CASE( "Waiting on a queue never misses an item that arrives meanwhile", "[networking_tests]" )
+    {
+        constexpr I32 ROUNDS = 20'000;
+        constexpr I32 MAX_DELAY = 256;
+        constexpr I32 STOP = -1;
+        constexpr std::chrono::seconds TIMEOUT{ 10 };
+
+        tsqueue<I32> queue;
+        std::atomic_int waits = 0;
+        std::thread receiver( [&queue, &waits]()
+        {
+            do
+            {
+                waits.fetch_add( 1, std::memory_order_release );
+                queue.wait();
+            }
+            while ( queue.pop_front() != STOP );
+        } );
+
+        I32 round = 0;
+        for ( ; round < ROUNDS; ++round )
+        {
+            // The receiver only announces its next wait after it handled the last item
+            const auto deadline = std::chrono::steady_clock::now() + TIMEOUT;
+            while ( waits.load( std::memory_order_acquire ) == round && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::yield();
+            }
+            if ( waits.load( std::memory_order_acquire ) == round )
+            {
+                break;
+            }
+
+            // Different delays place the item before, during and after the moment the receiver falls asleep
+            for ( I32 delay = round % MAX_DELAY; delay > 0; --delay )
+            {
+                // The atomic read keeps the compiler from removing the loop
+                const I32 unused = waits.load( std::memory_order_relaxed );
+                DIVIDE_UNUSED( unused );
+            }
+            queue.push_back( round );
+        }
+
+        // Also wakes a receiver that missed its item, so a failure does not hang the join
+        queue.push_back( STOP );
+        receiver.join();
+        CHECK( round == ROUNDS );
     }
 
     TEST_CASE( "A client receives the files it asks for and nothing else", "[networking_tests][file_transfer]" )
