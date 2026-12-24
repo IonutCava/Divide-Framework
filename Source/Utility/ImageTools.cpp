@@ -2760,7 +2760,12 @@ vector<Byte> EncodeGrey16PNG( const std::span<const U16> pixels, const U16 width
     }
 
     // The encoder only knows 8-bit channels. Two of them hold the same bytes as one 16-bit channel, so only the header differs.
-    vector<Byte>     content           = EncodePNG( bigEndian.data(), width, height, 2 );
+    vector<Byte> content = EncodePNG( bigEndian.data(), width, height, 2 );
+    if ( content.empty() )
+    {
+        return content;
+    }
+
     constexpr size_t HEADER_CHUNK      = 12u;
     constexpr size_t HEADER_CHUNK_SIZE = 17u;
     U8*              header            = reinterpret_cast<U8*>( content.data() + HEADER_CHUNK );

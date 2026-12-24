@@ -29,8 +29,7 @@ namespace Divide
     {
         CURRENT = 0, ///< The heights in the terrain's folder
         FLAT,        ///< The lowest altitude everywhere
-        FILE,
-        COUNT
+        FILE
     };
 
     /// What the editor can change about a terrain. The rest of its folder stays as it is
@@ -64,7 +63,7 @@ namespace Divide
     [[nodiscard]] bool LoadTerrainSettings( const ResourcePath& folder, TerrainSettings& settingsOut );
     /// Lists every file of the folder that the settings change, with its new content. Writes nothing. Slow: call it from a task
     [[nodiscard]] bool BuildTerrainFiles( const ResourcePath& folder, const TerrainSettings& settings, vector<TerrainFile>& filesOut, string& errorOut );
-    /// Puts the files in the folder and leaves what they replaced in files. Changes nothing if it fails
+    /// Puts the files in the folder and leaves what they replaced in files. Puts the old files back if it fails
     [[nodiscard]] bool SwapTerrainFiles( const ResourcePath& folder, vector<TerrainFile>& files, string& errorOut );
 
     /// Names in Paths::g_heightmapLocation

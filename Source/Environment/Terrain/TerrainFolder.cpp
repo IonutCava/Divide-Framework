@@ -300,7 +300,6 @@ namespace Divide
                 TerrainBlendMap& blendMap = settings._blendMaps[i];
                 if ( !hasExtension( blendMap._file, "png" ) )
                 {
-                    blendMap._file.clear();
                     blendMap._file = NewBlendMapName( settings._blendMaps, folder );
                 }
                 filesOut.push_back( { ._name = blendMap._file, ._bytes = ImageTools::EncodeRGBA8PNG( image._pixels, width, height ) } );
@@ -655,9 +654,8 @@ namespace Divide
         }
         if ( !WriteFiles( folder, files ) )
         {
-            errorOut = Util::StringFormat( "Couldn't write the terrain files in [ {} ]", folder.string() );
             const bool restored = isNew ? removeDirectory( folder ) == FileError::NONE : WriteFiles( folder, previous );
-            DIVIDE_UNUSED( restored );
+            errorOut = Util::StringFormat( "Couldn't write the terrain files in [ {} ]{}", folder.string(), restored ? "" : " or put back the old ones" );
             return false;
         }
         files = MOV( previous );

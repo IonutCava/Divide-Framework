@@ -13,8 +13,7 @@ namespace Divide
         NONE = 0,
         LOADING,
         READY,
-        FAILED,
-        COUNT
+        FAILED
     };
 
     /// Loads a resource in the background and holds on to it until release or take. Main thread only

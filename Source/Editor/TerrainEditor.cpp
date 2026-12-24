@@ -244,7 +244,7 @@ namespace Divide
         }
         if ( state != PreloadState::READY )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't load the changes to [ {} ]. Undo restores its files", node->name() ), true );
+            showMessage( Util::StringFormat( "ERROR: Couldn't load the changed files of [ {} ]. The scene keeps the old terrain", node->name() ), true );
             return reload._terrain.release();
         }
         if ( RemoveOwnChildren( *node ) )
