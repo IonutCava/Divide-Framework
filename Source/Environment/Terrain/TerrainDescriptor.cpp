@@ -17,6 +17,56 @@ string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
 }
 
+string BuildTerrainLayerReliefArray( const TerrainDescriptor::LayerReliefs& reliefs, const U8 layerCount )
+{
+    string ret = Util::StringFormat( "const vec3 TERRAIN_LAYER_RELIEF[{}] = {{", layerCount * 4 );
+    const char* separator = "\n";
+    for ( U8 i = 0u; i < layerCount; ++i )
+    {
+        for ( const TerrainLayerRelief& relief : reliefs[i] )
+        {
+            ret.append( separator );
+            ret.append( Util::StringFormat( "        vec3({:.6f}, {:.6f}, {:.6f})", relief._depth, relief._bottom, relief._top ) );
+            separator = ",\n";
+        }
+    }
+    ret.append( "\n};" );
+    return ret;
+}
+
+TerrainLayerRelief ReadTerrainLayerRelief( const XML::Node& layerData, const float2 tileFactors, const std::string_view descriptorPath )
+{
+    TerrainLayerRelief relief{};
+
+    if ( const std::optional<std::string_view> text = layerData.attribute( "reliefDepth" ) )
+    {
+        F32 depth = 0.f;
+        if ( XML::ParseValue( *text, depth ) && std::isfinite( depth ) && depth >= 0.f )
+        {
+            relief._depth = std::min( depth, Config::Terrain::MAX_RELIEF_DEPTH ) / std::max( tileFactors.s, tileFactors.t );
+        }
+        else
+        {
+            Console::warnfn( "Terrain descriptor {} has an unusable relief depth '{}'. Using the default depth.", descriptorPath, *text );
+        }
+    }
+
+    const F32 bottom = layerData.attribute( "reliefBottom", relief._bottom );
+    const F32 top = layerData.attribute( "reliefTop", relief._top );
+    if ( bottom >= 0.f && top <= 1.f && top - bottom >= Config::Terrain::MIN_RELIEF_HEIGHT_RANGE - EPSILON_F32 )
+    {
+        relief._bottom = bottom;
+        relief._top = top;
+    }
+    else
+    {
+        Console::warnfn( "Terrain descriptor {} has an unusable relief height range [{}, {}]. It must span at least {} within [0, 1]. Using the full range.",
+                         descriptorPath, bottom, top, Config::Terrain::MIN_RELIEF_HEIGHT_RANGE );
+    }
+
+    return relief;
+}
+
 bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
 {
     const F32 minAltitude = altitudeRange.x;
@@ -182,6 +232,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
                     float2& tileFactors = entry[layerIndex];
                     tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), 1.f, 255.f );
                     tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), 1.f, 255.f );
+                    descriptor._layerReliefs[matIndex][layerIndex] = ReadTerrainLayerRelief( layerData, tileFactors, terrainDescriptorPath.string() );
                 }
             }
         }
