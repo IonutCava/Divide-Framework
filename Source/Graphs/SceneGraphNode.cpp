@@ -1422,7 +1422,9 @@ bool SceneGraphNode::saveCache(ByteBuffer& outputBuffer) const
     const bool nodeSaved = getNode().saveCache(outputBuffer);
     outputBuffer.endBlock(block);
 
-    return nodeSaved && _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    // loadCache always reads both parts
+    const bool componentsSaved = _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    return nodeSaved && componentsSaved;
 }
 
 bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
@@ -1456,6 +1458,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
     file._folder = sceneLocation / Paths::g_nodesSaveLocation;
     file._fileName = (location.fileName() + ".xml").c_str();
     file._progressMessage = Util::StringFormat("Saving node [ {} ] ...", name().c_str()).c_str();
+    file._nodeGUID = getGUID();
     const XML::Node root = file._document.root();
     root.appendChild("static").setValue(usageContext() == NodeUsageContext::NODE_STATIC);
 
@@ -1464,6 +1467,10 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
     for (const EditorComponent* editorComponent : Hacks._editorComponents)
     {
         Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, root);
+    }
+    if (const TransformComponent* transform = get<TransformComponent>())
+    {
+        file._transformFileID = Attorney::TransformComponentSGN::pendingFileID(*transform);
     }
 
     saveChildSnapshots(sceneLocation, location, snapshotOut);

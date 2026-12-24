@@ -566,6 +566,17 @@ TEST_CASE( "Extension Check", "[file_management]" )
     CHECK_FALSE(Divide::hasExtension(file3, ext2));
 }
 
+TEST_CASE( "File path keys treat letter case like the file system", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-file-path-key" );
+    REQUIRE( createFile( temporary._path / "Group_Child.xml", false ) );
+
+    CHECK( filePathKey( "Group_Child.xml" ) == filePathKey( "Group_Child.xml" ) );
+    CHECK( filePathKey( "Group_Child.xml" ) != filePathKey( "Group_Child2.xml" ) );
+    CHECK( ( filePathKey( "Group_Child.xml" ) == filePathKey( "group_child.XML" ) ) == fileExists( temporary._path / "group_child.XML" ) );
+}
+
 TEST_CASE( "Lexically Normal Path Compare", "[file_management]" )
 {
     const ResourcePath path1_in{"foo/./bar/.."};
