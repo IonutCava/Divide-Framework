@@ -202,5 +202,39 @@ TEST_CASE( "Quaternion compare treats a non-unit quat as equal to itself", "[mat
     CHECK_FALSE( nearIdentity == tilted );
 }
 
+TEST_CASE( "Euler angles of a quaternion describe the same rotation", "[math_vectors_test]" )
+{
+    using Degrees = vec3<Angle::DEGREES_F>;
+
+    const auto rotation = []( const Degrees& euler ) { return quatf( Angle::to_RADIANS( euler ) ); };
+
+    // The same rotation has two quaternions of opposite sign
+    const auto difference = []( const quatf& a, const quatf& b )
+    {
+        return std::min( ( a._elements - b._elements ).length(), ( a._elements + b._elements ).length() );
+    };
+
+    F32 largest = 0.f;
+    for ( I32 pitch = -180; pitch <= 180; pitch += 15 )
+    {
+        for ( const F32 yaw : { -90.f, -89.999f, -89.97f, -89.f, -45.f, 0.f, 30.f, 88.f, 89.99f, 90.f, 135.f, 180.f } )
+        {
+            for ( I32 roll = -180; roll <= 180; roll += 15 )
+            {
+                const quatf original = rotation( Degrees( to_F32( pitch ), yaw, to_F32( roll ) ) );
+                largest = std::max( largest, difference( original, quatf( original.getEuler() ) ) );
+            }
+        }
+    }
+    CHECK( largest < 2e-5f );
+
+    // Angles from a scene file come back as they were written
+    for ( const Degrees& written : { Degrees( -58, 90, 0 ), Degrees( -90, -90, 0 ), Degrees( 0, 0, 90 ), Degrees( 20, 40, -60 ) } )
+    {
+        const Degrees read = Angle::to_DEGREES( rotation( written ).getEuler() );
+        CAPTURE( written.x, written.y, written.z, read.x, read.y, read.z );
+        CHECK( ( read - written ).length() < 1e-2f );
+    }
+}
 
 } //namespace Divide
