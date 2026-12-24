@@ -201,7 +201,11 @@ Terrain::Terrain( const ResourceDescriptor<Terrain>& descriptor )
 
 bool Terrain::load( PlatformContext& context )
 {
-     const string& name = GetVariable( _descriptor, "terrainName");
+    string name = GetVariable( _descriptor, "terrainName" );
+    if ( _descriptor._revision > 0u )
+    {
+        name += Util::StringFormat( "_r{}", _descriptor._revision );
+    }
 
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_START" ), name );
 
@@ -409,7 +413,7 @@ bool Terrain::load( PlatformContext& context )
         for (U8 j = 0u; j < 4u; ++j) {
             const float2 factors = entry[j];
             tileFactorStr.append("        ");
-            tileFactorStr.append(Util::StringFormat("vec2({:3.2f}, {:3.2f}),\n", factors.s, factors.t));
+            tileFactorStr.append(Util::StringFormat("vec2({:.6f}, {:.6f}),\n", factors.s, factors.t));
         }
     }
     tileFactorStr.pop_back();
@@ -876,11 +880,14 @@ bool Terrain::loadResources( PlatformContext& context )
 
     postBuild(context);
 
-    createVegetation(context );
+    if ( _descriptor._hasVegetation )
+    {
+        createVegetation( context );
+    }
 
     const auto& chunks = terrainChunks();
     ParallelForDescriptor vegetationJobs{};
-    vegetationJobs._iterCount = to_U32( chunks.size() );
+    vegetationJobs._iterCount = _descriptor._hasVegetation ? to_U32( chunks.size() ) : 0u;
     vegetationJobs._partitionSize = 1u;
     Parallel_For( context.taskPool( TaskPoolType::HIGH_PRIORITY ), vegetationJobs,
                   [&chunks, &context, vegetation = _vegetation]( const U32 start, const U32 end )
@@ -891,7 +898,8 @@ bool Terrain::loadResources( PlatformContext& context )
         }
     } );
 
-    ++_collisionHeightRevision;
+    static std::atomic<U64> s_collisionHeightRevision{ 0u };
+    _collisionHeightRevision = ++s_collisionHeightRevision;
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_END" ), resourceName() );
     return true;
 }
@@ -1176,6 +1184,18 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         _initialSetupDone = true;
     }
 
+    if ( _descriptor._hasVegetation )
+    {
+        addVegetationNodes( sgn );
+    }
+
+    sgn->get<RenderingComponent>()->lockLoD(0u);
+
+    SceneNode::postLoad(sgn);
+}
+
+void Terrain::addVegetationNodes( SceneGraphNode* sgn )
+{
     ResourceDescriptor<TransformNode> vegTransformDescriptor{ "Vegetation" };
     Handle<TransformNode> vegTransformHandle = CreateResource( vegTransformDescriptor );
 
@@ -1203,10 +1223,6 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         vegetationNodeDescriptor._dataFlag = chunk->id();
         vegParent->addChildNode( vegetationNodeDescriptor );
     }
-
-    sgn->get<RenderingComponent>()->lockLoD(0u);
-
-    SceneNode::postLoad(sgn);
 }
 
 bool Terrain::postLoad()

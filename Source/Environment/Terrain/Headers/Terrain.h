@@ -222,6 +222,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void onEditorChange(std::string_view field);
 
      void createVegetation( PlatformContext& context );
+     void addVegetationNodes( SceneGraphNode* sgn );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();

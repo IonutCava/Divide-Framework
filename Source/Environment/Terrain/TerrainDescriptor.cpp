@@ -10,6 +10,8 @@ namespace Divide
     namespace
     {
         constexpr U8 g_minTerrainSideLength = 8u;
+        constexpr F32 MIN_TILE_FACTOR = 1.f / Config::Terrain::TEXTURE_TILE_REPEATS; ///< One texture across the whole terrain
+        constexpr F32 MAX_TILE_FACTOR = 255.f;
         constexpr std::array<const char*, 4> CHANNEL_NAMES = { "red", "green", "blue", "alpha" };
 
         [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
@@ -187,7 +189,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "grassCameraPushHeight", grassCameraPushHeight );
         AddVariableF( descriptor, "grassCameraPushSpringFrequency", grassCameraPushSpringFrequency );
         AddVariableF( descriptor, "grassCameraPushSpringDamping", grassCameraPushSpringDamping );
-        if ( !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) )
+        descriptor._hasVegetation = !!vegetation;
+        if ( descriptor._hasVegetation && !ParseGrassMaps( vegetation, descriptor._grassMaps, terrainDescriptorPath.string() ) )
         {
             return false;
         }
@@ -226,8 +229,8 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
                 if ( layerIndex < 4 )
                 {
                     float2& tileFactors = entry[layerIndex];
-                    tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), 1.f, 255.f );
-                    tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), 1.f, 255.f );
+                    tileFactors.s = CLAMPED( layerData.attribute( "s", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
+                    tileFactors.t = CLAMPED( layerData.attribute( "t", 1.f ), MIN_TILE_FACTOR, MAX_TILE_FACTOR );
                 }
             }
         }
@@ -270,6 +273,20 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
     }
 
     return true;
+}
+
+std::optional<ResourceDescriptor<Terrain>> TerrainResourceDescriptor( const XML::Node& pt, const std::string_view nodeName, const U32 revision )
+{
+    TerrainDescriptor terrain{};
+    Init( terrain, Util::StringFormat( "{}_descriptor", nodeName ) );
+    terrain._revision = revision;
+    if ( !LoadFromXML( terrain, pt, nodeName ) )
+    {
+        return std::nullopt;
+    }
+    ResourceDescriptor<Terrain> descriptor( nodeName, terrain );
+    descriptor.flag( terrain._active );
+    return descriptor;
 }
 
 bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMaps& mapsOut, const std::string_view terrainDescriptorName )

@@ -1252,19 +1252,13 @@ namespace Divide
     {
         Console::printfn( LOCALE_STR( "XML_LOAD_TERRAIN" ), nodeName.c_str() );
 
-        // Load the rest of the terrain
-        TerrainDescriptor ter{};
-        Init(ter, nodeName + "_descriptor" );
-
-        if ( !LoadFromXML( ter, pt, nodeName.c_str() ) )
+        const auto descriptor = TerrainResourceDescriptor( pt, nodeName.c_str(), 0u );
+        if ( !descriptor )
         {
             return nullptr;
         }
 
-        ResourceDescriptor<Terrain> descriptor( GetVariable( ter, "terrainName" ), ter );
-        descriptor.flag( ter._active );
-
-        Handle<Terrain> terrain = CreateResource( descriptor, _loadingTasks );
+        Handle<Terrain> terrain = CreateResource( *descriptor, _loadingTasks );
         Terrain* terrainResource = Get( terrain );
         if ( terrainResource == nullptr )
         {

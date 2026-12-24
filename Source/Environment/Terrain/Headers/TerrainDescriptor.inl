@@ -63,7 +63,9 @@ namespace Divide
                             descriptor._altitudeRange.y,
                             descriptor._dimensions.x,
                             descriptor._dimensions.y,
-                            descriptor._startWidth
+                            descriptor._startWidth,
+                            descriptor._revision,
+                            descriptor._hasVegetation
                            );
 
         for ( U8 i = 0; i < descriptor._ringCount; ++i )

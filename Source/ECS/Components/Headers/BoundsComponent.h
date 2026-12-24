@@ -59,6 +59,7 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         void setWorldBoundsOverride(const BoundingBox& worldBounds) noexcept { _worldBoundsOverride.set(worldBounds); }
 
         void collisionsEnabled(bool enabled);
+        void onNodeReplaced() noexcept;
 
         PROPERTY_R(bool, collisionsEnabled, true);
         PROPERTY_RW(bool, showAABB, false);
