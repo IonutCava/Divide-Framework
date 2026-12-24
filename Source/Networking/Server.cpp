@@ -1,13 +1,16 @@
 #include "Headers/Server.h"
+#include "Headers/FileTransfer.h"
 
 #include "Utility/Headers/Localization.h"
-#include "Platform/File/Headers/FileManagement.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 
 namespace Divide::Networking
 {
-    Server::Server(const U16 port)
-        : _asioAcceptor(_asioContext, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), port))
+    Server::Server(const U16 port, const ListenScope scope)
+        : _asioAcceptor(_asioContext,
+                        boost::asio::ip::tcp::endpoint(scope == ListenScope::ALL_INTERFACES ? boost::asio::ip::address_v4::any()
+                                                                                            : boost::asio::ip::address_v4::loopback(),
+                                                       port))
     {
     }
 
@@ -117,6 +120,8 @@ namespace Divide::Networking
         }
 
         _messagesIn.clear();
+        _fileRequests.clear();
+        _openConnections.clear();
         _deqConnections.clear();
 
         Console::printfn(LOCALE_STR("SERVER_STOPPED"));
@@ -141,29 +146,7 @@ namespace Divide::Networking
                 // Triggered by incoming connection request
                 if (!ec)
                 {
-                    std::ostringstream os;
-                    os << socket.remote_endpoint();
-                    Console::printfn(LOCALE_STR("SERVER_NEW_INCOMING_CONNECTION"), os.str());
-                    Connection_ptr newconn = std::make_shared<Connection>(Connection::Owner::SERVER, _asioContext, MOV(socket), _messagesIn);
-
-                    // Give the user server a chance to deny connection
-                    if (onClientConnect(newconn))
-                    {
-                        // Connection allowed, so add to container of new connections
-                        _deqConnections.push_back(MOV(newconn));
-
-                        // And very important! Issue a task to the connection's
-                        // asio context to sit and wait for bytes to arrive!
-                        _deqConnections.back()->connectToClient(_IDCounter++);
-
-                        Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_ACCEPTED"), _deqConnections.back()->id());
-                    }
-                    else
-                    {
-                        Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_DENIED"));
-
-                        newconn->closeNow();
-                    }
+                    acceptClient(MOV(socket));
                 }
                 else
                 {
@@ -173,6 +156,51 @@ namespace Divide::Networking
 
                 waitForClientConnection();
             });
+    }
+
+    void Server::acceptClient(boost::asio::ip::tcp::socket socket)
+    {
+        boost::system::error_code error;
+        const boost::asio::ip::tcp::endpoint endpoint = socket.remote_endpoint(error);
+        if (error)
+        {
+            // The peer has already left
+            Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), error.message());
+            return;
+        }
+
+        std::ostringstream os;
+        os << endpoint;
+        Console::printfn(LOCALE_STR("SERVER_NEW_INCOMING_CONNECTION"), os.str());
+        Connection_ptr newconn = std::make_shared<Connection>(Connection::Owner::SERVER, _asioContext, MOV(socket), _messagesIn);
+        newconn->remoteAddress(endpoint.address());
+
+        eastl::erase_if(_openConnections, [](const std::weak_ptr<Connection>& entry)
+        {
+            const Connection_ptr connection = entry.lock();
+            return connection == nullptr || !connection->isConnected();
+        });
+
+        // Give the user server a chance to deny connection
+        if (_openConnections.size() < Config::Networking::MAX_SERVER_CONNECTIONS && onClientConnect(newconn))
+        {
+            _openConnections.push_back(newconn);
+
+            // Connection allowed, so add to container of new connections
+            _deqConnections.push_back(MOV(newconn));
+
+            // And very important! Issue a task to the connection's
+            // asio context to sit and wait for bytes to arrive!
+            _deqConnections.back()->connectToClient(_IDCounter++);
+
+            Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_ACCEPTED"), _deqConnections.back()->id());
+        }
+        else
+        {
+            Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_DENIED"));
+
+            newconn->closeNow();
+        }
     }
 
     void Server::messageClient(Connection_ptr client, const NetworkPacket& msg)
@@ -228,22 +256,25 @@ namespace Divide::Networking
     // Force server to respond to incoming messages
     void Server::update(const size_t nMaxMessages, const bool bWait)
     {
-        if (bWait)
+        if (bWait && _fileRequests.empty())
         {
             _messagesIn.wait();
         }
 
         // Process as many messages as you can up to the value
-        // specified
-        size_t nMessageCount = 0;
-        while (nMessageCount < nMaxMessages && !_messagesIn.empty())
+        // specified. Later ones wait for the next update, so a client
+        // that keeps sending cannot hold this one up
+        const size_t messageCount = std::min(nMaxMessages, _messagesIn.count());
+        for (size_t i = 0u; i < messageCount; ++i)
         {
             auto msg = _messagesIn.pop_front();
+            msg._remote->onPacketTaken();
 
             receiveMessage(msg._remote, msg._msg);
-
-            nMessageCount++;
+            msg._remote->onPacketHandled(msg._msg);
         }
+
+        answerFileRequest();
     }
 
     bool Server::onClientConnect(Connection_ptr client)
@@ -266,12 +297,20 @@ namespace Divide::Networking
             {
                 U8 codeIn{U8_MAX};
                 msg >> codeIn;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_HEARTBEAT"), codeIn, client->id());
             } break;
             case OPCodes::CMSG_PING:
             {
                 D64 timeIn = 0.;
                 msg >> timeIn;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_PING"), timeIn, client->id());
 
                 NetworkPacket msgOut{ OPCodes::SMSG_PONG };
@@ -293,6 +332,10 @@ namespace Divide::Networking
                 U32 frameCount{0u};
                 msg >> guid;
                 msg >> frameCount;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
 
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_ENTITY_UPDATE"), client->id(), guid);
 
@@ -308,34 +351,135 @@ namespace Divide::Networking
             } break;
             case OPCodes::CMSG_REQUEST_FILE:
             {
-                ResourcePath filePath;
-                string fileName;
-                vector<Byte> fileData;
-
-                msg >> filePath;
-                msg >> fileName;
-
-
-                bool flag = true;
-                std::ifstream data;
-                const FileError ret = readFile(filePath, fileName, FileType::BINARY, data);
-                if (ret != FileError::NONE)
-                {
-                    Console::errorfn(LOCALE_STR("SERVER_FAIL_OPEN_FILE"), fileName);
-                    flag = false;
-                }
-
-                NetworkPacket msgOut{ OPCodes::SMSG_SEND_FILE };
-                msgOut << flag;
-                msgOut << filePath;
-                msgOut << fileName;
-                if ( flag )
-                {
-                    msgOut << fileData;
-                }
-                client->send(msgOut);
+                queueFileRequest(client, msg);
             } break;
             default: break;
         }
+    }
+
+    void Server::queueFileRequest(const Connection_ptr& client, NetworkPacket& msg)
+    {
+        U32 requestID{ 0u };
+        U64 sceneID{ 0u };
+        string folder;
+        string fileName;
+        msg >> requestID;
+        msg >> sceneID;
+        msg >> folder;
+        msg >> fileName;
+        if ( msg.isMalformed() )
+        {
+            return;
+        }
+
+        TransferPath path;
+        FileTransferError error = ResolveTransferPath( _sceneFolder, folder, fileName, path );
+        if ( error == FileTransferError::NONE && sceneID != _sceneID )
+        {
+            error = FileTransferError::OTHER_SCENE;
+        }
+
+        if ( error == FileTransferError::NONE )
+        {
+            auto queue = std::ranges::find( _fileRequests, client, &FileRequestQueue::_client );
+            if ( queue == _fileRequests.end() )
+            {
+                queue = _fileRequests.insert( queue, FileRequestQueue{ ._client = client, ._requests = {} } );
+            }
+            if ( queue->_requests.size() < Config::Networking::MAX_OPEN_FILE_REQUESTS )
+            {
+                queue->_requests.push_back( { ._path = MOV( path ), ._id = requestID } );
+                return;
+            }
+            error = FileTransferError::TOO_MANY_REQUESTS;
+        }
+
+        // Refused without touching the disk, so there is no need to wait for a turn
+        sendFile( client, requestID, folder, fileName, error, {} );
+    }
+
+    void Server::answerFileRequest()
+    {
+        // Clients that left or still receive a file do not use up the turn
+        std::erase_if( _fileRequests, []( const FileRequestQueue& queue ) { return !queue._client->isConnected(); } );
+        const auto next = std::ranges::find_if( _fileRequests, []( const FileRequestQueue& queue ) { return !queue._client->hasUnsentFile(); } );
+        if ( next == _fileRequests.end() )
+        {
+            return;
+        }
+
+        FileRequestQueue queue = MOV( *next );
+        _fileRequests.erase( next );
+        const FileRequest request = MOV( queue._requests.front() );
+        queue._requests.pop_front();
+
+        TransferPath currentPath;
+        vector<Byte> fileData;
+        FileTransferError error = ResolveTransferPath( _sceneFolder, request._path._folder, request._path._fileName, currentPath );
+        if ( error == FileTransferError::NONE )
+        {
+            error = currentPath == request._path ? ReadTransferFile( _sceneFolder,
+                                                                     request._path._folder,
+                                                                     request._path._fileName,
+                                                                     queue._client->remoteAddress(),
+                                                                     _sentFileBytes,
+                                                                     fileData )
+                                                 : FileTransferError::SCENE_CHANGED;
+        }
+        sendFile( queue._client, request._id, request._path._folder, request._path._fileName, error, fileData );
+
+        if ( !queue._requests.empty() )
+        {
+            _fileRequests.push_back( MOV( queue ) );
+        }
+    }
+
+    void Server::sendFile( const Connection_ptr& client,
+                           const U32 requestID,
+                           const string& folder,
+                           const string& fileName,
+                           const FileTransferError error,
+                           const vector<Byte>& fileData )
+    {
+        const bool flag = error == FileTransferError::NONE;
+        if ( error == FileTransferError::SERVER_LIMIT_REACHED )
+        {
+            if ( !_isServerFileLimitLogged )
+            {
+                _isServerFileLimitLogged = true;
+                Console::errorfn( LOCALE_STR( "SERVER_FILE_LIMIT_REACHED" ) );
+            }
+        }
+        else if ( !flag )
+        {
+            logRefusedFile( client, error );
+        }
+
+        NetworkPacket msgOut{ OPCodes::SMSG_SEND_FILE };
+        msgOut << requestID;
+        msgOut << flag;
+        msgOut << folder;
+        msgOut << fileName;
+        if ( flag )
+        {
+            msgOut << fileData;
+        }
+        client->send( MOV( msgOut ) );
+    }
+
+    void Server::logRefusedFile( const Connection_ptr& client, const FileTransferError error )
+    {
+        if ( !client->isFileRefusalLogged() )
+        {
+            // The client chose the name, so it stays out of the log
+            client->isFileRefusalLogged( true );
+            Console::errorfn( LOCALE_STR( "SERVER_REFUSED_FILE" ), client->id(), Names::fileTransferError[to_base( error )] );
+        }
+    }
+
+    void Server::sceneFolder( const ResourcePath& folder, const U64 sceneID )
+    {
+        _sceneFolder = folder;
+        _sceneID = sceneID;
     }
 } //namespace Divide::Networking
