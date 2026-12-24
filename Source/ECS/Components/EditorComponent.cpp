@@ -270,7 +270,11 @@ namespace Divide {
                     case EditorComponentFieldType::SLIDER_TYPE:
                     case EditorComponentFieldType::PUSH_TYPE:
                     {
-                        loadFieldFromXML(field, entry);
+                        // Another field may already hold the value, like the direction and the transform of a light
+                        if (entry.valid())
+                        {
+                            loadFieldFromXML(field, entry);
+                        }
                     } break;
                     case EditorComponentFieldType::TRANSFORM:
                     {
