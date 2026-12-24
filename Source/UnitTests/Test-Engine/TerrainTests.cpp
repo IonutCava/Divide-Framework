@@ -1,8 +1,13 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Math/Headers/Ray.h"
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
+#include "Physics/Jolt/Headers/Jolt.h"
+#include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
@@ -27,6 +32,53 @@ namespace Divide
             }
             return maxSway;
         }
+    }
+
+    TEST_CASE( "Scaled tree trunks leave gaps within a static chunk", "[physics][jolt][vegetation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        PlatformContext context{ app };
+        PhysicsJolt jolt{ context };
+        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
+        SCOPE_EXIT
+        {
+            CHECK( jolt.closePhysicsAPI() );
+        };
+
+        VegetationData tree{};
+        tree._positionAndScale = float4{ 3.f, 4.f, 5.f, 2.f };
+        CHECK_FALSE( BuildTrunkCollider( tree, {} ) );
+        CHECK_FALSE( BuildTrunkCollider( tree, { 1.f, 1.f } ) );
+        const auto first = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( first.has_value() );
+        tree._positionAndScale = float4{ 3.f, 4.f, 9.f, 1.f };
+        const auto second = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( second.has_value() );
+        const std::array trunks{ *first, *second };
+
+        Ray ray{};
+        ray._origin    = float4{ 0.f, 5.f, 5.f, 1.f };
+        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+        RayResult result{};
+        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
+        REQUIRE( result.hit );
+        CHECK( result.dist == Catch::Approx( 2.5f ) );
+        ray._origin.z = 7.f;
+        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
+        CHECK_FALSE( result.hit );
+        ray._origin.z = 9.f;
+        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
+        REQUIRE( result.hit );
+        CHECK( result.dist == Catch::Approx( 2.75f ) );
+        ray._origin.y = 7.f;
+        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
+        CHECK_FALSE( result.hit );
+        ray._origin.z = 5.f;
+        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, std::span{ trunks }.first( 1u ), ray, result ) );
+        CHECK( result.hit );
+        CHECK( jolt.bodyCounts()._bodies == 0u );
     }
 
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
