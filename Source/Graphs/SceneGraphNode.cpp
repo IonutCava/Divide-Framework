@@ -958,8 +958,8 @@ void SceneGraphNode::processEvents()
                             state = evt._dataPair._first == 1u;
                         }
 
-                        const bool recursive = evt._dataPair._second == 1u;
-                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, recursive);
+                        // A recursive selection sends every node below this one its own event
+                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, false);
                     }
                 }
             } break;

@@ -1087,6 +1087,42 @@ namespace Divide
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
     }
 
+    TEST_CASE( "Render settings reach submeshes below transform-only nodes", "[renderer][scene_graph]" )
+    {
+        struct Node
+        {
+            vector<Node*> _children;
+            I32 _visits = 0;
+            bool _renders = false;
+        };
+
+        Node nested{ ._renders = true };
+        Node submesh{ ._children = { &nested }, ._renders = true };
+        Node bone{ ._children = { &submesh } };
+        Node armature{ ._children = { &bone } };
+        Node direct{ ._renders = true };
+        const Node mesh{ ._children = { &armature, &direct }, ._renders = true };
+
+        VisitNearestDescendants( mesh,
+                                 []( const Node& parent, const auto& visitChild )
+                                 {
+                                     for ( Node* child : parent._children )
+                                     {
+                                         visitChild( *child );
+                                     }
+                                 },
+                                 []( Node& child )
+                                 {
+                                     child._visits += child._renders ? 1 : 0;
+                                     return child._renders;
+                                 } );
+
+        CHECK( submesh._visits == 1 );
+        CHECK( direct._visits == 1 );
+        // The submesh passes the setting on itself, so the walk must not reach past it
+        CHECK( nested._visits == 0 );
+    }
+
     TEST_CASE( "Submesh siblings post-render their mesh once every frame", "[renderer][scene_graph]" )
     {
         struct Node
