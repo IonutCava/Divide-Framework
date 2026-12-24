@@ -8,7 +8,6 @@
 #include "Platform/File/Headers/FileManagement.h"
 
 #include <IconsForkAwesome.h>
-#include <imgui_stdlib.h>
 
 namespace Divide
 {
@@ -18,28 +17,6 @@ namespace Divide
         constexpr const char* NEW_FOLDER_LABEL = "New terrain";
         constexpr const char* DEFAULT_MATERIAL = "std_grass";
         constexpr F32         MIN_TILE_SIZE    = 0.1f; // Metres
-
-        [[nodiscard]] bool DrawText( const char* label, const char* hint, string& text )
-        {
-            std::string edited{ text.c_str() };
-            const bool  changed = ImGui::InputTextWithHint( label, hint, &edited );
-            if ( changed )
-            {
-                text = edited.c_str();
-            }
-            return changed;
-        }
-
-        /// Returns true when the user wants to pick an image
-        [[nodiscard]] bool DrawImagePath( const char* hint, string& path )
-        {
-            const F32 buttonWidth = ImGui::CalcTextSize( "Browse..." ).x + ImGui::GetStyle().FramePadding.x * 2.f;
-            ImGui::SetNextItemWidth( -( buttonWidth + ImGui::GetStyle().ItemSpacing.x ) );
-            const bool typed = DrawText( "##path", hint, path );
-            DIVIDE_UNUSED( typed );
-            ImGui::SameLine();
-            return ImGui::Button( "Browse..." );
-        }
 
         void DrawSize( U16& side )
         {
@@ -61,16 +38,17 @@ namespace Divide
         }
     }
 
-    TerrainWidget::TerrainWidget( TerrainEditor& terrainEditor, NodeCreator& nodeCreator ) noexcept
+    TerrainWidget::TerrainWidget( TerrainEditor& terrainEditor, NodeCreator& nodeCreator, TaskPool& taskPool ) noexcept
         : _terrainEditor( terrainEditor )
         , _nodeCreator( nodeCreator )
+        , _newMaterial( taskPool )
     {
     }
 
     void TerrainWidget::Form::reset( const TerrainSettings& settings )
     {
         _settings = settings;
-        _imagePicker.reset();
+        _images.closeDialog();
     }
 
     void TerrainWidget::openDialog( const I64 parentGUID )
@@ -130,7 +108,7 @@ namespace Divide
 
             if ( isNew )
             {
-                if ( DrawText( "Name", "", _newName ) )
+                if ( DrawTextField( "Name", "", _newName ) )
                 {
                     _nameProblem = TerrainNameProblem( _newName );
                 }
@@ -229,10 +207,9 @@ namespace Divide
         }
     }
 
-    void TerrainWidget::drawSettings( Form& form, const bool hasHeights ) const
+    void TerrainWidget::drawSettings( Form& form, const bool hasHeights )
     {
         TerrainSettings& settings = form._settings;
-        bool             pick     = false;
 
         ImGui::SeparatorText( "Heights" );
         I32 source = to_base( settings._heightSource );
@@ -245,10 +222,9 @@ namespace Divide
         ImGui::SameLine();
         ImGui::RadioButton( "From a heightmap", &source, to_base( TerrainHeightSource::FILE ) );
         settings._heightSource = static_cast<TerrainHeightSource>( source );
-        if ( settings._heightSource == TerrainHeightSource::FILE && DrawImagePath( "16-bit PNG or RAW", settings._heightFile ) )
+        if ( settings._heightSource == TerrainHeightSource::FILE )
         {
-            pick            = true;
-            form._pickedFor = 0u;
+            form._images.draw( "16-bit PNG or RAW", ".png;.raw;.r16", "Choose a heightmap", settings._heightFile );
         }
         DrawSize( settings._side );
         ImGui::InputFloat( "Lowest altitude (m)", &settings._altitudeRange.x, 0.f, 0.f, "%.2f" );
@@ -260,11 +236,8 @@ namespace Divide
             TerrainBlendMap& blendMap = settings._blendMaps[i];
             ImGui::PushID( to_I32( i ) );
             ImGui::SeparatorText( Util::StringFormat( "Blend map {}", i + 1u ).c_str() );
-            if ( DrawImagePath( blendMap._file.empty() ? "No image: the red channel everywhere" : blendMap._file.c_str(), blendMap._source ) )
-            {
-                pick            = true;
-                form._pickedFor = i + 1u;
-            }
+            const char* hint = blendMap._file.empty() ? "No image: the red channel everywhere" : blendMap._file.c_str();
+            form._images.draw( hint, ".png;.tga;.jpg", "Choose a blend map", blendMap._source );
             drawLayers( blendMap );
             if ( settings._blendMaps.size() > 1u && ImGui::Button( ICON_FK_TRASH " Remove blend map" ) )
             {
@@ -275,7 +248,7 @@ namespace Divide
         if ( removed < settings._blendMaps.size() )
         {
             settings._blendMaps.erase( settings._blendMaps.begin() + removed );
-            form._imagePicker.reset();
+            form._images.closeDialog();
         }
 
         ImGui::Spacing();
@@ -285,38 +258,9 @@ namespace Divide
             settings._blendMaps.emplace_back();
         }
         ImGui::EndDisabled();
-
-        if ( pick )
-        {
-            form._imagePicker.emplace( false, true );
-        }
-        if ( !form._imagePicker.has_value() )
-        {
-            return;
-        }
-
-        const bool   forHeights  = form._pickedFor == 0u;
-        const string startFolder = form._pickFolder.empty() ? Paths::g_heightmapLocation.string() : form._pickFolder;
-        const ImVec2 centre      = ImGui::GetMainViewport()->GetCenter();
-        const ImVec2 size( ImGui::GetFontSize() * 45.f, ImGui::GetFontSize() * 35.f );
-        const char* picked = form._imagePicker->chooseFileDialog( pick,                                                            //dialogTriggerButton
-                                                                  startFolder.c_str(),                                             //directory
-                                                                  forHeights ? ".png;.raw;.r16" : ".png;.tga;.jpg",                //fileFilterExtensionString
-                                                                  forHeights ? "Choose a heightmap" : "Choose a blend map",        //windowTitle
-                                                                  size,                                                            //windowSize
-                                                                  ImVec2( centre.x - size.x * 0.5f, centre.y - size.y * 0.5f ) ); //windowPos
-        if ( picked[0] != '\0' )
-        {
-            ( forHeights ? settings._heightFile : settings._blendMaps[form._pickedFor - 1u]._source ) = picked;
-            form._pickFolder = splitPathToNameAndLocation( ResourcePath{ picked } )._path.string();
-        }
-        if ( picked[0] != '\0' || form._imagePicker->hasUserJustCancelledDialog() )
-        {
-            form._imagePicker.reset();
-        }
     }
 
-    void TerrainWidget::drawLayers( TerrainBlendMap& blendMap ) const
+    void TerrainWidget::drawLayers( TerrainBlendMap& blendMap )
     {
         constexpr std::array<const char*, 4> channelLabels = { "Red", "Green", "Blue", "Alpha" };
 
@@ -340,12 +284,15 @@ namespace Divide
 
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth( -FLT_MIN );
+            bool createMaterial = false;
             if ( ImGui::BeginCombo( "##material", layer._material.empty() ? "None" : layer._material.c_str() ) )
             {
                 if ( ImGui::Selectable( "None", layer._material.empty() ) )
                 {
                     layer._material.clear();
                 }
+                createMaterial = ImGui::Selectable( ICON_FK_PLUS " New ground material..." );
+                ImGui::Separator();
                 for ( const string& material : _materials )
                 {
                     if ( ImGui::Selectable( material.c_str(), material == layer._material ) )
@@ -354,6 +301,19 @@ namespace Divide
                     }
                 }
                 ImGui::EndCombo();
+            }
+            if ( createMaterial )
+            {
+                _newMaterial.openDialog();
+                _newMaterialFor = ImGui::GetID( "New material" );
+            }
+            if ( _newMaterialFor == ImGui::GetID( "New material" ) )
+            {
+                if ( const std::optional<string> created = _newMaterial.drawDialog() )
+                {
+                    _materials      = GroundMaterialNames();
+                    layer._material = *created;
+                }
             }
 
             ImGui::TableNextColumn();

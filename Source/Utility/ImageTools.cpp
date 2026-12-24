@@ -2681,43 +2681,79 @@ bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut
     return true;
 }
 
+namespace
+{
+    template<typename T>
+    [[nodiscard]] vector<T> Resize( const std::span<const T> pixels,
+                                    const vec2<U16> size,
+                                    const vec2<U16> newSize,
+                                    const stbir_pixel_layout layout,
+                                    const stbir_datatype type,
+                                    const stbir_edge edge )
+    {
+        const size_t pixelCount = to_size( size.width ) * size.height;
+        DIVIDE_ASSERT( pixelCount > 0u && pixels.size() % pixelCount == 0u );
+        vector<T> resized( to_size( newSize.width ) * newSize.height * ( pixels.size() / pixelCount ), T{ 0 } );
+        const void* output = stbir_resize( pixels.data(),          //input_pixels
+                                           size.width,             //input_w
+                                           size.height,            //input_h
+                                           0,                      //input_stride_in_bytes
+                                           resized.data(),         //output_pixels
+                                           newSize.width,          //output_w
+                                           newSize.height,         //output_h
+                                           0,                      //output_stride_in_bytes
+                                           layout,                 //pixel_layout
+                                           type,                   //data_type
+                                           edge,                   //edge
+                                           STBIR_FILTER_DEFAULT ); //filter
+        DIVIDE_ASSERT( output != nullptr );
+        DIVIDE_UNUSED( output );
+        return resized;
+    }
+}
+
 vector<U16> ResizeGrey16( const std::span<const U16> pixels, const U16 width, const U16 height, const U16 newWidth, const U16 newHeight )
 {
     DIVIDE_ASSERT( pixels.size() == to_size( width ) * height );
-    vector<U16> resized( to_size( newWidth ) * newHeight, U16_ZERO );
-    const void* output = stbir_resize( pixels.data(),          //input_pixels
-                                       width,                  //input_w
-                                       height,                 //input_h
-                                       0,                      //input_stride_in_bytes
-                                       resized.data(),         //output_pixels
-                                       newWidth,               //output_w
-                                       newHeight,              //output_h
-                                       0,                      //output_stride_in_bytes
-                                       STBIR_1CHANNEL,         //pixel_layout
-                                       STBIR_TYPE_UINT16,      //data_type
-                                       STBIR_EDGE_CLAMP,       //edge
-                                       STBIR_FILTER_DEFAULT ); //filter
-    DIVIDE_ASSERT( output != nullptr );
-    DIVIDE_UNUSED( output );
-    return resized;
+    return Resize( pixels,                  //pixels
+                   { width, height },       //size
+                   { newWidth, newHeight }, //newSize
+                   STBIR_1CHANNEL,          //layout
+                   STBIR_TYPE_UINT16,       //type
+                   STBIR_EDGE_CLAMP );      //edge
 }
 
 vector<U8> ResizeRGBA8( const std::span<const U8> pixels, const U16 width, const U16 height, const U16 newWidth, const U16 newHeight )
 {
     DIVIDE_ASSERT( pixels.size() == to_size( width ) * height * 4u );
-    vector<U8> resized( to_size( newWidth ) * newHeight * 4u, U8_ZERO );
-    const U8* output = stbir_resize_uint8_linear( pixels.data(),    //input_pixels
-                                                  width,            //input_w
-                                                  height,           //input_h
-                                                  0,                //input_stride_in_bytes
-                                                  resized.data(),   //output_pixels
-                                                  newWidth,         //output_w
-                                                  newHeight,        //output_h
-                                                  0,                //output_stride_in_bytes
-                                                  STBIR_4CHANNEL ); //pixel_type
-    DIVIDE_ASSERT( output != nullptr );
-    DIVIDE_UNUSED( output );
-    return resized;
+    return Resize( pixels,                  //pixels
+                   { width, height },       //size
+                   { newWidth, newHeight }, //newSize
+                   STBIR_4CHANNEL,          //layout
+                   STBIR_TYPE_UINT8,        //type
+                   STBIR_EDGE_CLAMP );      //edge
+}
+
+vector<U16> ResizeTileGrey16( const std::span<const U16> pixels, const U16 side, const U16 newSide )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( side ) * side );
+    return Resize( pixels,               //pixels
+                   { side, side },       //size
+                   { newSide, newSide }, //newSize
+                   STBIR_1CHANNEL,       //layout
+                   STBIR_TYPE_UINT16,    //type
+                   STBIR_EDGE_WRAP );    //edge
+}
+
+vector<U8> ResizeTileRGBA8( const std::span<const U8> pixels, const U16 side, const U16 newSide, const bool isSRGB )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( side ) * side * 4u );
+    return Resize( pixels,                                            //pixels
+                   { side, side },                                    //size
+                   { newSide, newSide },                              //newSize
+                   STBIR_RGBA_NO_AW,                                  //layout
+                   isSRGB ? STBIR_TYPE_UINT8_SRGB : STBIR_TYPE_UINT8, //type
+                   STBIR_EDGE_WRAP );                                 //edge
 }
 
 namespace
@@ -2746,6 +2782,34 @@ vector<Byte> EncodeRGBA8PNG( const std::span<const U8> pixels, const U16 width, 
 {
     DIVIDE_ASSERT( pixels.size() == to_size( width ) * height * 4u );
     return EncodePNG( pixels.data(), width, height, 4 );
+}
+
+vector<Byte> EncodeGrey8PNG( const std::span<const U8> pixels, const U16 width, const U16 height )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( width ) * height );
+    return EncodePNG( pixels.data(), width, height, 1 );
+}
+
+vector<Byte> EncodeRGBA8JPG( const std::span<const U8> pixels, const U16 width, const U16 height )
+{
+    DIVIDE_ASSERT( pixels.size() == to_size( width ) * height * 4u );
+
+    constexpr I32 JPG_QUALITY = 95; // Above 90 the encoder keeps the colours at full resolution
+    const auto append = []( void* context, void* data, const I32 size )
+    {
+        const Byte*   bytes   = static_cast<const Byte*>( data );
+        vector<Byte>& content = *static_cast<vector<Byte>*>( context );
+        content.insert( content.end(), bytes, bytes + size );
+    };
+    vector<Byte> content;
+    const I32 result = stbi_write_jpg_to_func( append,        //func
+                                               &content,      //context
+                                               width,         //x
+                                               height,        //y
+                                               4,             //comp
+                                               pixels.data(), //data
+                                               JPG_QUALITY ); //quality
+    return result == 1 ? content : vector<Byte>{};
 }
 
 vector<Byte> EncodeGrey16PNG( const std::span<const U16> pixels, const U16 width, const U16 height )

@@ -363,20 +363,6 @@ namespace Divide
             return !fileExists( folder / file._name ) || deleteFile( folder, file._name ) == FileError::NONE;
         }
 
-        [[nodiscard]] vector<string> SubfolderNames( const ResourcePath& folder )
-        {
-            vector<ResourcePath> folders;
-            const bool           found = getAllDirectoriesInDirectory( folder, folders );
-            DIVIDE_UNUSED( found );
-            vector<string> names;
-            for ( const ResourcePath& subfolder : folders )
-            {
-                names.emplace_back( subfolder.string() );
-            }
-            std::ranges::sort( names );
-            return names;
-        }
-
         /// Windows keeps these names for devices
         [[nodiscard]] bool IsDeviceName( const std::string_view name ) noexcept
         {
@@ -428,15 +414,29 @@ namespace Divide
         return hasMaterial ? nullptr : "Choose a ground material for at least one channel";
     }
 
-    const char* TerrainNameProblem( const std::string_view name )
+    vector<string> SubfolderNames( const ResourcePath& folder )
     {
-        constexpr size_t maxLength      = 48u;
+        vector<ResourcePath> folders;
+        const bool           found = getAllDirectoriesInDirectory( folder, folders );
+        DIVIDE_UNUSED( found );
+        vector<string> names;
+        for ( const ResourcePath& subfolder : folders )
+        {
+            names.emplace_back( subfolder.string() );
+        }
+        std::ranges::sort( names );
+        return names;
+    }
+
+    const char* FolderNameProblem( const std::string_view name, const vector<string>& taken )
+    {
+        constexpr size_t MAX_LENGTH     = 48u;
         const auto       isAlphanumeric = []( const char c ) { return ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ); };
         if ( name.empty() || !isAlphanumeric( name.front() ) || !isAlphanumeric( name.back() ) )
         {
             return "The name must start and end with a letter or a digit";
         }
-        if ( name.size() > maxLength )
+        if ( name.size() > MAX_LENGTH )
         {
             return "The name is too long";
         }
@@ -448,9 +448,13 @@ namespace Divide
         {
             return "Windows can't have a folder with this name";
         }
-        const vector<string> folders = SubfolderNames( Paths::g_heightmapLocation );
-        const bool           taken   = std::ranges::any_of( folders, [name]( const string& folder ) { return Util::CompareIgnoreCase( std::string_view{ folder }, name ); } );
-        return taken ? "Assets/Terrain already has a folder with this name" : nullptr;
+        const bool isTaken = std::ranges::any_of( taken, [name]( const string& folder ) { return Util::CompareIgnoreCase( std::string_view{ folder }, name ); } );
+        return isTaken ? "This name is already taken" : nullptr;
+    }
+
+    const char* TerrainNameProblem( const std::string_view name )
+    {
+        return FolderNameProblem( name, SubfolderNames( Paths::g_heightmapLocation ) );
     }
 
     TerrainSettings ReadTerrainSettings( const XML::Node& descriptor, const XML::Node& alphaMaps )
@@ -674,10 +678,5 @@ namespace Divide
         vector<string> names = SubfolderNames( Paths::g_heightmapLocation );
         erase_if( names, []( const string& name ) { return !fileExists( Paths::g_heightmapLocation / name / DESCRIPTOR_FILE ); } );
         return names;
-    }
-
-    vector<string> GroundMaterialNames()
-    {
-        return SubfolderNames( Paths::g_climatesLowResLocation );
     }
 }

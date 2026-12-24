@@ -153,10 +153,21 @@ namespace
                  : Paths::g_climatesLowResLocation);
     }
 
-    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const string& texture )
+    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const std::string_view texture )
     {
-        const bool exists = fileExists( ClimatesLocation( textureQuality ) / materialName / texture );
-        return ResourcePath{ exists ? materialName : "std_default" } / texture;
+        const ResourcePath fallback{ "std_default" };
+        for ( const ResourcePath& material : { ResourcePath{ materialName }, fallback } )
+        {
+            for ( const char* extension : { "png", "jpg" } )
+            {
+                const ResourcePath file = material / Util::StringFormat( "{}.{}", texture, extension );
+                if ( fileExists( ClimatesLocation( textureQuality ) / file ) )
+                {
+                    return file;
+                }
+            }
+        }
+        return fallback / Util::StringFormat( "{}.png", texture );
     }
 
     vector<U16> CreateTileQuadListIB()
@@ -268,8 +279,7 @@ bool Terrain::load( PlatformContext& context )
     {
         for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
         {
-            const char* const extension = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
-            textures[k].push_back( LayerTexture( textureQuality, material, Util::StringFormat( "{}.{}", textureNames[k], extension ) ) );
+            textures[k].push_back( LayerTexture( textureQuality, material, textureNames[k] ) );
         }
     }
 
