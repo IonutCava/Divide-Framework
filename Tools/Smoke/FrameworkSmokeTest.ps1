@@ -60,6 +60,7 @@ param(
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
     [string] $CaptureRange = '',
+    [switch] $CaptureOnly,
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Debug',
     [ValidateRange(0, 2147483647)]
@@ -154,6 +155,19 @@ if ($captureFrames -and ($PerfMode -or $MidFrameAllocations -ne 'Off'))
 {
     throw '-CaptureEvery and -CaptureRange cannot be combined with -PerfMode or -MidFrameAllocations.'
 }
+if ($CaptureOnly)
+{
+    if (-not $captureFrames -or $DiagnosticPresents -eq 0)
+    {
+        throw '-CaptureOnly requires -DiagnosticPresents and frame capture (-CaptureEvery or -CaptureRange).'
+    }
+    if ($PSBoundParameters.ContainsKey('BestPractices') -or $PSBoundParameters.ContainsKey('SyncValidation'))
+    {
+        throw '-CaptureOnly sets -BestPractices and -SyncValidation to Off; pass either -CaptureOnly or the separate switches.'
+    }
+    $BestPractices = 'Off'
+    $SyncValidation = 'Off'
+}
 $validationOverrides = @('BestPractices', 'SyncValidation', 'SyncDebugOutput') | Where-Object { $PSBoundParameters.ContainsKey($_) }
 if ($PerfMode -and $validationOverrides)
 {
@@ -172,13 +186,15 @@ if ($PSBoundParameters.ContainsKey('SyncDebugOutput') -and $Backend -ne 'OpenGL'
     throw '-SyncDebugOutput requires -Backend OpenGL.'
 }
 $script:ValidationArguments = @()
-if ($PSBoundParameters.ContainsKey('BestPractices')) { $script:ValidationArguments += "--smokeBestPractices=$($BestPractices.ToLowerInvariant())" }
-if ($PSBoundParameters.ContainsKey('SyncValidation')) { $script:ValidationArguments += "--smokeSyncValidation=$($SyncValidation.ToLowerInvariant())" }
+if ($CaptureOnly -or $PSBoundParameters.ContainsKey('BestPractices')) { $script:ValidationArguments += "--smokeBestPractices=$($BestPractices.ToLowerInvariant())" }
+if (($CaptureOnly -and $Backend -eq 'Vulkan') -or $PSBoundParameters.ContainsKey('SyncValidation')) { $script:ValidationArguments += "--smokeSyncValidation=$($SyncValidation.ToLowerInvariant())" }
 if ($PSBoundParameters.ContainsKey('SyncDebugOutput')) { $script:ValidationArguments += "--smokeSyncDebugOutput=$($SyncDebugOutput.ToLowerInvariant())" }
 $script:EffectiveBestPractices = -not $PerfMode -and $BestPractices -eq 'On'
 $script:EffectiveSyncValidation = -not $PerfMode -and $Backend -eq 'Vulkan' -and $SyncValidation -eq 'On'
 $script:EffectiveSyncDebugOutput = -not $PerfMode -and $Backend -eq 'OpenGL' -and $SyncDebugOutput -eq 'On'
 $script:SmokeWarmupPresents = 60
+$script:SelfCheckReuseHours = 24
+$script:SupervisorHash = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash # The file can change during a run
 $script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
 $script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
 if ($MidFrameAllocations -ne 'Off')
@@ -798,22 +814,107 @@ exit $LASTEXITCODE
         return $debugger
     }
 
+    function Get-DebuggerRuntimeFiles([string] $Debugger)
+    {
+        $source = Split-Path -Parent $Debugger
+        $files = @((Get-Item -LiteralPath $Debugger))
+        $files += @(Get-ChildItem -LiteralPath $source -Filter '*.dll' -File)
+        $notice = Join-Path $source 'NOTICE.txt'
+        if ([IO.File]::Exists($notice)) { $files += Get-Item -LiteralPath $notice }
+        return $files
+    }
+
+    function Get-SelfCheckRecordPath([string] $Debugger, [string] $VCVars)
+    {
+        try
+        {
+            $compiler = if ($env:VSCMD_VER) { (Get-Command cl.exe -CommandType Application | Select-Object -First 1).Source }
+                        else
+                        {
+                            $toolset = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $VCVars) 'Microsoft.VCToolsVersion.default.txt')).Trim()
+                            Join-Path (Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $VCVars))) "Tools\MSVC\$toolset\bin\Hostx64\x64\cl.exe"
+                        }
+            $windows = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+            $parts = @("windows=$($windows.CurrentBuild).$($windows.UBR)", "powershell=$($PSVersionTable.PSVersion)",
+                       "interactive=$([Environment]::UserInteractive)", "supervisor=$script:SupervisorHash")
+            $parts += @('CL', '_CL_', 'LINK', '_LINK_', 'INCLUDE', 'LIB', '_NT_SYMBOL_PATH', '_NT_ALT_SYMBOL_PATH' |
+                        ForEach-Object { "$_=" + [Environment]::GetEnvironmentVariable($_) })
+            $files = @((Join-Path $script:Repo 'Source\Core\Headers\SmokeRuntimeDialogs.h'), $compiler,
+                       (Join-Path (Split-Path -Parent $compiler) 'link.exe'),
+                       (Join-Path ([Environment]::SystemDirectory) 'ucrtbased.dll'),
+                       (Join-Path ([Environment]::SystemDirectory) 'vcruntime140d.dll'),
+                       (Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'))
+            if ($Debugger) { $files += @(Get-DebuggerRuntimeFiles $Debugger | ForEach-Object { $_.FullName }) }
+            foreach ($file in $files) { $parts += "$file=$((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash)" }
+            $algorithm = [Security.Cryptography.SHA256]::Create()
+            try { $hash = $algorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts -join "`n").ToLowerInvariant())) }
+            finally { $algorithm.Dispose() }
+            $directory = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Divide\SmokeSelfChecks'
+            return Join-Path $directory ([BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant() + '.pass')
+        }
+        catch
+        {
+            Write-Timeline ('The self-checks cannot be reused or recorded: ' + $_.Exception.Message)
+            return $null
+        }
+    }
+
+    # Consumes the record, so that a failed run leaves none behind.
+    function Get-SelfCheckPass([string] $RecordPath, [bool] $AllowReuse)
+    {
+        try
+        {
+            if (-not $RecordPath -or -not [IO.File]::Exists($RecordPath)) { return $null }
+            $text = [IO.File]::ReadAllText($RecordPath).Trim()
+            [IO.File]::Delete($RecordPath)
+        }
+        catch
+        {
+            Write-Timeline ('Ignoring the recorded self-check pass: ' + $_.Exception.Message)
+            return $null
+        }
+        if (-not $AllowReuse) { return $null }
+        $time = [DateTime]::MinValue
+        $style = [Globalization.DateTimeStyles]::RoundtripKind
+        if (-not [DateTime]::TryParseExact($text, 'o', [Globalization.CultureInfo]::InvariantCulture, $style, [ref] $time)) { return $null }
+        $age = [DateTime]::UtcNow - $time
+        if ($age.TotalSeconds -lt 0 -or $age.TotalHours -ge $script:SelfCheckReuseHours) { return $null }
+        return $time
+    }
+
+    function Save-SelfCheckPass([string] $RecordPath, [DateTime] $ChecksPassedAt)
+    {
+        if (-not $RecordPath) { return }
+        $directory = [IO.Path]::GetDirectoryName($RecordPath)
+        try
+        {
+            [IO.Directory]::CreateDirectory($directory) | Out-Null
+            [IO.File]::WriteAllText($RecordPath, $ChecksPassedAt.ToString('o', [Globalization.CultureInfo]::InvariantCulture))
+            foreach ($record in [IO.Directory]::GetFiles($directory, '*.pass'))
+            {
+                if (([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($record)).TotalHours -ge $script:SelfCheckReuseHours)
+                {
+                    [IO.File]::Delete($record)
+                }
+            }
+        }
+        catch
+        {
+            Write-Timeline ('Could not record the self-check pass: ' + $_.Exception.Message)
+        }
+    }
+
     function Copy-DebuggerRuntime([string] $Debugger, [string] $Attempt)
     {
         if (-not $Debugger) { return $null }
 
-        $source = Split-Path -Parent $Debugger
         $destination = Join-Path $Attempt 'debugger-runtime'
         if ([IO.Directory]::Exists($destination) -or [IO.File]::Exists($destination))
         {
             throw 'Refusing to overwrite an existing debugger runtime.'
         }
         [IO.Directory]::CreateDirectory($destination) | Out-Null
-        $files = @((Get-Item -LiteralPath $Debugger))
-        $files += @(Get-ChildItem -LiteralPath $source -Filter '*.dll' -File)
-        $notice = Join-Path $source 'NOTICE.txt'
-        if ([IO.File]::Exists($notice)) { $files += Get-Item -LiteralPath $notice }
-        foreach ($file in $files)
+        foreach ($file in Get-DebuggerRuntimeFiles $Debugger)
         {
             $copy = Join-Path $destination $file.Name
             Copy-Item -LiteralPath $file.FullName -Destination $copy
@@ -2701,6 +2802,9 @@ int main(int argc, char** argv)
 '@
     [IO.File]::WriteAllText($fixtureSource, $fixtureText, [Text.Encoding]::ASCII)
 
+    $selfCheckRecord = Get-SelfCheckRecordPath $debuggerSource $vcvars
+    $selfCheckPass = Get-SelfCheckPass $selfCheckRecord (-not $PreflightOnly -and $DiagnosticPresents -gt 0)
+
     $buildScript = Join-Path $attempt 'build.cmd'
     $probeSource = Join-Path $script:Repo 'Tools\Diagnostics\VulkanRecoveryProbe.cpp'
     $probeObject = Join-Path $attempt 'VulkanRecoveryProbe.obj'
@@ -2720,11 +2824,16 @@ int main(int argc, char** argv)
     $buildLines += @(
         ('cl /nologo /std:c++20 /EHsc /O2 /W4 /I"' + $sdkInclude + '" /Fo"' + $probeObject + '" /Fe"' + $probe +
             '" "' + $probeSource + '" /link /LIBPATH:"' + $sdkLibrary + '" vulkan-1.lib'),
-        'if errorlevel 1 exit /b %errorlevel%',
-        ('cl /nologo /std:c++20 /EHsc /W4 /MDd /Zi /I"' + $engineInclude + '" /Fd"' + $fixturePDB +
-            '" /Fo"' + $fixtureObject + '" /Fe"' + $fixture + '" "' + $fixtureSource + '"'),
         'if errorlevel 1 exit /b %errorlevel%'
     )
+    if ($null -eq $selfCheckPass)
+    {
+        $buildLines += @(
+            ('cl /nologo /std:c++20 /EHsc /W4 /MDd /Zi /I"' + $engineInclude + '" /Fd"' + $fixturePDB +
+                '" /Fo"' + $fixtureObject + '" /Fe"' + $fixture + '" "' + $fixtureSource + '"'),
+            'if errorlevel 1 exit /b %errorlevel%'
+        )
+    }
     if (-not $PreflightOnly)
     {
         if ($queryCreated -or -not (Test-InstrumentedConfiguration $buildDirectory))
@@ -2784,15 +2893,26 @@ int main(int argc, char** argv)
         throw 'The recovery probe did not reject an invalid device UUID.'
     }
     $debugger = Copy-DebuggerRuntime $debuggerSource $attempt
-    Test-NonInteractiveAbort $fixture $attempt
-    Test-Debugger $debugger $fixture $attempt
-    $hung = Start-OwnedProcess (Join-Path $attempt 'timeout-check') $fixture @('hang') $script:Repo
-    $hungResult = Wait-OwnedProcess $hung 2
-    if (-not $hungResult.TimedOut) { throw 'The owned-process timeout check failed.' }
-    Write-Timeline 'The owned-process timeout check terminated its isolated helper.'
+    if ($null -eq $selfCheckPass)
+    {
+        Test-NonInteractiveAbort $fixture $attempt
+        Test-Debugger $debugger $fixture $attempt
+        $hung = Start-OwnedProcess (Join-Path $attempt 'timeout-check') $fixture @('hang') $script:Repo
+        $hungResult = Wait-OwnedProcess $hung 2
+        if (-not $hungResult.TimedOut) { throw 'The owned-process timeout check failed.' }
+        Write-Timeline 'The owned-process timeout check terminated its isolated helper.'
+        $selfCheckTime = [DateTime]::UtcNow
+    }
+    else
+    {
+        $selfCheckTime = $selfCheckPass
+        Write-Timeline ("Reusing the abort, debugger and timeout checks that passed at $($selfCheckPass.ToString('o')) with the " +
+                        "same script, debugger, toolset and Windows build.")
+    }
 
     if ($PreflightOnly)
     {
+        Save-SelfCheckPass $selfCheckRecord $selfCheckTime
         Write-Timeline 'Preflight completed without launching the renderer.'
         exit 0
     }
@@ -2825,6 +2945,7 @@ int main(int argc, char** argv)
         fixedCaptureStep = [bool]$FixedCaptureStep
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
+        captureOnly = [bool]$CaptureOnly
         music = [bool]$Music
         msaaSamples = if ($MSAASamples -ge 0) { $MSAASamples } else { $null }
         bestPractices = $script:EffectiveBestPractices
@@ -2838,6 +2959,7 @@ int main(int argc, char** argv)
         tests = if ($tests) { $tests.Executable } else { $null }
         testsSha256 = if ($tests) { (Get-FileHash -LiteralPath $tests.Executable -Algorithm SHA256).Hash } else { $null }
         unitTestsSkipped = [bool]$SkipUnitTests
+        selfCheckPassReused = if ($null -ne $selfCheckPass) { $selfCheckPass.ToString('o') } else { $null }
         debugger = $debugger
         debuggerSource = $debuggerSource
         debuggerSha256 = if ($debugger) { (Get-FileHash -LiteralPath $debugger -Algorithm SHA256).Hash } else { $null }
@@ -2927,6 +3049,10 @@ int main(int argc, char** argv)
         $script:State.phase = 'running'
         Save-State
         Set-SmokeGpuOwner
+        if ($CaptureOnly)
+        {
+            Write-Timeline 'Capture-only run: best practices and synchronization validation are off. It does not count as a smoke check.'
+        }
         Write-Timeline "Launching protected $Backend renderer $runID."
         $renderer = Start-OwnedProcess (Join-Path $attempt 'renderer') $program $arguments $engine.WorkingDirectory
         $processResult = Wait-Renderer $renderer $attempt $debugger $amdCapture $engine.Executable
@@ -2960,9 +3086,12 @@ int main(int argc, char** argv)
             $script:State.deviceRepeatCount = 0
         }
         Save-State
+        Save-SelfCheckPass $selfCheckRecord $selfCheckTime
         if ($DiagnosticPresents -gt 0)
         {
-            Write-Timeline "The $Backend diagnostic completed after $script:TargetPresents presents and clean shutdown; the 300-present contract remains outstanding."
+            $validationNote = if ($CaptureOnly) { ' Capture-only: this run does not count as a smoke check.' } else { '' }
+            Write-Timeline ("The $Backend diagnostic completed after $script:TargetPresents presents and clean shutdown; " +
+                            "the 300-present contract remains outstanding.$validationNote")
         }
         else
         {

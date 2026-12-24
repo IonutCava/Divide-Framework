@@ -52,7 +52,7 @@ $run = @{
 .\Tools\Smoke\FrameworkSmokeTest.ps1 @run -DiagnosticPresents 60
 ```
 
-- For a first run on an unfamiliar machine, check the debugger and process supervision with `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -PreflightOnly` before the diagnostic. Preflight alone provides no rendering evidence.
+- For a first run on an unfamiliar machine, check the debugger and process supervision with `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -PreflightOnly` before the diagnostic. Preflight alone provides no rendering evidence. Diagnostics reuse a pass of these checks from the last 24 hours while the supervisor, its fixture, the debugger, toolset, PowerShell and Windows build are unchanged. Preflight, full acceptance and the run after a failed attempt with the same inputs always repeat them. `timeline.log` and `environment.json` record a reused pass.
 - Require exit 0 and a completion entry for the current run in `timeline.log`. A successful diagnostic leaves `state.json` at `needs_fix` because full acceptance is outstanding. Inspect `scene.png` and `editor.png` in the recorded attempt directory. The supervisor's focused tests do not cover the full [test suite](../divide-build-test/SKILL.md).
 - For full acceptance run `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -MinimumPresents 300` without diagnostic switches. Confirm `success` in `state.json`. Use `-Revalidate` to repeat after changing a previously accepted build.
 - For an OpenGL comparison use a separate root, `-Backend OpenGL` and `-ExpectedGPU` with the 32 hexadecimal digits after `GPU uuid=` in the Vulkan attempt's `events.log`. Keep the scene, camera, resolution and settings matched.
@@ -71,6 +71,7 @@ Smoke runs pin three [render API validation](../../../Docs/Decisions/0024-render
 | `-SyncDebugOutput On\|Off` | `--smokeSyncDebugOutput=on\|off` | off | OpenGL only |
 
 - Full acceptance keeps best practices and synchronization validation on. None of these combine with `-PerfMode`, which turns all API validation off. Direct mode also rejects duplicates, values other than `on` or `off`, and an option for the other backend.
+- When a run only has to produce pictures, add `-CaptureOnly` to a diagnostic with `-CaptureRange` or `-CaptureEvery`. It turns best practices and synchronization validation off and says so in `timeline.log` and `environment.json`. It never counts as a smoke check.
 - For a quicker Vulkan check with core validation only, add `-BestPractices Off -SyncValidation Off` to a diagnostic run. Such a run does not count as the pre-PR quick smoke, which keeps the defaults.
 - The `START` line in `events.log` and `environment.json` record what the run used as `bestPractices`, `syncValidation` and `syncDebugOutput`; a feature that does not apply to the backend is recorded as off. `assertOnRenderAPIError` from `Config/Config.xml` still makes OpenGL output synchronous, which `syncDebugOutput` does not show.
 - `--disableRenderAPIDebugging` turns all render API validation off for an ordinary launch; smoke runs reject it.
