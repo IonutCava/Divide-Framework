@@ -155,21 +155,6 @@ namespace Divide::Networking
         }
     }
 
-    bool StartsWithStrings( const std::span<const Byte> data, const size_t count )
-    {
-        auto unread = data.begin();
-        for ( size_t i = 0u; i < count; ++i )
-        {
-            const auto terminator = std::find( unread, data.end(), Byte{ 0u } );
-            if ( terminator == data.end() )
-            {
-                return false;
-            }
-            unread = std::next( terminator );
-        }
-        return true;
-    }
-
     FileTransferError ResolveTransferPath( const ResourcePath& root,
                                            const std::string_view folder,
                                            const std::string_view fileName,
