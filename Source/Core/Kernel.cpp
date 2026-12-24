@@ -1360,7 +1360,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_NETWORK_INTERFACE" ) ) ;
 
-    ErrorCode initError = _platformContext.networking().init(config.serverAddress);
+    ErrorCode initError = _platformContext.networking().init(config.serverAddress, config.allowRemoteConnections);
 
     if (initError != ErrorCode::NO_ERR)
     {

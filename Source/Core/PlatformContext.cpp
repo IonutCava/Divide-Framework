@@ -185,13 +185,15 @@ void PlatformContext::onThreadCreated(const TaskPoolType poolType, const size_t 
     }
 }
 
-ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress)
+ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress, const bool allowRemoteConnections)
 {
     _client = std::make_unique<Networking::Client>();
 
     if (Networking::IsLocalHostAddress(serverIPAddress) || !client().connect(serverIPAddress, Networking::NetworkingPort))
     {
-        _server = std::make_unique<Networking::Server>(Networking::NetworkingPort);
+        _server = std::make_unique<Networking::Server>(Networking::NetworkingPort,
+                                                       allowRemoteConnections ? Networking::ListenScope::ALL_INTERFACES
+                                                                              : Networking::ListenScope::LOOPBACK);
         if (!_server->start())
         {
             _client.reset();
@@ -207,6 +209,18 @@ ErrorCode PlatformContext::Network::init(const std::string_view serverIPAddress)
     }
 
     return ErrorCode::NO_ERR;
+}
+
+void PlatformContext::Network::onChangeScene(const ResourcePath& sceneFolder, const U64 sceneID)
+{
+    if (_client != nullptr)
+    {
+        _client->sceneFolder(sceneFolder, sceneID);
+    }
+    if (_server != nullptr)
+    {
+        _server->sceneFolder(sceneFolder, sceneID);
+    }
 }
 
 void PlatformContext::Network::close()

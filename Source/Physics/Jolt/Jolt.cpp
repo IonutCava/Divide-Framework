@@ -12,6 +12,7 @@
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Physics/PhysicsSettings.h>
+#include <Jolt/Physics/PhysicsUpdateContext.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
@@ -723,6 +724,33 @@ namespace Divide
             }
             return capacity;
         }
+
+        /// Jolt reserves scratch memory for every allowed contact on each step, however few there are
+        [[nodiscard]] constexpr size_t StepScratchBytes( const size_t maxBodies, const size_t maxContactConstraints ) noexcept
+        {
+            using CCDBody = JPH::PhysicsUpdateContext::Step::CCDBody;
+            using IslandSplits = JPH::LargeIslandSplitter::Splits;
+
+            // The constraint, its offset, its island link, its island list entry, its two large-island split entries
+            // and its share of the split list, which holds one element per large island
+            constexpr size_t BYTES_PER_CONTACT = JPH::ContactConstraintManager::cMaxConstraintSize +
+                                                 5u * sizeof( JPH::uint32 ) +
+                                                 sizeof( IslandSplits ) / JPH::LargeIslandSplitter::cLargeIslandTreshold + 1u;
+            // Island lists, island statistics and split mask, when every body is an island of its own
+            constexpr size_t BYTES_PER_BODY_ISLAND = 64u;
+            // Dynamic bodies use continuous collision detection, which lists, maps and sorts each active one
+            constexpr size_t BYTES_PER_BODY_CCD = sizeof( CCDBody ) + sizeof( JPH::int32 ) + sizeof( CCDBody* );
+
+            const size_t required = maxContactConstraints * BYTES_PER_CONTACT +
+                                    maxBodies * ( BYTES_PER_BODY_ISLAND + BYTES_PER_BODY_CCD ) +
+                                    Bytes::Mega<size_t>( Config::Physics::STEP_SCRATCH_HEADROOM_MIB );
+
+            return std::max( required, Bytes::Mega<size_t>( Config::Physics::MIN_STEP_SCRATCH_MIB ) );
+        }
+
+        static_assert( StepScratchBytes( Config::Physics::MAX_CAPACITY, Config::Physics::MAX_CAPACITY ) <= std::numeric_limits<JPH::uint>::max(),
+                       "Jolt sizes its scratch memory with 32 bits" );
+
         BPLayerInterfaceImpl broad_phase_layer_interface;
         ObjectVsBroadPhaseLayerFilterImpl object_vs_broadphase_layer_filter;
         ObjectLayerPairFilterImpl object_vs_object_layer_filter;
@@ -2867,8 +2895,11 @@ namespace Divide
         _maxBodies = ClampCapacity("maxBodies", physicsConfig.maxBodies);
         _maxBodyPairs = ClampCapacity("maxBodyPairs", physicsConfig.maxBodyPairs);
         _maxContactConstraints = ClampCapacity("maxContactConstraints", physicsConfig.maxContactConstraints);
-        _tempAllocatorMiB = 10u;
-        _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(_tempAllocatorMiB));
+        const size_t scratchBytes = StepScratchBytes( _maxBodies, _maxContactConstraints );
+        _tempAllocatorMiB = to_U32( scratchBytes / Bytes::Mega<size_t>( 1u ) );
+        // Joints and characters have no configured limit. If they outgrow the block, the heap takes over instead of
+        // Jolt aborting.
+        _allocator = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>( to_U32( scratchBytes ) );
 
         // hardware_concurrency() may return 0; never underflow the worker count.
         const U32 hwThreads = std::max(2u, std::thread::hardware_concurrency());

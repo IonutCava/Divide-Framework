@@ -35,6 +35,7 @@
 #include "Scenes/Headers/SceneShaderData.h"
 #include "Scripting/Headers/SceneScript.h"
 #include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneStateCache.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Physics/Headers/PXDevice.h"
@@ -57,8 +58,6 @@
 
 namespace Divide
 {
-
-    constexpr U16 BYTE_BUFFER_VERSION = 1u;
 
     namespace
     {
@@ -439,6 +438,7 @@ namespace Divide
             DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
         }
 
+        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
         parent().platformContext().gui().onChangeScene( scene );
         parent().platformContext().editor().onChangeScene( scene );
     }
@@ -503,8 +503,8 @@ namespace Divide
         {
             while ( !_playerAddQueue.empty() )
             {
-                auto& [targetScene, playerSGN] = _playerAddQueue.front();
-                addPlayerInternal( targetScene, playerSGN );
+                const QueuedPlayerAdd& add = _playerAddQueue.front();
+                addPlayerInternal( add._scene, add._node, add._slot );
                 _playerAddQueue.pop();
             }
             while ( !_playerRemoveQueue.empty() )
@@ -594,6 +594,9 @@ namespace Divide
             Console::warnfn( LOCALE_STR( "WARN_PROJECT_CHANGE" ), _activeProject->id()._name, project._name );
             // A loader task still reads and writes the Project that is about to be destroyed
             _activeProject->drainSceneLoad();
+            // The next scene may take a while to load or fail to, and until it is active nobody may ask for files of the old project.
+            // Draining can still activate a scene, so this comes after it
+            parent().platformContext().networking().onChangeScene( {}, 0u );
         }
 
         _activeProject = std::make_unique<Project>( *this, project );
@@ -648,6 +651,14 @@ namespace Divide
         parent().platformContext().taskPool(TaskPoolType::LOW_PRIORITY).wait( *_saveTask );
     }
 
+    void ProjectManager::saveQueuedSceneState()
+    {
+        if ( _autoSaveQueued )
+        {
+            _autoSaveQueued = !saveActiveScene( true, true );
+        }
+    }
+
     void ProjectManager::initPostLoadState( [[maybe_unused]] const bool openEditor ) noexcept
     {
         processInput(true);
@@ -687,20 +698,20 @@ namespace Divide
         }
     }
 
-    void ProjectManager::addPlayer( Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
+    void ProjectManager::addPlayer( Scene* parentScene, SceneGraphNode* playerNode, const PlayerIndex slot, const bool queue )
     {
         if ( queue )
         {
-            _playerAddQueue.push( std::make_pair( parentScene, playerNode ) );
+            _playerAddQueue.push( QueuedPlayerAdd{ ._scene = parentScene, ._node = playerNode, ._slot = slot } );
             _playerQueueDirty = true;
         }
         else
         {
-            addPlayerInternal( parentScene, playerNode );
+            addPlayerInternal( parentScene, playerNode, slot );
         }
     }
 
-    void ProjectManager::addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode )
+    void ProjectManager::addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode, const PlayerIndex slot )
     {
         const I64 sgnGUID = playerNode->getGUID();
 
@@ -714,33 +725,38 @@ namespace Divide
             }
         }
 
-        U32 i = 0u;
-        for ( ; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        DIVIDE_ASSERT( slot < Config::MAX_LOCAL_PLAYER_COUNT && players[slot] == nullptr, "ProjectManager::addPlayerInternal: the scene picked a slot that is taken" );
+        const U32 i = slot;
+        players[i] = std::make_shared<Player>( to_U8( i ) );
+        players[i]->camera()->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
+        players[i]->camera()->setGlobalAxis(true, false, false);
+
         {
-            if ( players[i] == nullptr )
+            const ResourcePath sceneDataFile = Scene::GetSceneRootFolder( parentScene->parent() ) / (parentScene->resourceName() + ".xml");
+            XML::Document document;
+            if ( XML::readXML( sceneDataFile, document ) )
             {
-                break;
+                players[i]->camera()->loadFromXML( document.root() );
             }
         }
 
-        if ( i < Config::MAX_LOCAL_PLAYER_COUNT )
+        const bool isBound = playerNode->get<UnitComponent>()->setUnit( players[i] );
+        DIVIDE_ASSERT( isBound, "ProjectManager::addPlayerInternal: the node already belongs to another player" );
+        Attorney::SceneProjectManager::onPlayerAdd( parentScene, players[i] );
+    }
+
+    void ProjectManager::dropQueuedPlayerAdds( const Scene* parentScene )
+    {
+        eastl::queue<QueuedPlayerAdd> kept;
+        while ( !_playerAddQueue.empty() )
         {
-            players[i] = std::make_shared<Player>( to_U8( i ) );
-            players[i]->camera()->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
-            players[i]->camera()->setGlobalAxis(true, false, false);
-
+            if ( _playerAddQueue.front()._scene != parentScene )
             {
-                const ResourcePath sceneDataFile = Scene::GetSceneRootFolder( parentScene->parent() ) / (parentScene->resourceName() + ".xml");
-                XML::Document document;
-                if ( XML::readXML( sceneDataFile, document ) )
-                {
-                    players[i]->camera()->loadFromXML( document.root() );
-                }
+                kept.push( _playerAddQueue.front() );
             }
-
-            playerNode->get<UnitComponent>()->setUnit( players[i] );
-            Attorney::SceneProjectManager::onPlayerAdd( parentScene, players[i] );
+            _playerAddQueue.pop();
         }
+        _playerAddQueue = MOV( kept );
     }
 
     void ProjectManager::removePlayer( Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
@@ -806,14 +822,7 @@ namespace Divide
                 return false;
             }
 
-            if ( _autoSaveQueued )
-            {
-                _autoSaveQueued = false;
-                if ( !saveActiveScene( true, true ) )
-                {
-                    NOP();
-                }
-            }
+            saveQueuedSceneState();
 
             return Attorney::SceneProjectManager::frameEnded( activeProject()->getActiveScene() );
         }
@@ -1041,13 +1050,20 @@ namespace Divide
         return bSphere;
     }
 
-    bool ProjectManager::saveNode( const SceneGraphNode* targetNode ) const
+    bool ProjectManager::saveNode( const SceneGraphNode* targetNode )
     {
-        return LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
+        // A scene save can still be writing the same file
+        waitForSaveTask();
+        const bool saved = LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
+        // The last saved state can hold the edit of another node that shares the file, and still knows the file as it was
+        _autoSaveQueued = _autoSaveQueued || parent().userDataEnabled();
+        return saved;
     }
 
-    bool ProjectManager::loadNode( SceneGraphNode* targetNode ) const
+    bool ProjectManager::loadNode( SceneGraphNode* targetNode )
     {
+        // A scene save can still be writing the same file
+        waitForSaveTask();
         return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode );
     }
 
@@ -1234,9 +1250,14 @@ namespace Divide
 
     bool ProjectManager::resetSelection( const PlayerIndex idx, const bool resetIfLocked )
     {
+        return resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked );
+    }
+
+    bool ProjectManager::resetSelection( Scene* scene, const PlayerIndex idx, const bool resetIfLocked )
+    {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        if ( Attorney::SceneProjectManager::resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked ) )
+        if ( Attorney::SceneProjectManager::resetSelection( scene, idx, resetIfLocked ) )
         {
             for ( auto& cbk : _selectionChangeCallbacks )
             {
@@ -1422,15 +1443,28 @@ namespace Divide
 
         for ( const char* file : { g_saveFile, g_bakSaveFile } )
         {
-            ByteBuffer save;
-            if ( !save.loadFromFile( path, file ) || save.bufferSize() <= sizeof( BYTE_BUFFER_VERSION ) )
+            if ( !fileExists( path, file ) )
             {
                 continue;
             }
 
-            auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
-            save >> version;
-            if ( version == BYTE_BUFFER_VERSION && Attorney::SceneLoadSave::load( activeScene, save ) )
+            ByteBuffer save;
+            U16 version = 0u;
+            const SceneStateCache::OpenResult result = save.loadFromFile( path, file, 0u ) ? SceneStateCache::OpenFile( save, version )
+                                                                                           : SceneStateCache::OpenResult::DAMAGED;
+            if ( result == SceneStateCache::OpenResult::OTHER_VERSION )
+            {
+                Console::warnfn( "Ignoring the saved scene state '{}': it has format version {} and this build reads version {}.",
+                                 path / file, version, SceneStateCache::VERSION );
+                continue;
+            }
+            if ( result == SceneStateCache::OpenResult::DAMAGED )
+            {
+                Console::warnfn( "Ignoring the damaged saved scene state '{}'.", path / file );
+                continue;
+            }
+
+            if ( Attorney::SceneLoadSave::load( activeScene, save ) )
             {
                 if ( file == g_bakSaveFile )
                 {
@@ -1460,8 +1494,13 @@ namespace Divide
             return true;
         }
 
-        dataOut << BYTE_BUFFER_VERSION;
-        return Attorney::SceneLoadSave::save( activeScene, dataOut );
+        SceneStateCache::BeginFile( dataOut );
+        if ( !Attorney::SceneLoadSave::save( activeScene, dataOut ) )
+        {
+            return false;
+        }
+        SceneStateCache::EndFile( dataOut );
+        return true;
     }
 
     bool LoadSave::writeSceneCache( const ResourcePath& path, ByteBuffer& data )
@@ -1552,6 +1591,8 @@ namespace Divide
                     finishCallback( ret );
                 }
             });
+            // Edits in the last saved state belong to the files as they were before this save
+            _autoSaveQueued = true;
         }
         pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME );
 
