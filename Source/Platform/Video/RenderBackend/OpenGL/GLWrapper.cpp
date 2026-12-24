@@ -513,23 +513,23 @@ namespace Divide
         // Maximum number of colour attachments per framebuffer
         GLUtil::getGLValue( gl46core::GL_MAX_COLOR_ATTACHMENTS, deviceInformation._maxRTColourAttachments );
 
-        _setShaderCompilerThreads = nullptr;
+        void (*setShaderCompilerThreads)( gl46core::GLuint ) = nullptr;
         if ( SDL_GL_ExtensionSupported( "GL_KHR_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_KHR );
         }
         else if ( SDL_GL_ExtensionSupported( "GL_ARB_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_ARB );
         }
-        if ( _setShaderCompilerThreads != nullptr )
+        if ( setShaderCompilerThreads != nullptr )
         {
-            _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
+            setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
         // Compiling ahead of the first bind only pays when the driver compiles on its own threads
-        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr &&
+        glShader::EnableEarlyCompiles( setShaderCompilerThreads != nullptr &&
                                        deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
@@ -2153,10 +2153,9 @@ namespace Divide
             }
         }
 
-        if ( _setShaderCompilerThreads != nullptr )
-        {
-            _setShaderCompilerThreads( 0xFFFFFFFF );
-        }
+        // Do not set the shader compiler thread count here. Only the main thread compiles and new contexts already ask for the maximum.
+        // NVIDIA rebuilds one process-wide thread list for each call, without a lock. With threaded optimization these calls run later on driver
+        // threads, where our mutex no longer covers them, and one frees the list while another still reads it.
     }
 
     /// Reset as much of the GL default state as possible within the limitations given
