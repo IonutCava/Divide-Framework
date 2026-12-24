@@ -11,8 +11,7 @@ namespace Divide
 {
     namespace
     {
-        // In menu order
-        constexpr std::array<NodeKindInfo, to_base( NodeKind::COUNT )> g_nodeKinds
+        constexpr std::array<NodeKindInfo, to_base( NodeKind::COUNT )> g_nodeKinds // In menu order
         { {
             { ._label = "Empty Node",               ._nodeName = "Node",                 ._icon = ICON_FK_ARROWS,       ._templateName = "empty" },
 

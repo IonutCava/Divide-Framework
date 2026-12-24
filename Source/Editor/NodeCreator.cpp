@@ -26,10 +26,9 @@ namespace Divide
     {
         constexpr U64 ADDED_NODE_LOAD_PATH = _ID( "EditorAddedNodes" );
 
-        // Metres
-        constexpr F32 MAX_SURFACE_DISTANCE = 100.f;
-        constexpr F32 FREE_DISTANCE = 5.f;
-        constexpr F32 RAISED_HEIGHT = 2.f;
+        constexpr F32 MAX_SURFACE_DISTANCE = 100.f; // Metres
+        constexpr F32 FREE_DISTANCE = 5.f;          // Metres
+        constexpr F32 RAISED_HEIGHT = 2.f;          // Metres
 
         enum class ModelStatus : U8
         {
