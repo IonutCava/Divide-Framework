@@ -33,7 +33,8 @@ vec3 ApplyFog(in vec3 rgb) // original color of the pixel
         const float fogAmount = abs(opticalHeight) > 1e-3f
                               ? c * exp(min(peakExponent, 80.f)) * (exp(cameraExponent - peakExponent) - exp(pointExponent - peakExponent)) / rayDir
                               : c * exp(min(cameraExponent, 80.f)) * cameraDistance * b * (1.f - 0.5f * opticalHeight);
-        return mix(rgb, dvd_fogDetails._colourAndDensity.rgb, Saturate(fogAmount));
+        const vec3 fogColour = dvd_fogDetails._colourAndDensity.rgb * getHazeLight( cameraToPoint, fogAmount );
+        return mix( rgb, fogColour, Saturate( fogAmount ) );
     }
 
     return rgb;

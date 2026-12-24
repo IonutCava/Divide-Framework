@@ -216,6 +216,34 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
     return radianceIn;
 }
 
+#define HAZE_CLOUD_SAMPLES 4
+#define HAZE_DIRECT_LIGHT_SHARE 0.6f // The rest comes from the sky
+#define HAZE_SHADE_FADE_START 0.02f // Thinner haze is too faint for its shade to show
+#define HAZE_SHADE_FADE_END 0.04f
+
+// What the clouds leave of the light on the haze between the camera and this pixel
+float getHazeLight( in vec3 cameraToPoint, in float hazeAmount )
+{
+    const float fade = smoothstep( HAZE_SHADE_FADE_START, HAZE_SHADE_FADE_END, hazeAmount );
+    const float shadedShare = HAZE_DIRECT_LIGHT_SHARE * fade;
+    for ( uint lightIdx = 0u; shadedShare > 0.f && lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx )
+    {
+        const Light light = dvd_LightSource[lightIdx];
+        if ( IsShadedByClouds( light ) )
+        {
+            const vec3 toLightW = mat3( dvd_InverseViewMatrix ) * normalize( -light._directionWV.xyz );
+            float visibility = 0.f;
+            for ( int i = 0; i < HAZE_CLOUD_SAMPLES; ++i )
+            {
+                const float rayShare = ( float( i ) + 0.5f ) / float( HAZE_CLOUD_SAMPLES );
+                visibility += getCloudShadowW( dvd_CameraPosition + cameraToPoint * rayShare, toLightW );
+            }
+            return mix( 1.f, visibility / float( HAZE_CLOUD_SAMPLES ), shadedShare );
+        }
+    }
+    return 1.f;
+}
+
 vec3 computeViewDirectionWV()
 {
     return normalize( mat3( dvd_ViewMatrix ) * normalize( dvd_CameraPosition - VAR._vertexW.xyz ) );

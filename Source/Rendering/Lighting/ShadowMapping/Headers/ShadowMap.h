@@ -81,6 +81,7 @@ struct DirectionalShadowSource
 {
     const DirectionalLightComponent* _light = nullptr;
     F32 _intensity = 0.f;
+    bool _shadedByClouds = false;
 };
 
 /// GPU layout shared with shadowUtils.frag.
@@ -91,7 +92,7 @@ struct CSMShadowProperties
     float4 _softness;
     /// RGB in-scattered radiance, w = 1 when the slot contributes.
     float4 _scattering;
-    /// World-space light travel direction, w unused.
+    /// World-space light travel direction, w = 1 when the clouds shade the light.
     float4 _direction;
     std::array<float4, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _position{};
     std::array<mat4<F32>, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _vpMatrix{};
