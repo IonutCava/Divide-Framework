@@ -77,6 +77,10 @@ namespace Divide
             {
                 comp->parentSGN()->getNode().rebuildDrawCommands( false );
                 comp->rebuildDrawCommands( false );
+                {
+                    LockGuard<SharedMutex> w_lock( comp->_drawCommands._dataLock );
+                    comp->_drawCommands._data.clear();
+                }
                 comp->_materialUpdateMask |= to_base( MaterialUpdateResult::NEW_SHADER |
                                                       MaterialUpdateResult::NEW_CULL );
             }

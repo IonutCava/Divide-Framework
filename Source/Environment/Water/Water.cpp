@@ -244,10 +244,10 @@ namespace Divide
         dimensionsField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
         {
             const vec3<U32>& size = *static_cast<const vec3<U32>*>( data );
-            constexpr U32    maxSideLength = to_U32( MAX_SIDE_LENGTH );
-            _dimensions.set( CLAMPED( size.width, 1u, maxSideLength ),
-                             CLAMPED( size.height, 1u, maxSideLength ),
-                             CLAMPED( size.depth, 1u, maxSideLength ) );
+            constexpr U32    MAX_SIDE_METRES = to_U32( MAX_SIDE_LENGTH );
+            _dimensions.set( CLAMPED( size.width, 1u, MAX_SIDE_METRES ),
+                             CLAMPED( size.height, 1u, MAX_SIDE_METRES ),
+                             CLAMPED( size.depth, 1u, MAX_SIDE_METRES ) );
             updateGeometry();
         };
 

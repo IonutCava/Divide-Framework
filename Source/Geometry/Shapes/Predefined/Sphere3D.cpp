@@ -51,9 +51,9 @@ bool Sphere3D::load( PlatformContext& context )
 
 void Sphere3D::registerEditorFields( PlatformContext& context )
 {
-    constexpr F32 maxRadius     = 5000.f;
-    constexpr U32 minResolution = 4u;
-    constexpr U32 maxResolution = 128u; // The indices are 16-bit
+    constexpr F32 MAX_RADIUS     = 5000.f;
+    constexpr U32 MIN_RESOLUTION = 4u;
+    constexpr U32 MAX_RESOLUTION = 128u; // The indices are 16-bit
 
     registerEditorComponent( context );
 
@@ -62,7 +62,7 @@ void Sphere3D::registerEditorFields( PlatformContext& context )
     radiusField._tooltip    = "In metres, before the node's scale";
     radiusField._type       = EditorComponentFieldType::PUSH_TYPE;
     radiusField._basicType  = PushConstantType::FLOAT;
-    radiusField._range      = { s_minRadius, maxRadius };
+    radiusField._range      = { s_minRadius, MAX_RADIUS };
     radiusField._serialise  = false; // Saved by saveToXML
     radiusField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData ) noexcept
     {
@@ -70,7 +70,7 @@ void Sphere3D::registerEditorFields( PlatformContext& context )
     };
     radiusField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
     {
-        setRadius( CLAMPED( *static_cast<const F32*>( data ), s_minRadius, maxRadius ) );
+        setRadius( CLAMPED( *static_cast<const F32*>( data ), s_minRadius, MAX_RADIUS ) );
     };
     _editorComponent->registerField( MOV( radiusField ) );
 
@@ -79,7 +79,7 @@ void Sphere3D::registerEditorFields( PlatformContext& context )
     resolutionField._tooltip    = "Number of segments around the sphere and from pole to pole";
     resolutionField._type       = EditorComponentFieldType::PUSH_TYPE;
     resolutionField._basicType  = PushConstantType::UINT;
-    resolutionField._range      = { to_F32( minResolution ), to_F32( maxResolution ) };
+    resolutionField._range      = { to_F32( MIN_RESOLUTION ), to_F32( MAX_RESOLUTION ) };
     resolutionField._serialise  = false; // Saved by saveToXML
     resolutionField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData ) noexcept
     {
@@ -87,7 +87,7 @@ void Sphere3D::registerEditorFields( PlatformContext& context )
     };
     resolutionField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
     {
-        setResolution( CLAMPED( *static_cast<const U32*>( data ), minResolution, maxResolution ) );
+        setResolution( CLAMPED( *static_cast<const U32*>( data ), MIN_RESOLUTION, MAX_RESOLUTION ) );
         rebuildDrawCommands( true );
     };
     _editorComponent->registerField( MOV( resolutionField ) );
