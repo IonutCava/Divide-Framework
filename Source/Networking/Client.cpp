@@ -139,6 +139,7 @@ namespace Divide::Networking
             NetworkPacket msg = _messagesIn.pop_front()._msg;
             _connection->onPacketTaken();
             receiveMessage(msg);
+            _connection->onPacketHandled(msg);
         }
 
         if (!_heartbeatStarted)
@@ -270,10 +271,13 @@ namespace Divide::Networking
         msg >> flag;
         msg >> folder;
         msg >> fileName;
+        if ( msg.isMalformed() )
+        {
+            return;
+        }
 
         TransferPath path;
-        const FileTransferError requestError = msg.isMalformed() ? FileTransferError::MALFORMED_REPLY
-                                                                 : _fileReceiver.takeRequest( requestID, folder, fileName, path );
+        const FileTransferError requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
 
         // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
         if ( requestError != FileTransferError::NONE )

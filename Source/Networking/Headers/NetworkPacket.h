@@ -91,6 +91,8 @@ struct NetworkPacket
     explicit NetworkPacket(const OPCodes opCode)
     {
         _header._opCode = opCode;
+        // The connection logs malformed packets, once
+        _body.logFailedRead( false );
     }
 
     template<typename DataType>

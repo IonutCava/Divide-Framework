@@ -31,11 +31,11 @@ void ByteBuffer::clear() noexcept {
 
 void ByteBuffer::onReadPastEnd(const size_t pos, const size_t len) const
 {
-    if (!_readFailed)
+    if (!_readFailed && _logFailedRead)
     {
-        _readFailed = true;
         Console::errorfn(LOCALE_STR("BYTE_BUFFER_ERROR"), "read", pos, len, _storage.size());
     }
+    _readFailed = true;
 }
 
 std::string_view ByteBuffer::peekText() const
@@ -66,6 +66,38 @@ void ByteBuffer::append(const Byte *src, const size_t cnt)
     }
 }
 
+size_t ByteBuffer::beginBlock()
+{
+    const size_t blockPosition = _wpos;
+    *this << U32{ 0u };
+    return blockPosition;
+}
+
+void ByteBuffer::endBlock(const size_t blockPosition)
+{
+    DIVIDE_ASSERT(blockPosition + sizeof(U32) <= _wpos);
+    put(blockPosition, to_U32(_wpos - blockPosition - sizeof(U32)));
+}
+
+bool ByteBuffer::readBlock(size_t& endPosOut)
+{
+    endPosOut = _rpos;
+    if (bufferSize() < sizeof(U32))
+    {
+        return false;
+    }
+
+    U32 blockSize = 0u;
+    readNoSkip(blockSize);
+    if (bufferSize() - sizeof(U32) < blockSize)
+    {
+        return false;
+    }
+
+    _rpos += sizeof(U32);
+    endPosOut = _rpos + blockSize;
+    return true;
+}
 
 bool ByteBuffer::dumpToFile(const ResourcePath& path, const std::string_view fileName, const U8 version)
 {
