@@ -503,8 +503,8 @@ namespace Divide
         {
             while ( !_playerAddQueue.empty() )
             {
-                auto& [targetScene, playerSGN] = _playerAddQueue.front();
-                addPlayerInternal( targetScene, playerSGN );
+                const QueuedPlayerAdd& add = _playerAddQueue.front();
+                addPlayerInternal( add._scene, add._node, add._slot );
                 _playerAddQueue.pop();
             }
             while ( !_playerRemoveQueue.empty() )
@@ -690,20 +690,20 @@ namespace Divide
         }
     }
 
-    void ProjectManager::addPlayer( Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
+    void ProjectManager::addPlayer( Scene* parentScene, SceneGraphNode* playerNode, const PlayerIndex slot, const bool queue )
     {
         if ( queue )
         {
-            _playerAddQueue.push( std::make_pair( parentScene, playerNode ) );
+            _playerAddQueue.push( QueuedPlayerAdd{ ._scene = parentScene, ._node = playerNode, ._slot = slot } );
             _playerQueueDirty = true;
         }
         else
         {
-            addPlayerInternal( parentScene, playerNode );
+            addPlayerInternal( parentScene, playerNode, slot );
         }
     }
 
-    void ProjectManager::addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode )
+    void ProjectManager::addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode, const PlayerIndex slot )
     {
         const I64 sgnGUID = playerNode->getGUID();
 
@@ -717,33 +717,38 @@ namespace Divide
             }
         }
 
-        U32 i = 0u;
-        for ( ; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        DIVIDE_ASSERT( slot < Config::MAX_LOCAL_PLAYER_COUNT && players[slot] == nullptr, "ProjectManager::addPlayerInternal: the scene picked a slot that is taken" );
+        const U32 i = slot;
+        players[i] = std::make_shared<Player>( to_U8( i ) );
+        players[i]->camera()->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
+        players[i]->camera()->setGlobalAxis(true, false, false);
+
         {
-            if ( players[i] == nullptr )
+            const ResourcePath sceneDataFile = Scene::GetSceneRootFolder( parentScene->parent() ) / (parentScene->resourceName() + ".xml");
+            XML::Document document;
+            if ( XML::readXML( sceneDataFile, document ) )
             {
-                break;
+                players[i]->camera()->loadFromXML( document.root() );
             }
         }
 
-        if ( i < Config::MAX_LOCAL_PLAYER_COUNT )
+        const bool isBound = playerNode->get<UnitComponent>()->setUnit( players[i] );
+        DIVIDE_ASSERT( isBound, "ProjectManager::addPlayerInternal: the node already belongs to another player" );
+        Attorney::SceneProjectManager::onPlayerAdd( parentScene, players[i] );
+    }
+
+    void ProjectManager::dropQueuedPlayerAdds( const Scene* parentScene )
+    {
+        eastl::queue<QueuedPlayerAdd> kept;
+        while ( !_playerAddQueue.empty() )
         {
-            players[i] = std::make_shared<Player>( to_U8( i ) );
-            players[i]->camera()->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
-            players[i]->camera()->setGlobalAxis(true, false, false);
-
+            if ( _playerAddQueue.front()._scene != parentScene )
             {
-                const ResourcePath sceneDataFile = Scene::GetSceneRootFolder( parentScene->parent() ) / (parentScene->resourceName() + ".xml");
-                XML::Document document;
-                if ( XML::readXML( sceneDataFile, document ) )
-                {
-                    players[i]->camera()->loadFromXML( document.root() );
-                }
+                kept.push( _playerAddQueue.front() );
             }
-
-            playerNode->get<UnitComponent>()->setUnit( players[i] );
-            Attorney::SceneProjectManager::onPlayerAdd( parentScene, players[i] );
+            _playerAddQueue.pop();
         }
+        _playerAddQueue = MOV( kept );
     }
 
     void ProjectManager::removePlayer( Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
