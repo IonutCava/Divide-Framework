@@ -213,8 +213,6 @@ namespace Divide
         {
             node._initialValues = node.tComp->getLocalValues();
         }
-        // Slots this selection does not fill would otherwise keep nodes from an earlier one
-        g_selectedNodesCache.fill( nullptr );
     }
 
     bool Gizmo::finishManipulation() noexcept
