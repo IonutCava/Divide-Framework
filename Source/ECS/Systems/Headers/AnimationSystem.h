@@ -52,9 +52,7 @@ namespace Divide {
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
 
-        /// Records every component's current animation index; a reset switches back to it
         void onSimulationBegin() noexcept;
-        /// Switches components back to their recorded animation and returns their timers and frame index to a fresh start
         void onSimulationReset();
 
         void toggleAnimationState(bool state) noexcept;

@@ -493,7 +493,6 @@ namespace Divide
                 manager->initPostLoadState( openEditor );
             }
 
-            /// Call before the startup scene loads so its save cache follows the same rule as the rest of the session
             static void SetOpenEditorAtStartup( Divide::ProjectManager* manager, const bool openEditor ) noexcept
             {
                 manager->_openEditorAtStartup = openEditor;

@@ -309,11 +309,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
 
 #pragma region Simulation Reset
-        /// Captures the defaults the simulation resets to. Does nothing when a baseline is already active
         void beginSimulation();
-        /// Reset an active game at frame start and capture a fresh baseline before the next tick.
         void requestSimulationReset() noexcept;
-        /// End an active run at frame start. A subsequent beginSimulation queues a restart.
+        /// Applied at frame start. A later beginSimulation() queues a restart
         void requestSimulationStop() noexcept;
         [[nodiscard]] bool                      simulationResetPending() const noexcept;
         [[nodiscard]] SimulationBaseline&       simulationBaseline() noexcept;
@@ -322,18 +320,14 @@ class Scene : public Resource, public PlatformContextComponent {
         {
             return _simulationRun;
         }
-        /// Makes the node's pending local values for the TransformType bits in the mask its new default
         void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
-        /// Makes the given local values, for the TransformType bits in the mask, the node's default
         void rebaseSimulationDefault( const SceneGraphNode&  node,
                                       U32                    transformPartsMask,
                                       const TransformValues& values );
-        /// Rebases a node just moved under a new parent. Its default keeps the authored world pose under the authored
-        /// pose of the new parent, so simulated motion of either parent does not leak into it
+        /// Keeps the authored world pose, whatever the simulation did to either parent
         void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
-        /// Makes the scene's current value of one day/night field its new default. Other fields keep their defaults
         void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
 
@@ -371,10 +365,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool frameStarted();
         [[nodiscard]] virtual bool frameEnded();
 
-        /// Hook for scene-specific state at the start of a run. A scripted scene uses it to retry a script that failed to restart
         virtual void onSimulationBegin();
-        /// Hook for scene-specific state (scores, AI teams, scripts). Runs before the engine's reset steps, which win over any transform or scene default it writes.
-        /// Returns false when the hook could not restore its own state, such as a scene script that failed to restart
+        /// Runs before the engine's own reset steps, which win. False when the scene could not restore its state
         [[nodiscard]] virtual bool onSimulationReset();
 
         /// Returns the first available action ID
@@ -406,7 +398,6 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
-        /// rebaseDefault: editor reloads outside Play make a loaded transform the node's simulation default
         [[nodiscard]] bool         loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
         [[nodiscard]] virtual bool loadXML();
 
@@ -466,7 +457,6 @@ class Scene : public Resource, public PlatformContextComponent {
         void               applySimulationReset();
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
-        /// Composes the default local values from the root down; false when no node on the chain has a transform
         [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
 
     protected:

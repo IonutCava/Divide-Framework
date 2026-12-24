@@ -1901,7 +1901,6 @@ namespace Divide
             return node != nullptr && node->get<TransformComponent>() != nullptr;
         }
 
-        /// Pending world pose of the node; false when the body has no node to follow
         [[nodiscard]] bool pendingNodeWorld(TransformValues& worldOut) const
         {
 #if defined(ENABLE_UNIT_TESTING)
@@ -2989,7 +2988,6 @@ namespace Divide
         };
         TestNode _testNode;
 
-        /// Jolt's own position, not the cached _lastPosition
         [[nodiscard]] float3 joltPosition() const
         {
             return fromJoltVec3( _character->GetPosition() );
@@ -5447,7 +5445,6 @@ namespace Divide
             result._velocityBeforeReset    = controller->velocity();
             result._groundStateBeforeReset = controller->groundState();
 
-            // The start is a world position; the node stores it relative to its parent
             const float3 startLocal                  = setup._start - character->_testNode.parentWorld()._translation;
             character->_testNode._local._translation = startLocal;
             character->resetSimulationState();
@@ -5777,7 +5774,6 @@ namespace Divide
             result._bodies[i]._angularVelocityAfterFall = toFloat3( bodies.GetAngularVelocity( assets[i]->_bodyID ) );
         }
 
-        // The scene restores the nodes' default transforms before resetting anything
         for ( U32 i = 0u; i < bodyCount; ++i )
         {
             assets[i]->_testNode._local = defaultLocals[i];

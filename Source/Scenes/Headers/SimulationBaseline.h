@@ -102,12 +102,10 @@ class SimulationBaseline
     };
 
     [[nodiscard]] bool active() const noexcept;
-    /// Pre-allocates backing storage for at least expectedNodeCount transforms without activating the baseline
     void reserve( size_t expectedNodeCount );
     void begin( size_t expectedNodeCount );
-    /// Empties the active baseline while retaining its backing capacity for reuse across Play/Stop transitions
+    /// Keeps the allocated memory for the next run
     void end() noexcept;
-    /// Releases all backing storage; call on scene unload
     void releaseMemory() noexcept;
 
     void captureTransform( I64 nodeGUID, const TransformValues& authored );
@@ -118,7 +116,6 @@ class SimulationBaseline
 
     [[nodiscard]] SceneDefaults& sceneDefaults() noexcept;
     [[nodiscard]] const SceneDefaults& sceneDefaults() const noexcept;
-    /// Copies only the named field from live. Other fields keep their captured defaults, so a simulated value is never captured by accident.
     void rebaseSceneDefault( SceneDefaultsField field, const SceneDefaults& live ) noexcept;
     using PlayerCameraList = fixed_vector<PlayerCameraDefault, Config::MAX_LOCAL_PLAYER_COUNT, false>;
     [[nodiscard]] PlayerCameraList& playerCameras() noexcept;
@@ -127,7 +124,6 @@ class SimulationBaseline
     [[nodiscard]] Stats& stats() noexcept;
     [[nodiscard]] const Stats& stats() const noexcept;
 
-    /// Recomputes Stats::_memoryBytes from the current storage capacity
     void refreshMemoryStat() noexcept;
 
   private:

@@ -65,7 +65,6 @@ BEGIN_COMPONENT(Decal, ComponentType::DECAL)
 
         void onSimulationRemoved() noexcept
         {
-            // The system reclaims unreferenced slots when it refreshes its component cache.
             _slot = Decals::INVALID_SLOT;
             markDirty();
         }

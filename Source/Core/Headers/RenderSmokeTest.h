@@ -111,8 +111,7 @@ namespace Divide::RenderSmokeTest
         U64 _cameraStepUS{ Config::SmokeCapture::DEFAULT_CAMERA_STEP_US };
         FrameCaptureRange _frameCapture{};
         U32 _targetPresents{ 300u };
-        /// Present at which the active scene is reset to its simulation defaults; 0 when no reset was requested
-        U32     _resetSimulationAtPresent{ 0u };
+        U32     _resetSimulationAtPresent{ 0u }; ///< 0: no reset
         Backend _backend{ Backend::VULKAN };
         U8 _msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
         // Perf mode only: runs as if the machine had this many CPU threads. Zero uses all of them.

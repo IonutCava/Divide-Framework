@@ -64,8 +64,7 @@ namespace Divide {
         void drawResetDialog();
 
         std::array<F32, to_base( Section::COUNT )> _sectionWidths{};
-        /// The scene a pending Reset was requested for; a scene change cancels the request
-        I64  _resetSceneGUID{ -1 };
+        I64  _resetSceneGUID{ -1 }; ///< A scene change cancels a pending Reset
         F32 _transformToolbarHeight{ 0.f };
         bool _resetConfirmRequested{ false };
     };

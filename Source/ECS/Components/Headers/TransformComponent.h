@@ -313,7 +313,6 @@ namespace Attorney
 
     class TransformComponentScene
     {
-        /// The simulation baseline captures and restores values that TransformSystem has not resolved yet
         [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();
@@ -323,7 +322,6 @@ namespace Attorney
 
     class TransformComponentGizmo
     {
-        /// Undo merges into the values setTransform() wrote last, which TransformSystem may not have resolved yet
         [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();
@@ -333,7 +331,6 @@ namespace Attorney
 
     class TransformComponentPropertyWindow
     {
-        /// Undo and redo record the values a field edit just wrote, which TransformSystem may not have resolved yet
         [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();

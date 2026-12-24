@@ -1537,7 +1537,6 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Edit" ) )
         {
-            // Undo and redo edit the scene, so like their shortcuts they work only in the edit states
             const bool editing = _context.editor().simulationPaused();
             if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
             {

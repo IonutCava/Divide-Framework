@@ -126,7 +126,6 @@ SceneScriptBindings::InitialValues& SceneScriptBindings::initialValues( const I3
 
 bool SceneScriptBindings::evaluateBody( Script& script )
 {
-    // Only VM construction needs scratch storage. Normal update calls write directly.
     InitialWrites writes;
     {
         _initialWrites = &writes;

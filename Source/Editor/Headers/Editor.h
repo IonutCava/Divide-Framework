@@ -681,7 +681,6 @@ namespace Divide
                 editor.queueSimulationSteps( steps );
             }
 
-            /// GUID of the scene the editor last switched to, or -1
             [[nodiscard]] static I64 ActiveSceneGUID( const Editor& editor ) noexcept
             {
                 return editor._activeSceneUndoGUID;
@@ -1106,7 +1105,6 @@ namespace Divide
 
         class EditorKernel
         {
-            /// A queued editor step is used up only when a fixed tick actually runs for it
             static void OnSimulationStepTicked( Editor& editor ) noexcept
             {
                 editor.onSimulationStepTicked();

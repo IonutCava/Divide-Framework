@@ -284,7 +284,6 @@ namespace Divide
             drawList->PopClipRect();
         }
 
-        // A transparent button with a coloured outline and label, for destructive actions.
         bool OutlineButton( const char* label, const ImVec4& colour, const bool enabled, const ImVec2& size )
         {
             ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( 0.f, 0.f, 0.f, 0.f ) );
@@ -748,7 +747,6 @@ namespace Divide
             ImGui::Spacing();
 
             const F32 buttonWidth = ImGui::GetFontSize() * 8.f;
-            // A scene switch while the dialog is open cancels it, so Confirm can only reset the scene it was opened for
             bool close = ImGui::IsKeyPressed( ImGuiKey_Escape ) ||
                          _resetSceneGUID != Attorney::EditorSceneViewWindow::ActiveSceneGUID( _parent );
             if ( Util::CancelButton( "Cancel", ImVec2( buttonWidth, 0 ) ) )

@@ -761,9 +761,7 @@ namespace Divide
     {
         const I64 cameraGUID = camera.getGUID();
 
-        // Queued work for this camera is cancelled, so a Play requested before the reset cannot start after it and a
-        // queued Stop cannot run a RESTORE end action. Other cameras' requests are applied now, in queue order, exactly
-        // as the next Update would apply them; putting them back in the queue could reorder them behind newer requests.
+        // Other cameras' requests are applied now, because requeueing could put them behind newer ones
         g_requestBatch.clear();
         {
             Request request{};
@@ -795,7 +793,6 @@ namespace Divide
                           return false;
                       }
 
-            // The caller owns the pose, so the end action is skipped; only the camera mode is handed back
             if ( playback._started && camera.mode() == Camera::Mode::SCRIPTED )
             {
                 camera.mode( playback._previousMode );

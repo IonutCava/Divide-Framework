@@ -1259,6 +1259,7 @@ SceneGraphNode* SceneGraphNode::addChildNode( const SceneGraphNodeDescriptor& de
         return nullptr;
     }
 
+    // If we did not supply a custom name use the SceneNode's name
     SceneGraphNode* sceneGraphNode = _sceneGraph->createSceneGraphNode( _context, _sceneGraph, descriptor );
     DIVIDE_ASSERT( sceneGraphNode != nullptr && sceneGraphNode->_node->getState() != ResourceState::RES_CREATED );
     return addChildNode( sceneGraphNode );

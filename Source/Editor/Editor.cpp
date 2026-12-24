@@ -345,7 +345,7 @@ namespace Divide
         const bool paused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(),
                                                                       simulationPaused(),
                                                                       RenderSmokeTest::PausedEditorRequested() );
-        // With the editor closed the scene runs as a game. Paused, not Stopped, so its defaults are captured when it becomes active
+        // Paused, not Stopped, so a closed editor still captures the scene's defaults
         _simulationState =
             !paused ? SimulationState::PLAYING : ( openEditor ? SimulationState::STOPPED : SimulationState::PAUSED );
         _context.sfx().setSimulationPaused( openEditor && paused );
@@ -1065,7 +1065,6 @@ namespace Divide
                 {
                     scene->beginSimulation();
                 }
-                // Steps only count in the edit states, so leftover ones would otherwise run after the next Pause
                 _stepQueue       = 0u;
                 _simulationState = SimulationState::PLAYING;
             }
@@ -1130,8 +1129,7 @@ namespace Divide
 
     void Editor::onNodeTransformEdited( const SceneGraphNode& node, const U32 partsMask ) const
     {
-        // Every editor transform write (fields, gizmo, their undo and redo) ends here. While playing, values are
-        // simulated and revert on Stop, so nothing may become a default
+        // Values written while playing are simulated and must not become defaults
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
@@ -1186,7 +1184,6 @@ namespace Divide
 
     void Editor::onSceneDefaultEdited( const SceneDefaultsField field )
     {
-        // Edits made while the simulation plays are simulated values and revert on Stop
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
@@ -1229,7 +1226,6 @@ namespace Divide
                 }
             }
 
-            // The scene runs as a game while the editor is closed, so its defaults are captured before it does
             if ( _simulationState == SimulationState::STOPPED )
             {
                 activeScene->beginSimulation();
@@ -1459,8 +1455,7 @@ namespace Divide
                 _gizmo->enable( _isScenePaused );
                 if ( _simulationState == SimulationState::STOPPED )
                 {
-                    // Stop keeps the current selection and hands it back to the gizmo. Nodes the reset removes
-                    // clear it again when they are destroyed
+                    // The selection survives Stop; nodes the reset destroys clear themselves from it
                     const Selections& selection = activeScene->getCurrentSelection( 0 );
                     std::array<SceneGraphNode*, Selections::MAX_SELECTIONS> keptNodes{};
                     size_t                                                  keptCount = 0u;
@@ -1829,7 +1824,6 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        // Spawns confirmed before Play started wait for the next edit state
         if ( !_queuedModelSpawns.empty() && _simulationState != SimulationState::PLAYING )
         {
             bool spawn = false;
@@ -2855,7 +2849,7 @@ namespace Divide
             _context.sfx().setSimulationPaused( inEditMode() );
         }
 
-        // Captured here, before the new scene's first tick, so its defaults hold no simulated values
+        // Before the new scene's first tick, so no simulated value becomes a default
         if ( newScene != nullptr && _simulationState != SimulationState::STOPPED )
         {
             newScene->beginSimulation();
@@ -3369,7 +3363,7 @@ namespace Divide
 
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
-        // Outside Play the reload is an editor edit, so a loaded transform becomes the node's simulation default
+        // Outside Play a reload is an editor edit
         if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
                                                        sgn,
                                                        _simulationState != SimulationState::PLAYING ) )

@@ -6,14 +6,11 @@
 
 namespace Divide
 {
-    /// What each property field held when it became active, so an edit spanning many frames records one undo step.
-    /// Moving focus between fields ends one edit and begins the next within a frame, in either draw order, so the
-    /// ending field's start must survive the next field's activation.
+    /// Start values of a property edit. Two slots, because focus can move between fields within one frame
     template <typename Values> class FieldEditStarts
     {
     public:
-        /// Call once per field per frame. Returns the start of the edit the field just finished, `current` for an
-        /// immediate change (such as a reset) with no edit open, or nullptr. The result lives until the next call.
+        /// Call once per field per frame. Returns the start of an edit that just finished, or nullptr
         [[nodiscard]] const Values* update( const Values& current,
                                             const I64     ownerGUID,
                                             const U32     activatedItem,

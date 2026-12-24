@@ -431,21 +431,19 @@ namespace Divide
 
         const D64 startMS = Time::App::ElapsedMilliseconds();
 
-        // A fade a script started while playing would otherwise leave the restored scene black or half faded. Cleared
-        // before the hook, so a fade the hook itself starts survives the reset
+        // Before the hook, which may start its own fade
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
 
         _physicsPlayTools->onSimulationReset();
         _sceneGraph->restoreSimulationNodes();
 
-        // A script can cache a local origin during evaluation. Reapply defaults after any body writes.
+        // Scripts can cache the restored pose, so restore before their hook and again after it
         const size_t restored = restoreSimulationTransforms();
         if ( !onSimulationReset() )
         {
             Console::errorfn( "Scene reset hook failed; the scene continues without that hook's runtime state" );
         }
 
-        // Report changed gameplay poses once, excluding writes made by the reset hook itself.
         DIVIDE_UNUSED( restoreSimulationTransforms() );
         const SimulationBaseline::SceneDefaults& defaults = _simulationBaseline.sceneDefaults();
         setTimeOfDay( defaults._timeOfDay );
@@ -668,7 +666,6 @@ namespace Divide
             {
                 const Camera* camera = playerCamera( i, true );
 
-                // While a baseline is active, save the pose Stop restores
                 CameraPose savedPose{};
                 bool       poseReplaced = false;
                 if ( _simulationBaseline.active() )
@@ -1980,8 +1977,7 @@ namespace Divide
         DIVIDE_ASSERT( Runtime::isMainThread() );
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            // Pre-reserve baseline buffers at load time (with headroom for editor-spawned nodes) so Play/Stop
-            // transitions avoid runtime heap allocations while non-editor games that never reset pay zero bytes
+            // Reserve while loading, so Play and Stop do not allocate
             _simulationBaseline.reserve( _sceneGraph->getTotalNodeCount() + 64u );
         }
         setState( ResourceState::RES_LOADED );
@@ -2071,7 +2067,6 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-        // A scene that is left returns to its defaults; its simulation does not carry over a switch
         _simulationBeginPending = false;
         if ( _simulationBaseline.active() )
         {

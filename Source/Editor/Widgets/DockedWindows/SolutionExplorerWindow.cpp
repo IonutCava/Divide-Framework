@@ -971,7 +971,6 @@ namespace Divide {
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            // Play may have started after the request was made
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
             ImGui::BeginDisabled( simulationPlaying );
             const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );

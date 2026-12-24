@@ -75,7 +75,6 @@ namespace Divide
             bool operator==( const ScaleUndoState& other ) const noexcept = default;
         };
 
-        /// A transform edit's value plus the node's simulation default on that side of the edit
         template <typename T> struct TransformUndoState
         {
             TransformValues _defaults;
@@ -90,7 +89,6 @@ namespace Divide
             return lhs._defaults == rhs._defaults && lhs._value == rhs._value;
         }
 
-        /// The transform and its default when a field became active, so a multi-frame drag records one undo step
         struct TransformEditStart
         {
             TransformValues                 _values;
@@ -1328,7 +1326,7 @@ namespace Divide
 
         Util::PushNarrowLabelWidth();
         bool ret = false;
-        // Stopped and Paused are the edit states; while playing, transforms are simulated values
+        // Transforms are simulated values while playing
         const bool                playing           = !_parent.simulationPaused();
         const bool                transformReadOnly = readOnly || playing || transform->editorLockPosition();
         const bool                rotationReadOnly  = readOnly || playing || transform->editorLockRotation();
@@ -1346,7 +1344,6 @@ namespace Divide
         float3 scale = transformValues._scale;
 
         const SceneGraphNode& node = *transform->parentSGN();
-        // Entries die with the component, so replay never reaches a deleted node
         const I64             undoOwnerGUID = transform->editorComponent().getGUID();
         const TransformValues defaultsBefore =
             Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node );
@@ -1357,11 +1354,10 @@ namespace Divide
         };
 
         const TransformComponent::ScalingMode scalingMode = transform->scalingMode();
-        // Field edits record one undo step from activation to deactivation; reset buttons and step presses commit at once
         const auto editStart = [playing, &transformValues, &defaultsBefore, scalingMode, undoOwnerGUID](
                                    const Util::DrawReturnValue& result ) -> const TransformEditStart*
         {
-            // An edit still held when Play starts ends while playing, and undo is for the edit states only
+            // An edit can still be held when Play starts
             if ( playing )
             {
                 g_transformEditStarts.clear();
@@ -1480,7 +1476,7 @@ namespace Divide
                                                    } );
         }
 
-        ImGui::BeginDisabled( playing );
+        ImGui::BeginDisabled( scaleReadOnly );
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
@@ -1507,6 +1503,9 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( rotationReadOnly );
         const TransformComponent::RotationMode rotationMode = transform->rotationMode();
         bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
@@ -1533,11 +1532,13 @@ namespace Divide
             skipAutoTooltip(true);
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( transformReadOnly || rotationReadOnly || scaleReadOnly );
         if ( ImGui::Button( ICON_FK_UNDO" RESET", ImVec2( 90.f, 20 ) ) )
         {
             transform->reset();
             const TransformValues defaultsAfter = commitEdit( to_base( TransformType::ALL ) );
-            // A button press is a complete edit, so it records its own step
             const U32                                 run = Attorney::EditorPropertyWindow::SimulationRun( _parent );
             const TransformUndoState<TransformValues> before{ defaultsBefore, transformValues, run };
             const TransformUndoState<TransformValues> after{ defaultsAfter, Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform ), run };

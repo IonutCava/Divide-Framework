@@ -162,7 +162,6 @@ class SceneGraph final : NonCopyable,
     void postLoad();
 
     bool saveNodeToXML(const SceneGraphNode* node);
-    /// True when the node's XML file was read; transformLoadedOut tells whether the node took a transform from it
     [[nodiscard]] bool loadNodeFromXML( const ResourcePath& assetsFile,
                                         SceneGraphNode*     node,
                                         bool&               transformLoadedOut );

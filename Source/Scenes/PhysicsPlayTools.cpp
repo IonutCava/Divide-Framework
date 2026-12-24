@@ -425,7 +425,6 @@ namespace Divide
             {
                 ++_queuedRemovalBodies;
             }
-            // A spawn placed while Stopped is part of the baseline, so a plain removal would only park it for the next reset
             DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid, true));
             --_spawnedCount;
         }

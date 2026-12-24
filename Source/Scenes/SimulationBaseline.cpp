@@ -87,7 +87,6 @@ size_t SimulationBaseline::HashGUID( const I64 guid ) noexcept
 
 size_t SimulationBaseline::LookupTableSizeFor( const size_t expectedCount ) noexcept
 {
-    // Keep load factor <= 0.5 with a power-of-two table size for fast linear probing
     const size_t minSlots = std::max( size_t{ 16u }, expectedCount > (SIZE_MAX / 2u) ? SIZE_MAX : expectedCount * 2u );
     size_t size = 16u;
     while ( size < minSlots && size <= (SIZE_MAX / 2u) )

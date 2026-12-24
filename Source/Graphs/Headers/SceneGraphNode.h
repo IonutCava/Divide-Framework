@@ -164,14 +164,12 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
-            // Live children occupy the prefix. Removed authored children stay in the suffix until Stop.
-            U32 _count{ 0u };
+            U32 _count{ 0u }; ///< Live children. Removed authored ones follow them in _data until Stop
 
             void append( SceneGraphNode* child );
             void suspend( SceneGraphNode* child );
             /// Account for a permanent erasure from the live prefix. Caller holds the write lock.
             void erased( size_t index );
-            /// Read the same order as restore() without changing live membership.
             [[nodiscard]] SceneGraphNode* authoredAt( size_t index ) const;
             void restore();
 
@@ -214,7 +212,7 @@ namespace Divide
         bool removeNodesByType( SceneNodeType nodeType );
 
         /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (queued on the scene graph when defer is true)
-        /// rebaseSimulationDefault is editor intent: once the change succeeds, the node's simulation default keeps its authored world pose under the new parent
+        /// rebaseSimulationDefault: for editor edits, the simulation default keeps its authored world pose
         void setParent( SceneGraphNode* parent, bool defer = false, bool rebaseSimulationDefault = false );
 
         /// Returns true if the current node is related somehow to the specified target node (see RelationshipType enum for more details)
