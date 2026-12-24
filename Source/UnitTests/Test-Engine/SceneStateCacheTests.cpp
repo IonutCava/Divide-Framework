@@ -85,13 +85,13 @@ namespace Divide
                 return *node;
             }
 
-            /// Adds a shape without a material under the root
-            template<typename Shape>
-            [[nodiscard]] Shape& addShape( const char* name )
+            /// Adds a node under the root. Shapes get no material
+            template<typename T>
+            [[nodiscard]] T& add( const char* name )
             {
-                ResourceDescriptor<Shape> shape{ name };
-                shape.flag( true );
-                const Handle<Shape> handle = CreateResource( shape );
+                ResourceDescriptor<T> resource{ name };
+                resource.flag( true );
+                const Handle<T> handle = CreateResource( resource );
 
                 SceneGraphNodeDescriptor descriptor{};
                 descriptor._name          = name;
@@ -746,7 +746,7 @@ namespace Divide
 
             SECTION( "Box" )
             {
-                Box3D& box = scene.addShape<Box3D>( "Shape" );
+                Box3D& box = scene.add<Box3D>( "Shape" );
                 box.setHalfExtent( { 1.f, 2.f, 3.f } );
                 REQUIRE( files.saveNode( scene, shape ) );
                 box.setHalfExtent( { 4.f, 5.f, 6.f } );
@@ -756,7 +756,7 @@ namespace Divide
 
             SECTION( "Sphere" )
             {
-                Sphere3D& sphere = scene.addShape<Sphere3D>( "Shape" );
+                Sphere3D& sphere = scene.add<Sphere3D>( "Shape" );
                 sphere.setRadius( 2.f );
                 sphere.setResolution( 8u );
                 REQUIRE( files.saveNode( scene, shape ) );
@@ -772,7 +772,7 @@ namespace Divide
             SECTION( "Quad" )
             {
                 constexpr Quad3DGeometry::Edges SAVED{ ._left = -1.f, ._bottom = -2.f, ._right = 3.f, ._top = 4.f };
-                Quad3D& quad = scene.addShape<Quad3D>( "Shape" );
+                Quad3D& quad = scene.add<Quad3D>( "Shape" );
                 quad.edges( SAVED );
                 REQUIRE( files.saveNode( scene, shape ) );
                 quad.edges( {} );
@@ -786,11 +786,20 @@ namespace Divide
 
             SECTION( "The file belongs to a removed node of another type" )
             {
-                DIVIDE_UNUSED( scene.addShape<Box3D>( "Shape" ) );
+                const bool isBox = GENERATE( true, false );
+                CAPTURE( isBox );
+                if ( isBox )
+                {
+                    DIVIDE_UNUSED( scene.add<Box3D>( "Shape" ) );
+                }
+                else
+                {
+                    DIVIDE_UNUSED( scene.add<TransformNode>( "Shape" ) );
+                }
                 REQUIRE( files.saveNode( scene, shape ) );
                 scene.remove( shape );
 
-                Sphere3D& sphere = scene.addShape<Sphere3D>( "Shape" );
+                Sphere3D& sphere = scene.add<Sphere3D>( "Shape" );
                 sphere.setRadius( 3.f );
                 files.loadNode( scene, shape );
                 CHECK( sphere.radius() == 3.f );

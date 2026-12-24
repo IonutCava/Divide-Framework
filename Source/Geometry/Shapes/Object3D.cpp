@@ -282,7 +282,7 @@ void Object3D::saveToXML(const XML::Node& pt) const
 
 void Object3D::loadFromXML(const XML::Node& pt)
 {
-    DIVIDE_ASSERT( matchesXML( pt ) );
+    DIVIDE_ASSERT( !pt.child( "model" ).valid() || matchesXML( pt ) );
 
     SceneNode::loadFromXML(pt);
 }
@@ -290,7 +290,7 @@ void Object3D::loadFromXML(const XML::Node& pt)
 bool Object3D::matchesXML( const XML::Node& pt ) const
 {
     const std::string_view model = IsPrimitive( type() ) ? Names::sceneNodeType[to_base( type() )] : resourceName().c_str();
-    return pt.child( "model" ).textOr( model ) == model;
+    return pt.child( "model" ).text() == model;
 }
 
 };
