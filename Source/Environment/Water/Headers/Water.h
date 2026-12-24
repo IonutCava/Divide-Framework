@@ -44,6 +44,7 @@ class Texture;
 class Pipeline;
 class StaticCamera;
 class ShaderProgram;
+class PlanarReflector;
 
 namespace Attorney
 {
@@ -141,7 +142,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     Handle<Quad3D> _plane{ INVALID_HANDLE<Quad3D> };
     Handle<ShaderProgram> _foamEdgeProgram{ INVALID_HANDLE<ShaderProgram> };
     Pipeline* _foamEdgePipeline{ nullptr };
-    Camera* _reflectionCam{ nullptr };
+    std::unique_ptr<PlanarReflector> _reflector;
 };
 
 TYPEDEF_SMART_POINTERS_FOR_TYPE(WaterPlane);
