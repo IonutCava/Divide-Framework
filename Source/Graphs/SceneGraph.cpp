@@ -1111,8 +1111,19 @@ namespace Divide
         }
     }
 
-    bool SceneGraph::saveCache( ByteBuffer& outputBuffer ) const
+    void SceneGraph::finishSceneFileWrite()
     {
+        if ( _writtenNodes != nullptr )
+        {
+            GetECSManager().onSceneFileWriteEnd( *_writtenNodes );
+            _writtenNodes.reset();
+        }
+    }
+
+    bool SceneGraph::saveCache( ByteBuffer& outputBuffer )
+    {
+        finishSceneFileWrite();
+
         outputBuffer << BYTE_BUFFER_VERSION;
         const size_t countPosition = outputBuffer.wpos();
         U32 nodeCount = 0u;
@@ -1162,14 +1173,14 @@ namespace Divide
         // incomplete if saveCache wrote it that way
         U32 missingCount = 0u;
         U32 changedCount = 0u;
-        vector<const SceneGraphNode*> changedNodes;
+        std::unordered_set<const SceneGraphNode*> changedNodes;
         // What a node generates belongs to it: another model can have a part with the same path as one of the old model.
         // Submeshes always come from a model, and their resource names can repeat between models as well.
         // Parents come first in the file, so the parent was already checked
         const auto isPartOfChangedNode = [&changedNodes]( const SceneGraphNode* node )
         {
             const bool isPart = node->generated() || node->getNode().type() == SceneNodeType::TYPE_SUBMESH;
-            return isPart && std::ranges::find( changedNodes, node->parent() ) != changedNodes.end();
+            return isPart && changedNodes.contains( node->parent() );
         };
 
         for ( U32 i = 0u; i < nodeCount; ++i )
@@ -1194,7 +1205,7 @@ namespace Divide
             }
             else if ( isPartOfChangedNode( it->second ) || !Attorney::SceneGraphNodeSceneGraph::loadCache( it->second, inputBuffer ) )
             {
-                changedNodes.push_back( it->second );
+                changedNodes.insert( it->second );
                 ++changedCount;
             }
             DIVIDE_UNUSED( inputBuffer.rpos( blockEnd ) );
@@ -1237,8 +1248,10 @@ namespace Divide
         }
     };
 
-    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut ) const
+    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {
+        finishSceneFileWrite();
+
         const ResourcePath sceneLocation = Scene::GetSceneFullPath(parentScene());
 
         {
@@ -1254,6 +1267,7 @@ namespace Divide
         }
 
         Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
+        _writtenNodes = snapshotOut._writtenNodes;
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )
@@ -1299,15 +1313,62 @@ namespace Divide
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );
     }
 
-    bool SceneGraph::saveNodeToXML( const SceneGraphNode* node ) const
+    namespace
     {
-        XML::SaveSnapshot snapshot{};
-        node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
-        return XML::writeSnapshot( snapshot, {} );
+        /// The snapshot of a single node can replace the file of a node outside it: names are not unique
+        void AddNodesOfWrittenFiles( const std::span<SceneGraphNode* const> nodes, XML::SaveSnapshot& snapshotInOut )
+        {
+            vector<XML::WrittenNode>& writtenNodes = *snapshotInOut._writtenNodes;
+            hashMap<I64, U64> transformFileIDs;
+            for ( const XML::WrittenNode& node : writtenNodes )
+            {
+                transformFileIDs[node._guid] = node._transformFileID;
+            }
+
+            hashMap<U64, U64> transformFileIDsByName;
+            for ( const XML::FileSnapshot& file : snapshotInOut._files )
+            {
+                if ( const auto it = transformFileIDs.find( file._nodeGUID ); it != transformFileIDs.end() )
+                {
+                    transformFileIDsByName[filePathKey( file._fileName )] = it->second;
+                }
+            }
+
+            for ( const SceneGraphNode* node : nodes )
+            {
+                if ( transformFileIDs.contains( node->getGUID() ) )
+                {
+                    continue;
+                }
+                const auto it = transformFileIDsByName.find( filePathKey( node->saveFileName() + ".xml" ) );
+                if ( it != transformFileIDsByName.end() )
+                {
+                    writtenNodes.push_back( { ._guid = node->getGUID(), ._transformFileID = it->second } );
+                }
+            }
+            std::ranges::sort( writtenNodes, {}, &XML::WrittenNode::_guid );
+        }
     }
 
-    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node ) const
+    bool SceneGraph::saveNodeToXML( const SceneGraphNode* node )
     {
+        finishSceneFileWrite();
+
+        XML::SaveSnapshot snapshot{};
+        node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
+        const bool ret = XML::writeSnapshot( snapshot, {} );
+        vector<SceneGraphNode*> nodes;
+        Attorney::SceneGraphNodeSceneGraph::getAllNodes( _root, nodes );
+        AddNodesOfWrittenFiles( nodes, snapshot );
+        GetECSManager().onSceneFileWriteEnd( *snapshot._writtenNodes );
+        return ret;
+    }
+
+    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node )
+    {
+        // A later end of that write would replace what the node reads from its file here
+        finishSceneFileWrite();
+
         node->loadFromXML( Scene::GetSceneFullPath( parentScene() ) );
         return true;
     }

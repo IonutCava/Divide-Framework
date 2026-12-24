@@ -143,6 +143,14 @@ bool ECSManager::loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const
     return false;
 }
 
+void ECSManager::onSceneFileWriteEnd(const std::span<const XML::WrittenNode> writtenNodes)
+{
+    if (TransformSystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>())
+    {
+        transforms->onSceneFileWriteEnd(writtenNodes);
+    }
+}
+
 void ECSManager::sceneActive(const bool state)
 {
     if (RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>())
