@@ -86,6 +86,8 @@ struct VegetationData
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
 
+struct WaterBodyData;
+
 struct TrunkCollider
 {
     float3 _centre{};
@@ -96,6 +98,7 @@ struct TrunkCollider
 
 [[nodiscard]] std::optional<TrunkCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
 [[nodiscard]] const TrunkCollider* NearestTrunk( std::span<const TrunkCollider> trunks, const float3& point ) noexcept;
+void DropSubmergedTrunks( vector<TrunkCollider>& trunks, std::span<const WaterBodyData> waterBodies );
 
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
 {
