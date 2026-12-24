@@ -66,9 +66,8 @@ NodeTransformData fetchInputData()
 #endif //HAS_BONE_WEIGHT_ATTRIBUTE
 
 #if defined(HAS_BONE_INDICE_ATTRIBUTE) 
-    const uint boneCount = dvd_BoneCount( nodeData ); 
-    dvd_CurrentAnimationOffset  = boneCount * dvd_AnimationFrame( nodeData );
-    dvd_PreviousAnimationOffset = boneCount * dvd_PrevAnimationFrame( nodeData );
+    dvd_CurrentAnimationOffset  = dvd_SkinPaletteOffset( nodeData );
+    dvd_PreviousAnimationOffset = dvd_PreviousSkinPaletteOffset( nodeData );
     dvd_BoneIndices = inBoneIndiceData;
 #else //HAS_BONE_INDICE_ATTRIBUTE
     dvd_CurrentAnimationOffset = 0u;

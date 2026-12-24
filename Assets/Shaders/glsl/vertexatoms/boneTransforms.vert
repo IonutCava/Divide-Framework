@@ -16,17 +16,36 @@ struct DualQuaternion
 #define transform_t mat4
 #endif //USE_DUAL_QUAT_SKINNING
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent ACCESS_R buffer dvd_BoneTransforms
+// Every skin palette of the frame (SkinPaletteTable.h). Offsets count vec4 values.
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, SKIN_PALETTES, std430) coherent ACCESS_R buffer dvd_SkinPaletteBlock
 {
-    transform_t boneTransforms[];
+    vec4 dvd_SkinPalettes[];
 };
 
-#define GET_BONE_TRANSFORMS(OFFSET)                 \
-    transform_t[](                                  \
-        boneTransforms[OFFSET + dvd_BoneIndices.x], \
-        boneTransforms[OFFSET + dvd_BoneIndices.y], \
-        boneTransforms[OFFSET + dvd_BoneIndices.z], \
-        boneTransforms[OFFSET + dvd_BoneIndices.w])
+#if defined(USE_DUAL_QUAT_SKINNING)
+
+transform_t fetchBoneTransform(in uint paletteOffset, in uint boneIndex)
+{
+    const uint first = paletteOffset + boneIndex * 2u;
+    return DualQuaternion(dvd_SkinPalettes[first], dvd_SkinPalettes[first + 1u]);
+}
+
+#else //USE_DUAL_QUAT_SKINNING
+
+transform_t fetchBoneTransform(in uint paletteOffset, in uint boneIndex)
+{
+    const uint first = paletteOffset + boneIndex * 4u;
+    return mat4(dvd_SkinPalettes[first], dvd_SkinPalettes[first + 1u], dvd_SkinPalettes[first + 2u], dvd_SkinPalettes[first + 3u]);
+}
+
+#endif //USE_DUAL_QUAT_SKINNING
+
+#define GET_BONE_TRANSFORMS(OFFSET)                    \
+    transform_t[](                                     \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.x), \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.y), \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.z), \
+        fetchBoneTransform(OFFSET, dvd_BoneIndices.w))
 
 #if defined(USE_DUAL_QUAT_SKINNING)
 

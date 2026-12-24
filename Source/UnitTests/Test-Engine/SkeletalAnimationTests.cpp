@@ -10,6 +10,7 @@
 #include "Geometry/Animations/Headers/JointBounds.h"
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
 #include "Geometry/Animations/Headers/SkinBounds.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "UnitTests/Test-Engine/AnimationTestAccess.h"
@@ -1219,7 +1220,7 @@ namespace Divide
         CHECK( moved );
     }
 
-    TEST_CASE( "The bone buffer follows the selected clip, even while paused", "[animation]" )
+    TEST_CASE( "Skin palettes follow the selected clip, even while paused", "[animation]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -1239,26 +1240,121 @@ namespace Divide
         component.setAnimator( &animator );
         component.playAnimations( false );
 
-        // The first clip is selected on load, so a draw before the first fixed tick still binds a bone buffer
+        const auto holdsPose = [&animator]( const SkinPaletteTable& table, const U32 offset, const U32 clip, const U32 frame )
+        {
+            const BoneMatrices& palette = animator.transformMatrices( clip, frame );
+            const size_t valueCount = palette.size() * 4u;
+            return offset + valueCount <= table.data().size() &&
+                   std::memcmp( table.data().data() + offset, palette.data(), valueCount * sizeof( float4 ) ) == 0;
+        };
+
+        // The first clip is selected on load, so a draw before the first fixed tick still has a pose
         CHECK( component.animationIndex() == 0u );
-        CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
+        CHECK( component.skinPaletteOffset() == SkinPaletteTable::INVALID_OFFSET );
+
+        SkinPaletteTable table;
+        component.writeSkinPalettes( table );
+        CHECK( holdsPose( table, component.skinPaletteOffset(), 0u, 0u ) );
+        CHECK( component.previousSkinPaletteOffset() == component.skinPaletteOffset() );
 
         REQUIRE( component.playAnimation( 1u ) );
-        CHECK( component.getBoneBuffer() == animator.animationByIndex( 1u ).boneBuffer() );
+        table.beginFrame();
+        component.writeSkinPalettes( table );
+        CHECK( holdsPose( table, component.skinPaletteOffset(), 1u, 0u ) );
+        // Motion vectors compare against the pose that was drawn, even if it belongs to another clip
+        CHECK( holdsPose( table, component.previousSkinPaletteOffset(), 0u, 0u ) );
+
+        // The same pose twice in a row takes one palette
+        table.beginFrame();
+        component.writeSkinPalettes( table );
+        CHECK( component.previousSkinPaletteOffset() == component.skinPaletteOffset() );
+        CHECK( table.data().size() == animator.transformMatrices( 1u, 0u ).size() * 4u );
         CHECK( component.renderedFrameIndex() == 0u );
         CHECK( component.skeletonLines().size() == animator.skeletonLines( 1u, 0u ).size() );
         component.setAnimator( &animator );
         CHECK( component.animationIndex() == 1u );
         REQUIRE( component.playAnimation( 0u ) );
-        CHECK( component.getBoneBuffer() == animator.animationByIndex( 0u ).boneBuffer() );
+        Attorney::AnimationSystemTestAccess::SetFrame( component, { ._curr = 2, ._prev = 1, ._next = 3 } );
+        table.beginFrame();
+        component.writeSkinPalettes( table );
+        CHECK( holdsPose( table, component.skinPaletteOffset(), 0u, 2u ) );
+        CHECK( holdsPose( table, component.previousSkinPaletteOffset(), 1u, 0u ) );
+
+        // The usual case: the clip plays on
+        Attorney::AnimationSystemTestAccess::SetFrame( component, { ._curr = 3, ._prev = 2, ._next = 4 } );
+        table.beginFrame();
+        component.writeSkinPalettes( table );
+        CHECK( holdsPose( table, component.skinPaletteOffset(), 0u, 3u ) );
+        CHECK( holdsPose( table, component.previousSkinPaletteOffset(), 0u, 2u ) );
 
         SceneAnimator empty{ false };
         AnimationComponent clipless{ nullptr, context };
         clipless.setAnimator( &empty );
         CHECK_FALSE( clipless.playAnimation( 0u ) );
-        CHECK( clipless.getBoneBuffer() == nullptr );
         CHECK( clipless.renderedFrameIndex() == 0u );
         CHECK( clipless.skeletonLines().empty() );
+    }
+
+    TEST_CASE( "A skin palette table stores each palette once per frame", "[animation]" )
+    {
+        // Enough palettes to grow the lookup more than once
+        constexpr size_t PALETTE_COUNT = 1000u;
+        constexpr size_t ENTRY_COUNT = 3u;
+
+        vector<mat4<F32>> storage( PALETTE_COUNT * ENTRY_COUNT, MAT4_IDENTITY );
+        for ( size_t i = 0u; i < storage.size(); ++i )
+        {
+            storage[i].setTranslation( to_F32( i ), 0.f, 0.f );
+        }
+        const auto palette = [&storage]( const size_t index )
+        {
+            return std::span<const mat4<F32>>{ storage.data() + index * ENTRY_COUNT, ENTRY_COUNT };
+        };
+
+        SkinPaletteTable table;
+        for ( U32 frame = 0u; frame < 2u; ++frame )
+        {
+            table.beginFrame();
+            CHECK( table.data().empty() );
+
+            vector<U32> offsets;
+            for ( size_t i = 0u; i < PALETTE_COUNT; ++i )
+            {
+                offsets.push_back( table.add( palette( i ) ) );
+            }
+            CHECK( table.data().size() == storage.size() * 4u );
+
+            bool isStoredOnce = true;
+            bool isIntact = true;
+            for ( size_t i = 0u; i < PALETTE_COUNT; ++i )
+            {
+                isStoredOnce = isStoredOnce && table.add( palette( i ) ) == offsets[i];
+                isIntact = isIntact && std::memcmp( table.data().data() + offsets[i], palette( i ).data(), palette( i ).size_bytes() ) == 0;
+            }
+            CHECK( isStoredOnce );
+            CHECK( isIntact );
+            CHECK( table.data().size() == storage.size() * 4u );
+        }
+    }
+
+    TEST_CASE( "Matrix and dual-quaternion palettes share one table", "[animation]" )
+    {
+        const mat4<F32> matrix = MAT4_IDENTITY;
+        DualQuaternion rotation;
+        REQUIRE( Util::ToDualQuaternion( matrix, rotation.a, rotation.b ) );
+
+        SkinPaletteTable table;
+        CHECK( table.add( std::span<const DualQuaternion>{ &rotation, 1u } ) == 0u );
+        CHECK( table.add( std::span<const mat4<F32>>{ &matrix, 1u } ) == 2u );
+
+        // The bind pose is what the identity transform produces in either format
+        const U32 bindRotation = table.addBindPose( 1u, true );
+        const U32 bindMatrix = table.addBindPose( 1u, false );
+        CHECK( bindRotation == 6u );
+        CHECK( bindMatrix == 8u );
+        CHECK( std::memcmp( table.data().data() + bindMatrix, table.data().data() + 2u, sizeof( matrix ) ) == 0 );
+        CHECK( table.data()[bindRotation] == table.data()[0] );
+        CHECK( table.data()[bindRotation + 1u] == table.data()[1] );
     }
 
     TEST_CASE( "A time offset shifts the clip time and wraps with the clip", "[animation]" )

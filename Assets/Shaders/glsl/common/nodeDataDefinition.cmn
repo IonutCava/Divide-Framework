@@ -27,9 +27,9 @@ struct TransformData
 struct NodeTransformData
 {
     TransformData _transform;
-    TransformData _prevTransform; //_scale.w = animation frame drawn in the previous render frame
+    TransformData _prevTransform;
     vec4          _boundingSphere;
-    vec4          _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
+    vec4          _data; //x = skin palette offset, y = previous frame's skin palette offset, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
 };
 
 vec4 Transform(in vec4 positionIn, in TransformData transform)
@@ -114,9 +114,8 @@ struct NodeMaterialData
 #define dvd_CastsLocalShadows(transformData) (dvd_NodeData(transformData).z > 0.f)
 #define dvd_SelectionFlag(transformData) uint(dvd_NodeData(transformData).y * 255)
 #define dvd_LoDLevel(transformData) uint(transformData._data.z)
-#define dvd_AnimationFrame(transformData) uint(transformData._data.x)
-#define dvd_PrevAnimationFrame(transformData) uint(transformData._prevTransform._scale.w)
-#define dvd_BoneCount(transformData) uint(transformData._data.y)
+#define dvd_SkinPaletteOffset(transformData) uint(transformData._data.x)
+#define dvd_PreviousSkinPaletteOffset(transformData) uint(transformData._data.y)
 #define dvd_BoundingSphere(transformData) transformData._boundingSphere
 
 #endif //_NODE_DATA_DEFINITION_CMN_

@@ -149,6 +149,21 @@ namespace Divide {
         }
     }
 
+    void AnimationSystem::writeSkinPalettes( Animation::SkinPaletteTable& tableInOut )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        // Components can be removed between the last update and this call
+        refreshComponentCache();
+        for ( AnimationComponent* const comp : _componentCache )
+        {
+            if ( comp->animator() != nullptr )
+            {
+                comp->writeSkinPalettes( tableInOut );
+            }
+        }
+    }
+
     bool AnimationSystem::saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer)
     {
         if (Parent::saveCache(sgn, outputBuffer))

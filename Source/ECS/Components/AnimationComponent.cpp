@@ -6,6 +6,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Animations/Headers/SkinBounds.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -55,22 +56,6 @@ namespace
 }
 
 bool AnimationComponent::s_globalAnimationState = true;
-
-U32 DrawnPoseHistory::advance( const U32 clip, const U32 frame, const U64 renderFrame ) noexcept
-{
-    const bool isSameClip = _renderFrame != NEVER_DRAWN && _clip == clip;
-    if ( isSameClip && _renderFrame == renderFrame )
-    {
-        return _previousFrame;
-    }
-
-    _previousFrame = isSameClip && _renderFrame + 1u == renderFrame ? _frame : frame;
-    _renderFrame   = renderFrame;
-    _clip          = clip;
-    _frame         = frame;
-
-    return _previousFrame;
-}
 
 AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContext& context)
     : BaseComponentType<AnimationComponent, ComponentType::ANIMATION>(parentSGN, context)
@@ -208,6 +193,12 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
 
 void AnimationComponent::setAnimator(SceneAnimator* animator)
 {
+    if ( _animator != animator )
+    {
+        _writtenClipIndex  = U32_MAX;
+        _writtenFrameIndex = U32_MAX;
+    }
+
     _animator = animator;
     if ( _animator != nullptr )
     {
@@ -259,7 +250,7 @@ void AnimationComponent::setAnimator(SceneAnimator* animator)
 
     }
 
-    // Skinning shaders expect a bone buffer from the first draw, which can come before the first fixed tick
+    // Skinning shaders expect a pose from the first draw, which can come before the first fixed tick
     if ( _animator != nullptr && _animationIndex == U32_MAX )
     {
         auto ret = playAnimation( 0u );
@@ -602,7 +593,7 @@ bool AnimationComponent::takePoseBounds( BoundingBox& boundsOut ) noexcept
 std::span<const mat4<F32>> AnimationComponent::renderedPalette() const noexcept
 {
     const U32 frameIndex = renderedFrameIndex();
-    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() || frameIndex >= _animator->frameCount( _animationIndex ) )
+    if ( !hasBakedFrame( _animationIndex, frameIndex ) )
     {
         return {};
     }
@@ -640,14 +631,46 @@ bool AnimationComponent::intersectHitVolumes( const IntersectionRay& ray,
     return true;
 }
 
-ShaderBuffer* AnimationComponent::getBoneBuffer() const
+void AnimationComponent::writeSkinPalettes( Animation::SkinPaletteTable& tableInOut )
 {
-    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    DIVIDE_ASSERT( _animator != nullptr );
+
+    const U32 frameIndex = renderedFrameIndex();
+    if ( !hasBakedFrame( _animationIndex, frameIndex ) )
     {
-        return nullptr;
+        _skinPaletteOffset         = tableInOut.addBindPose( std::max<U32>( boneCount(), 1u ), _animator->useDualQuaternion() );
+        _previousSkinPaletteOffset = _skinPaletteOffset;
+        _writtenClipIndex          = U32_MAX;
+        _writtenFrameIndex         = U32_MAX;
+        return;
     }
 
-    return _animator->animationByIndex( _animationIndex ).boneBuffer();
+    _skinPaletteOffset         = addBakedFrame( _animationIndex, frameIndex, tableInOut );
+    // Most rendered frames fall between two baked ones, so the pose is usually the same as before
+    const bool poseChanged     = _writtenClipIndex != _animationIndex || _writtenFrameIndex != frameIndex;
+    _previousSkinPaletteOffset = poseChanged && hasBakedFrame( _writtenClipIndex, _writtenFrameIndex )
+                                     ? addBakedFrame( _writtenClipIndex, _writtenFrameIndex, tableInOut )
+                                     : _skinPaletteOffset;
+    _writtenClipIndex          = _animationIndex;
+    _writtenFrameIndex         = frameIndex;
+}
+
+bool AnimationComponent::hasBakedFrame( const U32 clipIndex, const U32 frameIndex ) const noexcept
+{
+    return _animator != nullptr && clipIndex < _animator->animations().size() && frameIndex < _animator->frameCount( clipIndex );
+}
+
+U32 AnimationComponent::addBakedFrame( const U32 clipIndex, const U32 frameIndex, Animation::SkinPaletteTable& tableInOut ) const
+{
+    const AnimEvaluator& clip = _animator->animationByIndex( clipIndex );
+    if ( _animator->useDualQuaternion() )
+    {
+        const BoneQuaternions& palette = clip.transQuaternions()[frameIndex];
+        return tableInOut.add( std::span<const DualQuaternion>{ palette.data(), palette.size() } );
+    }
+
+    const BoneMatrices& palette = clip.transformMatrices( frameIndex );
+    return tableInOut.add( std::span<const mat4<F32>>{ palette.data(), palette.size() } );
 }
 
 I32 AnimationComponent::frameCount(const U32 animationID) const

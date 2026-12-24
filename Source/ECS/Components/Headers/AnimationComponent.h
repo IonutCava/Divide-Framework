@@ -40,7 +40,6 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide {
 
-class ShaderBuffer;
 class AnimEvaluator;
 class BoundingBox;
 class SceneGraphNode;
@@ -49,6 +48,7 @@ struct SGNRayResult;
 
 namespace Animation
 {
+    class SkinPaletteTable;
     struct SkinBounds;
 }
 
@@ -57,24 +57,6 @@ namespace Attorney
 {
     class AnimationSystemTestAccess;
 }
-
-/// The baked pose a node was last drawn with. Motion vectors measure the pose change from here, not from the clip's neighbouring frame.
-class DrawnPoseHistory
-{
-   public:
-    /// Records the pose drawn in this render frame and returns the animation frame drawn in the previous one.
-    /// Every local player's view in the same render frame gets the same answer.
-    /// Returns the current frame, so no pose change, if the node was not drawn then or drew another clip, whose frames live in a different buffer.
-    [[nodiscard]] U32 advance( U32 clip, U32 frame, U64 renderFrame ) noexcept;
-
-   private:
-    static constexpr U64 NEVER_DRAWN = U64_MAX;
-
-    U64 _renderFrame   = NEVER_DRAWN;
-    U32 _clip          = 0u;
-    U32 _frame         = 0u;
-    U32 _previousFrame = 0u;
-};
 
 BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     friend class Attorney::AnimationSystemTestAccess;
@@ -95,8 +77,10 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] bool frameTicked() const noexcept;
 
     [[nodiscard]] const vector<Line>& skeletonLines() const;
-    [[nodiscard]] ShaderBuffer* getBoneBuffer() const;
-    
+    /// Adds the rendered pose, and the one rendered in the previous frame, to this frame's table. Needs an animator.
+    /// Call it once per frame: a second call would take the pose of this frame for the previous one.
+    void writeSkinPalettes( Animation::SkinPaletteTable& tableInOut );
+
     [[nodiscard]] AnimEvaluator& getAnimationByIndex(U32 animationID) const;
 
     void resetTimers(D64 parentTimeStamp) noexcept;
@@ -104,9 +88,6 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] AnimEvaluator::FrameIndex frameIndex() const noexcept { return _frameIndex; }
     /// The baked frame skinning and skeleton lines draw. Pausing holds it; selecting a clip restarts it at 0.
     [[nodiscard]] U32 renderedFrameIndex() const noexcept { return to_U32(std::max(_frameIndex._curr, 0)); }
-
-    /// The baked frame drawn in the previous render frame. Call it when the node is prepared for drawing, never from two threads at once.
-    [[nodiscard]] U32 advanceDrawnPose( const U64 renderFrame ) noexcept { return _drawnPose.advance( animationIndex(), renderedFrameIndex(), renderFrame ); }
 
     [[nodiscard]] I32 frameCount() const { return frameCount( animationIndex() ); }
 
@@ -152,6 +133,10 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
 
     /// Pointer to the mesh's animator. Owned by the mesh!
     POINTER_R(SceneAnimator, animator, nullptr);
+    /// Where the skinning shader finds the rendered pose in this frame's SkinPaletteTable. U32_MAX until the first writeSkinPalettes call.
+    PROPERTY_R(U32, skinPaletteOffset, U32_MAX);
+    /// The same for the pose of the previous frame, which motion vectors compare against
+    PROPERTY_R(U32, previousSkinPaletteOffset, U32_MAX);
     /// Current animation index for the current SGN
     PROPERTY_R(U32, animationIndex, U32_MAX);
 
@@ -167,6 +152,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
    protected:
     /// The skin palette of the rendered frame, or an empty span if there is none
     [[nodiscard]] std::span<const mat4<F32>> renderedPalette() const noexcept;
+
+    [[nodiscard]] bool hasBakedFrame( U32 clipIndex, U32 frameIndex ) const noexcept;
+    [[nodiscard]] U32 addBakedFrame( U32 clipIndex, U32 frameIndex, Animation::SkinPaletteTable& tableInOut ) const;
 
     /// Takes the time offset, speed, playing and reverse state from an animator-less component on the character's root node
     void applyCharacterRootSettings();
@@ -212,7 +200,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// Clip and frame of the last pose bounds
     U32 _boundsClipIndex  = U32_MAX;
     U32 _boundsFrameIndex = U32_MAX;
-    DrawnPoseHistory _drawnPose = {};
+    /// Clip and frame last written to a SkinPaletteTable
+    U32 _writtenClipIndex  = U32_MAX;
+    U32 _writtenFrameIndex = U32_MAX;
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;
     /// Parent time stamp (e.g. Mesh). 

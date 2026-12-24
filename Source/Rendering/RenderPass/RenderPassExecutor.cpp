@@ -13,6 +13,7 @@
 
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Geometry/Animations/Headers/SkinPaletteTable.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -218,6 +219,9 @@ namespace Divide
     ExecutorBuffer<RenderPassExecutor::BufferIndirectionData> RenderPassExecutor::s_indirectionBuffer;
     ExecutorBuffer<RenderPassExecutor::BufferMaterialExtensionData> RenderPassExecutor::s_materialExtensionBuffer;
     std::atomic<size_t>                                       RenderPassExecutor::s_materialUsedSlotBound{ 0u };
+    Animation::SkinPaletteTable                               RenderPassExecutor::s_skinPalettes;
+    ShaderBuffer_uptr                                         RenderPassExecutor::s_skinPaletteBuffer;
+    BufferLock                                                RenderPassExecutor::s_skinPaletteLock;
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
     Pipeline* RenderPassExecutor::s_ResolveGBufferPipeline = nullptr;
@@ -374,6 +378,7 @@ namespace Divide
         s_materialUsedSlotBound.store( 0u, std::memory_order_release );
         ResizeGPUBuffers(gfx, initialSlotCount, initialSlotCount, Config::MAX_CONCURRENT_MATERIALS,
                          BufferQueueLengthForPlayers( 1u ));
+        PrepareSkinPalettes( gfx );
     }
 
     void RenderPassExecutor::OnShutdown( [[maybe_unused]] GFXDevice& gfx )
@@ -390,6 +395,9 @@ namespace Divide
         s_materialExtensionBuffer._data._gpuData.clear();
         s_materialExtensionBuffer._pendingUpdateRange.store( EMPTY_PACKED_UPDATE_RANGE, std::memory_order_release );
         std::ranges::fill( s_materialExtensionBuffer._slotUpdateRanges, BufferUpdateRange{} );
+        s_skinPaletteBuffer.reset();
+        s_skinPalettes = {};
+        s_skinPaletteLock = {};
 
         Material::OnShutdown();
     }
@@ -436,6 +444,38 @@ namespace Divide
         s_materialExtensionBuffer._gpuBuffer->incQueue();
         s_transformBuffer._gpuBuffer->incQueue();
         s_indirectionBuffer._gpuBuffer->incQueue();
+    }
+
+    void RenderPassExecutor::PrepareSkinPalettes( GFXDevice& context )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        const std::span<const float4> palettes = s_skinPalettes.data();
+
+        const size_t demand   = palettes.size();
+        const size_t current  = s_skinPaletteBuffer != nullptr ? s_skinPaletteBuffer->getPrimitiveCount() : 0u;
+        // Draws bind the buffer even when nothing is animated, so there is always one
+        const size_t capacity = HighWaterCapacity( current, std::max( demand, size_t{ 1u } ) );
+        if ( capacity != current )
+        {
+            ShaderBufferDescriptor bufferDescriptor = {};
+            bufferDescriptor._updateFrequency = BufferUpdateFrequency::OFTEN;
+            bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
+            // All local players draw from the same slot, because poses are written once per frame and not once per view
+            bufferDescriptor._ringBufferLength = Config::MAX_FRAMES_IN_FLIGHT + 1u;
+            bufferDescriptor._elementCount = to_U32( capacity );
+            bufferDescriptor._elementSize = sizeof( float4 );
+            bufferDescriptor._name = "SKIN_PALETTES";
+            s_skinPaletteBuffer = context.newShaderBuffer( bufferDescriptor );
+        }
+
+        s_skinPaletteLock = {};
+        if ( demand > 0u )
+        {
+            s_skinPaletteBuffer->incQueue();
+            // Written before any draw that reads the slot is issued. writeData takes a mutable pointer but only reads from it.
+            s_skinPaletteLock = s_skinPaletteBuffer->writeData( { 0u, demand }, const_cast<float4*>( palettes.data() ) );
+        }
     }
 
     void RenderPassExecutor::SyncMaterialExtensionBuffer( GFXDevice& context, const U16 ringLength )
@@ -489,6 +529,11 @@ namespace Divide
         {
             PROFILE_SCOPE("buildDrawCommands - update indirection buffer", Profiler::Category::Graphics);
             WriteToGPUBuffer(s_indirectionBuffer, memCmdInOut);
+        }
+        if ( s_skinPaletteLock._buffer != nullptr )
+        {
+            // Every view draws from the same poses, so each one has to keep them from being overwritten
+            memCmdInOut._bufferLocks.push_back( s_skinPaletteLock );
         }
         {
             PROFILE_SCOPE("Increment Lifetime", Profiler::Category::Scene);
@@ -648,6 +693,16 @@ namespace Divide
     {
         // The two tables are backed one after the other in PrepareGPUBuffers, so a component created in between can own a backed
         // slot in one table and an unbacked one in the other. Both must be backed before it may be drawn.
+        const SceneGraphNode* const node = rComp->parentSGN();
+        if ( node->HasComponents( ComponentType::ANIMATION ) )
+        {
+            const AnimationComponent* const animation = node->get<AnimationComponent>();
+            if ( animation->animator() != nullptr && animation->skinPaletteOffset() == Animation::SkinPaletteTable::INVALID_OFFSET )
+            {
+                // Animated after this frame's palettes were written
+                return false;
+            }
+        }
         return Attorney::RenderingCompRenderPassExecutor::getIndirectionBufferEntry( rComp ) < s_indirectionBuffer._data._gpuData.size() &&
                Attorney::RenderingCompRenderPassExecutor::getIndirectionNodeData( rComp )._transformIDX < s_transformBuffer._data._gpuData.size();
     }
@@ -713,10 +768,12 @@ namespace Divide
 
         if ( node->HasComponents( ComponentType::ANIMATION ) )
         {
-            AnimationComponent* animComp = node->get<AnimationComponent>();
-            transformOut._prevTransform._scale.w = to_F32(animComp->advanceDrawnPose(GFXDevice::FrameCount()));
-            transformOut._data.x = to_F32(animComp->renderedFrameIndex());
-            transformOut._data.y = to_F32(animComp->boneCount());
+            const AnimationComponent* animComp = node->get<AnimationComponent>();
+            if ( animComp->animator() != nullptr )
+            {
+                transformOut._data.x = to_F32( animComp->skinPaletteOffset() );
+                transformOut._data.y = to_F32( animComp->previousSkinPaletteOffset() );
+            }
         }
 
         transformOut._data.z = rComp->displayLoDLevel();
@@ -1169,6 +1226,10 @@ namespace Divide
         {
             DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::NODE_MATERIAL_EXTENSIONS, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, s_materialExtensionBuffer._gpuBuffer.get(), { 0u, s_materialExtensionBuffer._data._gpuData.size() });
+        }
+        {
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKIN_PALETTES, ShaderStageVisibility::VERTEX );
+            Set( binding._data, s_skinPaletteBuffer.get() );
         }
 
         return { queueTotalSize, cmdBuffer };

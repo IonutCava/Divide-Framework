@@ -170,8 +170,6 @@ void Mesh::postLoad(SceneGraphNode* sgn)
         // Several scene graph nodes, possibly on different loader threads, can share one mesh
         std::call_once( _animationSetupFlag, [this, &pContext = sgn->context()]()
         {
-            Attorney::SceneAnimatorMeshImporter::buildBuffers(*_animator, pContext.gfx() );
-
             registerEditorComponent( pContext );
             DIVIDE_ASSERT( _editorComponent != nullptr );
 
