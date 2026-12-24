@@ -51,6 +51,8 @@ namespace Divide
 
             { ._label = "Sky",                      ._nodeName = "Sky",                  ._icon = ICON_FK_CLOUD,        ._templateName = "sky",
               ._type = SceneNodeType::TYPE_SKY, ._group = NodeKindGroup::ENVIRONMENT, ._placement = NodePlacement::TEMPLATE, ._limit = NodeKindLimit::ONE_UNDER_ROOT },
+            { ._label = "Terrain...",               ._nodeName = "Terrain",              ._icon = ICON_FK_TREE,         ._templateName = "terrain",
+              ._type = SceneNodeType::TYPE_TERRAIN, ._group = NodeKindGroup::ENVIRONMENT, ._placement = NodePlacement::TEMPLATE, ._limit = NodeKindLimit::ONE_UNDER_ROOT },
             { ._label = "Water",                    ._nodeName = "Water",                ._icon = ICON_FK_SHIP,         ._templateName = "water",
               ._type = SceneNodeType::TYPE_WATER, ._group = NodeKindGroup::ENVIRONMENT, ._limit = NodeKindLimit::WATER_BODIES },
             { ._label = "Reflection Probe",         ._nodeName = "Reflection Probe",     ._icon = ICON_FK_GLOBE,        ._templateName = "reflection_probe",
@@ -106,10 +108,17 @@ namespace Divide
         {
             case NodeKindLimit::ONE_UNDER_ROOT:
             {
-                const bool isSky = info._type == SceneNodeType::TYPE_SKY;
-                if ( ( isSky ? context._skies : context._infinitePlanes ) > 0u )
+                if ( info._type == SceneNodeType::TYPE_SKY && context._skies > 0u )
                 {
-                    return isSky ? "The scene already has a sky" : "The scene already has an infinite plane";
+                    return "The scene already has a sky";
+                }
+                if ( info._type == SceneNodeType::TYPE_TERRAIN && context._terrains > 0u )
+                {
+                    return "The scene already has a terrain";
+                }
+                if ( info._type == SceneNodeType::TYPE_INFINITEPLANE && context._infinitePlanes > 0u )
+                {
+                    return "The scene already has an infinite plane";
                 }
                 if ( !context._parentIsRoot )
                 {

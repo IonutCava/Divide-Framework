@@ -12,8 +12,9 @@ Anyone, human or agent, should be able to build a whole scene in the editor. Eac
 
 - **One menu.** The hierarchy's add button, its context menu and the Object menu draw the same [entries](../../Source/Editor/NodeCatalogue.cpp). A test names any scene node type or component that has neither an entry nor a stated reason for its absence.
 - **Templates are node files.** Each entry names a file in [NodeTemplates](../../Assets/NodeTemplates/), laid out like a saved node. The [creator](../../Source/Editor/NodeCreator.cpp) gives it to the [scene loader](../../Source/Scenes/Scene.cpp), so a new node and a reloaded one take the same path.
-- **No questions first.** A node appears at once with default values and is edited in the property panel. Only an entry that needs a file, such as a model, asks before it creates the node.
+- **No questions first.** A node appears at once with default values and is edited in the property panel. Only an entry that needs files, such as a model or a terrain, asks before it creates the node.
 - **Impossible entries stay visible.** They are disabled and say why, so the menu always has the same shape.
+- **A terrain is a folder of files.** Its dialog and its settings in the property panel write [that folder](../../Source/Environment/Terrain/TerrainFolder.cpp) at once, not when the scene is saved. Every scene that uses the folder changes with it, and Undo writes the previous files back. The [terrain editor](../../Source/Editor/TerrainEditor.cpp) loads the changed terrain next to the old one, which stays in the scene until the new one is ready.
 - **The sky and the sun are optional.** A scene can have either, both or neither. The first directional light becomes the sun.
 
 Nodes go to the selected node, or to the root. The scene graph changes at the end of the frame.

@@ -263,7 +263,17 @@ struct ImageData final : NonCopyable
 
 /// Decodes an 8-bit image file into tightly packed RGBA8 rows.
 /// Returns false for files stb_image cannot decode, DDS included.
-[[nodiscard]] bool LoadRGBA8( const ResourcePath& path, std::string_view name, vector<U8>& pixelsOut, U16& widthOut, U16& heightOut );
+[[nodiscard]] bool LoadRGBA8( const ResourcePath& path, std::string_view name, vector<U8>& pixelsOut, U16& widthOut, U16& heightOut, U8* sourceChannelsOut = nullptr );
+/// The image's brightness as tightly packed rows. 8-bit images are widened to the full range.
+[[nodiscard]] bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut, U16& heightOut );
+
+[[nodiscard]] vector<U16> ResizeGrey16( std::span<const U16> pixels, U16 width, U16 height, U16 newWidth, U16 newHeight );
+/// Resizes every channel on its own, alpha included
+[[nodiscard]] vector<U8> ResizeRGBA8( std::span<const U8> pixels, U16 width, U16 height, U16 newWidth, U16 newHeight );
+
+/// The content of a PNG file
+[[nodiscard]] vector<Byte> EncodeGrey16PNG( std::span<const U16> pixels, U16 width, U16 height );
+[[nodiscard]] vector<Byte> EncodeRGBA8PNG( std::span<const U8> pixels, U16 width, U16 height );
 
 }  // namespace ImageTools
 }  // namespace Divide

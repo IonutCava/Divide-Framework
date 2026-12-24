@@ -10,6 +10,7 @@
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Environment/Terrain/Headers/Terrain.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -29,24 +30,6 @@ namespace Divide
         constexpr F32 MAX_SURFACE_DISTANCE = 100.f; // Metres
         constexpr F32 FREE_DISTANCE = 5.f;          // Metres
         constexpr F32 RAISED_HEIGHT = 2.f;          // Metres
-
-        enum class ModelStatus : U8
-        {
-            LOADING = 0,
-            READY,
-            FAILED
-        };
-
-        [[nodiscard]] ModelStatus GetModelStatus( const Handle<Mesh> handle )
-        {
-            const ResourcePtr<Mesh> model = Get( handle );
-            const ResourceState state = model != nullptr ? model->getState() : ResourceState::RES_LOAD_FAILED;
-            if ( state == ResourceState::RES_LOADED )
-            {
-                return ModelStatus::READY;
-            }
-            return state == ResourceState::RES_THREAD_LOAD_FAILED || state == ResourceState::RES_LOAD_FAILED ? ModelStatus::FAILED : ModelStatus::LOADING;
-        }
 
         [[nodiscard]] bool NodeNameTaken( const SceneGraph& sceneGraph, const std::string_view name )
         {
@@ -135,7 +118,7 @@ namespace Divide
     {
         XML::Document _state; ///< A node file: the template, or what Undo took out of the scene
         vector<XML::Document> _partStates; ///< Models only, filled by Undo
-        string _modelPath;
+        string _source; ///< Model path or terrain folder
         Str<64> _name;
         Str<64> _parentName;
         I64 _parentGUID = -1;
@@ -178,6 +161,7 @@ namespace Divide
         return NodeAddContext
         {
             ._skies = sceneGraph.getNodesByType( SceneNodeType::TYPE_SKY ).size(),
+            ._terrains = sceneGraph.getNodesByType( SceneNodeType::TYPE_TERRAIN ).size(),
             ._infinitePlanes = sceneGraph.getNodesByType( SceneNodeType::TYPE_INFINITEPLANE ).size(),
             ._waterBodies = sceneGraph.getNodesByType( SceneNodeType::TYPE_WATER ).size(),
             ._parentType = parent.getNode().type(),
@@ -205,7 +189,7 @@ namespace Divide
 
     void NodeCreator::add( const NodeKind kind, const I64 parentGUID )
     {
-        DIVIDE_ASSERT( kind != NodeKind::MODEL, "NodeCreator::add: models need a file, use addModel" );
+        DIVIDE_ASSERT( kind != NodeKind::MODEL && kind != NodeKind::TERRAIN, "NodeCreator::add: this kind needs files, use its own function" );
         const std::shared_ptr<AddedNode> added = createFromTemplate( kind, parentGUID );
         if ( added != nullptr )
         {
@@ -218,10 +202,27 @@ namespace Divide
         const std::shared_ptr<AddedNode> added = createFromTemplate( NodeKind::MODEL, parentGUID );
         if ( added != nullptr )
         {
-            added->_modelPath = modelPath;
+            added->_source = modelPath;
             added->_state.root().ensureChild( "model" ).setText( modelPath );
             queueAdd( added );
             showMessage( Util::StringFormat( "Loading [ {} ] ...", modelPath ), false );
+        }
+    }
+
+    void NodeCreator::addTerrain( const std::string_view folder, const std::string_view name, const I64 parentGUID )
+    {
+        const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
+        const std::shared_ptr<AddedNode> added = scene != nullptr ? createFromTemplate( NodeKind::TERRAIN, parentGUID ) : nullptr;
+        if ( added != nullptr )
+        {
+            added->_source = folder;
+            added->_name = UniqueNodeName( name, [scene]( const std::string_view taken )
+            {
+                return NodeNameTaken( *scene->sceneGraph(), taken );
+            } );
+            added->_state.root().ensureChild( "descriptor" ).setText( folder );
+            queueAdd( added );
+            showMessage( Util::StringFormat( "Loading [ {} ] ...", folder ), false );
         }
     }
 
@@ -231,9 +232,15 @@ namespace Divide
         request._node = added;
         if ( added->_kind == NodeKind::MODEL )
         {
-            ResourceDescriptor<Mesh> descriptor = XMLModelDescriptor<Mesh>( added->_modelPath );
-            descriptor.waitForReady( false );
-            request._model = CreateResource( descriptor, request._modelWasCached );
+            request._model.start( XMLModelDescriptor<Mesh>( added->_source ) );
+        }
+        else if ( added->_kind == NodeKind::TERRAIN )
+        {
+            // The scene loads the terrain under the name of its node
+            if ( const auto descriptor = TerrainResourceDescriptor( added->_state.root(), added->_name.c_str(), 0u ) )
+            {
+                request._terrain.start( *descriptor );
+            }
         }
     }
 
@@ -273,7 +280,7 @@ namespace Divide
     {
         if ( request._node == nullptr )
         {
-            return ReleaseModel( request );
+            return ReleaseResource( request );
         }
 
         if ( !request._add )
@@ -283,46 +290,32 @@ namespace Divide
         }
 
         AddedNode& added = *request._node;
-        if ( added._kind != NodeKind::MODEL )
+        const bool isModel = added._kind == NodeKind::MODEL;
+        if ( isModel || added._kind == NodeKind::TERRAIN )
         {
-            addNode( scene, request._node );
-            return true;
+            const PreloadState state = isModel ? request._model.state() : request._terrain.state();
+            if ( state == PreloadState::LOADING )
+            {
+                return false;
+            }
+            if ( state != PreloadState::READY )
+            {
+                showMessage( Util::StringFormat( "ERROR: Couldn't load [ {} ]", added._source ), true );
+                return ReleaseResource( request );
+            }
         }
 
-        const ModelStatus status = GetModelStatus( request._model );
-        if ( status == ModelStatus::LOADING )
+        if ( isModel && !added._wasAdded )
         {
-            return false;
-        }
-        if ( status == ModelStatus::FAILED )
-        {
-            showMessage( Util::StringFormat( "ERROR: Couldn't load [ {} ]", added._modelPath ), true );
-            return ReleaseModel( request );
-        }
-
-        if ( !added._wasAdded )
-        {
-            added._state.root().ensureChild( "static" ).setValue( Get( request._model )->animationCount() == 0u );
+            added._state.root().ensureChild( "static" ).setValue( request._model.get()->animationCount() == 0u );
         }
         addNode( scene, request._node );
-        return ReleaseModel( request );
+        return ReleaseResource( request );
     }
 
-    bool NodeCreator::ReleaseModel( Request& request )
+    bool NodeCreator::ReleaseResource( Request& request )
     {
-        const ModelStatus status = GetModelStatus( request._model );
-        if ( status == ModelStatus::LOADING )
-        {
-            return false;
-        }
-
-        // A failed load releases the handle of the request that started it
-        if ( status == ModelStatus::READY || request._modelWasCached )
-        {
-            DestroyResource( request._model );
-        }
-        request._model = INVALID_HANDLE<Mesh>;
-        return true;
+        return request._model.release() && request._terrain.release();
     }
 
     void NodeCreator::addNode( Scene& scene, const std::shared_ptr<AddedNode>& added )
@@ -355,8 +348,11 @@ namespace Divide
         const bool place = !added->_wasAdded && parent->parent() == nullptr;
         const float3 position = place ? viewedPoint( scene ) : VECTOR3_ZERO;
 
-        const string modelName = added->_kind == NodeKind::MODEL ? string{ ResourcePath{ added->_modelPath }.fileSystemPath().stem().string().c_str() } : string{};
-        const string baseName = added->_wasAdded ? string{ added->_name.c_str() } : modelName.empty() ? string{ info._nodeName } : modelName;
+        string baseName = added->_name.empty() ? info._nodeName : added->_name.c_str();
+        if ( added->_name.empty() && added->_kind == NodeKind::MODEL )
+        {
+            baseName = ResourcePath{ added->_source }.fileSystemPath().stem().string();
+        }
         added->_name = UniqueNodeName( baseName, [&sceneGraph]( const std::string_view name )
         {
             return NodeNameTaken( sceneGraph, name );
@@ -596,7 +592,7 @@ namespace Divide
         for ( size_t i = 0u; i < _requests.size(); )
         {
             _requests[i]._node.reset();
-            if ( ReleaseModel( _requests[i] ) )
+            if ( ReleaseResource( _requests[i] ) )
             {
                 _requests.erase( _requests.begin() + i );
             }
