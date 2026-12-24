@@ -107,7 +107,6 @@ namespace Divide
 
         _showAxis = renderOptionEnabled( RenderOptions::RENDER_AXIS );
         _receiveShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
-        _castsShadows = renderOptionEnabled( RenderOptions::CAST_SHADOWS );
         {
             EditorComponentField occlusionCullField = {};
             occlusionCullField._name = "HiZ Occlusion Cull";
@@ -173,26 +172,28 @@ namespace Divide
         }
         {
             EditorComponentField castsShadowsField = {};
-            castsShadowsField._name = "Casts Shadows";
-            castsShadowsField._data = &_castsShadows;
-            castsShadowsField._type = EditorComponentFieldType::SWITCH_TYPE;
-            castsShadowsField._basicType = PushConstantType::BOOL;
-            castsShadowsField._readOnly = false;
+            castsShadowsField._name       = "Casts Shadows";
+            castsShadowsField._type       = EditorComponentFieldType::PUSH_TYPE;
+            castsShadowsField._basicType  = PushConstantType::BOOL;
+            castsShadowsField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData )
+            {
+                *static_cast<bool*>( dataOut ) = renderOptionEnabled( RenderOptions::CAST_SHADOWS );
+            };
+            castsShadowsField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
+            {
+                toggleRenderOption( RenderOptions::CAST_SHADOWS, *static_cast<const bool*>( data ) );
+            };
             _editorComponent.registerField( MOV( castsShadowsField ) );
         }
         _editorComponent.onChangedCbk( [this]( const std::string_view field )
                                        {
-                                           if ( field == "Show Axis" )
+                                           if ( field == "Show Debug Axis" )
                                            {
                                                toggleRenderOption( RenderOptions::RENDER_AXIS, _showAxis );
                                            }
                                            else if ( field == "Receives Shadows" )
                                            {
                                                toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, _receiveShadows );
-                                           }
-                                           else if ( field == "Casts Shadows" )
-                                           {
-                                               toggleRenderOption( RenderOptions::CAST_SHADOWS, _castsShadows );
                                            }
                                        } );
 
