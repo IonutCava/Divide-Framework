@@ -12,6 +12,7 @@
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Physics/PhysicsSettings.h>
+#include <Jolt/Physics/PhysicsUpdateContext.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
@@ -38,10 +39,12 @@ JPH_SUPPRESS_WARNING_PUSH
 JPH_SUPPRESS_WARNING_POP
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
@@ -722,6 +725,33 @@ namespace Divide
             }
             return capacity;
         }
+
+        /// Jolt reserves scratch memory for every allowed contact on each step, however few there are
+        [[nodiscard]] constexpr size_t StepScratchBytes( const size_t maxBodies, const size_t maxContactConstraints ) noexcept
+        {
+            using CCDBody = JPH::PhysicsUpdateContext::Step::CCDBody;
+            using IslandSplits = JPH::LargeIslandSplitter::Splits;
+
+            // The constraint, its offset, its island link, its island list entry, its two large-island split entries
+            // and its share of the split list, which holds one element per large island
+            constexpr size_t BYTES_PER_CONTACT = JPH::ContactConstraintManager::cMaxConstraintSize +
+                                                 5u * sizeof( JPH::uint32 ) +
+                                                 sizeof( IslandSplits ) / JPH::LargeIslandSplitter::cLargeIslandTreshold + 1u;
+            // Island lists, island statistics and split mask, when every body is an island of its own
+            constexpr size_t BYTES_PER_BODY_ISLAND = 64u;
+            // Dynamic bodies use continuous collision detection, which lists, maps and sorts each active one
+            constexpr size_t BYTES_PER_BODY_CCD = sizeof( CCDBody ) + sizeof( JPH::int32 ) + sizeof( CCDBody* );
+
+            const size_t required = maxContactConstraints * BYTES_PER_CONTACT +
+                                    maxBodies * ( BYTES_PER_BODY_ISLAND + BYTES_PER_BODY_CCD ) +
+                                    Bytes::Mega<size_t>( Config::Physics::STEP_SCRATCH_HEADROOM_MIB );
+
+            return std::max( required, Bytes::Mega<size_t>( Config::Physics::MIN_STEP_SCRATCH_MIB ) );
+        }
+
+        static_assert( StepScratchBytes( Config::Physics::MAX_CAPACITY, Config::Physics::MAX_CAPACITY ) <= std::numeric_limits<JPH::uint>::max(),
+                       "Jolt sizes its scratch memory with 32 bits" );
+
         BPLayerInterfaceImpl broad_phase_layer_interface;
         ObjectVsBroadPhaseLayerFilterImpl object_vs_broadphase_layer_filter;
         ObjectLayerPairFilterImpl object_vs_object_layer_filter;
@@ -1401,7 +1431,10 @@ namespace Divide
                 return nullptr;
             }
 
-            const float3 halfExtent = localBounds.getHalfExtent();
+            const BoundingBox shapeBounds = nodeType == SceneNodeType::TYPE_QUAD_3D
+                ? QuadColliderBounds(localBounds, Quad3D::BOUNDS_DEPTH_MARGIN)
+                : localBounds;
+            const float3 halfExtent = shapeBounds.getHalfExtent();
             const bool isSphere = nodeType == SceneNodeType::TYPE_SPHERE_3D;
             const F32 radius = isSphere ? ScaledSphereRadius(halfExtent, scale) : 0.f;
             if (isSphere && radius <= 0.001f)
@@ -1423,16 +1456,12 @@ namespace Divide
             }
 
             // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
-            // shape offset so that it lines up with the rendered geometry; signed scale keeps mirrored offsets mirrored
-            const float3 boundsCenter = localBounds.getCenter();
-            if (std::abs(boundsCenter._v[0]) > 0.001f ||
-                std::abs(boundsCenter._v[1]) > 0.001f ||
-                std::abs(boundsCenter._v[2]) > 0.001f)
+            // shape offset so that it lines up with the rendered geometry
+            constexpr F32 minShapeOffset = 0.001f;
+            float3 shapeOffset;
+            if (ScaledShapeOffset(shapeBounds.getCenter(), scale, minShapeOffset, shapeOffset))
             {
-                const float3 scaledCenter{ boundsCenter._v[0] * scale._v[0],
-                                           boundsCenter._v[1] * scale._v[1],
-                                           boundsCenter._v[2] * scale._v[2] };
-                shape = new JPH::RotatedTranslatedShape(toJoltVec3(scaledCenter), JPH::Quat::sIdentity(), shape);
+                shape = new JPH::RotatedTranslatedShape(toJoltVec3(shapeOffset), JPH::Quat::sIdentity(), shape);
             }
 
             return shape;
@@ -2489,10 +2518,11 @@ namespace Divide
             DIVIDE_UNUSED(teleported);
         }
 
-        /// Applies sanitized settings; a shape the world has no room for is rejected until the requested settings change
+        /// Applies sanitized settings. A shape the world has no room for is rejected and tried again at every later sync
+        /// until it fits or the request changes, so a blocked stand-up completes once the way is clear.
         void applySettings(const PhysicsCharacterSettings& requested)
         {
-            if (requested == _requestedSettings)
+            if (requested == _requestedSettings && SameCharacterShape(requested, _settings))
             {
                 return;
             }
@@ -2558,9 +2588,16 @@ namespace Divide
                 _character->SetRotation(CharacterRotation(requested, *nodeOrientation));
             }
 
-            const JPH::ShapeRefC shape = CreateCharacterShape(requested, 1.f);
+            // A blocked stand-up retries every frame start: build the candidates once per requested shape
+            if (_candidateShape == nullptr || !SameCharacterShape(requested, _candidateSettings))
+            {
+                _candidateShape = CreateCharacterShape(requested, 1.f);
+                _candidateInnerShape = CreateCharacterShape(requested, Config::Physics::CHARACTER_INNER_BODY_FRACTION);
+                _candidateSettings = requested;
+            }
+
             const F32 maxPenetration = 1.5f * _backend._physicsSystem->GetPhysicsSettings().mPenetrationSlop;
-            if (!_character->SetShape(shape.GetPtr(), maxPenetration,
+            if (!_character->SetShape(_candidateShape.GetPtr(), maxPenetration,
                                       _backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
                                       _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),
                                       {}, {}, *_backend._allocator))
@@ -2569,7 +2606,9 @@ namespace Divide
                 return false;
             }
 
-            _character->SetInnerBodyShape(CreateCharacterShape(requested, Config::Physics::CHARACTER_INNER_BODY_FRACTION).GetPtr());
+            _character->SetInnerBodyShape(_candidateInnerShape.GetPtr());
+            _candidateShape = nullptr;
+            _candidateInnerShape = nullptr;
             return true;
         }
 
@@ -2811,10 +2850,15 @@ namespace Divide
 
         PhysicsJolt& _backend;
         JPH::Ref<JPH::CharacterVirtual> _character;
+        /// Candidate shapes of a rejected request, kept so each retry reuses them instead of allocating
+        JPH::ShapeRefC _candidateShape;
+        JPH::ShapeRefC _candidateInnerShape;
         /// Settings in effect; the shape fields lag the request while a shape change is rejected
         PhysicsCharacterSettings _settings;
-        /// Last sanitized request, so a rejected shape is not retried until the request changes
+        /// Last sanitized request; its shape differs from _settings only while the shape is rejected
         PhysicsCharacterSettings _requestedSettings;
+        /// The shape fields _candidateShape was built from
+        PhysicsCharacterSettings _candidateSettings;
         /// Where the controller last left the character, in world space
         float3 _lastPosition;
         /// The position last written into the node
@@ -2852,11 +2896,14 @@ namespace Divide
         _maxBodies = ClampCapacity("maxBodies", physicsConfig.maxBodies);
         _maxBodyPairs = ClampCapacity("maxBodyPairs", physicsConfig.maxBodyPairs);
         _maxContactConstraints = ClampCapacity("maxContactConstraints", physicsConfig.maxContactConstraints);
-        _tempAllocatorMiB = 10u;
-        _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(_tempAllocatorMiB));
+        const size_t scratchBytes = StepScratchBytes( _maxBodies, _maxContactConstraints );
+        _tempAllocatorMiB = to_U32( scratchBytes / Bytes::Mega<size_t>( 1u ) );
+        // Joints and characters have no configured limit. If they outgrow the block, the heap takes over instead of
+        // Jolt aborting.
+        _allocator = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>( to_U32( scratchBytes ) );
 
-        // hardware_concurrency() may return 0; never underflow the worker count.
-        const U32 hwThreads = std::max(2u, std::thread::hardware_concurrency());
+        // At least one worker, also on a single core
+        const U32 hwThreads = std::max(2u, Runtime::logicalCoreCount());
         _threadPool = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs,
                                                                  JPH::cMaxPhysicsBarriers,
                                                                  to_I32(hwThreads - 1u));
@@ -5125,6 +5172,8 @@ namespace Divide
         const F32 tickSeconds = Time::MicrosecondsToSeconds<F32>(setup._tickUS);
         result._maxHeight = setup._start.y;
         U32 tickIndex = 0u;
+        // Frame starts sync settings; only the harness's post-change ticks need it
+        bool resyncSettings = false;
         const auto runTicks = [&](const U32 ticks)
         {
             for (U32 tick = 0u; tick < ticks; ++tick, ++tickIndex)
@@ -5152,6 +5201,10 @@ namespace Divide
                 if (setup._sceneNode)
                 {
                     character->syncPoseFromSceneNode();
+                }
+                if (resyncSettings)
+                {
+                    character->syncSettings();
                 }
                 backend.frameStartedInternal(setup._tickUS);
                 if (setup._sceneNode)
@@ -5196,6 +5249,13 @@ namespace Divide
         {
             controller->settings(setup._changedSettings);
             character->syncSettings();
+        }
+        if (setup._removeLastBoxAfterChange && !boxIDs.empty())
+        {
+            bodies.RemoveBody(boxIDs.back());
+            bodies.DestroyBody(boxIDs.back());
+            boxIDs.pop_back();
+            resyncSettings = true;
         }
         if (setup._recreateAfterChange)
         {

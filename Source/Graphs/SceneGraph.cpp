@@ -2,6 +2,7 @@
 
 #include "Headers/SceneGraph.h"
 #include "Headers/SceneGraphIntersection.h"
+#include "Headers/SceneStateCache.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
@@ -37,8 +38,7 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 BYTE_BUFFER_VERSION = 1u;
-        constexpr U32 g_cacheMarkerByteValue[2]{ 0xDEADBEEF, 0xBADDCAFE };
+        constexpr U16 BYTE_BUFFER_VERSION = 2u;
         constexpr U32 g_nodesPerPartition = 32u;
         thread_local const SceneGraph* g_processingEventGraph = nullptr;
 
@@ -487,7 +487,28 @@ namespace Divide
 
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
-        invalidateWorldAO(*oldNode);
+        invalidateWorldAO( *oldNode );
+        if ( oldNode == _root )
+        {
+            return;
+        }
+
+        if ( !_unloading )
+        {
+            const BoundsComponent* bounds = oldNode->get<BoundsComponent>();
+            if ( bounds != nullptr && IsShadowCaster( *oldNode ) )
+            {
+                LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
+                pool->onVolumeMoved( bounds->getBoundingSphere(),
+                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
+            }
+        }
+
+        Attorney::SceneGraph::onNodeDestroy( &parentScene(), oldNode );
+    }
+
+    void SceneGraph::onNodeDestroyed( SceneGraphNode* oldNode )
+    {
         invalidateStructure();
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
@@ -506,16 +527,6 @@ namespace Divide
         if ( !isRoot )
         {
             invalidateStaticGeometryBounds( *oldNode );
-            if ( !_unloading )
-            {
-                const BoundsComponent* bounds = oldNode->get<BoundsComponent>();
-                if ( bounds != nullptr && IsShadowCaster(*oldNode) )
-                {
-                    LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-                    pool->onVolumeMoved( bounds->getBoundingSphere(),
-                                         oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
-                }
-            }
         }
         {
             LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
@@ -538,8 +549,6 @@ namespace Divide
                           return node && node->getGUID() == guid;
                       } );
         }
-
-        Attorney::SceneGraph::onNodeDestroy( &parentScene(), oldNode );
 
         _nodeListChanged = true;
     }
@@ -946,6 +955,9 @@ namespace Divide
                 return;
             }
 
+            // The components go before the node's destructor runs
+            onNodeDestroy( node );
+
             if ( inPlace )
             {
                 GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
@@ -1036,113 +1048,177 @@ namespace Divide
         return _root->findChild( guid, false, true );
     }
 
-    bool SceneGraph::saveCache( ByteBuffer& outputBuffer ) const
+    namespace
     {
-        const std::function<bool( SceneGraphNode*, ByteBuffer& )> saveNodes = [&]( SceneGraphNode* sgn, ByteBuffer& outputBuffer )
+        /// Calls visit( node, id ) for every node, parents first, with the ID that identifies it in the scene state.
+        /// nodeCount only sizes the storage
+        template<typename Visitor>
+        void ForEachNodeID( SceneGraphNode* root, const size_t nodeCount, Visitor&& visit )
         {
-            // Because loading is async, nodes will not be necessarily in the same order. We need a way to find
-            // the node using some sort of ID. Name based ID is bad, but is the only system available at the time of writing -Ionut
-            outputBuffer << _ID( sgn->name().c_str() );
-            if ( !Attorney::SceneGraphNodeSceneGraph::saveCache( sgn, outputBuffer ) )
+            struct Entry
+            {
+                SceneGraphNode* _node = nullptr;
+                U64             _id   = 0u;
+            };
+
+            vector<Entry> entries;
+            entries.reserve( std::max( nodeCount, size_t{ 1u } ) );
+            entries.push_back( Entry{ root, root->nameHash() } );
+            vector<SceneStateCache::ChildKey> childKeys;
+            vector<U64> childIDs;
+
+            for ( size_t i = 0u; i < entries.size(); ++i )
+            {
+                const Entry entry = entries[i];
+                visit( entry._node, entry._id );
+
+                const size_t firstChild = entries.size();
+                {
+                    const SceneGraphNode::ChildContainer& children = entry._node->getChildren();
+                    SharedLock<SharedMutex> r_lock( children._lock );
+                    const U32 childCount = children._count;
+                    for ( U32 j = 0u; j < childCount; ++j )
+                    {
+                        entries.push_back( Entry{ children._data[j], 0u } );
+                    }
+                }
+
+                const size_t childCount = entries.size() - firstChild;
+                if ( childCount == 0u )
+                {
+                    continue;
+                }
+
+                childKeys.resize( childCount );
+                childIDs.resize( childCount );
+                for ( size_t j = 0u; j < childCount; ++j )
+                {
+                    const SceneGraphNode* child = entries[firstChild + j]._node;
+                    childKeys[j] =
+                    {
+                        ._nameHash  = child->nameHash(),
+                        ._type      = child->getNode().type(),
+                        ._generated = child->generated()
+                    };
+                }
+
+                SceneStateCache::ComputeChildIDs( entry._id, childKeys, childIDs );
+                for ( size_t j = 0u; j < childCount; ++j )
+                {
+                    entries[firstChild + j]._id = childIDs[j];
+                }
+            }
+        }
+    }
+
+    void SceneGraph::finishSceneFileWrite()
+    {
+        if ( _writtenNodes != nullptr )
+        {
+            GetECSManager().onSceneFileWriteEnd( *_writtenNodes );
+            _writtenNodes.reset();
+        }
+    }
+
+    bool SceneGraph::saveCache( ByteBuffer& outputBuffer )
+    {
+        finishSceneFileWrite();
+
+        outputBuffer << BYTE_BUFFER_VERSION;
+        const size_t countPosition = outputBuffer.wpos();
+        U32 nodeCount = 0u;
+        outputBuffer << nodeCount;
+
+        ForEachNodeID( _root, getTotalNodeCount(), [&outputBuffer, &nodeCount]( const SceneGraphNode* node, const U64 nodeID )
+        {
+            outputBuffer << nodeID;
+            const size_t block = outputBuffer.beginBlock();
+            if ( !Attorney::SceneGraphNodeSceneGraph::saveCache( node, outputBuffer ) )
             {
                 NOP();
             }
+            outputBuffer.endBlock( block );
+            ++nodeCount;
+        } );
 
-            // Data may be bad, so add markers to be able to just jump over the entire node data instead of attempting partial loads
-            outputBuffer.addMarker( g_cacheMarkerByteValue );
-
-            {
-                const SceneGraphNode::ChildContainer& children = sgn->getChildren();
-                SharedLock<SharedMutex> r_lock( children._lock );
-                const U32 childCount = children._count;
-                for ( U32 i = 0u; i < childCount; ++i )
-                {
-                    if ( !saveNodes( children._data[i], outputBuffer ) )
-                    {
-                        NOP();
-                    }
-                }
-            }
-
-            return true;
-        };
-
-        outputBuffer << BYTE_BUFFER_VERSION;
-
-        if ( saveNodes( _root, outputBuffer ) )
-        {
-            outputBuffer << _ID( _root->name().c_str() );
-            return true;
-        }
-
-        return false;
+        outputBuffer.put( countPosition, nodeCount );
+        return true;
     }
 
     bool SceneGraph::loadCache( ByteBuffer& inputBuffer )
     {
-        // Reject a torn save before applying any node state. The final root ID can be followed
-        // by a format byte, unless its last byte already matched the ByteBuffer version.
-        const U64 rootID = _ID( _root->name().c_str() );
-        if ( inputBuffer.bufferSize() < sizeof( BYTE_BUFFER_VERSION ) + 2u * sizeof( rootID ) + sizeof( g_cacheMarkerByteValue ) )
+        auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
+        U32 nodeCount = 0u;
+        if ( inputBuffer.bufferSize() < sizeof( version ) + sizeof( nodeCount ) )
         {
             return false;
         }
-        U64 terminator = 0u;
-        const size_t lastID = inputBuffer.wpos() - sizeof( rootID );
-        inputBuffer.readNoSkipFrom( lastID, terminator );
-        if ( terminator != rootID )
+
+        inputBuffer >> version;
+        if ( version != BYTE_BUFFER_VERSION )
         {
-            inputBuffer.readNoSkipFrom( lastID - sizeof( ByteBuffer::BUFFER_FORMAT_VERSION ), terminator );
-            if ( terminator != rootID )
+            return false;
+        }
+        inputBuffer >> nodeCount;
+
+        const size_t graphNodeCount = getTotalNodeCount();
+        hashMap<U64, SceneGraphNode*> nodes;
+        nodes.reserve( graphNodeCount );
+        ForEachNodeID( _root, graphNodeCount, [&nodes]( SceneGraphNode* node, const U64 nodeID )
+        {
+            nodes[nodeID] = node;
+        } );
+
+        // Nodes change from here on. The caller checked the checksum of the whole file first, so a record below can only be
+        // incomplete if saveCache wrote it that way
+        U32 missingCount = 0u;
+        U32 changedCount = 0u;
+        std::unordered_set<const SceneGraphNode*> changedNodes;
+        // What a node generates belongs to it: another model can have a part with the same path as one of the old model.
+        // Submeshes always come from a model, and their resource names can repeat between models as well.
+        // Parents come first in the file, so the parent was already checked
+        const auto isPartOfChangedNode = [&changedNodes]( const SceneGraphNode* node )
+        {
+            const bool isPart = node->generated() || node->getNode().type() == SceneNodeType::TYPE_SUBMESH;
+            return isPart && changedNodes.contains( node->parent() );
+        };
+
+        for ( U32 i = 0u; i < nodeCount; ++i )
+        {
+            U64 nodeID = 0u;
+            if ( inputBuffer.bufferSize() < sizeof( nodeID ) )
             {
                 return false;
             }
-        }
+            inputBuffer >> nodeID;
 
-        auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
-        inputBuffer >> tempVer;
-        if ( tempVer == BYTE_BUFFER_VERSION )
-        {
-            U64 nodeID = 0u;
-
-            bool skipRoot = true;
-            bool missingData = false;
-            do
+            size_t blockEnd = 0u;
+            if ( !inputBuffer.readBlock( blockEnd ) )
             {
-                if ( inputBuffer.bufferSize() >= sizeof( nodeID ) )
-                {
-                    inputBuffer >> nodeID;
-                    if ( nodeID == rootID && !skipRoot )
-                    {
-                        break;
-                    }
-
-                    SceneGraphNode* node = findNode( nodeID, false );
-
-                    if ( node == nullptr || !Attorney::SceneGraphNodeSceneGraph::loadCache( node, inputBuffer ) )
-                    {
-                        missingData = true;
-                    }
-
-                    inputBuffer.readSkipToMarker( g_cacheMarkerByteValue );
-                }
-                else
-                {
-                    missingData = true;
-                    break;
-                }
-                if ( nodeID == rootID && skipRoot )
-                {
-                    skipRoot = false;
-                    nodeID = 0u;
-                }
+                return false;
             }
-            while ( nodeID != rootID );
 
-            return !missingData;
+            const auto it = nodes.find( nodeID );
+            if ( it == nodes.end() )
+            {
+                ++missingCount;
+            }
+            else if ( isPartOfChangedNode( it->second ) || !Attorney::SceneGraphNodeSceneGraph::loadCache( it->second, inputBuffer ) )
+            {
+                changedNodes.insert( it->second );
+                ++changedCount;
+            }
+            DIVIDE_UNUSED( inputBuffer.rpos( blockEnd ) );
         }
 
-        return false;
+        if ( missingCount > 0u || changedCount > 0u )
+        {
+            // Not always an edited scene: trees, submeshes and spawned nodes can join the graph after its state is restored
+            Console::printfn( "Restored the saved state of scene '{}'. Skipped {} of {} nodes: {} are not in the scene now and {} no longer fit their state.",
+                              parentScene().resourceName().c_str(), missingCount + changedCount, nodeCount, missingCount, changedCount );
+        }
+
+        return true;
     }
 
     namespace
@@ -1172,8 +1248,10 @@ namespace Divide
         }
     };
 
-    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut ) const
+    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {
+        finishSceneFileWrite();
+
         const ResourcePath sceneLocation = Scene::GetSceneFullPath(parentScene());
 
         {
@@ -1189,6 +1267,7 @@ namespace Divide
         }
 
         Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
+        _writtenNodes = snapshotOut._writtenNodes;
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )
@@ -1234,15 +1313,62 @@ namespace Divide
         Attorney::SceneGraph::addSceneGraphToLoad( &parentScene(), MOV( rootNode ) );
     }
 
-    bool SceneGraph::saveNodeToXML( const SceneGraphNode* node ) const
+    namespace
     {
-        XML::SaveSnapshot snapshot{};
-        node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
-        return XML::writeSnapshot( snapshot, {} );
+        /// The snapshot of a single node can replace the file of a node outside it: names are not unique
+        void AddNodesOfWrittenFiles( const std::span<SceneGraphNode* const> nodes, XML::SaveSnapshot& snapshotInOut )
+        {
+            vector<XML::WrittenNode>& writtenNodes = *snapshotInOut._writtenNodes;
+            hashMap<I64, U64> transformFileIDs;
+            for ( const XML::WrittenNode& node : writtenNodes )
+            {
+                transformFileIDs[node._guid] = node._transformFileID;
+            }
+
+            hashMap<U64, U64> transformFileIDsByName;
+            for ( const XML::FileSnapshot& file : snapshotInOut._files )
+            {
+                if ( const auto it = transformFileIDs.find( file._nodeGUID ); it != transformFileIDs.end() )
+                {
+                    transformFileIDsByName[filePathKey( file._fileName )] = it->second;
+                }
+            }
+
+            for ( const SceneGraphNode* node : nodes )
+            {
+                if ( transformFileIDs.contains( node->getGUID() ) )
+                {
+                    continue;
+                }
+                const auto it = transformFileIDsByName.find( filePathKey( node->saveFileName() + ".xml" ) );
+                if ( it != transformFileIDsByName.end() )
+                {
+                    writtenNodes.push_back( { ._guid = node->getGUID(), ._transformFileID = it->second } );
+                }
+            }
+            std::ranges::sort( writtenNodes, {}, &XML::WrittenNode::_guid );
+        }
     }
 
-    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node ) const
+    bool SceneGraph::saveNodeToXML( const SceneGraphNode* node )
     {
+        finishSceneFileWrite();
+
+        XML::SaveSnapshot snapshot{};
+        node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
+        const bool ret = XML::writeSnapshot( snapshot, {} );
+        vector<SceneGraphNode*> nodes;
+        Attorney::SceneGraphNodeSceneGraph::getAllNodes( _root, nodes );
+        AddNodesOfWrittenFiles( nodes, snapshot );
+        GetECSManager().onSceneFileWriteEnd( *snapshot._writtenNodes );
+        return ret;
+    }
+
+    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node )
+    {
+        // A later end of that write would replace what the node reads from its file here
+        finishSceneFileWrite();
+
         node->loadFromXML( Scene::GetSceneFullPath( parentScene() ) );
         return true;
     }
