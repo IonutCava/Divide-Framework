@@ -33,6 +33,7 @@
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
+#include "Rendering/Headers/SkinnedVertexPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
@@ -134,6 +135,8 @@ void RenderPassManager::postInit()
 
         _gbufferResolveShader = CreateResource(shaderResolveDesc);
     }
+
+    _skinnedVertices = std::make_unique<SkinnedVertexPool>( _context );
 
     RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader );
 }
@@ -265,6 +268,7 @@ void RenderPassManager::render(const RenderParams& params)
         if ( AnimationSystem* const animations = sceneGraph.GetECSEngine().GetSystemManager()->GetSystem<AnimationSystem>() )
         {
             animations->writeSkinPalettes( skinPalettes );
+            _skinnedVertices->prepare( animations->components(), size_t{ context.config().rendering.maxSkinnedVertexPoolMB } * 1024u * 1024u );
         }
         RenderPassExecutor::PrepareSkinPalettes( gfx );
     }
@@ -311,6 +315,8 @@ void RenderPassManager::render(const RenderParams& params)
 
         Time::ScopedTimer timeCommandsBuild(*_buildCommandBufferTimer);
         GFX::MemoryBarrierCommand memCmd{};
+        // This buffer is submitted before every draw of the frame
+        _skinnedVertices->record( *RenderPassExecutor::SkinPaletteBuffer(), *skyLightRenderBuffer, memCmd );
         {
             PROFILE_SCOPE("RenderPassManager::update sky light", Profiler::Category::Scene );
             SceneEnvironmentProbePool* const probes = projectManager->getEnvProbes();

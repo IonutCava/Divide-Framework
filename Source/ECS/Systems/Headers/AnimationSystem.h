@@ -52,6 +52,9 @@ namespace Divide {
         /// Adds the poses of every character to this frame's table. Call it on the main thread, before anything is prepared for drawing.
         void writeSkinPalettes( Animation::SkinPaletteTable& tableInOut );
 
+        /// Every animation component. Valid until one is added or removed.
+        [[nodiscard]] std::span<AnimationComponent* const> components();
+
         bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) override;
         bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) override;
 

@@ -176,6 +176,8 @@ struct Configuration final : XML::IXMLSerializable {
         U8 maxAnisotropicFilteringLevel = 16;
         U16 reflectionProbeResolution = 256;
         U16 reflectionPlaneResolution = 512;
+        /// The most video memory that vertices skinned ahead of the draws may use. Zero skins everything in the vertex shader.
+        U16 maxSkinnedVertexPoolMB = 128u;
         struct Reflection
         {
             // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.

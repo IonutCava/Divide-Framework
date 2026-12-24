@@ -6,6 +6,7 @@
 
 #include "AnimationClip.h"
 #include "AnimationEvaluator.h"
+#include "SkinnedVertexCache.h"
 #include "Core/Math/Headers/Line.h"
 
 namespace Divide::Animation
@@ -46,8 +47,11 @@ namespace Divide::Animation
             bool _loop{ true };
         };
 
-        struct Offsets
+        /// Where the poses are in this frame's table, and what they hold
+        struct Written
         {
+            PoseKey _currentPose{};
+            PoseKey _previousPose{};
             U32 _current{ U32_MAX };
             /// SkinPaletteTable::INVALID_OFFSET if this object was not drawn before
             U32 _previous{ U32_MAX };
@@ -81,9 +85,10 @@ namespace Divide::Animation
         [[nodiscard]] const vector<Line>& skeletonLines();
 
         /// Adds the current pose, and the one that was drawn in the previous frame, to this frame's table. Every part can call it.
-        [[nodiscard]] Offsets write( SkinPaletteTable& tableInOut );
+        [[nodiscard]] Written write( SkinPaletteTable& tableInOut );
         /// Adds only the pose that was drawn last, for a character that has stopped blending
         [[nodiscard]] U32 writeLastDrawn( SkinPaletteTable& tableInOut ) const;
+        [[nodiscard]] PoseKey lastDrawnPose() const noexcept;
 
         /// Identifies the part whose playback drives layer 0. Only compared, never read. Null if that part is gone.
         PROPERTY_RW( const void*, leader, nullptr );
@@ -137,7 +142,10 @@ namespace Divide::Animation
         U64 _revision{ 0u };
         U64 _linesRevision{ 0u };
         U64 _writtenFrame{ 0u };
-        Offsets _written{};
+        /// Revision of the pose that was drawn last
+        U64 _drawnRevision{ 0u };
+        const U64 _id;
+        Written _written{};
         U8 _currentPalette{ 0u };
         U8 _drawnPalette{ NOT_DRAWN };
         bool _useDualQuaternions{ false };

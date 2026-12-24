@@ -28,6 +28,7 @@
 #include "Platform/Video/Headers/RenderStateBlock.h"
 
 #include "Rendering/Headers/Renderer.h"
+#include "Rendering/Headers/SkinnedVertexPool.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
@@ -84,6 +85,13 @@ namespace Divide
                     return;
                 }
             }
+        }
+
+        /// What the vertex shader reads from: the skinned vertices as a negative number, or else the palette (nodeDataDefinition.cmn)
+        [[nodiscard]] F32 SkinningSource( const U32 paletteOffset, const U32 skinnedVertexBase ) noexcept
+        {
+            return skinnedVertexBase != Animation::SkinnedVertexCache::INVALID_BASE ? -1.f - to_F32( skinnedVertexBase )
+                                                                                    : to_F32( paletteOffset );
         }
 
         void UpdateBufferRange( std::atomic<U64>& packedRange, const U32 idx ) noexcept
@@ -768,11 +776,13 @@ namespace Divide
 
         if ( node->HasComponents( ComponentType::ANIMATION ) )
         {
-            const AnimationComponent* animComp = node->get<AnimationComponent>();
+            AnimationComponent* const animComp = node->get<AnimationComponent>();
             if ( animComp->animator() != nullptr )
             {
-                transformOut._data.x = to_F32( animComp->skinPaletteOffset() );
-                transformOut._data.y = to_F32( animComp->previousSkinPaletteOffset() );
+                transformOut._data.x = SkinningSource( animComp->skinPaletteOffset(), animComp->skinnedVertexBase() );
+                transformOut._data.y = SkinningSource( animComp->previousSkinPaletteOffset(), animComp->previousSkinnedVertexBase() );
+                // Only one worker prepares a node, and the pool reads this after all of them have finished
+                animComp->lastDrawnFrame( GFXDevice::FrameCount() );
             }
         }
 
@@ -1228,8 +1238,12 @@ namespace Divide
             Set( binding._data, s_materialExtensionBuffer._gpuBuffer.get(), { 0u, s_materialExtensionBuffer._data._gpuData.size() });
         }
         {
-            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKIN_PALETTES, ShaderStageVisibility::VERTEX );
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKIN_PALETTES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
             Set( binding._data, s_skinPaletteBuffer.get() );
+        }
+        {
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerBatchSlot::SKINNED_VERTICES, ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
+            Set( binding._data, _parent.skinnedVertices().buffer() );
         }
 
         return { queueTotalSize, cmdBuffer };

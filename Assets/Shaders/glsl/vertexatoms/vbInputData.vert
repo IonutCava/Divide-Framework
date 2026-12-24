@@ -3,11 +3,11 @@
 
 #include "vertexDefault.vert"
 #include "nodeBufferedInput.cmn"
+#include "normalPacking.cmn"
 #if defined(USE_GPU_SKINNING)
 #include "boneTransforms.vert"
+#include "skinnedVertexInput.vert"
 #endif // USE_GPU_SKINNING
-
-#define UnpackVec3(VAL) (2.f * fract(vec3(1.f, 256.f, 65536.f) * VAL) - 1.f)
 
 NodeTransformData fetchInputData()
 {
@@ -75,7 +75,14 @@ NodeTransformData fetchInputData()
     dvd_BoneIndices = uvec4(0);
 #endif //HAS_BONE_INDICE_ATTRIBUTE
 
-    applyBoneTransforms( dvd_CurrentAnimationOffset );
+    if ( dvd_IsSkinned(nodeData) )
+    {
+        readSkinnedVertex( dvd_SkinnedVertexBase(nodeData) + uint(dvd_VertexIndex) );
+    }
+    else
+    {
+        applyBoneTransforms( dvd_CurrentAnimationOffset );
+    }
 #endif //USE_GPU_SKINNING
 
     return nodeData;
@@ -96,7 +103,19 @@ vec4 computeData(in NodeTransformData data)
 #endif //HAS_POSITION_ATTRIBUTE
 
 #if defined(USE_GPU_SKINNING)
-    inputVertex = applyBoneTransforms( inputVertex, dvd_PreviousAnimationOffset );
+    // A frame stores every pose once, so equal sources mean that the pose has not changed
+    if ( dvd_HasSamePose(data) )
+    {
+        inputVertex = dvd_Vertex;
+    }
+    else if ( dvd_WasSkinned(data) )
+    {
+        inputVertex = vec4( readSkinnedPosition( dvd_PreviousSkinnedVertexBase(data) + uint(dvd_VertexIndex) ), 1.f );
+    }
+    else
+    {
+        inputVertex = applyBoneTransforms( inputVertex, dvd_PreviousAnimationOffset );
+    }
 #endif //USE_GPU_SKINNING
 
     VAR._prevVertexWVP = dvd_PrevViewProjectionMatrix * Transform(inputVertex, data._prevTransform);

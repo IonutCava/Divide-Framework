@@ -37,6 +37,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "SGNComponent.h"
 #include "Core/Math/Headers/Line.h"
 #include "Geometry/Animations/Headers/AnimationEvaluator.h"
+#include "Geometry/Animations/Headers/SkinnedVertexCache.h"
 
 namespace Divide {
 
@@ -156,6 +157,14 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     PROPERTY_R(U32, skinPaletteOffset, U32_MAX);
     /// The same for the pose of the previous frame, which motion vectors compare against
     PROPERTY_R(U32, previousSkinPaletteOffset, U32_MAX);
+    /// What the two palettes hold, so that vertices skinned with them can be kept
+    PROPERTY_R(Animation::PoseKey, pose);
+    PROPERTY_R(Animation::PoseKey, previousPose);
+    /// Where the SkinnedVertexPool keeps this mesh in the two poses this frame, or SkinnedVertexCache::INVALID_BASE
+    PROPERTY_RW(U32, skinnedVertexBase, U32_MAX);
+    PROPERTY_RW(U32, previousSkinnedVertexBase, U32_MAX);
+    /// The last frame in which any view drew this node
+    PROPERTY_RW(U64, lastDrawnFrame, 0u);
     /// Current animation index for the current SGN
     PROPERTY_R(U32, animationIndex, U32_MAX);
 
@@ -184,6 +193,7 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     [[nodiscard]] Animation::BlendedPose* activeBlend() const noexcept;
     [[nodiscard]] D64 clipSeconds() const noexcept;
 
+    [[nodiscard]] Animation::PoseKey bakedPose( U32 clipIndex, U32 frameIndex ) const noexcept;
     [[nodiscard]] bool hasBakedFrame( U32 clipIndex, U32 frameIndex ) const noexcept;
     [[nodiscard]] U32 addBakedFrame( U32 clipIndex, U32 frameIndex, Animation::SkinPaletteTable& tableInOut ) const;
 

@@ -84,6 +84,7 @@ namespace
 
 SceneAnimator::SceneAnimator(const bool useDualQuaternion)
     : _useDualQuaternion(useDualQuaternion)
+    , _poseSourceID( to_U64( GUIDWrapper::generateGUID() ) )
 {
 }
 
@@ -94,6 +95,7 @@ SceneAnimator::~SceneAnimator()
 
 void SceneAnimator::release(const bool releaseAnimations)
 {
+    _poseSourceID = to_U64( GUIDWrapper::generateGUID() );
     _skeleton.reset();
 
     _skeletonLines.clear();
@@ -248,7 +250,6 @@ void SceneAnimator::buildFlatAnimationData()
 bool SceneAnimator::init( PlatformContext& context, Bone_uptr&& skeleton)
 {
     release(false);
-
 
     _skeleton = MOV(skeleton);
     _skeletonDepthCache = _skeleton->hierarchyDepth();
