@@ -1791,6 +1791,10 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr char fragmentHost[] = R"(
             #include "decalMath.cmn"
             layout(binding = 0) uniform sampler2DArray decalTextures;
+            #define decalSurfaceArray decalTextures
+            #define decalColourArray decalTextures
+            #define decalNormalArray decalTextures
+            #include "decalParallax.frag"
             #define PARALLAX_HEIGHT_ARRAY decalTextures
             #include "parallax.frag"
             layout(location = 0) in vec4 row0;
@@ -1833,7 +1837,20 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 const float shadow = ParallaxShadow(ray, hit, ParallaxShiftUV(normalize(vec3(0.3f, 0.2f, 0.9f)), vec2(1.f), 0.05f), 8);
                 const vec2 uv = ParallaxReconstructUV(ray._uv, ray._shift, hit._t);
                 const float depthOffset = ParallaxDepthOffsetView(hit._t, 0.05f, viewTS);
-                const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
+                const ParallaxHit projected = decalParallaxHit( uv,                       //uv
+                                                                dUVdx,                    //dx
+                                                                dUVdy,                    //dy
+                                                                sheetCell,                //cell
+                                                                vec4(0.03, 8, 4, 16),     //settings
+                                                                dFdx(positionW),          //px
+                                                                dFdy(positionW),          //py
+                                                                -positionW,               //toEye
+                                                                length(positionW),        //distanceToEye
+                                                                uint(positionAndLayer.w), //layer
+                                                                true,                     //hasColour
+                                                                true,                     //hasSurface
+                                                                2 );                      //quality
+                const vec4 texel = textureGrad(decalTextures, vec3(projected._uv, positionAndLayer.w), dUVdx, dUVdy);
                 const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
                                      DecalRangeFade(length(positionW), 20.f, 40.f) *
                                      DecalLifetimeFade(normalAndTime.w, 0.f, 4000.f, 1000.f);
@@ -1873,6 +1890,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 INFO( diagnostics.c_str() );
                 REQUIRE_FALSE( source.empty() );
                 CHECK( atoms.contains( _ID( "decalMath.cmn" ) ) );
+                CHECK( atoms.contains( _ID( "decalParallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
                 CHECK( atoms.contains( _ID( "parallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
 
                 source.insert( 0, "#version 460 core\n" );

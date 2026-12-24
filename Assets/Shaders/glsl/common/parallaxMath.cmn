@@ -7,7 +7,7 @@
 // no swizzles, no in/out qualifiers and no brace or constructor initialisation of structs.
 //
 // Height 1 is the surface and 0 the deepest point. Depth is normalised: 0 at the surface, 1 at the deepest point.
-// viewTS.z is the normal component of the unit direction to the eye. The mesh path scales xy by relative
+// viewTS.z is the normal component of the unit direction to the eye. Surface projection scales xy by relative
 // UV rates, so do not renormalise it. Using |viewTS.z| mirrors back-facing directions onto the front.
 
 // The facing clamp that bounds the UV shift at grazing angles.
@@ -26,7 +26,7 @@ vec2 ParallaxShiftUV(const vec3 viewTS, const vec2 uvScale, const float heightSc
 
 // Project onto the two UV gradients in the triangle plane. The common screen-area
 // factor cancels when we scale both gradients by the larger UV rate.
-vec3 meshParallaxView( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 eye )
+vec3 surfaceParallaxView( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 eye )
 {
     const vec3 n = cross( px, py );
     const float area = length( n );
@@ -45,6 +45,13 @@ vec3 meshParallaxView( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 eye )
         return vec3( 0.f );
     }
     return vec3( dot( eye, gu ) / rate, dot( eye, gv ) / rate, abs( dot( eye, normal ) ) );
+}
+
+// Project in box units, then convert the lateral components back to atlas units.
+vec3 decalParallaxView( vec2 dx, vec2 dy, vec2 cellSize, vec3 px, vec3 py, vec3 eye )
+{
+    const vec3 view = surfaceParallaxView( dx / cellSize, dy / cellSize, px, py, eye );
+    return vec3( view.x * cellSize.x, view.y * cellSize.y, view.z );
 }
 
 vec2 meshParallaxPixels( vec2 delta, vec2 dx, vec2 dy, float det )
@@ -93,6 +100,21 @@ vec2 ParallaxCurvatureToRay(const vec2 curvatureW, const vec2 worldPerUV, const 
     const float inverseDepth = 0.5f / max(depthW, 1e-6f);
     return vec2(curvatureW.x * worldPerUV.x * worldPerUV.x * inverseDepth,
                 curvatureW.y * worldPerUV.y * worldPerUV.y * inverseDepth);
+}
+
+// Surface layers can be coarser than colour and normal layers.
+float decalParallaxInset( float detailWidth, float surfaceWidth, float footprint )
+{
+    return max( 0.5f / min( detailWidth, surfaceWidth ), 1.5f * footprint );
+}
+
+// Guard the internal edges of a decal sheet. Exterior edges use the sampler's clamp mode.
+vec4 decalParallaxBounds( vec4 cell, float inset )
+{
+    const float right = cell.z + cell.x;
+    const float top = cell.w + cell.y;
+    return vec4( cell.z > 0.f ? cell.z + inset : 0.f, cell.w > 0.f ? cell.w + inset : 0.f,
+                 right < 1.f ? right - inset : 1.f, top < 1.f ? top - inset : 1.f );
 }
 
 // uvBounds: min.xy and max.xy.
