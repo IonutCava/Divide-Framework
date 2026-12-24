@@ -1216,11 +1216,14 @@ namespace Divide
             _context.kernel().applyMainWindowChrome( false );
             // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
+            textInputWindow( nullptr );
             for ( ImGuiContext* imguiContext : _imguiContexts )
             {
                 if ( imguiContext != nullptr )
                 {
                     imguiContext->IO.ClearInputKeys();
+                    // The text field that had focus is gone: don't let the reopened editor's first update act on it
+                    imguiContext->WantTextInputNextFrame = -1;
                 }
             }
 
@@ -1382,6 +1385,28 @@ namespace Divide
                         break;
                 }
             }
+        }
+
+        // A text field that had focus in the last finished frame gets typed characters from now on. IO.WantTextInput
+        // only catches up at the next NewFrame, so read the value that frame's EndFrame left for it. A closed editor
+        // starts no ImGui frames, so its contexts keep the last frame's state: ignore them.
+        bool wantsTextInput = false;
+        if ( running() )
+        {
+            for ( const ImGuiContext* context : _imguiContexts )
+            {
+                wantsTextInput = wantsTextInput || context->WantTextInputNextFrame > 0;
+            }
+        }
+        if ( wantsTextInput )
+        {
+            WindowManager& windowManager = _context.app().windowManager();
+            const DisplayWindow* focused = windowManager.getFocusedWindow();
+            textInputWindow( focused != nullptr ? focused : windowManager.mainWindow() );
+        }
+        else
+        {
+            textInputWindow( nullptr );
         }
 
         nodePreviewWindowVisible(false);
@@ -2117,6 +2142,32 @@ namespace Divide
         }
 
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
+    }
+
+    void Editor::textInputWindow( const DisplayWindow* window ) noexcept
+    {
+        const U32 windowID = window != nullptr ? window->windowID() : 0u;
+        if ( windowID == _textInputWindowID )
+        {
+            return;
+        }
+
+        // Keep a window SDL would not change as the target, so the next update retries it. Log the first failure only.
+        if ( _textInputWindowID != 0u &&
+             !WindowManager::SetTextInput( _context.app().windowManager().getWindowByID( _textInputWindowID ), false, !_textInputFailed ) )
+        {
+            _textInputFailed = true;
+            return;
+        }
+        _textInputWindowID = 0u;
+
+        if ( window != nullptr && !WindowManager::SetTextInput( window, true, !_textInputFailed ) )
+        {
+            _textInputFailed = true;
+            return;
+        }
+        _textInputWindowID = windowID;
+        _textInputFailed = false;
     }
 
     void Editor::copyPlayerCamToEditorCam() noexcept
