@@ -94,6 +94,10 @@ namespace XML
 [[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );
 void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
 
+/// Reads a scene's `<savedState enabled="..." />`, see SceneState::saveLoadDisabled. A scene without it saves its state
+[[nodiscard]] bool LoadSavedStateEnabled( const XML::Node& sceneTree );
+void SaveSavedStateEnabled( const XML::Node& sceneTree, bool enabled );
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -267,6 +271,8 @@ class SceneState : public SceneComponent {
     [[nodiscard]] inline const WaterBodyDataContainer& waterBodies() const noexcept { return _waterBodies; }
 
     PROPERTY_RW(U8, playerPass, 0u);
+    /// The scene always starts from its files. Its state is saved neither every few seconds nor on exit, and an older saved
+    /// state is not loaded. Saving the scene files still works
     PROPERTY_RW(bool, saveLoadDisabled, false);
     PROPERTY_RW(F32, windSpeed, 1.0f);
     PROPERTY_RW(F32, windDirX, 0.1f);
