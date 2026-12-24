@@ -10,7 +10,7 @@ namespace Divide
 {
     struct TerrainGroundLayer
     {
-        string _material; ///< A folder shared by the climates locations. Empty hides the channel
+        string _material;             ///< A folder shared by the climates locations. Empty hides the channel
         float2 _tileSize{ 4.f, 4.f }; ///< Metres
 
         bool operator==( const TerrainGroundLayer& ) const = default;
@@ -18,8 +18,8 @@ namespace Divide
 
     struct TerrainBlendMap
     {
-        string _file; ///< Name in the terrain's folder. Empty for a blend map that is not in it yet
-        string _source; ///< Image to import. Empty keeps the file, or shows the red channel everywhere if there is none
+        string                            _file;     ///< Name in the terrain's folder. Empty for a blend map that is not in it yet
+        string                            _source;   ///< Image to import. Empty keeps the file, or shows the red channel everywhere if there is none
         std::array<TerrainGroundLayer, 4> _layers{}; ///< Red, green, blue and alpha
 
         bool operator==( const TerrainBlendMap& ) const = default;
@@ -37,19 +37,19 @@ namespace Divide
     struct TerrainSettings
     {
         vector<TerrainBlendMap> _blendMaps;
-        string _heightFile; ///< An image, or square 16-bit little-endian RAW samples
-        float2 _altitudeRange{ 0.f, 50.f };
-        U16 _side = 512u; ///< Height samples and metres along each side
-        TerrainHeightSource _heightSource = TerrainHeightSource::CURRENT;
+        string                  _heightFile;          ///< An image, or square 16-bit little-endian RAW samples
+        float2                  _altitudeRange{ 0.f, 50.f };
+        U16                     _side         = 512u; ///< Height samples and metres along each side
+        TerrainHeightSource     _heightSource = TerrainHeightSource::CURRENT;
 
         bool operator==( const TerrainSettings& ) const = default;
     };
 
     struct TerrainFile
     {
-        string _name;
+        string       _name;
         vector<Byte> _bytes;
-        bool _exists = true;
+        bool         _exists = true;
     };
 
     /// Shown to the user. nullptr if a terrain can be made from the settings
@@ -64,9 +64,8 @@ namespace Divide
     [[nodiscard]] bool LoadTerrainSettings( const ResourcePath& folder, TerrainSettings& settingsOut );
     /// Lists every file of the folder that the settings change, with its new content. Writes nothing. Slow: call it from a task
     [[nodiscard]] bool BuildTerrainFiles( const ResourcePath& folder, const TerrainSettings& settings, vector<TerrainFile>& filesOut, string& errorOut );
-    /// The current content of the same files
-    [[nodiscard]] bool ReadTerrainFiles( const ResourcePath& folder, const vector<TerrainFile>& files, vector<TerrainFile>& currentOut );
-    [[nodiscard]] bool WriteTerrainFiles( const ResourcePath& folder, const vector<TerrainFile>& files );
+    /// Puts the files in the folder and leaves what they replaced in files. Changes nothing if it fails
+    [[nodiscard]] bool SwapTerrainFiles( const ResourcePath& folder, vector<TerrainFile>& files, string& errorOut );
 
     /// Names in Paths::g_heightmapLocation
     [[nodiscard]] vector<string> TerrainFolderNames();

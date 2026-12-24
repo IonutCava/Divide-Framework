@@ -966,87 +966,141 @@ namespace Divide
                 node.SendEvent( ECS::CustomEvent{ ._type = ECS::CustomEvent::Type::EntityFlagChanged } );
             }
         };
+
+        /// Runs the test on an empty scene graph
+        template<typename Test>
+        void WithScene( Test&& test )
+        {
+            platformInitRunListener::PlatformInit();
+            const platformInitRunListener::LocalizationScope localization{};
+            Application app;
+            Kernel kernel{ EngineCommandLine{}, app };
+            PlatformContext& context = kernel.platformContext();
+            SCOPE_EXIT
+            {
+                Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+                context.terminate();
+            };
+            context.config().rendering.decals.enabled = false;
+
+            TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+            REQUIRE( loader.init( 1u ) );
+            SCOPE_EXIT
+            {
+                loader.shutdown();
+            };
+            ResourceCache::Init( RenderAPI::None, context );
+            SCOPE_EXIT
+            {
+                ResourceCache::Stop();
+            };
+
+            std::atomic_uint loadTasks{ 0u };
+            Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+            WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+                ResourceCache::OnFrameStart();
+            };
+
+            Project project{ *kernel.projectManager(), ProjectID{ ._name = "SceneNodeEventTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                if ( graph.getRoot() != nullptr )
+                {
+                    graph.unload();
+                }
+            };
+
+            test( scene, graph );
+        }
+
+        [[nodiscard]] SceneNodeHandle MakeTransformNode( const char* name )
+        {
+            return FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+        }
+
+        SceneGraphNode* AddNode( SceneGraphNode& parent, const char* name )
+        {
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = name;
+            descriptor._nodeHandle    = MakeTransformNode( name );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::NAVIGATION );
+            return parent.addChildNode( descriptor );
+        }
     }
 
     TEST_CASE( "A scene hears of each destroyed node once, while the node still has its components", "[scene_graph][ecs]" )
     {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        Application app;
-        Kernel kernel{ EngineCommandLine{}, app };
-        PlatformContext& context = kernel.platformContext();
-        SCOPE_EXIT
+        WithScene( []( DestroyRecordingScene& scene, SceneGraph& graph )
         {
-            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
-            context.terminate();
-        };
-        context.config().rendering.decals.enabled = false;
+            SceneGraphNode* unit = AddNode( *graph.getRoot(), "Unit" );
+            const SceneGraphNode* weapon = AddNode( *unit, "Weapon" );
+            const SceneGraphNode* bystander = AddNode( *graph.getRoot(), "Bystander" );
+            const I64 unitGUID   = unit->getGUID();
+            const I64 weaponGUID = weapon->getGUID();
 
-        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
-        REQUIRE( loader.init( 1u ) );
-        SCOPE_EXIT
-        {
-            loader.shutdown();
-        };
-        ResourceCache::Init( RenderAPI::None, context );
-        SCOPE_EXIT
-        {
-            ResourceCache::Stop();
-        };
+            REQUIRE( graph.removeNode( unit ) );
+            CHECK( scene._destroyed.empty() );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
 
-        std::atomic_uint loadTasks{ 0u };
-        Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
-        WAIT_FOR_CONDITION( loadTasks.load() == 0u );
-        SCOPE_EXIT
-        {
-            Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
-            ResourceCache::OnFrameStart();
-        };
+            CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon" } );
+            CHECK( scene._destroyedWithoutComponents.empty() );
+            CHECK( graph.findNodeByGUID( unitGUID ) == nullptr );
+            CHECK( graph.findNodeByGUID( weaponGUID ) == nullptr );
 
-        Project project{ *kernel.projectManager(), ProjectID{ ._name = "SceneNodeEventTest" } };
-        DestroyRecordingScene scene{ context, project };
-        SceneGraph& graph = *scene.sceneGraph();
-        graph.load();
-        SCOPE_EXIT
+            // The scene sent both nodes an event while they were being destroyed. Only pointers are compared, the nodes are gone.
+            const vector<const SceneGraphNode*> queued = Attorney::SceneGraphTestAccess::NodesWithEvents( graph );
+            CHECK( std::ranges::count( queued, unit ) == 0 );
+            CHECK( std::ranges::count( queued, weapon ) == 0 );
+            CHECK( std::ranges::count( queued, bystander ) == 1 );
+
+            // Unloading reports the nodes that are left, but not the root
+            graph.unload();
+            CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon", "Bystander" } );
+            CHECK( scene._destroyedWithoutComponents.empty() );
+        } );
+    }
+
+    TEST_CASE( "A node that gets a new resource keeps its place, children and components", "[scene_graph][ecs]" )
+    {
+        WithScene( []( DestroyRecordingScene& scene, SceneGraph& graph )
         {
-            if ( graph.getRoot() != nullptr )
+            U32 released = 0u;
+            const auto countReleases = [&released]( SceneNodeHandle handle )
             {
-                graph.unload();
-            }
-        };
+                handle._deleter = [&released, release = handle._deleter]()
+                {
+                    ++released;
+                    release();
+                };
+                return handle;
+            };
 
-        const auto addNode = []( SceneGraphNode& parent, const char* name )
-        {
             SceneGraphNodeDescriptor descriptor{};
-            descriptor._name          = name;
-            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
-            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::NAVIGATION );
-            return parent.addChildNode( descriptor );
-        };
-        SceneGraphNode* unit = addNode( *graph.getRoot(), "Unit" );
-        const SceneGraphNode* weapon = addNode( *unit, "Weapon" );
-        const SceneGraphNode* bystander = addNode( *graph.getRoot(), "Bystander" );
-        const I64 unitGUID   = unit->getGUID();
-        const I64 weaponGUID = weapon->getGUID();
+            descriptor._name          = "Ground";
+            descriptor._nodeHandle    = countReleases( MakeTransformNode( "Old" ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+            SceneGraphNode*           ground    = graph.getRoot()->addChildNode( descriptor );
+            const SceneGraphNode*     tree      = AddNode( *ground, "Tree" );
+            const TransformComponent* transform = ground->get<TransformComponent>();
 
-        REQUIRE( graph.removeNode( unit ) );
-        CHECK( scene._destroyed.empty() );
-        REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            const SceneNodeHandle replacement = MakeTransformNode( "New" );
+            ground->replaceNode( replacement );
+            CHECK( released == 1u );
+            CHECK( &ground->getNode() == replacement._nodePtr );
+            CHECK( ground->parent() == graph.getRoot() );
+            CHECK( ground->getChildren()._count == 1u );
+            CHECK( tree->parent() == ground );
+            CHECK( ground->get<TransformComponent>() == transform );
 
-        CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon" } );
-        CHECK( scene._destroyedWithoutComponents.empty() );
-        CHECK( graph.findNodeByGUID( unitGUID ) == nullptr );
-        CHECK( graph.findNodeByGUID( weaponGUID ) == nullptr );
-
-        // The scene sent both nodes an event while they were being destroyed. Only pointers are compared, the nodes are gone.
-        const vector<const SceneGraphNode*> queued = Attorney::SceneGraphTestAccess::NodesWithEvents( graph );
-        CHECK( std::ranges::count( queued, unit ) == 0 );
-        CHECK( std::ranges::count( queued, weapon ) == 0 );
-        CHECK( std::ranges::count( queued, bystander ) == 1 );
-
-        // Unloading reports the nodes that are left, but not the root
-        graph.unload();
-        CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon", "Bystander" } );
-        CHECK( scene._destroyedWithoutComponents.empty() );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            CHECK( scene._destroyed.empty() );
+            CHECK( graph.findNodeByGUID( ground->getGUID() ) == ground );
+        } );
     }
 }

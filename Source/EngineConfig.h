@@ -366,8 +366,8 @@ namespace Terrain
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
     /// Fewest height samples along each side of a terrain made in the editor
-    constexpr U16 MIN_SIDE = 64u;
-    constexpr U8 MAX_BLEND_MAPS = 8u;
+    constexpr U16 MIN_SIDE       = 64u;
+    constexpr U8  MAX_BLEND_MAPS = 8u;
 } // namespace Terrain
 
 namespace Animation

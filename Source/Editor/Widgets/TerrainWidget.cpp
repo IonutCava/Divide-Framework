@@ -14,15 +14,15 @@ namespace Divide
 {
     namespace
     {
-        constexpr const char* DIALOG_NAME = "Add Terrain";
+        constexpr const char* DIALOG_NAME      = "Add Terrain";
         constexpr const char* NEW_FOLDER_LABEL = "New terrain";
         constexpr const char* DEFAULT_MATERIAL = "std_grass";
-        constexpr F32 MIN_TILE_SIZE = 0.1f; // Metres
+        constexpr F32         MIN_TILE_SIZE    = 0.1f; // Metres
 
         [[nodiscard]] bool DrawText( const char* label, const char* hint, string& text )
         {
             std::string edited{ text.c_str() };
-            const bool changed = ImGui::InputTextWithHint( label, hint, &edited );
+            const bool  changed = ImGui::InputTextWithHint( label, hint, &edited );
             if ( changed )
             {
                 text = edited.c_str();
@@ -67,12 +67,18 @@ namespace Divide
     {
     }
 
+    void TerrainWidget::Form::reset( const TerrainSettings& settings )
+    {
+        _settings = settings;
+        _imagePicker.reset();
+    }
+
     void TerrainWidget::openDialog( const I64 parentGUID )
     {
-        _folders = TerrainFolderNames();
-        _materials = GroundMaterialNames();
-        _selectedFolder = 0u;
-        _parentGUID = parentGUID;
+        _folders         = TerrainFolderNames();
+        _materials       = GroundMaterialNames();
+        _selectedFolder  = 0u;
+        _parentGUID      = parentGUID;
         _dialogRequested = true;
 
         _newName = UniqueNodeName( GetNodeKindInfo( NodeKind::TERRAIN )._nodeName, []( const std::string_view name )
@@ -81,7 +87,7 @@ namespace Divide
         } ).c_str();
         _nameProblem = nullptr;
 
-        _new._settings = {};
+        _new.reset( {} );
         _new._settings._heightSource = TerrainHeightSource::FLAT;
         TerrainGroundLayer& ground = _new._settings._blendMaps.emplace_back()._layers.front();
         if ( !_materials.empty() )
@@ -106,7 +112,7 @@ namespace Divide
             return;
         }
 
-        const bool isNew = _selectedFolder == 0u;
+        const bool  isNew   = _selectedFolder == 0u;
         const char* problem = nullptr;
         if ( ImGui::BeginChild( "Settings", ImVec2( 0.f, -2.f * ImGui::GetFrameHeightWithSpacing() ) ) )
         {
@@ -138,9 +144,9 @@ namespace Divide
         }
         ImGui::EndChild();
 
-        if ( problem == nullptr && _terrainEditor.busy() )
+        if ( problem == nullptr )
         {
-            problem = "Another terrain is still being changed";
+            problem = _terrainEditor.blockedReason();
         }
         ImGui::TextColored( Util::ThemeColours::Current()._danger, "%s", problem != nullptr ? problem : "" );
 
@@ -178,11 +184,11 @@ namespace Divide
         if ( folder != _editedFolder || _changeCount != _terrainEditor.changeCount() )
         {
             _editedFolder = folder;
-            _changeCount = _terrainEditor.changeCount();
-            _materials = GroundMaterialNames();
-            _saved = {};
-            _editable = LoadTerrainSettings( Paths::g_heightmapLocation / folder, _saved );
-            _edited._settings = _saved;
+            _changeCount  = _terrainEditor.changeCount();
+            _materials    = GroundMaterialNames();
+            _saved        = {};
+            _editable     = LoadTerrainSettings( Paths::g_heightmapLocation / folder, _saved );
+            _edited.reset( _saved );
         }
         if ( !_editable )
         {
@@ -191,12 +197,12 @@ namespace Divide
         }
 
         ImGui::PushID( "Terrain" );
-        const bool busy = _terrainEditor.busy();
-        ImGui::BeginDisabled( busy );
+        const char* blockedReason = _terrainEditor.blockedReason();
+        ImGui::BeginDisabled( blockedReason != nullptr );
         drawSettings( _edited, true );
 
         ImGui::Spacing();
-        const bool changed = _edited._settings != _saved;
+        const bool  changed = _edited._settings != _saved;
         const char* problem = TerrainSettingsProblem( _edited._settings );
         ImGui::BeginDisabled( !changed );
         const bool reverted = Util::CancelButton( "Revert" );
@@ -209,7 +215,7 @@ namespace Divide
 
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
-        ImGui::TextDisabled( "%s", busy ? "Changing the terrain ..." : changed && problem != nullptr ? problem : "" );
+        ImGui::TextDisabled( "%s", blockedReason != nullptr ? blockedReason : changed && problem != nullptr ? problem : "" );
         ImGui::TextWrapped( "Apply changes the files in Assets/Terrain/%s at once, for every scene that uses them.", folder.c_str() );
         ImGui::PopID();
 
@@ -219,14 +225,14 @@ namespace Divide
         }
         else if ( reverted )
         {
-            _edited._settings = _saved;
+            _edited.reset( _saved );
         }
     }
 
     void TerrainWidget::drawSettings( Form& form, const bool hasHeights ) const
     {
         TerrainSettings& settings = form._settings;
-        bool pick = false;
+        bool             pick     = false;
 
         ImGui::SeparatorText( "Heights" );
         I32 source = to_base( settings._heightSource );
@@ -241,7 +247,7 @@ namespace Divide
         settings._heightSource = static_cast<TerrainHeightSource>( source );
         if ( settings._heightSource == TerrainHeightSource::FILE && DrawImagePath( "16-bit PNG or RAW", settings._heightFile ) )
         {
-            pick = true;
+            pick            = true;
             form._pickedFor = 0u;
         }
         DrawSize( settings._side );
@@ -256,7 +262,7 @@ namespace Divide
             ImGui::SeparatorText( Util::StringFormat( "Blend map {}", i + 1u ).c_str() );
             if ( DrawImagePath( blendMap._file.empty() ? "No image: the red channel everywhere" : blendMap._file.c_str(), blendMap._source ) )
             {
-                pick = true;
+                pick            = true;
                 form._pickedFor = i + 1u;
             }
             drawLayers( blendMap );
@@ -269,6 +275,7 @@ namespace Divide
         if ( removed < settings._blendMaps.size() )
         {
             settings._blendMaps.erase( settings._blendMaps.begin() + removed );
+            form._imagePicker.reset();
         }
 
         ImGui::Spacing();
@@ -279,20 +286,33 @@ namespace Divide
         }
         ImGui::EndDisabled();
 
-        const bool forHeights = form._pickedFor == 0u;
+        if ( pick )
+        {
+            form._imagePicker.emplace( false, true );
+        }
+        if ( !form._imagePicker.has_value() )
+        {
+            return;
+        }
+
+        const bool   forHeights  = form._pickedFor == 0u;
         const string startFolder = form._pickFolder.empty() ? Paths::g_heightmapLocation.string() : form._pickFolder;
-        const ImVec2 centre = ImGui::GetMainViewport()->GetCenter();
+        const ImVec2 centre      = ImGui::GetMainViewport()->GetCenter();
         const ImVec2 size( ImGui::GetFontSize() * 45.f, ImGui::GetFontSize() * 35.f );
-        const char* picked = form._imagePicker.chooseFileDialog( pick,
-                                                                 startFolder.c_str(),
-                                                                 forHeights ? ".png;.raw;.r16" : ".png;.tga;.jpg",
-                                                                 forHeights ? "Choose a heightmap" : "Choose a blend map",
-                                                                 size,
-                                                                 ImVec2( centre.x - size.x * 0.5f, centre.y - size.y * 0.5f ) );
+        const char* picked = form._imagePicker->chooseFileDialog( pick,                                                            //dialogTriggerButton
+                                                                  startFolder.c_str(),                                             //directory
+                                                                  forHeights ? ".png;.raw;.r16" : ".png;.tga;.jpg",                //fileFilterExtensionString
+                                                                  forHeights ? "Choose a heightmap" : "Choose a blend map",        //windowTitle
+                                                                  size,                                                            //windowSize
+                                                                  ImVec2( centre.x - size.x * 0.5f, centre.y - size.y * 0.5f ) ); //windowPos
         if ( picked[0] != '\0' )
         {
             ( forHeights ? settings._heightFile : settings._blendMaps[form._pickedFor - 1u]._source ) = picked;
             form._pickFolder = splitPathToNameAndLocation( ResourcePath{ picked } )._path.string();
+        }
+        if ( picked[0] != '\0' || form._imagePicker->hasUserJustCancelledDialog() )
+        {
+            form._imagePicker.reset();
         }
     }
 

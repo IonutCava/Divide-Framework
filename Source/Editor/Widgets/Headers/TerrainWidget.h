@@ -28,31 +28,33 @@ namespace Divide
     private:
         struct Form
         {
-            TerrainSettings _settings;
-            string _pickFolder; ///< The last folder an image came from
-            ImGuiFs::Dialog _imagePicker{ false, true };
-            size_t _pickedFor = 0u; ///< 0 for the heightmap, then one per blend map
+            void reset( const TerrainSettings& settings );
+
+            TerrainSettings                _settings;
+            string                         _pickFolder;     ///< The last folder an image came from
+            std::optional<ImGuiFs::Dialog> _imagePicker;    ///< Only while the user picks an image
+            size_t                         _pickedFor = 0u; ///< 0 for the heightmap, then one per blend map
         };
 
         void drawSettings( Form& form, bool hasHeights ) const;
         void drawLayers( TerrainBlendMap& blendMap ) const;
 
     private:
-        TerrainEditor& _terrainEditor;
-        NodeCreator& _nodeCreator;
-        Form _new;
-        Form _edited;
-        TerrainSettings _saved; ///< What the files of the edited terrain hold
-        vector<string> _folders;
-        vector<string> _materials;
-        string _newName;
-        string _editedFolder;
-        const char* _nameProblem = nullptr;
-        size_t _selectedFolder = 0u; ///< 0 for a new one, then one per folder
-        I64 _parentGUID = -1;
-        U32 _changeCount = 0u;
-        bool _dialogRequested = false;
-        bool _editable = false;
+        TerrainEditor&  _terrainEditor;
+        NodeCreator&    _nodeCreator;
+        Form            _new;
+        Form            _edited;
+        TerrainSettings _saved;                ///< What the files of the edited terrain hold
+        vector<string>  _folders;
+        vector<string>  _materials;
+        string          _newName;
+        string          _editedFolder;
+        const char*     _nameProblem     = nullptr;
+        size_t          _selectedFolder  = 0u; ///< 0 for a new one, then one per folder
+        I64             _parentGUID      = -1;
+        U32             _changeCount     = 0u;
+        bool            _dialogRequested = false;
+        bool            _editable        = false;
     };
 
     FWD_DECLARE_MANAGED_CLASS( TerrainWidget );

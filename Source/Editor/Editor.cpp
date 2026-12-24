@@ -218,7 +218,7 @@ namespace Divide
         _nodeCreator = std::make_unique<NodeCreator>( *this );
         _terrainEditor = std::make_unique<TerrainEditor>( *this, *_nodeCreator );
         _terrainWidget = std::make_unique<TerrainWidget>( *_terrainEditor, *_nodeCreator );
-        _addNodeMenu = std::make_unique<AddNodeMenu>( *_nodeCreator, *_terrainWidget );
+        _addNodeMenu   = std::make_unique<AddNodeMenu>( *_nodeCreator, *_terrainWidget );
 
         _undoManager = std::make_unique<UndoManager>( 25 );
         g_windowManager = &context.app().windowManager();

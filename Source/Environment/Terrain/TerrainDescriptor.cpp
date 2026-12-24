@@ -10,9 +10,9 @@ namespace Divide
     namespace
     {
         constexpr U8 g_minTerrainSideLength = 8u;
-        constexpr F32 MIN_TILE_FACTOR = 1.f / Config::Terrain::TEXTURE_TILE_REPEATS; ///< One texture across the whole terrain
-        constexpr F32 MAX_TILE_FACTOR = 255.f;
-        constexpr std::array<const char*, 4> CHANNEL_NAMES = { "red", "green", "blue", "alpha" };
+        constexpr F32                        MIN_TILE_FACTOR = 1.f / Config::Terrain::TEXTURE_TILE_REPEATS; ///< One texture across the whole terrain
+        constexpr F32                        MAX_TILE_FACTOR = 255.f;
+        constexpr std::array<const char*, 4> CHANNEL_NAMES   = { "red", "green", "blue", "alpha" };
 
         [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
         {
@@ -45,14 +45,14 @@ vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
 string BuildTerrainChannelTables( const TerrainDescriptor& descriptor )
 {
     const vector<string> materials = TerrainSliceMaterials( descriptor );
-    string slices;
-    string mask;
+    string               slices;
+    string               mask;
     for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
     {
         string weights;
         for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
         {
-            const auto it = std::ranges::find( materials, ChannelMaterial( descriptor, blendMap, channel ) );
+            const auto it    = std::ranges::find( materials, ChannelMaterial( descriptor, blendMap, channel ) );
             const bool found = it != materials.end();
             const char* const separator = channel == 0u ? "" : ", ";
             weights.append( Util::StringFormat( "{}{}", separator, found ? 1 : 0 ) );

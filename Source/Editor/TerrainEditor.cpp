@@ -41,7 +41,7 @@ namespace Divide
             }
             for ( const I64 guid : guids )
             {
-                DIVIDE_EXPECTED_CALL( terrainNode.sceneGraph()->removeNode( guid ) );
+                DIVIDE_EXPECTED_CALL( terrainNode.sceneGraph()->removeNode( guid, true ) );
             }
             return !guids.empty();
         }
@@ -49,21 +49,21 @@ namespace Divide
 
     struct TerrainEditor::Files
     {
-        vector<TerrainFile> _before;
-        vector<TerrainFile> _after;
-        string _folder;
+        vector<TerrainFile> _other; ///< What Undo or Redo puts back. The files of the current state are only on disk
+        string              _folder;
+        bool                _applied = false;
     };
 
     struct TerrainEditor::Job
     {
-        TerrainSettings _settings;
-        string _error;
+        TerrainSettings        _settings;
+        string                 _error;
         std::shared_ptr<Files> _files;
-        I64 _parentGUID = -1;
-        JobKind _kind = JobKind::APPLY;
-        bool _started = false;
-        bool _abandoned = false; ///< Its scene closed while it ran
-        std::atomic_bool _done{ false };
+        I64                    _parentGUID = -1;
+        JobKind                _kind       = JobKind::APPLY;
+        bool                   _started    = false;
+        bool                   _abandoned  = false; ///< Its scene closed while it ran
+        std::atomic_bool       _done{ false };
     };
 
     TerrainEditor::TerrainEditor( Editor& parent, NodeCreator& nodeCreator ) noexcept
@@ -80,11 +80,11 @@ namespace Divide
     void TerrainEditor::create( const string& folder, const TerrainSettings& settings, const I64 parentGUID )
     {
         const auto job = std::make_shared<Job>();
-        job->_files = std::make_shared<Files>();
+        job->_files          = std::make_shared<Files>();
         job->_files->_folder = folder;
-        job->_settings = settings;
-        job->_parentGUID = parentGUID;
-        job->_kind = JobKind::CREATE;
+        job->_settings       = settings;
+        job->_parentGUID     = parentGUID;
+        job->_kind           = JobKind::CREATE;
         _jobs.push_back( job );
         showMessage( Util::StringFormat( "Creating [ {} ] ...", folder ), false );
     }
@@ -92,41 +92,40 @@ namespace Divide
     void TerrainEditor::apply( const string& folder, const TerrainSettings& settings )
     {
         const auto job = std::make_shared<Job>();
-        job->_files = std::make_shared<Files>();
+        job->_files          = std::make_shared<Files>();
         job->_files->_folder = folder;
-        job->_settings = settings;
+        job->_settings       = settings;
         _jobs.push_back( job );
         showMessage( Util::StringFormat( "Changing [ {} ] ...", folder ), false );
     }
 
+    const char* TerrainEditor::blockedReason() const noexcept
+    {
+        if ( _parent.simulationState() == SimulationState::PLAYING )
+        {
+            return "Pause or stop the simulation to change terrains";
+        }
+        return _jobs.empty() && _reloads.empty() ? nullptr : "Wait until the last terrain change is done";
+    }
+
     void TerrainEditor::RunJob( Job& job )
     {
-        Files& files = *job._files;
+        Files&             files  = *job._files;
         const ResourcePath folder = Paths::g_heightmapLocation / files._folder;
         if ( job._kind == JobKind::CREATE && pathExists( folder ) )
         {
             job._error = Util::StringFormat( "[ {} ] already exists", folder.string() );
             return;
         }
-        if ( job._kind == JobKind::CREATE || job._kind == JobKind::APPLY )
+        if ( ( job._kind == JobKind::CREATE || job._kind == JobKind::APPLY ) && !BuildTerrainFiles( folder, job._settings, files._other, job._error ) )
         {
-            if ( !BuildTerrainFiles( folder, job._settings, files._after, job._error ) )
-            {
-                return;
-            }
-            if ( !ReadTerrainFiles( folder, files._after, files._before ) )
-            {
-                job._error = Util::StringFormat( "Couldn't read the terrain files in [ {} ]", folder.string() );
-                return;
-            }
+            return;
         }
 
-        const bool undo = job._kind == JobKind::UNDO;
-        if ( !WriteTerrainFiles( folder, undo ? files._before : files._after ) )
+        const bool apply = job._kind != JobKind::UNDO;
+        if ( files._applied != apply && SwapTerrainFiles( folder, files._other, job._error ) )
         {
-            job._error = Util::StringFormat( "Couldn't write the terrain files in [ {} ]", folder.string() );
-            const bool restored = WriteTerrainFiles( folder, undo ? files._after : files._before );
-            DIVIDE_UNUSED( restored );
+            files._applied = apply;
         }
     }
 
@@ -192,7 +191,7 @@ namespace Divide
             _nodeCreator.addTerrain( folder, folder, job._parentGUID );
             return;
         }
-        if ( job._files->_after.empty() )
+        if ( job._files->_other.empty() )
         {
             showMessage( Util::StringFormat( "[ {} ] already has these settings", folder ), false );
             return;
@@ -214,15 +213,17 @@ namespace Divide
                 continue;
             }
 
-            Reload reload;
-            reload._nodeGUID = node->getGUID();
-            terrain.saveToXML( reload._nodeState.root() );
-            const auto descriptor = TerrainResourceDescriptor( reload._nodeState.root(), terrain.resourceName().c_str(), ++_revision );
+            XML::Document nodeState;
+            terrain.saveToXML( nodeState.root() );
+            const auto descriptor = TerrainResourceDescriptor( nodeState.root(), terrain.resourceName().c_str(), ++_revision );
             if ( !descriptor )
             {
                 showMessage( Util::StringFormat( "ERROR: Couldn't read the terrain in [ {} ]", folder ), true );
                 continue;
             }
+
+            Reload reload;
+            reload._nodeGUID = node->getGUID();
             reload._terrain.start( *descriptor );
             _reloads.push_back( MOV( reload ) );
         }
@@ -251,8 +252,17 @@ namespace Divide
             return false; // They leave the graph when the frame ends
         }
 
-        reload._terrain.get()->loadFromXML( reload._nodeState.root() );
+        XML::Document nodeState;
+        node->getNode<Terrain>().saveToXML( nodeState.root() );
+        reload._terrain.get()->loadFromXML( nodeState.root() );
+
+        const bool selected = node->hasFlag( SceneGraphNode::Flags::SELECTED );
+        node->clearFlag( SceneGraphNode::Flags::SELECTED, false ); // New children copy the flag
         node->replaceNode( FromHandle( reload._terrain.take() ) );
+        if ( selected )
+        {
+            node->setFlag( SceneGraphNode::Flags::SELECTED, false );
+        }
         showMessage( Util::StringFormat( "Changed [ {} ]", node->name() ), false );
         return true;
     }
@@ -260,15 +270,15 @@ namespace Divide
     void TerrainEditor::registerUndo( const Scene& scene, const std::shared_ptr<Files>& files )
     {
         UndoEntry<bool> undo = {};
-        undo._name = Util::StringFormat( "Change {}", files->_folder );
+        undo._name      = Util::StringFormat( "Change {}", files->_folder );
         undo._ownerGUID = scene.getGUID();
-        undo._oldVal = false;
-        undo._newVal = true;
+        undo._oldVal    = false;
+        undo._newVal    = true;
         undo._dataSetter = [this, files]( const bool& applied )
         {
             const auto job = std::make_shared<Job>();
             job->_files = files;
-            job->_kind = applied ? JobKind::REDO : JobKind::UNDO;
+            job->_kind  = applied ? JobKind::REDO : JobKind::UNDO;
             _jobs.push_back( job );
         };
         _parent.registerUndoEntry( undo );

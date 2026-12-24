@@ -34,7 +34,7 @@ namespace Divide
         {
             DIVIDE_ASSERT( _handle == INVALID_HANDLE<T> || this == &other );
             _wasCached = other._wasCached;
-            _handle = other.take();
+            _handle    = other.take();
             return *this;
         }
 
@@ -85,8 +85,8 @@ namespace Divide
         }
 
     private:
-        Handle<T> _handle = INVALID_HANDLE<T>;
-        bool _wasCached = false;
+        Handle<T> _handle    = INVALID_HANDLE<T>;
+        bool      _wasCached = false;
     };
 }
 

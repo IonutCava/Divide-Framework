@@ -2647,7 +2647,7 @@ bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8
 bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut, U16& heightOut )
 {
     const FileNameAndPath source = splitPathToNameAndLocation( file );
-    string content;
+    string                content;
     if ( readFile( source._path, source._fileName, FileType::BINARY, content ) != FileError::NONE || content.empty() )
     {
         return false;
@@ -2655,7 +2655,12 @@ bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut
 
     I32 width = 0, height = 0, components = 0;
     stbi_set_flip_vertically_on_load_thread( 0 );
-    stbi_us* pixels = stbi_load_16_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, STBI_grey );
+    stbi_us* pixels = stbi_load_16_from_memory( reinterpret_cast<const stbi_uc*>( content.data() ), //buffer
+                                                to_I32( content.size() ),                          //len
+                                                &width,                                            //x
+                                                &height,                                           //y
+                                                &components,                                       //channels_in_file
+                                                STBI_grey );                                       //desired_channels
     if ( pixels == nullptr )
     {
         return false;
@@ -2670,7 +2675,7 @@ bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut
         return false;
     }
 
-    widthOut = to_U16( width );
+    widthOut  = to_U16( width );
     heightOut = to_U16( height );
     pixelsOut.assign( pixels, pixels + to_size( width ) * to_size( height ) );
     return true;
@@ -2680,8 +2685,20 @@ vector<U16> ResizeGrey16( const std::span<const U16> pixels, const U16 width, co
 {
     DIVIDE_ASSERT( pixels.size() == to_size( width ) * height );
     vector<U16> resized( to_size( newWidth ) * newHeight, U16_ZERO );
-    DIVIDE_EXPECTED_CALL( stbir_resize( pixels.data(), width, height, 0, resized.data(), newWidth, newHeight, 0,
-                                        STBIR_1CHANNEL, STBIR_TYPE_UINT16, STBIR_EDGE_CLAMP, STBIR_FILTER_DEFAULT ) != nullptr );
+    const void* output = stbir_resize( pixels.data(),          //input_pixels
+                                       width,                  //input_w
+                                       height,                 //input_h
+                                       0,                      //input_stride_in_bytes
+                                       resized.data(),         //output_pixels
+                                       newWidth,               //output_w
+                                       newHeight,              //output_h
+                                       0,                      //output_stride_in_bytes
+                                       STBIR_1CHANNEL,         //pixel_layout
+                                       STBIR_TYPE_UINT16,      //data_type
+                                       STBIR_EDGE_CLAMP,       //edge
+                                       STBIR_FILTER_DEFAULT ); //filter
+    DIVIDE_ASSERT( output != nullptr );
+    DIVIDE_UNUSED( output );
     return resized;
 }
 
@@ -2689,7 +2706,17 @@ vector<U8> ResizeRGBA8( const std::span<const U8> pixels, const U16 width, const
 {
     DIVIDE_ASSERT( pixels.size() == to_size( width ) * height * 4u );
     vector<U8> resized( to_size( newWidth ) * newHeight * 4u, U8_ZERO );
-    DIVIDE_EXPECTED_CALL( stbir_resize_uint8_linear( pixels.data(), width, height, 0, resized.data(), newWidth, newHeight, 0, STBIR_4CHANNEL ) != nullptr );
+    const U8* output = stbir_resize_uint8_linear( pixels.data(),    //input_pixels
+                                                  width,            //input_w
+                                                  height,           //input_h
+                                                  0,                //input_stride_in_bytes
+                                                  resized.data(),   //output_pixels
+                                                  newWidth,         //output_w
+                                                  newHeight,        //output_h
+                                                  0,                //output_stride_in_bytes
+                                                  STBIR_4CHANNEL ); //pixel_type
+    DIVIDE_ASSERT( output != nullptr );
+    DIVIDE_UNUSED( output );
     return resized;
 }
 
@@ -2698,7 +2725,12 @@ namespace
     [[nodiscard]] vector<Byte> EncodePNG( const U8* pixels, const U16 width, const U16 height, const I32 channels )
     {
         I32 size = 0;
-        unsigned char* png = stbi_write_png_to_mem( pixels, width * channels, width, height, channels, &size );
+        unsigned char* png = stbi_write_png_to_mem( pixels,           //pixels
+                                                    width * channels, //stride_bytes
+                                                    width,            //x
+                                                    height,           //y
+                                                    channels,         //n
+                                                    &size );          //out_len
         if ( png == nullptr )
         {
             return {};
@@ -2728,10 +2760,10 @@ vector<Byte> EncodeGrey16PNG( const std::span<const U16> pixels, const U16 width
     }
 
     // The encoder only knows 8-bit channels. Two of them hold the same bytes as one 16-bit channel, so only the header differs.
-    vector<Byte> content = EncodePNG( bigEndian.data(), width, height, 2 );
-    constexpr size_t HEADER_CHUNK = 12u;
+    vector<Byte>     content           = EncodePNG( bigEndian.data(), width, height, 2 );
+    constexpr size_t HEADER_CHUNK      = 12u;
     constexpr size_t HEADER_CHUNK_SIZE = 17u;
-    U8* header = reinterpret_cast<U8*>( content.data() + HEADER_CHUNK );
+    U8*              header            = reinterpret_cast<U8*>( content.data() + HEADER_CHUNK );
     header[12] = 16u; // Bits per channel
     header[13] = 0u;  // Greyscale
     const U32 checksum = stbiw__crc32( header, to_I32( HEADER_CHUNK_SIZE ) );

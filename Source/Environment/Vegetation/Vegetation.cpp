@@ -1015,6 +1015,7 @@ namespace Divide
             nodeDescriptor._componentMask = normalMask;
             nodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
             nodeDescriptor._serialize = false;
+            nodeDescriptor._persistOnReset = true;
             nodeDescriptor._instanceCount = range._count;
             nodeDescriptor._nodeHandle = FromSharedHandle( crtMesh );
             Util::StringFormatTo( nodeDescriptor._name, "Trees_chunk_{}_species_{}", ID, meshID );

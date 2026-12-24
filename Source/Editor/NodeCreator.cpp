@@ -211,7 +211,7 @@ namespace Divide
 
     void NodeCreator::addTerrain( const std::string_view folder, const std::string_view name, const I64 parentGUID )
     {
-        const Scene* scene = Attorney::EditorNodeCreator::activeScene( _parent );
+        const Scene*                     scene = Attorney::EditorNodeCreator::activeScene( _parent );
         const std::shared_ptr<AddedNode> added = scene != nullptr ? createFromTemplate( NodeKind::TERRAIN, parentGUID ) : nullptr;
         if ( added != nullptr )
         {

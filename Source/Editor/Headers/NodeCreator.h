@@ -43,8 +43,8 @@ namespace Divide
         struct Request
         {
             std::shared_ptr<AddedNode> _node; ///< Null for a cancelled request that still has to release its resource
-            ResourcePreload<Mesh> _model;
-            ResourcePreload<Terrain> _terrain;
+            ResourcePreload<Mesh>      _model;
+            ResourcePreload<Terrain>   _terrain;
             bool _add = true; ///< False for Undo
         };
 

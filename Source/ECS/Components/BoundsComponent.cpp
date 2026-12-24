@@ -124,7 +124,7 @@ void BoundsComponent::onNodeReplaced() noexcept
 {
     // The new node counts its bounds changes from zero
     _sourceBoundsRevision = U64_MAX;
-    _boundsChanges = {};
+    _boundsChanges        = {};
 }
 
 void BoundsComponent::flagBoundingBoxDirty(const U32 transformMask, const bool recursive) {

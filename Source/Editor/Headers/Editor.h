@@ -567,8 +567,8 @@ namespace Divide
         EditorOptionsWindow_uptr _optionsWindow;
         UndoManager_uptr         _undoManager;
         NodeCreator_uptr         _nodeCreator;
-        TerrainEditor_uptr       _terrainEditor;
-        TerrainWidget_uptr       _terrainWidget;
+        TerrainEditor_uptr _terrainEditor;
+        TerrainWidget_uptr _terrainWidget;
         AddNodeMenu_uptr         _addNodeMenu;
         Gizmo_uptr               _gizmo ;
         GizmoSelectionRefresh    _gizmoSelectionRefresh;

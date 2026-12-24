@@ -179,8 +179,8 @@ namespace Divide
 
     TEST_CASE( "A system finds every component left after most of them are removed", "[ecs]" )
     {
-        static constexpr I32 COUNT = 4 * COMPONENT_T_CHUNK_SIZE;
-        const I32 keepFrom = GENERATE( 0, COUNT / 2, COUNT - 2, COUNT );
+        static constexpr I32 COUNT    = 4 * COMPONENT_T_CHUNK_SIZE;
+        const I32            keepFrom = GENERATE( 0, COUNT / 2, COUNT - 2, COUNT );
 
         ECS::ECSEngine engine;
         CacheProbeSystem system( engine );

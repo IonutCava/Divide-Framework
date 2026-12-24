@@ -11,18 +11,18 @@ namespace Divide
 {
     namespace
     {
-        constexpr const char* DESCRIPTOR_FILE = "descriptor.xml";
-        constexpr const char* ALPHA_MAPS_FILE = "alpha_maps.xml";
-        constexpr const char* HEIGHT_SAMPLES_FILE = "heightfield.raw";
-        constexpr const char* HEIGHT_TEXTURE_FILE = "heightfield.png";
-        constexpr std::array<const char*, 4> CHANNEL_NAMES = { "red", "green", "blue", "alpha" };
+        constexpr const char*                DESCRIPTOR_FILE     = "descriptor.xml";
+        constexpr const char*                ALPHA_MAPS_FILE     = "alpha_maps.xml";
+        constexpr const char*                HEIGHT_SAMPLES_FILE = "heightfield.raw";
+        constexpr const char*                HEIGHT_TEXTURE_FILE = "heightfield.png";
+        constexpr std::array<const char*, 4> CHANNEL_NAMES       = { "red", "green", "blue", "alpha" };
 
         struct BlendImage
         {
             vector<U8> _pixels; ///< RGBA8
-            U16 _width = 0u;
-            U16 _height = 0u;
-            bool _changed = false;
+            U16        _width   = 0u;
+            U16        _height  = 0u;
+            bool       _changed = false;
         };
 
         [[nodiscard]] vector<Byte> ToBytes( const std::span<const Byte> bytes )
@@ -83,8 +83,8 @@ namespace Divide
                 alphaMapsElement.removeChild( element );
                 element = {};
             }
-            if ( element && COMPARE_TOLERANCE( element.attribute( "s", 1.f ), factor.s, factor.s * 1e-4f ) &&
-                            COMPARE_TOLERANCE( element.attribute( "t", 1.f ), factor.t, factor.t * 1e-4f ) )
+            if ( COMPARE_TOLERANCE( element.attribute( "s", 1.f ), factor.s, factor.s * 1e-4f ) &&
+                 COMPARE_TOLERANCE( element.attribute( "t", 1.f ), factor.t, factor.t * 1e-4f ) )
             {
                 return;
             }
@@ -111,13 +111,13 @@ namespace Divide
         [[nodiscard]] bool ReadRawHeights( const ResourcePath& file, vector<U16>& heightsOut, U16& sideOut )
         {
             const FileNameAndPath source = splitPathToNameAndLocation( file );
-            string content;
+            string                content;
             if ( readFile( source._path, source._fileName, FileType::BINARY, content ) != FileError::NONE )
             {
                 return false;
             }
             const size_t sampleCount = content.size() / sizeof( U16 );
-            const size_t side = to_size( std::lround( std::sqrt( to_D64( sampleCount ) ) ) );
+            const size_t side        = to_size( std::lround( std::sqrt( to_D64( sampleCount ) ) ) );
             if ( side == 0u || side > U16_MAX || side * side * sizeof( U16 ) != content.size() )
             {
                 return false;
@@ -163,7 +163,7 @@ namespace Divide
         {
             const string samplesFile{ descriptor.child( "heightfield" ).text() };
             const string textureFile{ descriptor.child( "heightfieldTex" ).text() };
-            const bool sameSide = descriptor.child( "heightfieldResolution" ).attribute<U16>( "x", 0u ) == settings._side;
+            const bool   sameSide = descriptor.child( "heightfieldResolution" ).attribute<U16>( "x", 0u ) == settings._side;
             if ( settings._heightSource == TerrainHeightSource::CURRENT && sameSide )
             {
                 return true;
@@ -177,7 +177,7 @@ namespace Divide
             else
             {
                 const bool current = settings._heightSource == TerrainHeightSource::CURRENT;
-                U16 side = 0u;
+                U16        side    = 0u;
                 if ( !ReadHeights( current ? folder / samplesFile : ResourcePath{ settings._heightFile }, heights, side, errorOut ) )
                 {
                     return false;
@@ -195,16 +195,21 @@ namespace Divide
 
         [[nodiscard]] bool ReadBlendImage( const ResourcePath& file, BlendImage& imageOut, string& errorOut )
         {
-            const FileNameAndPath source = splitPathToNameAndLocation( file );
-            U8 channelCount = 0u;
-            if ( !ImageTools::LoadRGBA8( source._path, source._fileName, imageOut._pixels, imageOut._width, imageOut._height, &channelCount ) )
+            const FileNameAndPath source       = splitPathToNameAndLocation( file );
+            U8                    channelCount = 0u;
+            if ( !ImageTools::LoadRGBA8( source._path,     //path
+                                         source._fileName, //name
+                                         imageOut._pixels, //pixelsOut
+                                         imageOut._width,  //widthOut
+                                         imageOut._height, //heightOut
+                                         &channelCount ) ) //sourceChannelsOut
             {
                 errorOut = Util::StringFormat( "Couldn't read the blend map [ {} ]", file.string() );
                 return false;
             }
 
             // The decoder repeats grey in every colour and makes images without alpha opaque, which would paint those layers everywhere
-            const bool grey = channelCount < 3u;
+            const bool grey     = channelCount < 3u;
             const bool hasAlpha = channelCount == 2u || channelCount == 4u;
             if ( grey || !hasAlpha )
             {
@@ -228,7 +233,7 @@ namespace Divide
         {
             for ( U32 i = 1u;; ++i )
             {
-                string name = Util::StringFormat( "blend_map_{}.png", i );
+                string     name  = Util::StringFormat( "blend_map_{}.png", i );
                 const bool taken = std::ranges::any_of( blendMaps, [&name]( const TerrainBlendMap& blendMap ) { return blendMap._file == name; } );
                 if ( !taken && !fileExists( folder / name ) )
                 {
@@ -246,12 +251,12 @@ namespace Divide
                 return true;
             }
 
-            U16 width = 0u;
+            U16 width  = 0u;
             U16 height = 0u;
             for ( size_t i = 0u; i < images.size(); ++i )
             {
                 const TerrainBlendMap& blendMap = settings._blendMaps[i];
-                BlendImage& image = images[i];
+                BlendImage&            image    = images[i];
                 image._changed = blendMap._file.empty() || !blendMap._source.empty();
                 if ( blendMap._file.empty() && blendMap._source.empty() )
                 {
@@ -261,7 +266,7 @@ namespace Divide
                 {
                     return false;
                 }
-                width = std::max( width, image._width );
+                width  = std::max( width, image._width );
                 height = std::max( height, image._height );
             }
             if ( width == 0u )
@@ -284,7 +289,7 @@ namespace Divide
                 else if ( image._width != width || image._height != height )
                 {
                     // One texture array holds every blend map
-                    image._pixels = ImageTools::ResizeRGBA8( image._pixels, image._width, image._height, width, height );
+                    image._pixels  = ImageTools::ResizeRGBA8( image._pixels, image._width, image._height, width, height );
                     image._changed = true;
                 }
                 if ( !image._changed )
@@ -326,6 +331,76 @@ namespace Divide
             }
             alphaMapsFileOut = descriptorOut.root().child( "alphaMaps" ).attribute( "file" ).value_or( "" );
             return !alphaMapsFileOut.empty() && XML::readXML( folder / alphaMapsFileOut, alphaMapsOut );
+        }
+
+        [[nodiscard]] bool ReadFiles( const ResourcePath& folder, const vector<TerrainFile>& files, vector<TerrainFile>& currentOut )
+        {
+            currentOut.clear();
+            for ( const TerrainFile& file : files )
+            {
+                TerrainFile& current = currentOut.emplace_back();
+                current._name   = file._name;
+                current._exists = fileExists( folder / file._name );
+                if ( current._exists )
+                {
+                    string content;
+                    if ( readFile( folder, file._name, FileType::BINARY, content ) != FileError::NONE )
+                    {
+                        return false;
+                    }
+                    current._bytes = ToBytes( content );
+                }
+            }
+            return true;
+        }
+
+        [[nodiscard]] bool WriteFiles( const ResourcePath& folder, const vector<TerrainFile>& files )
+        {
+            if ( !pathExists( folder ) && createDirectory( folder ) != FileError::NONE )
+            {
+                return false;
+            }
+
+            bool written = true;
+            for ( const TerrainFile& file : files )
+            {
+                if ( file._exists )
+                {
+                    const std::array<std::span<const Byte>, 1u> parts{ { std::span{ file._bytes.data(), file._bytes.size() } } };
+                    written = writeFileReplacing( folder, file._name, parts ) == FileError::NONE && written;
+                }
+                else if ( fileExists( folder / file._name ) )
+                {
+                    written = deleteFile( folder, file._name ) == FileError::NONE && written;
+                }
+            }
+            return written;
+        }
+
+        [[nodiscard]] vector<string> SubfolderNames( const ResourcePath& folder )
+        {
+            vector<ResourcePath> folders;
+            const bool           found = getAllDirectoriesInDirectory( folder, folders );
+            DIVIDE_UNUSED( found );
+            vector<string> names;
+            for ( const ResourcePath& subfolder : folders )
+            {
+                names.emplace_back( subfolder.string() );
+            }
+            std::ranges::sort( names );
+            return names;
+        }
+
+        /// Windows keeps these names for devices
+        [[nodiscard]] bool IsDeviceName( const std::string_view name ) noexcept
+        {
+            constexpr std::array<std::string_view, 4> devices = { "con", "prn", "aux", "nul" };
+            if ( std::ranges::any_of( devices, [name]( const std::string_view device ) { return Util::CompareIgnoreCase( name, device ); } ) )
+            {
+                return true;
+            }
+            return name.size() == 4u && name[3] >= '0' && name[3] <= '9' &&
+                   ( Util::CompareIgnoreCase( name.substr( 0u, 3u ), "com" ) || Util::CompareIgnoreCase( name.substr( 0u, 3u ), "lpt" ) );
         }
     }
 
@@ -369,8 +444,8 @@ namespace Divide
 
     const char* TerrainNameProblem( const std::string_view name )
     {
-        constexpr size_t maxLength = 48u;
-        const auto isAlphanumeric = []( const char c ) { return ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ); };
+        constexpr size_t maxLength      = 48u;
+        const auto       isAlphanumeric = []( const char c ) { return ( c >= 'a' && c <= 'z' ) || ( c >= 'A' && c <= 'Z' ) || ( c >= '0' && c <= '9' ); };
         if ( name.empty() || !isAlphanumeric( name.front() ) || !isAlphanumeric( name.back() ) )
         {
             return "The name must start and end with a letter or a digit";
@@ -383,7 +458,13 @@ namespace Divide
         {
             return "The name can only have letters, digits, spaces, _ and -";
         }
-        return pathExists( Paths::g_heightmapLocation / name ) ? "Assets/Terrain already has a folder with this name" : nullptr;
+        if ( IsDeviceName( name ) )
+        {
+            return "Windows can't have a folder with this name";
+        }
+        const vector<string> folders = SubfolderNames( Paths::g_heightmapLocation );
+        const bool           taken   = std::ranges::any_of( folders, [name]( const string& folder ) { return Util::CompareIgnoreCase( std::string_view{ folder }, name ); } );
+        return taken ? "Assets/Terrain already has a folder with this name" : nullptr;
     }
 
     TerrainSettings ReadTerrainSettings( const XML::Node& descriptor, const XML::Node& alphaMaps )
@@ -433,9 +514,9 @@ namespace Divide
             SetNumber( altitudeRange, "max", settings._altitudeRange.y );
         }
 
-        const U32 blendMapCount = to_U32( settings._blendMaps.size() );
-        const XML::Node tileFactors = descriptor.ensureChild( "alphaMaps" );
-        const XML::Node alphaData = alphaMaps.ensureChild( "AlphaData" );
+        const U32       blendMapCount = to_U32( settings._blendMaps.size() );
+        const XML::Node tileFactors   = descriptor.ensureChild( "alphaMaps" );
+        const XML::Node alphaData     = alphaMaps.ensureChild( "AlphaData" );
         if ( alphaData.child( "nImages" ).value<U32>( 0u ) != blendMapCount )
         {
             alphaData.ensureChild( "nImages" ).setValue( blendMapCount );
@@ -445,8 +526,8 @@ namespace Divide
             alphaData.ensureChild( "nLayers" ).setValue( to_U32( CHANNEL_NAMES.size() ) );
         }
 
-        const XML::Node imageList = alphaData.ensureChild( "ImageList" );
-        vector<XML::Node> images = CollectChildren( imageList, "Image" );
+        const XML::Node   imageList = alphaData.ensureChild( "ImageList" );
+        vector<XML::Node> images    = CollectChildren( imageList, "Image" );
         for ( ; images.size() > blendMapCount; images.pop_back() )
         {
             for ( U32 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
@@ -462,7 +543,7 @@ namespace Divide
         for ( U32 i = 0u; i < blendMapCount; ++i )
         {
             const TerrainBlendMap& blendMap = settings._blendMaps[i];
-            const XML::Node image = i < images.size() ? images[i] : imageList.appendChild( "Image" );
+            const XML::Node        image    = i < images.size() ? images[i] : imageList.appendChild( "Image" );
             if ( stripQuotes( image.child( "FileName" ).text() ) != blendMap._file )
             {
                 image.ensureChild( "FileName" ).setText( Util::StringFormat( "\"{}\"", blendMap._file ) );
@@ -471,8 +552,8 @@ namespace Divide
             const XML::Node layerList = image.ensureChild( "LayerList" );
             for ( U32 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
             {
-                const TerrainGroundLayer& layer = blendMap._layers[channel];
-                XML::Node element = FindLayer( layerList, channel );
+                const TerrainGroundLayer& layer   = blendMap._layers[channel];
+                XML::Node                 element = FindLayer( layerList, channel );
                 if ( layer._material.empty() )
                 {
                     if ( element )
@@ -510,7 +591,7 @@ namespace Divide
     {
         XML::Document descriptor;
         XML::Document alphaMaps;
-        string alphaMapsFile;
+        string        alphaMapsFile;
         if ( !ReadDocuments( folder, descriptor, alphaMaps, alphaMapsFile ) )
         {
             return false;
@@ -530,8 +611,8 @@ namespace Divide
 
         XML::Document descriptor;
         XML::Document alphaMaps;
-        string alphaMapsFile = ALPHA_MAPS_FILE;
-        const bool isNew = !fileExists( folder / DESCRIPTOR_FILE );
+        string        alphaMapsFile = ALPHA_MAPS_FILE;
+        const bool    isNew         = !fileExists( folder / DESCRIPTOR_FILE );
         if ( isNew )
         {
             WriteNewDescriptor( descriptor.root() );
@@ -542,7 +623,7 @@ namespace Divide
             return false;
         }
         const string oldDescriptor = isNew ? string{} : descriptor.toString( XML::Indent::FOUR_SPACES );
-        const string oldAlphaMaps = isNew ? string{} : alphaMaps.toString( XML::Indent::FOUR_SPACES );
+        const string oldAlphaMaps  = isNew ? string{} : alphaMaps.toString( XML::Indent::FOUR_SPACES );
 
         TerrainSettings written = settings;
         if ( !BuildHeights( folder, written, descriptor.root(), filesOut, errorOut ) ||
@@ -563,76 +644,35 @@ namespace Divide
         return true;
     }
 
-    bool ReadTerrainFiles( const ResourcePath& folder, const vector<TerrainFile>& files, vector<TerrainFile>& currentOut )
+    bool SwapTerrainFiles( const ResourcePath& folder, vector<TerrainFile>& files, string& errorOut )
     {
-        currentOut.clear();
-        for ( const TerrainFile& file : files )
+        const bool          isNew = !pathExists( folder );
+        vector<TerrainFile> previous;
+        if ( !ReadFiles( folder, files, previous ) )
         {
-            TerrainFile& current = currentOut.emplace_back();
-            current._name = file._name;
-            current._exists = fileExists( folder / file._name );
-            if ( current._exists )
-            {
-                string content;
-                if ( readFile( folder, file._name, FileType::BINARY, content ) != FileError::NONE )
-                {
-                    return false;
-                }
-                current._bytes = ToBytes( content );
-            }
-        }
-        return true;
-    }
-
-    bool WriteTerrainFiles( const ResourcePath& folder, const vector<TerrainFile>& files )
-    {
-        if ( !pathExists( folder ) && createDirectory( folder ) != FileError::NONE )
-        {
+            errorOut = Util::StringFormat( "Couldn't read the terrain files in [ {} ]", folder.string() );
             return false;
         }
-
-        bool written = true;
-        for ( const TerrainFile& file : files )
+        if ( !WriteFiles( folder, files ) )
         {
-            if ( file._exists )
-            {
-                const std::array<std::span<const Byte>, 1u> parts{ { std::span{ file._bytes.data(), file._bytes.size() } } };
-                written = writeFileReplacing( folder, file._name, parts ) == FileError::NONE && written;
-            }
-            else if ( fileExists( folder / file._name ) )
-            {
-                written = deleteFile( folder, file._name ) == FileError::NONE && written;
-            }
+            errorOut = Util::StringFormat( "Couldn't write the terrain files in [ {} ]", folder.string() );
+            const bool restored = isNew ? removeDirectory( folder ) == FileError::NONE : WriteFiles( folder, previous );
+            DIVIDE_UNUSED( restored );
+            return false;
         }
-        return written;
+        files = MOV( previous );
+        return true;
     }
 
     vector<string> TerrainFolderNames()
     {
-        vector<ResourcePath> folders;
-        DIVIDE_EXPECTED_CALL( getAllDirectoriesInDirectory( Paths::g_heightmapLocation, folders ) );
-        vector<string> names;
-        for ( const ResourcePath& folder : folders )
-        {
-            if ( fileExists( Paths::g_heightmapLocation / folder / DESCRIPTOR_FILE ) )
-            {
-                names.emplace_back( folder.string() );
-            }
-        }
-        std::ranges::sort( names );
+        vector<string> names = SubfolderNames( Paths::g_heightmapLocation );
+        erase_if( names, []( const string& name ) { return !fileExists( Paths::g_heightmapLocation / name / DESCRIPTOR_FILE ); } );
         return names;
     }
 
     vector<string> GroundMaterialNames()
     {
-        vector<ResourcePath> folders;
-        DIVIDE_EXPECTED_CALL( getAllDirectoriesInDirectory( Paths::g_climatesLowResLocation, folders ) );
-        vector<string> names;
-        for ( const ResourcePath& folder : folders )
-        {
-            names.emplace_back( folder.string() );
-        }
-        std::ranges::sort( names );
-        return names;
+        return SubfolderNames( Paths::g_climatesLowResLocation );
     }
 }
