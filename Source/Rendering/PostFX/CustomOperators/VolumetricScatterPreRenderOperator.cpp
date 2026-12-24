@@ -198,22 +198,19 @@ void VolumetricScatterPreRenderOperator::refreshDebugView()
     _context.addDebugView(_marchDebugView);
 }
 
-float2 VolumetricScatterPreRenderOperator::sceneFogParameters() const
+float2 VolumetricScatterPreRenderOperator::sceneFog() const
 {
     PlatformContext& platformContext = _context.context();
-    if (!_settings.useSceneFog || !platformContext.config().rendering.enableFog)
+    const auto&      projectManager  = platformContext.kernel().projectManager();
+    if ( !platformContext.config().rendering.enableFog ||
+         projectManager == nullptr ||
+         projectManager->activeProject() == nullptr )
     {
         return VECTOR2_ZERO;
     }
 
-    const auto& projectManager = platformContext.kernel().projectManager();
-    if (projectManager == nullptr || projectManager->activeProject() == nullptr)
-    {
-        return VECTOR2_ZERO;
-    }
-
-    Scene* scene = projectManager->activeProject()->getActiveScene();
-    if (scene == nullptr)
+    const Scene* scene = projectManager->activeProject()->getActiveScene();
+    if ( scene == nullptr )
     {
         return VECTOR2_ZERO;
     }
@@ -225,9 +222,12 @@ float2 VolumetricScatterPreRenderOperator::sceneFogParameters() const
 bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
 {
     const auto& shadowConfig = _context.context().config().rendering.shadowMapping;
-    // Without a shadow pass this frame the shadow block is stale, and there is nothing to march through.
+    // Without a shadow pass this frame the shadow block is stale, and without scene fog there is nothing to march through.
     VolumetricScattering::Counters& counters = VolumetricScattering::GetCounters();
-    if (!shadowConfig.enabled || !LightPool::HasVolumetricScatterCandidate())
+    const float2 fog = sceneFog();
+    if ( !shadowConfig.enabled ||
+         !LightPool::HasVolumetricScatterCandidate() ||
+         !VolumetricScattering::FogIsMedium( fog ) )
     {
         _historyValid = false;
         counters.skippedFrames.fetch_add(1u, std::memory_order_relaxed);
@@ -267,14 +267,6 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     { // March
         ShadowMap::bindShadowMaps(bufferInOut);
 
-        const float2 fog = sceneFogParameters();
-        // Scene fog mode never falls back to the standalone density: no scene fog means no medium.
-        const F32 standaloneDensity = _settings.useSceneFog ? 0.f : _settings.density;
-        _marchUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
-        _marchUniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
-        _marchUniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(standaloneDensity, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
-        _marchUniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(GFXDevice::FrameCount() % NOISE_FRAME_PERIOD), fog.x, fog.y));
-
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
         renderPassCmd->_target = _march._targetID;
         renderPassCmd->_descriptor = _screenOnlyDraw;
@@ -282,7 +274,15 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         renderPassCmd->_name = "DO_VOLUMETRIC_SCATTER_MARCH";
 
         GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _marchPipeline;
-        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_uniformData = &_marchUniforms;
+        auto constantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut);
+        _viewUniforms.record(frame, {}, [this, frame, &cameraSnapshot, &fog, constantsCmd](UniformData& uniforms)
+        {
+            uniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
+            uniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
+            uniforms.set(_ID("mediumParams"), PushConstantType::VEC4, float4(fog.x, _settings.anisotropy, _settings.maxDistance, _settings.intensity));
+            uniforms.set(_ID("marchParams"), PushConstantType::VEC4, float4(to_F32(_settings.sampleCount), to_F32(frame % NOISE_FRAME_PERIOD), fog.y, 0.f));
+            constantsCmd->_uniformData = &uniforms;
+        });
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
         {
@@ -297,11 +297,6 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     if (_settings.temporal)
     {
         const GFXShaderData::PrevFrameData& prevFrameData = _context.previousFrameData(idx);
-        _temporalUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
-        _temporalUniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
-        _temporalUniforms.set(_ID("previousViewMatrix"), PushConstantType::MAT4, prevFrameData._previousViewMatrix);
-        _temporalUniforms.set(_ID("previousViewProjectionMatrix"), PushConstantType::MAT4, prevFrameData._previousViewProjectionMatrix);
-        _temporalUniforms.set(_ID("historyWeight"), PushConstantType::FLOAT, _historyValid ? TEMPORAL_HISTORY_WEIGHT : 0.f);
 
         RTAttachment* marchAtt = _march._rt->getAttachment(RTAttachmentType::COLOUR);
         // Unused without valid history, and the history target may never have been written yet.
@@ -314,7 +309,16 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         renderPassCmd->_name = "DO_VOLUMETRIC_SCATTER_TEMPORAL";
 
         GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _temporalPipeline;
-        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_uniformData = &_temporalUniforms;
+        auto constantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut);
+        _viewUniforms.record(frame, {}, [this, &cameraSnapshot, &prevFrameData, constantsCmd](UniformData& uniforms)
+        {
+            uniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
+            uniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
+            uniforms.set(_ID("previousViewMatrix"), PushConstantType::MAT4, prevFrameData._previousViewMatrix);
+            uniforms.set(_ID("previousViewProjectionMatrix"), PushConstantType::MAT4, prevFrameData._previousViewProjectionMatrix);
+            uniforms.set(_ID("historyWeight"), PushConstantType::FLOAT, _historyValid ? TEMPORAL_HISTORY_WEIGHT : 0.f);
+            constantsCmd->_uniformData = &uniforms;
+        });
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
         {
@@ -334,8 +338,6 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     }
 
     { // Composite
-        _compositeUniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
-
         RTAttachment* scatterAtt = resolved._rt->getAttachment(RTAttachmentType::COLOUR);
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
@@ -345,7 +347,12 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
         renderPassCmd->_name = "DO_VOLUMETRIC_SCATTER_COMPOSITE";
 
         GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _compositePipeline;
-        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_uniformData = &_compositeUniforms;
+        auto constantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut);
+        _viewUniforms.record(frame, {}, [&cameraSnapshot, constantsCmd](UniformData& uniforms)
+        {
+            uniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
+            constantsCmd->_uniformData = &uniforms;
+        });
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
         {

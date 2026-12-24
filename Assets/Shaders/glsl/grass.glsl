@@ -158,8 +158,9 @@ vec3 grassTransmission(in vec3 diffuseColour, in vec3 viewVec, in bool receivesS
         const Light light = dvd_LightSource[lightIdx];
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const int shadowIndex = light._options.y;
-        // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), positionDx, positionDy) : 1.f;
+        // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal.
+        // Without a shading normal the shadow lookup always moves towards the light, as it should for a two-sided card.
+        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), vec3(0.f), positionDx, positionDy) : 1.f;
         const float forward = pow(Saturate(dot(-viewVec, lightVec)), GRASS_TRANSMISSION_FORWARD_POWER);
         const float transmission = GRASS_TRANSMISSION_DIFFUSE + GRASS_TRANSMISSION_FORWARD * forward;
         transmitted += light._colour.rgb * (transmission * shadowMultiplier);
