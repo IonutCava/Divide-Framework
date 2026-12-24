@@ -18,6 +18,18 @@
 
 namespace Divide
 {
+    namespace Attorney
+    {
+        class GLAPITestAccess
+        {
+        public:
+            [[nodiscard]] static bool Draw( const GenericDrawCommand& cmd )
+            {
+                return GL_API::Draw( cmd );
+            }
+        };
+    }
+
     TEST_CASE( "OpenGL sync objects safely reset an absent fence", "[gl_lock_manager]" )
     {
         glSyncObject sync{ LockManager::DEFAULT_SYNC_FLAG_BUFFER, 1u };
@@ -470,7 +482,7 @@ namespace Divide
         constexpr size_t RING_LENGTH = 2u;
         constexpr size_t COPY_SIZE   = 4096u;
         GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( gl46core::GL_ARRAY_BUFFER ) );
-        allocator.init( COPY_BYTES );
+        allocator.init( RING_LENGTH * COPY_SIZE ); // One build fills a chunk, so the next one gets offset 0 of another
         SCOPE_EXIT
         {
             allocator.deallocate();
@@ -497,14 +509,40 @@ namespace Divide
                 params._hostVisible     = true;
                 params._elementCount    = 1u;
                 params._elementSize     = COPY_SIZE;
+                params._elementStride   = sizeof( U32 );
                 params._initialData     = { data.data(), data.size() };
                 const BufferLock lock = geometry.setBuffer( params );
                 return static_cast<glBufferImpl*>( lock._buffer );
             };
 
+            gl46core::GLuint vertexArray = 0u;
+            gl46core::glCreateVertexArrays( 1, &vertexArray );
+            gl46core::glBindVertexArray( vertexArray );
+            GL_API::GetStateTracker().setDefaultState();
+            GL_API::GetStateTracker().setPrimitiveTopology( PrimitiveTopology::POINTS );
+            SCOPE_EXIT
+            {
+                GL_API::GetStateTracker().setDefaultState();
+                gl46core::glDeleteVertexArrays( 1, &vertexArray );
+            };
+            const auto drawnBuffer = [&geometry]()
+            {
+                GenericDrawCommand cmd{};
+                cmd._sourceBuffers      = &geometry._handle;
+                cmd._sourceBuffersCount = 1u;
+                CHECK( Attorney::GLAPITestAccess::Draw( cmd ) );
+
+                gl46core::GLint bound = 0;
+                gl46core::glGetIntegeri_v( gl46core::GL_VERTEX_BINDING_BUFFER, 0u, &bound );
+                return to_U32( bound );
+            };
+
             glBufferImpl* original = build( 1u );
             REQUIRE( original != nullptr );
             CHECK( contents( *original ) == filled( 1u ) );
+            CHECK( drawnBuffer() == original->getBufferHandle() );
+            const gl46core::GLuint originalHandle = original->getBufferHandle();
+            const size_t originalOffset = original->getDataOffset();
 
             // Stands for a draw that was issued before the rebuild
             const MappedBuffer drawn;
@@ -524,6 +562,9 @@ namespace Divide
             worker.join();
             REQUIRE( rebuilt != nullptr );
             CHECK( contents( *rebuilt ) == filled( 2u ) );
+            REQUIRE( rebuilt->getBufferHandle() != originalHandle );
+            REQUIRE( rebuilt->getDataOffset() == originalOffset );
+            CHECK( drawnBuffer() == rebuilt->getBufferHandle() );
 
             gl46core::glFinish();
             CHECK( std::all_of( drawn._ptr, drawn._ptr + RING_LENGTH * COPY_SIZE, []( const Byte byte ) { return byte == Byte{ 1u }; } ) );
