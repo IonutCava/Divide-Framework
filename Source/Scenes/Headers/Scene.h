@@ -443,6 +443,9 @@ class Scene : public Resource, public PlatformContextComponent {
         std::array<DragSelectData,  Config::MAX_LOCAL_PLAYER_COUNT> _dragSelectData;
         std::array<SceneGraphNode*, Config::MAX_LOCAL_PLAYER_COUNT> _flashLight;
         std::array<U32,             Config::MAX_LOCAL_PLAYER_COUNT> _cameraUpdateListeners;
+        /// One bit per player slot that a queued add has claimed but the project manager has not filled yet
+        U8 _reservedPlayerSlots = 0u;
+        static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
         SharedMutex          _tasksMutex;

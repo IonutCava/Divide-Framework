@@ -334,10 +334,13 @@ namespace Divide
         ProjectIDs& init( );
         void initPostLoadState( bool openEditor ) noexcept;
 
-        void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
+        void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode, PlayerIndex slot );
         void removePlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
 
-        void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
+        /// The scene picks the slot, so queued adds and the gaps removed players leave cannot hand two nodes the same one
+        void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, PlayerIndex slot, bool queue );
+        /// A deactivated scene's queued adds would land in slots its next activation hands out again
+        void dropQueuedPlayerAdds( const Scene* parentScene );
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
 
         void waitForSaveTask();
@@ -383,7 +386,13 @@ namespace Divide
 
         bool _playerQueueDirty = false;
         bool _autoSaveQueued = false;
-        eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerAddQueue;
+        struct QueuedPlayerAdd
+        {
+            Scene* _scene = nullptr;
+            SceneGraphNode* _node = nullptr;
+            PlayerIndex _slot = 0u;
+        };
+        eastl::queue<QueuedPlayerAdd>  _playerAddQueue;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerRemoveQueue;
         AI::Navigation::DivideRecast_uptr _recast;
 
@@ -435,9 +444,14 @@ namespace Divide
 
         class ProjectManagerScene
         {
-            static void addPlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
+            static void addPlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const PlayerIndex slot, const bool queue )
             {
-                manager.addPlayer( parentScene, playerNode, queue );
+                manager.addPlayer( parentScene, playerNode, slot, queue );
+            }
+
+            static void dropQueuedPlayerAdds( Divide::ProjectManager& manager, const Scene* parentScene )
+            {
+                manager.dropQueuedPlayerAdds( parentScene );
             }
 
             static void removePlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
