@@ -210,4 +210,11 @@ namespace Divide {
             comp->_edit.onFileWriteEnd(written ? it->_transformFileID : 0u);
         }
     }
+
+    bool TransformSystem::hasEdits()
+    {
+        refreshComponentCache();
+
+        return std::ranges::any_of(_componentCache, [](const TransformComponent* comp) { return comp->_edit.edited(); });
+    }
 } //namespace Divide

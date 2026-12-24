@@ -298,6 +298,7 @@ namespace Divide
             return _currentPlayerPass;
         }
 
+        /// msgCallback runs on the thread that writes the files, finishCallback on the main thread
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
 
         [[nodiscard]] AI::Navigation::DivideRecast* recast() const noexcept

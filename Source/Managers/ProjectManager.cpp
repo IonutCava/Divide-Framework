@@ -1562,6 +1562,14 @@ namespace Divide
             pool.wait( *_saveTask );
         }
 
+        struct SaveResult
+        {
+            DELEGATE<void, bool> _finishCallback;
+            bool                 _saved = false;
+        };
+        auto result = std::make_shared<SaveResult>();
+        result->_finishCallback = finishCallback;
+
         // Serialize here, on the calling thread; the task only writes the files.
         if ( toCache )
         {
@@ -1569,13 +1577,9 @@ namespace Divide
             const bool serialized = LoadSave::serializeSceneCache( activeScene, *saveData );
             const ResourcePath path = Scene::GetSceneDataPath( *activeScene, Paths::g_saveLocation );
             _saveTask = CreateTask( nullptr,
-                                   [saveData, serialized, path, finishCallback]( const Task& /*parentTask*/ )
+                                   [saveData, serialized, path, result]( const Task& /*parentTask*/ )
             {
-                const bool ret = serialized && LoadSave::writeSceneCache( path, *saveData );
-                if ( finishCallback )
-                {
-                    finishCallback( ret );
-                }
+                result->_saved = serialized && LoadSave::writeSceneCache( path, *saveData );
             });
         }
         else
@@ -1584,19 +1588,24 @@ namespace Divide
             const bool snapshotted = LoadSave::snapshotSceneXML( activeScene, *snapshot );
             const string sceneName = activeScene->resourceName().c_str();
             _saveTask = CreateTask( nullptr,
-                                   [snapshot, snapshotted, sceneName, msgCallback, finishCallback]( const Task& /*parentTask*/ )
+                                   [snapshot, snapshotted, sceneName, msgCallback, result]( const Task& /*parentTask*/ )
             {
-                const bool ret = snapshotted && XML::writeSnapshot( *snapshot, msgCallback );
+                result->_saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback );
                 Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_END" ), sceneName );
-                if ( finishCallback )
-                {
-                    finishCallback( ret );
-                }
             });
             // Edits in the last saved state belong to the files as they were before this save
             _autoSaveQueued = true;
         }
-        pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME );
+
+        TaskPool::Completion onFinished{};
+        if ( finishCallback )
+        {
+            onFinished = [result]()
+            {
+                result->_finishCallback( result->_saved );
+            };
+        }
+        pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME, MOV( onFinished ) );
 
         return true;
     }

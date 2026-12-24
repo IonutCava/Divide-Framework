@@ -100,7 +100,7 @@ namespace Divide
         }
 
         template<typename Pred>
-        bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
+        [[nodiscard]] bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
         {
             bool applied = false;
             ImGui::SameLine( ImGui::GetContentRegionAvail().x - 40 );
@@ -1442,6 +1442,12 @@ namespace Divide
         }
 
         bool ret = false;
+        const auto applyAllButton = [&ret]( I32& idInOut, const bool disabled, const Material& source, auto&& predicate )
+        {
+            const bool applied = ApplyAllButton( idInOut, disabled, source, FWD( predicate ) );
+            ret = applied || ret;
+            return applied;
+        };
         static RenderStagePass currentStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         {
             const char* crtStageName = TypeUtil::RenderStageToString( currentStagePass._stage );
@@ -2063,7 +2069,7 @@ namespace Divide
             }
             I32 id = 0;
 
-            ApplyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().shadingMode( baseMaterial.properties().shadingMode() );
                             } );
@@ -2099,7 +2105,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Combined with the albedo texture by its texture operation" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().baseColour( baseMaterial.properties().baseColour() );
                                                          } );
@@ -2265,7 +2271,7 @@ namespace Divide
                                                  skipAutoTooltip( true );
                                              }
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().emissive( baseMaterial.properties().emissive() );
                                                          } );
@@ -2304,7 +2310,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Control managed by application (e.g. is overriden by a texture)" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().ambient( baseMaterial.properties().ambient() );
                                                          } );
@@ -2344,7 +2350,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().specGloss( baseMaterial.properties().specGloss() );
                                     } );
@@ -2377,7 +2383,7 @@ namespace Divide
                                              {
                                                  ImGui::SetTooltip( specularReplaced ? "Replaced by the specular texture" : "Combined with the specular texture by its texture operation" );
                                              }
-                                             ApplyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                             applyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                              {
                                                                  matInstance->properties().specular( baseMaterial.properties().specular() );
                                                              } );
@@ -2421,7 +2427,7 @@ namespace Divide
                     ImGui::PopItemWidth();
 
                     ImGui::SameLine();
-                    ApplyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().metallic( baseMaterial.properties().metallic() );
                                     } );
@@ -2459,7 +2465,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().roughness( baseMaterial.properties().roughness() );
                                     } );
@@ -2500,7 +2506,7 @@ namespace Divide
                 ImGui::PopItemWidth();
 
                 ImGui::SameLine();
-                ApplyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
                                 } );
@@ -2533,7 +2539,7 @@ namespace Divide
                 ret = processBasicField( tempField ) || ret;
                 ImGui::PopItemWidth();
                 ImGui::SameLine();
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().parallaxFactor( baseMaterial.properties().parallaxFactor() );
                                 } );
@@ -2566,7 +2572,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
                                           {
                                               set( *matInstance, get( baseMaterial ) );
                                           } ) || ret;
@@ -2623,7 +2629,7 @@ namespace Divide
                     }
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                           {
                                               MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
                                               specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
@@ -2684,7 +2690,7 @@ namespace Divide
                         }
                         ImGui::EndCombo();
                     }
-                    ApplyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->setTextureOperation( targetTex, baseMaterial.getTextureInfo( targetTex )._operation );
                                     } );
@@ -2750,7 +2756,7 @@ namespace Divide
                 material->properties().doubleSided( doubleSided );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
@@ -2806,7 +2812,7 @@ namespace Divide
                     material->properties().decalLayerMask( to_U8( newDecalMask ) );
                     ret = true;
                 }
-                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                      {
                                          // An inherited mask stays inherited, so each instance keeps following its own skinning mode
                                          if ( baseMaterial.properties().decalLayerMaskAuthored() )
@@ -2832,7 +2838,7 @@ namespace Divide
                 material->properties().ignoreTexDiffuseAlpha( ignoreTexAlpha );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().ignoreTexDiffuseAlpha( baseMaterial.properties().overrides().ignoreTexDiffuseAlpha() );
                             } );
@@ -2864,7 +2870,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
+            applyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
                                                       fromContent = material->properties().overrides().alphaModeFromContent()]( const Material&, Material* matInstance )
                             {
                                 // Read before writing: the selected material is one of the instances and alphaTested() ends content mode
@@ -2901,7 +2907,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Widen roughness where the surface curves quickly across a pixel, so small highlights do not flicker.\nIt also softens mirror-like surfaces: use it for thin, small or distant shiny geometry." );
             }
-            if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                  {
                                      matInstance->properties().specularAntiAliasing( baseMaterial.properties().specularAntiAliasing() );
                                  } ) )
@@ -2943,7 +2949,7 @@ namespace Divide
                     }
                     ImGui::EndCombo();
                 }
-                ApplyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
+                applyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
                 {
                     matInstance->properties().reflectorType(baseMaterial.properties().reflectorType());
                 });
@@ -2983,7 +2989,7 @@ namespace Divide
                     ImGui::EndCombo();
                 }
 
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                 {
                     matInstance->properties().refractorType( baseMaterial.properties().refractorType() );
                 });

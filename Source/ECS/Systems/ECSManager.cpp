@@ -151,6 +151,12 @@ void ECSManager::onSceneFileWriteEnd(const std::span<const XML::WrittenNode> wri
     }
 }
 
+bool ECSManager::hasTransformEdits()
+{
+    TransformSystem* transforms = _ecsEngine.GetSystemManager()->GetSystem<TransformSystem>();
+    return transforms != nullptr && transforms->hasEdits();
+}
+
 void ECSManager::sceneActive(const bool state)
 {
     if (RigidBodySystem* rigidBodies = _ecsEngine.GetSystemManager()->GetSystem<RigidBodySystem>())

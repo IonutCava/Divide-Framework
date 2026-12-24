@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
@@ -1635,6 +1636,10 @@ namespace Divide
                 {
                     _queuedModelSpawns.pop();
                     spawn = spawnGeometry(rootNode, model);
+                    if ( spawn )
+                    {
+                        unsavedSceneChanges( true );
+                    }
                 }
 
 
@@ -1986,10 +1991,14 @@ namespace Divide
         _editorCamera->speedFactor( speed );
     }
 
-    bool Editor::Undo() const
+    bool Editor::Undo()
     {
         if ( _undoManager->Undo() )
         {
+            if ( _undoManager->lastActionEditsScene() )
+            {
+                unsavedSceneChanges( true );
+            }
             showStatusMessage(
                 Util::StringFormat( "Undo: {}", _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
@@ -2001,10 +2010,14 @@ namespace Divide
         return false;
     }
 
-    bool Editor::Redo() const
+    bool Editor::Redo()
     {
         if ( _undoManager->Redo() )
         {
+            if ( _undoManager->lastActionEditsScene() )
+            {
+                unsavedSceneChanges( true );
+            }
             showStatusMessage(
                 Util::StringFormat( "Redo: {}", _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
@@ -2553,9 +2566,33 @@ namespace Divide
         Attorney::GizmoEditor::onResolutionChange(_gizmo.get(), params);
     }
 
-    bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback ) const
+    void Editor::unsavedSceneChanges( const bool state ) noexcept
     {
-        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, finishCallback ) )
+        if ( state )
+        {
+            ++_sceneEdits;
+        }
+        else
+        {
+            _savedSceneEdits = _sceneEdits;
+        }
+    }
+
+    bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
+    {
+        // Edits made while the files are written are not in them
+        const auto onFinished = [this, edits = _sceneEdits, finishCallback]( const bool saved )
+        {
+            if ( saved )
+            {
+                _savedSceneEdits = std::max( _savedSceneEdits, edits );
+            }
+            if ( finishCallback )
+            {
+                finishCallback( saved );
+            }
+        };
+        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, onFinished ) )
         {
             return false;
         }
@@ -2633,8 +2670,18 @@ namespace Divide
         {
             _undoManager->removeEntriesForOwner( _activeSceneUndoGUID );
         }
+        // Opening the active scene again keeps its nodes and settings
+        if ( newScene == nullptr || newScene->getGUID() != _activeSceneUndoGUID )
+        {
+            unsavedSceneChanges( false );
+        }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
+        // The autosave can bring back edits that the scene's files don't have
+        if ( newScene != nullptr && newScene->sceneGraph()->GetECSManager().hasTransformEdits() )
+        {
+            unsavedSceneChanges( true );
+        }
         // Players can be queued and added after the switch, so the copy waits for one in update()
         _syncEditorCamToPlayerCam = newScene != nullptr;
     }
@@ -3106,30 +3153,38 @@ namespace Divide
         _undoManager->removeEntriesForOwner( ownerGUID );
     }
 
-    void Editor::saveNode( const SceneGraphNode* sgn ) const
+    void Editor::saveNode( const SceneGraphNode* sgn )
     {
         if ( Attorney::ProjectManagerEditor::saveNode( _context.kernel().projectManager().get(), sgn ) )
         {
-            bool savedParent = false, savedScene = false;
+            bool savedParent = false;
             // Save the parent as well (if it isn't the root node) as this node may be
             // one that's been newly added
             if ( sgn->parent() != nullptr && sgn->parent()->parent() != nullptr )
             {
                 savedParent = Attorney::ProjectManagerEditor::saveNode( _context.kernel().projectManager().get(), sgn->parent() );
             }
-            if ( unsavedSceneChanges() )
-            {
-                savedScene = saveSceneChanges( {}, {} );
-            }
 
-            showStatusMessage(
-                Util::StringFormat(
-                    "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
-                    sgn->name().c_str(),
-                    savedParent ? "Yes" : "No",
-                    savedScene ? "Yes" : "No" ),
-                Time::SecondsToMilliseconds<F32>( 3 ),
-                false );
+            const auto report = [this, name = string{ sgn->name().c_str() }, savedParent]( const char* savedScene, const bool error )
+            {
+                showStatusMessage(
+                    Util::StringFormat(
+                        "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
+                        name,
+                        savedParent ? "Yes" : "No",
+                        savedScene ),
+                    Time::SecondsToMilliseconds<F32>( 3 ),
+                    error );
+            };
+            const auto onSceneSaved = [report]( const bool saved )
+            {
+                report( saved ? "Yes" : "Failed", !saved );
+            };
+            // Saving the default scene does nothing and never reports back
+            if ( !unsavedSceneChanges() || isDefaultScene() || !saveSceneChanges( {}, onSceneSaved ) )
+            {
+                report( "No", false );
+            }
         }
     }
 

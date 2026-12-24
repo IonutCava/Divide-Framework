@@ -313,6 +313,7 @@ namespace Divide
                 REQUIRE( Differs( history[step][0], history[step - 1u][0] ) );
                 REQUIRE( editor.UndoStackSize() == step );
             }
+            CHECK( editor.unsavedSceneChanges() );
 
             for ( size_t step = history.size() - 1u; step-- > 0u; )
             {

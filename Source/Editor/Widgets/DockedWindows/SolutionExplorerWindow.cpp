@@ -715,6 +715,7 @@ namespace Divide {
             if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
             {
                 activeScene->dayNightCycleEnabled(dayNightEnabled);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
 
             ImGui::Text(ICON_FK_CLOCK_O" Time of Day:");
@@ -730,6 +731,7 @@ namespace Divide {
             if (hourChanged || minutesChanged)
             {
                 activeScene->setTimeOfDay(time);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
 
             SimpleDate date = activeScene->getSunDate();
@@ -747,6 +749,7 @@ namespace Divide {
             if (ImGui::InputFloat("Time factor", &timeFactor))
             {
                 activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
 
             ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
@@ -755,6 +758,7 @@ namespace Divide {
             if (latitudeChanged || longitudeChanged)
             {
                 activeScene->setGeographicLocation(location);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
 
             if ( ImGui::CollapsingHeader( "Day/Night details", ImGuiTreeNodeFlags_SpanAvailWidth ) )
