@@ -89,6 +89,9 @@ namespace Divide::RenderSmokeTest
     /// Options::_msaaSamples value when the run keeps rendering.MSAASamples from Config/Config.xml
     inline constexpr U8 MSAA_SAMPLES_FROM_CONFIG = U8_MAX;
 
+    /// Highest --smokeLogicalCores value
+    inline constexpr U8 MAX_LOGICAL_CORES = 64u;
+
     [[nodiscard]] constexpr bool IsValidMSAASampleCount( const U32 samples ) noexcept
     {
         return samples == 0u || samples == 2u || samples == 4u || samples == 8u || samples == 16u;
@@ -109,6 +112,8 @@ namespace Divide::RenderSmokeTest
         U32 _targetPresents{ 300u };
         Backend _backend{ Backend::VULKAN };
         U8 _msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+        // Perf mode only: runs as if the machine had this many CPU threads. Zero uses all of them.
+        U8 _logicalCores{ 0u };
         bool _debugger{ false };
         bool _windowCapture{ false };
         bool _supervisorGate{ false };
@@ -340,6 +345,8 @@ namespace Divide::RenderSmokeTest
         extern std::atomic<U32> g_options;
         // Written once by Configure() with g_options; MSAA_SAMPLES_FROM_CONFIG unless the run overrides it.
         extern std::atomic<U8> g_msaaSamples;
+        // Written once by Configure() with g_options; zero unless the run limits its CPU threads.
+        extern std::atomic<U8> g_logicalCores;
 
         [[nodiscard]] inline bool HasOption( const OptionBit option ) noexcept
         {
@@ -368,6 +375,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool APISyncValidationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_VALIDATION ); }
     [[nodiscard]] inline bool APISyncDebugOutputRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_DEBUG_OUTPUT ); }
     [[nodiscard]] inline U8 RequestedMSAASamples() noexcept { return RuntimeOptions::g_msaaSamples.load( std::memory_order_relaxed ); }
+    [[nodiscard]] inline U8 RequestedLogicalCores() noexcept { return RuntimeOptions::g_logicalCores.load( std::memory_order_relaxed ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
 #if DVD_ALLOCATION_TRACKING

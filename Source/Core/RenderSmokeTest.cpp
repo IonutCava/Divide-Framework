@@ -26,6 +26,7 @@ namespace Divide::RenderSmokeTest
 {
     std::atomic<U32> RuntimeOptions::g_options{ 0u };
     std::atomic<U8> RuntimeOptions::g_msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+    std::atomic<U8> RuntimeOptions::g_logicalCores{ 0u };
 
     void UpdateCaptureTiming( LoopTimingData& timing, const U64 elapsedTimeUSApp, const U32 presentsBefore ) noexcept
     {
@@ -515,6 +516,19 @@ namespace Divide::RenderSmokeTest
                 }
                 options._msaaSamples = to_U8( samples );
             }
+            else if ( argument.starts_with( "--smokeLogicalCores=" ) )
+            {
+                sawOption = true;
+                U32 logicalCores = 0u;
+                if ( options._logicalCores != 0u ||
+                     !ParseCount( argument.substr( std::string_view{ "--smokeLogicalCores=" }.size() ), logicalCores ) ||
+                     logicalCores == 0u || logicalCores > MAX_LOGICAL_CORES )
+                {
+                    errorOut = "Invalid or duplicate --smokeLogicalCores option (expected 1 to 64)";
+                    return ParseResult::ERROR;
+                }
+                options._logicalCores = to_U8( logicalCores );
+            }
             else if ( argument == "--smokeMusic" )
             {
                 sawOption = true;
@@ -698,6 +712,12 @@ namespace Divide::RenderSmokeTest
         if ( options._disableBindingCache && !options._perfMode )
         {
             errorOut = "--smokeDisableBindingCache requires --smokePerfMode";
+            return ParseResult::ERROR;
+        }
+
+        if ( options._logicalCores != 0u && !options._perfMode )
+        {
+            errorOut = "--smokeLogicalCores requires --smokePerfMode";
             return ParseResult::ERROR;
         }
 
@@ -1551,6 +1571,7 @@ namespace Divide::RenderSmokeTest
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
             RuntimeOptions::g_msaaSamples.store( options._msaaSamples, std::memory_order_relaxed );
+            RuntimeOptions::g_logicalCores.store( options._logicalCores, std::memory_order_relaxed );
         }
         char msaaText[8]{ "config" };
         if ( state._options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG )
