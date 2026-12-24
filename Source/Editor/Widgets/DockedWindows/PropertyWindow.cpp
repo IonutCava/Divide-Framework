@@ -99,11 +99,18 @@ namespace Divide
             }
         }
 
+        /// Works from the start of the next line and from anywhere in the current one
+        void SameLineFromRight( const F32 distance )
+        {
+            const F32 rowWidth = ImGui::GetCursorPosX() - ImGui::GetCursorStartPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::SameLine( rowWidth - distance );
+        }
+
         template<typename Pred>
         bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
         {
             bool applied = false;
-            ImGui::SameLine( ImGui::GetContentRegionAvail().x - 40 );
+            SameLineFromRight( 40.f );
             ImGui::PushID( 4321234 + id++ );
             if ( readOnly )
             {
@@ -129,7 +136,7 @@ namespace Divide
         bool PreviewTextureButton( I32& id, const Handle<Texture> tex, const bool readOnly )
         {
             bool ret = false;
-            ImGui::SameLine( ImGui::GetContentRegionAvail().x - 15 );
+            SameLineFromRight( 15.f );
             ImGui::PushID( 4321234 + id++ );
             if ( readOnly )
             {
