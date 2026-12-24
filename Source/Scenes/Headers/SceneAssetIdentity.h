@@ -6,6 +6,7 @@
 
 #include "Core/Headers/StringHelper.h"
 #include "Core/Resources/Headers/Resource.h"
+#include "Platform/File/Headers/FileManagement.h"
 
 namespace Divide
 {
@@ -21,6 +22,17 @@ namespace Divide
         // Each placement rewrites geometry during XML load. The resource name also keys its material.
         ResourceDescriptor<T> item( Util::StringFormat( "{}_primitive_{}_{:016x}", nodeName, sceneGUID, xmlLoadPath ) );
         item.assetName( modelName );
+        return item;
+    }
+
+    /// modelPath is relative to Paths::g_modelsLocation. Every node that shows the same file shares one resource
+    template<typename T>
+    [[nodiscard]] ResourceDescriptor<T> XMLModelDescriptor( const std::string_view modelPath )
+    {
+        ResourceDescriptor<T> item( modelPath );
+        item.assetLocation( Paths::g_modelsLocation );
+        item.assetName( modelPath );
+        item.flag( true );
         return item;
     }
 }
