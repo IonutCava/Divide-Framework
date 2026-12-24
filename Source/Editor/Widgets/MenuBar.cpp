@@ -129,6 +129,7 @@ namespace Divide
 
         struct SaveSceneParams
         {
+            moodycamel::ConcurrentQueue<string> _messages; // Filled by the save task
             SceneEntry _targetScene = {};
             string _saveMessage = "";
             U32 _saveElementCount = 0u;
@@ -413,6 +414,11 @@ namespace Divide
                 Util::OpenCenteredPopup( "Saving Scene" );
                 if ( ImGui::BeginPopupModal( "Saving Scene", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
+                    while ( g_saveSceneParams._messages.try_dequeue( g_saveSceneParams._saveMessage ) )
+                    {
+                        ++g_saveSceneParams._saveProgress;
+                    }
+
                     constexpr U32 maxSize = 40u;
                     const U32 ident = MAP( g_saveSceneParams._saveProgress, 0u, g_saveSceneParams._saveElementCount, 0u, maxSize - 5u /*overestimate a bit*/ );
 
@@ -604,17 +610,15 @@ namespace Divide
 
     void MenuBar::saveAndDrawModalPopup( const SceneEntry& targetScene )
     {
-        _savePopup = true;
-
         g_saveSceneParams._targetScene = targetScene;
+        g_saveSceneParams._saveMessage.clear();
         g_saveSceneParams._closePopup = false;
         g_saveSceneParams._saveProgress = 0u;
         g_saveSceneParams._saveElementCount = Attorney::EditorGeneralWidget::saveItemCount( _context.editor() );
 
         const auto messageCbk = []( const std::string_view msg )
         {
-            g_saveSceneParams._saveMessage = msg;
-            ++g_saveSceneParams._saveProgress;
+            g_saveSceneParams._messages.enqueue( string{ msg } );
         };
 
         const auto closeDialog = [this]( const bool success )
@@ -623,8 +627,12 @@ namespace Divide
             g_saveSceneParams._closePopup = true;
         };
 
-        Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), s_messages[0], Time::SecondsToMilliseconds<F32>( 6 ), false );
-        if ( !Attorney::EditorGeneralWidget::saveSceneChanges( _context.editor(), messageCbk, closeDialog ) )
+        _savePopup = Attorney::EditorGeneralWidget::saveSceneChanges( _context.editor(), messageCbk, closeDialog );
+        if ( _savePopup )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), s_messages[0], Time::SecondsToMilliseconds<F32>( 6 ), false );
+        }
+        else
         {
             _errorMsg.append( "Error occurred while saving the current scene!\n Try again or check the logs for errors!\n" );
         }
