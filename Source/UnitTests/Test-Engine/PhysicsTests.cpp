@@ -7,6 +7,7 @@
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/Ray.h"
 #include "Core/Headers/Application.h"
@@ -613,6 +614,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Quad colliders stay on the rendered surface at any scale", "[physics]" )
+    {
+        constexpr F32 minHalfExtent = 0.01f;
+        constexpr F32 margin = Quad3D::BOUNDS_DEPTH_MARGIN;
+        const float3 groundScale{ 400.f, 400.f, 400.f };
+
+        SECTION( "A flat quad's collider is the thin clamp around its plane" )
+        {
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.f }, float3{ 0.5f, 0.5f, margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const float3 half = ScaledBoxHalfExtents( collider.getHalfExtent(), groundScale, minHalfExtent );
+            const F32 top = collider.getCenter().z * groundScale.z + half.z;
+            CHECK( top == Catch::Approx( minHalfExtent ) );
+            CHECK( half.x == Catch::Approx( 200.f ) );
+        }
+
+        SECTION( "A quad with depth between its corners keeps that depth" )
+        {
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, -0.25f }, float3{ 0.5f, 0.5f, 0.25f + margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            CHECK( collider._min.z == Catch::Approx( -0.25f ) );
+            CHECK( collider._max.z == Catch::Approx( 0.25f ) );
+        }
+
+        SECTION( "A small local offset counts once the node's scale makes it visible" )
+        {
+            // A flat quad at local z = 0.0005 under a 400x scale renders at z = 0.2
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.0005f }, float3{ 0.5f, 0.5f, 0.0005f + margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            float3 offset;
+            REQUIRE( ScaledShapeOffset( collider.getCenter(), groundScale, 0.001f, offset ) );
+            CHECK( offset.z == Catch::Approx( 0.2f ).margin( 1e-4f ) );
+            CHECK_FALSE( ScaledShapeOffset( collider.getCenter(), float3{ 1.f, 1.f, 1.f }, 0.001f, offset ) );
+        }
+
+        SECTION( "Mirrored scale mirrors the offset" )
+        {
+            float3 offset;
+            REQUIRE( ScaledShapeOffset( float3{ 0.f, 0.f, 0.5f }, float3{ 1.f, 1.f, -2.f }, 0.001f, offset ) );
+            CHECK( offset.z == Catch::Approx( -1.f ) );
+        }
+    }
+
     TEST_CASE( "Pose position tolerance grows with distance from the origin", "[physics]" )
     {
         const F32 nearTolerance = PositionTolerance( float3{ 0.f, 0.f, 0.f } );
@@ -810,6 +854,30 @@ namespace Divide
             CHECK( counts._contactCap == 300u );
             CHECK( context.config().physics.maxBodies == 1u );
             CHECK( context.config().physics.maxBodyPairs == Config::Physics::MAX_CAPACITY );
+        }
+
+        SECTION( "a raised contact limit can be stepped" )
+        {
+            // Every step reserves scratch memory for the whole contact limit, however few contacts there are
+            context.config().physics.maxContactConstraints = 32768u;
+
+            PhysicsJolt jolt{ context };
+            const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
+            SCOPE_EXIT
+            {
+                if ( initResult == ErrorCode::NO_ERR )
+                {
+                    CHECK( jolt.closePhysicsAPI() );
+                }
+            };
+            REQUIRE( initResult == ErrorCode::NO_ERR );
+            CHECK( jolt.bodyCounts()._contactCap == 32768u );
+            // The contacts alone take 15 MiB. Check the size here because the heap fallback would hide a smaller block.
+            CHECK( jolt.bodyCounts()._tempAllocatorMiB > 15u );
+
+            PhysicsJoltRayTestAccess::WaterProbeSetup setup{};
+            setup._ticks = 2u;
+            CHECK( PhysicsJoltRayTestAccess::probeWaterVolume( jolt, setup )._valid );
         }
     }
     namespace

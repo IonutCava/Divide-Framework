@@ -61,6 +61,11 @@ namespace Networking
 
             PROPERTY_R(U32, id, 0u);
 
+            /// Where the client connected from. Set by the server before the connection starts
+            PROPERTY_RW(boost::asio::ip::address, remoteAddress);
+            /// Set after the first refused file request, so a peer cannot fill the log with them
+            PROPERTY_RW(bool, isFileRefusalLogged, false);
+
             void connectToClient(U32 uid = 0u);
 
             void connectToServer(const boost::asio::ip::tcp::resolver::results_type& endpoints);
@@ -81,7 +86,19 @@ namespace Networking
             bool isConnected() const;
 
             // ASYNC - Send a message, connections are one-to-one so no need to specifiy the target, for a client, the target is the server and vice versa
-            void send(const NetworkPacket& p);
+            void send(NetworkPacket p);
+
+            /// Client side: lets one more SMSG_SEND_FILE packet carry a whole file. Call it before sending the request
+            void expectFile();
+
+            /// Call it after taking one of this connection's packets out of the incoming queue
+            void onPacketTaken();
+
+            /// Call it after handling a packet. Logs only this connection's first malformed one, so a peer cannot fill the log with them
+            void onPacketHandled(const NetworkPacket& packet);
+
+            /// True from sending a SMSG_SEND_FILE packet until its last byte is on its way or the connection fails
+            [[nodiscard]] bool hasUnsentFile() const noexcept;
 
         private:
             // ASYNC - Prime context to write a message header
@@ -93,6 +110,9 @@ namespace Networking
             // ASYNC - Prime context ready to read a message header
             void readHeader();
 
+            /// Context thread: checks a received header before its length reserves any memory
+            [[nodiscard]] bool acceptsHeader(const NetworkPacket::Header& header);
+
             // ASYNC - Prime context ready to read a message body
             void readBody();
 
@@ -102,6 +122,10 @@ namespace Networking
             // Context thread: start a graceful shutdown
             void beginDisconnect();
             void onWriteQueueDrained();
+            /// Removes the packet that was just sent and starts on the next one
+            void onPacketSent();
+            /// Closes the socket and drops everything still queued
+            void onWriteFailed(const std::error_code& ec);
             void shutdownSend();
             void handleReadError(const boost::system::error_code& ec, bool atPacketBoundary);
             void closeSocket();
@@ -116,12 +140,24 @@ namespace Networking
         // This queue holds all messages to be sent to the remote side of this connection
         PacketQueue _messagesOut;
 
+        // SMSG_SEND_FILE packets on their way through the queue above
+        std::atomic<U32> _unsentFiles{ 0u };
+
         // This references the incoming queue of the parent object
         OwnedPacketQueue& _messagesIn;
 
         // Incoming messages are constructed asynchronously, so we will
         // store the part assembled message here, until it is ready
         NetworkPacket _msgTemporaryIn;
+
+        // Replies to file requests that are still to come
+        std::atomic<U32> _expectedFiles{ 0u };
+
+        // Packets in the incoming queue that came from this connection
+        std::atomic<U32> _waitingPackets{ 0u };
+
+        // Only for the thread that handles the packets
+        bool _isMalformedPacketLogged{ false };
 
         // The "owner" decides how some of the connection behaves
         Owner _ownerType{ Owner::SERVER };

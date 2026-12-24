@@ -84,6 +84,163 @@ TEST_CASE( "ByteBuffer file loading handles empty and incomplete versioned files
     CHECK( loaded.wpos() == 0u );
 }
 
+TEST_CASE( "ByteBuffer reads past the end return empty values and mark the buffer", "[byte_buffer]" )
+{
+    platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
+
+    ByteBuffer test;
+
+    SECTION( "A value cut short fails, and so does everything after it" )
+    {
+        test << U16{ 7u };
+        test << U8{ 9u };
+        U16 first = 0u;
+        test >> first;
+        CHECK( first == 7u );
+        CHECK_FALSE( test.readFailed() );
+
+        U32 value = 5u;
+        test >> value;
+        CHECK( value == 0u );
+        CHECK( test.readFailed() );
+
+        // One byte is left, but a reader that lost its place must not use it
+        U8 last = 5u;
+        test >> last;
+        CHECK( last == 0u );
+        string text = "old";
+        test >> text;
+        CHECK( text.empty() );
+        CHECK( test.bufferEmpty() );
+    }
+
+    SECTION( "The last byte can still be read" )
+    {
+        test << U8{ 9u };
+        U8 value = 0u;
+        test >> value;
+        CHECK( value == 9u );
+        CHECK_FALSE( test.readFailed() );
+        CHECK( test.bufferEmpty() );
+    }
+
+    SECTION( "Text without a terminator" )
+    {
+        constexpr std::array<char, 3> unterminated{ { 'a', 'b', 'c' } };
+        test.append( unterminated.data(), unterminated.size() );
+        std::string text = "old";
+        SECTION( "Read" )
+        {
+            test >> text;
+        }
+        SECTION( "Peek" )
+        {
+            test.readNoSkip( text );
+        }
+        CHECK( text.empty() );
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "Element counts larger than the remaining data allocate nothing" )
+    {
+        test << U32_MAX;
+        test << U32{ 1u };
+        SECTION( "Values" )
+        {
+            vector<U64> values( 2u );
+            test >> values;
+            CHECK( values.empty() );
+            CHECK( values.capacity() == 2u );
+        }
+        SECTION( "Text" )
+        {
+            vector<string> values( 2u );
+            test >> values;
+            CHECK( values.empty() );
+            CHECK( values.capacity() == 2u );
+        }
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "Containers stop at the first element they cannot read" )
+    {
+        // The count passes the check against the remaining bytes, which hold only one whole element
+        constexpr U32 count = 6u;
+        test << count;
+        test << U32{ 1u };
+        test << U16{ 2u };
+        SECTION( "List" )
+        {
+            std::list<U32> values{ 5u };
+            test >> values;
+            CHECK( values.empty() );
+        }
+        SECTION( "Map" )
+        {
+            eastl::map<U32, U32> values{ { 5u, 5u } };
+            test >> values;
+            CHECK( values.empty() );
+        }
+        SECTION( "Text" )
+        {
+            vector<string> values( 1u );
+            test >> values;
+            CHECK( values.empty() );
+        }
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "An array of another size" )
+    {
+        test << std::array<U32, 2>{ { 1u, 2u } };
+        std::array<U32, 3> values{ { 5u, 5u, 5u } };
+        test >> values;
+        CHECK( values[0] == 5u );
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "Skips, raw reads and positions that would overflow" )
+    {
+        test << U32{ 1u };
+        SECTION( "Skip" )
+        {
+            test.readSkip( SIZE_MAX );
+        }
+        SECTION( "Raw read" )
+        {
+            std::array<Byte, 5> raw{};
+            raw.fill( Byte{ 1u } );
+            test.read( raw.data(), raw.size() );
+            CHECK( raw[0] == Byte{ 0u } );
+        }
+        SECTION( "Position" )
+        {
+            CHECK( test[SIZE_MAX] == Byte{ 0u } );
+        }
+        CHECK( test.readFailed() );
+    }
+
+    SECTION( "Searching for a marker that is cut short is not a failure" )
+    {
+        constexpr U16 marker[3]{ 444u, 555u, 777u };
+        test << marker[0];
+        test << marker[1];
+        test.readSkipToMarker( marker );
+        CHECK( test.bufferEmpty() );
+        CHECK_FALSE( test.readFailed() );
+    }
+
+    // New contents start with a clean state
+    test.clear();
+    CHECK_FALSE( test.readFailed() );
+    test.resize( 4u );
+    test.readSkip( 5u );
+    CHECK( test.readFailed() );
+    test.resize( 4u );
+    CHECK_FALSE( test.readFailed() );
+}
+
 TEST_CASE("ByteBuffer RW Bool", "[byte_buffer]")
 {
     constexpr bool input = false;
@@ -214,6 +371,52 @@ TEST_CASE( "ByteBuffer Wrong Marker", "[byte_buffer]" )
     CHECK_TRUE(test.bufferEmpty());
 }
 
+
+TEST_CASE( "ByteBuffer blocks can be skipped, nested and left early", "[byte_buffer]" )
+{
+    ByteBuffer buffer;
+    const size_t outer = buffer.beginBlock();
+    buffer << U8{ 1u };
+    const size_t inner = buffer.beginBlock();
+    buffer << U64{ 2u };
+    buffer.endBlock( inner );
+    buffer.endBlock( outer );
+    const size_t empty = buffer.beginBlock();
+    buffer.endBlock( empty );
+    buffer << U8{ 3u };
+
+    size_t outerEnd = 0u;
+    size_t innerEnd = 0u;
+    size_t emptyEnd = 0u;
+    U8 value = 0u;
+    REQUIRE( buffer.readBlock( outerEnd ) );
+    buffer >> value;
+    CHECK( value == 1u );
+    REQUIRE( buffer.readBlock( innerEnd ) );
+    CHECK( innerEnd == outerEnd );
+    CHECK( innerEnd - buffer.rpos() == sizeof( U64 ) );
+    CHECK( buffer.rpos( outerEnd ) == outerEnd );
+    REQUIRE( buffer.readBlock( emptyEnd ) );
+    CHECK( emptyEnd == buffer.rpos() );
+    buffer >> value;
+    CHECK( value == 3u );
+}
+
+TEST_CASE( "ByteBuffer refuses an incomplete block without moving the read head", "[byte_buffer]" )
+{
+    ByteBuffer buffer;
+    size_t end = 0u;
+    CHECK_FALSE( buffer.readBlock( end ) );
+
+    buffer << U16{ 0u };
+    CHECK_FALSE( buffer.readBlock( end ) );
+    CHECK( buffer.rpos() == 0u );
+
+    buffer.clear();
+    buffer << U32{ 5u } << U32{ 0u };
+    CHECK_FALSE( buffer.readBlock( end ) );
+    CHECK( buffer.rpos() == 0u );
+}
 
 TEST_CASE( "ByteBuffer RW String", "[byte_buffer]" )
 {
