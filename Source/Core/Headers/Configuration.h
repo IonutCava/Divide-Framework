@@ -81,6 +81,8 @@ struct Configuration final : XML::IXMLSerializable {
     
     string language = "enGB";
     string serverAddress = "127.0.0.1";
+    /// Let other machines join the server this one hosts, on every network interface. Off, only programs on this machine can connect
+    bool allowRemoteConnections = false;
     string startupProject = "Default";
     struct Runtime
     {
