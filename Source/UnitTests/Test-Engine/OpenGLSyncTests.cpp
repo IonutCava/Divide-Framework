@@ -387,4 +387,63 @@ namespace Divide
 
         CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
     }
+
+    TEST_CASE( "OpenGL reads back buffers that the CPU never writes to", "[.window_context][gl_buffer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const GLTestContext context;
+        if ( !context.error().empty() )
+        {
+            SKIP( "No OpenGL context on this machine. " << context.error() );
+        }
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& platformContext = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            platformContext.terminate();
+        };
+
+        constexpr size_t BUFFER_BYTES = 4096u;
+        vector<Byte> written( BUFFER_BYTES );
+        for ( size_t i = 0u; i < written.size(); ++i )
+        {
+            written[i] = static_cast<Byte>( i % 251u );
+        }
+
+        BufferImplParams params{};
+        params._updateFrequency = BufferUpdateFrequency::ONCE;
+        params._hostVisible = true;
+        params._target = gl46core::GL_SHADER_STORAGE_BUFFER;
+        params._elementCount = 1u;
+        params._elementSize = BUFFER_BYTES;
+        params._dataSize = BUFFER_BYTES;
+        GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( params._target ) );
+        allocator.init( COPY_BYTES );
+        SCOPE_EXIT
+        {
+            allocator.deallocate();
+        };
+        {
+            // Takes the start of the shared memory, so the tested buffer has an offset in it
+            const glBufferImpl first{ platformContext.gfx(), params, { nullptr, 0u }, "OpenGL read-back test, first" };
+            glBufferImpl buffer{ platformContext.gfx(), params, { written.data(), written.size() }, "OpenGL read-back test" };
+            REQUIRE( buffer.hasPersistentMapping() );
+            REQUIRE( buffer.getBufferHandle() == first.getBufferHandle() );
+            REQUIRE( buffer.getDataOffset() > first.getDataOffset() );
+
+            // The second read needs a larger copy buffer than the first
+            for ( const BufferRange<>& range : { BufferRange<>{ 256u, 64u }, BufferRange<>{ 0u, BUFFER_BYTES }, BufferRange<>{ 1024u, 512u } } )
+            {
+                CAPTURE( range._startOffset, range._length );
+                vector<Byte> read( range._length );
+                buffer.readBytes( range._startOffset, range._length, { read.data(), read.size() } );
+                CHECK( std::equal( read.cbegin(), read.cend(), written.cbegin() + range._startOffset ) );
+                CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
+            }
+        }
+    }
 }
