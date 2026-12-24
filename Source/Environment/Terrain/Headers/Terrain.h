@@ -145,7 +145,7 @@ struct TerrainCollisionRawUpdate
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
 [[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
 
-[[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights ) noexcept; // one colour per blend map
+[[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights ) noexcept;
 
 [[nodiscard]] float2 TerrainMapCoordinates( float2 position, float2 centre, const vec2<U16>& size ) noexcept; // X and Z to 0..1
 
@@ -157,7 +157,7 @@ class TerrainLayerMap
     TerrainLayerMap() = default;
     TerrainLayerMap( vector<U8>&& layers, U16 size ) noexcept;
 
-    [[nodiscard]] U8 at( F32 u, F32 v ) const noexcept; // 0 to 1 across X and Z
+    [[nodiscard]] U8 at( F32 u, F32 v ) const noexcept;
 
   private:
     vector<U8> _layers;
