@@ -28,6 +28,16 @@ string TransformNodeName( const MeshNodeData& parent, const size_t childIndex )
     return Util::StringFormat<string>( "{}_{}", parent._name, childIndex );
 }
 
+mat4<F32> ModelNodeTransform( const MeshNodeData& rootNode, const SceneAnimator* animator )
+{
+    if ( animator == nullptr )
+    {
+        return rootNode._transform;
+    }
+
+    return animator->rootBindTransform().getInverse() * rootNode._transform;
+}
+
 Mesh::Mesh(const ResourceDescriptor<Mesh>& descriptor )
     : Object3D(descriptor, GetSceneNodeType<Mesh>() )
 {
@@ -162,7 +172,7 @@ void Mesh::processNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode,
 /// After we loaded our mesh, we need to add submeshes as children nodes
 void Mesh::postLoad(SceneGraphNode* sgn)
 {
-    sgn->get<TransformComponent>()->setTransforms(_nodeStructure._transform);
+    sgn->get<TransformComponent>()->setTransforms(ModelNodeTransform(_nodeStructure, _animator.get()));
     processNode(sgn, sgn, _nodeStructure);
 
     if (_animator)

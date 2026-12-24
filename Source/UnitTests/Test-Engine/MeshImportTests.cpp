@@ -1383,6 +1383,39 @@ namespace Divide
         CHECK( Get( original ) == nullptr );
     }
 
+    TEST_CASE( "The node of an animated model only keeps the axis correction of the import", "[mesh_import]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application app;
+        PlatformContext context{ app };
+
+        aiNode root;
+        aiMatrix4x4 rotation, translation, basis;
+        aiMatrix4x4::RotationX( -AI_MATH_HALF_PI_F, rotation );
+        aiMatrix4x4::Translation( { 1.f, 2.f, 3.f }, translation );
+        aiMatrix4x4::Scaling( { 0.01f, 0.01f, 0.01f }, basis );
+        root.mTransformation = translation * rotation;
+
+        MeshNodeData imported;
+        CHECK( DVDConverter::PopulateNodeData( &root, imported, basis ) == 0u );
+        CHECK( ModelNodeTransform( imported, nullptr ).compare( imported._transform, EPSILON_F32 ) );
+
+        Animation::GreyboxCharacterDescriptor descriptor{};
+        descriptor._jointCount = Animation::GreyboxCharacterDescriptor::MIN_JOINTS;
+        Animation::GreyboxCharacter character = Animation::BuildGreyboxCharacter( descriptor );
+        REQUIRE( character._root != nullptr );
+        AnimUtils::TransformMatrix( root.mTransformation, character._root->_localTransform );
+
+        SceneAnimator animator{ false };
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        mat4<F32> expected;
+        AnimUtils::TransformMatrix( basis, expected );
+        CHECK( ModelNodeTransform( imported, &animator ).compare( expected, 0.0001f ) );
+    }
+
     TEST_CASE( "Model transform nodes carry their own names", "[mesh_import]" )
     {
         MeshNodeData root{};
