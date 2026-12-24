@@ -30,6 +30,7 @@ namespace Divide
         {
             const auto& existingParams = _internalBuffer->_params;
             if (params._elementCount == 0u || // We don't need indices anymore
+                !_internalBuffer->hasPersistentMapping() || // The last allocation failed, so try again
                 existingParams._elementCount < params._elementCount || // Buffer not big enough
                 existingParams._updateFrequency != params._updateFrequency || // Buffer update frequency changed
                 existingParams._elementSize != params._elementSize)  //Different element size
@@ -83,6 +84,11 @@ namespace Divide
         }
 
         firstIndexOffsetCount(_internalBuffer->getDataOffset() / implParams._elementSize);
+
+        if ( !_internalBuffer->hasPersistentMapping() ) [[unlikely]]
+        {
+            return {};
+        }
 
         ret._range = {0u, bufferSizeInBytes * ringSizeFactor};
         ret._type = BufferSyncUsage::CPU_WRITE_TO_GPU_READ;

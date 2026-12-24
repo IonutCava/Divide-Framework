@@ -15,13 +15,13 @@ namespace Divide::GLUtil::GLMemory
     {
     public:
         /// `take( chunk )` returns true once it got its block from the chunk. `create()` returns a new chunk that has
-        /// room for the block.
+        /// room for the block, or null if there is no memory for one. Returns false in that case.
         template<typename Take, typename Create>
-        void allocate( const bool isMainThread, Take&& take, Create&& create )
+        [[nodiscard]] bool allocate( const bool isMainThread, Take&& take, Create&& create )
         {
             if ( takeFromChunks( take ) )
             {
-                return;
+                return true;
             }
 
             UniqueLock<Mutex> creationLock( _creationLock, std::defer_lock );
@@ -31,18 +31,23 @@ namespace Divide::GLUtil::GLMemory
                 creationLock.lock();
                 if ( takeFromChunks( take ) )
                 {
-                    return;
+                    return true;
                 }
             }
 
             // The main thread never waits for a worker here. In the rare case that both need memory at once, both make
             // a chunk and later buffers fill the extra one.
             std::unique_ptr<ChunkType> chunk = create();
+            if ( chunk == nullptr ) [[unlikely]]
+            {
+                return false;
+            }
             // Nobody else can see the chunk yet, so the block it was made for is still free
             DIVIDE_EXPECTED_CALL( take( *chunk ) );
 
             LockGuard<Mutex> w_lock( _lock );
             _chunks.push_back( MOV( chunk ) );
+            return true;
         }
 
         /// `nextFence()` returns the number of the next end-frame fence. It runs under the lock, so blocks retire in

@@ -86,6 +86,7 @@ namespace Divide
 
         const GLStateTracker::BindResult result = GL_API::GetStateTracker().setActiveBuffer( gl46core::GL_DRAW_INDIRECT_BUFFER, bufferImpl()->getBufferHandle() );
         GL_API::GetStateTracker()._drawIndirectBufferOffset = bufferImpl()->getDataOffset() + (readIndex * _alignedBufferSize);
+        GL_API::GetStateTracker()._hasDrawIndirectBuffer    = bufferImpl()->hasPersistentMapping();
 
         return result != GLStateTracker::BindResult::FAILED;
     }

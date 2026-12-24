@@ -63,6 +63,7 @@ namespace Divide
         _activeFBID[0] = _activeFBID[1] = _activeFBID[2] = GL_NULL_HANDLE;
         _activeVAOIB = GL_NULL_HANDLE;
         _drawIndirectBufferOffset = 0u;
+        _hasDrawIndirectBuffer = false;
         _packAlignment = {};
         _unpackAlignment = {};
         _activeShaderProgramHandle = 0u;

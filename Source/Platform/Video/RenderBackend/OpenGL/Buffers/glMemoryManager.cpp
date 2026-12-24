@@ -14,11 +14,20 @@ namespace GLMemory {
 namespace
 {
     std::atomic_uint g_bufferCount{0u};
+    std::atomic_bool g_allocationFailureReported{false};
 }
 
 U32 TotalBufferCount()
 {
     return g_bufferCount.load();
+}
+
+void ReportAllocationFailure(const size_t sizeInBytes)
+{
+    if ( !g_allocationFailureReported.exchange( true ) )
+    {
+        Console::errorfn( "OpenGL: out of buffer memory, failed to allocate {} bytes. Rendering continues without the missing buffers.", sizeInBytes );
+    }
 }
 
 Chunk::Chunk(const std::string_view chunkName,
@@ -38,6 +47,10 @@ Chunk::Chunk(const std::string_view chunkName,
                                              { nullptr, 0u },
                                              accessMask,
                                              true );
+    if ( _memory == nullptr ) [[unlikely]]
+    {
+        return;
+    }
 
     const Block firstBlock = 
     {
@@ -64,6 +77,11 @@ Chunk::Chunk(const std::string_view chunkName,
 
 Chunk::~Chunk()
 {
+    if ( _memory == nullptr ) [[unlikely]]
+    {
+        return;
+    }
+
     DIVIDE_GPU_ASSERT( _blocks.front()._bufferHandle > 0u && _blocks.front()._ptr != nullptr );
     
     const gl46core::GLboolean result = gl46core::glUnmapNamedBuffer(_blocks.front()._bufferHandle);
@@ -155,11 +173,25 @@ std::unique_ptr<Chunk> ChunkAllocator::allocate(const size_t alignedSize,
 
     const size_t overflowSize = to_size(1) << to_size(std::log2(alignedSize) + 1);
 
-    return std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add( 1u ) ),
-                                    alignedSize > _size ? overflowSize : _size,
-                                    storageMask,
-                                    accessMask,
-                                    flags );
+    auto chunk = std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add( 1u ) ),
+                                          alignedSize > _size ? overflowSize : _size,
+                                          storageMask,
+                                          accessMask,
+                                          flags );
+    if ( !chunk->isMapped() && overflowSize < _size ) [[unlikely]]
+    {
+        // There may still be room for a chunk that only holds this allocation
+        chunk = std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add( 1u ) ),
+                                         overflowSize,
+                                         storageMask,
+                                         accessMask,
+                                         flags );
+    }
+    if ( !chunk->isMapped() ) [[unlikely]]
+    {
+        return nullptr;
+    }
+    return chunk;
 }
 
 DeviceAllocator::DeviceAllocator(const GLMemoryType memoryType) noexcept
@@ -201,7 +233,14 @@ Block DeviceAllocator::allocate(const bool poolAllocations,
         {
             return _chunkAllocator->allocate( alignedSize, storageMask, accessMask, flags );
         };
-        _chunkPool.allocate( Runtime::isMainThread(), take, create );
+        const auto tryAllocate = [this, &take, &create]()
+        {
+            return _chunkPool.allocate( Runtime::isMainThread(), take, create );
+        };
+        if ( !AllocateOrReclaim( tryAllocate, GL_API::WaitForEndFrameFences ) ) [[unlikely]]
+        {
+            ReportAllocationFailure( alignedSize );
+        }
 
         return block;
     }
@@ -209,7 +248,7 @@ Block DeviceAllocator::allocate(const bool poolAllocations,
     static U32 g_bufferIndex = 0u;
 
     LockGuard<Mutex> w_lock(_blockAllocatorLock);
-    Block& block = _blocks.emplace_back();
+    Block block{};
     block._free = false;
     block._pooled = false;
     block._size = alignedSize;
@@ -220,12 +259,26 @@ Block DeviceAllocator::allocate(const bool poolAllocations,
                                                 initialData,
                                                 accessMask,
                                                 zeroRemainingData );
+    if ( block._ptr == nullptr ) [[unlikely]]
+    {
+        ReportAllocationFailure( alignedSize );
+        return {};
+    }
+
+    _blocks.push_back( block );
     return block;
 }
 
 void DeviceAllocator::deallocate(Block &block)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+    if ( block._ptr == nullptr ) [[unlikely]]
+    {
+        // The allocation failed, so there is nothing to free
+        block = {};
+        return;
+    }
 
     if ( block._pooled )
     {
@@ -243,11 +296,8 @@ void DeviceAllocator::deallocate(Block &block)
             _blocks.erase(it);
         }
 
-        if ( block._ptr != nullptr)
-        {
-            const gl46core::GLboolean result = gl46core::glUnmapNamedBuffer(block._bufferHandle);
-            DIVIDE_GPU_ASSERT(result != gl46core::GL_FALSE && "GLUtil::freeBuffer error: buffer unmapping failed");
-        }
+        const gl46core::GLboolean result = gl46core::glUnmapNamedBuffer(block._bufferHandle);
+        DIVIDE_GPU_ASSERT(result != gl46core::GL_FALSE && "GLUtil::freeBuffer error: buffer unmapping failed");
 
         GLUtil::freeBuffer(block._bufferHandle);
     }
@@ -348,7 +398,14 @@ Byte* createAndAllocateMappedBuffer( gl46core::GLuint& bufferIdOut,
                             zeroRemainingData);
 
     Byte* ptrOut = (Byte*)gl46core::glMapNamedBufferRange(bufferIdOut, 0, alignedSize, accessMask);
-    DIVIDE_GPU_ASSERT(ptrOut != nullptr);
+    if ( ptrOut == nullptr ) [[unlikely]]
+    {
+        // Mapping also fails if the driver could not back the storage
+        freeBuffer( bufferIdOut );
+        return nullptr;
+    }
+
+    GLMemory::g_allocationFailureReported.store( false );
     return ptrOut;
 }
 }  // namespace GLUtil

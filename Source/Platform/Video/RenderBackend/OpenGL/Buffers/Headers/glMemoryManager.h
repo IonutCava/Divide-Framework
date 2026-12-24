@@ -50,6 +50,9 @@ namespace GLMemory{
 
     U32  TotalBufferCount();
 
+    /// Logs the first failed buffer allocation and stays quiet until a new allocation from the driver succeeds again
+    void ReportAllocationFailure(size_t sizeInBytes);
+
     struct Block
     {
         Byte* _ptr{ nullptr };
@@ -74,6 +77,7 @@ namespace GLMemory{
                       void deallocate(const Block& block);
         [[nodiscard]] bool allocate(size_t alignedSize, std::pair<bufferPtr, size_t> initialData, Block& blockOut);
         [[nodiscard]] bool containsBlock(const Block &block) const;
+        [[nodiscard]] bool isMapped() const noexcept { return _memory != nullptr; }
 
         PROPERTY_R_IW( gl46core::BufferStorageMask, storageMask, gl46core::BufferStorageMask::GL_NONE_BIT);
         PROPERTY_R_IW( gl46core::MapBufferAccessMask, accessMask, gl46core::MapBufferAccessMask::GL_NONE_BIT);
@@ -88,7 +92,8 @@ namespace GLMemory{
     public:
         explicit ChunkAllocator(size_t size) noexcept;
 
-        // if size > mSize, allocate to the next power of 2
+        // if size > mSize, allocate to the next power of 2. If the driver has no room for a full chunk,
+        // tries one that only holds this allocation, and returns null if that fails too
         [[nodiscard]] std::unique_ptr<Chunk> allocate(size_t alignedSize,
                                                       gl46core::BufferStorageMask storageMask,
                                                       gl46core::MapBufferAccessMask accessMask,
@@ -106,6 +111,8 @@ namespace GLMemory{
         explicit DeviceAllocator(GLMemoryType memoryType) noexcept;
 
         void init(size_t size);
+        /// Returns a block without a pointer or a buffer handle if there is no memory left. On the main thread, a pooled allocation
+        /// first waits for the GPU to finish the frames in flight, so that it can reuse the blocks freed during them.
         [[nodiscard]] Block allocate(bool poolAllocations,
                                      size_t alignedSize,
                                      gl46core::BufferStorageMask storageMask,
@@ -142,6 +149,7 @@ void createAndAllocateBuffer( gl46core::GLuint& bufferIdOut,
                               std::pair<bufferPtr, size_t> initialData,
                               bool zeroRemainingData);
 
+/// Returns null, and leaves no buffer behind, if the driver could not provide mapped memory
 [[nodiscard]] Byte* createAndAllocateMappedBuffer( gl46core::GLuint& bufferIdOut,
                                                    std::string_view name,
                                                    gl46core::BufferStorageMask storageMask,
