@@ -808,8 +808,8 @@ namespace Divide
             REQUIRE( clip.w > 0.f );
             CHECK( result.x == Catch::Approx( 0.5f * ( clip.x + clip.w ) ).margin( 0.0001f ) );
             CHECK( result.y == Catch::Approx( 0.5f * ( clip.y + clip.w ) ).margin( 0.0001f ) );
-            // Shadow lookups stay in forward depth whichever way the projection stores it
-            CHECK( result.z == Catch::Approx( clip.w * ToDeviceDepth( clip.z / clip.w ) ).margin( 0.0001f ) );
+            const F32 forwardDepth = ToDeviceDepth( clip.z / clip.w );
+            CHECK( result.z == Catch::Approx( clip.w * forwardDepth ).margin( 0.0001f ) );
             CHECK( result.w == Catch::Approx( clip.w ).margin( 0.0001f ) );
         }
 

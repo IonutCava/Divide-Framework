@@ -252,11 +252,11 @@ namespace Divide
         };
 
         U32 culled = 0u;
-        for ( const F32 occluder : { 0.5f, 2.f, 10.f, 50.f, 200.f, 500.f } )
+        for ( const F32 fartherOccluder : { 0.5f, 2.f, 10.f, 50.f, 200.f, 500.f } )
         {
-            // Two texels under the footprint: the farther one has to decide
-            const F32 forwardHiZ = DEPTH_FARTHEST_FORWARD( deviceDepth( forward, occluder * 0.5f ), deviceDepth( forward, occluder ) );
-            const F32 reversedHiZ = DEPTH_FARTHEST_REVERSED( deviceDepth( reversed, occluder * 0.5f ), deviceDepth( reversed, occluder ) );
+            const F32 closerOccluder = fartherOccluder * 0.5f;
+            const F32 forwardHiZ = DEPTH_FARTHEST_FORWARD( deviceDepth( forward, closerOccluder ), deviceDepth( forward, fartherOccluder ) );
+            const F32 reversedHiZ = DEPTH_FARTHEST_REVERSED( deviceDepth( reversed, closerOccluder ), deviceDepth( reversed, fartherOccluder ) );
             CHECK_FALSE( HIZ_OCCLUDED_FORWARD( deviceDepth( forward, 900.f ), ToDeviceDepth<false>( 1.f ) ) );
             CHECK_FALSE( HIZ_OCCLUDED_REVERSED( deviceDepth( reversed, 900.f ), ToDeviceDepth<true>( 1.f ) ) );
 
@@ -264,7 +264,7 @@ namespace Divide
             {
                 for ( F32 centre = 0.2f; centre < 990.f; centre *= 1.03f )
                 {
-                    CAPTURE( occluder, radius, centre );
+                    CAPTURE( fartherOccluder, radius, centre );
                     bool projectableForward = true;
                     bool projectableReversed = true;
                     F32 nearestForward = 1.f;
@@ -290,13 +290,13 @@ namespace Divide
 
                     const bool occludedForward = HIZ_OCCLUDED_FORWARD( nearestForward, forwardHiZ );
                     const bool occludedReversed = HIZ_OCCLUDED_REVERSED( nearestReversed, reversedHiZ );
-                    if ( nearestDistance <= occluder )
+                    if ( nearestDistance <= fartherOccluder )
                     {
                         CHECK_FALSE( occludedForward );
                         CHECK_FALSE( occludedReversed );
                     }
-                    // Rounding may only change the answer right at the depth tolerance
-                    if ( std::abs( ( reversedHiZ - nearestReversed ) - 0.00001f ) > 0.0000005f )
+                    const bool withinRoundingOfTolerance = std::abs( ( reversedHiZ - nearestReversed ) - 0.00001f ) <= 0.0000005f;
+                    if ( !withinRoundingOfTolerance )
                     {
                         CHECK( occludedForward == occludedReversed );
                     }
