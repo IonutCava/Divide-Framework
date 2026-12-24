@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<static>false</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-7" y="0.153372765" z="5" />
+        <orientation x="0" y="-0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NETWORKING />
+<CHARACTER_CONTROLLER>
+    <Shape>0</Shape>
+    <Radius>0.300000012</Radius>
+    <Height>1.79999995</Height>
+    <Max__slope>50</Max__slope>
+    <Step__height>0.400000006</Step__height>
+    <Floor__stick__distance>0.5</Floor__stick__distance>
+    <Slide__on__steep>true</Slide__on__steep>
+    <Gravity__scale>1</Gravity__scale>
+    <Mass>70</Mass>
+    <Push__strength>100</Push__strength>
+</CHARACTER_CONTROLLER>
+<BOUNDS />

@@ -1,0 +1,134 @@
+<?xml version="1.0"?>
+<static>false</static>
+<particles version="1">
+    <capacity>2048</capacity>
+    <enabled>true</enabled>
+    <seed>162</seed>
+    <rate>88</rate>
+    <burstCount>0</burstCount>
+    <burstPeriodUS>0</burstPeriodUS>
+    <burstDelayUS>0</burstDelayUS>
+    <shape>0</shape>
+    <position x="0" y="0" z="0" />
+    <halfExtent x="0.159999996" y="0.0179999992" z="0.159999996" />
+    <radius x="1" y="1" />
+    <velocityMode>0</velocityMode>
+    <velocityMin x="-0.109999999" y="0.560000002" z="-0.100000001" />
+    <velocityMax x="0.239999995" y="1.19000006" z="0.100000001" />
+    <speed x="1" y="3" />
+    <lifetime x="0.230000004" y="0.569999993" />
+    <size x="0.159999996" y="0.340000004" />
+    <colourStart r="1" g="0.779999971" b="0.0500000007" a="0.959999979" />
+    <colourEnd r="1" g="0.0700000003" b="0.00499999989" a="0" />
+    <gravityScale>0</gravityScale>
+    <acceleration x="0" y="0" z="0" />
+    <collision>0</collision>
+    <floorHeight>0</floorHeight>
+    <restitution>0.649999976</restitution>
+    <softDistance>0.25</softDistance>
+    <texture>NeonFlame.png</texture>
+    <operations>
+        <operation>shape</operation>
+        <operation>colour</operation>
+        <operation>velocity</operation>
+        <operation>lifetime</operation>
+        <operation>age</operation>
+        <operation>integrate</operation>
+        <operation>colourOverLifetime</operation>
+    </operations>
+</particles>
+<TRANSFORM>
+    <Transform>
+        <position x="-4" y="0.100000001" z="-8" />
+        <orientation x="0" y="-0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>FLAT</shadingMode>
+        <skinningMode>NONE</skinningMode>
+        <colour r="1" g="1" b="1" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <specular r="0" g="0" b="0" />
+        <specular_factor>0</specular_factor>
+        <glossiness_factor>0</glossiness_factor>
+        <metallic>0</metallic>
+        <roughness>0.5</roughness>
+        <doubleSided>false</doubleSided>
+        <receivesShadows>true</receivesShadows>
+        <ignoreTexDiffuseAlpha>false</ignoreTexDiffuseAlpha>
+        <bumpMethod>NONE</bumpMethod>
+        <parallaxFactor>1</parallaxFactor>
+        <normalScale>1</normalScale>
+        <occlusionStrength>1</occlusionStrength>
+        <alphaCutoff>0.949999988</alphaCutoff>
+        <transmission>0</transmission>
+        <transparencyEnabled>true</transparencyEnabled>
+        <useAlphaDiscard>true</useAlphaDiscard>
+        <alphaTested>false</alphaTested>
+        <alphaModeFromContent>false</alphaModeFromContent>
+        <specularAntiAliasing>false</specularAntiAliasing>
+        <reflectiveType>NONE</reflectiveType>
+        <dielectricSpecular r="1" g="1" b="1" factor="1" ior="1.5" />
+        <refractiveType>NONE</refractiveType>
+        <RenderStates>
+            <State index="0">
+                <colourWrite r="true" g="true" b="true" a="true" />
+                <zBias>0</zBias>
+                <zUnits>0</zUnits>
+                <zFunc>LEQUAL</zFunc>
+                <tessControlPoints>4</tessControlPoints>
+                <cullMode>None</cullMode>
+                <fillMode>Solid</fillMode>
+                <frontFaceCCW>true</frontFaceCCW>
+                <scissorTestEnabled>false</scissorTestEnabled>
+                <depthTestEnabled>true</depthTestEnabled>
+                <depthWriteEnabled>false</depthWriteEnabled>
+                <stencilEnable>false</stencilEnable>
+                <stencilFailOp>KEEP</stencilFailOp>
+                <stencilPassOp>KEEP</stencilPassOp>
+                <stencilZFailOp>KEEP</stencilZFailOp>
+                <stencilFunc>NEVER</stencilFunc>
+                <stencilRef>0</stencilRef>
+                <stencilMask>4294967295</stencilMask>
+                <stencilWriteMask>4294967295</stencilWriteMask>
+            </State>
+        </RenderStates>
+        <RenderStateIndex>
+            <PerStagePass index="0" stage="0" pass="1" variant="0" />
+            <PerStagePass index="0" stage="0" pass="2" variant="0" />
+            <PerStagePass index="0" stage="2" pass="1" variant="0" />
+            <PerStagePass index="0" stage="2" pass="2" variant="0" />
+        </RenderStateIndex>
+        <texture>
+            <UNIT0>
+                <name>NeonFlame.png</name>
+                <path>Assets\Textures</path>
+                <usage>MULTIPLY</usage>
+                <srgb>true</srgb>
+                <Sampler>
+                    <id>1</id>
+                </Sampler>
+                <UseForGeometry>true</UseForGeometry>
+            </UNIT0>
+        </texture>
+        <SamplerDescriptors>
+            <Sampler index="1">
+                <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR" />
+                <Map U="REPEAT" V="REPEAT" W="REPEAT" />
+                <anisotropy>255</anisotropy>
+                <minLOD>-1000</minLOD>
+                <maxLOD>1000</maxLOD>
+                <biasLOD>0</biasLOD>
+                <borderColour>TRANSPARENT_BLACK_INT</borderColour>
+            </Sampler>
+        </SamplerDescriptors>
+    </Material>
+    <Lock__LoD__Level>0</Lock__LoD__Level>
+    <Visible>true</Visible>
+</RENDERING>
+<SELECTION />

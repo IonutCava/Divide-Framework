@@ -1,0 +1,11 @@
+<?xml version="1.0"?>
+<static>false</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-1.26834011" y="0.127742559" z="-0.440192908" />
+        <orientation x="-6.76812792" y="-4.5611577" z="-123.824921" />
+        <scale x="0.999998927" y="0.999999106" z="0.999999583" />
+    </Transform>
+</TRANSFORM>
+<NETWORKING />
+<BOUNDS />

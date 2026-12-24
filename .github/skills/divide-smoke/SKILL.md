@@ -12,7 +12,7 @@ Choose the smallest scene that exercises the change. Check its [project data](..
 | Project | Useful scenes |
 |---|---|
 | [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/Smoke/CameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
-| [Feature Tests](../../../Projects/Feature%20Tests/Scenes/) | `TestPhysics` and `TestNavigation` |
+| [Feature Tests](../../../Projects/Feature%20Tests/Scenes/) | `TestPhysics`, `TestNavigation` and `TestSceneBuilder`, which holds one of every node in the editor's add menu |
 | [Games](../../../Projects/Games/Scenes/) | `WarScene` for general coverage |
 
 ### Local emitter comparisons

@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<assets>assets.xml</assets>
+<musicPlaylist>musicPlaylist.xml</musicPlaylist>
+<vegetation>
+    <grassVisibility>1000</grassVisibility>
+    <treeVisibility>1000</treeVisibility>
+</vegetation>
+<wind>
+    <windDirX>1</windDirX>
+    <windDirZ>1</windDirZ>
+    <windSpeed>1</windSpeed>
+</wind>
+<options>
+    <visibility>1000</visibility>
+</options>
+<physics>
+    <gravity x="0" y="-9.81000042" z="0" />
+    <collisionStepsPerSecond>60</collisionStepsPerSecond>
+    <velocitySteps>10</velocitySteps>
+    <positionSteps>2</positionSteps>
+</physics>
+<camera>
+    <Player_Cam_0>
+        <reflectionPlane>
+            <normal x="0" y="0" z="0" />
+            <distance>0</distance>
+            <active>false</active>
+        </reflectionPlane>
+        <rotationAccumulator yaw="0" pitch="0" roll="0" />
+        <translationAccumulator forward="0" right="0" up="0" />
+        <pitchLimits enabled="false" min="0" max="0" />
+        <yawLimits enabled="false" min="0" max="0" />
+        <rollLimits enabled="false" min="0" max="0" />
+        <frustumLocked>false</frustumLocked>
+        <euler x="16" y="-0" z="0" />
+        <eye x="0" y="6" z="17" />
+        <orientation x="0.139173105" y="0" z="0" w="0.990268052" />
+        <aspectRatio>1.77777779</aspectRatio>
+        <zPlanes min="0.100000001" max="1000" />
+        <FoV>58.7155113</FoV>
+        <speedFactor turn="20" move="20" zoom="5" />
+        <yawFixed>true</yawFixed>
+        <pitchFixed>false</pitchFixed>
+        <rollFixed>false</rollFixed>
+        <rotationLocked>false</rotationLocked>
+        <movementLocked>false</movementLocked>
+        <maxRadius>10</maxRadius>
+        <minRadius>0.100000001</minRadius>
+        <curRadius>8</curRadius>
+        <cameraRotation x="0" y="0" z="0" />
+        <offsetDir x="0" y="0" z="1" />
+    </Player_Cam_0>
+</camera>
+<fog>
+    <fogDensity>0.0700000003</fogDensity>
+    <fogScatter>0.00700000022</fogScatter>
+    <fogColour r="0.699999988" g="0.699999988" b="0.800000012" />
+</fog>
+<lod>
+    <lodThresholds x="25" y="45" z="85" w="165" />
+</lod>
+<shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07" />
+<dayNight enabled="false">
+    <timeOfDay hour="14" minute="30" day="21" month="6" timeFactor="1" />
+    <location latitude="51.4544983" longitude="-2.58789992" />
+</dayNight>

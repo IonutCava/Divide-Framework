@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="4" z="4" />
+        <orientation x="-90" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NETWORKING />
+<SPOT_LIGHT>
+    <Cutoff__Angle>25</Cutoff__Angle>
+    <Outer__Cutoff__Angle>35</Outer__Cutoff__Angle>
+    <Direction x="0" y="-1" z="-5.96046519e-08" />
+    <Show__direction__cone>false</Show__direction__cone>
+    <Volumetric__Scattering>false</Volumetric__Scattering>
+    <Volumetric__Intensity>1</Volumetric__Intensity>
+    <Range>10</Range>
+    <Intensity>1</Intensity>
+    <Colour r="1" g="1" b="1" />
+    <Is__Shadow__Caster>false</Is__Shadow__Caster>
+    <Shadow__Source__Radius>0</Shadow__Source__Radius>
+    <Shadow__Bias>9.99999975e-05</Shadow__Bias>
+    <Shadow__Strength>1</Shadow__Strength>
+    <Light__Tag__Value>0</Light__Tag__Value>
+</SPOT_LIGHT>
+<BOUNDS />
