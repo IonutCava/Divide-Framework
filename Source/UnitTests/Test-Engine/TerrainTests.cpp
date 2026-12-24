@@ -34,6 +34,25 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A point on a trunk tells which tree mesh stands there", "[vegetation]" )
+    {
+        CHECK( NearestTrunk( {}, { 0.f, 0.f, 0.f } ) == nullptr );
+        VegetationData placement{};
+        placement._positionAndScale = float4{ 0.f, 0.f, 0.f, 1.f };
+        placement._data.x           = 4.f;
+        const auto thick = BuildTrunkCollider( placement, { 1.f, 6.f } );
+        placement._positionAndScale = float4{ 2.f, 0.f, 0.f, 1.f };
+        placement._data.x           = 7.f;
+        const auto thin = BuildTrunkCollider( placement, { 0.25f, 2.f } );
+        REQUIRE( thick.has_value() );
+        REQUIRE( thin.has_value() );
+        const std::array trunks{ *thick, *thin };
+        CHECK( NearestTrunk( trunks, { 1.f, 3.f, 0.f } )->_mesh == 4u );
+        CHECK( NearestTrunk( trunks, { 1.75f, 1.f, 0.f } )->_mesh == 7u );
+        CHECK( NearestTrunk( trunks, { 2.f, 2.f, 0.f } )->_mesh == 7u );
+        CHECK( NearestTrunk( trunks, { 0.f, 6.f, 0.f } )->_mesh == 4u );
+    }
+
     TEST_CASE( "Scaled tree trunks leave gaps within a static chunk", "[physics][jolt][vegetation]" )
     {
         platformInitRunListener::PlatformInit();

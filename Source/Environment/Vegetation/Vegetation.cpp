@@ -1523,7 +1523,7 @@ namespace Divide
         }
     };
 
-    VegetationInstance* Vegetation::findInstance( const U32 chunkID )
+    VegetationInstance* Vegetation::findInstance( const U32 chunkID ) const
     {
         {
             SharedLock<SharedMutex> r_lock( _instanceLock );
@@ -1585,10 +1585,27 @@ namespace Divide
         {
             return std::nullopt;
         }
-        return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+        return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius, to_U8( placement._data.x ) };
     }
 
-    std::span<const TrunkCollider> Vegetation::trunkColliders( const U32 chunkID )
+    const TrunkCollider* NearestTrunk( const std::span<const TrunkCollider> trunks, const float3& point ) noexcept
+    {
+        const TrunkCollider* nearest = nullptr;
+        F32 smallest = std::numeric_limits<F32>::max();
+        for ( const TrunkCollider& trunk : trunks )
+        {
+            const F32 up = std::clamp( point.y - trunk._centre.y, -trunk._halfCylinderHeight, trunk._halfCylinderHeight );
+            const F32 distance = std::abs( ( point - trunk._centre - WORLD_Y_AXIS * up ).length() - trunk._radius );
+            if ( distance < smallest )
+            {
+                smallest = distance;
+                nearest  = &trunk;
+            }
+        }
+        return nearest;
+    }
+
+    std::span<const TrunkCollider> Vegetation::trunkColliders( const U32 chunkID ) const
     {
         const VegetationInstance* instance = findInstance( chunkID );
         return instance != nullptr ? instance->trunkColliders() : std::span<const TrunkCollider>{};
