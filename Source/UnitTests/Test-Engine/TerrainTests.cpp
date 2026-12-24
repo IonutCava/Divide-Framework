@@ -78,6 +78,7 @@ namespace Divide
         ray._origin.z = 5.f;
         REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, std::span{ trunks }.first( 1u ), ray, result ) );
         CHECK( result.hit );
+        CHECK_FALSE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, {}, ray, result ) );
         CHECK( jolt.bodyCounts()._bodies == 0u );
     }
 

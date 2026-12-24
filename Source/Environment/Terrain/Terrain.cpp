@@ -1246,7 +1246,8 @@ void Terrain::postLoad(SceneGraphNode* sgn)
         vegetationNodeDescriptor._nodeHandle = FromSharedHandle( _vegetation );
         Util::StringFormatTo( vegetationNodeDescriptor._name, "Vegetation_chunk_{}", chunk->id() );
         vegetationNodeDescriptor._dataFlag = chunk->id();
-        vegParent->addChildNode( vegetationNodeDescriptor );
+        SceneGraphNode* chunkNode = vegParent->addChildNode( vegetationNodeDescriptor );
+        chunkNode->get<BoundsComponent>()->collisionsEnabled( false ); // the box covers the whole chunk
     }
 
     sgn->get<RenderingComponent>()->lockLoD(0u);
