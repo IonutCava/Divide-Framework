@@ -98,7 +98,10 @@ namespace Divide
             setMaterialTemplate( matTemp, vb->generateAttributeMap() );
         }
 
-        registerEditorFields( context );
+        if ( edges().has_value() )
+        {
+            registerEditorFields( context );
+        }
         return Object3D::load(context);
     }
 
