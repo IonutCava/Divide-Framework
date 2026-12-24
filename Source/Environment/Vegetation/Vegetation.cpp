@@ -777,6 +777,8 @@ namespace Divide
             return;
         }
 
+        DropSubmergedTrunks( instance->_trunkColliders, sceneState.waterBodies() );
+
         instance->_drawState._grassInstanceCount = to_U32( instance->_grassCandidates.size() );
         instance->_drawState._treeInstanceCount = to_U32( instance->_treeCandidates.size() );
 
@@ -1523,7 +1525,7 @@ namespace Divide
         }
     };
 
-    VegetationInstance* Vegetation::findInstance( const U32 chunkID )
+    VegetationInstance* Vegetation::findInstance( const U32 chunkID ) const
     {
         {
             SharedLock<SharedMutex> r_lock( _instanceLock );
@@ -1588,10 +1590,23 @@ namespace Divide
         return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
     }
 
-    std::span<const TrunkCollider> Vegetation::trunkColliders( const U32 chunkID )
+    void DropSubmergedTrunks( vector<TrunkCollider>& trunks, const std::span<const WaterBodyData> waterBodies )
+    {
+        dvd_erase_if( trunks, [waterBodies]( const TrunkCollider& trunk )
+        {
+            float3 treeBase = trunk._centre;
+            treeBase.y -= trunk._halfCylinderHeight + trunk._radius;
+            return std::ranges::any_of( waterBodies, [&treeBase]( const WaterBodyData& water )
+            {
+                return PointInsideWater( water, treeBase );
+            } );
+        } );
+    }
+
+    std::span<const TrunkCollider> Vegetation::trunkColliders( const U32 chunkID ) const
     {
         const VegetationInstance* instance = findInstance( chunkID );
-        return instance != nullptr ? instance->trunkColliders() : std::span<const TrunkCollider>{};
+        return instance != nullptr && instance->_initialized ? instance->trunkColliders() : std::span<const TrunkCollider>{};
     }
 
     void VegetationInstance::computeTransforms()

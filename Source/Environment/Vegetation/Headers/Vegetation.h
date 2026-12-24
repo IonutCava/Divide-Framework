@@ -86,6 +86,8 @@ struct VegetationData
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
 
+struct WaterBodyData;
+
 struct TrunkCollider
 {
     float3 _centre{};
@@ -94,6 +96,7 @@ struct TrunkCollider
 };
 
 [[nodiscard]] std::optional<TrunkCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
+void DropSubmergedTrunks( vector<TrunkCollider>& trunks, std::span<const WaterBodyData> waterBodies );
 
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
 {
@@ -398,7 +401,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void flushSceneData( SceneGraphNode* sgn, SceneState& sceneState ) override;
 
     void finalizeInstance(SceneGraphNode* sgn, const SceneState& sceneState);
-    [[nodiscard]] std::span<const TrunkCollider> trunkColliders( U32 chunkID );
+    [[nodiscard]] std::span<const TrunkCollider> trunkColliders( U32 chunkID ) const;
 
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
@@ -424,7 +427,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// Sets the chunk's node bounds from its instances, padded for the strongest wind and camera push seen so far.
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushFactor) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
-    [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
+    [[nodiscard]] VegetationInstance* findInstance(U32 chunkID) const;
     void applyWindAnimation();
 
    protected:
@@ -435,7 +438,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 
     vector<Str<256>> _treeMeshNames;
 
-    SharedMutex _instanceLock;
+    mutable SharedMutex _instanceLock;
     vector<std::pair<U32, VegetationInstance*>> _instances;
 
   private:
