@@ -247,6 +247,7 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **Jolt Physics:** https://github.com/jrouwe/JoltPhysics
 * **Luau:** https://luau.org
 * **Recast & Detour (RecastNavigation):** https://github.com/recastnavigation/recastnavigation
+* **LZ4** (navigation tile cache compression): https://github.com/lz4/lz4
 * **cppGOAP** (Prylis Inc.): https://github.com/cpowell/cppGOAP
 * **CurlNoise:** https://github.com/rajabala/CurlNoise
 * **Tileable Volume Noise:** https://github.com/sebh/TileableVolumeNoise

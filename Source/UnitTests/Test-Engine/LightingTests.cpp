@@ -2470,6 +2470,17 @@ namespace Divide
         CHECK((ShadowMap::WorldAOCullFlags() & to_base(CullOptions::KEEP_ANY_SIZE_CASTERS)) == 0u);
     }
 
+    TEST_CASE("A small empty parent does not hide a marked caster below it", "[lighting][shadows]")
+    {
+        const U16 defaults = to_base(CullOptions::DEFAULT_CULL_OPTIONS);
+        const U16 keepsMarked = defaults | to_base(CullOptions::KEEP_ANY_SIZE_CASTERS);
+
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, true, false));
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, false, true));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(keepsMarked, false, false));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(defaults, true, true));
+    }
+
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")
     {
         Camera camera{ "cascade-direction-test", Camera::Mode::STATIC };
