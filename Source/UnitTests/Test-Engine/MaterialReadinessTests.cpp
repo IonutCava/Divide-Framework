@@ -454,7 +454,7 @@ namespace Divide
         CHECK( MaterialTestAccess::FallbackSlots( extraDefineProgram ) == 0u );
     }
 
-    TEST_CASE( "Shared COMPUTE_TBN follows extra shader defines merged into the program", "[materials][shader]" )
+    TEST_CASE( "Standard display materials select TBN and mesh relief independently", "[materials][shader][parallax]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -505,6 +505,43 @@ namespace Divide
             return hasGlobalDefine( descriptor, "USE_NORMALMAP_TEXTURE" );
         };
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+
+        SECTION( "Height alone enables opted-in display passes and never shadow or reflection passes" )
+        {
+            SCOPE_EXIT
+            {
+                MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, false );
+            };
+            const auto marches = [material, &hasGlobalDefine]( const RenderStagePass pass )
+            {
+                ShaderProgramDescriptor descriptor = InputProgram( false, "material.glsl" );
+                if ( pass._stage == RenderStage::SHADOW )
+                {
+                    descriptor = InputProgram( false, "depthPass.glsl", "Shadow.VSM" );
+                }
+                else if ( pass._passType == RenderPassType::PRE_PASS )
+                {
+                    descriptor = InputProgram( false, "depthPass.glsl", "PrePass" );
+                }
+                MaterialTestAccess::ComputeShaderDefines( *material, descriptor, pass );
+                const bool enabled = hasGlobalDefine( descriptor, "MESH_POM" );
+                if ( enabled )
+                {
+                    CHECK( hasGlobalDefine( descriptor, "USE_HEIGHTMAP_TEXTURE" ) );
+                }
+                return enabled;
+            };
+            material->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+            CHECK_FALSE( marches( colourPass ) );
+            MaterialTestAccess::SetTexturePresence( *material, TextureSlot::HEIGHTMAP, true );
+            CHECK( marches( colourPass ) );
+            CHECK( marches( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
+            CHECK_FALSE( marches( { RenderStage::REFLECTION, RenderPassType::MAIN_PASS } ) );
+            CHECK_FALSE( marches( { RenderStage::SHADOW, RenderPassType::MAIN_PASS } ) );
+            material->properties().bumpMethod( BumpMethod::NORMAL );
+            CHECK_FALSE( marches( colourPass ) );
+            return;
+        }
 
         material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
         ShaderProgramDescriptor sharedProgram = MaterialProgram( "customVertex.glsl", "material.glsl" );
@@ -1054,6 +1091,25 @@ namespace Divide
         constexpr std::string_view small = "P5\n1 1\n255\nA";
         REQUIRE( writeFile( directory, "large.pgm", large.data(), large.size(), FileType::BINARY ) == FileError::NONE );
         REQUIRE( writeFile( directory, "small.pgm", small.data(), small.size(), FileType::BINARY ) == FileError::NONE );
+        // XML must preserve the authored operation when populating an empty slot.
+        {
+            XML::Document input;
+            const XML::Node node = input.root().appendChild( "Material" );
+            node.appendChild( "version" ).setValue( 1u );
+            const XML::Node slotNode = node.appendChild( "texture" ).appendChild( "UNIT0" );
+            slotNode.appendChild( "path" ).setText( directory.fileSystemPath().string() );
+            slotNode.appendChild( "name" ).setText( "large.pgm" );
+            slotNode.appendChild( "usage" ).setText( "REPLACE" );
+            Material loaded{ ResourceDescriptor<Material>{ "empty-slot-xml" } };
+            SCOPE_EXIT { loaded.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+            loaded.loadFromXML( node );
+            REQUIRE( loaded.getTexture( TextureSlot::UNIT0 ) != INVALID_HANDLE<Texture> );
+            XML::Document saved;
+            const XML::Node output = saved.root().appendChild( "Material" );
+            loaded.saveToXML( output );
+            CHECK( output.child( "texture" ).child( "UNIT0" ).child( "usage" ).text() == "REPLACE" );
+        }
+
         ResourceDescriptor<Texture> descriptor{ "terrain-helpers" };
         descriptor.assetLocation( directory );
         const bool incompatible = GENERATE( false, true );

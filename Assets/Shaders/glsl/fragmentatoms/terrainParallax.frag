@@ -78,25 +78,29 @@ float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 #define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) terrainHeight( UV, DX, DY )
 #include "parallaxMarch.cmn"
 
-const float TERRAIN_POM_END = min( 12.f, TERRAIN_FINE_RADIUS );
+float terrainParallaxEnd()
+{
+    return min( dvd_ParallaxQuality == 2 ? 12.f : 8.f, TERRAIN_FINE_RADIUS );
+}
 
 bool terrainNeedsRay( vec3 eyeWV, float submerged, uint ring )
 {
-    return ring == 0u && submerged < 1.f && dot( eyeWV, eyeWV ) < TERRAIN_POM_END * TERRAIN_POM_END;
+    const float endDistance = terrainParallaxEnd();
+    return dvd_ParallaxQuality > 0 && ring == 0u && submerged < 1.f && dot( eyeWV, eyeWV ) < endDistance * endDistance;
 }
 
 #if defined( TERRAIN_POM )
 vec2 marchTerrainUV( vec2 baseUV, vec2 uvDx, vec2 uvDy, vec3 viewTS, float fade )
 {
     const int  MIN_STEPS = 2;
-    const int  MAX_STEPS = 5;
+    const int  MAX_STEPS = dvd_ParallaxQuality == 2 ? 5 : 3;
     ParallaxRay ray;
     ray._uvBounds  = vec4( 0.f );
     ray._uv        = baseUV;
     ray._shift     = ParallaxShiftUV( viewTS, vec2( 1.f ), 0.025f * fade * smoothstep( 0.f, 0.3f, viewTS.z ) );
     ray._curvature = vec2( 0.f );
     ray._steps     = ParallaxStepCount( viewTS.z, fade, MIN_STEPS, MAX_STEPS );
-    ray._flags     = PARALLAX_FLAG_REFINE;
+    ray._flags     = dvd_ParallaxQuality == 2 ? PARALLAX_FLAG_REFINE : 0u;
 
     // At grazing angles adjacent samples can be many texels apart. Filter height over that interval
     // using the continuous step count so the mip level does not jump when the march rounds it.
@@ -132,7 +136,8 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 #if defined( TERRAIN_POM )
     if ( eyeTS.z > 0.f )
     {
-        fade = ParallaxDistanceFade( distanceToEye, TERRAIN_POM_END / 3.f, TERRAIN_POM_END ) * ( 1.f - submerged );
+        const float endDistance = terrainParallaxEnd();
+        fade = ParallaxDistanceFade( distanceToEye, endDistance / 3.f, endDistance ) * ( 1.f - submerged );
     }
 #endif
     float blend = 0.f;

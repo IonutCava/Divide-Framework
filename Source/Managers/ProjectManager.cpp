@@ -855,7 +855,10 @@ namespace Divide
         const Angle::DEGREES_F sunAzimuth     = Angle::to_DEGREES( activeScene->getCurrentSunDetails().azimuth );
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
-        sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
+        sceneData->appData( _elapsedGameTimeMS,
+                            _elapsedAppTimeMS,
+                            gfx.materialDebugFlag(),
+                            parent().platformContext().config().rendering.parallax.quality );
 
         FogDetails fog = activeScene->state()->renderState().fogDetails();
         fog._colourSunScatter.rgb = sunColour;

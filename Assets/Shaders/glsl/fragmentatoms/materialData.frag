@@ -76,6 +76,18 @@ vec3 slotUV(in vec3 uv, in uint slot) {
 #define SLOT_UV(UV, SLOT) (UV)
 #endif //USE_SECOND_UV || USE_TEXTURE_TRANSFORM
 
+#if defined( MESH_POM )
+#include "meshParallax.frag"
+void prepareMeshParallax()
+{
+    const vec2 heightUV = SLOT_UV( vec3( VAR._texCoord, 0.f ), TEXTURE_SLOT_HEIGHTMAP ).xy;
+    g_meshHitPixels = meshHitPixels( heightUV, VAR._vertexWV.xyz, dvd_ParallaxFactor( MATERIAL_IDX ) );
+}
+#define SAMPLE_MATERIAL_SLOT sampleMeshSlot
+#else
+#define SAMPLE_MATERIAL_SLOT texture
+#endif
+
 #if defined(USE_TRANSMISSION)
 // KHR_materials_transmission factor. Its section follows the header, the transforms, and any dielectric specular entry (MaterialExtensions::BuildBlock).
 // Until the block is built the material points at the empty header at offset 0, whose feature bits are clear
@@ -184,24 +196,24 @@ void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OM
 void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OMR) {
 #if !defined(NO_OCCLUSION_TEX) && defined(USE_OCCLUSION_TEXTURE)
     if (texOps.x != TEX_NONE) {
-        OMR.r = texture(texOcclusion, SLOT_UV(uv, TEXTURE_SLOT_OCCLUSION)).r;
+        OMR.r = SAMPLE_MATERIAL_SLOT(texOcclusion, SLOT_UV(uv, TEXTURE_SLOT_OCCLUSION)).r;
     }
 #endif //!NO_OCCLUSION_TEX && USE_OCCLUSION_TEXTURE
 #if defined(USE_METALNESS_TEXTURE)
     if (usePacked) {
-        OMR.gb *= texture(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).bg;
+        OMR.gb *= SAMPLE_MATERIAL_SLOT(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).bg;
     }
     else 
 #endif //USE_METALNESS_TEXTURE
     {
 #if !defined(NO_METALNESS_TEX) && defined(USE_METALNESS_TEXTURE)
         if (texOps.y != TEX_NONE) {
-            OMR.g = texture(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).r;
+            OMR.g = SAMPLE_MATERIAL_SLOT(texMetalness, SLOT_UV(uv, TEXTURE_SLOT_METALNESS)).r;
         }
 #endif //NO_METALNESS_TEX && USE_METALNESS_TEXTURE
 #if !defined(NO_ROUGHNESS_TEX) && defined(USE_ROUGHNESS_TEXTURE)
         if (texOps.z != TEX_NONE) {
-            OMR.b = texture(texRoughness, SLOT_UV(uv, TEXTURE_SLOT_ROUGHNESS)).r;
+            OMR.b = SAMPLE_MATERIAL_SLOT(texRoughness, SLOT_UV(uv, TEXTURE_SLOT_ROUGHNESS)).r;
         }
 #endif //!NO_ROUGHNESS_TEX && USE_ROUGHNESS_TEXTURE
     }
@@ -241,7 +253,7 @@ vec4 getSpecular(in NodeMaterialData matData, in vec3 uv) {
 #if defined(USE_SPECULAR_TEXTURE)
     const uint texOp = dvd_TexOpSpecular(matData);
     if (texOp != TEX_NONE) {
-        specData = ApplyTexOperation(specData, texture(texSpecular, SLOT_UV(uv, TEXTURE_SLOT_SPECULAR)), texOp);
+        specData = ApplyTexOperation(specData, SAMPLE_MATERIAL_SLOT(texSpecular, SLOT_UV(uv, TEXTURE_SLOT_SPECULAR)), texOp);
     }
 #endif //USE_SPECULAR_TEXTURE
 
@@ -258,7 +270,7 @@ vec3 getEmissiveColour(in NodeMaterialData matData, in vec3 uv) {
     if (texOp != TEX_NONE)
     {
         // The emissive colour is the factor of the texture, as in glTF. It may exceed one to make the texture bloom.
-        return texture(texEmissive, SLOT_UV(uv, TEXTURE_SLOT_EMISSIVE)).rgb * dvd_EmissiveColour(matData);
+        return SAMPLE_MATERIAL_SLOT(texEmissive, SLOT_UV(uv, TEXTURE_SLOT_EMISSIVE)).rgb * dvd_EmissiveColour(matData);
     }
 #endif //USE_EMISSIVE_TEXTURE
 
@@ -394,12 +406,12 @@ vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
 
 #if defined(USE_UNIT0_TEXTURE)
     if (texOps.x != TEX_NONE) {
-        colour = ApplyTexOperation(colour, texture(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)), texOps.x);
+        colour = ApplyTexOperation(colour, SAMPLE_MATERIAL_SLOT(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)), texOps.x);
     }
 #endif //USE_UNIT0_TEXTURE
 #if defined(USE_UNIT1_TEXTURE)
     if (texOps.y != TEX_NONE) {
-        colour = ApplyTexOperation(colour, texture(texDiffuse1, SLOT_UV(uv, TEXTURE_SLOT_UNIT1)), texOps.y);
+        colour = ApplyTexOperation(colour, SAMPLE_MATERIAL_SLOT(texDiffuse1, SLOT_UV(uv, TEXTURE_SLOT_UNIT1)), texOps.y);
     }
 #endif //USE_UNIT1_TEXTURE
 #if defined(USE_VERTEX_COLOUR)
@@ -416,13 +428,13 @@ float getMaterialAlpha(in NodeMaterialData data, in vec3 uv)
 #if defined(USE_OPACITY_TEXTURE)
     if (dvd_TexOpOpacity(data) != TEX_NONE)
     {
-        return dvd_UseOpacityAlphaChannel(data) ? texture(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).a : texture(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).r;
+        return dvd_UseOpacityAlphaChannel(data) ? SAMPLE_MATERIAL_SLOT(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).a : SAMPLE_MATERIAL_SLOT(texOpacityMap, SLOT_UV(uv, TEXTURE_SLOT_OPACITY)).r;
     }
 #endif //USE_OPACITY_TEXTURE
 #if defined(USE_UNIT0_TEXTURE)
     if (dvd_UseAlbedoTextureAlphaChannel(data) && dvd_TexOpUnit0(data) != TEX_NONE)
     {
-        return texture(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)).a;
+        return SAMPLE_MATERIAL_SLOT(texDiffuse0, SLOT_UV(uv, TEXTURE_SLOT_UNIT0)).a;
     }
     // A replacing texture discards the base colour, alpha included
     if (dvd_TexOpUnit0(data) == TEX_REPLACE)
@@ -457,11 +469,11 @@ vec4 getAlbedo(in NodeMaterialData data, in vec3 uv)
 
 #if defined(MAIN_DISPLAY_PASS)
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f);
 }
 
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
-    const vec3 normalMap = 2.f * texture(tex, uv).rgb - 1.f;
+    const vec3 normalMap = 2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f;
     const float normalMap_Mip = textureQueryLod(tex, uv.xy).x;
     const float normalMap_Length = length(normalMap);
 
@@ -475,11 +487,11 @@ vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) 
 }
 #else //MAIN_DISPLAY_PASS
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv) {
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f);
 }
 vec3 getNormalMap(in sampler2DArray tex, in vec3 uv, out float normalVariation) {
     normalVariation = 0.f;
-    return normalize(2.f * texture(tex, uv).rgb - 1.f);
+    return normalize(2.f * SAMPLE_MATERIAL_SLOT(tex, uv).rgb - 1.f);
 }
 #endif //MAIN_DISPLAY_PASS
 
