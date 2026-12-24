@@ -494,6 +494,8 @@ private:
     RenderQueue_uptr _renderQueue{nullptr};
     LightDataBinding _lightDataBinding{};
     UniformDataSnapshots _occlusionSnapshots;
+    /// Recorded draws read these copies of their packages' uniforms, which later player passes prepare again
+    UniformDataSnapshots _drawSnapshots;
     RenderBin::SortedQueues _sortedQueues{};
     DrawCommandContainer _drawCommands{};
     RenderQueuePackages _renderQueuePackages{};
