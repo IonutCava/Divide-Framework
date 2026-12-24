@@ -949,9 +949,16 @@ namespace Divide
         material->baseShaderData( shaderData );
         material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
-        // Wind-animated leaf cards would swim through world-space decal boxes
-        material->addShaderDefine( "NO_DECALS" );
-        material->properties().decalLayerMask( 0u );
+        if ( material->hasTransparency() )
+        {
+            // Wind-animated leaf cards would swim through world-space decal boxes
+            material->addShaderDefine( "NO_DECALS" );
+            material->properties().decalLayerMask( 0u );
+        }
+        else if ( !material->properties().decalLayerMaskAuthored() )
+        {
+            material->properties().decalLayerMask( Config::Decals::VEGETATION_LAYER_MASK );
+        }
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );

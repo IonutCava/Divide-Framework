@@ -1032,6 +1032,12 @@ TEST_CASE( "Material decal masks default per skinning mode until set explicitly"
     CHECK( properties.decalLayerMask() == 0x5u );
 }
 
+TEST_CASE( "Decals reach solid vegetation only if their definition asks for it", "[decals]" )
+{
+    CHECK( ( DefinitionAsset{}._definition._projectsOntoMask & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
+    CHECK( ( Material::Properties{}.decalLayerMask() & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
+}
+
 TEST_CASE( "Material XML keeps inherited decal masks inherited", "[decals]" )
 {
     Material inherited{ ResourceDescriptor<Material>{ "decal-mask-inherited-xml-test" } };
