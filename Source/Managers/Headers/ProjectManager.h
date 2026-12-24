@@ -322,7 +322,6 @@ namespace Divide
         void mouseMovedExternally( const Input::MouseMoveEvent& arg );
 
         PROPERTY_R_IW(ProjectIDs, availableProjects);
-        PROPERTY_R(Project_uptr, activeProject, nullptr);
 
         [[nodiscard]] const PlatformContext& platformContext() const noexcept;
         [[nodiscard]]       PlatformContext& platformContext()       noexcept;
@@ -342,6 +341,8 @@ namespace Divide
         /// A deactivated scene's queued adds would land in slots its next activation hands out again
         void dropQueuedPlayerAdds( const Scene* parentScene );
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
+
+        [[nodiscard]] bool resetSelection( Scene* scene, PlayerIndex idx, bool resetIfLocked );
 
         void waitForSaveTask();
 
@@ -402,6 +403,8 @@ namespace Divide
         vector<SceneGraphNode*> _committedSelection;
         VisibleNodeList<> _recentlyRenderedNodes;
 
+        // Destroyed first: unloading its scenes uses the members above
+        PROPERTY_R(Project_uptr, activeProject, nullptr);
     };
 
     namespace Attorney
@@ -457,6 +460,11 @@ namespace Divide
             static void removePlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
             {
                 manager.removePlayer( parentScene, playerNode, queue );
+            }
+
+            static void clearSelection( Divide::ProjectManager& manager, Scene* scene, const PlayerIndex idx )
+            {
+                DIVIDE_EXPECTED_CALL( manager.resetSelection( scene, idx, true ) );
             }
 
             friend class Divide::Scene;
