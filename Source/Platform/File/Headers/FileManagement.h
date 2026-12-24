@@ -212,6 +212,9 @@ struct DirectoryEntry
 [[nodiscard]] FileError getCanonicalPath(const ResourcePath& path, ResourcePath& canonicalOut);
 /// True if both paths name the same existing file or directory
 [[nodiscard]] bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs);
+/// The same for two spellings that differ only in what the platform's file systems ignore by default: the letter case on Windows
+/// and macOS. Only ASCII letters are covered. Does not touch the disk
+[[nodiscard]] U64 filePathKey( std::string_view filePath ) noexcept;
 
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePathAndName);
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePath, std::string_view fileName);
