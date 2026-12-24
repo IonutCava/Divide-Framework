@@ -117,6 +117,7 @@ SceneGraphNode* Mesh::addSubMeshNode(SceneGraphNode* rootMeshNode, SceneGraphNod
     subMeshDescriptor._instanceCount = rootMeshNode->instanceCount();
     subMeshDescriptor._nodeHandle = FromSharedHandle( meshData._mesh );
     subMeshDescriptor._componentMask = normalMask;
+    subMeshDescriptor._persistOnReset = true;
 
     if (rootMeshNode->HasComponents(ComponentType::SELECTION))
     {
