@@ -729,7 +729,8 @@ namespace Divide
         if ( i < Config::MAX_LOCAL_PLAYER_COUNT )
         {
             players[i] = std::make_shared<Player>( to_U8( i ) );
-            players[i]->camera()->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
+            const Camera& defaultCamera = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+            players[i]->camera()->fromCamera( defaultCamera );
             players[i]->camera()->setGlobalAxis(true, false, false);
 
             {
@@ -738,6 +739,8 @@ namespace Divide
                 if ( XML::readXML( sceneDataFile, document ) )
                 {
                     players[i]->camera()->loadFromXML( document.root() );
+                    // The scene may have been saved in a window of another shape
+                    ResizePerspectiveCamera( *players[i]->camera(), defaultCamera.snapshot()._aspectRatio );
                 }
             }
 

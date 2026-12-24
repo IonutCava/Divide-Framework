@@ -4,6 +4,7 @@
 
 #include "Core/Headers/RenderResolution.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Utility/Headers/XMLParser.h"
 
 namespace Divide
 {
@@ -68,5 +69,25 @@ namespace Divide
 
         CHECK( F32{ added.getHorizontalFoV() } == Catch::Approx( 110.f ) );
         CHECK( F32{ added.snapshot()._fov } == Catch::Approx( F32{ saved.snapshot()._fov } ) );
+    }
+
+    TEST_CASE( "A saved camera takes the shape of the window and sees equally wide in it", "[camera][fov]" )
+    {
+        constexpr F32 ULTRAWIDE = 21.f / 9.f;
+        const float2 zPlanes{ 0.1f, 1000.f };
+        Camera source{ "saved-window", Camera::Mode::FREE_FLY };
+        source.setProjection( 1.77f, 60.f, zPlanes );
+        XML::Document document{};
+        source.saveToXML( document.root() );
+
+        Camera loaded{ "saved-window", Camera::Mode::FREE_FLY };
+        loaded.setProjection( ULTRAWIDE, 45.f, zPlanes );
+        loaded.loadFromXML( document.root() );
+        ResizePerspectiveCamera( loaded, ULTRAWIDE );
+
+        CHECK( loaded.snapshot()._aspectRatio == ULTRAWIDE );
+        CHECK( F32{ loaded.getHorizontalFoV() } == Catch::Approx( F32{ source.getHorizontalFoV() } ) );
+        const mat4<F32>& projection = loaded.projectionMatrix();
+        CHECK( std::abs( projection.mat[5] / projection.mat[0] ) == Catch::Approx( ULTRAWIDE ) );
     }
 } // namespace Divide
