@@ -2,8 +2,20 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderResolution.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "Dynamics/Entities/Units/Headers/Player.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Scenes/Headers/Scene.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Utility/Headers/XMLParser.h"
 
 namespace Divide
@@ -11,6 +23,32 @@ namespace Divide
     namespace
     {
         constexpr F32 WIDESCREEN = 16.f / 9.f;
+        constexpr F32 ULTRAWIDE = 21.f / 9.f;
+
+        class PlayerScene final : public Scene
+        {
+          public:
+            PlayerScene( PlatformContext& context, Project& project )
+                : Scene( context, project, SceneEntry{ ._name = "PlayerScene" } )
+            {
+                sceneGraph()->load();
+            }
+
+            ~PlayerScene() override
+            {
+                // Destroying a node resets the selection of every player left, which needs an active project
+                _scenePlayers.fill( nullptr );
+                sceneGraph()->unload();
+            }
+
+            [[nodiscard]] const Camera& addPlayer()
+            {
+                const U8 slot = playerCount();
+                addPlayerInternal( false );
+                REQUIRE( _scenePlayers[slot] != nullptr );
+                return *_scenePlayers[slot]->camera();
+            }
+        };
     }
 
     TEST_CASE( "Field of view converts between horizontal and vertical through the tangent", "[camera][fov]" )
@@ -73,7 +111,6 @@ namespace Divide
 
     TEST_CASE( "A saved camera takes the shape of the window and sees equally wide in it", "[camera][fov]" )
     {
-        constexpr F32 ULTRAWIDE = 21.f / 9.f;
         const float2 zPlanes{ 0.1f, 1000.f };
         Camera source{ "saved-window", Camera::Mode::FREE_FLY };
         source.setProjection( 1.77f, 60.f, zPlanes );
@@ -83,11 +120,100 @@ namespace Divide
         Camera loaded{ "saved-window", Camera::Mode::FREE_FLY };
         loaded.setProjection( ULTRAWIDE, 45.f, zPlanes );
         loaded.loadFromXML( document.root() );
-        ResizePerspectiveCamera( loaded, ULTRAWIDE );
+        Camera view{ "view", Camera::Mode::FREE_FLY };
+        view.setProjection( ULTRAWIDE, 45.f, zPlanes );
+        FitSavedCamera( loaded, view );
 
         CHECK( loaded.snapshot()._aspectRatio == ULTRAWIDE );
         CHECK( F32{ loaded.getHorizontalFoV() } == Catch::Approx( F32{ source.getHorizontalFoV() } ) );
         const mat4<F32>& projection = loaded.projectionMatrix();
         CHECK( std::abs( projection.mat[5] / projection.mat[0] ) == Catch::Approx( ULTRAWIDE ) );
+    }
+
+    TEST_CASE( "A saved camera without a usable shape takes shape and field of view from the window", "[camera][fov]" )
+    {
+        const float2 zPlanes{ 0.1f, 1000.f };
+        Camera view{ "view", Camera::Mode::FREE_FLY };
+        view.setProjection( WIDESCREEN, 60.f, zPlanes );
+
+        for ( const F32 aspectRatio : { 0.f, -1.77f } )
+        {
+            CAPTURE( aspectRatio );
+            Camera loaded{ "broken-shape", Camera::Mode::FREE_FLY };
+            loaded.setProjection( ULTRAWIDE, 45.f, zPlanes );
+            XML::Document document{};
+            loaded.saveToXML( document.root() );
+            document.root().child( "camera" ).child( "broken-shape" ).child( "aspectRatio" ).setValue( aspectRatio );
+            loaded.loadFromXML( document.root() );
+            REQUIRE_FALSE( loaded.snapshot()._aspectRatio > 0.f );
+            FitSavedCamera( loaded, view );
+
+            CHECK( loaded.snapshot()._aspectRatio == WIDESCREEN );
+            CHECK( F32{ loaded.snapshot()._fov } == 60.f );
+        }
+    }
+
+    TEST_CASE( "A player joins a scene with a camera in the shape of the window", "[camera][fov][scene]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        context.config().rendering.decals.enabled = false;
+
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        std::atomic_uint loadTasks{ 0u };
+        Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+        WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+        SCOPE_EXIT
+        {
+            Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+            ResourceCache::OnFrameStart();
+        };
+
+        Camera::InitPool();
+        SCOPE_EXIT { Camera::DestroyPool(); };
+
+        const ResourcePath projects = Paths::g_projectsLocation;
+        const ResourcePath folder = getTemporaryDirectory() / ( "divide-player-camera-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        Paths::g_projectsLocation = folder;
+        SCOPE_EXIT
+        {
+            Paths::g_projectsLocation = projects;
+            const FileError removed = removeDirectory( folder );
+            DIVIDE_UNUSED( removed );
+        };
+
+        const float2 zPlanes{ 0.1f, 1000.f };
+        Project project{ *kernel.projectManager(), ProjectID{ ._name = "PlayerCameraTest" } };
+        Camera saved{ "Player_Cam_0", Camera::Mode::FREE_FLY };
+        saved.setProjection( 1.77f, 60.f, zPlanes );
+        XML::Document document{};
+        saved.saveToXML( document.root() );
+        REQUIRE( createDirectory( Scene::GetSceneRootFolder( project ) ) == FileError::NONE );
+        REQUIRE( XML::writeXML( Scene::GetSceneRootFolder( project ) / "PlayerScene.xml", document ) );
+
+        Camera& window = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+        window.setProjection( ULTRAWIDE, 45.f, zPlanes );
+
+        PlayerScene scene{ context, project };
+        const Camera& first = scene.addPlayer();
+        CHECK( first.snapshot()._aspectRatio == ULTRAWIDE );
+        CHECK( F32{ first.getHorizontalFoV() } == Catch::Approx( F32{ saved.getHorizontalFoV() } ) );
+
+        const Camera& second = scene.addPlayer();
+        CHECK( second.snapshot()._aspectRatio == ULTRAWIDE );
+        CHECK( F32{ second.snapshot()._fov } == Catch::Approx( 45.f ) );
     }
 } // namespace Divide
