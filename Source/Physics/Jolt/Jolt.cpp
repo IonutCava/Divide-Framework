@@ -39,6 +39,7 @@ JPH_SUPPRESS_WARNING_PUSH
 JPH_SUPPRESS_WARNING_POP
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -2901,8 +2902,8 @@ namespace Divide
         // Jolt aborting.
         _allocator = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>( to_U32( scratchBytes ) );
 
-        // hardware_concurrency() may return 0; never underflow the worker count.
-        const U32 hwThreads = std::max(2u, std::thread::hardware_concurrency());
+        // At least one worker, also on a single core
+        const U32 hwThreads = std::max(2u, Runtime::logicalCoreCount());
         _threadPool = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs,
                                                                  JPH::cMaxPhysicsBarriers,
                                                                  to_I32(hwThreads - 1u));
