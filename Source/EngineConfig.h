@@ -322,6 +322,8 @@ namespace Navigation
     constexpr U32 PARALLEL_GEOMETRY_VERTEX_THRESHOLD = 32u * 1024u;
     /// Vertices or triangles processed per task when capturing geometry in parallel
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
+    /// LZ4 HC level for baked tile cache layers. Decoding speed does not depend on it; higher levels bake slower and store less
+    constexpr I32 TILE_CACHE_LZ4HC_LEVEL = 9;
 } // namespace Navigation
 
 namespace TextureCache
