@@ -1342,6 +1342,7 @@ namespace
 {
     /// A pass can drop nodes that are too small to matter to it. An animated submesh is one part of a character, and its
     /// box is only as large as its current pose, so the whole character's size decides for all of its parts.
+    /// An attachment that is a model of its own, such as a weapon, goes by its own size.
     [[nodiscard]] bool IsBelowSizeLimit( const SceneGraphNode& node, const BoundingBox& bounds, const F32 minExtent ) noexcept
     {
         if ( bounds.getExtent().maxComponent() >= std::max( minExtent, 0.f ) )
