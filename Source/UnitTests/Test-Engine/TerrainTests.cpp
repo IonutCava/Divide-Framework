@@ -3,10 +3,12 @@
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
 
+#include <chrono>
 #include <sstream>
 
 namespace Divide
@@ -573,6 +575,64 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
     }
 
+    TEST_CASE( "World positions map to the terrain's own width and depth", "[terrain]" )
+    {
+        const float2 centre{ 10.f, -20.f };
+        const vec2<U16> size{ 200u, 100u };
+        const TerrainLayerMap map{ vector<U8>{ 0u, 1u, 2u, 3u }, 2u };
+        const auto layerAt = [&centre, &size, &map]( const F32 x, const F32 z )
+        {
+            const float2 uv = TerrainMapCoordinates( { x, z }, centre, size );
+            return map.at( uv.x, uv.y );
+        };
+        const float2 uv = TerrainMapCoordinates( { 60.f, 5.f }, centre, size );
+        CHECK( uv.x == Catch::Approx( 0.75f ) );
+        CHECK( uv.y == Catch::Approx( 0.75f ) );
+        CHECK( layerAt( -80.f, -60.f ) == 0u );
+        CHECK( layerAt( 100.f, -60.f ) == 1u );
+        CHECK( layerAt( -80.f, 20.f ) == 2u );
+        CHECK( layerAt( 100.f, 20.f ) == 3u );
+        CHECK( layerAt( 10.f, 31.f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( layerAt( 111.f, -20.f ) == TerrainLayerMap::NO_LAYER );
+    }
+
+    TEST_CASE( "A terrain looks up texture layers only if its descriptor asks for it", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const ResourcePath source = Paths::g_heightmapLocation / "main";
+        const ResourcePath folder = getTemporaryDirectory() / Util::StringFormat( "divide-terrain-{}", std::chrono::steady_clock::now().time_since_epoch().count() );
+        REQUIRE( createDirectory( folder ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( folder ) == FileError::NONE );
+        };
+        REQUIRE( copyFile( source, "alpha_maps.xml", folder, "alpha_maps.xml", true ) == FileError::NONE );
+
+        const auto loadDescriptor = [&source, &folder]( const std::optional<bool> layerLookup )
+        {
+            XML::Document file;
+            REQUIRE( XML::readXML( source / "descriptor.xml", file ) );
+            if ( layerLookup.has_value() )
+            {
+                file.root().child( "alphaMaps" ).setAttribute( "layerLookup", *layerLookup );
+            }
+            REQUIRE( XML::writeXML( folder / "descriptor.xml", file ) );
+
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "descriptor", folder.string().c_str() );
+            TerrainDescriptor descriptor{};
+            Init( descriptor, "TerrainLayerLookup" );
+            REQUIRE( LoadFromXML( descriptor, node.root(), "TerrainLayerLookup" ) );
+            return descriptor;
+        };
+        const TerrainDescriptor missing = loadDescriptor( std::nullopt );
+        const TerrainDescriptor enabled = loadDescriptor( true );
+        CHECK_FALSE( missing._layerLookup );
+        CHECK_FALSE( loadDescriptor( false )._layerLookup );
+        CHECK( enabled._layerLookup );
+        CHECK( GetHash( missing ) != GetHash( enabled ) );
+    }
+
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
     {
         const auto addGrassMap = []( const XML::Node& node, const std::string& file, const I32 mask )
@@ -781,5 +841,25 @@ namespace Divide
 
         CHECK( VegetationGrassReach( grassExtents, 1.f, 0.5f, 0.9f ) > VegetationGrassReach( grassExtents, 1.f, wind.x, wind.y ) );
         CHECK( VegetationTreeReach( cullRadius, 1.f, 0.5f, 0.9f ) > VegetationTreeReach( cullRadius, 1.f, wind.x, wind.y ) );
+    }
+
+    TEST_CASE( "A terrain knows the texture layer that covers most of each place", "[terrain]" )
+    {
+        std::array<FColour4, 2> weights{ FColour4{ 10.f, 40.f, 40.f, 0.f }, FColour4{ 0.f, 0.f, 0.f, 30.f } };
+        CHECK( TerrainDominantLayer( weights ) == 1u );
+        weights[1].a = 41.f;
+        CHECK( TerrainDominantLayer( weights ) == 7u );
+        weights.fill( FColour4{ 0.f, 0.f, 0.f, 0.f } );
+        CHECK( TerrainDominantLayer( weights ) == TerrainLayerMap::NO_LAYER );
+
+        const TerrainLayerMap map{ vector<U8>{ 0u, 1u, 2u, 3u }, 2u };
+        CHECK( map.at( 0.f, 0.f ) == 0u );
+        CHECK( map.at( 0.49f, 0.49f ) == 0u );
+        CHECK( map.at( 0.51f, 0.f ) == 1u );
+        CHECK( map.at( 0.f, 0.51f ) == 2u );
+        CHECK( map.at( 1.f, 1.f ) == 3u );
+        CHECK( map.at( -0.01f, 0.5f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( map.at( 0.5f, 1.01f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( TerrainLayerMap{}.at( 0.5f, 0.5f ) == TerrainLayerMap::NO_LAYER );
     }
 }

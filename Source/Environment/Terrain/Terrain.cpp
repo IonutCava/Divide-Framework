@@ -82,6 +82,48 @@ TerrainHeightSample TerrainHeightSampleAt( const F32 coordinate, const U32 sampl
     return TerrainHeightSample{ ._first = first, ._blend = position - to_F32( first ) };
 }
 
+U8 TerrainDominantLayer( const std::span<const FColour4> blendWeights ) noexcept
+{
+    U8 dominant = TerrainLayerMap::NO_LAYER;
+    F32 largest = 0.f;
+    for ( size_t map = 0u; map < blendWeights.size(); ++map )
+    {
+        for ( U8 channel = 0u; channel < 4u; ++channel )
+        {
+            if ( const F32 weight = blendWeights[map][channel]; weight > largest )
+            {
+                largest  = weight;
+                dominant = to_U8( map * 4u + channel );
+            }
+        }
+    }
+    return dominant;
+}
+
+float2 TerrainMapCoordinates( const float2 position, const float2 centre, const vec2<U16>& size ) noexcept
+{
+    return { 0.5f + ( position.x - centre.x ) / size.width, 0.5f + ( position.y - centre.y ) / size.height };
+}
+
+TerrainLayerMap::TerrainLayerMap( vector<U8>&& layers, const U16 size ) noexcept
+    : _layers( MOV( layers ) )
+    , _size( size )
+{
+    DIVIDE_ASSERT( _layers.size() == to_size( size ) * size );
+}
+
+U8 TerrainLayerMap::at( const F32 u, const F32 v ) const noexcept
+{
+    const bool isInside = u >= 0.f && u <= 1.f && v >= 0.f && v <= 1.f;
+    if ( !isInside || _size == 0u )
+    {
+        return NO_LAYER;
+    }
+    const size_t x = std::min( to_size( u * _size ), to_size( _size ) - 1u );
+    const size_t y = std::min( to_size( v * _size ), to_size( _size ) - 1u );
+    return _layers[y * _size + x];
+}
+
 U32 TerrainDecodedRawSampleIndex( const U32 width, const U32 height, const U32 terrainWidth, const U32 terrainHeight, const bool flipHeight ) noexcept
 {
     const U32 coordY = flipHeight ? (terrainHeight - 1u - height) : height;
@@ -199,6 +241,25 @@ namespace
 
         return indices;
     }
+
+    [[nodiscard]] FColour4 BlendMapWeights( const ImageTools::ImageData& image, const U16 x, const U16 y, const U16 mapSize )
+    {
+        // Sample positions inside a texel, per axis, so it averages the blend map texels it covers
+        constexpr std::array<F32, 2> taps{ 0.25f, 0.75f };
+        const vec3<U16>& imageSize = image.dimensions( 0u, 0u );
+        FColour4 weights{ 0.f, 0.f, 0.f, 0.f };
+        for ( const F32 tapY : taps )
+        {
+            for ( const F32 tapX : taps )
+            {
+                const I32 imageX = std::min( to_I32( ( x + tapX ) / mapSize * imageSize.width ), imageSize.width - 1 );
+                const I32 imageY = std::min( to_I32( ( y + tapY ) / mapSize * imageSize.height ), imageSize.height - 1 );
+                const UColour4 weight = image.getColour( imageX, imageY );
+                weights += FColour4{ to_F32( weight.r ), to_F32( weight.g ), to_F32( weight.b ), to_F32( weight.a ) };
+            }
+        }
+        return weights;
+    }
 }
 
 void TessellationParams::fromDescriptor(const TerrainDescriptor& descriptor) noexcept
@@ -289,6 +350,10 @@ bool Terrain::load( PlatformContext& context )
         layerOffsetStr = Util::to_string(i);
         for (const auto& [channelName, channel] : channels) {
             currentMaterial = GetVariable( _descriptor, channelName + layerOffsetStr + "_mat");
+            if ( _descriptor._layerLookup )
+            {
+                _layerNames.push_back( currentMaterial );
+            }
             if (currentMaterial.empty()) {
                 continue;
             }
@@ -683,6 +748,11 @@ bool Terrain::load( PlatformContext& context )
 
     setMaterialTemplate( terrainMaterialHandle, vertexFormat );
 
+    if ( _descriptor._layerLookup )
+    {
+        bakeLayerMap( context, splatTextures );
+    }
+
     if (!loadResources(context))
     {
         Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_LOAD" ), name );
@@ -690,6 +760,39 @@ bool Terrain::load( PlatformContext& context )
     }
 
     return Object3D::load( context );
+}
+
+void Terrain::bakeLayerMap( PlatformContext& context, const std::span<const string> blendMaps )
+{
+    const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
+    ImageTools::ImportOptions options{};
+    options._alphaChannelTransparency = false;
+
+    vector<ImageTools::ImageData> blendImages( blendMaps.size() );
+    for ( size_t i = 0u; i < blendMaps.size(); ++i )
+    {
+        if ( !blendImages[i].loadFromFile( context, false, 0u, 0u, terrainLocation, blendMaps[i], options ) || blendImages[i].imageLayers().empty() )
+        {
+            Console::warnfn( "Terrain [ {} ] does not know its texture layers: cannot read blend map [ {} ]", resourceName().c_str(), blendMaps[i] );
+            return;
+        }
+    }
+
+    constexpr U16 mapSize = Config::Terrain::LAYER_MAP_SIZE;
+    vector<U8> layers( to_size( mapSize ) * mapSize );
+    vector<FColour4> blendWeights( blendImages.size() );
+    for ( U16 y = 0u; y < mapSize; ++y )
+    {
+        for ( U16 x = 0u; x < mapSize; ++x )
+        {
+            for ( size_t i = 0u; i < blendImages.size(); ++i )
+            {
+                blendWeights[i] = BlendMapWeights( blendImages[i], x, y, mapSize );
+            }
+            layers[to_size( y ) * mapSize + x] = TerrainDominantLayer( blendWeights );
+        }
+    }
+    _layerMap = TerrainLayerMap{ MOV( layers ), mapSize };
 }
 
 bool Terrain::unload()
@@ -1483,6 +1586,13 @@ void Terrain::buildDrawCommands(SceneGraphNode* sgn, GenericDrawCommandContainer
 const vector<VertexBuffer::Vertex>& Terrain::getVerts() const noexcept
 {
     return _physicsVerts;
+}
+
+U8 Terrain::dominantLayer( const F32 x, const F32 z ) const noexcept
+{
+    const float3 centre = _boundingBox.getCenter();
+    const float2 uv     = TerrainMapCoordinates( { x, z }, { centre.x, centre.z }, _descriptor._dimensions );
+    return _layerMap.at( uv.x, uv.y );
 }
 
 Terrain::Vert Terrain::getVertFromGlobal(F32 x, F32 z, const bool smooth) const

@@ -167,6 +167,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
 
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
         alphaMapDescriptor = ResourcePath{ alphaMaps.attribute( "file" ).value_or( "" ) };
+        descriptor._layerLookup = alphaMaps.attribute( "layerLookup", false );
         for ( const XML::Node layerData : alphaMaps.children() )
         {
             const U8 matIndex = layerData.attribute<U8>( "material", 0u );
