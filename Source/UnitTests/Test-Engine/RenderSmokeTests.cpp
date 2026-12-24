@@ -390,6 +390,26 @@ namespace Divide
                                         std::string_view{ "--smokeDisableBindingCache" },
                                         std::string_view{ "--smokeDisableBindingCache" } };
         CHECK( ParseOptions( duplicateCache, options, error ) == ParseResult::ERROR );
+        const auto parseLogicalCores = [&options, &error]( const std::string_view cores, const std::string_view extra )
+        {
+            const std::array arguments{ std::string_view{ "--vulkanSmokeTest" },
+                                        std::string_view{ "--smokeOutput=C:\\smoke" },
+                                        std::string_view{ "--smokeRun=attempt-01" },
+                                        cores,
+                                        extra };
+            return ParseOptions( arguments, options, error );
+        };
+        REQUIRE( parseLogicalCores( "--smokeLogicalCores=8", "--smokePerfMode" ) == ParseResult::ENABLED );
+        CHECK( options._logicalCores == 8u );
+        REQUIRE( ParseOptions( perfMode, options, error ) == ParseResult::ENABLED );
+        CHECK( options._logicalCores == 0u );
+        for ( const std::string_view invalid : { "--smokeLogicalCores=", "--smokeLogicalCores=0", "--smokeLogicalCores=65", "--smokeLogicalCores=8x" } )
+        {
+            CAPTURE( invalid );
+            CHECK( parseLogicalCores( invalid, "--smokePerfMode" ) == ParseResult::ERROR );
+        }
+        CHECK( parseLogicalCores( "--smokeLogicalCores=8", "--smokeWindowCapture" ) == ParseResult::ERROR );
+        CHECK( parseLogicalCores( "--smokeLogicalCores=8", "--smokeLogicalCores=8" ) == ParseResult::ERROR );
         const std::array serialViews{ std::string_view{ "--vulkanSmokeTest" },
                                       std::string_view{ "--smokeOutput=C:\\smoke" },
                                       std::string_view{ "--smokeRun=attempt-01" },
@@ -986,6 +1006,7 @@ namespace Divide
         CHECK_FALSE( RenderSmokeTest::FixedCaptureStepRequested() );
         CHECK_FALSE( RenderSmokeTest::MusicRequested() );
         CHECK( RenderSmokeTest::RequestedMSAASamples() == RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG );
+        CHECK( RenderSmokeTest::RequestedLogicalCores() == 0u );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsActive() );
         CHECK_FALSE( RenderSmokeTest::MidFrameAllocsGateRequested() );
         CHECK_FALSE( RenderSmokeTest::InMidFrameAllocMeasurementWindow( Config::AllocationTracking::SMOKE_WARMUP_PRESENTS ) );

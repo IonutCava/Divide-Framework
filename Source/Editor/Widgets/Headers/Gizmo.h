@@ -57,6 +57,7 @@ namespace Divide {
 
     namespace Attorney {
         class GizmoEditor;
+        class GizmoTestAccess;
     }
     struct TransformSettings {
         ImGuizmo::OPERATION currentGizmoOperation = ImGuizmo::TRANSLATE;
@@ -92,6 +93,7 @@ namespace Divide {
 
     class Gizmo {
         friend class Attorney::GizmoEditor;
+        friend class Attorney::GizmoTestAccess;
 
     public:
         explicit Gizmo(Editor& parent, ImGuiContext* targetContext, F32 clipSpaceSize);
@@ -116,6 +118,12 @@ namespace Divide {
     protected:
         void update(U64 deltaTimeUS);
         void render(const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
+        /// Runs one ImGuizmo frame and applies its result to the selection. Needs the gizmo's ImGui context to be current
+        void manipulateSelection(const Camera& camera);
+        /// Captures what undoing the drag that starts now must restore
+        void beginManipulation();
+        /// Queues the finished drag's undo entry. Returns false if no drag changed anything
+        bool finishManipulation() noexcept;
         void renderSingleSelection();
         void renderMultipleSelections();
         void updateSelections();
@@ -148,6 +156,7 @@ namespace Divide {
         fixed_vector<SelectedNode, MAX_SELECTED_NODES, false> _selectedNodes;
         ImGuiContext* _imguiContext = nullptr;
         TransformSettings _transformSettings;
+        DELEGATE_STD<SceneGraphNode*, I64> _findNode; ///< Undo entries hold GUIDs because their nodes may be gone
 
         mat4<F32> _workMatrix;
         mat4<F32> _gridMatrix;

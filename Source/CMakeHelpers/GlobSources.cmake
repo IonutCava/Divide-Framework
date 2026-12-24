@@ -256,6 +256,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/SGNComponentFactory.h
                         ECS/Components/Headers/SpotLightComponent.h
                         ECS/Components/Headers/TransformComponent.h
+                        ECS/Components/Headers/TransformEdit.h
                         ECS/Components/Headers/UnitComponent.h
                         ECS/Systems/Headers/AnimationSystem.h
                         ECS/Systems/Headers/BoundsSystem.h
@@ -296,6 +297,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/SGNComponent.cpp
                 ECS/Components/SpotLightComponent.cpp
                 ECS/Components/TransformComponent.cpp
+                ECS/Components/TransformEdit.cpp
                 ECS/Components/UnitComponent.cpp
                 ECS/Systems/AnimationSystem.cpp
                 ECS/Systems/BoundsSystem.cpp
@@ -450,6 +452,7 @@ set( GRAPHS_SOURCE_HEADERS Graphs/Headers/IntersectionRecord.h
                            Graphs/Headers/SceneNodeRemovalQueue.h
                            Graphs/Headers/SceneNodeFwd.h
                            Graphs/Headers/SceneNodeRenderState.h
+                           Graphs/Headers/SceneStateCache.h
                            Graphs/Headers/SGNRelationshipCache.h
 )
 
@@ -458,6 +461,7 @@ set( GRAPHS_SOURCE Graphs/IntersectionRecord.cpp
                    Graphs/SceneGraphNode.cpp
                    Graphs/SceneNode.cpp
                    Graphs/SceneNodeRenderState.cpp
+                   Graphs/SceneStateCache.cpp
                    Graphs/SGNRelationshipCache.cpp
 )
 
@@ -471,6 +475,7 @@ set( GUI_SOURCE_HEADERS GUI/CEGUIAddons/Headers/CEGUIFormattedListBox.h
                         GUI/CEGUIAddons/Renderer/Headers/DVDTexture.inl
                         GUI/CEGUIAddons/Renderer/Headers/DVDTextureTarget.h
                         GUI/CEGUIAddons/Renderer/Headers/DVDTextureTarget.inl
+                        GUI/CEGUIAddons/Renderer/Headers/GeometryUploadState.h
                         GUI/Headers/FontVertexFormat.h
                         GUI/Headers/GUI.h
                         GUI/Headers/GUIButton.h
@@ -517,12 +522,14 @@ set( MANAGERS_SOURCE Managers/FrameListenerManager.cpp
 set( NETWORKING_SOURCE_HEADERS Networking/Headers/Client.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
+                               Networking/Headers/FileTransfer.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
 )
 
 set( NETWORKING_SOURCE Networking/Client.cpp
                        Networking/Connection.cpp
+                       Networking/FileTransfer.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
 )
@@ -596,6 +603,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/SDLEventListener.h
                              Platform/Headers/SDLEventManager.h
                              Platform/Input/Headers/AutoKeyRepeat.h
+                             Platform/Input/Headers/GamepadSlots.h
                              Platform/Input/Headers/Input.h
                              Platform/Input/Headers/InputAggregatorInterface.h
                              Platform/Input/Headers/InputHandler.h
@@ -669,9 +677,11 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/RenderBackend/NRI/Headers/NRIPlaceholderObjects.h
                              Platform/Video/RenderBackend/NRI/Headers/NRIWrapper.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glBufferImpl.h
+                             Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glChunkPool.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glFramebuffer.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glGenericVertexData.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h
+                             Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glRetiredBlocks.h
                              Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glShaderBuffer.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h
                              Platform/Video/RenderBackend/OpenGL/Headers/glHardwareQuery.h
@@ -1003,6 +1013,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
+                        UnitTests/Test-Engine/CameraFoVTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/CameraTrailTests.cpp
                         UnitTests/Test-Engine/CameraUpdateListenerTests.cpp
@@ -1020,7 +1031,10 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/FrameListenerTests.cpp
                         UnitTests/Test-Engine/FullscreenToggleTests.cpp
                         UnitTests/Test-Engine/GOAPPlannerTests.cpp
+                        UnitTests/Test-Engine/GamepadSlotsTests.cpp
                         UnitTests/Test-Engine/GeometryShapeTests.cpp
+                        UnitTests/Test-Engine/GeometryUploadStateTests.cpp
+                        UnitTests/Test-Engine/GizmoTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
@@ -1050,14 +1064,18 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
                         UnitTests/Test-Engine/SimulationBaselineTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
+                        UnitTests/Test-Engine/SceneStateCacheTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
                         UnitTests/Test-Engine/ShaderCompilerTests.cpp
                         UnitTests/Test-Engine/ScriptingTests.cpp
+                        UnitTests/Test-Engine/OpenGLChunkPoolTests.cpp
                         UnitTests/Test-Engine/OpenGLSyncTests.cpp
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/TransformComponentTests.cpp
+                        UnitTests/Test-Engine/TransformEditTests.cpp
+                        UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
@@ -1079,6 +1097,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/AssertTests.cpp
                           UnitTests/Test-Platform/FileManagement.cpp
                           UnitTests/Test-Platform/FactoryTests.cpp
+                          UnitTests/Test-Platform/FileTransferTests.cpp
                           UnitTests/Test-Platform/NetworkingTests.cpp
                           UnitTests/Test-Platform/ProfilerTests.cpp
                           UnitTests/Test-Platform/ConversionTests.cpp
@@ -1086,6 +1105,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
+                          UnitTests/Test-Platform/TemporaryDirectory.h
                           UnitTests/Test-Platform/ThreadingTests.cpp
 )
 

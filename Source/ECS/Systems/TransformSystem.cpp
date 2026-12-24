@@ -7,6 +7,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Utility/Headers/XMLParser.h"
 
 namespace Divide {
     namespace
@@ -210,5 +211,18 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    void TransformSystem::onSceneFileWriteEnd(const std::span<const XML::WrittenNode> writtenNodes)
+    {
+        refreshComponentCache();
+
+        for (TransformComponent* comp : _componentCache)
+        {
+            const I64 guid = comp->parentSGN()->getGUID();
+            const auto it = std::ranges::lower_bound(writtenNodes, guid, {}, &XML::WrittenNode::_guid);
+            const bool written = it != writtenNodes.end() && it->_guid == guid;
+            comp->_edit.onFileWriteEnd(written ? it->_transformFileID : 0u);
+        }
     }
 } //namespace Divide

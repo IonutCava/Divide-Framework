@@ -71,6 +71,7 @@ namespace Divide
     Gizmo::Gizmo( Editor& parent, ImGuiContext* targetContext, const F32 clipSpaceSize )
         : _parent( parent )
         , _imguiContext( targetContext )
+        , _findNode( [this]( const I64 guid ) { return Attorney::EditorGizmo::FindSceneNode( _parent, guid ); } )
         , _clipSpaceSize(clipSpaceSize)
     {
         g_undoEntry._name = "Gizmo Manipulation";
@@ -127,6 +128,18 @@ namespace Divide
 
     void Gizmo::render( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
+        if ( !isActive() )
+        {
+            return;
+        }
+
+        ScopedImGuiContext ctx(_imguiContext);
+        manipulateSelection( *camera );
+        Attorney::EditorGizmo::renderDrawList( _parent, ImGui::GetDrawData(), 1, targetViewport, bufferInOut, memCmdInOut);
+    }
+
+    void Gizmo::manipulateSelection( const Camera& camera )
+    {
         const auto GetSnapValues = []( const TransformSettings& settings ) -> const F32*
         {
             if ( settings.useSnap )
@@ -152,17 +165,11 @@ namespace Divide
             return nullptr;
         };
 
-        if ( !isActive() || _selectedNodes.empty() )
-        {
-            return;
-        }
-
-        ScopedImGuiContext ctx(_imguiContext);
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
 
-        const F32* viewMatrix = camera->viewMatrix();
-        const F32* projectionMatrix = camera->projectionMatrix();
+        const F32* viewMatrix = camera.viewMatrix();
+        const F32* projectionMatrix = camera.projectionMatrix();
 
         const bool dirty = Manipulate( viewMatrix,
                                        projectionMatrix,
@@ -172,9 +179,19 @@ namespace Divide
                                        _deltaMatrix,
                                        GetSnapValues( _transformSettings ) );
 
-        if ( dirty && ImGuizmo::IsUsing() )
+        if ( !ImGuizmo::IsUsing() )
+        {
+            // Covers a drag whose button release never reached onMouseButtonReleased (e.g. while input was locked)
+            finishManipulation();
+        }
+        else if ( dirty )
         {
             ImGuizmo::DrawGrid(viewMatrix, projectionMatrix, _gridMatrix, 100.f);
+
+            if ( !_wasUsed )
+            {
+                beginManipulation();
+            }
 
             if ( _selectedNodes.size() == 1 )
             {
@@ -188,7 +205,27 @@ namespace Divide
         }
 
         ImGui::Render();
-        Attorney::EditorGizmo::renderDrawList( _parent, ImGui::GetDrawData(), 1, targetViewport, bufferInOut, memCmdInOut);
+    }
+
+    void Gizmo::beginManipulation()
+    {
+        // The selection can outlive many drags and other edits, so each drag undoes to the values it starts from
+        for ( SelectedNode& node : _selectedNodes )
+        {
+            node._initialValues = node.tComp->getLocalValues();
+        }
+    }
+
+    bool Gizmo::finishManipulation() noexcept
+    {
+        if ( !_wasUsed )
+        {
+            return false;
+        }
+
+        _shouldRegisterUndo = true;
+        _wasUsed            = false;
+        return true;
     }
 
     void Gizmo::applyTransforms( const SelectedNode& node, const float3& position, const vec3<Angle::DEGREES_F>& euler, const float3& scale )
@@ -275,7 +312,7 @@ namespace Divide
                                   Attorney::EditorGizmo::SimulationRun( _parent ) != data._simulationRun;
         for ( size_t i = 0u; i < data._nodes.size(); ++i )
         {
-            const SceneGraphNode* node  = Attorney::EditorGizmo::FindSceneNode( _parent, data._nodes[i] );
+            const SceneGraphNode* node  = _findNode( data._nodes[i] );
             TransformComponent*   tComp = node != nullptr ? node->get<TransformComponent>() : nullptr;
             if ( tComp == nullptr )
             {
@@ -431,8 +468,8 @@ namespace Divide
 
     void Gizmo::onSceneFocus( [[maybe_unused]] const bool state ) noexcept
     {
+        // Focus moves when the button that ends a drag is released, so leave the drag for onMouseButtonReleased to finish
         ImGuiIO& io = _imguiContext->IO;
-        _wasUsed = false;
         io.KeyCtrl = io.KeyShift = io.KeyAlt = io.KeySuper = false;
     }
 
@@ -463,7 +500,6 @@ namespace Divide
 
     bool Gizmo::onKeyDown(Input::KeyEvent& argInOut)
     {
-        _wasUsed = false;
         if (!isActive())
         {
             return false;
@@ -475,12 +511,6 @@ namespace Divide
 
     bool Gizmo::onKeyUp(Input::KeyEvent& argInOut)
     {
-        if (_wasUsed)
-        {
-            _shouldRegisterUndo = true;
-            _wasUsed = false;
-        }
-
         if (!isActive())
         {
             return false;
@@ -518,29 +548,19 @@ namespace Divide
 
     bool Gizmo::onMouseButtonPressed( Input::MouseButtonEvent& argInOut ) noexcept
     {
-        if (argInOut.button() == Input::MouseButton::MB_Left)
+        if ( argInOut.button() != Input::MouseButton::MB_Left )
         {
-            _wasUsed = false;
-            if ( isActive() )
-            {
-                ScopedImGuiContext ctx(_imguiContext);
-                return ImGuizmo::IsOver();
-            }
+            return false;
         }
 
-        return false;
+        // A drag still open here lost its release, so close it before the next one starts
+        finishManipulation();
+        return isHovered();
     }
 
-    bool Gizmo::onMouseButtonReleased( [[maybe_unused]] Input::MouseButtonEvent& argInOut ) noexcept
+    bool Gizmo::onMouseButtonReleased( Input::MouseButtonEvent& argInOut ) noexcept
     {
-        if (_wasUsed)
-        {
-            _shouldRegisterUndo = true;
-            _wasUsed = false;
-            return true;
-        }
-
-        return false;
+        return argInOut.button() == Input::MouseButton::MB_Left && finishManipulation();
     }
 
     bool Gizmo::needsMouse() const

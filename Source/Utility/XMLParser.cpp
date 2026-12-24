@@ -8,6 +8,8 @@
 #include "Scenes/Headers/SceneInput.h"
 #include "Utility/Headers/Localization.h"
 
+#include <SDL3/SDL_gamepad.h>
+
 namespace Divide::XML {
 
 bool loadFromXML(IXMLSerializable& object, const ResourcePath& filePath, const char* fileName )
@@ -221,7 +223,12 @@ void loadDefaultKeyBindings(const ResourcePath& file, const Scene* scene) {
 
             const auto[element, index] = Input::joystickElementByName(Util::Trim(std::string{ button.text() }).c_str());
 
-            scene->input()->addJoystickMapping(joystick, element, index, entry);
+            // AXIS stands for every axis. The bound action tells them apart.
+            const U32 axisCount = element == Input::JoystickElementType::AXIS_MOVE ? to_U32(SDL_GAMEPAD_AXIS_COUNT) : 1u;
+            for (U32 axis = 0u; axis < axisCount; ++axis)
+            {
+                scene->input()->addJoystickMapping(joystick, element, index + axis, entry);
+            }
         }
     }
 }
@@ -266,6 +273,12 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         }
     }
 
+    vector<WrittenNode>& writtenNodes = *snapshot._writtenNodes;
+    writtenNodes.clear();
+    // The file of each node in writtenNodes, and what each file has now
+    vector<U64> nodeFiles;
+    hashMap<U64, const FileSnapshot*> fileContents;
+
     bool ret = true;
     for ( const FileSnapshot& file : snapshot._files )
     {
@@ -292,12 +305,44 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
             }
         }
 
-        if ( !writeXML( file._folder / file._fileName, file._document ) )
+        const ResourcePath path = file._folder / file._fileName;
+        const bool written = writeXML( path, file._document );
+        ret = ret && written;
+        if ( file._nodeGUID != -1 )
         {
-            ret = false;
+            const U64 fileHash = filePathKey( path.string() );
+            // After a failed write nobody knows what the file has
+            fileContents[fileHash] = written ? &file : nullptr;
+            writtenNodes.push_back( { ._guid = file._nodeGUID } );
+            nodeFiles.push_back( fileHash );
         }
     }
 
+    size_t sharedCount = 0u;
+    const FileSnapshot* sharedFile = nullptr;
+    for ( size_t i = 0u; i < writtenNodes.size(); ++i )
+    {
+        WrittenNode& node = writtenNodes[i];
+        const FileSnapshot* content = fileContents[nodeFiles[i]];
+        if ( content == nullptr )
+        {
+            node._guid = -1;
+            continue;
+        }
+        node._transformFileID = content->_transformFileID;
+        if ( content->_nodeGUID != node._guid )
+        {
+            ++sharedCount;
+            sharedFile = content;
+        }
+    }
+    if ( sharedFile != nullptr )
+    {
+        Console::warnfn( LOCALE_STR( "WARN_XML_SHARED_NODE_FILES" ), sharedCount, sharedFile->_fileName );
+    }
+    dvd_erase_if( writtenNodes, []( const WrittenNode& node ) { return node._guid == -1; } );
+
+    std::ranges::sort( writtenNodes, {}, &WrittenNode::_guid );
     return ret;
 }
 

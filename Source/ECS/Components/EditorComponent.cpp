@@ -157,24 +157,22 @@ namespace Divide {
                 } break;
                 case EditorComponentFieldType::TRANSFORM:
                 {
-                    const TransformComponent* transform = field.getPtr<TransformComponent>();
+                    TransformComponent* transform = field.getPtr<TransformComponent>();
 
-                    float3 scale       = transform->getLocalScale();
-                    float3 position    = transform->getLocalPosition();
-                    quatf  orientation = transform->getLocalOrientation();
-
-                    if ( const SceneGraphNode* owner = transform->parentSGN(); owner != nullptr )
+                    // Like the cached state: an edit may still wait for the next transform update
+                    TransformValues values = Attorney::TransformComponentEditor::pendingLocalValues(*transform);
+                    if (const SceneGraphNode* owner = transform->parentSGN(); owner != nullptr && owner->sceneGraph() != nullptr)
                     {
                         const SimulationBaseline& baseline = owner->sceneGraph()->parentScene().simulationBaseline();
-                        if ( const TransformValues* defaults = baseline.findTransform( owner->getGUID() ) )
+                        if (const TransformValues* defaults = baseline.findTransform(owner->getGUID()))
                         {
-                            scale       = defaults->_scale;
-                            position    = defaults->_translation;
-                            orientation = defaults->_orientation;
+                            values = *defaults;
                         }
                     }
 
-                    const vec3<Angle::DEGREES_F> orientationEuler = Angle::to_DEGREES(orientation.getEuler());
+                    const float3& scale = values._scale;
+                    const float3& position = values._translation;
+                    const vec3<Angle::DEGREES_F> orientationEuler = Angle::to_DEGREES(values._orientation.getEuler());
                     const XML::Node entry = EnsureFieldNode(component, field._name);
 
                     entry.ensureChild("position").setAttribute("x", position.x);
@@ -188,6 +186,8 @@ namespace Divide {
                     entry.ensureChild("scale").setAttribute("x", scale.x);
                     entry.ensureChild("scale").setAttribute("y", scale.y);
                     entry.ensureChild("scale").setAttribute("z", scale.z);
+
+                    Attorney::TransformComponentEditor::onFileWriteStart(*transform, position, orientationEuler, scale);
                 }break;
                 case EditorComponentFieldType::MATERIAL:
                 {
@@ -295,6 +295,7 @@ namespace Divide {
                         transform->setScale(scale);
                         transform->setRotation(rotation);
                         transform->setPosition(position);
+                        Attorney::TransformComponentEditor::onFileRead(*transform, position, orientationEuler, scale);
                     } break;
                     case EditorComponentFieldType::MATERIAL:
                     {

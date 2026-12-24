@@ -285,6 +285,11 @@ void RenderPassManager::render(const RenderParams& params)
     GFX::CommandBuffer* postFXCmdBuffer = GFX::Get( postFXCmdBufferHandle );
     GFX::CommandBuffer* postRenderBuffer = GFX::Get( postRenderBufferHandle );
 
+    // This buffer runs before the view's other buffers. All views are recorded before any of them runs, so setting the
+    // matrix directly would leave every view with the last player's.
+    GFX::EnqueueCommand<GFX::SetPreviousViewProjectionCommand>( *skyLightRenderBuffer )->_viewProjectionMatrix =
+        _context.previousFrameData( params._playerPass )._previousViewProjectionMatrix;
+
     {
         PROFILE_SCOPE("RenderPassManager::build post-render buffers", Profiler::Category::Scene);
 
@@ -344,7 +349,8 @@ void RenderPassManager::render(const RenderParams& params)
 
             GFX::BeginRenderPassCommand beginRenderPassCmd{};
             beginRenderPassCmd._name = "Flush Display";
-            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
+            // Each player's pass draws only its own viewport: clearing again would erase the views drawn before it
+            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, params._playerPass == 0u };
             beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
             beginRenderPassCmd._target = RenderTargetNames::BACK_BUFFER;
             GFX::EnqueueCommand(*postFXCmdBuffer, beginRenderPassCmd);
@@ -408,7 +414,10 @@ void RenderPassManager::render(const RenderParams& params)
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            if ( !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
+            // The editor UI covers the whole window and shows every view, so it is drawn once, after the last view. Its vertex
+            // buffers have one slot per frame: drawing it once per view would overwrite slots the GPU is still reading.
+            const bool lastView = params._playerPass + 1u >= projectManager->activePlayerCount();
+            if ( lastView && !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
             {
                 const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };
                 Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);

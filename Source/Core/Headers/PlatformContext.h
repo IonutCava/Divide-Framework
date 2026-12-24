@@ -108,7 +108,10 @@ class PlatformContext final : private NonCopyable, private NonMovable
         [[nodiscard]] Networking::Server& server() noexcept { return *_server; }
         [[nodiscard]] const Networking::Server& server() const noexcept { return *_server; }
 
-        [[nodiscard]] ErrorCode init(const std::string_view serverIPAddress);
+        [[nodiscard]] ErrorCode init(const std::string_view serverIPAddress, bool allowRemoteConnections);
+
+        /// Limits file transfers to the folder of the scene that is now active
+        void onChangeScene(const ResourcePath& sceneFolder, U64 sceneID);
 
         void close();
         void update();

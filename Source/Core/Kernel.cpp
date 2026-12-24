@@ -334,6 +334,8 @@ void Kernel::onLoop()
 
             if ( projectManager()->sceneSaveCacheEnabled() )
             {
+                // An earlier autosave may be queued behind conversions that take minutes
+                ImageTools::DDSCache::CancelWrites();
                 DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene( true, false ) );
             }
 
@@ -1320,6 +1322,11 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.rendering.MSAASamples = msaaSamples;
         }
+        if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u && !Runtime::limitLogicalCores( logicalCores ) )
+        {
+            Console::errorfn( "The render smoke test could not limit itself to {} CPU threads.", logicalCores );
+            return ErrorCode::RENDER_SMOKE_TEST_FAILED;
+        }
     }
 
 #if DVD_ALLOCATION_TRACKING
@@ -1333,7 +1340,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     const U32 totalWorkerCount = config.runtime.maxWorkerThreads > 0
         ? to_U32( config.runtime.maxWorkerThreads )
-        : std::thread::hardware_concurrency();
+        : Runtime::logicalCoreCount();
     const I16 requestedAssetWorkers = config.runtime.assetLoaderThreads;
     const U32 assetWorkerCount = requestedAssetWorkers > 0 ? to_U32( requestedAssetWorkers ) : 0u;
     // Debug builds keep the runtime count during loads: the Debug CRT heap serialises the extra workers and loads get slower
@@ -1359,7 +1366,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_NETWORK_INTERFACE" ) ) ;
 
-    ErrorCode initError = _platformContext.networking().init(config.serverAddress);
+    ErrorCode initError = _platformContext.networking().init(config.serverAddress, config.allowRemoteConnections);
 
     if (initError != ErrorCode::NO_ERR)
     {

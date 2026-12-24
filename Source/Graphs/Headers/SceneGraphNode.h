@@ -148,10 +148,15 @@ namespace Divide
             SELECTED = toBit( 3 ),
             ACTIVE = toBit( 4 ),
             VISIBILITY_LOCKED = toBit( 5 ),
-            PARENT_POST_RENDERED = toBit( 6 ),
-            SELECTION_LOCKED = toBit( 7 ),
-            IS_CONTAINER = toBit( 8 ),
-            VEGETATION_TREE = toBit( 9 ),
+            SELECTION_LOCKED = toBit( 6 ),
+            IS_CONTAINER = toBit( 7 ),
+            VEGETATION_TREE = toBit( 8 ),
+            /// Shadow maps draw the node however small it is, up to the distance that
+            /// Config::Lighting::CSM_CASTER_SIZE_BANDS allows. More shadow maps then redraw when the node moves, so keep it
+            /// for objects whose shadow must not vanish nearby. Set it on an object's top node, because a culled parent hides
+            /// its children. Set it after attaching that node, because attaching takes the flag from the parent. Children
+            /// attached later get it that way; pass recursive to setFlag for those already there.
+            SHADOW_AT_ANY_SIZE = toBit( 9 ),
             COUNT = 10
         };
 
@@ -387,6 +392,8 @@ namespace Divide
         PROPERTY_R( Str<64>, name, "" );
         PROPERTY_R( U64, nameHash, 0u );
         PROPERTY_R( I64, queuedNewParent, -1 );
+        /// GFXDevice::FrameCount() when a descendant's post-render walk last passed through this node
+        U64 _postRenderFrame{ U64_MAX };
         PROPERTY_R( U32, componentMask, 0u );
         PROPERTY_R( U32, nodeFlags, 0u );
         PROPERTY_R( U32, instanceCount, 1u );
@@ -484,6 +491,11 @@ namespace Divide
             static void prepareRender( SceneGraphNode* node, RenderingComponent& rComp, RenderPackage& pkg, GFX::MemoryBarrierCommand& postDrawMemCmd, const CameraSnapshot& cameraSnapshot, const RenderStagePass& renderStagePass, const bool refreshData )
             {
                 node->prepareRender( rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData );
+            }
+
+            static U64& postRenderFrame( SceneGraphNode* node ) noexcept
+            {
+                return node->_postRenderFrame;
             }
 
             friend class Divide::BoundsComponent;
