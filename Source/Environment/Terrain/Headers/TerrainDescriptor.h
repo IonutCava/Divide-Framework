@@ -54,7 +54,7 @@ template<>
 struct PropertyDescriptor<Terrain>
 {
     using LayerDataEntry = std::array<float2, 4>;
-    using LayerData = std::array<LayerDataEntry, 8>;
+    using LayerData = std::array<LayerDataEntry, Config::Terrain::MAX_BLEND_MAPS>;
     using GrassMaps = fixed_vector<GrassMapEntry, MAX_GRASS_MAP_LAYERS, false>;
 
     hashMap<U64, string> _variables{};

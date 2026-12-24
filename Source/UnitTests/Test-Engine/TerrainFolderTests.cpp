@@ -179,6 +179,13 @@ namespace Divide
         const auto reloaded = TerrainResourceDescriptor( node.root(), "Terrain", 1u );
         REQUIRE( reloaded.has_value() );
         CHECK( GetHash( *reloaded ) != GetHash( *resource ) );
+
+        XML::Document alphaMaps;
+        const ResourcePath alphaMapsFile = folder._path / "alpha_maps.xml";
+        REQUIRE( XML::readXML( alphaMapsFile, alphaMaps ) );
+        alphaMaps.root().child( "AlphaData" ).child( "nImages" ).setValue( Config::Terrain::MAX_BLEND_MAPS + 1u );
+        REQUIRE( XML::writeXML( alphaMapsFile, alphaMaps ) );
+        CHECK_FALSE( TerrainResourceDescriptor( node.root(), "Terrain", 2u ).has_value() );
     }
 
     TEST_CASE( "New terrain folders need a free name that works on every system", "[terrain]" )

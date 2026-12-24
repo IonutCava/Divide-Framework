@@ -249,7 +249,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
 
         const U8 numLayers = alphaData.child( "nImages" ).value<U8>( 0u );
         const U8 numImages = alphaData.child( "nLayers" ).value<U8>( 0u );
-        if ( numLayers == 0 || numImages == 0 )
+        if ( numLayers == 0 || numLayers > Config::Terrain::MAX_BLEND_MAPS || numImages == 0 )
         {
             return false;
         }
