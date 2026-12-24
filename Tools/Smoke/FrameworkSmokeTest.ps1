@@ -60,7 +60,6 @@ param(
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
     [string] $CaptureRange = '',
-    # For runs whose only purpose is their pictures: turns best practices and synchronization validation off.
     [switch] $CaptureOnly,
     [ValidateSet('Debug', 'Release')]
     [string] $Configuration = 'Debug',
@@ -194,10 +193,8 @@ $script:EffectiveBestPractices = -not $PerfMode -and $BestPractices -eq 'On'
 $script:EffectiveSyncValidation = -not $PerfMode -and $Backend -eq 'Vulkan' -and $SyncValidation -eq 'On'
 $script:EffectiveSyncDebugOutput = -not $PerfMode -and $Backend -eq 'OpenGL' -and $SyncDebugOutput -eq 'On'
 $script:SmokeWarmupPresents = 60
-# A diagnostic run can rely on an earlier pass of the supervision self-checks for this long, if nothing they depend on changed.
 $script:SelfCheckReuseHours = 24
-# Taken at the start, so that editing the script during a run cannot credit the new text with the old text's checks.
-$script:SupervisorHash = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+$script:SupervisorHash = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash # The file can change during a run
 $script:MidFrameAllocationsLower = $MidFrameAllocations.ToLowerInvariant()
 $script:TargetPresents = if ($DiagnosticPresents -gt 0) { $DiagnosticPresents } else { $MinimumPresents }
 if ($MidFrameAllocations -ne 'Off')
@@ -827,10 +824,6 @@ exit $LASTEXITCODE
         return $files
     }
 
-    # Identifies what the abort, debugger and timeout checks depend on: this script, the fixture's header, the compiler and
-    # linker, the debug runtime, every debugger file, PowerShell, the Windows build, the settings that change the fixture
-    # build or its symbols, and whether a desktop session is present. Returns $null, so that nothing is reused or recorded,
-    # if any of them cannot be read.
     function Get-SelfCheckRecordPath([string] $Debugger, [string] $VCVars)
     {
         try
@@ -866,8 +859,7 @@ exit $LASTEXITCODE
         }
     }
 
-    # Returns the time of a usable pass, or $null, and removes the record. It exists only between successful runs: however
-    # this run ends, only its success puts the record back. A record that cannot be removed is not used.
+    # Consumes the record, so that a failed run leaves none behind.
     function Get-SelfCheckPass([string] $RecordPath, [bool] $AllowReuse)
     {
         try
@@ -890,15 +882,14 @@ exit $LASTEXITCODE
         return $time
     }
 
-    # Keeps the time of the checks themselves, so reusing a pass does not extend it.
-    function Save-SelfCheckPass([string] $RecordPath, [DateTime] $Time)
+    function Save-SelfCheckPass([string] $RecordPath, [DateTime] $ChecksPassedAt)
     {
         if (-not $RecordPath) { return }
         $directory = [IO.Path]::GetDirectoryName($RecordPath)
         try
         {
             [IO.Directory]::CreateDirectory($directory) | Out-Null
-            [IO.File]::WriteAllText($RecordPath, $Time.ToString('o', [Globalization.CultureInfo]::InvariantCulture))
+            [IO.File]::WriteAllText($RecordPath, $ChecksPassedAt.ToString('o', [Globalization.CultureInfo]::InvariantCulture))
             foreach ($record in [IO.Directory]::GetFiles($directory, '*.pass'))
             {
                 if (([DateTime]::UtcNow - [IO.File]::GetLastWriteTimeUtc($record)).TotalHours -ge $script:SelfCheckReuseHours)
@@ -2811,7 +2802,6 @@ int main(int argc, char** argv)
 '@
     [IO.File]::WriteAllText($fixtureSource, $fixtureText, [Text.Encoding]::ASCII)
 
-    # Preflight and acceptance always check supervision. Other runs may rely on a recent pass with identical inputs.
     $selfCheckRecord = Get-SelfCheckRecordPath $debuggerSource $vcvars
     $selfCheckPass = Get-SelfCheckPass $selfCheckRecord (-not $PreflightOnly -and $DiagnosticPresents -gt 0)
 
