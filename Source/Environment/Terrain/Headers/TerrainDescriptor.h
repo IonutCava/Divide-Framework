@@ -93,11 +93,10 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] U8     TileRingCount( const TerrainDescriptor& descriptor, const U8 index ) noexcept;
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
 
-/// The ground material of every texture array slice. Channel c of blend map m reads slice m * 4 + c. A channel without a material
-/// repeats the first one, and channels after the last material get no slice.
+/// The ground material of every texture array slice, each listed once
 [[nodiscard]] vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor );
-/// GLSL weights that hide the blend map channels without a material
-[[nodiscard]] string BuildTerrainChannelMask( const TerrainDescriptor& descriptor );
+/// GLSL: the slice of every blend map channel, and weights that hide the channels without a material
+[[nodiscard]] string BuildTerrainChannelTables( const TerrainDescriptor& descriptor );
 
 /// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
 [[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;
