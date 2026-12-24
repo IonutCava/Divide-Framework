@@ -21,6 +21,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
+#include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
 #include "Scenes/Headers/SceneState.h"
@@ -56,6 +57,17 @@ namespace Divide
         std::atomic<U32> g_displayLoDView{ 0u };
         Mutex g_lodCounterGroupLock;
         std::atomic<U32> g_renderPackageCount{ 0u };
+
+        /// Components that can ask for a planar target. Scenes load on worker threads, so registration takes the lock.
+        struct PlanarUsers
+        {
+            Mutex _lock;
+            vector<RenderingComponent*> _components;
+            std::atomic<U32> _reflectors{ 0u };
+            std::atomic<U32> _refractors{ 0u };
+        };
+
+        PlanarUsers g_planarUsers;
 
         void SetInstanceBufferDefine( Material& material, const bool enabled )
         {
@@ -213,8 +225,84 @@ namespace Divide
     {
         g_renderPackageCount.fetch_sub( to_U32( _renderPackages.size() ), std::memory_order_relaxed );
 
+        updatePlanarUser( false, false );
         DestroyResource( _materialInstance );
         RenderPassExecutor::OnRenderingComponentDestruction( this );
+    }
+
+    void RenderingComponent::setReflectionCallback( const RenderCallback& cbk )
+    {
+        _reflectionCallback = cbk;
+        updatePlanarUser( static_cast<bool>( _reflectionCallback ), _planarRefractor );
+    }
+
+    void RenderingComponent::setRefractionCallback( const RenderCallback& cbk )
+    {
+        _refractionCallback = cbk;
+        updatePlanarUser( _planarReflector, static_cast<bool>( _refractionCallback ) );
+    }
+
+    void RenderingComponent::updatePlanarUser( const bool reflects, const bool refracts )
+    {
+        if ( reflects == _planarReflector && refracts == _planarRefractor )
+        {
+            return;
+        }
+
+        LockGuard<Mutex> w_lock( g_planarUsers._lock );
+        const bool wasUser = _planarReflector || _planarRefractor;
+        const bool isUser  = reflects || refracts;
+        if ( isUser && !wasUser )
+        {
+            g_planarUsers._components.push_back( this );
+        }
+        else if ( !isUser && wasUser )
+        {
+            erase( g_planarUsers._components, this );
+        }
+
+        // Unsigned wrap-around makes these steps of plus or minus one
+        g_planarUsers._reflectors.fetch_add( to_U32( reflects ) - to_U32( _planarReflector ), std::memory_order_relaxed );
+        g_planarUsers._refractors.fetch_add( to_U32( refracts ) - to_U32( _planarRefractor ), std::memory_order_relaxed );
+        _planarReflector = reflects;
+        _planarRefractor = refracts;
+        if ( !isUser )
+        {
+            // Nobody will tell this component about replaced textures any more
+            dropPlanarTextures();
+        }
+    }
+
+    PlanarTargetDemand RenderingComponent::GetPlanarTargetDemand() noexcept
+    {
+        return
+        {
+            ._reflectors = g_planarUsers._reflectors.load( std::memory_order_relaxed ),
+            ._refractors = g_planarUsers._refractors.load( std::memory_order_relaxed )
+        };
+    }
+
+    void RenderingComponent::DropPlanarTextures()
+    {
+        LockGuard<Mutex> w_lock( g_planarUsers._lock );
+        for ( RenderingComponent* const component : g_planarUsers._components )
+        {
+            component->dropPlanarTextures();
+        }
+    }
+
+    void RenderingComponent::dropPlanarTextures()
+    {
+        LockGuard<SharedMutex> w_lock( _renderPackagesLock );
+        if ( _reflectionPlanar.first == INVALID_HANDLE<Texture> && _refractionPlanar.first == INVALID_HANDLE<Texture> )
+        {
+            return;
+        }
+
+        _reflectionPlanar = { INVALID_HANDLE<Texture>, {} };
+        _refractionPlanar = { INVALID_HANDLE<Texture>, {} };
+        // Every package keeps its own copy of the bindings. An empty one binds again before its next draw.
+        clearDrawPackages();
     }
 
     void RenderingComponent::instantiateMaterial( const Handle<Material> material )
@@ -1077,6 +1165,12 @@ namespace Divide
                                                              ? RenderTargetNames::REFLECT::PLANAR_OIT[reflectionIndex]
                                                              : INVALID_RENDER_TARGET_ID );
 
+            if ( reflectRTID == INVALID_RENDER_TARGET_ID )
+            {
+                // Planar slots exist only for the surfaces counted before this frame's recording started
+                return false;
+            }
+
             const U16 stageIndex = reflectorType == ReflectorType::CUBE
                                        ? to_U16( GetNodeReflectionCubeIndexOffset() + reflectionIndex )
                                        : reflectionIndex;
@@ -1137,6 +1231,11 @@ namespace Divide
             const RenderTargetID oitRTID(refractorType == RefractorType::PLANAR
                                                              ? RenderTargetNames::REFRACT::PLANAR_OIT[refractionIndex]
                                                              : INVALID_RENDER_TARGET_ID);
+
+            if ( refractRTID == INVALID_RENDER_TARGET_ID )
+            {
+                return false;
+            }
 
             RenderCbkParams params
             {

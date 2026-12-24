@@ -1119,7 +1119,7 @@ namespace Divide
             _context.getPerformanceMetrics()._syncObjectsInFlight[i] = i < fenceSize ? s_fenceSyncCounter[i].load(std::memory_order_relaxed) : 0u;
         }
 
-        _context.getPerformanceMetrics()._generatedRenderTargetCount = to_U32( _context.renderTargetPool().getRenderTargets().size() );
+        _context.getPerformanceMetrics()._generatedRenderTargetCount = to_U32( _context.renderTargetPool().liveTargetCount() );
         _runPipelineStatQueries = _context.queryPerformanceStats() && _context.queryPipelineStatistics();
 
         gl46core::GLsync frameFence = CreateFenceSync();

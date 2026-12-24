@@ -47,7 +47,9 @@ public:
     [[nodiscard]] bool               deallocateRT(RenderTargetHandle& handle);
     [[nodiscard]] RenderTarget*      getRenderTarget(const RenderTargetID target) const;
 
+    /// A released target leaves a null entry until the next allocation takes its place
     [[nodiscard]] inline const vector<RenderTarget_uptr>& getRenderTargets() const noexcept { return _renderTargets; }
+    [[nodiscard]] size_t             liveTargetCount() const noexcept;
 
 protected:
     GFXDevice& _parent;

@@ -198,6 +198,12 @@ namespace Divide
 
             for ( vector<Handle<Texture>>::iterator it = std::begin( _previewTextures ); it != std::end( _previewTextures ); )
             {
+                if ( Get( *it ) == nullptr )
+                {
+                    // Its render target was resized or released
+                    it = _previewTextures.erase( it );
+                    continue;
+                }
                 if ( Attorney::EditorGeneralWidget::modalTextureView( _context.editor(), Util::StringFormat( "Image Preview: {}", Get(*it)->resourceName().c_str() ).c_str(), *it, float2( 512, 512 ), true, false ) )
                 {
                     it = _previewTextures.erase( it );
@@ -1647,6 +1653,12 @@ namespace Divide
                 const GFXRTPool& pool = _context.gfx().renderTargetPool();
                 for ( auto& rt : pool.getRenderTargets() )
                 {
+                    if ( rt == nullptr )
+                    {
+                        // A released target leaves its place in the pool empty
+                        continue;
+                    }
+
                     if ( ImGui::BeginMenu( rt->name().c_str() ) )
                     {
                         for ( U8 j = 0u; j < 2u; ++j )

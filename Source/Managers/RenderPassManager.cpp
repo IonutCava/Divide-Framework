@@ -23,6 +23,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
+#include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Rendering/Headers/Renderer.h"
@@ -252,6 +253,11 @@ void RenderPassManager::render(const RenderParams& params)
     GFXDevice& gfx = _context;
     PlatformContext& context = parent().platformContext();
     ProjectManager* projectManager = parent().projectManager().get();
+    // Before anything is recorded: a surface that loaded since the last frame has its target for the first frame that shows it
+    if ( gfx.updatePlanarTargets( RenderingComponent::GetPlanarTargetDemand() ) )
+    {
+        RenderingComponent::DropPlanarTextures();
+    }
     RenderPassExecutor::PrepareGPUBuffers( gfx, projectManager->activePlayerCount() );
     for ( const auto& executor : _executors )
     {
