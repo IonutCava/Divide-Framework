@@ -127,6 +127,19 @@ float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float scene
                                zThickness);
 }
 
+// Fades a hit on a feature thinner than one stride: whether a stride finds it depends on the jitter, which leaves teeth.
+float StrideCoverage(in vec4 hitPQK, in vec4 dPQK, in float maxStrides, in bool permute)
+{
+    const float sampleCount = 4.f;
+
+    float covered = 0.f;
+    for (float i = 1.f; i <= sampleCount; ++i) {
+        float sceneZ = 0.f;
+        covered += IsBehindScene(hitPQK + dPQK * min(i / sampleCount, maxStrides), permute, sceneZ) ? 1.f : 0.f;
+    }
+    return smoothstep(0.5f, 1.f, covered / sampleCount);
+}
+
 //ref: http://casual-effects.blogspot.com/2014/08/screen-space-ray-tracing.html
 //ref: https://github.com/theFrenchDutch/synthese_image/blob/5fb8264447f555a4b498a125f931060302345839/Shaders/deferred_SSR.glsl
 bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be within the view volume
@@ -263,6 +276,9 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
         }
 
         hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ, permute ? pqk.yx : pqk.xy);
+        if (hitConfidence > 0.f) {
+            hitConfidence *= StrideCoverage(pqk, dPQK, progressLimit - progress, permute);
+        }
         intersect = hitConfidence > 0.f;
     }
 
