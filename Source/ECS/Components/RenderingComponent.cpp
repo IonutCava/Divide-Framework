@@ -118,6 +118,22 @@ namespace Divide
             _editorComponent.registerField( MOV( occlusionCullField ) );
         }
         {
+            EditorComponentField visibleField = {};
+            visibleField._name        = "Visible";
+            visibleField._tooltip     = "Also applies to child nodes. A hidden node casts no shadow and keeps its collision.";
+            visibleField._type        = EditorComponentFieldType::PUSH_TYPE;
+            visibleField._basicType   = PushConstantType::BOOL;
+            visibleField._dataGetter  = [this]( void* dataOut, [[maybe_unused]] void* userData )
+            {
+                *static_cast<bool*>( dataOut ) = renderOptionEnabled( RenderOptions::IS_VISIBLE );
+            };
+            visibleField._dataSetter  = [this]( const void* data, [[maybe_unused]] void* userData )
+            {
+                toggleRenderOption( RenderOptions::IS_VISIBLE, *static_cast<const bool*>( data ) );
+            };
+            _editorComponent.registerField( MOV( visibleField ) );
+        }
+        {
             EditorComponentField vaxisField = {};
             vaxisField._name = "Show Debug Axis";
             vaxisField._data = &_showAxis;
