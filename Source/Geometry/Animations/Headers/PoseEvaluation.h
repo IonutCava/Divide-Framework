@@ -11,6 +11,18 @@ namespace Divide::Animation
     /// Lerp for translation and scale, normalized lerp on the shorter arc for rotation
     [[nodiscard]] JointTransform Interpolate( const JointTransform& a, const JointTransform& b, F32 weight ) noexcept;
 
+    /// Where a time falls between two samples of a clip
+    struct ClipCursor
+    {
+        U32 _from{ 0u };
+        U32 _to{ 0u };
+        F32 _weight{ 0.f };
+    };
+
+    /// Wraps the time when looping and clamps it otherwise. Pass the mirrored time for reverse playback.
+    [[nodiscard]] ClipCursor LocateTime( const AnimationClip& clip, D64 timeSeconds, bool loop ) noexcept;
+    [[nodiscard]] JointTransform SampleJoint( const AnimationClip& clip, const ClipCursor& cursor, size_t joint ) noexcept;
+
     /// Wraps the time when looping and clamps it otherwise. Pass the mirrored time for reverse playback.
     void SampleClip( const AnimationClip& clip, D64 timeSeconds, bool loop, std::span<JointTransform> poseOut ) noexcept;
 

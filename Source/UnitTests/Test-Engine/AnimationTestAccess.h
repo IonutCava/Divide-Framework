@@ -5,6 +5,7 @@
 #define DVD_TEST_ANIMATION_TEST_ACCESS_H_
 
 #include "ECS/Systems/Headers/AnimationSystem.h"
+#include "Geometry/Animations/Headers/BlendedPose.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 
 namespace Divide::Attorney
@@ -28,6 +29,31 @@ namespace Divide::Attorney
         static void EmitEvents( AnimationComponent& componentInOut, const Emit& emit )
         {
             componentInOut.emitAnimationEvents( emit );
+        }
+
+        static bool Crossfade( const std::span<AnimationComponent* const> parts, const std::string_view name, const F32 seconds )
+        {
+            return AnimationComponent::CrossfadeParts( parts, name, seconds );
+        }
+
+        static bool PlayLayer( const std::span<AnimationComponent* const> parts,
+                               const U8 layer,
+                               const std::string_view name,
+                               const AnimationComponent::LayerSettings& settings )
+        {
+            return AnimationComponent::PlayLayerOnParts( parts, layer, name, settings );
+        }
+
+        /// Changes when the blended pose is built again. Zero without one.
+        [[nodiscard]] static U64 BlendRevision( const AnimationComponent& component ) noexcept
+        {
+            const Animation::BlendedPose* const blend = component.activeBlend();
+            return blend != nullptr ? blend->revision() : 0u;
+        }
+
+        static void StopLayer( const std::span<AnimationComponent* const> parts, const U8 layer, const F32 fadeSeconds )
+        {
+            AnimationComponent::StopLayerOnParts( parts, layer, fadeSeconds );
         }
 
         static void SetDirection( AnimationComponent& componentInOut, const bool reverse )

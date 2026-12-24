@@ -57,6 +57,13 @@ namespace Divide {
 
         void toggleAnimationState(bool state) noexcept;
         [[nodiscard]] bool getAnimationState() const noexcept;
+
+      private:
+        /// Moves the fades and layers of every blending character and builds their poses
+        void updateBlendedPoses(F32 dt);
+
+        /// Valid only during updateBlendedPoses. Kept to reuse its memory.
+        vector<Animation::BlendedPose*> _blendedPoses;
     };
 }
 
