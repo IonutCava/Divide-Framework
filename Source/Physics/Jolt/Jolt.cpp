@@ -3367,7 +3367,8 @@ namespace Divide
             {
                 const auto* body = node->get<RigidBodyComponent>();
                 return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
-                       !RigidBodyComponent::Attorney::terrainGeometryRejected( *body );
+                       !RigidBodyComponent::Attorney::terrainGeometryRejected( *body ) &&
+                       !node->getNode<Vegetation>().trunkColliders( node->dataFlag() ).empty();
             }
             case SceneNodeType::TYPE_TERRAIN:
             {

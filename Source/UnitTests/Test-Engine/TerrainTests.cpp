@@ -8,6 +8,7 @@
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Physics/Jolt/Headers/Jolt.h"
 #include "Physics/Jolt/Headers/JoltRayTest.h"
+#include "Scenes/Headers/SceneState.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
@@ -80,6 +81,37 @@ namespace Divide
         CHECK( result.hit );
         CHECK_FALSE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, {}, ray, result ) );
         CHECK( jolt.bodyCounts()._bodies == 0u );
+    }
+
+    TEST_CASE( "Trees that stand in water lose their trunk collider", "[vegetation][water]" )
+    {
+        const auto trunkAt = []( const float3& base )
+        {
+            VegetationData tree{};
+            tree._positionAndScale = float4{ base, 1.f };
+            return BuildTrunkCollider( tree, { 0.5f, 10.f } ).value();
+        };
+        const TrunkCollider inWater    = trunkAt( { 0.f, -1.f, 0.f } );
+        const TrunkCollider aboveWater = trunkAt( { 0.f, 1.f, 0.f } );
+        const TrunkCollider besideLake = trunkAt( { 20.f, -1.f, 0.f } );
+        const TrunkCollider inDryLake  = trunkAt( { 100.f, -1.f, 0.f } );
+
+        WaterBodyData lake{};
+        lake._extents = { 10.f, 4.f, 10.f, 0.f };
+        WaterBodyData inactive{};
+        inactive._positionW = { 100.f, 0.f, 0.f, 0.f };
+        const std::array waterBodies{ inactive, lake };
+
+        vector<TrunkCollider> trunks{ inWater, aboveWater, besideLake, inDryLake };
+        DropSubmergedTrunks( trunks, waterBodies );
+        REQUIRE( trunks.size() == 3u );
+        CHECK( trunks[0]._centre == aboveWater._centre );
+        CHECK( trunks[1]._centre == besideLake._centre );
+        CHECK( trunks[2]._centre == inDryLake._centre );
+
+        trunks = { inWater };
+        DropSubmergedTrunks( trunks, waterBodies );
+        CHECK( trunks.empty() );
     }
 
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
