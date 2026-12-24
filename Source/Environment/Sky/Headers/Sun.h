@@ -65,6 +65,7 @@ namespace Divide {
 
     struct Sun
     {
+        [[nodiscard]] static F32 AmbientShare(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         void SetLocation(Angle::DEGREES_F longitude, Angle::DEGREES_F latitude) noexcept;
         void SetDate(struct tm &dateTime) noexcept;
