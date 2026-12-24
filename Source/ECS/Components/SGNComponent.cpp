@@ -10,6 +10,11 @@
 namespace Divide {
     constexpr U16 BYTE_BUFFER_VERSION = 1u;
 
+    bool SGNComponent::simulationRemoved() const noexcept
+    {
+        return _parentSGN != nullptr && _parentSGN->simulationRemoved();
+    }
+
     SGNComponent::SGNComponent([[maybe_unused]] Key key, const ComponentType type, SceneGraphNode* parentSGN, PlatformContext& context)
         : PlatformContextComponent(context)
         , _parentSGN(parentSGN)

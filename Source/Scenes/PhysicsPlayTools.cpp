@@ -425,7 +425,8 @@ namespace Divide
             {
                 ++_queuedRemovalBodies;
             }
-            DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid));
+            // A spawn placed while Stopped is part of the baseline, so a plain removal would only park it for the next reset
+            DIVIDE_UNUSED(_parentScene.sceneGraph()->removeNode(slot._guid, true));
             --_spawnedCount;
         }
         slot = {};
@@ -709,6 +710,31 @@ namespace Divide
         {
             _players[i].enable(false);
             endPlayer(i);
+        }
+    }
+
+    void PhysicsPlayTools::onSimulationReset()
+    {
+        for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        {
+            PlayerState& state              = _players[i];
+            state._grabRequested            = false;
+            state._pokeRequested            = false;
+            state._pendingWheel             = 0;
+            state._pendingSpawn             = SpawnShape::COUNT;
+            state._spawnAwaitingReplacement = false;
+            endPlayer( i );
+        }
+
+        for ( SpawnedNode& slot : _spawned )
+        {
+            // The node is deleted at frame end, after this frame's fixed ticks, so its collider goes now
+            if ( SceneGraphNode* node =
+                     slot._guid != -1 ? _parentScene.sceneGraph()->findNodeByGUID( slot._guid ) : nullptr )
+            {
+                node->RemoveComponents( to_U32( ComponentType::RIGID_BODY ) );
+            }
+            releaseSpawnSlot( slot );
         }
     }
 

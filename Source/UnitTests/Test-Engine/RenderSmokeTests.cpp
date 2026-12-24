@@ -184,6 +184,82 @@ namespace Divide
         CHECK( ParseOptions( openGL, options, error ) == ParseResult::ERROR );
     }
 
+    TEST_CASE( "A smoke run can request a simulation reset at a present", "[render_smoke][options][simulation_reset]" )
+    {
+        using namespace RenderSmokeTest;
+
+        Options          options;
+        std::string      error;
+        const std::array valid{ std::string_view{ "--vulkanSmokeTest" },
+                                std::string_view{ "--smokeOutput=C:\\smoke" },
+                                std::string_view{ "--smokeRun=attempt" },
+                                std::string_view{ "--smokeResetSimulationAt=60" } };
+        REQUIRE( ParseOptions( valid, options, error ) == ParseResult::ENABLED );
+        CHECK( options._resetSimulationAtPresent == 60u );
+
+        const std::array normal{ std::string_view{ "--vulkanSmokeTest" },
+                                 std::string_view{ "--smokeOutput=C:\\smoke" },
+                                 std::string_view{ "--smokeRun=attempt" } };
+        REQUIRE( ParseOptions( normal, options, error ) == ParseResult::ENABLED );
+        CHECK( options._resetSimulationAtPresent == 0u );
+
+        const std::array duplicate{ std::string_view{ "--vulkanSmokeTest" },
+                                    std::string_view{ "--smokeOutput=C:\\smoke" },
+                                    std::string_view{ "--smokeRun=attempt" },
+                                    std::string_view{ "--smokeResetSimulationAt=60" },
+                                    std::string_view{ "--smokeResetSimulationAt=90" } };
+        CHECK( ParseOptions( duplicate, options, error ) == ParseResult::ERROR );
+
+        const std::array invalid{ std::string_view{ "--vulkanSmokeTest" },
+                                  std::string_view{ "--smokeOutput=C:\\smoke" },
+                                  std::string_view{ "--smokeRun=attempt" },
+                                  std::string_view{ "--smokeResetSimulationAt=soon" } };
+        CHECK( ParseOptions( invalid, options, error ) == ParseResult::ERROR );
+
+        const std::array zero{ std::string_view{ "--vulkanSmokeTest" },
+                               std::string_view{ "--smokeOutput=C:\\smoke" },
+                               std::string_view{ "--smokeRun=attempt" },
+                               std::string_view{ "--smokeResetSimulationAt=0" } };
+        CHECK( ParseOptions( zero, options, error ) == ParseResult::ERROR );
+
+        const std::array lastPresent{ std::string_view{ "--vulkanSmokeTest" },
+                                      std::string_view{ "--smokeOutput=C:\\smoke" },
+                                      std::string_view{ "--smokeRun=attempt" },
+                                      std::string_view{ "--smokeFrames=61" },
+                                      std::string_view{ "--smokeResetSimulationAt=60" } };
+        CHECK( ParseOptions( lastPresent, options, error ) == ParseResult::ENABLED );
+
+        const std::array atTarget{ std::string_view{ "--vulkanSmokeTest" },
+                                   std::string_view{ "--smokeOutput=C:\\smoke" },
+                                   std::string_view{ "--smokeRun=attempt" },
+                                   std::string_view{ "--smokeFrames=61" },
+                                   std::string_view{ "--smokeResetSimulationAt=61" } };
+        CHECK( ParseOptions( atTarget, options, error ) == ParseResult::ERROR );
+
+        const std::array pausedEditor{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=attempt" },
+                                       std::string_view{ "--smokeEditorPaused" },
+                                       std::string_view{ "--smokeResetSimulationAt=30" } };
+        CHECK( ParseOptions( pausedEditor, options, error ) == ParseResult::ERROR );
+
+        const std::array cameraScript{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=attempt" },
+                                       std::string_view{ "--smokeCameraScript=orbit" },
+                                       std::string_view{ "--smokeResetSimulationAt=30" } };
+        CHECK( ParseOptions( cameraScript, options, error ) == ParseResult::ERROR );
+
+        const std::array fixedCapture{ std::string_view{ "--vulkanSmokeTest" },
+                                       std::string_view{ "--smokeOutput=C:\\smoke" },
+                                       std::string_view{ "--smokeRun=attempt" },
+                                       std::string_view{ "--smokeFrames=90" },
+                                       std::string_view{ "--smokeCaptureEvery=1" },
+                                       std::string_view{ "--smokeFixedCaptureStep" },
+                                       std::string_view{ "--smokeResetSimulationAt=60" } };
+        CHECK( ParseOptions( fixedCapture, options, error ) == ParseResult::ERROR );
+    }
+
     TEST_CASE( "Render smoke options select a named project and scene", "[render_smoke][options]" )
     {
         using namespace RenderSmokeTest;
@@ -717,6 +793,34 @@ namespace Divide
         CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "vkQueueSubmit2(): Returned error VK_ERROR_DEVICE_LOST." ) );
         CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "vkWaitSemaphores(): Returned error VK_ERROR_OUT_OF_HOST_MEMORY." ) );
         CHECK_FALSE( IsTimelineDeviceLossResult( true, id, "Earlier warning: vkGetSemaphoreCounterValue(): Returned error VK_ERROR_DEVICE_LOST." ) );
+    }
+
+    TEST_CASE( "Smoke reset fires once after the first counted present of each run",
+               "[render_smoke][simulation_reset]" )
+    {
+        RenderSmokeTest::Progress progress{ 3u };
+        for ( U32 run = 0u; run < 2u; ++run )
+        {
+            progress.markSceneReady();
+            progress.beginFrame();
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+            progress.markSceneFrame();
+            CHECK_FALSE( progress.recordPresent( true, false, false ) );
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+
+            progress.markSceneFrame();
+            REQUIRE( progress.recordPresent( true, true, false ) );
+            progress.beginFrame();
+            CHECK_FALSE( progress.consumeSimulationReset( 0u ) );
+            CHECK( progress.consumeSimulationReset( 1u ) );
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+
+            progress.markSceneFrame();
+            REQUIRE( progress.recordPresent( true, true, false ) );
+            progress.beginFrame();
+            CHECK_FALSE( progress.consumeSimulationReset( 1u ) );
+            progress.reset( 3u );
+        }
     }
 
     TEST_CASE( "Vulkan smoke completion requires scene presents and a completed capture", "[render_smoke][progress]" )

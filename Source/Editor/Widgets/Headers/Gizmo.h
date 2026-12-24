@@ -47,6 +47,7 @@ namespace Divide {
     class DisplayWindow;
     class SceneGraphNode;
     struct SizeChangeParams;
+    struct GizmoUndoState;
 
     namespace GFX
     {
@@ -126,7 +127,7 @@ namespace Divide {
         void renderSingleSelection();
         void renderMultipleSelections();
         void updateSelections();
-        void updateSelections(const vector<SceneGraphNode*>& nodes);
+        void                                   updateSelections( std::span<SceneGraphNode* const> nodes );
         void setTransformSettings(const TransformSettings& settings) noexcept;
         [[nodiscard]] const TransformSettings& getTransformSettings() const noexcept;
         void onSceneFocus(bool state) noexcept;
@@ -144,13 +145,15 @@ namespace Divide {
             TransformValues _initialValues;
         };
         void applyTransforms(const SelectedNode& node, const float3& position, const vec3<Angle::DEGREES_F>& euler, const float3& scale);
+        void applyUndoState( const GizmoUndoState& data, U32 changedParts ) const;
 
     private:
+        static constexpr U8 MAX_SELECTED_NODES = 12u;
         Editor& _parent;
         bool _enabled = false;
         bool _wasUsed = false;
         bool _shouldRegisterUndo = false;
-        vector<SelectedNode> _selectedNodes;
+        fixed_vector<SelectedNode, MAX_SELECTED_NODES, false> _selectedNodes;
         ImGuiContext* _imguiContext = nullptr;
         TransformSettings _transformSettings;
 
@@ -172,7 +175,7 @@ namespace Divide {
                 gizmo->render(camera, targetViewport, bufferInOut, memCmdInOut);
             }
 
-            static void updateSelections(Gizmo* gizmo, const vector<SceneGraphNode*>& nodes)
+            static void updateSelections( Gizmo* gizmo, const std::span<SceneGraphNode* const> nodes )
             {
                 gizmo->updateSelections(nodes);
             }

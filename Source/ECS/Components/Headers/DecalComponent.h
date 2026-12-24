@@ -63,6 +63,13 @@ BEGIN_COMPONENT(Decal, ComponentType::DECAL)
         DecalComponent(SceneGraphNode* parentSGN, PlatformContext& context);
         ~DecalComponent() override;
 
+        void onSimulationRemoved() noexcept
+        {
+            // The system reclaims unreferenced slots when it refreshes its component cache.
+            _slot = Decals::INVALID_SLOT;
+            markDirty();
+        }
+
         [[nodiscard]] const DecalSettings& settings() const noexcept { return _settings; }
 
         void definitionName(std::string_view name);

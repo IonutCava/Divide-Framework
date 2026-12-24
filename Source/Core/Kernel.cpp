@@ -332,7 +332,7 @@ void Kernel::onLoop()
             // exiting the rendering loop will return us to the last control point
             _platformContext.app().mainLoopActive(false);
 
-            if ( userDataEnabled() )
+            if ( projectManager()->sceneSaveCacheEnabled() )
             {
                 DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene( true, false ) );
             }
@@ -699,6 +699,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     _timingData.accumulator( FIXED_UPDATE_RATE_US );
                     editorStepPresent = true;
+                    Attorney::EditorKernel::OnSimulationStepTicked( _platformContext.editor() );
                 }
             }
 
@@ -1519,6 +1520,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_FRAMEWORK_GAME" ), targetProject._name.c_str() );
 
+    Attorney::ProjectManagerKernel::SetOpenEditorAtStartup( _projectManager.get(), _openEditorAtStartup );
     initError = Attorney::ProjectManagerKernel::loadStartupProject( _projectManager.get(), targetProject, startup._scene );
 
     if ( initError == ErrorCode::NO_ERR )

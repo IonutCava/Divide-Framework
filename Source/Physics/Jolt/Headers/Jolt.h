@@ -74,6 +74,7 @@ public:
     [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
     [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
     void applySceneSettings(const PhysicsSceneSettings& settings) override;
+    void               resetSimulationState() override;
 
     [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
 

@@ -144,6 +144,21 @@ namespace Divide {
         }
     }
 
+    void TransformSystem::resolveAndSnapAll()
+    {
+        refreshComponentCache();
+
+        Update( 0.f );
+        PostUpdate( 0.f );
+
+        for ( TransformComponent* comp : _componentCache )
+        {
+            comp->_local._previousValues      = comp->_local._values;
+            comp->_world._previousValues      = comp->_world._values;
+            comp->_world._historyNeedsAdvance = false;
+        }
+    }
+
     void TransformSystem::computeWorldMatrix(TransformComponent* comp) const
     {
         const auto getParent = [](const TransformComponent& transform) -> TransformComponent*

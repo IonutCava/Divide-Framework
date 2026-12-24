@@ -97,6 +97,7 @@ namespace Divide
         bool               _serialize = true;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
         bool               _generated = false;
+        bool               _persistOnReset = false;
 
     };
 
@@ -163,7 +164,16 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
+            // Live children occupy the prefix. Removed authored children stay in the suffix until Stop.
             U32 _count{ 0u };
+
+            void append( SceneGraphNode* child );
+            void suspend( SceneGraphNode* child );
+            /// Account for a permanent erasure from the live prefix. Caller holds the write lock.
+            void erased( size_t index );
+            /// Read the same order as restore() without changing live membership.
+            [[nodiscard]] SceneGraphNode* authoredAt( size_t index ) const;
+            void restore();
 
             /// Return a specific child by index. Does not recurse.
             SceneGraphNode* getChild( const U32 idx );
@@ -204,7 +214,8 @@ namespace Divide
         bool removeNodesByType( SceneNodeType nodeType );
 
         /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (queued on the scene graph when defer is true)
-        void setParent( SceneGraphNode* parent, bool defer = false );
+        /// rebaseSimulationDefault is editor intent: once the change succeeds, the node's simulation default keeps its authored world pose under the new parent
+        void setParent( SceneGraphNode* parent, bool defer = false, bool rebaseSimulationDefault = false );
 
         /// Returns true if the current node is related somehow to the specified target node (see RelationshipType enum for more details)
         bool isRelated( const SceneGraphNode* target ) const;
@@ -298,7 +309,8 @@ namespace Divide
         [[nodiscard]] bool HasComponents( U32 componentMask ) const;
         /// Serialization: adds this node's XML file and those of its children to snapshotOut
         void saveToXML( const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut ) const;
-        void loadFromXML( const ResourcePath& sceneLocation );
+        /// True when the node's XML file was read; transformLoadedOut tells whether the node took a transform from it
+        [[nodiscard]] bool loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut );
         /// Serialization: load from the root of the node's XML file
         void loadFromXML( const XML::Node& pt );
 
@@ -365,6 +377,13 @@ namespace Divide
         } Hacks;
 
         SceneNodeEventQueue _events;
+        U32                 _removedIndex = 0u;
+        PROPERTY_R( bool, simulationSpawned, false );
+        PROPERTY_R( bool, simulationRemoved, false );
+
+    private:
+        bool _permanentRemoval = false;
+        bool _rebaseSimulationDefaultOnParentChange = false;
 
         POINTER_R( SceneGraph, sceneGraph, nullptr );
         POINTER_R( SceneNode, node, nullptr );
@@ -405,6 +424,27 @@ namespace Divide
 
         class SceneGraphNodeSceneGraph
         {
+            static void MarkPermanentRemoval( SceneGraphNode& node )
+            {
+                node._permanentRemoval = true;
+            }
+
+            static bool RetainOnRemoval( const SceneGraphNode& node )
+            {
+                return !node._permanentRemoval && !node.simulationSpawned();
+            }
+
+            static void SetRemoved( SceneGraphNode& node, const bool removed )
+            {
+                node._simulationRemoved = removed;
+            }
+
+            static void ChildrenChanged( SceneGraphNode& node )
+            {
+                node.invalidateAggregateBounds();
+                node.invalidateRelationshipCache();
+            }
+
             static void processEvents( SceneGraphNode* node )
             {
                 node->processEvents();

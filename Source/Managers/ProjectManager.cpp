@@ -433,14 +433,24 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
-        if ( parent().platformContext().kernel().userDataEnabled() )
+        // Capture authored defaults before a game checkpoint can change the live pose.
+        PlatformContext& context = parent().platformContext();
+        if ( context.hasEditor() )
+        {
+            context.editor().onChangeScene( scene );
+        }
+        else
+        {
+            scene->beginSimulation();
+        }
+
+        if ( parent().sceneSaveCacheEnabled() )
         {
             DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
         }
 
         parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
         parent().platformContext().gui().onChangeScene( scene );
-        parent().platformContext().editor().onChangeScene( scene );
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )
@@ -651,8 +661,27 @@ namespace Divide
         parent().platformContext().taskPool(TaskPoolType::LOW_PRIORITY).wait( *_saveTask );
     }
 
-    void ProjectManager::initPostLoadState( [[maybe_unused]] const bool openEditor ) noexcept
+    bool ProjectManager::sceneSaveCacheEnabled() const
     {
+        if ( !parent().userDataEnabled() )
+        {
+            return false;
+        }
+
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            const PlatformContext& context = platformContext();
+            return !_openEditorAtStartup && !( context.hasEditor() && context.editor().running() );
+        }
+        else
+        {
+            return true;
+        }
+    }
+
+    void ProjectManager::initPostLoadState( const bool openEditor ) noexcept
+    {
+        _openEditorAtStartup = openEditor;
         processInput(true);
 
         bool editorRunning = false;
@@ -794,7 +823,13 @@ namespace Divide
                 return false;
             }
 
-            return Attorney::SceneProjectManager::frameStarted( activeProject()->getActiveScene() );
+            Scene* activeScene = activeProject()->getActiveScene();
+            if ( RenderSmokeTest::Enabled() ) [[unlikely]]
+            {
+                RenderSmokeTest::OnSceneFrameStart( *activeScene );
+            }
+
+            return Attorney::SceneProjectManager::frameStarted( activeScene );
         }
 
         return true;
@@ -812,7 +847,7 @@ namespace Divide
             if ( _autoSaveQueued )
             {
                 _autoSaveQueued = false;
-                if ( !saveActiveScene( true, true ) )
+                if ( sceneSaveCacheEnabled() && !saveActiveScene( true, true ) )
                 {
                     NOP();
                 }
@@ -887,7 +922,8 @@ namespace Divide
         }
         _saveTimer += deltaGameTimeUS;
 
-        if ( parent().userDataEnabled() && _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
+        if ( sceneSaveCacheEnabled() &&
+             _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
         {
             // Serialized at frame end: the scene must not be read while the update loop is still changing it.
             _autoSaveQueued = true;
@@ -1049,9 +1085,9 @@ namespace Divide
         return LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
     }
 
-    bool ProjectManager::loadNode( SceneGraphNode* targetNode ) const
+    bool ProjectManager::loadNode( SceneGraphNode* targetNode, const bool rebaseDefault ) const
     {
-        return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode );
+        return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode, rebaseDefault );
     }
 
     
@@ -1265,15 +1301,25 @@ namespace Divide
         }
     }
 
-    void ProjectManager::onNodeDestroy( Scene* parentScene, [[maybe_unused]] SceneGraphNode* node )
+    void ProjectManager::onSelectionPruned( Scene& scene, const PlayerIndex idx )
     {
-        auto& players = Attorney::SceneProjectManager::getPlayers( parentScene );
-        for ( U32 i = 0; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        if ( &scene != activeSceneOrNull() )
         {
-            if ( players[i] != nullptr && !resetSelection( players[i]->index(), true ) )
+            return;
+        }
+
+        const Selections& selection = scene.getCurrentSelection( idx );
+        _committedSelection.clear();
+        for ( U8 i = 0u; i < selection._selectionCount; ++i )
+        {
+            if ( SceneGraphNode* node = scene.sceneGraph()->findNode( selection._selections[i] ) )
             {
-                DIVIDE_UNEXPECTED_CALL();
+                _committedSelection.push_back( node );
             }
+        }
+        for ( auto& callback : _selectionChangeCallbacks )
+        {
+            callback.second( idx, _committedSelection );
         }
     }
 
@@ -1445,9 +1491,9 @@ namespace Divide
         return Attorney::SceneLoadSave::saveNodeToXML( activeScene, node );
     }
 
-    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node )
+    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, const bool rebaseDefault )
     {
-        return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node );
+        return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node, rebaseDefault );
     }
 
     bool LoadSave::serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut )

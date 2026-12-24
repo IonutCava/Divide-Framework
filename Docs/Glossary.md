@@ -32,6 +32,10 @@ For source locations, use the [component map](Architecture/index.md).
 |---|---|
 | Fixed tick | One simulation interval, independent of the number of images displayed. |
 | Game time | The simulation clock, which can pause while application time advances. |
+| Simulation state | Stopped, Playing or Paused. Stopped and Paused are editor edit states; Stopped shows the scene defaults. |
+| Scene defaults | The authored scene: its XML plus every editor edit, never simulated values. |
+| Simulation baseline | A scene's stored defaults while its simulation runs. |
+| Simulation reset | Restoring a scene to its defaults in place, at the next frame start. |
 | Present | One displayed frame counted by the smoke runner. |
 | Frame arena | Temporary storage whose lifetime ends at its owner's next arena reset. |
 | Frame in flight | A submitted frame whose GPU work may still use its resources. |

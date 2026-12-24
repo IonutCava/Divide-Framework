@@ -757,6 +757,53 @@ namespace Divide
         return id;
     }
 
+    void CameraAnimator::ResetCamera( Camera& camera )
+    {
+        const I64 cameraGUID = camera.getGUID();
+
+        // Queued work for this camera is cancelled, so a Play requested before the reset cannot start after it and a
+        // queued Stop cannot run a RESTORE end action. Other cameras' requests are applied now, in queue order, exactly
+        // as the next Update would apply them; putting them back in the queue could reorder them behind newer requests.
+        g_requestBatch.clear();
+        {
+            Request request{};
+            while ( g_requests.try_dequeue( request ) )
+            {
+                g_requestBatch.emplace_back( MOV( request ) );
+                request = {};
+            }
+        }
+        erase_if( g_requestBatch,
+                  [cameraGUID]( const Request& request )
+                  {
+                      if ( request._type == RequestType::PLAY && request._cameraGUID == cameraGUID )
+                      {
+                          ClearPendingPlay( request._id );
+                          const bool ret = ConsumePendingStop( request._id );
+                          DIVIDE_UNUSED( ret );
+                          return true;
+                      }
+                      return request._type == RequestType::STOP_CAMERA && request._cameraGUID == cameraGUID;
+                  } );
+        ProcessRequestBatch();
+
+        erase_if( g_playbacks,
+                  [&camera, cameraGUID]( const Playback& playback )
+                  {
+                      if ( playback._cameraGUID != cameraGUID )
+                      {
+                          return false;
+                      }
+
+            // The caller owns the pose, so the end action is skipped; only the camera mode is handed back
+            if ( playback._started && camera.mode() == Camera::Mode::SCRIPTED )
+            {
+                camera.mode( playback._previousMode );
+            }
+            return true;
+        } );
+    }
+
     void CameraAnimator::Reset()
     {
         Request request{};

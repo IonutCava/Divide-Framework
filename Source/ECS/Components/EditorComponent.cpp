@@ -9,6 +9,9 @@
 
 #include "Editor/Headers/Editor.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Scenes/Headers/Scene.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 namespace Divide {
@@ -156,10 +159,21 @@ namespace Divide {
                 {
                     const TransformComponent* transform = field.getPtr<TransformComponent>();
 
-                    const float3 scale = transform->getLocalScale();
-                    const float3 position = transform->getLocalPosition();
+                    float3 scale       = transform->getLocalScale();
+                    float3 position    = transform->getLocalPosition();
+                    quatf  orientation = transform->getLocalOrientation();
 
-                    const quatf orientation = transform->getLocalOrientation();
+                    if ( const SceneGraphNode* owner = transform->parentSGN(); owner != nullptr )
+                    {
+                        const SimulationBaseline& baseline = owner->sceneGraph()->parentScene().simulationBaseline();
+                        if ( const TransformValues* defaults = baseline.findTransform( owner->getGUID() ) )
+                        {
+                            scale       = defaults->_scale;
+                            position    = defaults->_translation;
+                            orientation = defaults->_orientation;
+                        }
+                    }
+
                     const vec3<Angle::DEGREES_F> orientationEuler = Angle::to_DEGREES(orientation.getEuler());
                     const XML::Node entry = EnsureFieldNode(component, field._name);
 
