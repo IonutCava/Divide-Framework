@@ -778,6 +778,10 @@ namespace Divide
                 quad.edges( {} );
                 files.loadNode( scene, shape );
                 CHECK( quad.edges() == SAVED );
+
+                const XML::Document withoutSize;
+                quad.loadFromXML( withoutSize.root() );
+                CHECK( quad.edges() == Quad3DGeometry::Edges{} );
             }
 
             SECTION( "The file belongs to a removed node of another type" )
