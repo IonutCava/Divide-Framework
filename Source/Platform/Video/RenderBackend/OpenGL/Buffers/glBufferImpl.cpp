@@ -122,7 +122,8 @@ namespace Divide
             ._buffer = this,
         };
 
-        if ( _params._updateFrequency != BufferUpdateFrequency::ONCE) [[likely]]
+        // Buffers created as ONCE have no fences: new data may only go to memory that the GPU does not use yet.
+        if ( data != nullptr || _params._updateFrequency != BufferUpdateFrequency::ONCE ) [[likely]]
         {
             LockGuard<Mutex> w_lock(_dataLock);
         
@@ -135,11 +136,6 @@ namespace Divide
                 memcpy( &_memoryBlock._ptr[offsetInBytes], data, rangeInBytes );
             }
             ret._range = { offsetInBytes, rangeInBytes };
-        }
-        else if ( data != nullptr )
-        {
-            // These buffers have no fences, and the GPU may still read the old contents. The driver runs this after the commands before it.
-            gl46core::glNamedBufferSubData( _memoryBlock._bufferHandle, _memoryBlock._offset + offsetInBytes, rangeInBytes, data );
         }
         else
         {

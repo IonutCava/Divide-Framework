@@ -8,6 +8,7 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/BufferLocks.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glBufferImpl.h"
+#include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glGenericVertexData.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glLockManager.h"
@@ -447,7 +448,7 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "OpenGL writes new data to buffers that are normally written once", "[.window_context][gl_buffer]" )
+    TEST_CASE( "OpenGL geometry that is written once can be rebuilt with new data", "[.window_context][gl_buffer]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -466,52 +467,67 @@ namespace Divide
             platformContext.terminate();
         };
 
-        constexpr size_t BUFFER_BYTES = 4096u;
-        BufferImplParams params{};
-        params._updateFrequency = BufferUpdateFrequency::ONCE;
-        params._hostVisible = true;
-        params._target = gl46core::GL_SHADER_STORAGE_BUFFER;
-        params._elementCount = 1u;
-        params._elementSize = BUFFER_BYTES;
-        params._dataSize = BUFFER_BYTES;
-        GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( params._target ) );
+        constexpr size_t RING_LENGTH = 2u;
+        constexpr size_t COPY_SIZE   = 4096u;
+        GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( gl46core::GL_ARRAY_BUFFER ) );
         allocator.init( COPY_BYTES );
         SCOPE_EXIT
         {
             allocator.deallocate();
         };
         {
-            vector<Byte> expected( BUFFER_BYTES, Byte{ 1u } );
-            // Shares its memory with the buffer after it, which the writes must leave alone
-            glBufferImpl buffer{ platformContext.gfx(), params, { expected.data(), expected.size() }, "OpenGL write test" };
-            glBufferImpl earlierCopy{ platformContext.gfx(), params, { nullptr, 0u }, "OpenGL write test, copy" };
-            REQUIRE( buffer.hasPersistentMapping() );
-            REQUIRE( earlierCopy.hasPersistentMapping() );
-
             const auto contents = []( glBufferImpl& source )
             {
-                vector<Byte> ret( BUFFER_BYTES );
+                vector<Byte> ret( RING_LENGTH * COPY_SIZE );
                 source.readBytes( 0u, ret.size(), { ret.data(), ret.size() } );
                 return ret;
             };
-            REQUIRE( contents( buffer ) == expected );
+            const auto filled = []( const U8 value )
+            {
+                return vector<Byte>( RING_LENGTH * COPY_SIZE, Byte{ value } );
+            };
 
-            // A GPU command from before the write still sees the old contents
-            gl46core::glCopyNamedBufferSubData( buffer.getBufferHandle(), earlierCopy.getBufferHandle(), buffer.getDataOffset(), earlierCopy.getDataOffset(), BUFFER_BYTES );
+            glGPUBuffer geometry{ platformContext.gfx(), to_U16( RING_LENGTH ), "OpenGL rebuild test" };
+            const auto build = [&geometry]( const U8 value )
+            {
+                vector<Byte> data( COPY_SIZE, Byte{ value } );
+                GPUBuffer::SetBufferParams params{};
+                params._usageType       = BufferUsageType::VERTEX_BUFFER;
+                params._updateFrequency = BufferUpdateFrequency::ONCE;
+                params._hostVisible     = true;
+                params._elementCount    = 1u;
+                params._elementSize     = COPY_SIZE;
+                params._initialData     = { data.data(), data.size() };
+                const BufferLock lock = geometry.setBuffer( params );
+                return static_cast<glBufferImpl*>( lock._buffer );
+            };
 
-            constexpr size_t OFFSET = 512u;
-            vector<Byte> update( 1024u, Byte{ 2u } );
-            BufferLock lock = buffer.writeOrClearBytes( OFFSET, update.size(), update.data() );
-            DIVIDE_UNUSED( lock );
-            CHECK( contents( earlierCopy ) == expected );
-            std::copy( update.cbegin(), update.cend(), expected.begin() + OFFSET );
-            CHECK( contents( buffer ) == expected );
+            glBufferImpl* original = build( 1u );
+            REQUIRE( original != nullptr );
+            // Every copy of the ring gets the data
+            REQUIRE( contents( *original ) == filled( 1u ) );
 
-            // Without data, the range is cleared
-            lock = buffer.writeOrClearBytes( OFFSET, 256u, nullptr );
-            std::fill_n( expected.begin() + OFFSET, 256u, Byte{ 0u } );
-            CHECK( contents( buffer ) == expected );
-            CHECK( contents( earlierCopy ) == vector<Byte>( BUFFER_BYTES, Byte{ 1u } ) );
+            // Stands for a draw that was issued before the rebuild
+            const MappedBuffer drawn;
+            const MappedBuffer scratch;
+            CopyRepeatedly( original->getBufferHandle(), original->getDataOffset(), RING_LENGTH * COPY_SIZE, scratch, drawn );
+
+            // Geometry is rebuilt on worker threads, and nothing flushes their contexts before the main one draws
+            glBufferImpl* rebuilt = nullptr;
+            std::thread worker( [&context, &build, &rebuilt]
+            {
+                if ( context.bindWorker() )
+                {
+                    rebuilt = build( 2u );
+                    context.releaseWorker();
+                }
+            } );
+            worker.join();
+            REQUIRE( rebuilt != nullptr );
+            CHECK( contents( *rebuilt ) == filled( 2u ) );
+
+            gl46core::glFinish();
+            CHECK( std::all_of( drawn._ptr, drawn._ptr + RING_LENGTH * COPY_SIZE, []( const Byte byte ) { return byte == Byte{ 1u }; } ) );
             CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
         }
     }
