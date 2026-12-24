@@ -493,6 +493,53 @@ namespace Divide
         CHECK( value == 42u );
     }
 
+    TEST_CASE( "A scene save that cannot be written leaves the current save and the backup as they were", "[startup_launch][scene_save]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TempProject temp;
+        const ResourcePath folder = ResourcePath{ temp._root } / "Saves" / "Project" / "Scene";
+        const auto write = [&folder]( const U32 value )
+        {
+            ByteBuffer data;
+            data << value;
+            return LoadSave::writeSceneCache( folder, data );
+        };
+        const auto read = [&folder]( const std::string_view file )
+        {
+            ByteBuffer data;
+            REQUIRE( data.loadFromFile( folder, file ) );
+            U32 value = 0u;
+            data >> value;
+            return value;
+        };
+
+        const ResourcePath tempFile = folder / "current_save.sav.tmp";
+
+        REQUIRE( write( 17u ) );
+        REQUIRE( write( 42u ) );
+        CHECK_FALSE( fileExists( tempFile ) );
+
+        // A folder in the place of the temporary file makes writing it fail
+        REQUIRE( createDirectory( tempFile ) == FileError::NONE );
+        CHECK_FALSE( write( 43u ) );
+        CHECK_FALSE( LoadSave::restoreBackupSave( folder ) );
+        CHECK( read( "current_save.sav" ) == 42u );
+        CHECK( read( "save.bak" ) == 17u );
+
+        REQUIRE( removeDirectory( tempFile ) == FileError::NONE );
+        REQUIRE( LoadSave::restoreBackupSave( folder ) );
+        CHECK( read( "current_save.sav" ) == 17u );
+        CHECK( read( "save.bak" ) == 17u );
+        CHECK_FALSE( fileExists( tempFile ) );
+
+        // A folder in the place of the backup stops the save before it touches the current one
+        REQUIRE( deleteFile( folder, "save.bak" ) == FileError::NONE );
+        REQUIRE( createDirectory( folder / "save.bak" ) == FileError::NONE );
+        CHECK_FALSE( write( 44u ) );
+        CHECK( read( "current_save.sav" ) == 17u );
+        CHECK_FALSE( fileExists( tempFile ) );
+    }
+
     TEST_CASE( "A scene override applies to the initial selection and is strict", "[startup_launch]" )
     {
         const std::array<std::string_view, 3> scenes{ "Alpha", "Default", "TestPBR" };

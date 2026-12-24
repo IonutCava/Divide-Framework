@@ -30,9 +30,9 @@ namespace Divide
         {
             const auto& existingParams = _internalBuffer->_params;
             if (params._elementCount == 0u || // We don't need indices anymore
+                params._updateFrequency == BufferUpdateFrequency::ONCE || // Has no fences, so the GPU may still read the old data
                 existingParams._elementCount < params._elementCount || // Buffer not big enough
                 existingParams._updateFrequency != params._updateFrequency || // Buffer update frequency changed
-                existingParams._updateFrequency == BufferUpdateFrequency::ONCE || // Can only be cleared after its creation
                 existingParams._elementSize != params._elementSize)  //Different element size
             {
                 _internalBuffer.reset();

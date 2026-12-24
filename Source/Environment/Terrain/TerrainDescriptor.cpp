@@ -10,11 +10,59 @@ namespace Divide
     namespace
     {
         constexpr U8 g_minTerrainSideLength = 8u;
+        constexpr std::array<const char*, 4> CHANNEL_NAMES = { "red", "green", "blue", "alpha" };
+
+        [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
+        {
+            return GetVariable( descriptor, Util::StringFormat( "{}{}_mat", CHANNEL_NAMES[channel], blendMap ) );
+        }
     }
 
 string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
 {
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
+}
+
+vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
+{
+    vector<string> materials;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            string material = ChannelMaterial( descriptor, blendMap, channel );
+            if ( !material.empty() && std::ranges::find( materials, material ) == materials.end() )
+            {
+                materials.push_back( MOV( material ) );
+            }
+        }
+    }
+    return materials;
+}
+
+string BuildTerrainChannelTables( const TerrainDescriptor& descriptor )
+{
+    const vector<string> materials = TerrainSliceMaterials( descriptor );
+    string slices;
+    string mask;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        string weights;
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            const auto it = std::ranges::find( materials, ChannelMaterial( descriptor, blendMap, channel ) );
+            const bool found = it != materials.end();
+            const char* const separator = channel == 0u ? "" : ", ";
+            weights.append( Util::StringFormat( "{}{}", separator, found ? 1 : 0 ) );
+            slices.append( Util::StringFormat( "{}{}u", slices.empty() ? "" : ", ", found ? it - materials.begin() : 0 ) );
+        }
+        mask.append( Util::StringFormat( "{}vec4({})", blendMap == 0u ? "" : ", ", weights ) );
+    }
+    return Util::StringFormat( "const uint TERRAIN_SLICES[{}] = {{ {} }};\nconst vec4 TERRAIN_CHANNEL_MASK[{}] = {{ {} }};",
+                               descriptor._textureLayers * CHANNEL_NAMES.size(),
+                               slices,
+                               descriptor._textureLayers,
+                               mask );
 }
 
 bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
