@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<AlphaData>
+    <nImages>1</nImages>
+    <nLayers>4</nLayers>
+    <ImageList>
+        <Image>
+            <FileName>"blend_map_1.png"</FileName>
+            <LayerList>
+                <Layer>
+                    <LayerColour>red</LayerColour>
+                    <MtlList>
+                        <MtlName>std_grass</MtlName>
+                    </MtlList>
+                </Layer>
+                <Layer>
+                    <LayerColour>green</LayerColour>
+                    <MtlList>
+                        <MtlName>std_cliffs</MtlName>
+                    </MtlList>
+                </Layer>
+                <Layer>
+                    <LayerColour>blue</LayerColour>
+                    <MtlList>
+                        <MtlName>std_cliffs_grey</MtlName>
+                    </MtlList>
+                </Layer>
+            </LayerList>
+        </Image>
+    </ImageList>
+</AlphaData>
