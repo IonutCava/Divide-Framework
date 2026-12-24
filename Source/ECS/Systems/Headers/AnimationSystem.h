@@ -67,6 +67,8 @@ namespace Divide {
       private:
         /// Moves the fades and layers of every blending character
         void advanceBlendedPoses(F32 dt);
+
+        U64 _tick = 0u; ///< Of the last Update
     };
 }
 
