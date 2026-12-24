@@ -224,6 +224,14 @@ namespace Divide::Networking
 
     void Connection::send(NetworkPacket p)
     {
+        const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( p.header()._opCode, _ownerType == Owner::SERVER ? PacketSender::SERVER : PacketSender::CLIENT );
+        if ( !maxBodyBytes.has_value() || p.header()._byteLength > *maxBodyBytes )
+        {
+            // The peer would close the connection
+            Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_SEND" ), to_base( p.header()._opCode ), p.header()._byteLength );
+            return;
+        }
+
         if (p.header()._opCode == OPCodes::SMSG_SEND_FILE)
         {
             _unsentFiles.fetch_add(1u, std::memory_order_relaxed);
@@ -324,6 +332,46 @@ namespace Divide::Networking
         );
     }
 
+    void Connection::expectFile()
+    {
+        _expectedFiles.fetch_add( 1u );
+    }
+
+    void Connection::onPacketTaken()
+    {
+        _waitingPackets.fetch_sub( 1u );
+    }
+
+    void Connection::onPacketHandled( const NetworkPacket& packet )
+    {
+        if ( packet.isMalformed() && !_isMalformedPacketLogged )
+        {
+            _isMalformedPacketLogged = true;
+            Console::errorfn( LOCALE_STR( "NETWORK_MALFORMED_PACKET" ), to_base( packet.header()._opCode ), id() );
+        }
+    }
+
+    bool Connection::acceptsHeader( const NetworkPacket::Header& header )
+    {
+        const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( header._opCode, _ownerType == Owner::SERVER ? PacketSender::CLIENT : PacketSender::SERVER );
+        if ( !maxBodyBytes.has_value() )
+        {
+            return false;
+        }
+
+        if ( header._opCode == OPCodes::SMSG_SEND_FILE )
+        {
+            // Every reply uses up a request, refusals too. Nothing else lowers the count, so it cannot drop below zero here
+            if ( _expectedFiles.load() == 0u )
+            {
+                return header._byteLength <= Config::Networking::MAX_PACKET_BODY_BYTES;
+            }
+            _expectedFiles.fetch_sub( 1u );
+        }
+
+        return header._byteLength <= *maxBodyBytes;
+    }
+
     // ASYNC - Prime context ready to read a message header
     void Connection::readHeader()
     {
@@ -341,6 +389,18 @@ namespace Divide::Networking
             {
                 if (!ec)
                 {
+                    // Checked before the header's length sizes anything
+                    if ( !acceptsHeader( _msgTemporaryIn._header ) )
+                    {
+                        Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_RECEIVE" ),
+                                          to_base( _msgTemporaryIn._header._opCode ),
+                                          _msgTemporaryIn._header._byteLength );
+                        // The stream has no marker to continue from after a header that cannot be trusted
+                        _reading = false;
+                        closeSocket();
+                        return;
+                    }
+
                     // A complete message header has been read, check if this message has a body to follow...
                     if (_msgTemporaryIn._header._byteLength > 0u)
                     {
@@ -351,7 +411,9 @@ namespace Divide::Networking
                     }
                     else
                     {
-                        // it doesn't, so add this bodyless message to the connections incoming message queue
+                        // it doesn't, so add this bodyless message to the connections incoming message queue.
+                        // The previous message's body must not stand in for the missing one
+                        _msgTemporaryIn._body.clear();
                         addToIncomingMessageQueue();
                     }
                 }
@@ -397,15 +459,26 @@ namespace Divide::Networking
     // Once a full message is received, add it to the incoming queue
     void Connection::addToIncomingMessageQueue()
     {
+        // Counted before the packet is visible to the thread that takes it
+        if ( _waitingPackets.fetch_add( 1u ) >= Config::Networking::MAX_WAITING_PACKETS )
+        {
+            // This one never enters the queue, so nothing takes it out again
+            _waitingPackets.fetch_sub( 1u );
+            Console::errorfn( LOCALE_STR( "NETWORK_TOO_MANY_PACKETS" ), Config::Networking::MAX_WAITING_PACKETS );
+            _reading = false;
+            closeSocket();
+            return;
+        }
+
         // Shove it in queue, converting it to an "owned message", by initialising
         // with a shared pointer from this connection object
         if (_ownerType == Owner::SERVER)
         {
-            _messagesIn.push_back({ shared_from_this(), _msgTemporaryIn });
+            _messagesIn.push_back({ shared_from_this(), MOV(_msgTemporaryIn) });
         }
         else
         {
-            _messagesIn.push_back({ nullptr, _msgTemporaryIn });
+            _messagesIn.push_back({ nullptr, MOV(_msgTemporaryIn) });
         }
 
         // We must now prime the asio context to receive the next message. It 

@@ -176,6 +176,10 @@ namespace Physics
     constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
+    /// Smallest scratch memory for a physics step; larger capacities raise it
+    constexpr U32 MIN_STEP_SCRATCH_MIB = 10u;
+    /// Added on top of what the configured capacities need, for joints, characters and queued body pairs
+    constexpr U32 STEP_SCRATCH_HEADROOM_MIB = 4u;
 
     /// Per-scene simulation settings (scene XML `<physics>`); the Kernel fixed tick is not affected
     constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;
@@ -742,6 +746,17 @@ namespace Networking {
     /// Folder and file name together, relative to the scene folder
     constexpr size_t MAX_FILE_PATH_LENGTH = 200u;
     constexpr size_t MAX_FILE_BYTES = 16u * 1024u * 1024u;
+    /// Largest packet body a peer may announce. The connection closes on a larger one, before any memory is reserved for it
+    constexpr size_t MAX_PACKET_BODY_BYTES = 64u * 1024u;
+    /// The same for a packet that carries a file the client asked for: room for the file, its names and the length prefixes
+    constexpr size_t MAX_FILE_PACKET_BODY_BYTES = MAX_FILE_BYTES + MAX_PACKET_BODY_BYTES;
+    /// Packets of one connection that may wait for the thread that handles them. The connection closes on the next one. A peer that
+    /// sends 60 packets a second reaches this after a stall of 17 seconds
+    constexpr U32 MAX_WAITING_PACKETS = 1024u;
+    /// Opcodes below this one belong to the engine
+    constexpr U16 FIRST_GAME_OPCODE = 0x1000u;
+    /// How many opcodes a game may register, counted from FIRST_GAME_OPCODE
+    constexpr size_t MAX_GAME_OPCODES = 256u;
     /// Total a client accepts over one connection, a scene's received files may take on its disk, and a server sends to one client
     /// network for as long as it runs. A client network is one IPv4 address or one IPv6 /64 prefix, which a single machine can own
     constexpr U64 MAX_SESSION_FILE_BYTES = 128u * 1024u * 1024u;
