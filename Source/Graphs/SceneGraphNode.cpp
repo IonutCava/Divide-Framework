@@ -1499,7 +1499,20 @@ void SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation)
     XML::Document document;
     if (XML::readXML(savePath, document))
     {
-        loadFromXML(document.root());
+        const XML::Node root = document.root();
+        SceneNode& sceneNode = getNode();
+        if ( serialize() && sceneNode.type() != SceneNodeType::TYPE_PARTICLE_EMITTER )
+        {
+            if ( sceneNode.matchesXML( root ) )
+            {
+                sceneNode.loadFromXML( root );
+            }
+            else
+            {
+                Console::errorfn( "The file of scene node {} was saved for another type of node or another model. Only its components were loaded", name().c_str() );
+            }
+        }
+        loadFromXML( root );
     }
 }
 

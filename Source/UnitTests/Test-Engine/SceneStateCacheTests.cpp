@@ -9,6 +9,9 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Geometry/Shapes/Predefined/Headers/Box3D.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
+#include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneStateCache.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -80,6 +83,22 @@ namespace Divide
                     node = node->getChildren()._data[index];
                 }
                 return *node;
+            }
+
+            /// Adds a shape without a material under the root
+            template<typename Shape>
+            [[nodiscard]] Shape& addShape( const char* name )
+            {
+                ResourceDescriptor<Shape> shape{ name };
+                shape.flag( true );
+                const Handle<Shape> handle = CreateResource( shape );
+
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( handle );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                REQUIRE( graph().getRoot()->addChildNode( descriptor ) != nullptr );
+                return *Get( handle );
             }
 
             [[nodiscard]] I32 state( const NodePath path )
@@ -706,6 +725,71 @@ namespace Divide
             {
                 files.loadNode( scene, lamp );
                 CHECK( scene.state( lamp ) == 5 );
+            }
+        } );
+    }
+
+    TEST_CASE( "Loading a shape from its file restores the saved size", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            };
+
+            const NodePath shape = { 0u };
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, TestNode{ "ROOT" } };
+            REQUIRE( files.save( scene ) );
+
+            SECTION( "Box" )
+            {
+                Box3D& box = scene.addShape<Box3D>( "Shape" );
+                box.setHalfExtent( { 1.f, 2.f, 3.f } );
+                REQUIRE( files.saveNode( scene, shape ) );
+                box.setHalfExtent( { 4.f, 5.f, 6.f } );
+                files.loadNode( scene, shape );
+                CHECK( box.getHalfExtent() == float3{ 1.f, 2.f, 3.f } );
+            }
+
+            SECTION( "Sphere" )
+            {
+                Sphere3D& sphere = scene.addShape<Sphere3D>( "Shape" );
+                sphere.setRadius( 2.f );
+                sphere.setResolution( 8u );
+                REQUIRE( files.saveNode( scene, shape ) );
+                sphere.setRadius( 3.f );
+                sphere.setResolution( 32u );
+                sphere.rebuildDrawCommands( false );
+                files.loadNode( scene, shape );
+                CHECK( sphere.radius() == 2.f );
+                CHECK( sphere.resolution() == 8u );
+                CHECK( sphere.rebuildDrawCommands() );
+            }
+
+            SECTION( "Quad" )
+            {
+                constexpr Quad3DGeometry::Edges SAVED{ ._left = -1.f, ._bottom = -2.f, ._right = 3.f, ._top = 4.f };
+                Quad3D& quad = scene.addShape<Quad3D>( "Shape" );
+                quad.edges( SAVED );
+                REQUIRE( files.saveNode( scene, shape ) );
+                quad.edges( {} );
+                files.loadNode( scene, shape );
+                CHECK( quad.edges() == SAVED );
+            }
+
+            SECTION( "The file belongs to a removed node of another type" )
+            {
+                DIVIDE_UNUSED( scene.addShape<Box3D>( "Shape" ) );
+                REQUIRE( files.saveNode( scene, shape ) );
+                scene.remove( shape );
+
+                Sphere3D& sphere = scene.addShape<Sphere3D>( "Shape" );
+                sphere.setRadius( 3.f );
+                files.loadNode( scene, shape );
+                CHECK( sphere.radius() == 3.f );
             }
         } );
     }
