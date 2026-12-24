@@ -38,9 +38,18 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
     class ByteBuffer;
     class SceneGraphNode;
+    namespace XML
+    {
+        struct WrittenNode;
+    }
+
     class ECSManager final : public PlatformContextComponent {
         public:
             ECSManager(PlatformContext& context, ECS::ECSEngine& engine);
+
+            /// The write of the last collected node files ended. See XML::SaveSnapshot::_writtenNodes. Every other node keeps its
+            /// edits in the saved scene state
+            void onSceneFileWriteEnd(std::span<const XML::WrittenNode> writtenNodes);
 
             [[nodiscard]] bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) const;
             [[nodiscard]] bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const;

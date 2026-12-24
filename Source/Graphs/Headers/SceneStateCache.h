@@ -14,7 +14,7 @@ namespace Divide
     namespace SceneStateCache
     {
         /// Raise it whenever the layout of the file or of anything in it changes
-        constexpr U16 VERSION = 2u;
+        constexpr U16 VERSION = 3u;
 
         enum class OpenResult : U8
         {
