@@ -69,6 +69,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Input and mouse capture | [SDLEventManager](../../Source/Platform/SDLEventManager.cpp) · [InputHandler](../../Source/Platform/Input/InputHandler.cpp) · [SceneInput](../../Source/Scenes/SceneInput.cpp) · [CameraLookLock](../../Source/Scenes/Headers/CameraLookLock.h) · [Bindings](../../Config/KeyBindings.xml) |
 | Game UI and text | [GUI](../../Source/GUI/GUI.cpp) · [GUIText](../../Source/GUI/GUIText.cpp) · [TextLabel](../../Source/Utility/TextLabel.cpp) |
 | Editor, docking and undo | [Editor](../../Source/Editor/Editor.cpp) · [Docked windows](../../Source/Editor/Widgets/DockedWindows/) · [Gizmo](../../Source/Editor/Widgets/Gizmo.cpp) · [UndoManager](../../Source/Editor/UndoManager.cpp) · [Settings](../../Config/Editor/Editor.xml) |
+| Adding nodes to a scene | [Catalogue](../../Source/Editor/NodeCatalogue.cpp) · [Creator](../../Source/Editor/NodeCreator.cpp) · [Menu](../../Source/Editor/Widgets/AddNodeMenu.cpp) · [Templates](../../Assets/NodeTemplates/) · [Tests](../../Source/UnitTests/Test-Engine/NodeCatalogueTests.cpp) · [Decision 0071](../Decisions/0071-adding-scene-nodes.md) |
 
 ## Validation
 

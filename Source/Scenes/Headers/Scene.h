@@ -255,7 +255,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
-                      void            addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
@@ -267,10 +267,16 @@ class Scene : public Resource, public PlatformContextComponent {
                                                          SceneGraphNode* parentNode,
                                                          const SceneGraphNodeDescriptor* nodeDescriptor = nullptr,
                                                          U64 xmlLoadPath = 0u);
+        /// For the end of a frame or loading, never a scene update. xmlLoadPath must be unique in the scene: it names the node's resources
+        [[nodiscard]] SceneGraphNode* addNodeFromXML(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const XML::Node& nodeTree, U64 xmlLoadPath);
 #pragma endregion
 
 #pragma region Time Of Day
         void initDayNightCycle(Sky& skyInstance, DirectionalLightComponent& sunLight) noexcept;
+        void linkSkyAndSun();
+        void unlinkSkyAndSun() noexcept;
+        [[nodiscard]] DirectionalLightComponent* findSun() const; ///< Also finds a sun without a sky
+        void setSun(DirectionalLightComponent* sun);
 
                       /// Negative values should work
                       void setDayNightCycleTimeFactor(F32 factor) noexcept;

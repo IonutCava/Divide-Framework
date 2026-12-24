@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NETWORKING />
+<POINT_LIGHT>
+    <Range>10</Range>
+    <Intensity>1</Intensity>
+    <Colour r="1" g="1" b="1" />
+    <Is__Shadow__Caster>false</Is__Shadow__Caster>
+</POINT_LIGHT>

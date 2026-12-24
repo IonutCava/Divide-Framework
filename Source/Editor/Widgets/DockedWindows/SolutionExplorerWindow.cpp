@@ -5,6 +5,8 @@
 #include "Editor/Headers/Utils.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/NodeCreator.h"
+#include "Editor/Widgets/Headers/AddNodeMenu.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/Configuration.h"
@@ -21,8 +23,6 @@
 
 #include "Graphs/Headers/SceneGraph.h"
 
-#include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
-
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
@@ -37,9 +37,16 @@
 namespace Divide {
     namespace {
         bool s_onlyVisibleNodes = false;
-        SceneNodeType g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
-        SceneGraphNodeDescriptor g_nodeDescriptor;
-        ParticleEmitterSettings g_particleSettings{};
+
+        [[nodiscard]] bool IsAncestor(const SceneGraphNode& node, const SceneGraphNode& descendant)
+        {
+            const SceneGraphNode* parent = descendant.parent();
+            while (parent != nullptr && parent != &node)
+            {
+                parent = parent->parent();
+            }
+            return parent != nullptr;
+        }
     }
 
     SolutionExplorerWindow::SolutionExplorerWindow(Editor& parent, PlatformContext& context, const Descriptor& descriptor, const Content content)
@@ -144,20 +151,10 @@ namespace Divide {
                                                      : "Pause or stop the simulation to re-parent nodes" );
                 }
             }
-            ImGui::BeginDisabled( simulationPlaying );
-            if (ImGui::Selectable(ICON_FK_CHILD"  Add Child")) {
-                g_particleSettings = {};
-
-                g_nodeDescriptor = {};
-                Util::StringFormatTo( g_nodeDescriptor._name, "New_Child_Node_{}", sgn->getGUID());
-                g_nodeDescriptor._componentMask = to_U32(ComponentType::TRANSFORM);
-                g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
-                _parentNodeGUID                 = sgn->getGUID();
-            }
-            ImGui::EndDisabled();
-            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            if ( ImGui::BeginMenu( ICON_FK_PLUS"  Add" ) )
             {
-                ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
+                Attorney::EditorGeneralWidget::addNodeMenu( _parent ).drawEntries( sgn );
+                ImGui::EndMenu();
             }
             ImGui::Separator();
 
@@ -262,6 +259,11 @@ namespace Divide {
             }
             const bool isHovered = sgn->hasFlag(SceneGraphNode::Flags::HOVERED);
 
+            if (!secondaryView && _nodeToReveal != nullptr && IsAncestor(*sgn, *_nodeToReveal))
+            {
+                ImGui::SetNextItemOpen(true);
+            }
+
             const bool isRoot = sgn->parent() == nullptr;
             const bool nodeOpen = ImGui::TreeNodeEx((void*)(intptr_t)sgn->getGUID(),
                                                     node_flags,
@@ -272,12 +274,18 @@ namespace Divide {
                                                     (modifierPressed && !isRoot) ? ICON_FK_CHECK_SQUARE_O : "",
                                                     (wasSelected ? ICON_FK_CHEVRON_CIRCLE_LEFT : isHovered ? ICON_FK_CHEVRON_LEFT : ""));
             
+            if (!secondaryView && sgn == _nodeToReveal)
+            {
+                ImGui::SetScrollHereY();
+            }
+
             if (!secondaryView && wasSelected)
             {
                 drawContextMenu(sgn);
             }
 
-            if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
+            const bool rightClicked = !secondaryView && !wasSelected && ImGui::IsItemClicked(ImGuiMouseButton_Right);
+            if (rightClicked || (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()))
             {
                 if (secondaryView)
                 {
@@ -366,7 +374,6 @@ namespace Divide {
         drawHierarchy(projectManager, activeScene, sceneValid);
 
         drawRemoveNodeDialog();
-        drawAddNodeDialog();
         drawChangeParentWindow();
         drawReparentNodeDialog();
     }
@@ -380,6 +387,20 @@ namespace Divide {
         {
             ImGui::BeginDisabled();
         }
+        if ( ImGui::Button( ICON_FK_PLUS ) )
+        {
+            ImGui::OpenPopup( "Add node" );
+        }
+        if ( ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "Add a node to the selected node, or to the scene if nothing is selected" );
+        }
+        if ( ImGui::BeginPopup( "Add node" ) )
+        {
+            Attorney::EditorGeneralWidget::addNodeMenu( _parent ).drawEntries();
+            ImGui::EndPopup();
+        }
+        ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(ICON_FK_SEARCH);
         ImGui::SameLine();
@@ -440,12 +461,26 @@ namespace Divide {
                 {
                     PROFILE_SCOPE("Print SceneGraph", Profiler::Category::GUI);
                     SceneGraphNode* root = activeScene->sceneGraph()->getRoot();
+                    const I64 lastAddedGUID = Attorney::EditorGeneralWidget::nodeCreator(_parent).lastAddedGUID();
+                    if (std::exchange(_lastAddedGUID, lastAddedGUID) != lastAddedGUID)
+                    {
+                        _nodeToReveal = activeScene->sceneGraph()->findNodeByGUID(lastAddedGUID);
+                    }
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
+                    _nodeToReveal = nullptr;
                 }
                 ImGui::PopStyleVar();
             }
 
             ImGui::TreePop();
+        }
+
+        if (!lockExplorer && ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered())
+        {
+            if (projectManager->resetSelection(0, false))
+            {
+                Attorney::EditorSolutionExplorerWindow::setSelectedCamera(_parent, nullptr);
+            }
         }
 
         ImGui::EndChild();
@@ -1001,209 +1036,6 @@ namespace Divide {
         }
     }
 
-    void SolutionExplorerWindow::drawAddNodeDialog()
-    {
-        if ( _parentNodeGUID == -1 )
-        {
-            return;
-        }
-
-        SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
-        if ( parentNode == nullptr || parentNode->simulationSpawned() )
-        {
-            Util::OpenCenteredPopup( "Create New Node" );
-            if ( ImGui::BeginPopupModal( "Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
-            {
-                ImGui::CloseCurrentPopup();
-                ImGui::EndPopup();
-            }
-            _parentNodeGUID = -1;
-            return;
-        }
-
-        Util::OpenCenteredPopup("Create New Node");
-
-        if (ImGui::BeginPopupModal("Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text( "Creating a child node for SGN [ %d ][ %s ]?",
-                         parentNode->getGUID(),
-                         parentNode->name().c_str() );
-            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
-            ImGui::BeginChild("Node Properties", ImVec2(0, 400), true, 0);
-
-            static char buf[64];
-            ImGui::Text( "Name:" ); ImGui::SameLine();
-            if (ImGui::InputText("##Name:", &buf[0], 61))
-            {
-                g_nodeDescriptor._name = buf;
-            }
-
-            const char* currentType = Names::sceneNodeType[to_base(g_currentNodeType)];
-            if (ImGui::BeginCombo("Node Type", currentType, ImGuiComboFlags_PopupAlignLeft))
-            {
-                for (U8 t = 0; t < to_U8(SceneNodeType::COUNT); ++t)
-                {
-                    const SceneNodeType type = static_cast<SceneNodeType>(t);
-                    const bool isSelected = g_currentNodeType == type;
-                    const bool valid = type != SceneNodeType::TYPE_SKY &&
-                                       type != SceneNodeType::TYPE_VEGETATION &&
-                                       !Is3DObject(type);
-
-                    if (ImGui::Selectable(Names::sceneNodeType[t], isSelected, valid ? 0 : ImGuiSelectableFlags_Disabled))
-                    {
-                        g_currentNodeType = type;
-                    }
-                }
-                ImGui::EndCombo();
-            }
-            ImGui::BeginChild("Components", ImVec2(0, 260), true, 0);
-
-            U32& componentMask = g_nodeDescriptor._componentMask;
-            if (g_currentNodeType == SceneNodeType::TYPE_WATER || g_currentNodeType == SceneNodeType::TYPE_PARTICLE_EMITTER)
-            {
-                componentMask |= to_U32(ComponentType::NAVIGATION) | 
-                                 to_U32(ComponentType::RIGID_BODY) |
-                                 to_U32(ComponentType::RENDERING);
-            }
-            else if (g_currentNodeType == SceneNodeType::TYPE_INFINITEPLANE)
-            {
-                componentMask |= to_U32(ComponentType::RENDERING);
-            }
-
-            if (g_currentNodeType == SceneNodeType::TYPE_PARTICLE_EMITTER)
-            {
-                componentMask |= to_U32(ComponentType::SELECTION);
-            }
-
-            for (auto i = 1u; i < to_base(ComponentType::COUNT) + 1; ++i)
-            {
-                const U32 componentBit = 1 << i;
-                bool required = componentBit == to_U32(ComponentType::TRANSFORM) || 
-                                componentBit == to_U32(ComponentType::BOUNDS);
-
-                if (g_currentNodeType == SceneNodeType::TYPE_WATER ||
-                    g_currentNodeType == SceneNodeType::TYPE_PARTICLE_EMITTER)
-                {
-                    required = required ||
-                               componentBit == to_U32(ComponentType::NAVIGATION) ||
-                               componentBit == to_U32(ComponentType::RIGID_BODY) ||
-                               componentBit == to_U32(ComponentType::RENDERING);
-                    if (g_currentNodeType == SceneNodeType::TYPE_PARTICLE_EMITTER)
-                    {
-                        required = required || componentBit == to_U32(ComponentType::SELECTION);
-                    }
-                }
-                else if (g_currentNodeType == SceneNodeType::TYPE_INFINITEPLANE)
-                {
-                    required = required || componentBit == to_U32(ComponentType::RENDERING);
-                }
-
-                const bool invalid = componentBit == to_U32(ComponentType::INVERSE_KINEMATICS) ||
-                                     componentBit == to_U32(ComponentType::ANIMATION) ||
-                                     componentBit == to_U32(ComponentType::RAGDOLL);
-                if (required || invalid)
-                {
-                    ImGui::BeginDisabled();
-                }
-
-                bool componentEnabled = componentMask & componentBit;
-                const char* compLabel = TypeUtil::ComponentTypeToString(static_cast<ComponentType>(componentBit));
-                if (ImGui::Checkbox(compLabel, &componentEnabled))
-                {
-                    componentMask |= componentBit;
-                }
-                if (ImGui::IsItemHovered())
-                {
-                    if (required)
-                    {
-                        ImGui::SetTooltip("Required component for current node type!");
-                    }
-                    else if (invalid)
-                    {
-                        ImGui::SetTooltip("Component type not (yet) supported!");
-                    }
-                }
-                if (required || invalid)
-                {
-                    ImGui::EndDisabled();
-                }
-            }
-
-            ImGui::EndChild();
-            ImGui::Separator();
-            bool nodeDynamic = g_nodeDescriptor._usageContext == NodeUsageContext::NODE_DYNAMIC;
-            if (ImGui::Checkbox("Dynamic", &nodeDynamic))
-            {
-                g_nodeDescriptor._usageContext = nodeDynamic ? NodeUsageContext::NODE_DYNAMIC : NodeUsageContext::NODE_STATIC;
-            }
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip("Static or dynamic node? Affects navigation, collision detection and other systems.");
-            }
-
-            ImGui::Checkbox("Serializable", &g_nodeDescriptor._serialize);
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip("State is saved and loaded to and from external files?");
-            }
-            ImGui::EndChild();
-            ImGui::PopStyleVar();
-
-            drawNodeParametersChildWindow();
-
-            if (Util::CancelButton("Cancel", ImVec2(120, 0)))
-            {
-                ImGui::CloseCurrentPopup();
-                _parentNodeGUID = -1;
-            }
-            ImGui::SetItemDefaultFocus();
-            ImGui::SameLine();
-
-            const bool particleSettingsValid = g_currentNodeType != SceneNodeType::TYPE_PARTICLE_EMITTER ||
-                                               ValidateParticleEmitterSettings(g_particleSettings);
-            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
-            ImGui::BeginDisabled( !particleSettingsValid || simulationPlaying );
-            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
-            ImGui::EndDisabled();
-            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-            {
-                ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
-            }
-            if ( confirmed && resolveNode( _parentNodeGUID ) != nullptr && createNode() )
-            {
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
-                ImGui::CloseCurrentPopup();
-                _parentNodeGUID = -1;
-            }
-            ImGui::EndPopup();
-        }
-    }
-
-    void SolutionExplorerWindow::drawNodeParametersChildWindow()
-    {
-        if (g_currentNodeType == SceneNodeType::TYPE_PARTICLE_EMITTER)
-        {
-            ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.f);
-            ImGui::BeginChild("Type Specific Properties", ImVec2(0, 200), true, 0);
-            ImGui::Checkbox("Enabled", &g_particleSettings._enabled);
-            ImGui::InputScalar("Capacity", ImGuiDataType_U32, &g_particleSettings._capacity);
-            ImGui::InputFloat("Emission rate", &g_particleSettings._rate);
-            ImGui::InputScalar("Seed", ImGuiDataType_U32, &g_particleSettings._seed);
-            ImGui::InputFloat2("Lifetime (s)", &g_particleSettings._lifetime.x);
-            ImGui::InputFloat2("Size", &g_particleSettings._size.x);
-            std::array<char, 256> texture{};
-            eastl::copy(g_particleSettings._texture.begin(), g_particleSettings._texture.end(), texture.begin());
-            if (ImGui::InputText("Texture", texture.data(), texture.size()))
-            {
-                g_particleSettings._texture = texture.data();
-            }
-            if (!ValidateParticleEmitterSettings(g_particleSettings))
-            {
-                ImGui::TextUnformatted("Settings are invalid. Capacity must be 1..32768 and ranges must be positive and ordered.");
-            }
-            ImGui::EndChild();
-            ImGui::PopStyleVar();
-        }
-    }
     void SolutionExplorerWindow::goToNode(const SceneGraphNode* sgn) const
     {
         Attorney::EditorSolutionExplorerWindow::teleportToNode(_parent, _parent.editorCamera(), sgn);
@@ -1217,54 +1049,6 @@ namespace Divide {
     void SolutionExplorerWindow::loadNode(SceneGraphNode* sgn) const
     {
         Attorney::EditorSolutionExplorerWindow::loadNode(_parent, sgn);
-    }
-
-    bool SolutionExplorerWindow::createNode()
-    {
-        switch ( g_currentNodeType )
-        {
-            case SceneNodeType::TYPE_PARTICLE_EMITTER:
-            {
-                if (!ValidateParticleEmitterSettings(g_particleSettings))
-                {
-                    return false;
-                }
-                ProjectManager* manager = context().kernel().projectManager().get();
-                Scene* scene = manager->activeProject()->getActiveScene();
-                SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
-                if ( parentNode == nullptr || parentNode->simulationSpawned() )
-                {
-                    return false;
-                }
-                g_nodeDescriptor._persistOnReset  = true;
-                const SceneGraphNode* emitterNode = scene->addParticleEmitter( g_nodeDescriptor._name.c_str(),
-                                                                               g_particleSettings,
-                                                                               parentNode,
-                                                                               &g_nodeDescriptor );
-                if ( emitterNode == nullptr )
-                {
-                    return false;
-                }
-                Attorney::EditorGeneralWidget::OnNodeTransformEdited( _context.editor(),
-                                                                      *emitterNode,
-                                                                      to_base( TransformType::ALL ) );
-                g_particleSettings = {};
-                return true;
-            }
-            case SceneNodeType::TYPE_WATER:
-            case SceneNodeType::TYPE_INFINITEPLANE:
-            case SceneNodeType::TYPE_SPHERE_3D:
-            case SceneNodeType::TYPE_BOX_3D:
-            case SceneNodeType::TYPE_QUAD_3D:
-            case SceneNodeType::TYPE_MESH:
-            case SceneNodeType::TYPE_SUBMESH:
-            case SceneNodeType::TYPE_TERRAIN:
-            case SceneNodeType::TYPE_TRANSFORM:
-            case SceneNodeType::TYPE_SKY:
-            case SceneNodeType::TYPE_VEGETATION: return true;
-            case SceneNodeType::COUNT:
-            default: DIVIDE_UNEXPECTED_CALL();
-        }
     }
 
     void SolutionExplorerWindow::drawChangeParentWindow()

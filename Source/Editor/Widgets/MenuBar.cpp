@@ -11,13 +11,10 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Widgets/Headers/AddNodeMenu.h"
 
 #include "Managers/Headers/ProjectManager.h"
 
-#include "Geometry/Shapes/Predefined/Headers/Box3D.h"
-#include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
-#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
-#include "Geometry/Shapes/Headers/Mesh.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
@@ -118,9 +115,6 @@ namespace Divide
             }
         }
 
-        I64 DefaultObjectIndex = 0u;
-        SceneGraphNodeDescriptor g_nodeDescriptor;
-
         const string s_messages[] = {
             "Please wait while saving current scene! App may appear frozen or stuttery for up to 30 seconds ...",
             "Saved scene succesfully",
@@ -187,7 +181,7 @@ namespace Divide
             drawFileMenu( modifierPressed );
             drawEditMenu( modifierPressed );
             drawProjectMenu( modifierPressed );
-            drawObjectMenu( modifierPressed );
+            drawObjectMenu();
             drawToolsMenu( modifierPressed );
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
@@ -436,172 +430,6 @@ namespace Divide
                 }
             }
 
-            static F32 sphereRadius = 1.f;
-            static U32 resolution = 16u;
-            static float3 sides{ 1.f, 1.f, 1.f };
-            static bool doubleSided = true;
-
-            const auto createPrimitive = [&]()
-            {
-                Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-
-                g_nodeDescriptor._componentMask = to_U32( ComponentType::TRANSFORM ) |
-                    to_U32( ComponentType::BOUNDS ) |
-                    to_U32( ComponentType::RIGID_BODY ) |
-                    to_U32( ComponentType::RENDERING ) |
-                    to_U32( ComponentType::SELECTION ) |
-                    to_U32( ComponentType::NAVIGATION );
-                g_nodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
-
-                if ( g_nodeDescriptor._name.empty() )
-                {
-                    Util::StringFormatTo( g_nodeDescriptor._name, "Primitive_{}", DefaultObjectIndex++ );
-                }
-
-                SceneNodeHandle handle{};
-                Handle<Material> materialHandle = INVALID_HANDLE<Material>;
-
-                switch ( _newPrimitiveType )
-                {
-                    case SceneNodeType::TYPE_SPHERE_3D:
-                    {
-                        ResourceDescriptor<Sphere3D> nodeDescriptor( (g_nodeDescriptor._name + "_n").c_str() );
-                        nodeDescriptor.ID( resolution );
-                        nodeDescriptor.enumValue( Util::FLOAT_TO_UINT( sphereRadius ) );
-
-                        Handle<Sphere3D> handleTmp = CreateResource( nodeDescriptor );
-                        materialHandle = Get( handleTmp )->getMaterialTemplate();
-                        handle = FromHandle(handleTmp);
-                    } break;
-                    case SceneNodeType::TYPE_BOX_3D:
-                    {
-                        ResourceDescriptor<Box3D> nodeDescriptor( (g_nodeDescriptor._name + "_n").c_str() );
-                        nodeDescriptor.data(
-                            {
-                                Util::FLOAT_TO_UINT( sides.x ),
-                                Util::FLOAT_TO_UINT( sides.y ),
-                                Util::FLOAT_TO_UINT( sides.z )
-                            }
-                        );
-
-                        const Handle<Box3D> handleTmp = CreateResource( nodeDescriptor );
-                        materialHandle = Get( handleTmp )->getMaterialTemplate();
-                        handle = FromHandle(handleTmp);
-                    } break;
-                    case SceneNodeType::TYPE_QUAD_3D:
-                    {
-                        ResourceDescriptor<Quad3D> nodeDescriptor( (g_nodeDescriptor._name + "_n").c_str() );
-
-                        P32 quadMask;
-                        quadMask.i = 0;
-                        quadMask.b[0] = doubleSided ? 0 : 1;
-                        nodeDescriptor.mask( quadMask );
-                        const float3 halfSides = sides * 0.5f;
-                        const Handle<Quad3D> handleTmp = CreateResource( nodeDescriptor );
-                        materialHandle = Get( handleTmp )->getMaterialTemplate();
-                        handle = FromHandle( handleTmp );
-
-                        ResourcePtr<Quad3D> node = Get( handleTmp );
-                        node->setCorner( Quad3D::CornerLocation::TOP_LEFT, float3( -halfSides.x, halfSides.y, 0 ) );
-                        node->setCorner( Quad3D::CornerLocation::TOP_RIGHT, float3( halfSides.x, halfSides.y, 0 ) );
-                        node->setCorner( Quad3D::CornerLocation::BOTTOM_LEFT, float3( -halfSides.x, -halfSides.y, 0 ) );
-                        node->setCorner( Quad3D::CornerLocation::BOTTOM_RIGHT, float3( halfSides.x, -halfSides.y, 0 ) );
-                    } break;
-
-                    default:
-                        DIVIDE_UNEXPECTED_CALL();
-                }
-
-                ResourcePtr<Material> mat = Get( materialHandle );
-                mat->properties().shadingMode( ShadingMode::PBR_MR );
-                mat->properties().baseColour( FColour4( 0.4f, 0.4f, 0.4f, 1.0f ) );
-                mat->properties().roughness( 0.5f );
-                mat->properties().metallic( 0.5f );
-                g_nodeDescriptor._nodeHandle = handle;
-
-                g_nodeDescriptor._persistOnReset = true;
-                const SceneGraphNode* primitiveNode =
-                    activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
-                if ( primitiveNode != nullptr )
-                {
-                    Attorney::EditorGeneralWidget::OnNodeTransformEdited( _context.editor(),
-                                                                          *primitiveNode,
-                                                                          to_base( TransformType::ALL ) );
-                }
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
-
-                _newPrimitiveType = SceneNodeType::COUNT;
-            };
-
-            if ( _newPrimitiveType != SceneNodeType::COUNT )
-            {
-                if ( modifierPressed )
-                {
-                    createPrimitive();
-                }
-                else
-                {
-                    Util::OpenCenteredPopup( "Create Primitive" );
-                    if ( ImGui::BeginPopupModal( "Create Primitive", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
-                    {
-                        ImGui::Text( "Create a new [ %s ]?", Names::sceneNodeType[to_base( _newPrimitiveType )] );
-                        ImGui::Separator();
-
-                        static char buf[64];
-                        ImGui::Text( "Name:" ); ImGui::SameLine();
-                        if ( ImGui::InputText( "##Name:", &buf[0], 61 ) )
-                        {
-                            g_nodeDescriptor._name = buf;
-                        }
-
-                        switch ( _newPrimitiveType )
-                        {
-                            case SceneNodeType::TYPE_SPHERE_3D:
-                                ImGui::InputFloat( "Radius", &sphereRadius );
-                                ImGui::InputScalar( "Resolution", ImGuiDataType_U32, &resolution );
-                                break;
-                            case SceneNodeType::TYPE_BOX_3D:
-                                Util::DrawVec<F32, 3, false>( ImGuiDataType_Float, "Side length", Util::FieldLabels, sides._v, false, false, 0.1f, 0.001f, 10000.f );
-                                break;
-                            case SceneNodeType::TYPE_QUAD_3D:
-                                Util::DrawVec<F32, 2, false>( ImGuiDataType_Float, "Side length", Util::FieldLabels, sides._v, false, false, 0.1f, 0.001f, 10000.f );
-                                ImGui::Checkbox( "Double Sided", &doubleSided );
-                                break;
-                            default: break;
-                        }
-                        if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
-                        {
-                            ImGui::CloseCurrentPopup();
-                            _newPrimitiveType = SceneNodeType::COUNT;
-                        }
-                        ImGui::SetItemDefaultFocus();
-                        ImGui::SameLine();
-                        const bool simulationPlaying = _context.editor().simulationState() == SimulationState::PLAYING;
-                        ImGui::BeginDisabled( g_nodeDescriptor._name.empty() || simulationPlaying );
-                        const bool confirmed = Util::ConfirmButton( "Create", ImVec2( 120, 0 ) );
-                        ImGui::EndDisabled();
-                        if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-                        {
-                            ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
-                        }
-                        if ( confirmed )
-                        {
-                            createPrimitive();
-                            ImGui::CloseCurrentPopup();
-                            _newPrimitiveType = SceneNodeType::COUNT;
-                        }
-
-                        std::memset( buf, 0, 64 * sizeof( char ) );
-                        ImGui::EndPopup();
-                    }
-                }
-            }
-
-            if ( _debugObject != DebugObject::COUNT )
-            {
-                spawnDebugObject( _debugObject, modifierPressed );
-                _debugObject = DebugObject::COUNT;
-            }
         }
 
         if (readOnly)
@@ -1585,59 +1413,13 @@ namespace Divide
             ImGui::EndMenu();
         }
     }
-    void MenuBar::drawObjectMenu( const bool modifierPressed )
+    void MenuBar::drawObjectMenu()
     {
         if ( ImGui::BeginMenu( "Object" ) )
         {
-            const bool canCreate = _context.editor().simulationState() != SimulationState::PLAYING;
-            if ( ImGui::BeginMenu( "New Primitive", canCreate ) )
-            {
-                if ( ImGui::MenuItem( "Sphere" ) )
-                {
-                    g_nodeDescriptor = {};
-                    _newPrimitiveType = SceneNodeType::TYPE_SPHERE_3D;
-                }
-                if ( modifierPressed )
-                {
-                    Util::AddUnderLine();
-                }
-                if ( ImGui::MenuItem( "Box" ) )
-                {
-                    g_nodeDescriptor = {};
-                    _newPrimitiveType = SceneNodeType::TYPE_BOX_3D;
-                }
-                if ( modifierPressed )
-                {
-                    Util::AddUnderLine();
-                }
-                if ( ImGui::MenuItem( "Plane" ) )
-                {
-                    g_nodeDescriptor = {};
-                    _newPrimitiveType = SceneNodeType::TYPE_QUAD_3D;
-                }
-                if ( modifierPressed )
-                {
-                    Util::AddUnderLine();
-                }
-                ImGui::EndMenu();
-            }
-            if ( ImGui::BeginMenu( "Debug Objects", canCreate ) )
-            {
-                if ( ImGui::MenuItem( "Sponza" ) )
-                {
-                    g_nodeDescriptor = {};
-                    _debugObject = DebugObject::SPONZA;
-                }
-                if ( modifierPressed )
-                {
-                    Util::AddUnderLine();
-                }
-                ImGui::EndMenu();
-            }
-
+            Attorney::EditorGeneralWidget::addNodeMenu( _context.editor() ).drawEntries();
             ImGui::EndMenu();
         }
-
     }
     void MenuBar::drawToolsMenu( [[maybe_unused]] const bool modifierPressed )
     {
@@ -2118,28 +1900,4 @@ namespace Divide
         }
     }
 
-    void MenuBar::spawnDebugObject( const DebugObject object, const bool modifierPressed ) const
-    {
-        if ( object == DebugObject::SPONZA)
-        {
-            ResourceDescriptor<Mesh> model( "Debug_Sponza" );
-            model.assetLocation( Paths::g_modelsLocation );
-            model.assetName( "glTF-Sample-Assets/Models/Sponza/glTF/Sponza.gltf" );
-            model.flag( true );
-
-            Handle<Mesh> spawnMesh = CreateResource( model );
-            if ( spawnMesh == INVALID_HANDLE<Mesh> )
-            {
-                Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "ERROR: Couldn't load Sponza model!", Time::SecondsToMilliseconds<F32>( 3 ), true );
-            }
-
-            if ( Attorney::EditorGeneralWidget::modalModelSpawn( _context.editor(), spawnMesh, !modifierPressed, float3{0.1f}, VECTOR3_ZERO ) )
-            {
-            }
-        }
-        else
-        {
-            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "ERROR: Only Sponza model supported for nowl!", Time::SecondsToMilliseconds<F32>( 3 ), true );
-        }
-    }
 } //namespace Divide

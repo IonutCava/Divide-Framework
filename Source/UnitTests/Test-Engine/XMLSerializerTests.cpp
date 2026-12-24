@@ -1,8 +1,11 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "EditorComponentTestAccess.h"
 #include "Platform/File/Headers/FileManagement.h"
 
+#include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
+#include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
@@ -76,6 +79,7 @@ namespace Divide
             { "Editor::loadFromXML", "Projects/Games/Scenes/WarScene" },
             { "Material::loadTextureDataFromXML", "Projects/Feature Tests/Scenes/TestNavigation" },
             { "Object3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
+            { "Quad3D::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "RigidBodyComponent::loadFromXML", "Projects/Feature Tests/Scenes/TestPhysics" },
             { "SGNComponent::loadFromXML", "Projects/Games/Scenes/WarScene" },
             { "Scene::loadXML", "Projects/Games/Scenes/WarScene" },
@@ -95,6 +99,7 @@ namespace Divide
             "LoadSave::saveNodeToXML",
             "Material::saveTextureDataToXML",
             "Object3D::saveToXML",
+            "Quad3D::saveToXML",
             "SGNComponent::saveToXML",
             "Scene::loadNodeFromXML",
             "Scene::saveNodeToXML",
@@ -445,6 +450,42 @@ namespace Divide
             return text;
         };
         CHECK( lowered( swappedSaved ) == lowered( originalSaved ) );
+    }
+
+    TEST_CASE( "Component fields that a file leaves out are not set", "[xml][components]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        EditorComponent component{ context, ComponentType::SPOT_LIGHT, "SPOT_LIGHT" };
+
+        F32 range = 1.f;
+        EditorComponentField rangeField{};
+        rangeField._name = "Range";
+        rangeField._data = &range;
+        rangeField._type = EditorComponentFieldType::PUSH_TYPE;
+        rangeField._basicType = PushConstantType::FLOAT;
+        component.registerField( MOV( rangeField ) );
+
+        U32 directionSets = 0u;
+        EditorComponentField directionField{};
+        directionField._name = "Direction";
+        directionField._dataGetter = []( void* dataOut, [[maybe_unused]] void* userData ) { static_cast<float3*>( dataOut )->set( WORLD_Z_NEG_AXIS ); };
+        directionField._dataSetter = [&directionSets]( [[maybe_unused]] const void* data, [[maybe_unused]] void* userData ) { ++directionSets; };
+        directionField._type = EditorComponentFieldType::PUSH_TYPE;
+        directionField._basicType = PushConstantType::VEC3;
+        component.registerField( MOV( directionField ) );
+
+        XML::Document tree;
+        const XML::Node saved = tree.root().ensureChild( "SPOT_LIGHT" );
+        REQUIRE( saved.ensureChild( "Range" ).setValue( 25.f ) );
+        Attorney::EditorComponentTestAccess::Load( component, tree.root() );
+        CHECK( range == 25.f );
+        CHECK( directionSets == 0u );
+
+        REQUIRE( saved.ensureChild( "Direction" ).setAttribute( "y", -1.f ) );
+        Attorney::EditorComponentTestAccess::Load( component, tree.root() );
+        CHECK( directionSets == 1u );
     }
 
     TEST_CASE( "Every XML serializer has round-trip coverage", "[xml][coverage]" )

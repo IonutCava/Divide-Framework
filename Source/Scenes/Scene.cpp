@@ -845,6 +845,7 @@ namespace Divide
         nodeDescriptor._componentMask = componentMask;
         nodeDescriptor._nodeHandle = FromHandle(handle);
         nodeDescriptor._usageContext = nodeStatic ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC;
+        nodeDescriptor._persistOnReset = true;
 
         for ( auto i = 1u; i < to_base( ComponentType::COUNT ) + 1; ++i )
         {
@@ -861,6 +862,176 @@ namespace Divide
         crtNode->loadFromXML( nodeTree );
 
         return crtNode;
+    }
+
+    SceneGraphNode* Scene::addNodeFromXML( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const XML::Node& nodeTree, const U64 xmlLoadPath )
+    {
+        DIVIDE_ASSERT( parent != nullptr );
+
+        U32 normalMask = to_base( ComponentType::TRANSFORM ) |
+                         to_base( ComponentType::BOUNDS ) |
+                         to_base( ComponentType::NETWORKING );
+
+        SceneGraphNode* addedNode = nullptr;
+
+        const auto IsPrimitive = []( const U64 nameHash )
+        {
+            constexpr U64 primitiveNames[3]
+            {
+                _ID( "BOX_3D" ),
+                _ID( "QUAD_3D" ),
+                _ID( "SPHERE_3D" )
+            };
+
+            for ( const U64 it : primitiveNames )
+            {
+                if ( nameHash == it )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        };
+
+        const std::string modelName{ nodeTree.child( "model" ).text() };
+
+        bool nodeStatic = true;
+
+        if ( IsPrimitive( sceneNode.typeHash ) )
+        {// Primitive types (only top level)
+            normalMask |= to_base( ComponentType::RENDERING ) |
+                          to_base( ComponentType::RIGID_BODY );
+
+            Object3D* ret = nullptr;
+            if ( !modelName.empty() )
+            {
+                if ( Util::CompareIgnoreCase( modelName, "BOX_3D" ) )
+                {
+                    const auto item = XMLPrimitiveDescriptor<Box3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
+                    const Handle<Box3D> handle = CreateResource( item, _loadingTasks );
+                    ret = Get<Box3D>(handle);
+
+                    addedNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
+                }
+                else if ( Util::CompareIgnoreCase( modelName, "SPHERE_3D" ) )
+                {
+                    const auto item = XMLPrimitiveDescriptor<Sphere3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
+                    const Handle<Sphere3D> handle = CreateResource( item, _loadingTasks );
+                    ret = Get<Sphere3D>(handle);
+
+                    addedNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
+                }
+                else if ( Util::CompareIgnoreCase( modelName, "QUAD_3D" ) )
+                {
+                    auto item = XMLPrimitiveDescriptor<Quad3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
+
+                    P32 quadMask;
+                    quadMask.i = 0;
+                    quadMask.b[0] = 1;
+                    item.mask( quadMask );
+                    Handle<Quad3D> handle = CreateResource( item, _loadingTasks );
+                    ret = Get<Quad3D>(handle);
+
+                    Quad3D* quad = static_cast<Quad3D*>(ret);
+                    quad->setCorner( Quad3D::CornerLocation::TOP_LEFT, float3( 0, 1, 0 ) );
+                    quad->setCorner( Quad3D::CornerLocation::TOP_RIGHT, float3( 1, 1, 0 ) );
+                    quad->setCorner( Quad3D::CornerLocation::BOTTOM_LEFT, float3( 0, 0, 0 ) );
+                    quad->setCorner( Quad3D::CornerLocation::BOTTOM_RIGHT, float3( 1, 0, 0 ) );
+
+                    addedNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
+                }
+                else
+                {
+                    Console::errorfn( LOCALE_STR( "ERROR_SCENE_UNSUPPORTED_GEOM" ), sceneNode.name );
+                }
+            }
+            if ( ret != nullptr )
+            {
+                ret->loadFromXML( nodeTree );
+            }
+        }
+        else
+        {
+            switch ( sceneNode.typeHash )
+            {
+                case _ID( "ROOT" ):
+                {
+                    // Nothing to do with the root. This hasn't been used for a while
+                } break;
+                case _ID( "TERRAIN" ):
+                {
+                    addedNode = addTerrain( parent, nodeTree, sceneNode.name );
+                } break;
+                case _ID( "VEGETATION_GRASS" ):
+                {
+                    NOP(); //we rebuild grass every time
+                } break;
+                case _ID( "INFINITE_PLANE" ):
+                {
+                    addedNode = addInfPlane( parent, nodeTree, sceneNode.name );
+                } break;
+                case _ID( "WATER" ):
+                {
+                    addedNode = addWater( parent, nodeTree, sceneNode.name );
+                } break;
+                case _ID( "PARTICLE_EMITTER" ):
+                {
+                    ParticleEmitterSettings settings;
+                    if (!LoadParticleEmitterSettings(nodeTree, settings))
+                    {
+                        Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
+                    }
+                    SceneGraphNodeDescriptor emitterDescriptor;
+                    emitterDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
+                    emitterDescriptor._persistOnReset = true;
+                    addedNode = addParticleEmitter(sceneNode.name, settings, parent, &emitterDescriptor, xmlLoadPath);
+                    if (addedNode != nullptr)
+                    {
+                        addedNode->loadFromXML(nodeTree);
+                    }
+                } break;
+                case _ID( "MESH" ):
+                {
+                    if ( !modelName.empty() )
+                    {
+                        const Handle<Mesh> handle = CreateResource( XMLModelDescriptor<Mesh>( modelName ), _loadingTasks );
+                        ResourcePtr<Mesh> meshPtr = Get(handle);
+                        if ( meshPtr == nullptr )
+                        {
+                            // A failed load releases the handle and has already reported why. The scene loads without this node.
+                            Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
+                            break;
+                        }
+                        nodeStatic = meshPtr->animationCount() == 0u;
+                        meshPtr->loadFromXML( nodeTree );
+
+                        addedNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
+                    }
+                } break;
+                case _ID( "SUBMESH" ):
+                {
+                    NOP();
+                } break;
+                case _ID( "SKY" ):
+                {
+                    //ToDo: Change this - Currently, just load the default sky.
+                    addedNode = addSky( parent, nodeTree, sceneNode.name );
+                } break;
+                // Everything else
+                default:
+                case _ID( "TRANSFORM" ):
+                {
+                    ResourceDescriptor<TransformNode> transform(sceneNode.name);
+                    Handle<TransformNode> handle = CreateResource(transform);
+
+                    normalMask &= ~to_base( ComponentType::BOUNDS );
+                    addedNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
+                } break;
+            }
+        }
+
+        return addedNode;
     }
 
     void Scene::loadAsset( const XML::SceneNode& sceneNode, SceneGraphNode* parent, const NodeSaveLocation& parentLocation, const U64 xmlLoadPath )
@@ -915,183 +1086,27 @@ namespace Divide
         }
         else if ( fileExists( nodePath ) )
         {
-
-            U32 normalMask = to_base( ComponentType::TRANSFORM ) |
-                             to_base( ComponentType::BOUNDS ) |
-                             to_base( ComponentType::NETWORKING );
-
-
             XML::Document nodeDocument;
             const bool nodeRead = XML::readXML( nodePath, nodeDocument );
             DIVIDE_UNUSED( nodeRead );
-            const XML::Node nodeTree = nodeDocument.root();
 
-            const auto IsPrimitive = []( const U64 nameHash )
+            if ( sceneNode.typeHash == _ID( "SUBMESH" ) )
             {
-                constexpr U64 primitiveNames[3]
+                // SubMesh (change component properties, as the meshes should already be loaded)
+                SceneGraphNode* subMesh = parent->findChild( _ID( sceneNode.name.c_str() ), false, true );
+                if ( subMesh != nullptr )
                 {
-                    _ID( "BOX_3D" ),
-                    _ID( "QUAD_3D" ),
-                    _ID( "SPHERE_3D" )
-                };
-
-                for ( const U64 it : primitiveNames )
-                {
-                    if ( nameHash == it )
-                    {
-                        return true;
-                    }
-                }
-
-                return false;
-            };
-
-            const std::string modelName{ nodeTree.child( "model" ).text() };
-
-            bool nodeStatic = true;
-
-            if ( IsPrimitive( sceneNode.typeHash ) )
-            {// Primitive types (only top level)
-                normalMask |= to_base( ComponentType::RENDERING ) |
-                              to_base( ComponentType::RIGID_BODY );
-
-                Object3D* ret = nullptr;
-                if ( !modelName.empty() )
-                {
-                    if ( Util::CompareIgnoreCase( modelName, "BOX_3D" ) )
-                    {
-                        const auto item = XMLPrimitiveDescriptor<Box3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
-                        const Handle<Box3D> handle = CreateResource( item, _loadingTasks );
-                        ret = Get<Box3D>(handle);
-
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    }
-                    else if ( Util::CompareIgnoreCase( modelName, "SPHERE_3D" ) )
-                    {
-                        const auto item = XMLPrimitiveDescriptor<Sphere3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
-                        const Handle<Sphere3D> handle = CreateResource( item, _loadingTasks );
-                        ret = Get<Sphere3D>(handle);
-
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    }
-                    else if ( Util::CompareIgnoreCase( modelName, "QUAD_3D" ) )
-                    {
-                        auto item = XMLPrimitiveDescriptor<Quad3D>( sceneNode.name, modelName.c_str(), getGUID(), xmlLoadPath );
-
-                        P32 quadMask;
-                        quadMask.i = 0;
-                        quadMask.b[0] = 1;
-                        item.mask( quadMask );
-                        Handle<Quad3D> handle = CreateResource( item, _loadingTasks );
-                        ret = Get<Quad3D>(handle);
-
-                        Quad3D* quad = static_cast<Quad3D*>(ret);
-                        quad->setCorner( Quad3D::CornerLocation::TOP_LEFT, float3( 0, 1, 0 ) );
-                        quad->setCorner( Quad3D::CornerLocation::TOP_RIGHT, float3( 1, 1, 0 ) );
-                        quad->setCorner( Quad3D::CornerLocation::BOTTOM_LEFT, float3( 0, 0, 0 ) );
-                        quad->setCorner( Quad3D::CornerLocation::BOTTOM_RIGHT, float3( 1, 0, 0 ) );
-
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    }
-                    else
-                    {
-                        Console::errorfn( LOCALE_STR( "ERROR_SCENE_UNSUPPORTED_GEOM" ), sceneNode.name );
-                    }
-                }
-                if ( ret != nullptr )
-                {
-                    ret->loadFromXML( nodeTree );
+                    subMesh->loadFromXML( nodeDocument.root() );
+                    crtNode = subMesh;
                 }
             }
             else
             {
-                switch ( sceneNode.typeHash )
+                SceneGraphNode* addedNode = addNodeFromXML( sceneNode, parent, nodeDocument.root(), xmlLoadPath );
+                // Older scenes saved the sky's own geometry node
+                if ( addedNode != nullptr && sceneNode.typeHash != _ID( "SKY" ) )
                 {
-                    case _ID( "ROOT" ):
-                    {
-                        // Nothing to do with the root. This hasn't been used for a while
-                    } break;
-                    case _ID( "TERRAIN" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        addTerrain( parent, nodeTree, sceneNode.name );
-                    } break;
-                    case _ID( "VEGETATION_GRASS" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        NOP(); //we rebuild grass every time
-                    } break;
-                    case _ID( "INFINITE_PLANE" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        DIVIDE_EXPECTED_CALL ( addInfPlane( parent, nodeTree, sceneNode.name ) );
-                    } break;
-                    case _ID( "WATER" ):
-                    {
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        DIVIDE_UNUSED( addWater( parent, nodeTree, sceneNode.name ) );
-                    } break;
-                    case _ID( "PARTICLE_EMITTER" ):
-                    {
-                        ParticleEmitterSettings settings;
-                        if (!LoadParticleEmitterSettings(nodeTree, settings))
-                        {
-                            Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
-                        }
-                        if (SceneGraphNode* emitter = addParticleEmitter(sceneNode.name, settings, parent, nullptr, xmlLoadPath))
-                        {
-                            crtNode = emitter;
-                            crtNode->loadFromXML(nodeTree);
-                        }
-                    } break;
-                    case _ID( "MESH" ):
-                    {
-                        if ( !modelName.empty() )
-                        {
-                            ResourceDescriptor<Mesh> model( modelName );
-                            model.assetLocation( Paths::g_modelsLocation );
-                            model.assetName( modelName.c_str() );
-                            model.flag( true );
-                            const Handle<Mesh> handle = CreateResource( model, _loadingTasks );
-                            ResourcePtr<Mesh> meshPtr = Get(handle);
-                            if ( meshPtr == nullptr )
-                            {
-                                // A failed load releases the handle and has already reported why. The scene loads without this node.
-                                Console::errorfn( LOCALE_STR( "ERROR_SCENE_MODEL_NOT_LOADED" ), sceneNode.name, modelName );
-                                break;
-                            }
-                            nodeStatic = meshPtr->animationCount() == 0u;
-                            meshPtr->loadFromXML( nodeTree );
-
-                            crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                        }
-                    } break;
-                    // SubMesh (change component properties, as the meshes should already be loaded)
-                    case _ID( "SUBMESH" ):
-                    {
-                        SceneGraphNode* subMesh = parent->findChild( _ID( sceneNode.name.c_str() ), false, true );
-                        if ( subMesh != nullptr )
-                        {
-                            subMesh->loadFromXML( nodeTree );
-                        }
-                    } break;
-                    case _ID( "SKY" ):
-                    {
-                        //ToDo: Change this - Currently, just load the default sky.
-                        normalMask |= to_base( ComponentType::RENDERING );
-                        DIVIDE_EXPECTED_CALL( addSky( parent, nodeTree, sceneNode.name ) );
-
-                    } break;
-                    // Everything else
-                    default:
-                    case _ID( "TRANSFORM" ):
-                    {
-                        ResourceDescriptor<TransformNode> transform(sceneNode.name);
-                        Handle<TransformNode> handle = CreateResource(transform);
-
-                        normalMask &= ~to_base( ComponentType::BOUNDS );
-                        crtNode = addSGN( parent, sceneNode.name, normalMask, handle, nodeStatic, nodeTree );
-                    } break;
+                    crtNode = addedNode;
                 }
             }
         }
@@ -1233,7 +1248,7 @@ namespace Divide
         return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
     }
 
-    void Scene::addTerrain( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
+    SceneGraphNode* Scene::addTerrain( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
         Console::printfn( LOCALE_STR( "XML_LOAD_TERRAIN" ), nodeName.c_str() );
 
@@ -1243,7 +1258,7 @@ namespace Divide
 
         if ( !LoadFromXML( ter, pt, nodeName.c_str() ) )
         {
-            return;
+            return nullptr;
         }
 
         ResourceDescriptor<Terrain> descriptor( GetVariable( ter, "terrainName" ), ter );
@@ -1253,7 +1268,7 @@ namespace Divide
         Terrain* terrainResource = Get( terrain );
         if ( terrainResource == nullptr )
         {
-            return;
+            return nullptr;
         }
         terrainResource->loadFromXML( pt );
 
@@ -1261,6 +1276,7 @@ namespace Divide
         terrainNodeDescriptor._name = nodeName;
         terrainNodeDescriptor._nodeHandle = FromHandle( terrain );
         terrainNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        terrainNodeDescriptor._persistOnReset = true;
         terrainNodeDescriptor._componentMask = to_base( ComponentType::NAVIGATION ) |
                                                to_base( ComponentType::TRANSFORM ) |
                                                to_base( ComponentType::RIGID_BODY ) |
@@ -1275,6 +1291,7 @@ namespace Divide
 
         terrainTemp->loadFromXML( pt );
 
+        return terrainTemp;
     }
 
     void Scene::toggleFlashlight( const PlayerIndex idx )
@@ -1333,6 +1350,7 @@ namespace Divide
         skyNodeDescriptor._nodeHandle = FromHandle( handle );
         skyNodeDescriptor._name = nodeName;
         skyNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        skyNodeDescriptor._persistOnReset = true;
         skyNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
                                            to_base( ComponentType::BOUNDS ) |
                                            to_base( ComponentType::RENDERING ) |
@@ -1357,6 +1375,7 @@ namespace Divide
         waterNodeDescriptor._name = nodeName;
         waterNodeDescriptor._nodeHandle = FromHandle( water );
         waterNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        waterNodeDescriptor._persistOnReset = true;
         waterNodeDescriptor._componentMask = to_base( ComponentType::NAVIGATION ) |
                                              to_base( ComponentType::TRANSFORM ) |
                                              to_base( ComponentType::RIGID_BODY ) |
@@ -1385,6 +1404,7 @@ namespace Divide
         planeNodeDescriptor._nodeHandle = FromHandle( planeItem );
         planeNodeDescriptor._name = nodeName;
         planeNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        planeNodeDescriptor._persistOnReset = true;
         planeNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
                                              to_base( ComponentType::BOUNDS ) |
                                              to_base( ComponentType::RENDERING );
@@ -1856,27 +1876,7 @@ namespace Divide
             std::this_thread::yield();
         }
 
-        // We always add a sky
-        const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );
-        DIVIDE_ASSERT( !skies.empty() );
-        Sky& currentSky = skies[0]->getNode<Sky>();
-        DirectionalLightComponent* sun = nullptr;
-        _lightPool->forEachLight( LightType::DIRECTIONAL, [&sun]( Light* light )
-        {
-            if ( sun == nullptr )
-            {
-                DirectionalLightComponent* dirLight = light->sgn()->get<DirectionalLightComponent>();
-                if ( dirLight->tag() == SUN_LIGHT_TAG )
-                {
-                    sun = dirLight;
-                }
-            }
-        });
-        if ( sun != nullptr )
-        {
-            sun->castsShadows( true );
-            initDayNightCycle( currentSky, *sun );
-        }
+        linkSkyAndSun();
 
         if ( errorState )
         {
@@ -2099,6 +2099,8 @@ namespace Divide
         {
             if ( player != nullptr )
             {
+                // The editor's gizmo points at the selected nodes, and this scene may be unloaded next
+                Attorney::ProjectManagerScene::clearSelection( _parent.parent(), this, player->index() );
                 Attorney::ProjectManagerScene::removePlayer( _parent.parent(), this, player->getBoundNode(), false );
                 player = nullptr;
             }
@@ -2894,6 +2896,12 @@ namespace Divide
                 break;
             }
         }
+        const bool ownsSun = _dayNightData._sunLight != nullptr && _dayNightData._sunLight->sgn() == node;
+        const bool ownsSky = _dayNightData._skyInstance != nullptr && _dayNightData._skyInstance == &node->getNode();
+        if ( ownsSun || ownsSky )
+        {
+            unlinkSkyAndSun();
+        }
         onNodeDestroyInternal( *node );
         _simulationBaseline.forgetTransform( node->getGUID() );
         onNodeRemoved( node );
@@ -3236,6 +3244,64 @@ namespace Divide
             frame._intensityScale = Sun::LightVisibility( getCurrentSunDetails().altitude, sun->directionCache() );
         }
         return frame;
+    }
+
+    void Scene::linkSkyAndSun()
+    {
+        if ( _dayNightData._skyInstance != nullptr && _dayNightData._sunLight != nullptr )
+        {
+            return;
+        }
+
+        const auto& skies = sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY );
+        DirectionalLightComponent* sun = findSun();
+
+        if ( !skies.empty() && sun != nullptr )
+        {
+            sun->castsShadows( true );
+            _dayNightData._resetTime = true;
+            initDayNightCycle( skies[0]->getNode<Sky>(), *sun );
+        }
+    }
+
+    DirectionalLightComponent* Scene::findSun() const
+    {
+        DirectionalLightComponent* sun = nullptr;
+        _lightPool->forEachLight( LightType::DIRECTIONAL, [&sun]( Light* light )
+        {
+            if ( sun == nullptr && light->tag() == SUN_LIGHT_TAG )
+            {
+                sun = light->sgn()->get<DirectionalLightComponent>();
+            }
+        });
+        return sun;
+    }
+
+    void Scene::setSun( DirectionalLightComponent* const sun )
+    {
+        _lightPool->forEachLight( LightType::DIRECTIONAL, []( Light* light )
+        {
+            if ( light->tag() == SUN_LIGHT_TAG )
+            {
+                light->tag( 0u );
+            }
+        });
+        if ( sun != nullptr )
+        {
+            sun->tag( SUN_LIGHT_TAG );
+        }
+        unlinkSkyAndSun();
+        linkSkyAndSun();
+    }
+
+    void Scene::unlinkSkyAndSun() noexcept
+    {
+        if ( _dayNightData._sunLight != nullptr )
+        {
+            _dayNightData._sunLight->lockDirection( false );
+        }
+        _dayNightData._sunLight = nullptr;
+        _dayNightData._skyInstance = nullptr;
     }
 
     void Scene::initDayNightCycle( Sky& skyInstance, DirectionalLightComponent& sunLight ) noexcept

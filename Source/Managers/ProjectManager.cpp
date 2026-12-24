@@ -104,14 +104,16 @@ namespace Divide
     bool Project::CreateNewScene( const SceneEntry& scene, const ProjectID& projectID )
     {
         const ResourcePath scenePath = Paths::g_projectsLocation / projectID._name / Paths::g_scenesLocation;
-        
-        FileError ret = copyDirectory( scenePath / Config::DEFAULT_SCENE_NAME, scenePath / scene._name, true, false );
+        const bool hasOwnTemplate = pathExists( scenePath / Config::DEFAULT_SCENE_NAME );
+        const ResourcePath templatePath = hasOwnTemplate ? scenePath : Paths::g_projectsLocation / Config::DEFAULT_PROJECT_NAME / Paths::g_scenesLocation;
+
+        FileError ret = copyDirectory( templatePath / Config::DEFAULT_SCENE_NAME, scenePath / scene._name, true, false );
         if ( ret != FileError::NONE )
         {
             return false;
         }
 
-        ret = copyFile( scenePath,
+        ret = copyFile( templatePath,
                         (Config::DEFAULT_SCENE_NAME + string( ".xml" )).c_str(),
                         scenePath,
                         (scene._name + ".xml").c_str(),
@@ -227,6 +229,7 @@ namespace Divide
             {
                 return false;
             }
+            _sceneEntries.push_back( scene._targetScene );
         }
 
         if ( !fileExists( ResourcePath{ scenePath.string() + ".xml" } ) )
@@ -1273,9 +1276,14 @@ namespace Divide
 
     bool ProjectManager::resetSelection( const PlayerIndex idx, const bool resetIfLocked )
     {
+        return resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked );
+    }
+
+    bool ProjectManager::resetSelection( Scene* scene, const PlayerIndex idx, const bool resetIfLocked )
+    {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        if ( Attorney::SceneProjectManager::resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked ) )
+        if ( Attorney::SceneProjectManager::resetSelection( scene, idx, resetIfLocked ) )
         {
             for ( auto& cbk : _selectionChangeCallbacks )
             {

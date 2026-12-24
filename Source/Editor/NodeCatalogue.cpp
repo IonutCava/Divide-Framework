@@ -1,0 +1,146 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "Headers/NodeCatalogue.h"
+
+#include "Core/Headers/StringHelper.h"
+#include "Scenes/Headers/SceneState.h"
+
+#include <IconsForkAwesome.h>
+
+namespace Divide
+{
+    namespace
+    {
+        constexpr std::array<NodeKindInfo, to_base( NodeKind::COUNT )> g_nodeKinds // In menu order
+        { {
+            { ._label = "Empty Node",               ._nodeName = "Node",                 ._icon = ICON_FK_ARROWS,       ._templateName = "empty" },
+
+            { ._label = "Box",                      ._nodeName = "Box",                  ._icon = ICON_FK_CUBE,         ._templateName = "box",
+              ._type = SceneNodeType::TYPE_BOX_3D, ._group = NodeKindGroup::SHAPES, ._placement = NodePlacement::RESTING },
+            { ._label = "Sphere",                   ._nodeName = "Sphere",               ._icon = ICON_FK_CIRCLE,       ._templateName = "sphere",
+              ._type = SceneNodeType::TYPE_SPHERE_3D, ._group = NodeKindGroup::SHAPES, ._placement = NodePlacement::RESTING },
+            { ._label = "Plane",                    ._nodeName = "Plane",                ._icon = ICON_FK_SQUARE,       ._templateName = "plane",
+              ._type = SceneNodeType::TYPE_QUAD_3D, ._group = NodeKindGroup::SHAPES, ._placement = NodePlacement::RESTING },
+            { ._label = "Infinite Plane",           ._nodeName = "Infinite Plane",       ._icon = ICON_FK_ARROWS_H,     ._templateName = "infinite_plane",
+              ._type = SceneNodeType::TYPE_INFINITEPLANE, ._group = NodeKindGroup::SHAPES, ._placement = NodePlacement::TEMPLATE, ._limit = NodeKindLimit::ONE_UNDER_ROOT },
+
+            { ._label = "3D Model...",              ._nodeName = "",                     ._icon = ICON_FK_BUILDING,     ._templateName = "model",
+              ._type = SceneNodeType::TYPE_MESH, ._placement = NodePlacement::RESTING },
+
+            { ._label = "Directional",              ._nodeName = "Directional Light",    ._icon = ICON_FK_SUN,          ._templateName = "directional_light",
+              ._component = ComponentType::DIRECTIONAL_LIGHT, ._group = NodeKindGroup::LIGHTS, ._placement = NodePlacement::RAISED },
+            { ._label = "Point",                    ._nodeName = "Point Light",          ._icon = ICON_FK_LIGHTBULB_O,  ._templateName = "point_light",
+              ._component = ComponentType::POINT_LIGHT, ._group = NodeKindGroup::LIGHTS, ._placement = NodePlacement::RAISED },
+            { ._label = "Spot",                     ._nodeName = "Spot Light",           ._icon = ICON_FK_DOT_CIRCLE_O, ._templateName = "spot_light",
+              ._component = ComponentType::SPOT_LIGHT, ._group = NodeKindGroup::LIGHTS, ._placement = NodePlacement::RAISED },
+            { ._label = "Area",                     ._nodeName = "Area Light",           ._icon = ICON_FK_TELEVISION,   ._templateName = "area_light",
+              ._component = ComponentType::POINT_LIGHT, ._group = NodeKindGroup::LIGHTS, ._placement = NodePlacement::RAISED },
+
+            { ._label = "Empty",                    ._nodeName = "Particles",            ._icon = ICON_FK_FIRE,         ._templateName = "particles_empty",
+              ._type = SceneNodeType::TYPE_PARTICLE_EMITTER, ._group = NodeKindGroup::PARTICLES },
+            { ._label = "Fire",                     ._nodeName = "Fire",                 ._icon = ICON_FK_FIRE,         ._templateName = "particles_fire",
+              ._type = SceneNodeType::TYPE_PARTICLE_EMITTER, ._group = NodeKindGroup::PARTICLES },
+            { ._label = "Smoke",                    ._nodeName = "Smoke",                ._icon = ICON_FK_FIRE,         ._templateName = "particles_smoke",
+              ._type = SceneNodeType::TYPE_PARTICLE_EMITTER, ._group = NodeKindGroup::PARTICLES },
+            { ._label = "Sparks",                   ._nodeName = "Sparks",               ._icon = ICON_FK_FIRE,         ._templateName = "particles_sparks",
+              ._type = SceneNodeType::TYPE_PARTICLE_EMITTER, ._group = NodeKindGroup::PARTICLES },
+            { ._label = "Mist",                     ._nodeName = "Mist",                 ._icon = ICON_FK_FIRE,         ._templateName = "particles_mist",
+              ._type = SceneNodeType::TYPE_PARTICLE_EMITTER, ._group = NodeKindGroup::PARTICLES },
+            { ._label = "Decal",                    ._nodeName = "Decal",                ._icon = ICON_FK_STICKY_NOTE,  ._templateName = "decal",
+              ._component = ComponentType::DECAL, ._group = NodeKindGroup::EFFECTS },
+
+            { ._label = "Sky",                      ._nodeName = "Sky",                  ._icon = ICON_FK_CLOUD,        ._templateName = "sky",
+              ._type = SceneNodeType::TYPE_SKY, ._group = NodeKindGroup::ENVIRONMENT, ._placement = NodePlacement::TEMPLATE, ._limit = NodeKindLimit::ONE_UNDER_ROOT },
+            { ._label = "Water",                    ._nodeName = "Water",                ._icon = ICON_FK_SHIP,         ._templateName = "water",
+              ._type = SceneNodeType::TYPE_WATER, ._group = NodeKindGroup::ENVIRONMENT, ._limit = NodeKindLimit::WATER_BODIES },
+            { ._label = "Reflection Probe",         ._nodeName = "Reflection Probe",     ._icon = ICON_FK_GLOBE,        ._templateName = "reflection_probe",
+              ._component = ComponentType::ENVIRONMENT_PROBE, ._group = NodeKindGroup::ENVIRONMENT, ._placement = NodePlacement::RAISED },
+
+            { ._label = "Collision Box (invisible)",._nodeName = "Collision Box",        ._icon = ICON_FK_SQUARE_O,     ._templateName = "collision_box",
+              ._type = SceneNodeType::TYPE_BOX_3D, ._group = NodeKindGroup::GAMEPLAY, ._placement = NodePlacement::RESTING },
+            { ._label = "Character Controller",     ._nodeName = "Character Controller", ._icon = ICON_FK_MALE,         ._templateName = "character_controller",
+              ._component = ComponentType::CHARACTER_CONTROLLER, ._group = NodeKindGroup::GAMEPLAY }
+        } };
+
+        constexpr std::array<NodeKindGroupInfo, to_base( NodeKindGroup::COUNT )> g_nodeKindGroups
+        { {
+            { ._label = "Add",         ._icon = ICON_FK_PLUS },
+            { ._label = "3D Shape",    ._icon = ICON_FK_CUBES },
+            { ._label = "Light",       ._icon = ICON_FK_LIGHTBULB_O },
+            { ._label = "Effects",     ._icon = ICON_FK_MAGIC },
+            { ._label = "Particles",   ._icon = ICON_FK_FIRE, ._parent = NodeKindGroup::EFFECTS },
+            { ._label = "Environment", ._icon = ICON_FK_CLOUD },
+            { ._label = "Gameplay",    ._icon = ICON_FK_GAMEPAD }
+        } };
+    }
+
+    const NodeKindInfo& GetNodeKindInfo( const NodeKind kind ) noexcept
+    {
+        DIVIDE_ASSERT( kind != NodeKind::COUNT );
+        return g_nodeKinds[to_base( kind )];
+    }
+
+    const NodeKindGroupInfo& GetNodeKindGroupInfo( const NodeKindGroup group ) noexcept
+    {
+        DIVIDE_ASSERT( group != NodeKindGroup::COUNT );
+        return g_nodeKindGroups[to_base( group )];
+    }
+
+    const char* NodeKindBlockedReason( const NodeKind kind, const NodeAddContext& context ) noexcept
+    {
+        if ( context._simulationPlaying )
+        {
+            return "Pause or stop the simulation to add nodes";
+        }
+        if ( context._parentIsTemporary )
+        {
+            return "The selected node disappears when the simulation stops, so nothing can be added to it";
+        }
+        if ( context._parentType == SceneNodeType::TYPE_SKY || context._parentType == SceneNodeType::TYPE_INFINITEPLANE )
+        {
+            return "The sky and the infinite plane follow the camera, so nothing can be added to them";
+        }
+
+        const NodeKindInfo& info = GetNodeKindInfo( kind );
+        switch ( info._limit )
+        {
+            case NodeKindLimit::ONE_UNDER_ROOT:
+            {
+                const bool isSky = info._type == SceneNodeType::TYPE_SKY;
+                if ( ( isSky ? context._skies : context._infinitePlanes ) > 0u )
+                {
+                    return isSky ? "The scene already has a sky" : "The scene already has an infinite plane";
+                }
+                if ( !context._parentIsRoot )
+                {
+                    return "Belongs to the whole scene: clear the selection or select the root first";
+                }
+            } break;
+            case NodeKindLimit::WATER_BODIES:
+            {
+                if ( context._waterBodies >= GLOBAL_WATER_BODIES_COUNT )
+                {
+                    return "The scene already has as much water as it can show";
+                }
+            } break;
+            case NodeKindLimit::NONE:
+            case NodeKindLimit::COUNT: break;
+        }
+
+        return nullptr;
+    }
+
+    Str<64> UniqueNodeName( const std::string_view base, const DELEGATE<bool, std::string_view>& isTaken )
+    {
+        constexpr size_t maxNumberLength = 11u;
+        const std::string_view trimmed = base.substr( 0u, Str<64>::kMaxSize - maxNumberLength );
+
+        Str<64> name( trimmed.data(), trimmed.size() );
+        for ( U32 index = 2u; isTaken( std::string_view{ name.c_str(), name.size() } ); ++index )
+        {
+            name.clear();
+            Util::StringFormatTo( name, "{} {}", trimmed, index );
+        }
+        return name;
+    }
+}

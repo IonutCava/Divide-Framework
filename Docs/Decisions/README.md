@@ -41,6 +41,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
+- [0071 · Adding scene nodes from the editor](0071-adding-scene-nodes.md)
 
 ## Recording a decision
 

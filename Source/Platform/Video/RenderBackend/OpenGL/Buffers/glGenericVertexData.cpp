@@ -32,6 +32,7 @@ namespace Divide
             if (params._elementCount == 0u || // We don't need indices anymore
                 existingParams._elementCount < params._elementCount || // Buffer not big enough
                 existingParams._updateFrequency != params._updateFrequency || // Buffer update frequency changed
+                existingParams._updateFrequency == BufferUpdateFrequency::ONCE || // Can only be cleared after its creation
                 existingParams._elementSize != params._elementSize)  //Different element size
             {
                 _internalBuffer.reset();

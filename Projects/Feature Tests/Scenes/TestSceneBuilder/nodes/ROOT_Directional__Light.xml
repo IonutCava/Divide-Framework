@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-152.674744" y="425.099548" z="-214.431305" />
+        <orientation x="-116.767578" y="-17.7747078" z="28.5120239" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NETWORKING />
+<DIRECTIONAL_LIGHT>
+    <Direction x="0.305381477" y="-0.850288153" z="0.428663462" />
+    <Fit__CSM__To__AABB______0____>true</Fit__CSM__To__AABB______0____>
+    <Fit__CSM__To__AABB______1____>true</Fit__CSM__To__AABB______1____>
+    <Fit__CSM__To__AABB______2____>true</Fit__CSM__To__AABB______2____>
+    <Fit__CSM__To__AABB______3____>true</Fit__CSM__To__AABB______3____>
+    <CSM__Near__Clip__Offset>0</CSM__Near__Clip__Offset>
+    <Volumetric__Scattering>true</Volumetric__Scattering>
+    <Volumetric__Intensity>1</Volumetric__Intensity>
+    <Show__direction__cone>false</Show__direction__cone>
+    <Enable__God__Rays>true</Enable__God__Rays>
+    <Source__Angle>0.499999523</Source__Angle>
+    <Range>500</Range>
+    <Intensity>1</Intensity>
+    <Colour r="1" g="1" b="1" />
+    <Is__Shadow__Caster>true</Is__Shadow__Caster>
+    <Shadow__Bias>9.99999975e-06</Shadow__Bias>
+    <Shadow__Strength>1</Shadow__Strength>
+    <Light__Tag__Value>16773360</Light__Tag__Value>
+</DIRECTIONAL_LIGHT>
+<BOUNDS />

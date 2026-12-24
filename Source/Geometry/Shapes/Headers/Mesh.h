@@ -75,6 +75,9 @@ struct MeshNodeData
 /// find it. An unnamed child is named after its parent and its index among the parent's children.
 [[nodiscard]] string TransformNodeName( const MeshNodeData& parent, size_t childIndex );
 
+/// The transform of a model's scene graph node. The poses of an animated model already include the file's root node, so only the import's axis correction is left.
+[[nodiscard]] mat4<F32> ModelNodeTransform( const MeshNodeData& rootNode, const SceneAnimator* animator );
+
 DEFINE_3D_OBJECT_TYPE(Mesh, SceneNodeType::TYPE_MESH)
 {
     friend class Attorney::MeshImporter;

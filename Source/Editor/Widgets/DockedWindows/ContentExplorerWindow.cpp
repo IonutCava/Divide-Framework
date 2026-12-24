@@ -3,6 +3,7 @@
 #include "Headers/ContentExplorerWindow.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/NodeCreator.h"
 #include "Core/Headers/Kernel.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/PlatformContext.h"
@@ -209,8 +210,6 @@ namespace Divide {
 
         static bool previewTexture = false;
 
-        const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext(_parent, Editor::ImGuiContextType::Editor);
-
         const auto isSoundFile = [](const char* extension) {
             for (const char* ext : g_soundExtensions) {
                 if (Util::CompareIgnoreCase(extension, ext)) {
@@ -328,44 +327,24 @@ namespace Divide {
                         const U16 h = Get(icon)->height();
                         const F32 aspect = w / to_F32(h);
 
-                        const bool modifierPressed = imguiContext.IO.KeyShift;
-                        const ImVec4 bgColour(modifierPressed ? 1.f : 0.f, 0.f, 0.f, modifierPressed ? 1.f : 0.f);
-                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1)))
+                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
                         {
-                            if ( _parent.simulationState() == SimulationState::PLAYING )
+                            const NodeCreator& creator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+                            const SceneGraphNode* target = creator.targetParent();
+                            const char* blockedReason = target != nullptr ? NodeKindBlockedReason( NodeKind::MODEL, creator.addContext( *target ) ) : "No scene is open";
+                            if ( blockedReason != nullptr )
                             {
-                                Attorney::EditorGeneralWidget::showStatusMessage(
-                                    _parent,
-                                    "Pause or stop the simulation to spawn meshes",
-                                    Time::SecondsToMilliseconds<F32>( 3 ),
-                                    true );
+                                Attorney::EditorGeneralWidget::showStatusMessage( _parent, blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );
                             }
                             else
                             {
-                                const Handle<Mesh> spawnMesh =
-                                    getModelForPath( _selectedDir->_path, file._path.string() );
-                                if ( spawnMesh == INVALID_HANDLE<Mesh> )
-                                {
-                                    Attorney::EditorGeneralWidget::showStatusMessage(
-                                        _parent,
-                                        "ERROR: Couldn't load specified mesh!",
-                                        Time::SecondsToMilliseconds<F32>( 3 ),
-                                        true );
-                                }
-                                else if ( !Attorney::EditorGeneralWidget::modalModelSpawn( _parent,
-                                                                                           spawnMesh,
-                                                                                           !imguiContext.IO.KeyShift,
-                                                                                           VECTOR3_UNIT,
-                                                                                           VECTOR3_ZERO ) )
-                                {
-                                    Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't spoawn specified mesh!", Time::SecondsToMilliseconds<F32>(3), true);
-                                }
+                                addModel( _selectedDir->_path / file._path, target->getGUID() );
                             }
                         }
                         hasTooltip = true;
                         if (ImGui::IsItemHovered())
                         {
-                            ImGui::SetTooltip("Hold down [Shift] to spawn directly at the camera position");
+                            ImGui::SetTooltip("Add to the selected node, or to the scene if nothing is selected");
                         }
                     }
                     else if (isSoundFile(file._extension.c_str()))
@@ -438,13 +417,14 @@ namespace Divide {
         return CreateResource(textureResource);
     }
 
-    Handle<Mesh> ContentExplorerWindow::getModelForPath(const ResourcePath& modelPath, const std::string_view modelName) const
+    void ContentExplorerWindow::addModel( const ResourcePath& modelPath, const I64 parentGUID ) const
     {
-        ResourceDescriptor<Mesh> model(modelName);
-        model.assetLocation(modelPath);
-        model.assetName( modelName );
-        model.flag(true);
-
-        return CreateResource(model);
+        const auto relativePath = modelPath.fileSystemPath().lexically_relative( Paths::g_modelsLocation.fileSystemPath() );
+        if ( relativePath.empty() || *relativePath.begin() == ".." )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _parent, "Models must be in Assets/Models to be added to a scene", Time::SecondsToMilliseconds<F32>( 3 ), true );
+            return;
+        }
+        Attorney::EditorGeneralWidget::nodeCreator( _parent ).addModel( relativePath.generic_string(), parentGUID );
     }
 } //namespace Divide
