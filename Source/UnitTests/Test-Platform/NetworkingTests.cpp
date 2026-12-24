@@ -566,6 +566,16 @@ namespace Divide::Networking
             std::atomic<U32> _lines{ 0u };
         };
 
+        [[nodiscard]] bool WaitUntilDisconnecting( const Connection& connection )
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( connection.isConnected() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            return !connection.isConnected();
+        }
+
         /// The number of a client's first request
         constexpr U32 FIRST_REQUEST_ID = 1u;
 
@@ -1021,6 +1031,82 @@ namespace Divide::Networking
         server.stop();
         CHECK(server.connections().empty());
         CHECK(peer.isClosedByServer());
+    }
+
+    TEST_CASE("Shutdown also closes a connection that was already closing", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        server.setShutdownTimeout(std::chrono::milliseconds{ 250 });
+        const U16 port = server.endpoint().port();
+        REQUIRE(server.start());
+        const RawPeer stalled(port);
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr closing = server.connections().front();
+        closing->disconnect();
+        REQUIRE(WaitUntilDisconnecting(*closing));
+
+        // Accepting another client tidies up the server's connections
+        const RawPeer other(port);
+        REQUIRE(server.waitForConnections(2u, std::chrono::seconds{ 5 }));
+        REQUIRE(server.updateUntilConnections(2u));
+        server.stop();
+        CHECK(closing->waitUntilClosed(std::chrono::milliseconds{ 0 }));
+    }
+
+    TEST_CASE("A client that the server disconnects stays until its last packet", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        REQUIRE(server.start());
+        using boost::asio::ip::tcp;
+        boost::asio::io_context peerContext;
+        tcp::socket peer(peerContext);
+        boost::system::error_code error;
+        peer.connect(server.endpoint(), error);
+        REQUIRE_FALSE(error);
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr connection = server.connections().front();
+        connection->disconnect();
+        REQUIRE(WaitUntilDisconnecting(*connection));
+
+        server.update();
+        CHECK(server.connections().size() == 1u);
+        CHECK(server._disconnected.empty());
+
+        const NetworkPacket::Header lastPacket{ ._byteLength = 0u, ._opCode = OPCodes::MSG_NOP };
+        boost::asio::write(peer, boost::asio::buffer(&lastPacket, sizeof(lastPacket)), error);
+        REQUIRE_FALSE(error);
+        peer.shutdown(tcp::socket::shutdown_send, error);
+        REQUIRE_FALSE(error);
+        REQUIRE(connection->waitUntilClosed(std::chrono::seconds{ 5 }));
+        server.update(0u);
+        CHECK(server._disconnected.empty());
+        server.update();
+        CHECK(server.connections().empty());
+        CHECK(server._disconnected == vector<Connection_ptr>{ connection });
+    }
+
+    TEST_CASE("A peer that never finishes a disconnect loses its place", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        REQUIRE(server.start());
+        const RawPeer stalled(server.endpoint().port());
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr connection = server.connections().front();
+        connection->closeTimeout(std::chrono::milliseconds{ 50 });
+        connection->disconnect();
+        REQUIRE(connection->waitUntilClosed(std::chrono::seconds{ 5 }));
+        server.update();
+        CHECK(server.connections().empty());
+        CHECK(server._disconnected == vector<Connection_ptr>{ connection });
     }
 
     TEST_CASE("Heartbeat startup belongs to each client", "[networking_tests]")
