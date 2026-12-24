@@ -363,6 +363,7 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
 } // namespace Terrain
 
 namespace Animation

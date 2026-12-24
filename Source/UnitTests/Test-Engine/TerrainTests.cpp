@@ -782,4 +782,24 @@ namespace Divide
         CHECK( VegetationGrassReach( grassExtents, 1.f, 0.5f, 0.9f ) > VegetationGrassReach( grassExtents, 1.f, wind.x, wind.y ) );
         CHECK( VegetationTreeReach( cullRadius, 1.f, 0.5f, 0.9f ) > VegetationTreeReach( cullRadius, 1.f, wind.x, wind.y ) );
     }
+
+    TEST_CASE( "A terrain knows the texture layer that covers most of each place", "[terrain]" )
+    {
+        std::array<FColour4, 2> weights{ FColour4{ 10.f, 40.f, 40.f, 0.f }, FColour4{ 0.f, 0.f, 0.f, 30.f } };
+        CHECK( TerrainDominantLayer( weights ) == 1u );
+        weights[1].a = 41.f;
+        CHECK( TerrainDominantLayer( weights ) == 7u );
+        weights.fill( FColour4{ 0.f, 0.f, 0.f, 0.f } );
+        CHECK( TerrainDominantLayer( weights ) == TerrainLayerMap::NO_LAYER );
+
+        const TerrainLayerMap map{ vector<U8>{ 0u, 1u, 2u, 3u }, 2u };
+        CHECK( map.at( 0.f, 0.f ) == 0u );
+        CHECK( map.at( 0.49f, 0.49f ) == 0u );
+        CHECK( map.at( 0.51f, 0.f ) == 1u );
+        CHECK( map.at( 0.f, 0.51f ) == 2u );
+        CHECK( map.at( 1.f, 1.f ) == 3u );
+        CHECK( map.at( -0.01f, 0.5f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( map.at( 0.5f, 1.01f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( TerrainLayerMap{}.at( 0.5f, 0.5f ) == TerrainLayerMap::NO_LAYER );
+    }
 }

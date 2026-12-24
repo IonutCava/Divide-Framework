@@ -145,6 +145,23 @@ struct TerrainCollisionRawUpdate
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
 [[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
 
+[[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights ) noexcept; // one colour per blend map
+
+class TerrainLayerMap
+{
+  public:
+    static constexpr U8 NO_LAYER = U8_MAX;
+
+    TerrainLayerMap() = default;
+    TerrainLayerMap( vector<U8>&& layers, U16 size ) noexcept;
+
+    [[nodiscard]] U8 at( F32 u, F32 v ) const noexcept; // 0 to 1 across X and Z
+
+  private:
+    vector<U8> _layers;
+    U16 _size = 0u;
+};
+
 DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 {
     friend class Attorney::TerrainChunk;
@@ -205,6 +222,9 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
 
+    [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames()
+    [[nodiscard]] std::span<const string> layerNames() const noexcept { return _layerNames; }
+
     void saveToXML(const XML::Node& pt) const override;
     void loadFromXML(const XML::Node& pt)  override;
 
@@ -230,6 +250,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void onEditorChange(std::string_view field);
 
      void createVegetation( PlatformContext& context );
+     void bakeLayerMap( PlatformContext& context, std::span<const string> blendMaps );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
@@ -273,6 +294,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().
     XML::Document _savedVegetationSettings;
+    vector<string> _layerNames;
+    TerrainLayerMap _layerMap;
 };
 
 inline size_t GetHash( Terrain* terrain ) noexcept
