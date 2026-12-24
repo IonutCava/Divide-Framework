@@ -13,6 +13,13 @@
 <options>
     <visibility>1000</visibility>
 </options>
+<camera>
+    <Player_Cam_0>
+        <euler x="16" y="0" z="0" />
+        <eye x="0" y="6" z="17" />
+        <orientation x="0.139173105" y="0" z="0" w="0.990268052" />
+    </Player_Cam_0>
+</camera>
 <fog>
     <fogDensity>0.0700000003</fogDensity>
     <fogScatter>0.00700000022</fogScatter>
