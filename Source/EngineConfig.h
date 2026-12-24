@@ -33,6 +33,8 @@
 #ifndef DVD_CONFIG_H_
 #define DVD_CONFIG_H_
 
+#include <array>
+
 #include "EngineMetadata.h"
 #include "Platform/Headers/PlatformDataTypes.h"
 
@@ -368,6 +370,8 @@ namespace Terrain
     /// Fewest height samples along each side of a terrain made in the editor
     constexpr U16 MIN_SIDE       = 64u;
     constexpr U8  MAX_BLEND_MAPS = 8u;
+    /// Pixels along each side of a ground material's images, one for each texture quality
+    constexpr std::array<U16, 3> GROUND_IMAGE_SIDES = { 512u, 1024u, 4096u };
 } // namespace Terrain
 
 namespace Animation

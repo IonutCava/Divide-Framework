@@ -53,6 +53,10 @@ namespace Divide
 
     /// Shown to the user. nullptr if a terrain can be made from the settings
     [[nodiscard]] const char* TerrainSettingsProblem( const TerrainSettings& settings ) noexcept;
+    /// Sorted
+    [[nodiscard]] vector<string> SubfolderNames( const ResourcePath& folder );
+    /// Shown to the user. nullptr if every system can have a folder with this name and it is not one of the taken ones
+    [[nodiscard]] const char* FolderNameProblem( std::string_view name, const vector<string>& taken );
     /// Shown to the user. nullptr if a new terrain folder can have this name
     [[nodiscard]] const char* TerrainNameProblem( std::string_view name );
 
@@ -69,7 +73,6 @@ namespace Divide
 
     /// Names in Paths::g_heightmapLocation
     [[nodiscard]] vector<string> TerrainFolderNames();
-    [[nodiscard]] vector<string> GroundMaterialNames();
 }
 
 #endif //DVD_TERRAIN_FOLDER_H_

@@ -271,9 +271,17 @@ struct ImageData final : NonCopyable
 /// Resizes every channel on its own, alpha included
 [[nodiscard]] vector<U8> ResizeRGBA8( std::span<const U8> pixels, U16 width, U16 height, U16 newWidth, U16 newHeight );
 
-/// The content of a PNG file
+/// Resizes a square image that repeats, so its borders still meet
+[[nodiscard]] vector<U16> ResizeTileGrey16( std::span<const U16> pixels, U16 side, U16 newSide );
+/// Alpha is always linear and on its own
+[[nodiscard]] vector<U8> ResizeTileRGBA8( std::span<const U8> pixels, U16 side, U16 newSide, bool isSRGB );
+
+/// The content of an image file. Empty if it fails
+[[nodiscard]] vector<Byte> EncodeGrey8PNG( std::span<const U8> pixels, U16 width, U16 height );
 [[nodiscard]] vector<Byte> EncodeGrey16PNG( std::span<const U16> pixels, U16 width, U16 height );
 [[nodiscard]] vector<Byte> EncodeRGBA8PNG( std::span<const U8> pixels, U16 width, U16 height );
+/// Drops alpha
+[[nodiscard]] vector<Byte> EncodeRGBA8JPG( std::span<const U8> pixels, U16 width, U16 height );
 
 }  // namespace ImageTools
 }  // namespace Divide
