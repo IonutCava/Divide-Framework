@@ -168,16 +168,7 @@ namespace Divide
             GPUBuffer::Handle _handle{ GPUBuffer::INVALID_HANDLE };
             glGPUBuffer* _buffer{ nullptr };
             size_t _offset{ 0u };
-
-            bool operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept;
         };
-
-        FORCE_INLINE bool GLBufferActiveBindConfiguration::operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept
-        {
-            return BufferBindConfig::operator==(rhs) &&
-                   _handle == rhs._handle &&
-                   _offset == rhs._offset;
-        }
 
         void CheckSmokeGLError( const char* operation )
         {
@@ -1352,10 +1343,6 @@ namespace Divide
         gl46core::GLenum indexFormat = gl46core::GL_NONE;
         U32 firstIndex = cmd._cmd.firstIndex;
 
-        // Because this can only happen on the main thread, try and avoid costly lookups for hot-loop drawing
-        thread_local GLBufferActiveBindConfiguration s_lastVB = {};
-        thread_local GLBufferActiveBindConfiguration s_lastIB = {};
-
         for ( size_t i = 0u; i < cmd._sourceBuffersCount; ++i )
         {
             GLBufferActiveBindConfiguration activeConfig{};
@@ -1380,26 +1367,17 @@ namespace Divide
             
             if ( impl->_params._usageType == BufferUsageType::VERTEX_BUFFER )
             {
-                if ( s_lastVB != activeConfig )
-                {
-                    s_lastVB = activeConfig;
-                    DIVIDE_EXPECTED_CALL
-                    (
-                        GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
-                                                           impl->getBufferHandle(),
-                                                           activeConfig._offset,
-                                                           activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
-                    );
-                }
+                DIVIDE_EXPECTED_CALL
+                (
+                    GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
+                                                       impl->getBufferHandle(),
+                                                       activeConfig._offset,
+                                                       activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
+                );
             }
             else if ( impl->_params._usageType == BufferUsageType::INDEX_BUFFER )
             {
                 DIVIDE_GPU_ASSERT(activeConfig._buffer->firstIndexOffsetCount() != GPUBuffer::INVALID_INDEX_OFFSET);
-
-                if (s_lastIB != activeConfig)
-                {
-                    s_lastIB = activeConfig;
-                }
 
                 DIVIDE_GPU_ASSERT(!hasIndexBuffer, "GL_API::Draw - Multiple index buffers bound!");
                 hasIndexBuffer = true;
