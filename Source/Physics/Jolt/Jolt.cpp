@@ -1365,13 +1365,8 @@ namespace Divide
             return TerrainSyncOrder::DetachUpdate;
         }
 
-        [[nodiscard]] JPH::ShapeRefC CookStaticTrunks( const std::span<const TrunkCollider> trunks )
+        [[nodiscard]] JPH::ShapeSettings::ShapeResult CookStaticTrunks( const std::span<const TrunkCollider> trunks )
         {
-            if ( trunks.empty() )
-            {
-                return {};
-            }
-
             JPH::StaticCompoundShapeSettings settings;
             settings.mSubShapes.reserve( trunks.size() );
             for ( const TrunkCollider& trunk : trunks )
@@ -1379,8 +1374,7 @@ namespace Divide
                 settings.AddShape( toJoltVec3( trunk._centre ), JPH::Quat::sIdentity(),
                                    new JPH::CapsuleShape( trunk._halfCylinderHeight, trunk._radius ) );
             }
-            const auto result = settings.Create();
-            return result.IsValid() ? JPH::ShapeRefC( result.Get().GetPtr() ) : JPH::ShapeRefC{};
+            return settings.Create();
         }
 
         JPH::ShapeRefC ScaleStaticShape(const JPH::Shape& shape, const float3& scale)
@@ -3372,7 +3366,8 @@ namespace Divide
             case SceneNodeType::TYPE_VEGETATION:
             {
                 const auto* body = node->get<RigidBodyComponent>();
-                return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC;
+                return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
+                       !RigidBodyComponent::Attorney::terrainGeometryRejected( *body );
             }
             case SceneNodeType::TYPE_TERRAIN:
             {
@@ -3477,7 +3472,14 @@ namespace Divide
         }
         else if ( vegetationNode )
         {
-            cookedStaticShape = CookStaticTrunks( node->getNode<Vegetation>().trunkColliders( node->dataFlag() ) );
+            const auto trunks = CookStaticTrunks( node->getNode<Vegetation>().trunkColliders( node->dataFlag() ) );
+            if ( !trunks.IsValid() )
+            {
+                Console::warnfn( "PhysicsJolt: cannot build the tree trunks of [ {} ]: {}", node->name().c_str(), trunks.GetError().c_str() );
+                RigidBodyComponent::Attorney::rejectTerrainGeometry( parentComp );
+                return nullptr;
+            }
+            cookedStaticShape = trunks.Get().GetPtr();
             shape             = cookedStaticShape;
         }
         else if (staticMesh)
@@ -3690,13 +3692,13 @@ namespace Divide
                                                     const Ray& ray,
                                                     RayResult& resultOut )
     {
-        const JPH::ShapeRefC shape = CookStaticTrunks( trunks );
-        if ( shape == nullptr )
+        const auto shape = CookStaticTrunks( trunks );
+        if ( !shape.IsValid() )
         {
             return false;
         }
 
-        const JPH::BodyCreationSettings settings( shape.GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+        const JPH::BodyCreationSettings settings( shape.Get().GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
                                                   JPH::EMotionType::Static, Layers::NON_MOVING );
         auto&             bodies = backend._physicsSystem->GetBodyInterface();
         const JPH::BodyID id     = bodies.CreateAndAddBody( settings, JPH::EActivation::DontActivate );
