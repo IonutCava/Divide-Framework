@@ -783,6 +783,8 @@ namespace Audio {
 } // namespace Audio
 
 namespace DayNight {
+    constexpr F32 AMBIENT_FADE_START_DEGREES = 10.f; ///< Below this altitude of the sun the flat ambient light fades
+
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
 

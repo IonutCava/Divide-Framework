@@ -2813,7 +2813,9 @@ namespace Divide
         if ( const Light* sun = _dayNightData._sunLight )
         {
             frame._modulatedLightGUID = sun->getGUID();
-            frame._intensityScale = Sun::LightVisibility( getCurrentSunDetails().altitude, sun->directionCache() );
+            const Angle::RADIANS_F altitude = getCurrentSunDetails().altitude;
+            frame._intensityScale = Sun::LightVisibility( altitude, sun->directionCache() );
+            frame._ambientScale   = Sun::AmbientShare( altitude, sun->directionCache() );
         }
         return frame;
     }
