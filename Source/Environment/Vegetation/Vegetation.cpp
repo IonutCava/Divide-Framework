@@ -73,7 +73,7 @@ namespace Divide
             F32 _wave{ 0.f }; ///< Opposite arcs on the card's two halves
         };
 
-        /// Distance the card moves out of its plane at `side`, which runs from -1 to 1 across it
+        /// How far the card moves sideways over the ground, across its foot, at `side`, which runs from -1 to 1 along the foot
         [[nodiscard]] F32 GrassCardOffset( const GrassCardCurve& curve, const F32 side ) noexcept
         {
             // The arc is centred a third of the bow off the plane, so its middle and its ends move opposite ways
@@ -751,8 +751,8 @@ namespace Divide
         constexpr U8 cardColumns = g_grassCardColumns;
         constexpr U8 rowVertices = cardColumns + 1u;
         // Rows and columns each LoD partition steps over. The first two draw their cards alike, so a card that stays keeps its
-        // shape when the LoD changes. The last draws flat cards. A whole chunk switches to it at once, by the terrain's LoD
-        // distances, so its nearest clumps can still sway.
+        // shape when the LoD changes. The last draws each card as one straight quad from root to tip. A whole chunk switches
+        // to it at once, by the scene's LoD thresholds, so its nearest clumps can still sway.
         constexpr std::array<U8, 3> partitionRowSteps{ 1u, 1u, cardRows };
         constexpr std::array<U8, 3> partitionColumnSteps{ 1u, 1u, cardColumns };
         constexpr U16 cardVertices = (cardRows + 1u) * rowVertices;
