@@ -10,11 +10,53 @@ namespace Divide
     namespace
     {
         constexpr U8 g_minTerrainSideLength = 8u;
+        constexpr std::array<const char*, 4> g_channelNames = { "red", "green", "blue", "alpha" };
+
+        [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
+        {
+            return GetVariable( descriptor, Util::StringFormat( "{}{}_mat", g_channelNames[channel], blendMap ) );
+        }
     }
 
 string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
 {
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
+}
+
+vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
+{
+    vector<string> materials;
+    size_t sliceCount = 0u;
+    string standIn;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        for ( U8 channel = 0u; channel < g_channelNames.size(); ++channel )
+        {
+            materials.push_back( ChannelMaterial( descriptor, blendMap, channel ) );
+            if ( !materials.back().empty() )
+            {
+                sliceCount = materials.size();
+                if ( standIn.empty() )
+                {
+                    standIn = materials.back();
+                }
+            }
+        }
+    }
+    materials.resize( sliceCount );
+    std::ranges::replace( materials, string{}, standIn );
+    return materials;
+}
+
+string BuildTerrainChannelMask( const TerrainDescriptor& descriptor )
+{
+    string mask = Util::StringFormat( "const vec4 TERRAIN_CHANNEL_MASK[{}] = {{", descriptor._textureLayers );
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        const auto weight = [&]( const U8 channel ) { return ChannelMaterial( descriptor, blendMap, channel ).empty() ? 0u : 1u; };
+        mask.append( Util::StringFormat( "{}vec4({}, {}, {}, {})", blendMap == 0u ? " " : ", ", weight( 0u ), weight( 1u ), weight( 2u ), weight( 3u ) ) );
+    }
+    return mask + " };";
 }
 
 bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
