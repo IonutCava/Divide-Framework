@@ -41,10 +41,19 @@ namespace Divide
 {
 namespace Networking
 {
+    /// Which network interfaces a server accepts connections on
+    enum class ListenScope : U8
+    {
+        /// Programs on this machine only
+        LOOPBACK = 0,
+        /// Every machine that can reach this one
+        ALL_INTERFACES
+    };
+
     class Server
     {
     public:
-        Server(U16 port);
+        explicit Server(U16 port, ListenScope scope = ListenScope::LOOPBACK);
         virtual ~Server();
 
         [[nodiscard]] bool start();
