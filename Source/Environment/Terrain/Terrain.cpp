@@ -153,27 +153,10 @@ namespace
                  : Paths::g_climatesLowResLocation);
     }
 
-    std::pair<U8, bool> FindOrInsert( const U8 textureQuality, vector<ResourcePath>& container, const ResourcePath& texture, string materialName )
+    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const string& texture )
     {
-
-        if ( !fileExists( (ClimatesLocation( textureQuality ) / materialName / texture) ) )
-        {
-            materialName = "std_default";
-        }
-
-        const ResourcePath item = ResourcePath{ materialName } / texture;
-
-        const auto* const it = eastl::find( eastl::cbegin( container ),
-                                            eastl::cend( container ),
-                                            item );
-
-        if ( it != eastl::cend( container ) )
-        {
-            return std::make_pair( to_U8( eastl::distance( eastl::cbegin( container ), it ) ), false );
-        }
-
-        container.push_back( item );
-        return std::make_pair( to_U8( container.size() - 1 ), true );
+        const bool exists = fileExists( ClimatesLocation( textureQuality ) / materialName / texture );
+        return ResourcePath{ exists ? materialName : "std_default" } / texture;
     }
 
     vector<U16> CreateTileQuadListIB()
@@ -261,16 +244,8 @@ bool Terrain::load( PlatformContext& context )
 
     //temp data
     string layerOffsetStr;
-    string currentMaterial;
 
     U8 layerCount = _descriptor._textureLayers;
-
-    const vector<std::pair<string, TerrainTextureChannel>> channels = {
-        {"red", TerrainTextureChannel::TEXTURE_RED_CHANNEL},
-        {"green", TerrainTextureChannel::TEXTURE_GREEN_CHANNEL},
-        {"blue", TerrainTextureChannel::TEXTURE_BLUE_CHANNEL},
-        {"alpha", TerrainTextureChannel::TEXTURE_ALPHA_CHANNEL}
-    };
 
     vector<ResourcePath> textures[to_base( TextureUsageType::COUNT)] = {};
     vector<string> splatTextures = {};
@@ -285,19 +260,12 @@ bool Terrain::load( PlatformContext& context )
         splatTextures.push_back(GetVariable( _descriptor, "blendMap" + layerOffsetStr));
     }
 
-    for (U8 i = 0u; i < layerCount; ++i) {
-        layerOffsetStr = Util::to_string(i);
-        for (const auto& [channelName, channel] : channels) {
-            currentMaterial = GetVariable( _descriptor, channelName + layerOffsetStr + "_mat");
-            if (currentMaterial.empty()) {
-                continue;
-            }
-
-            for (U8 k = 0u; k < to_base( TextureUsageType::COUNT); ++k)
-            {
-                const string textureName = Util::StringFormat( "{}.{}", textureNames[k], k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg" );
-                FindOrInsert(textureQuality, textures[k], ResourcePath{ textureName }, currentMaterial);
-            }
+    for ( const string& material : TerrainSliceMaterials( _descriptor ) )
+    {
+        for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
+        {
+            const char* const extension = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
+            textures[k].push_back( LayerTexture( textureQuality, material, Util::StringFormat( "{}.{}", textureNames[k], extension ) ) );
         }
     }
 
@@ -512,6 +480,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine("REDUCE_TEXTURE_TILE_ARTIFACT");
     }
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
+    terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelMask( _descriptor ), false );
 
     if (!terrainMaterial->properties().receivesShadows())
     {
