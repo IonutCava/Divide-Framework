@@ -32,7 +32,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
             PBRMaterial materialCopy = material;
             materialCopy._diffuseColour = vec3(1.f);
             materialCopy._emissive = vec3(0.f);
-            debugColour = dvd_AmbientColour.rgb * materialCopy._diffuseColour * materialCopy._occlusion;
+            debugColour = getFlatAmbient( VAR._vertexW.xyz ) * materialCopy._diffuseColour * materialCopy._occlusion;
             debugColour = getLightContribution(materialCopy, normalWV, viewVec, dvd_ReceivesShadows(materialData), positionDx, positionDy, debugColour);
         } break;
         case DEBUG_SPECULAR:

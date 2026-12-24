@@ -8,7 +8,6 @@
 #include "spotAttenuation.cmn"
 
 #include "IBL.frag"
-#include "cloudShadow.frag"
 
 #if defined(SHADING_MODE_PBR)
 #include "pbr.frag"
@@ -224,24 +223,22 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 // What the clouds leave of the light on the haze between the camera and this pixel
 float getHazeLight( in vec3 cameraToPoint, in float hazeAmount )
 {
-    const float fade = smoothstep( HAZE_SHADE_FADE_START, HAZE_SHADE_FADE_END, hazeAmount );
-    const float shadedShare = HAZE_DIRECT_LIGHT_SHARE * fade;
-    for ( uint lightIdx = 0u; shadedShare > 0.f && lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx )
+    const vec3 toLightWV = getCloudShadedLightDirectionWV();
+    if ( !( hazeAmount > HAZE_SHADE_FADE_START ) || toLightWV == vec3( 0.f ) )
     {
-        const Light light = dvd_LightSource[lightIdx];
-        if ( IsShadedByClouds( light ) )
-        {
-            const vec3 toLightW = mat3( dvd_InverseViewMatrix ) * normalize( -light._directionWV.xyz );
-            float visibility = 0.f;
-            for ( int i = 0; i < HAZE_CLOUD_SAMPLES; ++i )
-            {
-                const float rayShare = ( float( i ) + 0.5f ) / float( HAZE_CLOUD_SAMPLES );
-                visibility += getCloudShadowW( dvd_CameraPosition + cameraToPoint * rayShare, toLightW );
-            }
-            return mix( 1.f, visibility / float( HAZE_CLOUD_SAMPLES ), shadedShare );
-        }
+        return 1.f;
     }
-    return 1.f;
+
+    const vec3 toLightW = mat3( dvd_InverseViewMatrix ) * toLightWV;
+    float visibility = 0.f;
+    for ( int i = 0; i < HAZE_CLOUD_SAMPLES; ++i )
+    {
+        const float rayShare = ( float( i ) + 0.5f ) / float( HAZE_CLOUD_SAMPLES );
+        visibility += getCloudShadowW( dvd_CameraPosition + cameraToPoint * rayShare, toLightW );
+    }
+
+    const float fade = smoothstep( HAZE_SHADE_FADE_START, HAZE_SHADE_FADE_END, hazeAmount );
+    return mix( 1.f, visibility / float( HAZE_CLOUD_SAMPLES ), HAZE_DIRECT_LIGHT_SHARE * fade );
 }
 
 vec3 computeViewDirectionWV()

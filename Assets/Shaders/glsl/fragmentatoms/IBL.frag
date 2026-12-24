@@ -26,7 +26,9 @@
 #endif //NO_ENV_MAPPING
 #endif //NO_REFLECTIONS
 
+#include "lightInput.cmn"
 #include "shadowMapping.frag"
+#include "cloudShadow.frag"
 #include "iblComposition.cmn"
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
@@ -148,10 +150,19 @@ float getIndirectOcclusion(in PBRMaterial material)
     return min(material._occlusion, GetScreenSpaceAO());
 }
 
+#define AMBIENT_DIRECT_LIGHT_SHARE 0.6f // The rest comes from the sky
+
 // Flat stand-in for bounced light where no probe data applies. It must not be added on top of probe lighting.
-vec3 getIBLAmbient(in PBRMaterial material)
+vec3 getFlatAmbient( in vec3 positionW )
 {
-    return dvd_AmbientColour.rgb * material._diffuseColour * getIndirectOcclusion(material);
+    const vec3 toLightWV = getCloudShadedLightDirectionWV();
+    const float cloudShadow = toLightWV != vec3( 0.f ) ? getCloudShadow( positionW, toLightWV ) : 1.f;
+    return dvd_AmbientColour.rgb * mix( 1.f, cloudShadow, AMBIENT_DIRECT_LIGHT_SHARE );
+}
+
+vec3 getIBLAmbient( in PBRMaterial material, in vec3 positionW )
+{
+    return getFlatAmbient( positionW ) * material._diffuseColour * getIndirectOcclusion(material);
 }
 
 #if defined(SHADING_MODE_FLAT)
@@ -179,8 +190,8 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     // Overhead geometry hides the sky. Until local probes or GI cover those places, the flat ambient term stands in.
     // The two blend by how much sky is visible: a hard switch turns faint partial cover into bands.
     const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
-    vec3 irradiance = dvd_AmbientColour.rgb;
-    vec3 reflectedRadiance = dvd_AmbientColour.rgb;
+    vec3 irradiance = skyVisibility < 1.f ? getFlatAmbient( positionW ) : vec3( 0.f );
+    vec3 reflectedRadiance = irradiance;
     if (skyVisibility > 0.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
@@ -208,7 +219,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
     const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
-    vec3 irradiance = dvd_AmbientColour.rgb;
+    vec3 irradiance = skyVisibility < 1.f ? getFlatAmbient( positionW ) : vec3( 0.f );
     if (skyVisibility > 0.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
@@ -223,7 +234,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 
 #else //NO_ENV_MAPPING || NO_IBL
 
-#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getIBLAmbient(M)
+#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getIBLAmbient(M, P)
 
 #endif //SHADING_MODE_FLAT
 
