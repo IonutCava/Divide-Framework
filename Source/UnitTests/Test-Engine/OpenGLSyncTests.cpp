@@ -505,7 +505,7 @@ namespace Divide
             glBufferImpl* original = build( 1u );
             REQUIRE( original != nullptr );
             // Every copy of the ring gets the data
-            REQUIRE( contents( *original ) == filled( 1u ) );
+            CHECK( contents( *original ) == filled( 1u ) );
 
             // Stands for a draw that was issued before the rebuild
             const MappedBuffer drawn;
