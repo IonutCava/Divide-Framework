@@ -1412,6 +1412,24 @@ namespace Divide
     {
         constexpr const char* g_saveFile = "current_save.sav";
         constexpr const char* g_bakSaveFile = "save.bak";
+        constexpr const char* g_tempSaveFile = "current_save.sav.tmp";
+
+        /// Renames the temporary file over the current save if that is ready, and deletes it otherwise.
+        /// A current save that is only half written would become the backup on the next save.
+        [[nodiscard]] bool ReplaceCurrentSave( const ResourcePath& path, const bool isTempFileReady )
+        {
+            if ( isTempFileReady && moveFile( path, g_tempSaveFile, path, g_saveFile ) == FileError::NONE )
+            {
+                return true;
+            }
+
+            if ( fileExists( path, g_tempSaveFile ) )
+            {
+                const FileError error = deleteFile( path, g_tempSaveFile );
+                DIVIDE_UNUSED( error );
+            }
+            return false;
+        }
     }
 
     bool LoadSave::loadScene( Scene* activeScene )
@@ -1450,7 +1468,7 @@ namespace Divide
             {
                 if ( file == g_bakSaveFile )
                 {
-                    return copyFile( path, g_bakSaveFile, path, g_saveFile, true ) == FileError::NONE;
+                    return restoreBackupSave( path );
                 }
                 return true;
             }
@@ -1492,13 +1510,20 @@ namespace Divide
             return true;
         }
 
-        if ( createDirectory( path ) != FileError::NONE ||
-             ( fileExists( path / g_saveFile ) && copyFile( path, g_saveFile, path, g_bakSaveFile, true ) != FileError::NONE ) )
+        if ( createDirectory( path ) != FileError::NONE )
         {
             return false;
         }
 
-        return data.dumpToFile( path, g_saveFile );
+        // The backup may be the only save that can be read, so it is replaced last: by renaming, once the new save is complete
+        const bool isTempFileReady = data.dumpToFile( path, g_tempSaveFile ) &&
+                                     ( !fileExists( path / g_saveFile ) || moveFile( path, g_saveFile, path, g_bakSaveFile ) == FileError::NONE );
+        return ReplaceCurrentSave( path, isTempFileReady );
+    }
+
+    bool LoadSave::restoreBackupSave( const ResourcePath& path )
+    {
+        return ReplaceCurrentSave( path, copyFile( path, g_bakSaveFile, path, g_tempSaveFile, true ) == FileError::NONE );
     }
 
     bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )
@@ -1526,14 +1551,12 @@ namespace Divide
         TaskPool& pool = parent().platformContext().taskPool( TaskPoolType::LOW_PRIORITY );
         if ( _saveTask != nullptr )
         {
-            if ( !Finished( *_saveTask ) )
+            // An autosave can skip its turn
+            if ( toCache && deferred && !Finished( *_saveTask ) )
             {
-                if ( toCache )
-                {
-                    return false;
-                }
+                return false;
             }
-            // A manual save waits for any autosave that is still writing.
+            // A manual save and the last save on exit wait for any autosave that is still writing.
             pool.wait( *_saveTask );
         }
 
