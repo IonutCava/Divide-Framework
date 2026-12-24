@@ -258,6 +258,8 @@ namespace Divide
             const bool fromHistory = _requests[i]._node != nullptr && _requests[i]._node->_wasAdded;
             if ( ( !fromHistory || !historyWaits ) && processRequest( *scene, _requests[i] ) )
             {
+                // Removed nodes only leave the graph when the frame ends
+                historyWaits = historyWaits || ( fromHistory && !_requests[i]._add );
                 _requests.erase( _requests.begin() + i );
             }
             else
