@@ -70,12 +70,14 @@ namespace Divide
             comp->_nodeCoverageRevision = nodeRevision;
         }
 
+        bool sceneNodeChanged = false;
         for ( RenderingComponent* comp : _componentCache )
         {
             comp->updateReflectRefractDescriptors( false, false );
-            if ( comp->rebuildDrawCommands() || comp->parentSGN()->getNode().rebuildDrawCommands() )
+            const bool nodeChanged = comp->parentSGN()->getNode().rebuildDrawCommands();
+            sceneNodeChanged = sceneNodeChanged || nodeChanged;
+            if ( comp->rebuildDrawCommands() || nodeChanged )
             {
-                comp->parentSGN()->getNode().rebuildDrawCommands( false );
                 comp->rebuildDrawCommands( false );
                 {
                     LockGuard<SharedMutex> w_lock( comp->_drawCommands._dataLock );
@@ -83,6 +85,15 @@ namespace Divide
                 }
                 comp->_materialUpdateMask |= to_base( MaterialUpdateResult::NEW_SHADER |
                                                       MaterialUpdateResult::NEW_CULL );
+            }
+        }
+
+        if ( sceneNodeChanged )
+        {
+            // Several graph nodes can share one scene node
+            for ( RenderingComponent* comp : _componentCache )
+            {
+                comp->parentSGN()->getNode().rebuildDrawCommands( false );
             }
         }
     }

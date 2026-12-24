@@ -30,8 +30,7 @@ namespace Divide
     {
         // how far to offset the clipping planes for reflections in order to avoid artefacts at water/geometry intersections with high wave noise factors
         constexpr F32 g_reflectionPlaneCorrectionHeight = -1.0f;
-        // Longest side the editor accepts, in metres
-        constexpr F32 MAX_SIDE_LENGTH = 100000.f;
+        constexpr F32 MAX_SIDE_LENGTH = 100000.f; // In metres
     }
 
     WaterPlane::WaterPlane( const ResourceDescriptor<WaterPlane>& descriptor )
