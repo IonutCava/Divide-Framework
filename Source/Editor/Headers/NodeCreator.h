@@ -10,6 +10,7 @@
 
 namespace Divide
 {
+    class BoundingBox;
     class Editor;
     class Mesh;
     class Scene;
@@ -38,8 +39,9 @@ namespace Divide
         struct AddedNode;
         struct Request
         {
-            std::shared_ptr<AddedNode> _node;
+            std::shared_ptr<AddedNode> _node; ///< Null for a cancelled request that still has to release its model
             Handle<Mesh> _model = INVALID_HANDLE<Mesh>;
+            bool _modelWasCached = false;
             bool _add = true; ///< False for Undo
         };
 
@@ -47,13 +49,15 @@ namespace Divide
         void queueAdd( const std::shared_ptr<AddedNode>& added );
         /// Returns false while the request waits for its model
         [[nodiscard]] bool processRequest( Scene& scene, Request& request );
+        /// Returns false while the model still loads
+        [[nodiscard]] static bool ReleaseModel( Request& request );
         void addNode( Scene& scene, const std::shared_ptr<AddedNode>& added );
         void removeNode( Scene& scene, AddedNode& added );
         void registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added );
+        static void AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut );
         static void PlaceNode( const SceneGraphNode& node, NodePlacement placement, const float3& position );
         void selectNode( SceneGraphNode& node ) const;
         [[nodiscard]] float3 viewedPoint( const Scene& scene );
-        void releaseModels();
         void showMessage( std::string_view message, bool error ) const;
 
     private:

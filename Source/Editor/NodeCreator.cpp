@@ -31,11 +31,22 @@ namespace Divide
         constexpr F32 FREE_DISTANCE = 5.f;
         constexpr F32 RAISED_HEIGHT = 2.f;
 
-        [[nodiscard]] Handle<Mesh> LoadModel( const std::string_view modelPath )
+        enum class ModelStatus : U8
         {
-            ResourceDescriptor<Mesh> descriptor = XMLModelDescriptor<Mesh>( modelPath );
-            descriptor.waitForReady( false );
-            return CreateResource( descriptor );
+            LOADING = 0,
+            READY,
+            FAILED
+        };
+
+        [[nodiscard]] ModelStatus GetModelStatus( const Handle<Mesh> handle )
+        {
+            const ResourcePtr<Mesh> model = Get( handle );
+            const ResourceState state = model != nullptr ? model->getState() : ResourceState::RES_LOAD_FAILED;
+            if ( state == ResourceState::RES_LOADED )
+            {
+                return ModelStatus::READY;
+            }
+            return state == ResourceState::RES_THREAD_LOAD_FAILED || state == ResourceState::RES_LOAD_FAILED ? ModelStatus::FAILED : ModelStatus::LOADING;
         }
 
         [[nodiscard]] bool NodeNameTaken( const SceneGraph& sceneGraph, const std::string_view name )
@@ -132,6 +143,7 @@ namespace Divide
         I64 _nodeGUID = -1;
         NodeKind _kind = NodeKind::EMPTY;
         bool _wasAdded = false;
+        bool _inScene = false; ///< Until Undo takes the node out
     };
 
     NodeCreator::NodeCreator( Editor& parent ) noexcept
@@ -141,7 +153,7 @@ namespace Divide
 
     NodeCreator::~NodeCreator()
     {
-        releaseModels();
+        reset();
     }
 
     SceneGraphNode* NodeCreator::targetParent() const
@@ -220,7 +232,9 @@ namespace Divide
         request._node = added;
         if ( added->_kind == NodeKind::MODEL )
         {
-            request._model = LoadModel( added->_modelPath );
+            ResourceDescriptor<Mesh> descriptor = XMLModelDescriptor<Mesh>( added->_modelPath );
+            descriptor.waitForReady( false );
+            request._model = CreateResource( descriptor, request._modelWasCached );
         }
     }
 
@@ -237,14 +251,18 @@ namespace Divide
             return;
         }
 
+        bool historyWaits = false;
         for ( size_t i = 0u; i < _requests.size(); )
         {
-            if ( processRequest( *scene, _requests[i] ) )
+            // Undo and Redo depend on the steps before them
+            const bool fromHistory = _requests[i]._node != nullptr && _requests[i]._node->_wasAdded;
+            if ( ( !fromHistory || !historyWaits ) && processRequest( *scene, _requests[i] ) )
             {
                 _requests.erase( _requests.begin() + i );
             }
             else
             {
+                historyWaits = historyWaits || fromHistory;
                 ++i;
             }
         }
@@ -252,6 +270,11 @@ namespace Divide
 
     bool NodeCreator::processRequest( Scene& scene, Request& request )
     {
+        if ( request._node == nullptr )
+        {
+            return ReleaseModel( request );
+        }
+
         if ( !request._add )
         {
             removeNode( scene, *request._node );
@@ -265,30 +288,49 @@ namespace Divide
             return true;
         }
 
-        const ResourcePtr<Mesh> model = Get( request._model );
-        if ( model == nullptr )
-        {
-            // A failed load has released the handle
-            request._model = INVALID_HANDLE<Mesh>;
-            showMessage( Util::StringFormat( "ERROR: Couldn't load [ {} ]", added._modelPath ), true );
-            return true;
-        }
-        if ( model->getState() != ResourceState::RES_LOADED )
+        const ModelStatus status = GetModelStatus( request._model );
+        if ( status == ModelStatus::LOADING )
         {
             return false;
+        }
+        if ( status == ModelStatus::FAILED )
+        {
+            showMessage( Util::StringFormat( "ERROR: Couldn't load [ {} ]", added._modelPath ), true );
+            return ReleaseModel( request );
         }
 
         if ( !added._wasAdded )
         {
-            added._state.root().ensureChild( "static" ).setValue( model->animationCount() == 0u );
+            added._state.root().ensureChild( "static" ).setValue( Get( request._model )->animationCount() == 0u );
         }
         addNode( scene, request._node );
-        DestroyResource( request._model );
+        return ReleaseModel( request );
+    }
+
+    bool NodeCreator::ReleaseModel( Request& request )
+    {
+        const ModelStatus status = GetModelStatus( request._model );
+        if ( status == ModelStatus::LOADING )
+        {
+            return false;
+        }
+
+        // A failed load releases the handle of the request that started it
+        if ( status == ModelStatus::READY || request._modelWasCached )
+        {
+            DestroyResource( request._model );
+        }
+        request._model = INVALID_HANDLE<Mesh>;
         return true;
     }
 
     void NodeCreator::addNode( Scene& scene, const std::shared_ptr<AddedNode>& added )
     {
+        if ( added->_inScene )
+        {
+            return;
+        }
+
         const NodeKindInfo& info = GetNodeKindInfo( added->_kind );
         const SceneGraph& sceneGraph = *scene.sceneGraph();
 
@@ -320,6 +362,10 @@ namespace Divide
         } );
         added->_parentGUID = parent->getGUID();
         added->_parentName = parent->name();
+        if ( !added->_wasAdded && parent->usageContext() == NodeUsageContext::NODE_DYNAMIC )
+        {
+            added->_state.root().ensureChild( "static" ).setValue( false );
+        }
 
         SceneGraphNode* node = scene.addNodeFromXML( SceneNodeEntry( added->_name, info._type ),
                                                      parent,
@@ -331,6 +377,7 @@ namespace Divide
             return;
         }
         added->_nodeGUID = node->getGUID();
+        added->_inScene = true;
         _lastAddedGUID = added->_nodeGUID;
 
         if ( !added->_wasAdded )
@@ -369,6 +416,11 @@ namespace Divide
 
     void NodeCreator::removeNode( Scene& scene, AddedNode& added )
     {
+        if ( !added._inScene )
+        {
+            return;
+        }
+
         SceneGraph& sceneGraph = *scene.sceneGraph();
         SceneGraphNode* node = sceneGraph.findNodeByGUID( added._nodeGUID );
         if ( node == nullptr )
@@ -402,6 +454,7 @@ namespace Divide
 
         if ( sceneGraph.removeNode( added._nodeGUID, true ) )
         {
+            added._inScene = false;
             Attorney::EditorNodeCreator::registerUnsavedSceneChanges( _parent );
         }
     }
@@ -437,6 +490,29 @@ namespace Divide
         }
     }
 
+    void NodeCreator::AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut )
+    {
+        const SceneNodeType type = node.getNode().type();
+        // Skinned parts are drawn where their bones are
+        if ( IsPrimitive( type ) || ( type == SceneNodeType::TYPE_SUBMESH && node.getNode<SubMesh>().boneCount() == 0u ) )
+        {
+            BoundingBox bounds = node.getNode().getBounds();
+            bounds.transform( nodeMatrix );
+            boundsInOut.add( bounds );
+        }
+
+        const SceneGraphNode::ChildContainer& children = node.getChildren();
+        SharedLock<SharedMutex> r_lock( children._lock );
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            const SceneGraphNode& child = *children._data[i];
+            if ( const TransformComponent* transform = child.get<TransformComponent>() )
+            {
+                AddGeometryBounds( child, GetMatrix( Attorney::TransformComponentNodeCreator::PendingLocalValues( *transform ) ) * nodeMatrix, boundsInOut );
+            }
+        }
+    }
+
     void NodeCreator::PlaceNode( const SceneGraphNode& node, const NodePlacement placement, const float3& position )
     {
         if ( placement == NodePlacement::TEMPLATE )
@@ -453,9 +529,13 @@ namespace Divide
         }
         else if ( placement == NodePlacement::RESTING )
         {
-            BoundingBox bounds = node.getNode().getBounds();
-            bounds.transform( GetMatrix( { ._orientation = values._orientation, ._scale = values._scale } ) );
-            values._translation.y -= bounds._min.y;
+            BoundingBox bounds;
+            bounds.reset();
+            AddGeometryBounds( node, GetMatrix( { ._orientation = values._orientation, ._scale = values._scale } ), bounds );
+            if ( bounds._min.y <= bounds._max.y )
+            {
+                values._translation.y -= bounds._min.y;
+            }
         }
         transform->setTransform( values );
     }
@@ -512,18 +592,16 @@ namespace Divide
 
     void NodeCreator::reset()
     {
-        releaseModels();
-        _requests.clear();
-    }
-
-    void NodeCreator::releaseModels()
-    {
-        for ( Request& request : _requests )
+        for ( size_t i = 0u; i < _requests.size(); )
         {
-            // A failed load has released the handle
-            if ( Get( request._model ) != nullptr )
+            _requests[i]._node.reset();
+            if ( ReleaseModel( _requests[i] ) )
             {
-                DestroyResource( request._model );
+                _requests.erase( _requests.begin() + i );
+            }
+            else
+            {
+                ++i;
             }
         }
     }
