@@ -147,6 +147,8 @@ struct TerrainCollisionRawUpdate
 
 [[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights ) noexcept; // one colour per blend map
 
+[[nodiscard]] float2 TerrainMapCoordinates( float2 position, float2 centre, const vec2<U16>& size ) noexcept; // X and Z to 0..1
+
 class TerrainLayerMap
 {
   public:
@@ -222,7 +224,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
 
-    [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames(), NO_LAYER unless the descriptor enables layerLookup
+    [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames(), needs layerLookup
     [[nodiscard]] std::span<const string> layerNames() const noexcept { return _layerNames; }
 
     void saveToXML(const XML::Node& pt) const override;

@@ -100,6 +100,11 @@ U8 TerrainDominantLayer( const std::span<const FColour4> blendWeights ) noexcept
     return dominant;
 }
 
+float2 TerrainMapCoordinates( const float2 position, const float2 centre, const vec2<U16>& size ) noexcept
+{
+    return { 0.5f + ( position.x - centre.x ) / size.width, 0.5f + ( position.y - centre.y ) / size.height };
+}
+
 TerrainLayerMap::TerrainLayerMap( vector<U8>&& layers, const U16 size ) noexcept
     : _layers( MOV( layers ) )
     , _size( size )
@@ -1585,9 +1590,9 @@ const vector<VertexBuffer::Vertex>& Terrain::getVerts() const noexcept
 
 U8 Terrain::dominantLayer( const F32 x, const F32 z ) const noexcept
 {
-    const float3 centre     = _boundingBox.getCenter();
-    const vec2<U16>& metres = _descriptor._dimensions;
-    return _layerMap.at( 0.5f + ( x - centre.x ) / metres.width, 0.5f + ( z - centre.z ) / metres.height );
+    const float3 centre = _boundingBox.getCenter();
+    const float2 uv     = TerrainMapCoordinates( { x, z }, { centre.x, centre.z }, _descriptor._dimensions );
+    return _layerMap.at( uv.x, uv.y );
 }
 
 Terrain::Vert Terrain::getVertFromGlobal(F32 x, F32 z, const bool smooth) const

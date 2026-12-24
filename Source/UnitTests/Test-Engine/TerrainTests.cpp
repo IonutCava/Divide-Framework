@@ -575,6 +575,27 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
     }
 
+    TEST_CASE( "World positions map to the terrain's own width and depth", "[terrain]" )
+    {
+        const float2 centre{ 10.f, -20.f };
+        const vec2<U16> size{ 200u, 100u };
+        const TerrainLayerMap map{ vector<U8>{ 0u, 1u, 2u, 3u }, 2u };
+        const auto layerAt = [&centre, &size, &map]( const F32 x, const F32 z )
+        {
+            const float2 uv = TerrainMapCoordinates( { x, z }, centre, size );
+            return map.at( uv.x, uv.y );
+        };
+        const float2 uv = TerrainMapCoordinates( { 60.f, 5.f }, centre, size );
+        CHECK( uv.x == Catch::Approx( 0.75f ) );
+        CHECK( uv.y == Catch::Approx( 0.75f ) );
+        CHECK( layerAt( -80.f, -60.f ) == 0u );
+        CHECK( layerAt( 100.f, -60.f ) == 1u );
+        CHECK( layerAt( -80.f, 20.f ) == 2u );
+        CHECK( layerAt( 100.f, 20.f ) == 3u );
+        CHECK( layerAt( 10.f, 31.f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( layerAt( 111.f, -20.f ) == TerrainLayerMap::NO_LAYER );
+    }
+
     TEST_CASE( "A terrain looks up texture layers only if its descriptor asks for it", "[terrain]" )
     {
         platformInitRunListener::PlatformInit();
