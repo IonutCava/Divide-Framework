@@ -1184,6 +1184,20 @@ void Kernel::onSplashPresented() noexcept
     }
 }
 
+bool Attorney::KernelGFXDevice::AcceptIncompleteFrame( Kernel& kernel )
+{
+    Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
+    if ( revealGate.waived() )
+    {
+        return true;
+    }
+
+    revealGate.reopen();
+    kernel._splashScenePresentationPending = false;
+    kernel.renderSplash( kernel._platformContext.mainWindow().getDrawableSize() );
+    return false;
+}
+
 void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
@@ -1344,7 +1358,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_NETWORK_INTERFACE" ) ) ;
 
-    ErrorCode initError = _platformContext.networking().init(config.serverAddress);
+    ErrorCode initError = _platformContext.networking().init(config.serverAddress, config.allowRemoteConnections);
 
     if (initError != ErrorCode::NO_ERR)
     {
