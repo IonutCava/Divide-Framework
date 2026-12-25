@@ -33,6 +33,7 @@
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/SourceIndex.h"
+#include "../Assets/Shaders/glsl/common/vegetationCanopy.cmn"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
@@ -1210,7 +1211,7 @@ namespace Divide
                 const F32 species = to_F32( meshIndex );
                 const auto next = std::partition( current, instance->_treeCandidates.end(), [species]( const VegetationData& entry )
                 {
-                    return entry._data.x == species;
+                    return std::floor( entry._data.x ) == species;
                 } );
                 range._count = to_U32( next - current );
                 current = next;
@@ -1248,11 +1249,16 @@ namespace Divide
             // that its top stands clear of.
             const F32 waterTestHeight = _descriptor.placementRules.layer( to_U32( meshIndex ) ) == TreeLayer::UNDERGROWTH ? range._height : 0.f;
             instancePadding = std::max( instancePadding, range._cullRadius * std::abs( _descriptor.treeScales[meshIndex] ) * Config::Vegetation::TREE_MAX_SIZE );
+            // Rocks and fallen wood have no crown. They keep how far they are sunk into the ground instead.
+            const bool isSolid     = _descriptor.placementRules.layer( to_U32( meshIndex ) ) == TreeLayer::UNDERGROWTH &&
+                                     !_descriptor.treeSways[meshIndex];
+            const F32 meshScale    = std::max( std::abs( _descriptor.treeScales[meshIndex] ), EPSILON_F32 );
+            const F32 shaderHeight = isSolid ? -_descriptor.placementRules.sink( to_U32( meshIndex ) ) / meshScale : range._height;
             for ( size_t i = range._offset; i < to_size( range._offset ) + range._count; ++i )
             {
                 instance->_treeCandidates[i]._data.y = range._cullRadius;
                 instance->_treeCandidates[i]._data.z = waterTestHeight;
-                instance->_treeCandidates[i]._data.w = range._height;
+                instance->_treeCandidates[i]._data.w = shaderHeight;
                 range._bounds.add( instance->_treeCandidates[i] );
             }
         }
@@ -2335,6 +2341,61 @@ namespace Divide
 
         LockGuard<Mutex> lock( _placementFieldsLock );
         _census = MOV( census );
+    }
+
+    void Vegetation::shadeGround()
+    {
+        constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
+
+        // Sky light also comes in from the side, so the shade fades out past the crowns
+        ScalarField shade = measureCanopy();
+        BlurField( shade, 1u );
+        BlurField( shade, 1u );
+        if ( std::ranges::all_of( shade.texels(), []( const F32 texel ) { return texel <= 0.f; } ) )
+        {
+            return;
+        }
+
+        vector<U8> texels( shade.texels().size() );
+        std::ranges::transform( shade.texels(), texels.begin(), []( const F32 texel )
+        {
+            return to_U8( std::lround( CANOPY_SHADE_OPENNESS( texel ) * 255.f ) );
+        } );
+        const Handle<Texture> map = _descriptor.parentTerrain->skyOpenness( texels, FIELD_SIZE, "Canopy shade" );
+        if ( map == INVALID_HANDLE<Texture> )
+        {
+            Console::warnfn( "Vegetation {} could not shade the ground under its trees.", _descriptor.name.c_str() );
+            return;
+        }
+        {
+            ResourcePtr<Material> grass = Get( _vegetationMaterial );
+            Handle<Texture> grassMap = GetResourceRef( map );
+            if ( grass->setTexture( TextureSlot::ROUGHNESS, grassMap, TerrainFieldSampler(), TextureOperation::NONE, true ) )
+            {
+                grass->addShaderDefine( ShaderType::FRAGMENT, _descriptor.parentTerrain->skyOpennessDefine() );
+            }
+            else
+            {
+                DestroyResource( grassMap );
+            }
+        }
+
+        // Species are whole numbers, so the shade fits in the fraction
+        constexpr F32 LARGEST_FRACTION = 0.99f;
+        const BoundingBox& bounds = _descriptor.parentTerrain->getBounds();
+        const float2 origin{ bounds._min.x, bounds._min.z };
+        const float2 size{ bounds._max.x - bounds._min.x, bounds._max.z - bounds._min.z };
+        LockGuard<SharedMutex> w_lock( _instanceLock );
+        for ( const auto& [chunkID, instance] : _instances )
+        {
+            for ( VegetationData& plant : instance->_treeCandidates )
+            {
+                if ( _descriptor.placementRules.layer( to_U32( plant._data.x ) ) == TreeLayer::UNDERGROWTH )
+                {
+                    plant._data.x += LARGEST_FRACTION * shade.sample( ( plant._positionAndScale.xz() - origin ) / size );
+                }
+            }
+        }
     }
 
     std::shared_ptr<const VegetationCensus> Vegetation::census()

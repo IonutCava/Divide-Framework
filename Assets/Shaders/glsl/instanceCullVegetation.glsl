@@ -6,7 +6,8 @@
 #if defined(CULL_TREES)
 uniform float dvd_treeVisibilityDistance;
 uniform uint dvd_treeInstanceCount;
-// 1 for each species that sways in this pass, four to a vector. Written into each visible draw entry's data.x.
+// 1 for each species that sways in this pass, four to a vector. Written into the whole part of each visible draw
+// entry's data.x.
 uniform uvec4 dvd_treeWindAnimated[TREE_RANGE_VECTORS];
 // The distance each species is drawn to, four to a vector: dvd_treeVisibilityDistance or a nearer one of its own
 uniform vec4 dvd_treeMeshDistances[TREE_RANGE_VECTORS];
@@ -158,7 +159,7 @@ void main(void) {
                 const vec3 positionW = instance.positionAndScale.xyz;
                 const float dist = distance(positionW.xz, dvd_cameraPosition.xz);
                 if (speciesDistance > 0.f && dist <= speciesDistance && SphereInFrustum(positionW, radius)) {
-                    instance.data.x = float(dvd_treeWindAnimated[species / 4u][species % 4u]);
+                    instance.data.x = float(dvd_treeWindAnimated[species / 4u][species % 4u]) + fract(instance.data.x);
                     // A species that ends before the others do grows out of the ground there instead of popping up
                     if (speciesDistance < dvd_visibilityDistance) {
                         instance.positionAndScale.w *= 1.f - smoothstep(speciesDistance * 0.8f, speciesDistance, dist);

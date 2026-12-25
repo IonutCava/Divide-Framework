@@ -979,6 +979,54 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
     }
 }
 
+SamplerDescriptor TerrainFieldSampler() noexcept
+{
+    SamplerDescriptor sampler = {};
+    sampler._wrapU           = TextureWrap::CLAMP_TO_EDGE;
+    sampler._wrapV           = TextureWrap::CLAMP_TO_EDGE;
+    sampler._wrapW           = TextureWrap::CLAMP_TO_EDGE;
+    sampler._mipSampling     = TextureMipSampling::NONE;
+    sampler._anisotropyLevel = 0u;
+    return sampler;
+}
+
+namespace
+{
+    /// One byte per texel, laid over the terrain. Returns an invalid handle when the texture cannot be filled.
+    [[nodiscard]] Handle<Texture> CreateFieldTexture( const std::string_view name,
+                                                      const std::span<const U8> texels,
+                                                      const U16 size )
+    {
+        TextureDescriptor descriptor{};
+        descriptor._texType                                  = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._layerCount                               = 1u;
+        descriptor._baseFormat                               = GFXImageFormat::RED;
+        descriptor._mipMappingState                          = MipMappingState::OFF;
+        descriptor._textureOptions._alphaChannelTransparency = false;
+        descriptor._textureOptions._outputFormat             = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+
+        ResourceDescriptor<Texture> resource( name, descriptor );
+        resource.waitForReady( true );
+        Handle<Texture> texture = CreateResource( resource );
+        if ( texture == INVALID_HANDLE<Texture> )
+        {
+            return texture;
+        }
+
+        // Tightly packed single bytes: rows need no padding
+        PixelAlignment alignment{};
+        alignment._alignment = 1u;
+
+        const vec3<U16> dimensions{ size, size, 1u };
+        if ( Get( texture )->createWithData( std::as_bytes( texels ), dimensions, alignment ) == ImageUsage::UNDEFINED )
+        {
+            DestroyResource( texture );
+            return INVALID_HANDLE<Texture>;
+        }
+        return texture;
+    }
+}
+
 bool Terrain::coverageTint( const TerrainCoverageTint& tint )
 {
     Material* material = Get( _materialTemplate );
@@ -987,36 +1035,14 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
         return false;
     }
 
-    TextureDescriptor maskDescriptor{};
-    maskDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    maskDescriptor._layerCount = 1u;
-    maskDescriptor._baseFormat = GFXImageFormat::RED;
-    maskDescriptor._mipMappingState = MipMappingState::OFF;
-    maskDescriptor._textureOptions._alphaChannelTransparency = false;
-    maskDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
-
-    ResourceDescriptor<Texture> maskResource( "Terrain Coverage Tint_" + resourceName(), maskDescriptor );
-    maskResource.waitForReady( true );
-    Handle<Texture> mask = CreateResource( maskResource );
+    Handle<Texture> mask = CreateFieldTexture( "Terrain Coverage Tint_" + resourceName(), tint._coverage, tint._size );
     if ( mask == INVALID_HANDLE<Texture> )
     {
         return false;
     }
 
-    // Tightly packed single bytes: rows need no padding
-    PixelAlignment alignment{};
-    alignment._alignment = 1u;
-
-    SamplerDescriptor maskSampler = {};
-    maskSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
-    maskSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
-    maskSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
-    maskSampler._mipSampling = TextureMipSampling::NONE;
-    maskSampler._anisotropyLevel = 0u;
-
     // The material takes over the mask. Its shaders reserve the occlusion slot for themselves (NO_OCCLUSION_TEX).
-    if ( Get( mask )->createWithData( std::as_bytes( tint._coverage ), vec3<U16>{ tint._size, tint._size, 1u }, alignment ) == ImageUsage::UNDEFINED ||
-         !material->setTexture( TextureSlot::OCCLUSION, mask, maskSampler, TextureOperation::NONE ) )
+    if ( !material->setTexture( TextureSlot::OCCLUSION, mask, TerrainFieldSampler(), TextureOperation::NONE ) )
     {
         DestroyResource( mask );
         return false;
@@ -1027,6 +1053,41 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
     material->addShaderDefine( ShaderType::FRAGMENT, "HAS_COVERAGE_TINT" );
     _coverageTint.set( tint._colour, std::clamp( tint._strength, 0.f, 1.f ) );
     return true;
+}
+
+string Terrain::skyOpennessDefine() const
+{
+    const BoundingBox& bounds = getBounds();
+    return Util::StringFormat( "SKY_OPENNESS_UV vec4({:.6f}, {:.6f}, {:.9f}, {:.9f})",
+                               bounds._min.x,
+                               bounds._min.z,
+                               1.f / ( bounds._max.x - bounds._min.x ),
+                               1.f / ( bounds._max.z - bounds._min.z ) );
+}
+
+Handle<Texture> Terrain::skyOpenness( const std::span<const U8> openness, const U16 size, const char* label )
+{
+    Material* material = Get( _materialTemplate );
+    if ( material == nullptr || size == 0u || openness.size() != to_size( size ) * size )
+    {
+        return INVALID_HANDLE<Texture>;
+    }
+
+    Handle<Texture> map = CreateFieldTexture( "Terrain Sky Openness_" + resourceName(), openness, size );
+    if ( map == INVALID_HANDLE<Texture> )
+    {
+        return map;
+    }
+
+    if ( !material->setTexture( TextureSlot::ROUGHNESS, map, TerrainFieldSampler(), TextureOperation::NONE ) )
+    {
+        DestroyResource( map );
+        return INVALID_HANDLE<Texture>;
+    }
+
+    material->setTextureLabel( TextureSlot::ROUGHNESS, label );
+    material->addShaderDefine( ShaderType::FRAGMENT, skyOpennessDefine() );
+    return map;
 }
 
 void Terrain::coverageTintFade( const F32 startDistance, const F32 endDistance ) noexcept
@@ -1284,6 +1345,7 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
     {
         vegetationPtr->releasePlacementFields();
         vegetationPtr->takeCensus();
+        vegetationPtr->shadeGround();
         vegetationPtr->allocateGrassBuffers( context );
     }
 
