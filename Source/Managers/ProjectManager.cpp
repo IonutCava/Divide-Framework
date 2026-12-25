@@ -859,8 +859,10 @@ namespace Divide
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
         sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
 
-        FogDetails fog = activeScene->state()->renderState().fogDetails();
+        const SceneRenderState& renderState = activeScene->state()->renderState();
+        FogDetails fog = renderState.fogDetails();
         fog._colourSunScatter.rgb = sunColour;
+        fog._colourAndDensity.rgb = FogColourInDarkness( fog._colourAndDensity.rgb, renderState.nightFogColour(), activeScene->getHazeDarkness() );
 
         if ( !platformContext().config().rendering.enableFog )
         {
