@@ -60,11 +60,15 @@ namespace Divide
     };
 
     /// Whether a node draws in a pass. `viewPlayer` is the player whose own camera renders it, or ViewAttachment::NO_PLAYER for
-    /// everything else, such as shadows, reflections and probes. A node hidden from a player is missing from that player's own view only.
-    [[nodiscard]] constexpr bool DrawsInView( const PlayerIndex attachedTo, const PlayerIndex hiddenFrom, const PlayerIndex viewPlayer ) noexcept
+    /// everything else, such as shadows, reflections and probes. `eyePlayer` is that player too, and also the one from whose eye
+    /// a refraction looks. A node hidden from a player is missing wherever that player's eye looks from.
+    [[nodiscard]] constexpr bool DrawsInView( const PlayerIndex attachedTo,
+                                              const PlayerIndex hiddenFrom,
+                                              const PlayerIndex viewPlayer,
+                                              const PlayerIndex eyePlayer ) noexcept
     {
         const bool attachedElsewhere = attachedTo != ViewAttachment::NO_PLAYER && attachedTo != viewPlayer;
-        return !attachedElsewhere && ( viewPlayer == ViewAttachment::NO_PLAYER || hiddenFrom != viewPlayer );
+        return !attachedElsewhere && ( eyePlayer == ViewAttachment::NO_PLAYER || hiddenFrom != eyePlayer );
     }
 
     /// Places a view-space transform in the world in front of the camera: posed first, then scaled about the eye

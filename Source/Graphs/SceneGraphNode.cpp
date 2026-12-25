@@ -1191,7 +1191,8 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
     }
 
     const RenderingComponent* rendering = get<RenderingComponent>();
-    if ( rendering != nullptr && !DrawsInView( rendering->viewAttachment()._player, rendering->hiddenFromPlayer(), params._viewPlayer ) )
+    if ( rendering != nullptr &&
+         !DrawsInView( rendering->viewAttachment()._player, rendering->hiddenFromPlayer(), params._viewPlayer, params._eyePlayer ) )
     {
         return FrustumCollision::FRUSTUM_OUT;
     }

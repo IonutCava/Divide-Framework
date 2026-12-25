@@ -69,18 +69,23 @@ namespace Divide
         constexpr PlayerIndex NONE = ViewAttachment::NO_PLAYER;
 
         // Attached to the second player: in no other view, shadow or reflection
-        STATIC_CHECK( DrawsInView( 1u, NONE, 1u ) );
-        STATIC_CHECK_FALSE( DrawsInView( 1u, NONE, 0u ) );
-        STATIC_CHECK_FALSE( DrawsInView( 1u, NONE, NONE ) );
+        STATIC_CHECK( DrawsInView( 1u, NONE, 1u, 1u ) );
+        STATIC_CHECK_FALSE( DrawsInView( 1u, NONE, 0u, 0u ) );
+        STATIC_CHECK_FALSE( DrawsInView( 1u, NONE, NONE, NONE ) );
 
         // Hidden from the second player: missing from that view and nowhere else
-        STATIC_CHECK_FALSE( DrawsInView( NONE, 1u, 1u ) );
-        STATIC_CHECK( DrawsInView( NONE, 1u, 0u ) );
-        STATIC_CHECK( DrawsInView( NONE, 1u, NONE ) );
+        STATIC_CHECK_FALSE( DrawsInView( NONE, 1u, 1u, 1u ) );
+        STATIC_CHECK( DrawsInView( NONE, 1u, 0u, 0u ) );
+        STATIC_CHECK( DrawsInView( NONE, 1u, NONE, NONE ) );
+
+        // A refraction looks from the player's eye without being their view
+        STATIC_CHECK_FALSE( DrawsInView( NONE, 1u, NONE, 1u ) );
+        STATIC_CHECK( DrawsInView( NONE, 1u, NONE, 0u ) );
+        STATIC_CHECK_FALSE( DrawsInView( 1u, NONE, NONE, 1u ) );
 
         // An ordinary node draws everywhere
-        STATIC_CHECK( DrawsInView( NONE, NONE, 0u ) );
-        STATIC_CHECK( DrawsInView( NONE, NONE, NONE ) );
+        STATIC_CHECK( DrawsInView( NONE, NONE, 0u, 0u ) );
+        STATIC_CHECK( DrawsInView( NONE, NONE, NONE, NONE ) );
     }
 
     TEST_CASE( "A view-attached pose turns the node about the eye in view space", "[camera][view_attachment]" )

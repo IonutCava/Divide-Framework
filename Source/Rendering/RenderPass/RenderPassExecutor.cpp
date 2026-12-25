@@ -1929,9 +1929,9 @@ namespace Divide
 
         // An override camera, such as the editor's, is not the player's own view
         const Camera* ownCamera = activeScene->playerCamera( playerIdx, true );
-        const bool ownView = _stage == RenderStage::DISPLAY && ownCamera != nullptr &&
-                             ownCamera->snapshot()._eye == camSnapshot._eye && ownCamera->snapshot()._orientation == camSnapshot._orientation;
-        _viewCamera = ownView ? &camSnapshot : nullptr;
+        const bool ownEye = ( _stage == RenderStage::DISPLAY || _stage == RenderStage::REFRACTION ) && ownCamera != nullptr &&
+                            ownCamera->snapshot()._eye == camSnapshot._eye && ownCamera->snapshot()._orientation == camSnapshot._orientation;
+        _viewCamera = ownEye && _stage == RenderStage::DISPLAY ? &camSnapshot : nullptr;
         SCOPE_EXIT
         {
             _viewCamera = nullptr;
@@ -1978,6 +1978,10 @@ namespace Divide
             if ( _viewCamera != nullptr )
             {
                 cullParams._viewPlayer = playerIdx;
+            }
+            if ( ownEye )
+            {
+                cullParams._eyePlayer = playerIdx;
             }
 
             U16 cullFlags = params._cullFlags;
