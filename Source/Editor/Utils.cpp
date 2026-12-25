@@ -788,6 +788,13 @@ namespace Divide
         }
 
 
+        string FormatScalar( const ImGuiDataType dataType, const void* value, const char* format )
+        {
+            char text[64];
+            const I32 length = ImGui::DataTypeFormatString( text, IM_ARRAYSIZE( text ), dataType, value, format );
+            return string( text, to_size( length ) );
+        }
+
         const char* GetFormat( ImGuiDataType dataType, const char* input, const bool hex )
         {
             if ( input == nullptr || strlen( input ) == 0 )

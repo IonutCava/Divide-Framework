@@ -36,6 +36,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "UndoManager.h"
 #include "Editor/Headers/Editor.h"
 
+#include <IconsForkAwesome.h>
+
 enum class PushConstantType;
 
 namespace ImGui {
@@ -120,9 +122,11 @@ namespace Util {
                                      ImVec4 buttonColourHovered,
                                      ImVec4 buttonColourActive,
                                      ImGuiInputTextFlags flags,
-                                     const char* format = "%.2f");
+                                     const char* format = "%.2f",
+                                     bool boldLabel = true); // The bold font has no icons
 
     const char* GetFormat(ImGuiDataType dataType, const char* input, bool hex);
+    [[nodiscard]] string FormatScalar( ImGuiDataType dataType, const void* value, const char* format );
     bool colourInput4(Editor& parent, EditorComponentField& field);
     bool colourInput3(Editor& parent, EditorComponentField& field);
 
