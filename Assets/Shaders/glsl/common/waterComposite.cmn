@@ -33,6 +33,19 @@
 #define WATER_FOAM_FEATHER 0.2f
 #define WATER_FOAM(EDGE, NOISE, INTENSITY) \
     ((INTENSITY) * (EDGE) * WATER_SMOOTHSTEP(1.f - (EDGE) - WATER_FOAM_FEATHER, 1.f - (EDGE) + WATER_FOAM_FEATHER, (NOISE)))
+
+// Small waves wash the foam in and out. PHASE runs from 0 to 1 and starts over: a thin line of foam comes in from the outer end
+// of the band, reaches the contact as the band is at its widest, and the band draws back until the next one.
+#define WATER_SWASH_SECONDS 4.5f
+#define WATER_SWASH_DRAW_BACK 0.75f
+#define WATER_SWASH_LINE_WIDTH 0.2f
+#define WATER_SWASH_PULSE(PHASE) (4.f * (PHASE) * (1.f - (PHASE)))
+#define WATER_SWASH_BAND(EDGE, PHASE) \
+    WATER_SATURATE(1.f - (1.f - (EDGE)) / (1.f - WATER_SWASH_DRAW_BACK * WATER_SWASH_PULSE(PHASE)))
+#define WATER_SWASH_LINE(EDGE, PHASE) \
+    (WATER_SATURATE(1.f - abs((EDGE) - (PHASE)) / WATER_SWASH_LINE_WIDTH) * WATER_SWASH_PULSE(PHASE) * WATER_SATURATE((EDGE) / WATER_SWASH_LINE_WIDTH))
+#define WATER_SWASH(EDGE, PHASE) max(WATER_SWASH_BAND(EDGE, PHASE), WATER_SWASH_LINE(EDGE, PHASE))
+
 // Diffuse albedo of the foam, which the water shader lights like any other surface
 #define WATER_FOAM_ALBEDO 0.8f
 
