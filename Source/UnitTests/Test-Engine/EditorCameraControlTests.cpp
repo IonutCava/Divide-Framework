@@ -217,4 +217,49 @@ namespace Divide
             CHECK( view.eye().distance( centre ) > Config::EditorCamera::DEFAULT_FRAMED_RADIUS );
         }
     }
+
+    TEST_CASE( "A scene opens with a view of its objects", "[editor][camera]" )
+    {
+        const auto box = []( const float3& centre, const F32 halfSize )
+        {
+            return BoundingBox{ centre - float3{ halfSize }, centre + float3{ halfSize } };
+        };
+        const BoundingBox ground = box( VECTOR3_ZERO, 1000.f );
+
+        SECTION( "The ground does not count next to small objects" )
+        {
+            const std::array<BoundingBox, 3> objects{ box( { 10.f, 1.f, 0.f }, 1.f ), ground, box( { 30.f, 1.f, 0.f }, 1.f ) };
+            const BoundingSphere overview = OverviewBounds( objects );
+            CheckClose( overview._sphere.center, { 20.f, 1.f, 0.f } );
+            CHECK( overview._sphere.radius < 15.f );
+
+            const BoundingSphere oneObject = OverviewBounds( std::span{ objects }.first( 2u ) );
+            CheckClose( oneObject._sphere.center, { 10.f, 1.f, 0.f } );
+        }
+
+        SECTION( "One object far from the others does not count" )
+        {
+            const std::array<BoundingBox, 4> objects{ box( { 0.f, 900.f, 0.f }, 1.f ), box( VECTOR3_ZERO, 1.f ), box( { 20.f, 0.f, 0.f }, 1.f ), box( { 0.f, 0.f, 20.f }, 1.f ) };
+            const BoundingSphere overview = OverviewBounds( objects );
+            CheckClose( overview._sphere.center, { 10.f, 0.f, 10.f } );
+        }
+
+        SECTION( "Two objects near each other both count" )
+        {
+            const std::array<BoundingBox, 2> objects{ box( VECTOR3_ZERO, 1.f ), box( { 30.f, 0.f, 0.f }, 1.f ) };
+            CheckClose( OverviewBounds( objects )._sphere.center, { 15.f, 0.f, 0.f } );
+        }
+
+        SECTION( "The ground counts when there is nothing else, from a limited distance" )
+        {
+            const BoundingSphere overview = OverviewBounds( std::span{ &ground, 1u } );
+            CheckClose( overview._sphere.center, VECTOR3_ZERO );
+            CHECK( overview._sphere.radius == Config::EditorCamera::MAX_OVERVIEW_RADIUS );
+        }
+
+        SECTION( "A scene without objects has no size" )
+        {
+            CHECK( OverviewBounds( {} )._sphere.radius == 0.f );
+        }
+    }
 } //namespace Divide

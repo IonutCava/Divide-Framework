@@ -220,4 +220,46 @@ namespace Divide
     {
         return _speedShownSeconds > 0.f;
     }
+
+    BoundingSphere OverviewBounds( const std::span<const BoundingBox> objects )
+    {
+        if ( objects.empty() )
+        {
+            return {};
+        }
+
+        vector<F32> values( objects.size() );
+        const auto middleOf = [&values, objects]( const auto& valueOf )
+        {
+            std::transform( std::begin( objects ), std::end( objects ), std::begin( values ), valueOf );
+            const auto middle = std::begin( values ) + ( values.size() - 1u ) / 2u;
+            std::nth_element( std::begin( values ), middle, std::end( values ) );
+            return *middle;
+        };
+
+        const float3 centre{ middleOf( []( const BoundingBox& object ) { return object.getCenter().x; } ),
+                             middleOf( []( const BoundingBox& object ) { return object.getCenter().y; } ),
+                             middleOf( []( const BoundingBox& object ) { return object.getCenter().z; } ) };
+        const auto reach = [&centre]( const BoundingBox& object )
+        {
+            return object.getCenter().distance( centre ) + object.getHalfExtent().length();
+        };
+        const F32 middleReach = middleOf( reach );
+        const F32 maxReach = std::max( middleReach, CLAMPED( middleReach * OVERVIEW_REACH_FACTOR, MIN_OVERVIEW_REACH, MAX_OVERVIEW_RADIUS ) );
+
+        BoundingBox bounds{};
+        bounds.reset();
+        for ( const BoundingBox& object : objects )
+        {
+            if ( reach( object ) <= maxReach )
+            {
+                bounds.add( object );
+            }
+        }
+
+        BoundingSphere overview{};
+        overview.fromBoundingBox( bounds );
+        overview._sphere.radius = std::min( overview._sphere.radius, MAX_OVERVIEW_RADIUS );
+        return overview;
+    }
 } //namespace Divide

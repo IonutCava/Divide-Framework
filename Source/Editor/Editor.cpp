@@ -144,22 +144,16 @@ namespace Divide
             vector<SceneGraphNode*> nodes;
             graph.getNodesByType( { SceneNodeType::TYPE_SPHERE_3D, SceneNodeType::TYPE_BOX_3D, SceneNodeType::TYPE_QUAD_3D, SceneNodeType::TYPE_SUBMESH, SceneNodeType::TYPE_TERRAIN, SceneNodeType::TYPE_WATER }, nodes );
 
-            BoundingBox bounds{};
-            bounds.reset();
+            vector<BoundingBox> objects;
+            objects.reserve( nodes.size() );
             for ( const SceneGraphNode* node : nodes )
             {
-                if ( const BoundsComponent* nodeBounds = node->get<BoundsComponent>() )
+                if ( const BoundsComponent* bounds = node->get<BoundsComponent>() )
                 {
-                    bounds.add( nodeBounds->getBoundingBox() );
+                    objects.push_back( bounds->getBoundingBox() );
                 }
             }
-
-            BoundingSphere sphere{};
-            if ( bounds.getWidth() >= 0.f )
-            {
-                sphere.fromBoundingBox( bounds );
-            }
-            return sphere;
+            return OverviewBounds( objects );
         }
     } // namespace
 

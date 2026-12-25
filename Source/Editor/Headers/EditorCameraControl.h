@@ -10,8 +10,11 @@
 #ifndef DVD_EDITOR_CAMERA_CONTROL_H_
 #define DVD_EDITOR_CAMERA_CONTROL_H_
 
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
 #include "Platform/Input/Headers/Input.h"
+
+#include <span>
 
 namespace Divide
 {
@@ -61,6 +64,9 @@ namespace Divide
         I32 _yPixels{ 0 };
         U16 _heldKeys{ 0u };
     };
+
+    /// Sphere around the objects to show when a scene opens
+    [[nodiscard]] BoundingSphere OverviewBounds( std::span<const BoundingBox> objects );
 } //namespace Divide
 
 #endif //DVD_EDITOR_CAMERA_CONTROL_H_

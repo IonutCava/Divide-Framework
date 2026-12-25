@@ -432,6 +432,11 @@ namespace EditorCamera
     /// Direction a scene opens with
     constexpr F32 HOME_HEADING_DEGREES = -30.f;
     constexpr F32 HOME_PITCH_DEGREES = -30.f;
+    /// The view a scene opens with leaves out objects that reach this many times further than the middle one, such as the ground
+    constexpr F32 OVERVIEW_REACH_FACTOR = 5.f;
+    /// Objects within this distance always count
+    constexpr F32 MIN_OVERVIEW_REACH = 50.f;
+    constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
 
     constexpr F32 DEFAULT_SPEED = 8.f;
     constexpr F32 MIN_SPEED = 0.25f;
