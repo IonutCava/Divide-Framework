@@ -98,7 +98,8 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     A treeRule on layer="undergrowth" is for what lies or grows between the trees. undergrowth sets its own lattice, and a
     mesh's density is then the share of those cells it takes on its best ground, all of them when absent. It reads neither
     the tree map nor the forest's thinning, only its habitat, and keeps clear of the trunks. crownRadius is its footprint,
-    align (0 to 1) turns it towards the ground's normal and sink lowers it by metres at its full size.
+    align (0 to 1) turns it towards the ground's normal and sink lowers it by metres at its full size. waterDepth lets a mesh
+    stand in water up to that many metres deep, as reeds do. Without it a mesh keeps to dry ground.
     -->
     <placement smoothing="12">
         <water level="0" reach="40" rise="6"/>
@@ -232,6 +233,25 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
             <habitat field="slope" fullTo="12" zeroAbove="20"/>
             <habitat field="height" zeroBelow="0.5" fullFrom="1.5"/>
         </treeRule>
+        <!-- Lake shores: groups of reeds with bare shore between them, in the shallows and on the wet edge, tallest where the
+             water is deepest, and a little sedge along the water line -->
+        <treeRule mesh="22" layer="undergrowth" crownRadius="1.4" clump="1" clumpSize="24" sizeMin="0.7" sizeMax="1.15" waterDepth="0.45">
+            <habitat field="height" zeroBelow="-0.5" fullFrom="-0.38" fullTo="-0.2" zeroAbove="0.05"/>
+            <habitat field="slope" fullTo="7" zeroAbove="10"/>
+            <habitat field="water" fullTo="0" zeroAbove="4.5"/>
+            <size field="height" fullTo="-0.3" zeroAbove="0.1"/>
+        </treeRule>
+        <treeRule mesh="23" layer="undergrowth" crownRadius="0.9" clump="1" clumpSize="14" sizeMin="0.65" sizeMax="1.15" waterDepth="0.35">
+            <habitat field="height" zeroBelow="-0.4" fullFrom="-0.25" fullTo="-0.1" zeroAbove="0.08"/>
+            <habitat field="slope" fullTo="5" zeroAbove="8"/>
+            <habitat field="water" fullTo="0" zeroAbove="4.5"/>
+            <size field="height" fullTo="-0.2" zeroAbove="0.1"/>
+        </treeRule>
+        <treeRule mesh="24" layer="undergrowth" crownRadius="1" align="0.7" clump="0.9" clumpSize="18" sizeMin="0.6" sizeMax="1.2" waterDepth="0.05">
+            <habitat field="height" zeroBelow="-0.1" fullFrom="0" fullTo="0.05" zeroAbove="0.18"/>
+            <habitat field="slope" fullTo="5" zeroAbove="8"/>
+            <habitat field="water" fullTo="1" zeroAbove="5.5"/>
+        </treeRule>
         <grass sizeMin="0.55">
             <density field="slope" fullTo="26" zeroAbove="44"/>
             <density field="height" zeroBelow="0.2" fullFrom="1"/>
@@ -328,4 +348,8 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     <treeMesh19 scale="1.4" density="0.02" drawDistance="90" wind="false">Undergrowth/Wood/tree_stump_01.gltf</treeMesh19>
     <treeMesh20 scale="1.15" density="0.02" drawDistance="110" wind="false">Undergrowth/Wood/fallen_log_02.gltf</treeMesh20>
     <treeMesh21 scale="1" density="0.035" drawDistance="60" wind="false">Undergrowth/Wood/fallen_branch_01.gltf</treeMesh21>
+    <!-- Reeds and sedge of the lake shores -->
+    <treeMesh22 scale="1" density="0.6" drawDistance="220">Undergrowth/Shore/reed_stand_01.gltf</treeMesh22>
+    <treeMesh23 scale="1" density="0.4" drawDistance="160">Undergrowth/Shore/reed_stand_02.gltf</treeMesh23>
+    <treeMesh24 scale="1" density="0.8" drawDistance="90">Undergrowth/Shore/sedge_tufts_01.gltf</treeMesh24>
 </vegetation>
