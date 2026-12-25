@@ -2674,10 +2674,9 @@ namespace Divide
                 updateSun = true;
 
                 _dayNightData._resetTime = false;
-                _dayNightData._timeAccumulatorSec = 0.f;
                 _dayNightData._timeAccumulatorHour = 0.f;
 
-                _dayNightData._timeOfDay = MakeSunDateTime( _dayNightData._date, _dayNightData._time );
+                _dayNightData._sunClock.set( _dayNightData._date, _dayNightData._time );
             }
 
             if (!updateSun && !updateProbes)
@@ -2686,11 +2685,8 @@ namespace Divide
                 const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
                 const F32 addTime = speedFactor * deltaSeconds;
                 // Negative factors are supported (see setDayNightCycleTimeFactor).
-                if ( !IS_ZERO( addTime ) )
-                {
-                    _dayNightData._timeAccumulatorSec += addTime;
-                    _dayNightData._timeAccumulatorHour += addTime;
-                }
+                _dayNightData._timeAccumulatorHour += addTime;
+                updateSun = _dayNightData._sunClock.advance( addTime );
 
                 // Real-time cloud drift, independent of the day/night speed factor
                 if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
@@ -2701,35 +2697,23 @@ namespace Divide
                 }
             }
 
-            if ( std::abs( _dayNightData._timeAccumulatorSec ) > Time::Seconds<F32>( 1.f ) )
+            if ( updateSun )
             {
-                // Apply whole simulated seconds, keep the fractional remainder for the next tick.
-                const F32 elapsedSec = _dayNightData._timeAccumulatorSec;
-                const F32 wholeSeconds = std::trunc( elapsedSec );
-                _dayNightData._timeAccumulatorSec = elapsedSec - wholeSeconds;
-                updateSun = true;
-
-                _dayNightData._timeOfDay.tm_sec += to_I32( wholeSeconds );
-
-                // Probe refresh once per simulated hour (not once per second).
+                // Probe refresh once per simulated hour, not whenever the sun moves.
                 constexpr F32 secondsPerHour = Time::Seconds<F32>( 3600.f );
                 if ( std::abs( _dayNightData._timeAccumulatorHour ) >= secondsPerHour )
                 {
                     _dayNightData._timeAccumulatorHour = std::fmod( _dayNightData._timeAccumulatorHour, secondsPerHour );
                     updateProbes = true;
                 }
-            }
 
-            if (updateSun)
-            {
-                // Normalize first so hour/minute reflect carried seconds (and negative factors).
-                NormalizeSunDateTime( _dayNightData._timeOfDay );
-                _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
-                _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );
-                _dayNightData._date._day = to_U8( _dayNightData._timeOfDay.tm_mday );
-                _dayNightData._date._month = to_U8( _dayNightData._timeOfDay.tm_mon + 1 );
+                std::tm timeOfDay = _dayNightData._sunClock.dateTime();
+                _dayNightData._time._hour = to_U8( timeOfDay.tm_hour );
+                _dayNightData._time._minutes = to_U8( timeOfDay.tm_min );
+                _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
+                _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
 
-                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &_dayNightData._timeOfDay, _dayNightData._location );
+                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
 
                 const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( details.altitude );
                 const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( details.azimuth );
@@ -3314,7 +3298,6 @@ namespace Divide
             _dayNightData._time = skyInstance.GetTimeOfDay();
             _dayNightData._resetTime = true;
         }
-        _dayNightData._timeAccumulatorSec = Time::Seconds<F32>( 1.1f );
         _dayNightData._timeAccumulatorHour = 0.f;
         sunLight.lockDirection( true );
 
