@@ -35,6 +35,8 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 
+#include "Utility/Headers/XMLParser.h"
+
 #include <IconsForkAwesome.h>
 #include <imgui_memory_editor/imgui_memory_editor.h>
 #include <imgui_internal.h>
@@ -48,7 +50,6 @@ namespace Divide
         const string g_editorLogFontFile{ "Cousine-Regular.ttf" };
         const string g_editorIconFile{ FONT_ICON_FILE_NAME_FK };
         const string g_editorSaveFile{ "Editor.xml" };
-        const string g_editorSaveFileBak{ "Editor.xml.bak" };
 
         WindowManager* g_windowManager = nullptr;
 
@@ -217,9 +218,6 @@ namespace Divide
         _memoryEditorData = std::make_pair( nullptr, 0 );
         _nodePreviewBGColour = { 0.35f, 0.32f, 0.45f };
 
-        _keptSelectionNodes.reserve( 254u );
-        _simulationStopStatusMessage.reserve( 64u );
-
         processInput(false);
     }
 
@@ -345,10 +343,12 @@ namespace Divide
 
     void Editor::prepareSimulation( const bool openEditor )
     {
-        const bool paused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(), simulationPaused(),
+        const bool paused = RenderSmokeTest::InitialSimulationPaused( RenderSmokeTest::Enabled(),
+                                                                      simulationPaused(),
                                                                       RenderSmokeTest::PausedEditorRequested() );
-        // With the editor closed the scene runs as a game. Paused, not Stopped, so its defaults are captured when it becomes active
-        _simulationState = !paused ? SimulationState::PLAYING : (openEditor ? SimulationState::STOPPED : SimulationState::PAUSED);
+        // Paused, not Stopped, so a closed editor still captures the scene's defaults
+        _simulationState =
+            !paused ? SimulationState::PLAYING : ( openEditor ? SimulationState::STOPPED : SimulationState::PAUSED );
         _context.sfx().setSimulationPaused( openEditor && paused );
     }
 
@@ -359,7 +359,6 @@ namespace Divide
             return false;
         }
 
-        DIVIDE_EXPECTED_CALL( createDirectory( Paths::g_saveLocation / Paths::Editor::g_saveLocation ) == FileError::NONE );
 
         _mainWindow = &_context.app().windowManager().getWindow( 0u );
         _render2DSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D_FLIP_Y )->snapshot();
@@ -506,13 +505,20 @@ namespace Divide
 
         ImGuiPlatformIO& platform_io = editorContext->PlatformIO;
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        if ( RenderSmokeTest::Enabled() )
+        const ResourcePath defaultLayout = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation / "ImGui.ini";
+        io.IniFilename = nullptr;
+        if ( _context.kernel().userDataEnabled() )
         {
-            if ( io.IniFilename != nullptr )
+            const ResourcePath editorPath = Paths::g_userDataLocation / Paths::Editor::g_saveLocation;
+            if ( createDirectory( editorPath ) == FileError::NONE )
             {
-                ImGui::LoadIniSettingsFromDisk( io.IniFilename );
+                _layoutFile = (editorPath / "ImGui.ini").string();
+                io.IniFilename = _layoutFile.c_str();
             }
-            io.IniFilename = nullptr;
+        }
+        if ( io.IniFilename == nullptr || !fileExists( ResourcePath{ _layoutFile } ) )
+        {
+            ImGui::LoadIniSettingsFromDisk( defaultLayout.string().c_str() );
         }
         createFontTexture(io);
         initBasicImGUIState( io, platform_io, true, _imguiStringBuffers[to_base(ImGuiContextType::Editor)] );
@@ -804,10 +810,7 @@ namespace Divide
         ImGuiContext*& gizmoContext = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
         gizmoContext = ImGui::CreateContext( io.Fonts );
         gizmoContext->Style.FontScaleDpi = editorContext->Style.FontScaleDpi;
-        if ( RenderSmokeTest::Enabled() )
-        {
-            gizmoContext->IO.IniFilename = nullptr;
-        }
+        gizmoContext->IO.IniFilename = nullptr;
         initBasicImGUIState( gizmoContext->IO, gizmoContext->PlatformIO, false, _imguiStringBuffers[to_base(ImGuiContextType::Gizmo)]);
         gizmoContext->Viewports[0]->PlatformHandle = _mainWindow;
 
@@ -927,13 +930,14 @@ namespace Divide
     void Editor::close()
     {
         _cameraLinkEnabled = false;
-        _keptSelectionNodes.reserve( 254u );
-        _simulationStopStatusMessage.reserve( 64u );
-
         processInput(false);
 
-        if ( !RenderSmokeTest::Enabled() && saveToXML() )
+        if ( _context.kernel().userDataEnabled() )
         {
+            if ( _canSaveSettings && !saveToXML() )
+            {
+                Console::errorfn( "Failed to save personal editor settings." );
+            }
             _context.config().save();
         }
         if ( _infiniteGridPrimitive && !_context.gfx().destroyIMP( _infiniteGridPrimitive ) )
@@ -1142,7 +1146,9 @@ namespace Divide
 
     Scene* Editor::activeSceneOrNull() const noexcept
     {
-        return _context.kernel().projectManager()->activeProject()->getActiveScene();
+        const auto& projectManager = _context.kernel().projectManager();
+        const bool hasProject = projectManager != nullptr && projectManager->activeProject() != nullptr;
+        return hasProject ? projectManager->activeProject()->getActiveScene() : nullptr;
     }
 
     void Editor::setSimulationPaused( const bool paused )
@@ -1169,32 +1175,35 @@ namespace Divide
                 {
                     scene->beginSimulation();
                 }
-                // Steps only count in the edit states, so leftover ones would otherwise run after the next Pause
-                _stepQueue = 0u;
+                _stepQueue       = 0u;
                 _simulationState = SimulationState::PLAYING;
-            } break;
+            }
+            break;
             case SimulationState::PAUSED:
             {
                 if ( _simulationState == SimulationState::PLAYING )
                 {
                     _simulationState = SimulationState::PAUSED;
                 }
-            } break;
+            }
+            break;
             case SimulationState::STOPPED:
             {
                 if ( _simulationState != SimulationState::STOPPED )
                 {
                     if ( scene != nullptr )
                     {
-                        scene->requestSimulationReset();
+                        scene->requestSimulationStop();
                     }
-                    _stepQueue = 0u;
-                    _cameraLinkEnabled = false;
+                    _stepQueue                   = 0u;
+                    _cameraLinkEnabled           = false;
                     _simulationStopStatusPending = scene != nullptr && scene->simulationBaseline().active();
-                    _simulationState = SimulationState::STOPPED;
+                    _simulationState             = SimulationState::STOPPED;
                 }
-            } break;
-            default: DIVIDE_UNEXPECTED_CALL();
+            }
+            break;
+            default:
+                DIVIDE_UNEXPECTED_CALL();
         }
 
         _context.sfx().setSimulationPaused( inEditMode() );
@@ -1231,8 +1240,7 @@ namespace Divide
 
     void Editor::onNodeTransformEdited( const SceneGraphNode& node, const U32 partsMask ) const
     {
-        // Every editor transform write (fields, gizmo, their undo and redo) ends here. While playing, values are
-        // simulated and revert on Stop, so nothing may become a default
+        // Values written while playing are simulated and must not become defaults
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
@@ -1245,7 +1253,9 @@ namespace Divide
         }
     }
 
-    void Editor::onNodeTransformRestored( const SceneGraphNode& node, const U32 partsMask, const TransformValues& defaultValues ) const
+    void Editor::onNodeTransformRestored( const SceneGraphNode&  node,
+                                          const U32              partsMask,
+                                          const TransformValues& defaultValues ) const
     {
         if ( _simulationState == SimulationState::PLAYING )
         {
@@ -1262,7 +1272,19 @@ namespace Divide
     TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
     {
         const Scene* scene = activeSceneOrNull();
-        return scene != nullptr ? scene->simulationDefaultTransform( node ) : TransformValues{};
+        return scene != nullptr ? scene->simulationDefaultTransform( node ) : node.get<TransformComponent>()->getLocalValues();
+    }
+
+    U32 Editor::simulationRun() const noexcept
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr ? scene->simulationRun() : 0u;
+    }
+
+    bool Editor::simulationBaselineActive() const noexcept
+    {
+        const Scene* scene = activeSceneOrNull();
+        return scene != nullptr && scene->simulationBaseline().active();
     }
 
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
@@ -1273,7 +1295,6 @@ namespace Divide
 
     void Editor::onSceneDefaultEdited( const SceneDefaultsField field )
     {
-        // Edits made while the simulation plays are simulated values and revert on Stop
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
@@ -1304,15 +1325,17 @@ namespace Divide
             _context.kernel().applyMainWindowChrome( false );
             // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
+            textInputWindow( nullptr );
             for ( ImGuiContext* imguiContext : _imguiContexts )
             {
                 if ( imguiContext != nullptr )
                 {
                     imguiContext->IO.ClearInputKeys();
+                    // The text field that had focus is gone: don't let the reopened editor's first update act on it
+                    imguiContext->WantTextInputNextFrame = -1;
                 }
             }
 
-            // The scene runs as a game while the editor is closed, so its defaults are captured before it does
             if ( _simulationState == SimulationState::STOPPED )
             {
                 activeScene->beginSimulation();
@@ -1331,6 +1354,7 @@ namespace Divide
         }
         else
         {
+            sMgr->dropSavedTransformEdits( *activeScene );
             _context.kernel().applyMainWindowChrome( true );
             _stepQueue = 0;
             sceneGizmoEnabled( true );
@@ -1419,10 +1443,13 @@ namespace Divide
 
         if ( _syncEditorCamToPlayerCam )
         {
-            const auto& manager = _context.kernel().projectManager();
-            Camera* playerCam   = Attorney::ProjectManagerEditor::playerCamera( manager.get(), 0u, true );
+            Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0u, true );
             const SceneViewCamera::CameraPair cameras{ _editorCamera, playerCam };
-            _syncEditorCamToPlayerCam = cameras.copy( true, true ) == SceneViewCamera::CopyResult::REFUSED;
+            if ( cameras.copy( true, true ) != SceneViewCamera::CopyResult::REFUSED )
+            {
+                _editorCamera->speedFactor( playerCam->speedFactor() );
+                _syncEditorCamToPlayerCam = false;
+            }
         }
 
         for ( ImGuiContext* context : _imguiContexts )
@@ -1469,6 +1496,28 @@ namespace Divide
             }
         }
 
+        // A text field that had focus in the last finished frame gets typed characters from now on. IO.WantTextInput
+        // only catches up at the next NewFrame, so read the value that frame's EndFrame left for it. A closed editor
+        // starts no ImGui frames, so its contexts keep the last frame's state: ignore them.
+        bool wantsTextInput = false;
+        if ( running() )
+        {
+            for ( const ImGuiContext* context : _imguiContexts )
+            {
+                wantsTextInput = wantsTextInput || context->WantTextInputNextFrame > 0;
+            }
+        }
+        if ( wantsTextInput )
+        {
+            WindowManager& windowManager = _context.app().windowManager();
+            const DisplayWindow* focused = windowManager.getFocusedWindow();
+            textInputWindow( focused != nullptr ? focused : windowManager.mainWindow() );
+        }
+        else
+        {
+            textInputWindow( nullptr );
+        }
+
         nodePreviewWindowVisible(false);
 
         if ( _gizmoSelectionRefresh.pending() &&
@@ -1497,10 +1546,13 @@ namespace Divide
             {
                 _simulationStopStatusPending = false;
                 _gizmoSelectionRefresh.request();
-                Util::StringFormatTo( _simulationStopStatusMessage,
+                char       msgBuffer[96];
+                const auto msgResult =
+                    std::format_to_n( msgBuffer,
+                                      sizeof( msgBuffer ),
                                       "Simulation stopped: {} nodes restored",
                                       activeScene->simulationBaseline().stats()._restoredTransforms );
-                showStatusMessage( _simulationStopStatusMessage,
+                showStatusMessage( std::string_view( msgBuffer, msgResult.out ),
                                    Time::SecondsToMilliseconds<F32>( 3.0f ),
                                    false );
             }
@@ -1512,18 +1564,18 @@ namespace Divide
                 _gizmo->enable( _isScenePaused );
                 if ( _simulationState == SimulationState::STOPPED )
                 {
-                    // Stop keeps the current selection and hands it back to the gizmo. Nodes the reset removes
-                    // clear it again when they are destroyed
+                    // The selection survives Stop; nodes the reset destroys clear themselves from it
                     const Selections& selection = activeScene->getCurrentSelection( 0 );
-                    _keptSelectionNodes.clear();
+                    std::array<SceneGraphNode*, Selections::MAX_SELECTIONS> keptNodes{};
+                    size_t                                                  keptCount = 0u;
                     for ( U8 i = 0u; i < selection._selectionCount; ++i )
                     {
                         if ( SceneGraphNode* node = activeScene->sceneGraph()->findNode( selection._selections[i] ) )
                         {
-                            _keptSelectionNodes.push_back( node );
+                            keptNodes[keptCount++] = node;
                         }
                     }
-                    selectionChangeCallback( 0, _keptSelectionNodes );
+                    selectionChangeCallback( 0, std::span<SceneGraphNode* const>{ keptNodes.data(), keptCount } );
                 }
                 // ToDo: Find a way to keep current selection between running and editing
                 // states. Maybe have 2 different selections flags?(i.e. in-editor and
@@ -1879,8 +1931,7 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        // Spawns confirmed before Play started wait for the next edit state
-        if (!_queuedModelSpawns.empty() && _simulationState != SimulationState::PLAYING)
+        if ( !_queuedModelSpawns.empty() && _simulationState != SimulationState::PLAYING )
         {
             bool spawn = false;
             Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
@@ -2186,7 +2237,7 @@ namespace Divide
         }
     }
 
-    void Editor::selectionChangeCallback( const PlayerIndex idx, const vector<SceneGraphNode*>& nodes ) const
+    void Editor::selectionChangeCallback( const PlayerIndex idx, const std::span<SceneGraphNode* const> nodes ) const
     {
         if ( idx != 0 )
         {
@@ -2194,6 +2245,32 @@ namespace Divide
         }
 
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
+    }
+
+    void Editor::textInputWindow( const DisplayWindow* window ) noexcept
+    {
+        const U32 windowID = window != nullptr ? window->windowID() : 0u;
+        if ( windowID == _textInputWindowID )
+        {
+            return;
+        }
+
+        // Keep a window SDL would not change as the target, so the next update retries it. Log the first failure only.
+        if ( _textInputWindowID != 0u &&
+             !WindowManager::SetTextInput( _context.app().windowManager().getWindowByID( _textInputWindowID ), false, !_textInputFailed ) )
+        {
+            _textInputFailed = true;
+            return;
+        }
+        _textInputWindowID = 0u;
+
+        if ( window != nullptr && !WindowManager::SetTextInput( window, true, !_textInputFailed ) )
+        {
+            _textInputFailed = true;
+            return;
+        }
+        _textInputWindowID = windowID;
+        _textInputFailed = false;
     }
 
     void Editor::setEditorCamLookAt( const float3& eye,
@@ -2395,19 +2472,21 @@ namespace Divide
         }
 
         const SceneViewWindow* sceneView = static_cast<SceneViewWindow*>(_dockedWindows[to_base( WindowType::SceneView )].get());
-        _windowFocusState._hoveredScenePreview = sceneView->hovered() && HasArea( sceneView->sceneRect( true ) ) && sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
+        _windowFocusState._hoveredScenePreview = sceneView->hovered() && HasArea( sceneView->sceneRect( true ) ) &&
+                                                 sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
 
         const NodePreviewWindow* nodeView = static_cast<NodePreviewWindow*>(_dockedWindows[to_base( WindowType::NodePreview )].get());
-        _windowFocusState._hoveredNodePreview = nodeView->hovered() && HasArea( nodeView->sceneRect( true ) ) && nodeView->sceneRect( true ).contains( mousePos.x, mousePos.y );
+        _windowFocusState._hoveredNodePreview = nodeView->hovered() && HasArea( nodeView->sceneRect( true ) ) &&
+                                                nodeView->sceneRect( true ).contains( mousePos.x, mousePos.y );
 
         _windowFocusState._globalMousePos = mousePos;
 
         const Rect<I32> previewRect = scenePreviewRect( true );
         if ( HasArea( previewRect ) )
         {
-            const float2 tempMousePos = COORD_REMAP( int2( mousePos.x, mousePos.y ),
-                                                     previewRect,
-                                                     Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
+            const float2 tempMousePos         = COORD_REMAP( int2( mousePos.x, mousePos.y ),
+                                                             previewRect,
+                                                             Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
             _windowFocusState._scaledMousePos = ImVec2( tempMousePos.x, tempMousePos.y );
         }
     }
@@ -2417,7 +2496,7 @@ namespace Divide
         int2 absPositionIn = { eventInOut.state().X.abs, eventInOut.state().Y.abs };
 
         const Rect<I32> renderingViewport = running() && !hasFocus() ? scenePreviewRect( false ) : _mainWindow->renderingViewport();
-        if ( renderingViewport.z <= 0 || renderingViewport.w <= 0 )
+        if ( !HasArea( renderingViewport ) )
         {
             return;
         }
@@ -2572,6 +2651,16 @@ namespace Divide
     {
         if ( WindowManager::IsRelativeMouseMode(_mainWindow) )
         {
+            // Camera look can start during a gizmo drag. The scene owns the mouse then, but the drag still has to end
+            if ( argInOut.button() == Input::MouseButton::MB_Left && argInOut.pressedState() == Input::InputState::RELEASED )
+            {
+                for ( ImGuiContext* ctx : _imguiContexts )
+                {
+                    ctx->IO.AddMouseButtonEvent( ImGuiMouseButton_Left, false );
+                }
+                const bool dragFinished = _gizmo->onMouseButtonReleased( argInOut );
+                DIVIDE_UNUSED( dragFinished );
+            }
             return false;
         }
         const bool isPressed = argInOut.pressedState() == Input::InputState::PRESSED;
@@ -2771,16 +2860,16 @@ namespace Divide
 
     bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback ) const
     {
-        if ( _context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, finishCallback ) )
+        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, finishCallback ) )
         {
-            if ( saveToXML() )
-            {
-                _context.config().save();
-                return true;
-            }
+            return false;
         }
-
-        return false;
+        if ( _canSaveSettings && !saveToXML() )
+        {
+            Console::errorfn( "Failed to save personal editor settings." );
+        }
+        _context.config().save();
+        return true;
     }
 
     bool Editor::openProject(const ProjectID& projectID)
@@ -2859,11 +2948,11 @@ namespace Divide
         if ( _simulationState == SimulationState::PAUSED && running() )
         {
             _simulationState = SimulationState::STOPPED;
-            _stepQueue = 0u;
+            _stepQueue       = 0u;
             _context.sfx().setSimulationPaused( inEditMode() );
         }
 
-        // Captured here, before the new scene's first tick, so its defaults hold no simulated values
+        // Before the new scene's first tick, so no simulated value becomes a default
         if ( newScene != nullptr && _simulationState != SimulationState::STOPPED )
         {
             newScene->beginSimulation();
@@ -3137,7 +3226,6 @@ namespace Divide
                                   const float3& scale,
                                   const float3& position )
     {
-        // Reset cannot remove spawned nodes, so the editor changes no structure while the simulation plays
         if ( mesh == INVALID_HANDLE<Mesh> || _simulationState == SimulationState::PLAYING )
         {
             return false;
@@ -3261,9 +3349,9 @@ namespace Divide
         }
     }
 
-    void Editor::showStatusMessage( const string& message,
+    void Editor::showStatusMessage( const std::string_view message,
                                     const F32 durationMS,
-                                    bool error ) const
+                                    const bool error ) const noexcept
     {
         _statusBar->showMessage( message, durationMS, error );
     }
@@ -3285,6 +3373,7 @@ namespace Divide
             nodeDescriptor._componentMask = normalMask;
             nodeDescriptor._nodeHandle = FromHandle(model._mesh);
 
+            nodeDescriptor._persistOnReset = true;
             const SceneGraphNode* node = root.addChildNode( nodeDescriptor );
             if ( node != nullptr )
             {
@@ -3328,13 +3417,26 @@ namespace Divide
         _undoManager->removeEntriesForOwner( comp.getGUID() );
         for ( auto& window : _dockedWindows )
         {
-            window->onRemoveComponent( comp );
+            // Nodes can be destroyed before init creates the windows
+            if ( window != nullptr )
+            {
+                window->onRemoveComponent( comp );
+            }
         }
     }
 
     void Editor::clearUndoForOwner( const I64 ownerGUID ) const
     {
         _undoManager->removeEntriesForOwner( ownerGUID );
+    }
+
+    void Editor::onNodeReparented( const SceneGraphNode& node )
+    {
+        unsavedSceneChanges( true );
+        if ( const TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            _undoManager->removeEntriesForOwner( transform->editorComponent().getGUID() );
+        }
     }
 
     void Editor::saveNode( const SceneGraphNode* sgn ) const
@@ -3366,8 +3468,10 @@ namespace Divide
 
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
-        // Outside Play the reload is an editor edit, so a loaded transform becomes the node's simulation default
-        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(), sgn, _simulationState != SimulationState::PLAYING ) )
+        // Outside Play a reload is an editor edit
+        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
+                                                       sgn,
+                                                       _simulationState != SimulationState::PLAYING ) )
         {
             showStatusMessage( Util::StringFormat( "Reloaded node [ {} ] from file!",
                                                    sgn->name().c_str() ),
@@ -3378,14 +3482,13 @@ namespace Divide
 
     void Editor::queueRemoveNode( const I64 nodeGUID )
     {
-        // Reset cannot recreate removed nodes, so the editor changes no structure while the simulation plays
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
         }
 
         Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        if ( activeScene->sceneGraph()->removeNode( nodeGUID ) )
+        if ( activeScene->sceneGraph()->removeNode( nodeGUID, true ) )
         {
             unsavedSceneChanges( true );
         }
@@ -3453,111 +3556,104 @@ namespace Divide
 
     bool Editor::saveToXML() const
     {
-        XML::Document document;
-        const XML::Node pt = document.root();
-        const ResourcePath editorPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation;
+        if ( !_canSaveSettings )
+        {
+            return false;
+        }
 
-        pt.ensureChild("editor").ensureChild("showMemEditor").setValue(_showMemoryEditor);
-        pt.ensureChild("editor").ensureChild("showSampleWindow").setValue(_showSampleWindow);
-        pt.ensureChild("editor").ensureChild("theme").setText( EditorTheme::NAMES[_currentTheme] );
-        pt.ensureChild("editor").ensureChild("uiScalePercent").setValue( _uiScalePercent );
-        pt.ensureChild("editor").ensureChild("textEditor").setText(_externalTextEditorPath.string());
-        pt.ensureChild("editor").ensureChild("lastOpenSceneName").setText(_lastOpenSceneName);
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_scene", infiniteGridEnabledScene());
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("enabled_node", infiniteGridEnabledNode());
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("axisWidth", infiniteGridAxisWidth());
-        pt.ensureChild("editor").ensureChild("grid").setAttribute("scale", infiniteGridScale());
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("r", nodePreviewBGColour().r);
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("g", nodePreviewBGColour().g);
-        pt.ensureChild("editor").ensureChild("nodeBGColour").setAttribute("b", nodePreviewBGColour().b);
-        pt.ensureChild("editor").ensureChild("nodePreviewSky").setAttribute("enabled", nodePreviewRenderSky());
+        XML::detail::SerializerContext settings;
+        settings._rootNodeName = "editor";
+        settings._defaults     = _sharedSettings.root().child( "editor" );
+        const XML::Node editor = settings._document.root().ensureChild( "editor" );
+        settings.put( "showMemEditor", _showMemoryEditor );
+        settings.put( "showSampleWindow", _showSampleWindow );
+        settings.put( "theme", std::string_view{ EditorTheme::NAMES[_currentTheme] } );
+        settings.put( "uiScalePercent", _uiScalePercent );
+        settings.put( "textEditor", _externalTextEditorPath.string() );
+        settings.put( "lastOpenSceneName", _lastOpenSceneName );
+        settings.putAttribute( "grid", "enabled_scene", infiniteGridEnabledScene() );
+        settings.putAttribute( "grid", "enabled_node", infiniteGridEnabledNode() );
+        settings.putAttribute( "grid", "axisWidth", infiniteGridAxisWidth() );
+        settings.putAttribute( "grid", "scale", infiniteGridScale() );
+        settings.putAttribute( "nodeBGColour", "r", nodePreviewBGColour().r );
+        settings.putAttribute( "nodeBGColour", "g", nodePreviewBGColour().g );
+        settings.putAttribute( "nodeBGColour", "b", nodePreviewBGColour().b );
+        settings.putAttribute( "nodePreviewSky", "enabled", nodePreviewRenderSky() );
 
         if ( _recentSceneList.size() > 0u )
         {
-            const XML::Node recentScenes = pt.ensureChild( "editor" ).ensureChild( "recentScene" );
+            const XML::Node recentScenes = editor.ensureChild( "recentScene" );
             for ( size_t i = 0u; i < _recentSceneList.size(); ++i )
             {
                 recentScenes.appendChild( "entry" ).setText( _recentSceneList.get( i )._name.c_str() );
             }
         }
 
-        if ( createDirectory( editorPath ) == FileError::NONE )
-        {
-            if ( copyFile( editorPath,
-                           g_editorSaveFile,
-                           editorPath,
-                           g_editorSaveFileBak,
-                           true )
-                 == FileError::NONE )
-            {
-                return XML::writeXML( editorPath / g_editorSaveFile, document );
-            }
-        }
-
-        return false;
+        return settings.write( Paths::g_userDataLocation / Paths::Editor::g_saveLocation, g_editorSaveFile.c_str() );
     }
 
     bool Editor::loadFromXML()
     {
-        const ResourcePath editorPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation;
-        if ( !fileExists( editorPath / g_editorSaveFile ) )
+        const ResourcePath sharedPath = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation / g_editorSaveFile;
+        if ( !_sharedSettings.load( sharedPath, XML::Whitespace::TRIM ) || !_sharedSettings.root().child( "editor" ) )
         {
-            if ( fileExists( editorPath / g_editorSaveFileBak ) )
+            return false;
+        }
+
+        const auto applySettings = [this]( const XML::Node editor )
+        {
+            _showMemoryEditor = editor.child( "showMemEditor" ).value( _showMemoryEditor );
+            _showSampleWindow = editor.child( "showSampleWindow" ).value( _showSampleWindow );
+            _currentTheme     = EditorTheme::FromName( editor.child( "theme" ).textOr( EditorTheme::NAMES[_currentTheme] ) );
+            _uiScalePercent   = EditorUIScale::ClampPercent( editor.child( "uiScalePercent" ).value( _uiScalePercent ) );
+            if ( const XML::Node path = editor.child( "textEditor" ) )
             {
-                if ( copyFile( editorPath,
-                               g_editorSaveFileBak,
-                               editorPath,
-                               g_editorSaveFile,
-                               true )
-                     != FileError::NONE )
+                _externalTextEditorPath = ResourcePath{ path.text() };
+            }
+            if ( const XML::Node scene = editor.child( "lastOpenSceneName" ) )
+            {
+                _lastOpenSceneName.assign( scene.text().data(), scene.text().size() );
+            }
+            const XML::Node grid = editor.child( "grid" );
+            infiniteGridEnabledScene( grid.attribute( "enabled_scene", infiniteGridEnabledScene() ) );
+            infiniteGridEnabledNode( grid.attribute( "enabled_node", infiniteGridEnabledNode() ) );
+            infiniteGridAxisWidth( grid.attribute( "axisWidth", infiniteGridAxisWidth() ) );
+            infiniteGridScale( grid.attribute( "scale", infiniteGridScale() ) );
+            const XML::Node colour = editor.child( "nodeBGColour" );
+            _nodePreviewBGColour.set( colour.attribute( "r", nodePreviewBGColour().r ),
+                                      colour.attribute( "g", nodePreviewBGColour().g ),
+                                      colour.attribute( "b", nodePreviewBGColour().b ) );
+            _nodePreviewRenderSky = editor.child( "nodePreviewSky" ).attribute( "enabled", nodePreviewRenderSky() );
+        };
+
+        applySettings( _sharedSettings.root().child( "editor" ) );
+        _canSaveSettings = false;
+        if ( _context.kernel().userDataEnabled() )
+        {
+            XML::detail::SerializerContext personal;
+            personal._rootNodeName = "editor";
+            _canSaveSettings = personal.readOverrides( Paths::g_userDataLocation / Paths::Editor::g_saveLocation,
+                                                       g_editorSaveFile.c_str() );
+            if ( !_canSaveSettings )
+            {
+                Console::errorfn( "Cannot recover personal editor settings. Using shared defaults without saving." );
+            }
+            else if ( personal.rootNode() )
+            {
+                applySettings( personal.rootNode() );
+                for ( const XML::Node entry : personal.rootNode().child( "recentScene" ).children() )
                 {
-                    return false;
+                    if ( const std::string_view name = entry.text(); !name.empty() )
+                    {
+                        _recentSceneList.put( SceneEntry{ ._name = name } );
+                    }
                 }
             }
         }
 
-        if ( fileExists( editorPath / g_editorSaveFile ) )
-        {
-            XML::Document document;
-            const bool editorRead = XML::readXML( editorPath / g_editorSaveFile, document );
-            DIVIDE_UNUSED( editorRead );
-            const XML::Node pt = document.root();
-            _showMemoryEditor = pt.child("editor").child("showMemEditor").value(false);
-            _showSampleWindow = pt.child("editor").child("showSampleWindow").value(false);
-            _currentTheme = EditorTheme::FromName( pt.child("editor").child("theme").textOr( EditorTheme::NAMES[_currentTheme] ) );
-            _uiScalePercent = EditorUIScale::ClampPercent( pt.child("editor").child("uiScalePercent").value( EditorUIScale::DEFAULT_PERCENT ) );
-            _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
-            applyUIScale();
-            _externalTextEditorPath = ResourcePath { pt.child("editor").child("textEditor").textOr("notepad") };
-            if ( _lastOpenSceneName == string{ pt.child("editor").child("lastOpenSceneName").textOr("") } )
-            {
-                NOP();
-            }
-            else
-            {
-                NOP();
-            }
-            for ( const XML::Node entry : pt.child( "editor" ).child( "recentScene" ).children() )
-            {
-                if ( const std::string_view name = entry.text(); !name.empty() )
-                {
-                    _recentSceneList.put( SceneEntry { ._name = name } );
-                }
-            }
-
-            infiniteGridEnabledScene( pt.child("editor").child("grid").attribute("enabled_scene", infiniteGridEnabledScene()) );
-            infiniteGridEnabledNode( pt.child("editor").child("grid").attribute("enabled_node", infiniteGridEnabledNode()) );
-            infiniteGridAxisWidth( pt.child("editor").child("grid").attribute("axisWidth", infiniteGridAxisWidth()) );
-            infiniteGridScale( pt.child("editor").child("grid").attribute("scale", infiniteGridScale()) );
-            _nodePreviewBGColour.set(
-                pt.child("editor").child("nodeBGColour").attribute("r", nodePreviewBGColour().r),
-                pt.child("editor").child("nodeBGColour").attribute("g", nodePreviewBGColour().g),
-                pt.child("editor").child("nodeBGColour").attribute("b", nodePreviewBGColour().b) );
-            _nodePreviewRenderSky = pt.child("editor").child("nodePreviewSky").attribute("enabled", nodePreviewRenderSky());
-            return true;
-        }
-
-        return false;
+        _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
+        applyUIScale();
+        return true;
     }
 
     void Editor::initBasicImGUIState(ImGuiIO& io, ImGuiPlatformIO& platform_io, const bool enableViewportSupport, string& clipboardStringBuffer) noexcept

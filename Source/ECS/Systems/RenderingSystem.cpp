@@ -70,15 +70,30 @@ namespace Divide
             comp->_nodeCoverageRevision = nodeRevision;
         }
 
+        bool sceneNodeChanged = false;
         for ( RenderingComponent* comp : _componentCache )
         {
             comp->updateReflectRefractDescriptors( false, false );
-            if ( comp->rebuildDrawCommands() || comp->parentSGN()->getNode().rebuildDrawCommands() )
+            const bool nodeChanged = comp->parentSGN()->getNode().rebuildDrawCommands();
+            sceneNodeChanged = sceneNodeChanged || nodeChanged;
+            if ( comp->rebuildDrawCommands() || nodeChanged )
             {
-                comp->parentSGN()->getNode().rebuildDrawCommands( false );
                 comp->rebuildDrawCommands( false );
+                {
+                    LockGuard<SharedMutex> w_lock( comp->_drawCommands._dataLock );
+                    comp->_drawCommands._data.clear();
+                }
                 comp->_materialUpdateMask |= to_base( MaterialUpdateResult::NEW_SHADER |
                                                       MaterialUpdateResult::NEW_CULL );
+            }
+        }
+
+        if ( sceneNodeChanged )
+        {
+            // Several graph nodes can share one scene node
+            for ( RenderingComponent* comp : _componentCache )
+            {
+                comp->parentSGN()->getNode().rebuildDrawCommands( false );
             }
         }
     }
@@ -88,8 +103,6 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         Parent::Update( dt );
-
-        const U64 microSec = Time::MillisecondsToMicroseconds( dt );
 
         for ( RenderingComponent* comp : _componentCache )
         {
@@ -119,8 +132,6 @@ namespace Divide
             comp->updateReflectRefractDescriptors( comp->_materialUpdateMask & to_base(MaterialUpdateResult::NEW_REFLECTION ),
                                                    comp->_materialUpdateMask & to_base(MaterialUpdateResult::NEW_REFRACTION ) );
         }
-
-        Material::Update( microSec );
     }
 
     void RenderingSystem::PostUpdate( const F32 dt )

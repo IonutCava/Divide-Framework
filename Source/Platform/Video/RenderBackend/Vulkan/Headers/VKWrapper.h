@@ -49,12 +49,16 @@ namespace Divide
 {
 
 class Pipeline;
+struct PendingPipelineBuild;
+struct PendingPipelineBuildPool;
 namespace Attorney
 {
     class VKAPITestAccess;
 }
 
 enum class ShaderResult : U8;
+
+FWD_DECLARE_MANAGED_STRUCT( VMABuffer );
 
 class VK_API final : public RenderAPIWrapper
 {
@@ -77,6 +81,7 @@ public:
 public:
  
     VK_API(GFXDevice& context) noexcept;
+    ~VK_API() override;
 
     [[nodiscard]] VKDevice* getDevice() { return _device.get(); }
 
@@ -121,14 +126,27 @@ private:
     [[nodiscard]] bool recreateSwapChain( VKPerWindowState& windowState );
     void pollBufferReadbacks( VkFence fence, I64 windowGUID = I64_LOWEST );
     void discardBufferReadbacks( I64 windowGUID = I64_LOWEST );
+    /// Delivers the texture readbacks that the given fence, or every fence if null, covers
+    void pollTextureReadbacks( VkFence fence, I64 windowGUID );
 
     bool setViewportInternal( const Rect<I32>& newViewport, VkCommandBuffer cmdBuffer ) noexcept;
     bool setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept;
     void destroyPipelineCache();
     void destroyPipeline( CompiledPipeline& pipeline, bool defer );
+    /// True when draws into the active target may be skipped while the reveal gate holds (decision 0036)
+    [[nodiscard]] bool canDeferPipelineBuild() const;
+    /// Takes over a pipeline a worker thread has finished building. Returns false if the build failed.
+    [[nodiscard]] bool adoptPipelineBuild( CompiledPipeline& pipelineInOut, const PendingPipelineBuild& build );
+    /// Blocks until every worker build has finished and takes each result over
+    void finishPendingPipelineBuilds();
+    /// Once a frame: takes over finished worker builds, and waits for the rest once the reveal gate no longer holds
+    void collectPipelineBuilds();
+    /// Destroys the results of worker builds the render thread stopped waiting for
+    void discardAbandonedPipelineBuilds( bool wait );
+    /// Shader modules outlive every pipeline build that may still read them
+    void destroyRetiredShaderModules();
     void loadPipelineCache( VkPhysicalDevice physicalDevice, VkDevice device );
-    /// Asynchronous saves need a running low priority task pool
-    void savePipelineCache( bool async );
+    void writePipelineCacheFile() const;
     void savePipelineCacheWhenSettled();
     VkDescriptorSetLayout createLayoutFromBindings( const DescriptorSetUsage usage, const ShaderProgram::BindingsPerSetArray& bindings, DynamicBindings& dynamicBindings );
 
@@ -136,7 +154,7 @@ private:
     /// Builds the bound pipeline's wireframe variant the first time a wireframe draw needs it. Returns VK_NULL_HANDLE if it has none.
     [[nodiscard]] VkPipeline ensureWireframePipeline( VKStateTracker& stateTracker );
     void notePipelineCacheMisses( U32 misses );
-    void bindDynamicState(const RenderStateBlock& currentState, const RTBlendStates& blendStates, VkCommandBuffer cmdBuffer) noexcept;
+    void bindDynamicState(const RenderStateBlock& currentState, VkCommandBuffer cmdBuffer) noexcept;
     [[nodiscard]] bool bindShaderResources( const DescriptorSetEntries& descriptorSetEntries ) override;
 
 
@@ -168,6 +186,8 @@ public:
     static void PopDebugMessage( const Configuration& config, VkCommandBuffer cmdBuffer, bool gpuProfile = true);
 
     static void OnShaderReloaded( I64 programGUID );
+    /// Destroys the module on the render thread once no pipeline build can still be reading it. Callable from any thread.
+    static void RetireShaderModule( VkShaderModule shaderModule );
 private:
     GFXDevice& _context;
     vkb::Instance _vkbInstance;
@@ -182,6 +202,7 @@ private:
     bool _pipelineCacheDirty{ false };
     /// Background saves are best effort, so shutdown rewrites the file whenever this run compiled a pipeline
     bool _pipelineCacheGrew{ false };
+    std::atomic_bool _pipelineCacheSaving{ false }; ///< A background task reads _pipelineCache
 
     struct PendingBufferReadback
     {
@@ -189,10 +210,21 @@ private:
         BufferReadbackRequest _request;
     };
     vector<PendingBufferReadback> _pendingBufferReadbacks;
+    struct PendingTextureReadback
+    {
+        ImageReadbackData _data;
+        DELEGATE_STD<void, const ImageReadbackData&> _callback;
+        VMABuffer_uptr _staging;
+        VkFence _fence{ VK_NULL_HANDLE };
+        I64 _windowGUID{ 0 };
+    };
+    vector<PendingTextureReadback> _pendingTextureReadbacks;
     DescriptorLayoutCache_uptr _descriptorLayoutCache{nullptr};
 
     hashMap<I64, VKPerWindowState> _perWindowState;
     hashMap<VKPipelineCacheKey, CompiledPipeline, VKPipelineCacheKeyHash> _compiledPipelines;
+    /// Fixed-capacity pool of graphics pipeline builds running on worker threads behind the splash
+    std::unique_ptr<PendingPipelineBuildPool> _pendingBuildPool;
     vector<I64> _shaderReloadsToProcess;
 
     std::array<DynamicBindings, to_base( DescriptorSetUsage::COUNT )> _descriptorDynamicBindings;
@@ -221,6 +253,9 @@ private:
 
     static Mutex s_reloadedShadersLock;
     static vector<I64> s_reloadedShaders;
+    static Mutex s_retiredShaderModulesLock;
+    static fixed_vector<VkShaderModule, Config::Vulkan::MAX_RETIRED_SHADER_MODULES, true> s_retiredShaderModules;
+    static std::atomic_bool s_hasRetiredShaderModules;
 
 public:
     struct DepthFormatInformation
@@ -240,7 +275,6 @@ public:
 
     static bool s_hasDebugMarkerSupport;
     static bool s_hasDescriptorBufferSupport;
-    static bool s_hasDynamicBlendStateSupport;
     static U32  s_maxDescriptorSetStorageBuffersDynamic;
     static U32  s_maxDescriptorSetUniformBuffersDynamic;
     static U32  s_maxPushDescriptors;

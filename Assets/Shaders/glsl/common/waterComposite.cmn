@@ -1,0 +1,39 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _WATER_COMPOSITE_CMN_
+#define _WATER_COMPOSITE_CMN_
+
+#define WATER_FRESNEL_F0 0.020373188f
+#define WATER_POWER5(X) ((X) * (X) * (X) * (X) * (X))
+#define WATER_FRESNEL(COS_THETA) (WATER_FRESNEL_F0 + (1.f - WATER_FRESNEL_F0) * WATER_POWER5(1.f - (COS_THETA)))
+#define WATER_WAVE_OFFSET(WAVE_NORMAL, SURFACE_NORMAL, NOISE_FACTOR) \
+    (((WAVE_NORMAL) - (SURFACE_NORMAL)) * (NOISE_FACTOR))
+#define WATER_COMPOSITE(REFRACTION, REFLECTION, FRESNEL) \
+    ((REFRACTION) * (1.f - (FRESNEL)) + (REFLECTION) * (FRESNEL))
+
+#ifndef WATER_SATURATE
+#define WATER_SATURATE(X) clamp((X), 0.f, 1.f)
+#endif
+// NIGHT_WEIGHT is SKY_NIGHT_WEIGHT from skyTwilight.cmn. The sunless scene fallback puts the sun overhead.
+#define WATER_DAYLIGHT(NIGHT_WEIGHT) (1.f - (NIGHT_WEIGHT))
+#define WATER_NIGHT_FLOOR 0.01f
+#define WATER_MOONLIGHT(NIGHT_WEIGHT) (WATER_NIGHT_FLOOR * (NIGHT_WEIGHT))
+// Keep the far horizon moonlit until sunrise, then reach the authored fog
+// colour at the same elevation where the sky finishes its twilight blend.
+#ifndef WATER_SMOOTHSTEP
+#define WATER_SMOOTHSTEP(LO, HI, X) smoothstep((LO), (HI), (X))
+#endif
+#define WATER_FOG_LIGHT(SUN_HEIGHT) (WATER_NIGHT_FLOOR + (1.f - WATER_NIGHT_FLOOR) * WATER_SMOOTHSTEP(0.f, 0.15f, SUN_HEIGHT))
+#define WATER_HIGHLIGHT_WEIGHT(SUN_HEIGHT, COSINE, DAY, NIGHT) ((COSINE) > 0.f ? (DAY) * WATER_SATURATE((SUN_HEIGHT) / 0.15f) : (NIGHT) * WATER_SATURATE(-(SUN_HEIGHT) / 0.15f))
+
+// Foam where the water meets a surface. The refraction pass stores the edge in its alpha channel: 1 where the refracted
+// scene touches (or rises above) the water surface, falling to 0 where the water under the surface is FOAM_WIDTH deep.
+#define WATER_FOAM_EDGE(DEPTH_BELOW, FOAM_WIDTH) ((FOAM_WIDTH) > 0.f ? 1.f - WATER_SMOOTHSTEP(0.f, (FOAM_WIDTH), (DEPTH_BELOW)) : 0.f)
+// Breakup noise in [0, 1] has to beat the remaining depth, so the band stays solid at the contact and frays further out.
+#define WATER_FOAM_FEATHER 0.2f
+#define WATER_FOAM(EDGE, NOISE, INTENSITY) \
+    ((INTENSITY) * (EDGE) * WATER_SMOOTHSTEP(1.f - (EDGE) - WATER_FOAM_FEATHER, 1.f - (EDGE) + WATER_FOAM_FEATHER, (NOISE)))
+// Diffuse albedo of the foam, which the water shader lights like any other surface
+#define WATER_FOAM_ALBEDO 0.8f
+
+#endif //_WATER_COMPOSITE_CMN_

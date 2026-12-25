@@ -129,7 +129,6 @@ namespace Divide
         CHECK( ParseWith( { fixed, camera, "--smokeCameraStepUS=16667", capture }, options, error ) == ParseResult::ERROR );
         CHECK( ParseWith( { fixed, capture, "--smokeFreezeSimulation" }, options, error ) == ParseResult::ERROR );
         CHECK( ParseWith( { "--smokeEditorPaused", capture, fixed }, options, error ) == ParseResult::ERROR );
-        CHECK( ParseWith( { fixed, capture, "--smokeResetSimulationAt=5", "--smokeFrames=10" }, options, error ) == ParseResult::ERROR );
         CHECK( ParseWith( { fixed, capture, "--smokePerfMode" }, options, error ) == ParseResult::ERROR );
         CHECK( ParseWith( { fixed, capture, "--smokeMidFrameAllocs=report" }, options, error ) == ParseResult::ERROR );
         const std::array withoutMode{ fixed };

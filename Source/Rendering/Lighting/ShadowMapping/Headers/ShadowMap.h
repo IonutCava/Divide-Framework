@@ -125,6 +125,7 @@ NOINITVTABLE_CLASS(ShadowMap)
 {
   public:
     static constexpr U8 MAX_SHADOW_FRAME_LIFETIME = 32u;
+    /// Most CSM layers the shadow maps can hold. They allocate CSMCascadesPerLight() layers per directional light.
     static constexpr U8 CSM_LAYER_COUNT = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
     /// Stage pass index of the world AO pass. It follows the cascade passes; its depth maps live in their own target.
     static constexpr U8 WORLD_AO_PASS_INDEX = CSM_LAYER_COUNT;
@@ -140,6 +141,17 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     [[nodiscard]] static TextureDescriptor CasterDepthDescriptor( U16 layerCount ) noexcept;
     [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;
+
+    /// Shadow map layers reserved per directional light: the configured cascade count, fixed at start-up.
+    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept
+    {
+        return s_csmCascadesPerLight;
+    }
+
+    [[nodiscard]] static constexpr U16 CSMLayerCount( const U8 cascadesPerLight ) noexcept
+    {
+        return to_U16( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * cascadesPerLight );
+    }
 
     [[nodiscard]] static constexpr RTBlitEntry ScratchBlit( const U16 destinationLayer ) noexcept
     {
@@ -180,9 +192,14 @@ NOINITVTABLE_CLASS(ShadowMap)
                                                  F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius,
                                                  F32 minLightReach = 0.f );
 
-    // Smallest caster extent drawn into a cascade (see Config::Lighting::CSM_CASTER_SIZE_BANDS). splitEnds holds each cascade's
+    // The entry of Config::Lighting::CSM_CASTER_SIZE_BANDS that applies to a cascade. splitEnds holds each cascade's
     // far distance from the camera in metres; a cascade starts where the previous one ends.
-    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds, U8 cascade ) noexcept;
+    [[nodiscard]] static const Config::Lighting::CSMCasterSizeBand& CascadeCasterSizeBand( std::span<const F32> splitEnds,
+                                                                                           U8 cascade ) noexcept;
+    // Smallest caster extent drawn into a cascade. shadowAtAnySize: SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE of the caster.
+    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds,
+                                                     U8 cascade,
+                                                     bool shadowAtAnySize = false ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
@@ -289,6 +306,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     using ShadowCameraPool = vector<Camera*>;
     static std::array<U16, to_base(ShadowType::COUNT)> s_shadowPassIndex;
     static std::array<ShadowCameraPool, to_base(ShadowType::COUNT)> s_shadowCameras;
+    static U8 s_csmCascadesPerLight;
 };
 
 }  // namespace Divide

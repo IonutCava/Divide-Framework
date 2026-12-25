@@ -256,7 +256,7 @@ namespace Divide
     static_assert( to_base( TextureSlot::COUNT ) <= 16u );
     static_assert( to_base( TextureSlot::COUNT ) <= MaterialExtensions::MAX_TRANSFORM_SLOTS );
 
-    bool Material::s_shadersDirty = false;
+    std::atomic<U32> Material::s_shaderEpoch{ 0u };
     std::atomic_bool Material::s_debugViewActive{ false };
     bool Material::s_debugViewRequired = false;
     MaterialExtensionPool Material::s_extensionPool;
@@ -270,7 +270,6 @@ namespace Divide
 
     void Material::OnShutdown()
     {
-        s_shadersDirty = false;
         s_debugViewRequired = false;
         s_debugViewActive.store( false, std::memory_order_relaxed );
         s_extensionPool.clear();
@@ -310,12 +309,7 @@ namespace Divide
 
     void Material::RecomputeShaders()
     {
-        s_shadersDirty = true;
-    }
-
-    void Material::Update( [[maybe_unused]] const U64 deltaTimeUS )
-    {
-        s_shadersDirty = false;
+        s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
     }
 
     Material::Material( const ResourceDescriptor<Material>& descriptor )
@@ -413,6 +407,8 @@ namespace Divide
         cloneMat->_baseMaterial = src;
 
         cloneMat->_properties = srcMat->_properties;
+        // The shader slots copied below may predate a global rebuild that the source has not applied yet
+        cloneMat->_shaderEpoch = srcMat->_shaderEpoch;
         cloneMat->_extensionsDirty.store( true, std::memory_order_release );
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
@@ -510,7 +506,7 @@ namespace Divide
         {
             updateExtensionBlock();
         }
-        if ( properties()._needsNewShader || s_shadersDirty )
+        if ( shadersOutdated() )
         {
             recomputeShaders();
             properties()._needsNewShader = false;
@@ -827,7 +823,7 @@ namespace Divide
             shaderDescriptor._name.append( "_Debug" );
             shaderDescriptor._globalDefines.emplace_back( "MATERIAL_DEBUG_VIEWS", true );
         }
-        info._hasCommonMaterialInputs.store( HasCommonMaterialInputs( shaderDescriptor ), std::memory_order_relaxed );
+        info._fallbackTextureSlots.store( FallbackTextureSlots( shaderDescriptor ), std::memory_order_relaxed );
 
         if ( previous != nullptr )
         {
@@ -870,6 +866,8 @@ namespace Divide
     void Material::recomputeShaders()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
+
+        _shaderEpoch = s_shaderEpoch.load( std::memory_order_relaxed );
 
         {
             LockGuard<SharedMutex> lock( _textureLock );
@@ -965,7 +963,8 @@ namespace Divide
     bool Material::canDraw( const RenderStagePass renderStagePass, bool& shaderJustFinishedLoading )
     {
         shaderJustFinishedLoading = false;
-        if ( properties().needsNewShader() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
+        // Frames can outnumber simulation ticks, so a global rebuild may still be waiting for this material's update
+        if ( shadersOutdated() || !prepareShader( renderStagePass, shaderJustFinishedLoading, true ) )
         {
             // The debug program is requested only after the main one is ready, so a required view waits on both
             if ( requiredViewPending( renderStagePass ) )
@@ -1112,6 +1111,11 @@ namespace Divide
         return true;
     }
 
+    bool Material::shadersOutdated() const noexcept
+    {
+        return properties().needsNewShader() || _shaderEpoch != s_shaderEpoch.load( std::memory_order_relaxed );
+    }
+
     bool Material::shaderPending( const RenderStagePass renderStagePass ) const
     {
         const auto pending = []( const ShaderProgramInfo& info ) noexcept
@@ -1119,7 +1123,7 @@ namespace Divide
             const ShaderBuildStage stage = info._shaderCompStage.load( std::memory_order_acquire );
             return stage != ShaderBuildStage::READY && stage != ShaderBuildStage::FAILED;
         };
-        return properties().needsNewShader() ||
+        return shadersOutdated() ||
                pending( shaderInfo( renderStagePass ) ) ||
                (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
@@ -1228,6 +1232,10 @@ namespace Divide
         if ( renderStagePass._stage == RenderStage::DISPLAY )
         {
             shaderDescriptor._globalDefines.emplace_back( "MAIN_DISPLAY_PASS", true );
+            if ( _context->context().config().rendering.MSAASamples > 0u )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_MSAA", true );
+            }
             if ( !properties().isStatic() )
             {
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
@@ -1254,13 +1262,6 @@ namespace Divide
             case ShadingMode::PBR_MR:      shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_PBR_MR", true );      break;
             case ShadingMode::PBR_SG:      shaderDescriptor._globalDefines.emplace_back( "SHADING_MODE_PBR_SG", true );      break;
             default:                       DIVIDE_UNEXPECTED_CALL();
-        }
-        // Display pre-pass caches normal maps in a GBuffer, so it's the only exception
-        if ( (!isDepthPass || renderStagePass._stage == RenderStage::DISPLAY) &&
-             _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture> &&
-             properties().bumpMethod() != BumpMethod::NONE )
-        {
-            shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
         if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() ) )
@@ -1414,6 +1415,17 @@ namespace Divide
             module._defines.emplace_back( "DEFINE_PLACEHOLDER", false );
         }
 
+        // SharesNormalMapSlot must see caller-added module defines, which are merged above.
+        // Display pre-pass caches normal maps in a GBuffer, so it's the only exception.
+        // Without a normal map, a program that shares the slot reads no bump method and keeps the geometric normal.
+        if ( ( !isDepthPass || renderStagePass._stage == RenderStage::DISPLAY ) &&
+             ( ( properties().texturesInFragmentStageOnly() && SharesNormalMapSlot( shaderDescriptor ) ) ||
+               ( _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture> &&
+                 properties().bumpMethod() != BumpMethod::NONE ) ) )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
+        }
+
         appendTextureShaderDefines( shaderDescriptor, isPrePass, isShadowPass );
     }
 
@@ -1443,9 +1455,9 @@ namespace Divide
         }
 
         const bool standardVertex = vertex->_sourceFile == "baseVertexShaders.glsl" ||
-                                    vertex->_sourceFile == "tree.glsl";
+                                    HasDefine( vertex->_defines, "SHARE_NORMAL_MAP_SLOT" );
         const bool standardColour = fragment->_sourceFile == "material.glsl" && fragment->_variant.empty();
-        const bool standardDepth = fragment->_sourceFile == "depthPass.glsl" &&
+        const bool standardDepth  = fragment->_sourceFile == "depthPass.glsl" &&
                                    ( fragment->_variant == "PrePass" ||
                                      fragment->_variant == "Shadow" ||
                                      fragment->_variant == "Shadow.VSM" );
@@ -1461,16 +1473,51 @@ namespace Divide
                HasDefine( shaderDescriptor._globalDefines, "USE_OPACITY_TEXTURE" );
     }
 
+    bool Material::SharesNormalMapSlot( const ShaderProgramDescriptor& shaderDescriptor ) noexcept
+    {
+        const bool sharedVertex = std::ranges::any_of(
+            shaderDescriptor._modules,
+            []( const ShaderModuleDescriptor& module )
+            {
+                return module._moduleType == ShaderType::VERTEX &&
+                       HasDefine( module._defines, "SHARE_NORMAL_MAP_SLOT" );
+            } );
+        // Only where a fallback can be bound: a depth-only program declares no textures at all
+        return sharedVertex &&
+               ( shaderDescriptor._modules.size() == 1u || UsesStandardMaterialStages( shaderDescriptor ) ) &&
+               !HasShaderDefine( shaderDescriptor, "NEED_TEXTURE_DATA_ALL_STAGES" ) &&
+               !HasRawShaderText( shaderDescriptor );
+    }
+
+    U16 Material::FallbackTextureSlots( const ShaderProgramDescriptor& shaderDescriptor ) noexcept
+    {
+        if ( !HasCommonMaterialInputs( shaderDescriptor ) )
+        {
+            return 0u;
+        }
+
+        U16 slots = to_U16( ( 1u << to_base( TextureSlot::UNIT0 ) ) | ( 1u << to_base( TextureSlot::OPACITY ) ) );
+        if ( SharesNormalMapSlot( shaderDescriptor ) &&
+             HasDefine( shaderDescriptor._globalDefines, g_textureUseDefines[to_base( TextureSlot::NORMALMAP )] ) )
+        {
+            slots |= to_U16( 1u << to_base( TextureSlot::NORMALMAP ) );
+        }
+        return slots;
+    }
+
     void Material::appendTextureShaderDefines( ShaderProgramDescriptor& shaderDescriptor, const bool isPrePass, const bool isShadowPass ) const
     {
-        const bool commonInputs = properties().texturesInFragmentStageOnly() &&
-                                   UsesStandardMaterialStages( shaderDescriptor ) &&
-                                   !HasShaderDefine( shaderDescriptor, "NEED_TEXTURE_DATA_ALL_STAGES" ) &&
-                                   !HasRawShaderText( shaderDescriptor );
+        const bool commonInputs    = properties().texturesInFragmentStageOnly() &&
+                                     UsesStandardMaterialStages( shaderDescriptor ) &&
+                                     !HasShaderDefine( shaderDescriptor, "NEED_TEXTURE_DATA_ALL_STAGES" ) &&
+                                     !HasRawShaderText( shaderDescriptor );
+        const bool sharedNormalMap = !isShadowPass && properties().texturesInFragmentStageOnly() &&
+                                     SharesNormalMapSlot( shaderDescriptor );
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot slot = static_cast<TextureSlot>(i);
             if ( ( commonInputs && ( slot == TextureSlot::UNIT0 || slot == TextureSlot::OPACITY ) ) ||
+                 ( sharedNormalMap && slot == TextureSlot::NORMALMAP ) ||
                  usesTextureInShader( slot, isPrePass, isShadowPass ) )
             {
                 shaderDescriptor._globalDefines.emplace_back( g_textureUseDefines[i], true );
@@ -1996,7 +2043,11 @@ namespace Divide
                                                CLAMPED_01( specColour.g ),
                                                CLAMPED_01( specColour.b ),
                                                properties().usePackedOMR() ? 1.f : 0.f );
-        dataOut._data.z = Util::PACK_UNORM4x8( to_U8( properties().bumpMethod() ),
+        // A program that shares the normal map slot skips bump mapping when the material has no normal map
+        const BumpMethod bumpMethod = _textures[to_base( TextureSlot::NORMALMAP )]._ptr != INVALID_HANDLE<Texture>
+                                        ? properties().bumpMethod()
+                                        : BumpMethod::NONE;
+        dataOut._data.z = Util::PACK_UNORM4x8( to_U8( bumpMethod ),
                                                to_U8( properties().shadingMode() ),
                                                0u,
                                                0u );
@@ -2033,13 +2084,18 @@ namespace Divide
                                                             0.f ) | (uvSetMask << 16u);
     }
 
-    void Material::AddMissingCommonMaterialBindings( DescriptorSet& descriptor, const ImageView& fallback, const SamplerDescriptor sampler )
+    void Material::AddMissingCommonMaterialBindings( DescriptorSet& descriptorInOut,
+                                                     const U16 fallbackSlots,
+                                                     const ImageView& fallback,
+                                                     const SamplerDescriptor sampler )
     {
-        for ( const TextureSlot slot : { TextureSlot::UNIT0, TextureSlot::OPACITY } )
+        for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
         {
-            if ( !HasBinding( descriptor, to_U8( slot ) ) )
+            if ( ( fallbackSlots & ( 1u << slot ) ) != 0u && !HasBinding( descriptorInOut, slot ) )
             {
-                DescriptorSetBinding& binding = AddBinding( descriptor, ToPerDrawSlot( to_U8( slot ) ), ShaderStageVisibility::FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( descriptorInOut,
+                                                            ToPerDrawSlot( slot ),
+                                                            ShaderStageVisibility::FRAGMENT );
                 Set( binding._data, fallback, sampler );
             }
         }
@@ -2049,53 +2105,60 @@ namespace Divide
                                      const ShaderProgramDescriptor& shaderDescriptor,
                                      DescriptorSet& descriptorOut )
     {
-        const bool commonInputs = HasCommonMaterialInputs( shaderDescriptor );
+        const U16 fallbackSlots = FallbackTextureSlots( shaderDescriptor );
         LockGuard<SharedMutex> lock( _textureLock );
-        return getDescriptorSetLocked( renderStagePass, commonInputs, descriptorOut );
+        return getDescriptorSetLocked( renderStagePass, fallbackSlots, descriptorOut );
     }
 
     bool Material::refreshResourceBindings( const RenderStagePass& renderStagePass,
                                             const ShaderProgramDescriptor& shaderDescriptor,
                                             ResourceBindingHandle& bindingsInOut )
     {
-        // A READY stage's cached flag was computed from the descriptor of the shader it holds, so steady-state calls skip the define scans.
+        // A ready stage caches the mask from its compiled descriptor.
         const ShaderProgramInfo& info = shaderInfo( renderStagePass );
-        const bool commonInputs = info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY
-                                    ? info._hasCommonMaterialInputs.load( std::memory_order_relaxed )
-                                    : HasCommonMaterialInputs( shaderDescriptor );
-        const size_t passIndex = renderStagePass._stage == RenderStage::SHADOW ? 0u
-                               : renderStagePass._passType == RenderPassType::PRE_PASS ? 1u
-                               : renderStagePass._stage == RenderStage::DISPLAY ? 2u : 3u;
+
+        const U16 fallbackSlots = info._shaderCompStage.load( std::memory_order_acquire ) == ShaderBuildStage::READY
+                                    ? info._fallbackTextureSlots.load( std::memory_order_relaxed )
+                                    : FallbackTextureSlots( shaderDescriptor );
+
+        const bool hasNormalFallback = ( fallbackSlots & ( 1u << to_base( TextureSlot::NORMALMAP ) ) ) != 0u;
+
+        const size_t fallbackIndex   = hasNormalFallback ? 2u : static_cast<size_t>( fallbackSlots != 0u );
+        const size_t passIndex       = renderStagePass._stage == RenderStage::SHADOW ? 0u
+                                     : renderStagePass._passType == RenderPassType::PRE_PASS ? 1u
+                                     : renderStagePass._stage == RenderStage::DISPLAY ? 2u : 3u;
         const size_t visibilityIndex = properties().texturesInFragmentStageOnly() ? 0u : 1u;
+
         ResourceBindingHandle released;
         {
             SharedLock<SharedMutex> lock( _textureLock );
-            const auto& cached = _resourceBindings[passIndex][commonInputs ? 1u : 0u][visibilityIndex];
+            const ResourceBindingHandle& cached = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
             if ( cached != nullptr )
             {
                 if ( bindingsInOut != cached )
                 {
-                    released = MOV( bindingsInOut );
+                    released      = MOV( bindingsInOut );
                     bindingsInOut = cached;
                 }
                 return true;
             }
         }
         LockGuard<SharedMutex> lock( _textureLock );
-        auto& cached = _resourceBindings[passIndex][commonInputs ? 1u : 0u][visibilityIndex];
+        ResourceBindingHandle& cached = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
         if ( cached == nullptr )
         {
             DescriptorSet bindings{};
-            if ( !getDescriptorSetLocked( renderStagePass, commonInputs, bindings ) )
+            if ( !getDescriptorSetLocked( renderStagePass, fallbackSlots, bindings ) )
             {
                 released = MOV( bindingsInOut );
                 return false;
             }
             fixed_vector<Handle<Texture>, MAX_BINDINGS_PER_DESCRIPTOR_SET> textures;
-            const auto usesTexture = [&]( const Handle<Texture> texture )
+            const auto usesTexture = [&bindings]( const Handle<Texture> texture )
             {
                 return texture != INVALID_HANDLE<Texture> &&
-                       std::ranges::any_of( std::span{ bindings._bindings.data(), bindings._bindingCount }, [&]( const DescriptorSetBinding& binding )
+                       std::ranges::any_of( std::span{ bindings._bindings.data(), bindings._bindingCount },
+                                            [texture]( const DescriptorSetBinding& binding )
                        {
                            return binding._data._sampledImage._image._srcTexture == Get( texture );
                        } );
@@ -2107,7 +2170,7 @@ namespace Divide
                     textures.push_back( texture._ptr );
                 }
             }
-            if ( commonInputs && usesTexture( Texture::DefaultTexture2DArray() ) )
+            if ( fallbackSlots != 0u && usesTexture( Texture::DefaultTexture2DArray() ) )
             {
                 textures.push_back( Texture::DefaultTexture2DArray() );
             }
@@ -2115,14 +2178,14 @@ namespace Divide
         }
         if ( bindingsInOut != cached )
         {
-            released = MOV( bindingsInOut );
+            released      = MOV( bindingsInOut );
             bindingsInOut = cached;
         }
         return cached != nullptr;
     }
 
     bool Material::getDescriptorSetLocked( const RenderStagePass& renderStagePass,
-                                           const bool commonInputs,
+                                           const U16 fallbackSlots,
                                            DescriptorSet& descriptorOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
@@ -2157,9 +2220,16 @@ namespace Divide
             descriptorOut._bindings[i]._shaderStageVisibility = to_U16( texVisibility );
         }
 
-        if ( commonInputs &&
-             ( !HasBinding( descriptorOut, to_U8( TextureSlot::UNIT0 ) ) ||
-               !HasBinding( descriptorOut, to_U8( TextureSlot::OPACITY ) ) ) )
+        bool missingSlot = false;
+        for ( U8 slot = 0u; slot < to_U8( TextureSlot::COUNT ); ++slot )
+        {
+            if ( ( fallbackSlots & ( 1u << slot ) ) != 0u && !HasBinding( descriptorOut, slot ) )
+            {
+                missingSlot = true;
+                break;
+            }
+        }
+        if ( missingSlot )
         {
             const Texture* fallback = Get( Texture::DefaultTexture2DArray() );
             if ( fallback == nullptr )
@@ -2167,7 +2237,10 @@ namespace Divide
                 Console::errorfn( LOCALE_STR( "MATERIAL_DEFAULT_TEXTURE_MISSING" ), resourceName().c_str() );
                 return false;
             }
-            AddMissingCommonMaterialBindings( descriptorOut, fallback->getView(), Texture::DefaultSampler() );
+            AddMissingCommonMaterialBindings( descriptorOut,
+                                              fallbackSlots,
+                                              fallback->getView(),
+                                              Texture::DefaultSampler() );
         }
         return true;
     }
@@ -2465,12 +2538,8 @@ namespace Divide
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
-                    Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex == INVALID_HANDLE<Texture> )
-                    {
-                        op = TextureOperation::NONE;
-                    }
-                    else if ( (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
+                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
                     {
                         continue;
                     }
@@ -2489,7 +2558,10 @@ namespace Divide
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
                     }
 
-                    setTextureLocked( usage, texture, sampler, op, useInGeometryPasses );
+                    if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
+                    {
+                        op = TextureOperation::NONE;
+                    }
                 }
             }
         }

@@ -1,0 +1,64 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _CSM_SHADOW_CMN_
+#define _CSM_SHADOW_CMN_
+
+#define CSM_BLEND_FRACTION 0.1f
+#define CSM_BLEND_START(NEAR, FAR) ((FAR) - ((FAR) - (NEAR)) * CSM_BLEND_FRACTION)
+#define CSM_BLEND_LINEAR_WEIGHT(DEPTH, START, FAR) \
+    ((FAR) > (START) ? clamp(((DEPTH) - (START)) / ((FAR) - (START)), 0.f, 1.f) : 0.f)
+#define CSM_BLEND_SMOOTH_WEIGHT(T) ((T) * (T) * (3.f - 2.f * (T)))
+#define CSM_DEPTH_SCALE_SQUARED(GRADIENT_SQ, REFERENCE_SQ) ((GRADIENT_SQ) / (REFERENCE_SQ))
+#define CSM_MIN_VARIANCE_FOR_SCALE(MIN_VARIANCE, SCALE_SQ) ((MIN_VARIANCE) * (SCALE_SQ))
+#define CSM_DEPTH_BIAS_FOR_SCALE(BIAS, SCALE) ((BIAS) * (SCALE))
+// A texel holds one depth for a whole patch of a slope or a rounded edge, which would then shade itself in scraps that
+// change with every step of the light. The lookup moves off the surface along its normal, by the sine of the light's
+// incidence in texels: always as much closer to the light as the slope covers in one texel.
+#define CSM_RECEIVER_OFFSET_TEXELS(N_DOT_L) sqrt(clamp(1.f - (N_DOT_L) * (N_DOT_L), 0.f, 1.f))
+// The blurred moments take only this share of it. A texel's depth lies at most half a texel's slope from its centre, so this
+// still clears it, and a low sun keeps more of the shadows of small casters in the far cascades.
+#define CSM_MOMENTS_OFFSET_SCALE 0.75f
+// Cosine of the widest angle at which a shading normal still belongs to the face it shades
+#define CSM_SHADING_NORMAL_ALIGNMENT 0.5f
+// Which way the lookup moves: 1 along the receiver's face normal, -1 against it. LIGHT is the direction the light travels.
+// Normally that is the side towards the light. Only a steep triangle of a one-sided surface that leans away from a light its
+// smooth shading still faces takes its outer side. The shadow map culls such a triangle, and the other side lies inside the
+// surface. The map can hold the depth of a two-sided surface from behind as well: it is drawn without culling, or it is a card
+// made of two sheets back to back. Its outer side would lie behind that depth, so it always moves towards the light.
+#define CSM_RECEIVER_SIDE(IS_TWO_SIDED, FACE_DOT_SHADING, SHADING_DOT_LIGHT, FACE_DOT_LIGHT) \
+    ((!(IS_TWO_SIDED) && abs(FACE_DOT_SHADING) > CSM_SHADING_NORMAL_ALIGNMENT && (SHADING_DOT_LIGHT) < 0.f \
+          ? (FACE_DOT_SHADING) : -(FACE_DOT_LIGHT)) < 0.f ? -1.f : 1.f)
+// The unit face normal, turned to that side
+#define CSM_RECEIVER_NORMAL(IS_TWO_SIDED, FACE, SHADING, LIGHT) \
+    ((FACE) * CSM_RECEIVER_SIDE(IS_TWO_SIDED, dot(FACE, SHADING), dot(SHADING, LIGHT), dot(FACE, LIGHT)))
+
+// Allow a grazing surface to span the three-tap radius at an 8:1 depth slope.
+#define CSM_BLUR_DEPTH_WIDTH(RESOLUTION) (24.f / (RESOLUTION))
+// A fractional tap on a plane adds at most another quarter of the squared slope
+// to computeMoments' variance. Only count spread beyond that bound on the deeper side.
+#define CSM_BLUR_VARIANCE_EPSILON 1.1920929e-7f
+#define CSM_BLUR_EXCESS_SPREAD(TAP_VAR, CENTRE_VAR) \
+    max(sqrt(max((TAP_VAR), 0.f)) - sqrt(max(2.f * (CENTRE_VAR), CSM_BLUR_VARIANCE_EPSILON)), 0.f)
+#define CSM_BLUR_DEPTH_DELTA(TAP, CENTRE, TAP_VAR, CENTRE_VAR) \
+    ((TAP) > (CENTRE) ? (TAP) - (CENTRE) + CSM_BLUR_EXCESS_SPREAD(TAP_VAR, CENTRE_VAR) : 0.f)
+// computeMoments stores a quarter of the squared depth gradient. Allow for cancellation
+// in M2 - M1² at float precision, then fade taps between one and two predicted depth steps.
+#define CSM_BLUR_STEP_SQ(CENTRE_VAR, TAP_VAR, SPACING_SQ) \
+    (4.f * max(min((CENTRE_VAR), (TAP_VAR)), CSM_BLUR_VARIANCE_EPSILON) * (SPACING_SQ))
+#define CSM_BLUR_WEIGHT(DELTA_SQ, STEP_SQ, OFFSET_SQ, FLOOR_SQ) \
+    clamp((4.f - (DELTA_SQ) / max((STEP_SQ) * (OFFSET_SQ), (FLOOR_SQ))) / 3.f, 0.f, 1.f)
+
+// The blurred moments cannot tell a lit surface just in front of the receiver from the receiver itself, so
+// the unfiltered caster depths around the lookup bound the visibility (decision 0032).
+// Four 16-bit unorm steps cover quantisation and the resolved MSAA depth.
+#define CSM_CASTER_DEPTH_TOLERANCE (4.f / 65535.f)
+// Receivers whose plane changes depth faster per texel are close to edge-on to the light.
+#define CSM_CASTER_MAX_SLOPE 0.01f
+// A caster occludes once it lies one tolerance in front of the receiver's plane, fully at two.
+#define CSM_CASTER_OCCLUSION(PREDICTED, STORED, TOLERANCE) clamp(((PREDICTED) - (STORED)) / (TOLERANCE) - 1.f, 0.f, 1.f)
+// Leave the lit half of a texel edge to the moments. Remove light once the receiver is more than half occluded.
+#define CSM_CASTER_BOUND(OCCLUDED) clamp(2.f * (1.f - (OCCLUDED)), 0.f, 1.f)
+// Wider filters and penumbrae keep their moments: the 2x2 texels no longer cover the footprint.
+#define CSM_CASTER_BOUND_WEIGHT(FILTER_TEXELS) (1.f - clamp((FILTER_TEXELS) - 1.f, 0.f, 1.f))
+
+#endif //_CSM_SHADOW_CMN_

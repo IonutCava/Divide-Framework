@@ -59,6 +59,7 @@ class RenderQueue;
 class SceneGraphNode;
 class ParticleEmitter;
 class RenderPassExecutor;
+class UniformDataSnapshots;
 class SceneEnvironmentProbePool;
 class EnvironmentProbeComponent;
 
@@ -79,6 +80,28 @@ namespace Attorney
     class RenderingCompRenderPassExecutor;
     class RenderingComponentSGN;
     class RenderingCompOITTestAccess;
+}
+
+/// Returns the nearest ancestor for which renders() is true, or nullptr if there is none or this frame's walk already passed through here.
+/// Every node on the way is stamped with the frame, so siblings share one walk however many frames pass between simulation ticks.
+template<typename Node, typename GetParent, typename GetFrameStamp, typename Renders>
+[[nodiscard]] Node* ClaimPostRenderAncestor( Node* ancestor, const U64 frame, const GetParent& getParent, const GetFrameStamp& getFrameStamp, const Renders& renders )
+{
+    for ( ; ancestor != nullptr; ancestor = getParent( *ancestor ) )
+    {
+        U64& stamp = getFrameStamp( *ancestor );
+        if ( stamp == frame )
+        {
+            return nullptr;
+        }
+        stamp = frame;
+        if ( renders( *ancestor ) )
+        {
+            return ancestor;
+        }
+    }
+
+    return nullptr;
 }
 
 struct RenderParams
@@ -255,7 +278,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
 
-                  void           getCommandBuffer(RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut);
+                  void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
     [[nodiscard]] U8             getLoDLevelInternal(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
 
@@ -308,8 +331,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     const Configuration& _config;
     const SceneNodeType _nodeType;
 
-    vector<EnvironmentProbeComponent*> _envProbes{};
-
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
     // Material clones are cached by name and can be shared by several nodes.
     std::optional<float3> _emissiveOverride;
@@ -346,7 +367,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
     U32 _renderMask{ 0u };
     std::atomic<U32> _lodCountedView{ 0u };
-    U16 _reflectionProbeIndex{ 0u };
+    float3 _reflectionProbePosition{ VECTOR3_ZERO };
 
 
     std::atomic<U8> _displayLoDLevel{ 0u };
@@ -517,9 +538,14 @@ class RenderingCompRenderPassExecutor
         renderable->_indirectionData._materialIDX = materialIDX;
     }
 
-    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut)
+    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr)
     {
-        renderable->getCommandBuffer(pkg, bufferInOut);
+        renderable->getCommandBuffer(pkg, uniformSnapshots, bufferInOut, pipelineOverride);
+    }
+
+    [[nodiscard]] static RenderPackage& getDrawPackage(RenderingComponent* renderable, const RenderStagePass& stagePass)
+    {
+        return renderable->getDrawPackage(stagePass);
     }
 
     friend class Divide::RenderPassExecutor;

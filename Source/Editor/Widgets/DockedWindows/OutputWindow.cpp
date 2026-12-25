@@ -229,6 +229,7 @@ namespace Divide
         ImFontAtlas* atlas = ImGui::GetIO().Fonts;
         // Standalone contexts may only have a default font. Never use another context's atlas.
         ImGui::PushFont( atlas->Fonts.Size > LOG_FONT_INDEX ? atlas->Fonts[LOG_FONT_INDEX] : ImGui::GetFont(), 0.f );
+
         const Util::ThemeColours::Palette& theme = Util::ThemeColours::Current();
         const ImVec4 colours[] = {
             ImGui::GetStyleColorVec4( ImGuiCol_Text ),
@@ -334,18 +335,7 @@ namespace Divide
         }
         {
             bool tooltip = false;
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 autoScrollWidth = ImGui::CalcTextSize( ICON_FK_ARROW_CIRCLE_DOWN ).x + ImGui::GetFrameHeight() + style.ItemSpacing.x;
-            const F32 rightEdge = window->ContentRegionRect.Max.x - window->Pos.x;
-            const F32 prevItemRight = ImGui::GetItemRectMax().x - window->Pos.x;
-            if ( rightEdge - autoScrollWidth > prevItemRight + style.ItemSpacing.x )
-            {
-                ImGui::SameLine( rightEdge - autoScrollWidth );
-            }
-            else
-            {
-                ImGui::SameLine();
-            }
+            ImGui::SameLine();
             ImGui::Text( ICON_FK_ARROW_CIRCLE_DOWN ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();
             ImGui::PushID( ICON_FK_ARROW_CIRCLE_DOWN"_ID" );

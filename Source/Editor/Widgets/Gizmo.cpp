@@ -28,12 +28,14 @@ namespace Divide
     {
         TransformCache _values;
         TransformCache _defaults;
-        NodeCache _nodes;
+        NodeCache      _nodes;
+        NodeCache      _parents;
+        U32            _simulationRun{ 0u };
     };
 
     namespace
     {
-        GizmoUndoState g_undoState;
+        GizmoUndoState            g_undoState;
         UndoEntry<GizmoUndoState> g_undoEntry;
 
         [[nodiscard]] U32 TransformPartsFor( const ImGuizmo::OPERATION operation ) noexcept
@@ -58,7 +60,8 @@ namespace Divide
                 case ImGuizmo::ROTATE_Y:
                 case ImGuizmo::ROTATE_Z:
                     return to_base( TransformType::ROTATION );
-                default: break;
+                default:
+                    break;
             }
 
             return 0u;
@@ -68,6 +71,7 @@ namespace Divide
     Gizmo::Gizmo( Editor& parent, ImGuiContext* targetContext, const F32 clipSpaceSize )
         : _parent( parent )
         , _imguiContext( targetContext )
+        , _findNode( [this]( const I64 guid ) { return Attorney::EditorGizmo::FindSceneNode( _parent, guid ); } )
         , _clipSpaceSize(clipSpaceSize)
     {
         g_undoEntry._name = "Gizmo Manipulation";
@@ -124,6 +128,18 @@ namespace Divide
 
     void Gizmo::render( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
+        if ( !isActive() )
+        {
+            return;
+        }
+
+        ScopedImGuiContext ctx(_imguiContext);
+        manipulateSelection( *camera );
+        Attorney::EditorGizmo::renderDrawList( _parent, ImGui::GetDrawData(), 1, targetViewport, bufferInOut, memCmdInOut);
+    }
+
+    void Gizmo::manipulateSelection( const Camera& camera )
+    {
         const auto GetSnapValues = []( const TransformSettings& settings ) -> const F32*
         {
             if ( settings.useSnap )
@@ -149,17 +165,11 @@ namespace Divide
             return nullptr;
         };
 
-        if ( !isActive() || _selectedNodes.empty() )
-        {
-            return;
-        }
-
-        ScopedImGuiContext ctx(_imguiContext);
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
 
-        const F32* viewMatrix = camera->viewMatrix();
-        const F32* projectionMatrix = camera->projectionMatrix();
+        const F32* viewMatrix = camera.viewMatrix();
+        const F32* projectionMatrix = camera.projectionMatrix();
 
         const bool dirty = Manipulate( viewMatrix,
                                        projectionMatrix,
@@ -169,9 +179,19 @@ namespace Divide
                                        _deltaMatrix,
                                        GetSnapValues( _transformSettings ) );
 
-        if ( dirty && ImGuizmo::IsUsing() )
+        if ( !ImGuizmo::IsUsing() )
+        {
+            // Covers a drag whose button release never reached onMouseButtonReleased (e.g. while input was locked)
+            finishManipulation();
+        }
+        else if ( dirty )
         {
             ImGuizmo::DrawGrid(viewMatrix, projectionMatrix, _gridMatrix, 100.f);
+
+            if ( !_wasUsed )
+            {
+                beginManipulation();
+            }
 
             if ( _selectedNodes.size() == 1 )
             {
@@ -185,7 +205,27 @@ namespace Divide
         }
 
         ImGui::Render();
-        Attorney::EditorGizmo::renderDrawList( _parent, ImGui::GetDrawData(), 1, targetViewport, bufferInOut, memCmdInOut);
+    }
+
+    void Gizmo::beginManipulation()
+    {
+        // The selection can outlive many drags and other edits, so each drag undoes to the values it starts from
+        for ( SelectedNode& node : _selectedNodes )
+        {
+            node._initialValues = node.tComp->getLocalValues();
+        }
+    }
+
+    bool Gizmo::finishManipulation() noexcept
+    {
+        if ( !_wasUsed )
+        {
+            return false;
+        }
+
+        _shouldRegisterUndo = true;
+        _wasUsed            = false;
+        return true;
     }
 
     void Gizmo::applyTransforms( const SelectedNode& node, const float3& position, const vec3<Angle::DEGREES_F>& euler, const float3& scale )
@@ -220,7 +260,7 @@ namespace Divide
         const U32 changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation );
         if ( changedParts != 0u )
         {
-            Attorney::EditorGizmo::onNodeTransformEdited( _parent, *node.tComp->parentSGN(), changedParts );
+            Attorney::EditorGizmo::OnNodeTransformEdited( _parent, *node.tComp->parentSGN(), changedParts );
         }
 
         if (updateGridMatrix)
@@ -232,14 +272,17 @@ namespace Divide
     void Gizmo::renderSingleSelection()
     {
         const SelectedNode& node = _selectedNodes.front();
-        const SceneGraphNode& sgn = *node.tComp->parentSGN();
+        const SceneGraphNode& sgn  = *node.tComp->parentSGN();
         if ( !_wasUsed )
         {
             g_undoState._nodes.fill( -1 );
-            g_undoState._values.back() = node._initialValues;
-            g_undoState._defaults.back() = Attorney::EditorGizmo::simulationDefaultTransform( _parent, sgn );
-            g_undoState._nodes.back() = sgn.getGUID();
-            g_undoEntry._oldVal = g_undoState;
+            g_undoState._parents.fill( -1 );
+            g_undoState._values.back()   = node._initialValues;
+            g_undoState._defaults.back() = Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
+            g_undoState._nodes.back()    = sgn.getGUID();
+            g_undoState._parents.back()  = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
+            g_undoState._simulationRun   = Attorney::EditorGizmo::SimulationRun( _parent );
+            g_undoEntry._oldVal          = g_undoState;
         }
 
         static float3 position, euler, scale;
@@ -250,12 +293,14 @@ namespace Divide
         applyTransforms( node, position, euler, scale );
 
         // Pending values: the write above is not resolved until the next transform update
-        g_undoState._values.back() = Attorney::TransformComponentGizmo::pendingLocalValues( *node.tComp );
-        g_undoState._defaults.back() = Attorney::EditorGizmo::simulationDefaultTransform( _parent, sgn );
+        g_undoState._values.back()   = Attorney::TransformComponentGizmo::PendingLocalValues( *node.tComp );
+        g_undoState._defaults.back() = Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
         _wasUsed = true;
 
-        g_undoEntry._newVal = g_undoState;
-        g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )]( const GizmoUndoState& data )
+        g_undoState._simulationRun = Attorney::EditorGizmo::SimulationRun( _parent );
+        g_undoEntry._newVal        = g_undoState;
+        g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )](
+                                      const GizmoUndoState& data )
         {
             applyUndoState( data, changedParts );
         };
@@ -263,20 +308,27 @@ namespace Divide
 
     void Gizmo::applyUndoState( const GizmoUndoState& data, const U32 changedParts ) const
     {
+        const bool fromDefaults = !Attorney::EditorGizmo::SimulationBaselineActive( _parent ) ||
+                                  Attorney::EditorGizmo::SimulationRun( _parent ) != data._simulationRun;
         for ( size_t i = 0u; i < data._nodes.size(); ++i )
         {
-            const SceneGraphNode* node = Attorney::EditorGizmo::findSceneNode( _parent, data._nodes[i] );
-            TransformComponent* tComp = node != nullptr ? node->get<TransformComponent>() : nullptr;
+            const SceneGraphNode* node  = _findNode( data._nodes[i] );
+            TransformComponent*   tComp = node != nullptr ? node->get<TransformComponent>() : nullptr;
             if ( tComp == nullptr )
+            {
+                continue;
+            }
+            const I64 parentGUID = node->parent() != nullptr ? node->parent()->getGUID() : -1;
+            if ( parentGUID != data._parents[i] )
             {
                 continue;
             }
 
             // Only the operation's parts: the others may have changed since (a Stop restores them, for example)
-            TransformValues values = Attorney::TransformComponentGizmo::pendingLocalValues( *tComp );
-            CopyTransformParts( values, data._values[i], changedParts );
+            TransformValues values = Attorney::TransformComponentGizmo::PendingLocalValues( *tComp );
+            CopyTransformParts( values, fromDefaults ? data._defaults[i] : data._values[i], changedParts );
             tComp->setTransform( values );
-            Attorney::EditorGizmo::onNodeTransformRestored( _parent, *node, changedParts, data._defaults[i] );
+            Attorney::EditorGizmo::OnNodeTransformRestored( _parent, *node, changedParts, data._defaults[i] );
         }
     }
 
@@ -288,20 +340,24 @@ namespace Divide
         if ( !_wasUsed )
         {
             g_undoState._nodes.fill( -1 );
+            g_undoState._parents.fill( -1 );
             U32 selectionCounter = 0u;
             for ( const SelectedNode& node : _selectedNodes )
             {
-                const SceneGraphNode& sgn = *node.tComp->parentSGN();
+                const SceneGraphNode& sgn             = *node.tComp->parentSGN();
                 g_undoState._values[selectionCounter] = node._initialValues;
-                g_undoState._defaults[selectionCounter] = Attorney::EditorGizmo::simulationDefaultTransform( _parent, sgn );
-                g_undoState._nodes[selectionCounter] = sgn.getGUID();
+                g_undoState._defaults[selectionCounter] =
+                    Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
+                g_undoState._nodes[selectionCounter]   = sgn.getGUID();
+                g_undoState._parents[selectionCounter] = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
                 if ( ++selectionCounter == g_maxSelectedNodes )
                 {
                     break;
                 }
             }
 
-            g_undoEntry._oldVal = g_undoState;
+            g_undoState._simulationRun = Attorney::EditorGizmo::SimulationRun( _parent );
+            g_undoEntry._oldVal        = g_undoState;
         }
 
         static float3 position, euler, scale;
@@ -313,8 +369,10 @@ namespace Divide
         {
             applyTransforms( node, position, euler, scale );
 
-            g_undoState._values[selectionCounter] = Attorney::TransformComponentGizmo::pendingLocalValues( *node.tComp );
-            g_undoState._defaults[selectionCounter] = Attorney::EditorGizmo::simulationDefaultTransform( _parent, *node.tComp->parentSGN() );
+            g_undoState._values[selectionCounter] =
+                Attorney::TransformComponentGizmo::PendingLocalValues( *node.tComp );
+            g_undoState._defaults[selectionCounter] =
+                Attorney::EditorGizmo::SimulationDefaultTransform( _parent, *node.tComp->parentSGN() );
             if ( ++selectionCounter == g_maxSelectedNodes )
             {
                 break;
@@ -322,9 +380,10 @@ namespace Divide
         }
         _wasUsed = true;
 
-
-        g_undoEntry._newVal = g_undoState;
-        g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )]( const GizmoUndoState& data )
+        g_undoState._simulationRun = Attorney::EditorGizmo::SimulationRun( _parent );
+        g_undoEntry._newVal        = g_undoState;
+        g_undoEntry._dataSetter = [this, changedParts = TransformPartsFor( _transformSettings.currentGizmoOperation )](
+                                      const GizmoUndoState& data )
         {
             applyUndoState( data, changedParts );
         };
@@ -343,7 +402,7 @@ namespace Divide
         updateSelectionsInternal();
     }
 
-    void Gizmo::updateSelections( const vector<SceneGraphNode*>& nodes )
+    void Gizmo::updateSelections( const std::span<SceneGraphNode* const> nodes )
     {
         _selectedNodes.resize( 0 );
 
@@ -409,8 +468,8 @@ namespace Divide
 
     void Gizmo::onSceneFocus( [[maybe_unused]] const bool state ) noexcept
     {
+        // Focus moves when the button that ends a drag is released, so leave the drag for onMouseButtonReleased to finish
         ImGuiIO& io = _imguiContext->IO;
-        _wasUsed = false;
         io.KeyCtrl = io.KeyShift = io.KeyAlt = io.KeySuper = false;
     }
 
@@ -441,7 +500,6 @@ namespace Divide
 
     bool Gizmo::onKeyDown(Input::KeyEvent& argInOut)
     {
-        _wasUsed = false;
         if (!isActive())
         {
             return false;
@@ -453,12 +511,6 @@ namespace Divide
 
     bool Gizmo::onKeyUp(Input::KeyEvent& argInOut)
     {
-        if (_wasUsed)
-        {
-            _shouldRegisterUndo = true;
-            _wasUsed = false;
-        }
-
         if (!isActive())
         {
             return false;
@@ -496,29 +548,19 @@ namespace Divide
 
     bool Gizmo::onMouseButtonPressed( Input::MouseButtonEvent& argInOut ) noexcept
     {
-        if (argInOut.button() == Input::MouseButton::MB_Left)
+        if ( argInOut.button() != Input::MouseButton::MB_Left )
         {
-            _wasUsed = false;
-            if ( isActive() )
-            {
-                ScopedImGuiContext ctx(_imguiContext);
-                return ImGuizmo::IsOver();
-            }
+            return false;
         }
 
-        return false;
+        // A drag still open here lost its release, so close it before the next one starts
+        finishManipulation();
+        return isHovered();
     }
 
-    bool Gizmo::onMouseButtonReleased( [[maybe_unused]] Input::MouseButtonEvent& argInOut ) noexcept
+    bool Gizmo::onMouseButtonReleased( Input::MouseButtonEvent& argInOut ) noexcept
     {
-        if (_wasUsed)
-        {
-            _shouldRegisterUndo = true;
-            _wasUsed = false;
-            return true;
-        }
-
-        return false;
+        return argInOut.button() == Input::MouseButton::MB_Left && finishManipulation();
     }
 
     bool Gizmo::needsMouse() const

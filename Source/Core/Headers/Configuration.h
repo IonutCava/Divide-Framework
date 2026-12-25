@@ -38,6 +38,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide
 {
 
+struct EngineCommandLineFlags;
+
 struct Configuration final : XML::IXMLSerializable {
     struct Debug
     {
@@ -79,6 +81,8 @@ struct Configuration final : XML::IXMLSerializable {
     
     string language = "enGB";
     string serverAddress = "127.0.0.1";
+    /// Let other machines join the server this one hosts, on every network interface. Off, only programs on this machine can connect
+    bool allowRemoteConnections = false;
     string startupProject = "Default";
     struct Runtime
     {
@@ -270,7 +274,6 @@ struct Configuration final : XML::IXMLSerializable {
             {
                 // Long enough for scene depth, short enough that distant lit haze does not wash out nearby shafts.
                 F32 maxDistance = 60.f;
-                F32 density = 0.02f;
                 // Henyey-Greenstein g: 0 = isotropic, towards 1 = strong forward scattering (shafts brightest towards the light).
                 F32 anisotropy = 0.6f;
                 F32 intensity = 1.f;
@@ -278,8 +281,6 @@ struct Configuration final : XML::IXMLSerializable {
                 U8 resolutionScale = 2u;
                 U8 sampleCount = 16u;
                 bool enabled = true;
-                // Take the medium density and height falloff from the scene's height fog instead of 'density'.
-                bool useSceneFog = false;
                 bool temporal = true;
             } volumetricScattering;
             struct SSAO
@@ -319,17 +320,28 @@ struct Configuration final : XML::IXMLSerializable {
     } rendering = {};
     struct DefaultAssetLocation
     {
-        string textures = "textures/";
-        string shaders = "shaders/";
+        string textures = "Textures/";
+        string shaders = "Shaders/";
     } defaultAssetLocation;
 
     PROPERTY_RW(bool, changed, false);
 
+    // An empty user directory selects read-only, shared settings.
+    [[nodiscard]] bool loadSettings( const ResourcePath& sharedDirectory, const ResourcePath& userDirectory, const char* fileName );
+    void applyRendererOverrides( const EngineCommandLineFlags& flags );
     void save();
 
 protected:
     bool fromXML(const ResourcePath& xmlFilePath, const char* fileName) override;
     bool toXML(const ResourcePath& xmlFilePath, const char* fileName) const override;
+
+private:
+    void readValues();
+    void writeValues() const;
+
+    XML::Document _sharedValues{ XML::KeyCase::INSENSITIVE };
+    std::optional<Debug::Renderer> _rendererBeforeLaunch;
+    bool _readOnly{ false };
 };
 }; //namespace Divide
 

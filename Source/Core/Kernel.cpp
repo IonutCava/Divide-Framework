@@ -26,6 +26,8 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
+#include "Geometry/Material/Headers/ShaderComputeQueue.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Camera/Headers/CameraAnimator.h"
@@ -128,7 +130,7 @@ void Kernel::startSplashScreen()
         return;
     }
 
-    Warmup::GetCounters().splashShown( to_U64( Time::App::ElapsedMicroseconds() ) );
+    _splashShown = false;
 
     _platformContext.sfx().setMusicPlaybackReady( false );
 
@@ -148,7 +150,10 @@ void Kernel::startSplashScreen()
     _platformContext.app().windowManager().drawToWindow(window);
     _splashStartUS = Time::App::ElapsedMicroseconds();
     renderSplash( window.getDrawableSize() );
-    _platformContext.app().windowManager().flushWindow();
+    if ( _platformContext.app().windowManager().flushWindow() )
+    {
+        onSplashPresented();
+    }
 
     _splashLastDrawableSize = {};
     _splashStableFrames = 0u;
@@ -162,6 +167,7 @@ void Kernel::startSplashScreen()
 
 void Kernel::stopSplashScreen()
 {
+    Warmup::GetRevealGate().release();
     revealMainWindowAfterHandoff();
     _splashPresenting = false;
     _splashScreenUpdating = false;
@@ -271,7 +277,8 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
     }
 
-    if ( RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
+    if ( ( _splashPresenting.load( std::memory_order_acquire ) && !_splashScenePresented ) ||
+         RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
     {
         _timingData.freezeGameTime( true );
     }
@@ -279,6 +286,12 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
 
 void Kernel::updateLoopTiming()
 {
+    if ( _splashPresenting.load( std::memory_order_acquire ) ) [[unlikely]]
+    {
+        _timingData.freezeGameTime( !_splashScenePresented || _platformContext.app().mainLoopPaused() ||
+                                    RenderSmokeTest::FreezeSimulationRequested() );
+    }
+
     const U64 elapsedUS = to_U64( Time::App::ElapsedMicroseconds() );
     if ( RenderSmokeTest::FixedCaptureStepRequested() ) [[unlikely]]
     {
@@ -303,6 +316,8 @@ void Kernel::onLoop()
     const U64 frameStartNS = SDL_GetTicksNS();
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
+    Warmup::GetCounters().frameStarted( to_U64( Time::App::ElapsedMicroseconds() ) );
+
     {
         Time::ScopedTimer timer(_appLoopTimerMain);
 
@@ -317,9 +332,11 @@ void Kernel::onLoop()
             // exiting the rendering loop will return us to the last control point
             _platformContext.app().mainLoopActive(false);
 
-            if ( !RenderSmokeTest::Enabled() && projectManager()->sceneSaveCacheEnabled() )
+            if ( projectManager()->sceneSaveCacheEnabled() )
             {
-                DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene(true, false) );
+                // An earlier autosave may be queued behind conversions that take minutes
+                ImageTools::DDSCache::CancelWrites();
+                DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene( true, false ) );
             }
 
             return;
@@ -684,7 +701,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     _timingData.accumulator( FIXED_UPDATE_RATE_US );
                     editorStepPresent = true;
-                    Attorney::EditorKernel::onSimulationStepTicked( _platformContext.editor() );
+                    Attorney::EditorKernel::OnSimulationStepTicked( _platformContext.editor() );
                 }
             }
 
@@ -962,7 +979,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
-    // Editing temporarily collapses split screen. Keep each player's timer until that player leaves.
+    // Editing shows one view but keeps every player's timer
     while ( _renderTimer.size() > playerCount )
     {
         Time::ProfileTimer::removeTimer( *_renderTimer.back() );
@@ -996,7 +1013,14 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
         _splashLastDrawableSize = drawableSize;
 
-        _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, splashRevealReady() );
+        // Scene commands may have executed already. A cap waiver keeps this frame behind the splash.
+        const bool sceneDrawn  = _splashShown && splashRevealReady();
+        const bool workSettled = Warmup::GetRevealGate().endFrame( sceneDrawn,
+                                                                   _platformContext.gfx().shaderComputeQueue().hasPendingWork(),
+                                                                   to_U64( Time::App::ElapsedMicroseconds() ),
+                                                                   Config::Startup::SPLASH_REVEAL_SETTLE_FRAMES,
+                                                                   to_U64( Config::Startup::SPLASH_REVEAL_WORK_CAP_MS ) * 1000u );
+        _splashScenePresentationPending = Config::Startup::ShouldPresentSceneFrame( _splashStableFrames, sceneDrawn && workSettled );
         if ( !_splashScenePresentationPending )
         {
             renderSplash( drawableSize );
@@ -1019,8 +1043,6 @@ void Kernel::warmup()
     hideMainWindowForHandoff();
     restoreMainWindowGeometry();
     warmupSplashUntilSceneReady();
-
-    _timingData.freezeGameTime( RenderSmokeTest::FreezeSimulationRequested() );
 
     updateLoopTiming();
 
@@ -1165,10 +1187,36 @@ bool Kernel::presentLoadingFrame()
     return presented;
 }
 
+void Kernel::onSplashPresented() noexcept
+{
+    if ( !_splashShown )
+    {
+        _splashShown = true;
+        const U64 nowUS = to_U64( Time::App::ElapsedMicroseconds() );
+        Warmup::GetCounters().splashShown( nowUS );
+        Warmup::GetRevealGate().arm( nowUS );
+    }
+}
+
+bool Attorney::KernelGFXDevice::AcceptIncompleteFrame( Kernel& kernel )
+{
+    Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
+    if ( revealGate.waived() )
+    {
+        return true;
+    }
+
+    revealGate.reopen();
+    kernel._splashScenePresentationPending = false;
+    kernel.renderSplash( kernel._platformContext.mainWindow().getDrawableSize() );
+    return false;
+}
+
 void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
     _splashScenePresentationPending = false;
+    Warmup::GetRevealGate().release();
     revealMainWindowAfterHandoff();
     Warmup::GetCounters().splashRevealed( to_U64( Time::App::ElapsedMicroseconds() ) );
     _platformContext.sfx().setMusicPlaybackReady( true );
@@ -1199,7 +1247,8 @@ bool Kernel::splashRevealReady() const
 
     // A real scene draw (sky qualifies) was submitted in the display stage this frame.
     // Draw submission is a readiness proxy, not proof of visible pixels. The drawable-size
-    // stability gate (in warmupSplashUntilSceneReady) confirms the window has settled.
+    // stability gate (in warmupSplashUntilSceneReady) confirms the window has settled, and
+    // Warmup::RevealGate holds the reveal until shader and pipeline work has settled.
     return _renderPassManager->getLastTotalBinSize( RenderStage::DISPLAY ) > 0u;
 }
 
@@ -1215,20 +1264,15 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     g_printTimer = g_printTimerBase;
 
     Configuration& config = _platformContext.config();
-    loadFromXML( config, Paths::g_xmlDataLocation, entryPoint.c_str() );
+    const ResourcePath userDirectory = RenderSmokeTest::Enabled() ? ResourcePath{} : Paths::g_userDataLocation;
+    if ( !config.loadSettings( Paths::g_xmlDataLocation, userDirectory, entryPoint.c_str() ) )
+    {
+        Console::errorfn( "Failed to load settings from {}", entryPoint );
+        return ErrorCode::PATHS_ERROR;
+    }
 
-    if (_commandLine._flags._disableRenderAPIDebugging)
-    {
-        config.debug.renderer.enableRenderAPIDebugging = false;
-        config.debug.renderer.enableRenderAPIBestPractices = false;
-        config.debug.renderer.enableRenderAPISyncValidation = false;
-        config.debug.renderer.enableSynchronousRenderAPIDebugging = false;
-    }
-    if (_commandLine._flags._disableAssertOnRenderAPIError)
-    {
-        config.debug.renderer.assertOnRenderAPIError = false;
-    }
-    config.debug.renderer.useSPIRVForOpenGL = ResolveSPIRVForOpenGL( _commandLine._flags, config.debug.renderer.useSPIRVForOpenGL );
+    _userDataEnabled = !userDirectory.empty();
+    config.applyRendererOverrides( _commandLine._flags );
     std::string startupError;
     if ( !_commandLine._startupValid )
     {
@@ -1276,10 +1320,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
             return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
 
-        // The smoke backend switch is explicit; override in memory only (config.xml is not written back).
+        // Apply the smoke backend override in memory only.
         config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
         // Perf mode measures renderer cost without validation layers / GL debug output; the smoke options pin each
-        // validation feature so a run never depends on the local config.xml.
+        // validation feature independently of Config/Config.xml.
         config.debug.renderer.enableRenderAPIDebugging = !perfMode;
         config.debug.renderer.enableRenderAPIBestPractices = RenderSmokeTest::APIBestPracticesRequested();
         config.debug.renderer.enableRenderAPISyncValidation = RenderSmokeTest::APISyncValidationRequested();
@@ -1288,6 +1332,11 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         if ( const U8 msaaSamples = RenderSmokeTest::RequestedMSAASamples(); msaaSamples != RenderSmokeTest::MSAA_SAMPLES_FROM_CONFIG )
         {
             config.rendering.MSAASamples = msaaSamples;
+        }
+        if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u && !Runtime::limitLogicalCores( logicalCores ) )
+        {
+            Console::errorfn( "The render smoke test could not limit itself to {} CPU threads.", logicalCores );
+            return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
     }
 
@@ -1302,7 +1351,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     const U32 totalWorkerCount = config.runtime.maxWorkerThreads > 0
         ? to_U32( config.runtime.maxWorkerThreads )
-        : std::thread::hardware_concurrency();
+        : Runtime::logicalCoreCount();
     const I16 requestedAssetWorkers = config.runtime.assetLoaderThreads;
     const U32 assetWorkerCount = requestedAssetWorkers > 0 ? to_U32( requestedAssetWorkers ) : 0u;
     // Debug builds keep the runtime count during loads: the Debug CRT heap serialises the extra workers and loads get slower
@@ -1328,7 +1377,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_NETWORK_INTERFACE" ) ) ;
 
-    ErrorCode initError = _platformContext.networking().init(config.serverAddress);
+    ErrorCode initError = _platformContext.networking().init(config.serverAddress, config.allowRemoteConnections);
 
     if (initError != ErrorCode::NO_ERR)
     {
@@ -1489,7 +1538,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_FRAMEWORK_GAME" ), targetProject._name.c_str() );
 
-    Attorney::ProjectManagerKernel::setOpenEditorAtStartup( _projectManager.get(), _openEditorAtStartup );
+    Attorney::ProjectManagerKernel::SetOpenEditorAtStartup( _projectManager.get(), _openEditorAtStartup );
     initError = Attorney::ProjectManagerKernel::loadStartupProject( _projectManager.get(), targetProject, startup._scene );
 
     if ( initError == ErrorCode::NO_ERR )
@@ -1566,7 +1615,7 @@ void Kernel::shutdown()
 {
     Console::printfn(LOCALE_STR("STOP_KERNEL"));
 
-    if ( !RenderSmokeTest::Enabled() )
+    if ( userDataEnabled() )
     {
         _platformContext.config().save();
     }
@@ -1587,6 +1636,7 @@ void Kernel::shutdown()
         _platformContext.editor().toggle(false);
     }
 
+    Warmup::GetRevealGate().release();
     ProjectManager::OnShutdown(_platformContext);
     Script::OnShutdown();
     _projectManager.reset();

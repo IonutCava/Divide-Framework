@@ -154,20 +154,21 @@ namespace Divide
             desc._msaaSamples = g_shadowSettings.csm.MSAASamples;
 
             _drawBufferDepth = context.renderTargetPool().allocateRT( desc );
+            _drawBufferDepth._rt->allowSkippedDraws( true );
         }
 
         //Blur FBO
         {
             TextureDescriptor blurMapDescriptor{};
-            blurMapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-            blurMapDescriptor._dataType = texDescriptor._dataType;
-            blurMapDescriptor._baseFormat = texDescriptor._baseFormat;
-            blurMapDescriptor._packing = texDescriptor._packing;
-            blurMapDescriptor._layerCount = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+            blurMapDescriptor._texType         = TextureType::TEXTURE_2D_ARRAY;
+            blurMapDescriptor._dataType        = texDescriptor._dataType;
+            blurMapDescriptor._baseFormat      = texDescriptor._baseFormat;
+            blurMapDescriptor._packing         = texDescriptor._packing;
+            blurMapDescriptor._layerCount      = ShadowMap::CSMCascadesPerLight();
             blurMapDescriptor._mipMappingState = MipMappingState::OFF;
 
             // Carries each texel's unfiltered depth from the horizontal pass to the vertical one.
-            TextureDescriptor casterDepthDescriptor = ShadowMap::CasterDepthDescriptor( Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
+            TextureDescriptor casterDepthDescriptor = ShadowMap::CasterDepthDescriptor( ShadowMap::CSMCascadesPerLight() );
 
             RenderTargetDescriptor desc = {};
             desc._attachments = 
@@ -180,6 +181,7 @@ namespace Divide
             desc._resolution = rt->getResolution();
 
             _blurBuffer = _context.renderTargetPool().allocateRT( desc );
+            _blurBuffer._rt->allowSkippedDraws( true );
         }
 
         WAIT_FOR_CONDITION( _blurPipelineAO != nullptr );
@@ -305,7 +307,8 @@ namespace Divide
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
         const U16 layerOffset = dirLight.getShadowArrayOffset();
-        if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= _staticLayers.size(), "CSM shadow cache layers out of range" ) )
+        const U16 layerCount  = ShadowMap::CSMLayerCount( ShadowMap::CSMCascadesPerLight() );
+        if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= layerCount, "CSM shadow cache layers out of range" ) )
         {
             return;
         }
@@ -341,8 +344,14 @@ namespace Divide
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
             // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
-            const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) );
+            const Config::Lighting::CSMCasterSizeBand& sizeBand =
+                ShadowMap::CascadeCasterSizeBand( { splitEnds.data(), numSplits }, to_U8( i ) );
+            const F32 minCasterExtent = sizeBand._minExtent;
             params._minExtents.set( minCasterExtent );
+            if ( sizeBand._drawsMarkedCasters )
+            {
+                params._cullFlags |= to_base( CullOptions::KEEP_ANY_SIZE_CASTERS );
+            }
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Scenes/Headers/SimulationBaseline.h"
@@ -16,7 +17,7 @@ namespace Divide
         {
             TransformValues values;
             values._translation = float3( seed, seed + 1.f, seed + 2.f );
-            values._scale = float3( seed + 3.f, seed + 4.f, seed + 5.f );
+            values._scale       = float3( seed + 3.f, seed + 4.f, seed + 5.f );
             values._orientation = rotated ? quatf( 0.f, 1.f, 0.f, 0.f ) : quatf( 0.f, 0.f, 0.f, 1.f );
             return values;
         }
@@ -65,7 +66,7 @@ namespace Divide
 
     TEST_CASE( "An inactive baseline ignores scene default rebases", "[simulation_reset]" )
     {
-        SimulationBaseline baseline;
+        SimulationBaseline                      baseline;
         const SimulationBaseline::SceneDefaults live{ { 22u, 15u }, { 9u, 10u }, 7.f };
         baseline.rebaseSceneDefault( SceneDefaultsField::TIME_HOUR, live );
         CHECK( baseline.sceneDefaults()._timeOfDay._hour == 0u );
@@ -96,7 +97,7 @@ namespace Divide
     TEST_CASE( "Rebasing a simulation baseline changes only the requested transform parts", "[simulation_reset]" )
     {
         const TransformValues original = MakeValues( 1.f, false );
-        const TransformValues live = MakeValues( 50.f, true );
+        const TransformValues live     = MakeValues( 50.f, true );
 
         SimulationBaseline baseline;
         baseline.begin( 1u );
@@ -176,7 +177,8 @@ namespace Divide
         CHECK( *baseline.findTransform( g_guidB ) == valuesB );
     }
 
-    TEST_CASE( "Ending a simulation baseline empties it but keeps its stats until the next begin", "[simulation_reset]" )
+    TEST_CASE( "Ending a simulation baseline empties it but keeps its stats until the next begin",
+               "[simulation_reset]" )
     {
         SimulationBaseline baseline;
         baseline.begin( 2u );
@@ -199,11 +201,74 @@ namespace Divide
         CHECK( baseline.transformCount() == 0u );
     }
 
+    TEST_CASE(
+        "Pre-reserved simulation baseline reuses flat buffers with zero tracked heap allocations across Play/Stop",
+        "[simulation_reset][mid_frame_alloc]" )
+    {
+        constexpr size_t   nodeCount = 64u;
+        SimulationBaseline baseline;
+        baseline.reserve( nodeCount );
+
+        Attorney::AllocationTrackerTest::ResetSession();
+        const U32 epoch = Attorney::AllocationTrackerTest::BeginMidFrameTracking();
+
+        for ( U32 cycle = 0u; cycle < 3u; ++cycle )
+        {
+            baseline.begin( nodeCount );
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                baseline.captureTransform( static_cast<I64>( i + 1u ),
+                                           MakeValues( static_cast<F32>( i + cycle ), ( i & 1u ) != 0u ) );
+            }
+            baseline.playerCameras().emplace_back( SimulationBaseline::PlayerCameraDefault{ ._playerIndex = 0u } );
+
+            // Rebase and forget half the entries to exercise backward-shift deletion on probe chains
+            for ( size_t i = 0u; i < nodeCount; i += 2u )
+            {
+                baseline.rebaseTransform( static_cast<I64>( i + 1u ),
+                                          to_U32( TransformType::TRANSLATION ),
+                                          MakeValues( 500.f + static_cast<F32>( i ), true ) );
+                baseline.forgetTransform( static_cast<I64>( i + 1u ) );
+            }
+
+            CHECK( baseline.transformCount() == nodeCount / 2u );
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                const TransformValues* found = baseline.findTransform( static_cast<I64>( i + 1u ) );
+                if ( ( i & 1u ) == 0u )
+                {
+                    CHECK( found == nullptr );
+                }
+                else
+                {
+                    REQUIRE( found != nullptr );
+                    CHECK( *found == MakeValues( static_cast<F32>( i + cycle ), true ) );
+                }
+            }
+
+            baseline.end();
+        }
+
+        const Memory::FrameAllocationSnapshot snapshot = Attorney::AllocationTrackerTest::EndMidFrameTracking();
+        Attorney::AllocationTrackerTest::ResetSession();
+
+        if ( epoch != 0u )
+        {
+            CHECK( snapshot._disallowed._count == 0u );
+            CHECK( snapshot._disallowed._bytes == 0u );
+            CHECK( snapshot.totalAllowed()._count == 0u );
+        }
+
+        baseline.releaseMemory();
+        baseline.refreshMemoryStat();
+        CHECK( baseline.stats()._memoryBytes == 0u );
+    }
+
     TEST_CASE( "Every component type has a simulation reset policy", "[simulation_reset]" )
     {
         for ( U32 i = 1u; i <= to_U32( ComponentType::COUNT ); ++i )
         {
-            const ComponentType type = static_cast<ComponentType>(1u << i);
+            const ComponentType type = static_cast<ComponentType>( 1u << i );
             INFO( "Component type without a reset policy: " << TypeUtil::ComponentTypeToString( type ) );
             CHECK( ResetPolicyFor( type ) != SimulationResetPolicy::COUNT );
         }
@@ -211,23 +276,23 @@ namespace Divide
 
     TEST_CASE( "Only the documented component types have no simulation reset yet", "[simulation_reset]" )
     {
-        constexpr std::array<ComponentType, 7> expectedUnsupported
-        {
-            ComponentType::RENDERING,
-            ComponentType::NAVIGATION,
-            ComponentType::UNIT,
-            ComponentType::SCRIPT,
-            ComponentType::DIRECTIONAL_LIGHT,
-            ComponentType::POINT_LIGHT,
-            ComponentType::SPOT_LIGHT
-        };
+        constexpr std::array<ComponentType, 8> expectedUnsupported{ ComponentType::RENDERING,
+                                                                    ComponentType::NAVIGATION,
+                                                                    ComponentType::UNIT,
+                                                                    ComponentType::SCRIPT,
+                                                                    ComponentType::DIRECTIONAL_LIGHT,
+                                                                    ComponentType::POINT_LIGHT,
+                                                                    ComponentType::SPOT_LIGHT,
+                                                                    ComponentType::DECAL };
 
         for ( U32 i = 1u; i <= to_U32( ComponentType::COUNT ); ++i )
         {
-            const ComponentType type = static_cast<ComponentType>(1u << i);
-            const bool expected = std::find( expectedUnsupported.begin(), expectedUnsupported.end(), type ) != expectedUnsupported.end();
-            INFO( "Unsupported policy differs from the contract table for: " << TypeUtil::ComponentTypeToString( type ) );
-            CHECK( (ResetPolicyFor( type ) == SimulationResetPolicy::UNSUPPORTED) == expected );
+            const ComponentType type = static_cast<ComponentType>( 1u << i );
+            const bool          expected =
+                std::find( expectedUnsupported.begin(), expectedUnsupported.end(), type ) != expectedUnsupported.end();
+            INFO(
+                "Unsupported policy differs from the contract table for: " << TypeUtil::ComponentTypeToString( type ) );
+            CHECK( ( ResetPolicyFor( type ) == SimulationResetPolicy::UNSUPPORTED ) == expected );
         }
     }
 }

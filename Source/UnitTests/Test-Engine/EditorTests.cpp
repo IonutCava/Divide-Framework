@@ -102,7 +102,7 @@ namespace Divide
 
     TEST_CASE( "Property field edits that overlap within a frame each undo to their own start", "[editor]" )
     {
-        constexpr I64 owner = 7;
+        constexpr I64        owner = 7;
         FieldEditStarts<I32> starts;
         CHECK( starts.update( 10, owner, 1u, 0u, false ) == nullptr );
 
@@ -134,7 +134,7 @@ namespace Divide
 
     TEST_CASE( "A property field revisited without an edit undoes to its latest start", "[editor]" )
     {
-        constexpr I64 owner = 7;
+        constexpr I64        owner = 7;
         FieldEditStarts<I32> starts;
         CHECK( starts.update( 10, owner, 1u, 0u, false ) == nullptr );
         CHECK( starts.update( 15, owner, 1u, 0u, false ) == nullptr );
@@ -157,7 +157,7 @@ namespace Divide
     TEST_CASE( "A property reset with no open edit starts from the current values", "[editor]" )
     {
         FieldEditStarts<I32> starts;
-        const I32* start = starts.update( 4, 7, 0u, 0u, true );
+        const I32*           start = starts.update( 4, 7, 0u, 0u, true );
         REQUIRE( start != nullptr );
         CHECK( *start == 4 );
     }
@@ -749,6 +749,7 @@ namespace Divide
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
     }
+
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
     {
         EditorKeyRouting routing;

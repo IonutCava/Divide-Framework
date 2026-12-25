@@ -38,22 +38,31 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
     class ByteBuffer;
     class SceneGraphNode;
+    namespace XML
+    {
+        struct WrittenNode;
+    }
+
     class ECSManager final : public PlatformContextComponent {
         public:
             ECSManager(PlatformContext& context, ECS::ECSEngine& engine);
 
+            /// The write of the last collected node files ended. See XML::SaveSnapshot::_writtenNodes. Every other node keeps its
+            /// edits in the saved scene state
+            void onSceneFileWriteEnd(std::span<const XML::WrittenNode> writtenNodes);
+
             [[nodiscard]] bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) const;
             [[nodiscard]] bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const;
+            [[nodiscard]] bool dropSavedTransformEdit(ByteBuffer& bufferInOut) const;
+
+            void invalidateComponentCaches();
 
             /// Called when the owning scene becomes active or is switched away from while being retained
             void sceneActive(bool state);
 
-            /// The scene's simulation starts: systems record the runtime state a reset returns to (the animation selection)
             void onSimulationBegin();
-            /// Restores the animation selection recorded at onSimulationBegin(), moves rigid bodies and character controllers
-            /// to their nodes' restored transforms and clears their motion state (velocities, ground state)
             void onSimulationReset();
-            /// Resolves pending transforms and bounds immediately and snaps interpolation history. Main thread, outside the scene update.
+            /// Main thread only, outside the scene update
             void resolveTransformsNow();
 
             REFERENCE_R(ECS::ECSEngine, ecsEngine);

@@ -195,7 +195,7 @@ class Material final : public CachedResource {
         /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
         PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
         /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
-        /// the base colour, and the diffuse term fades. There is no refraction (docs/decisions/0011-gltf-asset-conventions.md)
+        /// the base colour, and the diffuse term fades. There is no refraction (Docs/Decisions/0011-gltf-asset-conventions.md)
         PROPERTY_R(F32, transmission, 0.f);
 
         PROPERTY_R(BumpMethod, bumpMethod, BumpMethod::NONE);
@@ -318,7 +318,6 @@ class Material final : public CachedResource {
     static void SelectDebugView(MaterialDebugFlag flag) noexcept;
     /// True for the views that the material shaders draw. The others are drawn by post-processing.
     [[nodiscard]] static bool DrawnByMaterialShaders(MaterialDebugFlag flag) noexcept;
-    static void Update(U64 deltaTimeUS);
     [[nodiscard]] U64 coverageRevision() const noexcept { return _coverageRevision.load(std::memory_order_relaxed); }
     static bool Clone(Handle<Material> src, Handle<Material>& dst, std::string_view nameSuffix, bool allowXMLOverrides = false);
 
@@ -472,10 +471,12 @@ class Material final : public CachedResource {
     [[nodiscard]] bool usesTextureTransforms() const noexcept;
     [[nodiscard]] bool usesSecondUVSet() const noexcept;
     [[nodiscard]] bool getDescriptorSetLocked( const RenderStagePass& renderStagePass,
-                                               bool commonInputs,
+                                               U16 fallbackSlots,
                                                DescriptorSet& descriptorOut );
 
     void recomputeShaders();
+    /// True until update() requests shaders for the latest change or global rebuild
+    [[nodiscard]] bool shadersOutdated() const noexcept;
 
     void setShaderProgramInternal(RenderStagePass stagePass, bool debugProgram);
     void reportShaderFailure(ShaderProgramInfo& info, RenderStagePass stagePass, ResourceState state);
@@ -491,12 +492,19 @@ class Material final : public CachedResource {
     void appendTextureShaderDefines(ShaderProgramDescriptor& shaderDescriptor, bool isPrePass, bool isShadowPass) const;
     [[nodiscard]] static bool UsesStandardMaterialStages(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
     [[nodiscard]] static bool HasCommonMaterialInputs(const ShaderProgramDescriptor& shaderDescriptor) noexcept;
+    /// A vertex stage can opt into standard material inputs with a shared normal map slot.
+    [[nodiscard]] static bool SharesNormalMapSlot( const ShaderProgramDescriptor& shaderDescriptor ) noexcept;
+    /// Mask of the texture slots, by TextureSlot bit, that the program declares and the material may leave empty
+    [[nodiscard]] static U16 FallbackTextureSlots( const ShaderProgramDescriptor& shaderDescriptor ) noexcept;
     /// True when the stage pass draws alpha-tested geometry into a multisampled target
     [[nodiscard]] static bool AlphaToCoverageTarget(RenderStagePass renderStagePass, const Configuration& config) noexcept;
     /// True when the stage pass computes roughness from the material: the display pre-pass fills the G-buffer with it,
     /// and every colour pass shades from it except the opaque display pass, which reads the G-buffer back
     [[nodiscard]] static bool ComputesRoughness(RenderStagePass renderStagePass, bool alphaTested) noexcept;
-    static void AddMissingCommonMaterialBindings(DescriptorSet& descriptor, const ImageView& fallback, SamplerDescriptor sampler);
+    static void AddMissingCommonMaterialBindings( DescriptorSet& descriptorInOut,
+                                                  U16 fallbackSlots,
+                                                  const ImageView& fallback,
+                                                  SamplerDescriptor sampler );
 
     [[nodiscard]] ShaderProgramInfo& shaderInfo(RenderStagePass renderStagePass);
 
@@ -551,15 +559,19 @@ class Material final : public CachedResource {
     vector<Handle<Material>> _instances{};
 
     std::array<TextureInfo, to_base(TextureSlot::COUNT)> _textures;
-    std::array<std::array<std::array<ResourceBindingHandle, 2u>, 2u>, 4u> _resourceBindings{};
+    /// [pass][fallback slots: none, albedo and opacity, plus normal map][texture visibility]
+    std::array<std::array<std::array<ResourceBindingHandle, 2u>, 3u>, 4u> _resourceBindings{};
 
     size_t _shaderAttributesHash{ 0u };
     std::atomic<U64> _coverageRevision{1u};
     /// Offset of the material's block in ExtensionPool(), 0 when it has none
     std::atomic<U32> _extensionOffset{ 0u };
+    /// Value of s_shaderEpoch that this material's shaders were requested for
+    U32 _shaderEpoch{ s_shaderEpoch.load( std::memory_order_relaxed ) };
     std::atomic_bool _extensionsDirty{ false };
 
-    static bool s_shadersDirty;
+    /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
+    static std::atomic<U32> s_shaderEpoch;
     static std::atomic_bool s_debugViewActive;
     /// A smoke run that starts in a view waits for the debug programs instead of drawing with the main ones
     static bool s_debugViewRequired;

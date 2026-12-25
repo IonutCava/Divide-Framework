@@ -231,6 +231,8 @@ constexpr void MakeQueueAcquire( Barrier& barrier, const U32 srcFamily, const U3
 
 struct CompiledPipeline
 {
+    static constexpr U16 INVALID_PENDING_BUILD_SLOT = U16_MAX;
+
     VkPipelineBindPoint _bindPoint{ VK_PIPELINE_BIND_POINT_MAX_ENUM };
     vkShaderProgram* _program{ nullptr };
     I64 _programGUID{ I64_LOWEST };
@@ -240,6 +242,7 @@ struct CompiledPipeline
     PrimitiveTopology _topology{ PrimitiveTopology::COUNT };
     VkShaderStageFlags _stageFlags{ VK_FLAGS_NONE };
     VkDescriptorSetLayout* _descriptorSetlayout{ nullptr };
+    U16 _pendingBuildSlot{ INVALID_PENDING_BUILD_SLOT };
     bool _multiDrawCompatible{ false };
     bool _isValid{false};
     /// A failed wireframe build is not retried by every wireframe draw
@@ -284,7 +287,7 @@ struct VKPipelineCacheKey
     U32 _colourWrite{ 0u };
     VKRenderingSignature _rendering{};
 
-    [[nodiscard]] static VKPipelineCacheKey From( const Pipeline& pipeline, const VKRenderingSignature& rendering, bool dynamicBlendState ) noexcept;
+    [[nodiscard]] static VKPipelineCacheKey From( const Pipeline& pipeline, const VKRenderingSignature& rendering ) noexcept;
     bool operator==( const VKPipelineCacheKey& ) const noexcept = default;
 };
 
@@ -318,8 +321,10 @@ struct PipelineBuilder
     U32 _pipelineCacheMisses{ 0u };
     /// The next graphics build is the derived wireframe debug variant, not a material's own pipeline
     bool _derivedWireframeVariant{ false };
-    /// Cleared by builds that are not render-thread creations, such as worker priming
+    /// Cleared by builds that create no pipeline for drawing, such as priming
     bool _countWarmup{ true };
+    /// Attachment formats for a build that runs off the render thread. Null reads the render thread's current target.
+    const VkPipelineRenderingCreateInfo* _renderInfo{ nullptr };
 
     VkPipeline build_pipeline( VkDevice device, VkPipelineCache pipelineCache, bool graphics );
 
@@ -553,7 +558,6 @@ struct VKPerWindowState
     struct VKDynamicState
     {
         RenderStateBlock _block{};
-        RTBlendStates _blendStates{};
         bool _frontFaceInverted{ false };
         bool _isSet{ false };
 
@@ -593,6 +597,9 @@ struct VKStateTracker
     std::array<DescriptorAllocator, to_base( DescriptorSetUsage::COUNT )> _descriptorAllocators;
     CompiledPipeline _pipeline{};
     const Pipeline* _logicalPipeline{ nullptr };
+    /// Program of the last bind when that bind was skipped because its pipeline is still being built.
+    /// Uniforms sent to it are still staged, so a sender that uploads only on change loses nothing.
+    vkShaderProgram* _deferredProgram{ nullptr };
     VKRenderingSignature _renderingSignature{};
     VKRenderingSignature _boundRenderingSignature{};
 
@@ -613,11 +620,11 @@ struct VKStateTracker
     bool* _enabledAPIDebugging;
     bool* _assertOnAPIError;
 
-    [[nodiscard]] bool needsGraphicsPipelineRebind() const noexcept
+    [[nodiscard]] bool needsGraphicsPipelineRebind( const bool requiresImmediateBind = false ) const noexcept
     {
         return _logicalPipeline != nullptr &&
                _pipeline._bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS &&
-               _boundRenderingSignature != _renderingSignature;
+               ( requiresImmediateBind || _boundRenderingSignature != _renderingSignature );
     }
 
 

@@ -12,6 +12,7 @@
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/RegisterTypes.h>
 #include <Jolt/Physics/PhysicsSettings.h>
+#include <Jolt/Physics/PhysicsUpdateContext.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Body/BodyFilter.h>
@@ -38,10 +39,12 @@ JPH_SUPPRESS_WARNING_PUSH
 JPH_SUPPRESS_WARNING_POP
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
@@ -722,6 +725,33 @@ namespace Divide
             }
             return capacity;
         }
+
+        /// Jolt reserves scratch memory for every allowed contact on each step, however few there are
+        [[nodiscard]] constexpr size_t StepScratchBytes( const size_t maxBodies, const size_t maxContactConstraints ) noexcept
+        {
+            using CCDBody = JPH::PhysicsUpdateContext::Step::CCDBody;
+            using IslandSplits = JPH::LargeIslandSplitter::Splits;
+
+            // The constraint, its offset, its island link, its island list entry, its two large-island split entries
+            // and its share of the split list, which holds one element per large island
+            constexpr size_t BYTES_PER_CONTACT = JPH::ContactConstraintManager::cMaxConstraintSize +
+                                                 5u * sizeof( JPH::uint32 ) +
+                                                 sizeof( IslandSplits ) / JPH::LargeIslandSplitter::cLargeIslandTreshold + 1u;
+            // Island lists, island statistics and split mask, when every body is an island of its own
+            constexpr size_t BYTES_PER_BODY_ISLAND = 64u;
+            // Dynamic bodies use continuous collision detection, which lists, maps and sorts each active one
+            constexpr size_t BYTES_PER_BODY_CCD = sizeof( CCDBody ) + sizeof( JPH::int32 ) + sizeof( CCDBody* );
+
+            const size_t required = maxContactConstraints * BYTES_PER_CONTACT +
+                                    maxBodies * ( BYTES_PER_BODY_ISLAND + BYTES_PER_BODY_CCD ) +
+                                    Bytes::Mega<size_t>( Config::Physics::STEP_SCRATCH_HEADROOM_MIB );
+
+            return std::max( required, Bytes::Mega<size_t>( Config::Physics::MIN_STEP_SCRATCH_MIB ) );
+        }
+
+        static_assert( StepScratchBytes( Config::Physics::MAX_CAPACITY, Config::Physics::MAX_CAPACITY ) <= std::numeric_limits<JPH::uint>::max(),
+                       "Jolt sizes its scratch memory with 32 bits" );
+
         BPLayerInterfaceImpl broad_phase_layer_interface;
         ObjectVsBroadPhaseLayerFilterImpl object_vs_broadphase_layer_filter;
         ObjectLayerPairFilterImpl object_vs_object_layer_filter;
@@ -1401,7 +1431,10 @@ namespace Divide
                 return nullptr;
             }
 
-            const float3 halfExtent = localBounds.getHalfExtent();
+            const BoundingBox shapeBounds = nodeType == SceneNodeType::TYPE_QUAD_3D
+                ? QuadColliderBounds(localBounds, Quad3D::BOUNDS_DEPTH_MARGIN)
+                : localBounds;
+            const float3 halfExtent = shapeBounds.getHalfExtent();
             const bool isSphere = nodeType == SceneNodeType::TYPE_SPHERE_3D;
             const F32 radius = isSphere ? ScaledSphereRadius(halfExtent, scale) : 0.f;
             if (isSphere && radius <= 0.001f)
@@ -1423,16 +1456,12 @@ namespace Divide
             }
 
             // Nodes whose bounds are not centred on the pivot (e.g. quads) need the
-            // shape offset so that it lines up with the rendered geometry; signed scale keeps mirrored offsets mirrored
-            const float3 boundsCenter = localBounds.getCenter();
-            if (std::abs(boundsCenter._v[0]) > 0.001f ||
-                std::abs(boundsCenter._v[1]) > 0.001f ||
-                std::abs(boundsCenter._v[2]) > 0.001f)
+            // shape offset so that it lines up with the rendered geometry
+            constexpr F32 minShapeOffset = 0.001f;
+            float3 shapeOffset;
+            if (ScaledShapeOffset(shapeBounds.getCenter(), scale, minShapeOffset, shapeOffset))
             {
-                const float3 scaledCenter{ boundsCenter._v[0] * scale._v[0],
-                                           boundsCenter._v[1] * scale._v[1],
-                                           boundsCenter._v[2] * scale._v[2] };
-                shape = new JPH::RotatedTranslatedShape(toJoltVec3(scaledCenter), JPH::Quat::sIdentity(), shape);
+                shape = new JPH::RotatedTranslatedShape(toJoltVec3(shapeOffset), JPH::Quat::sIdentity(), shape);
             }
 
             return shape;
@@ -1566,9 +1595,9 @@ namespace Divide
                     // The node may have moved since the last sync; the simulation owns the body from here on.
                     // Pending values, because the resolved world transform can still be a frame behind here.
                     TransformValues nodeWorld{};
-                    if (pendingNodeWorld(nodeWorld))
+                    if ( pendingNodeWorld( nodeWorld ) )
                     {
-                        pushNodeTransform(bodyInterface, JPH::EActivation::DontActivate, nodeWorld);
+                        pushNodeTransform( bodyInterface, JPH::EActivation::DontActivate, nodeWorld );
                         recordSyncState();
                     }
                     // Ragdoll and vehicle bodies are simulated as plain dynamic bodies for now
@@ -1716,7 +1745,7 @@ namespace Divide
 
             if (_motionType == JPH::EMotionType::Dynamic)
             {
-                pushNodeEditToDynamicBody(bodyInterface, nodeWorld);
+                pushNodeEditToDynamicBody( bodyInterface, nodeWorld );
             }
             else if (_motionType == JPH::EMotionType::Kinematic && simulatedStepUS > 0u)
             {
@@ -1755,16 +1784,16 @@ namespace Divide
         /// written back in this pass already carries the current generation.
         void writeBack(const JPH::BodyInterface& bodyInterface)
         {
-            if (!hasSceneNode())
+            if ( !hasSceneNode() )
             {
                 return;
             }
 
-            const bool ancestorSimulated = ancestorMovedBySimulation(_seenGeneration);
+            const bool ancestorSimulated = ancestorMovedBySimulation( _seenGeneration );
 
             if (!_syncRecorded)
             {
-                if (writeBodyPoseToNode(bodyInterface))
+                if ( writeBodyPoseToNode( bodyInterface ) )
                 {
                     _movedGeneration = *_writeBackGeneration;
                 }
@@ -1787,7 +1816,7 @@ namespace Divide
                 return;
             }
 
-            if (writeBodyPoseToNode(bodyInterface))
+            if ( writeBodyPoseToNode( bodyInterface ) )
             {
                 _movedGeneration = *_writeBackGeneration;
             }
@@ -1800,14 +1829,15 @@ namespace Divide
             if (_testNode._active)
             {
                 U32 depth = 0u;
-                for (const PhysicsAssetJolt* ancestor = _testNode._parent; ancestor != nullptr; ancestor = ancestor->_testNode._parent)
+                for ( const PhysicsAssetJolt* ancestor = _testNode._parent; ancestor != nullptr;
+                      ancestor                         = ancestor->_testNode._parent )
                 {
                     ++depth;
                 }
                 return depth;
             }
 #endif
-            return SceneDepth(*getParent().parentSGN());
+            return SceneDepth( *getParent().parentSGN() );
         }
 
         [[nodiscard]] bool isValid() const noexcept { return _physicsSystem != nullptr && !_bodyID.IsInvalid(); }
@@ -1819,12 +1849,12 @@ namespace Divide
 
         void resetSimulationState() override
         {
-            if (!isValid())
+            if ( !isValid() )
             {
                 return;
             }
 
-            if (_terrainCollider)
+            if ( _terrainCollider )
             {
                 // The validated sync suspends an invalid restored pose instead of moving the heightfield to it
                 syncShapeFromSceneNode();
@@ -1832,26 +1862,28 @@ namespace Divide
             }
 
             TransformValues nodeWorld{};
-            if (!pendingNodeWorld(nodeWorld))
+            if ( !pendingNodeWorld( nodeWorld ) )
             {
                 return;
             }
 
             _movedGeneration = 0u;
-            _seenGeneration = *_writeBackGeneration;
+            _seenGeneration  = *_writeBackGeneration;
 
             JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
-            const bool dynamic = _motionType == JPH::EMotionType::Dynamic;
-            _poseCacheValid = false;
-            pushNodeTransform(bodyInterface, dynamic && _inWorld ? JPH::EActivation::Activate : JPH::EActivation::DontActivate, nodeWorld);
-            if (_motionType != JPH::EMotionType::Static)
+            const bool          dynamic       = _motionType == JPH::EMotionType::Dynamic;
+            _poseCacheValid                   = false;
+            pushNodeTransform( bodyInterface,
+                               dynamic && _inWorld ? JPH::EActivation::Activate : JPH::EActivation::DontActivate,
+                               nodeWorld );
+            if ( _motionType != JPH::EMotionType::Static )
             {
-                bodyInterface.SetLinearAndAngularVelocity(_bodyID, JPH::Vec3::sZero(), JPH::Vec3::sZero());
+                bodyInterface.SetLinearAndAngularVelocity( _bodyID, JPH::Vec3::sZero(), JPH::Vec3::sZero() );
             }
-            if (_group != PhysicsGroup::GROUP_IGNORE && _sceneActive && getParent().parentSGN() != nullptr)
+            if ( _group != PhysicsGroup::GROUP_IGNORE && _sceneActive && getParent().parentSGN() != nullptr )
             {
-                pushNodeShape(bodyInterface, nodeWorld._scale);
-                updateWorldMembership(bodyInterface);
+                pushNodeShape( bodyInterface, nodeWorld._scale );
+                updateWorldMembership( bodyInterface );
             }
             recordSyncState();
         }
@@ -1869,7 +1901,6 @@ namespace Divide
             return node != nullptr && node->get<TransformComponent>() != nullptr;
         }
 
-        /// Pending world pose of the node; false when the body has no node to follow
         [[nodiscard]] bool pendingNodeWorld(TransformValues& worldOut) const
         {
 #if defined(ENABLE_UNIT_TESTING)
@@ -2356,21 +2387,21 @@ namespace Divide
         /// Stands in for the scene node in tests: the node's local pose under a fixed parent world pose or under another test body's node
         struct TestNode
         {
-            TransformValues _local{};
-            TransformValues _parentWorld{};
+            TransformValues   _local{};
+            TransformValues   _parentWorld{};
             PhysicsAssetJolt* _parent = nullptr;
-            bool _active = false;
+            bool              _active = false;
         };
         TestNode _testNode;
 
         [[nodiscard]] TransformValues testParentWorld() const
         {
-            if (_testNode._parent == nullptr)
+            if ( _testNode._parent == nullptr )
             {
                 return _testNode._parentWorld;
             }
             TransformValues parentWorld{};
-            return _testNode._parent->pendingNodeWorld(parentWorld) ? parentWorld : TransformValues{};
+            return _testNode._parent->pendingNodeWorld( parentWorld ) ? parentWorld : TransformValues{};
         }
 
         bool _testPoseActive = false;
@@ -2652,40 +2683,41 @@ namespace Divide
             if (_testNode._active)
             {
                 const TransformValues parentWorld = _testNode.parentWorld();
-                world = ComposeWorldTransform(_testNode._local, &parentWorld, false);
-                hasPose = true;
+                world                             = ComposeWorldTransform( _testNode._local, &parentWorld, false );
+                hasPose                           = true;
             }
             else
 #endif
             {
-                const SceneGraphNode* node = getParent().parentSGN();
+                const SceneGraphNode*     node  = getParent().parentSGN();
                 const TransformComponent* tComp = node != nullptr ? node->get<TransformComponent>() : nullptr;
-                if (tComp != nullptr)
+                if ( tComp != nullptr )
                 {
-                    world = PendingWorldTransform(*tComp);
+                    world   = PendingWorldTransform( *tComp );
                     hasPose = true;
                 }
             }
 
-            if (hasPose && IsFinite(world._translation))
+            if ( hasPose && IsFinite( world._translation ) )
             {
-                _character->SetRotation(CharacterRotation(_settings, world._orientation));
-                _character->SetPosition(toJoltVec3(world._translation));
+                _character->SetRotation( CharacterRotation( _settings, world._orientation ) );
+                _character->SetPosition( toJoltVec3( world._translation ) );
                 _lastPosition = world._translation;
                 // The node already holds this position; writing it back would only add round-trip noise
                 _writtenPosition = world._translation;
             }
 
-            _character->SetLinearVelocity(JPH::Vec3::sZero());
+            _character->SetLinearVelocity( JPH::Vec3::sZero() );
             _movedByNode = false;
             refreshContacts();
-            publishState(float3{}, CharacterGroundState::IN_AIR, float3{}, float3{}, 0.f);
+            publishState( float3{}, CharacterGroundState::IN_AIR, float3{}, float3{}, 0.f );
         }
 
-        /// Applies sanitized settings; a shape the world has no room for is rejected until the requested settings change
+        /// Applies sanitized settings. A shape the world has no room for is rejected and tried again at every later sync
+        /// until it fits or the request changes, so a blocked stand-up completes once the way is clear.
         void applySettings(const PhysicsCharacterSettings& requested)
         {
-            if (requested == _requestedSettings)
+            if (requested == _requestedSettings && SameCharacterShape(requested, _settings))
             {
                 return;
             }
@@ -2751,9 +2783,16 @@ namespace Divide
                 _character->SetRotation(CharacterRotation(requested, *nodeOrientation));
             }
 
-            const JPH::ShapeRefC shape = CreateCharacterShape(requested, 1.f);
+            // A blocked stand-up retries every frame start: build the candidates once per requested shape
+            if (_candidateShape == nullptr || !SameCharacterShape(requested, _candidateSettings))
+            {
+                _candidateShape = CreateCharacterShape(requested, 1.f);
+                _candidateInnerShape = CreateCharacterShape(requested, Config::Physics::CHARACTER_INNER_BODY_FRACTION);
+                _candidateSettings = requested;
+            }
+
             const F32 maxPenetration = 1.5f * _backend._physicsSystem->GetPhysicsSettings().mPenetrationSlop;
-            if (!_character->SetShape(shape.GetPtr(), maxPenetration,
+            if (!_character->SetShape(_candidateShape.GetPtr(), maxPenetration,
                                       _backend._physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::MOVING),
                                       _backend._physicsSystem->GetDefaultLayerFilter(Layers::MOVING),
                                       {}, {}, *_backend._allocator))
@@ -2762,7 +2801,9 @@ namespace Divide
                 return false;
             }
 
-            _character->SetInnerBodyShape(CreateCharacterShape(requested, Config::Physics::CHARACTER_INNER_BODY_FRACTION).GetPtr());
+            _character->SetInnerBodyShape(_candidateInnerShape.GetPtr());
+            _candidateShape = nullptr;
+            _candidateInnerShape = nullptr;
             return true;
         }
 
@@ -2947,8 +2988,10 @@ namespace Divide
         };
         TestNode _testNode;
 
-        /// Jolt's own position, not the cached _lastPosition
-        [[nodiscard]] float3 joltPosition() const { return fromJoltVec3(_character->GetPosition()); }
+        [[nodiscard]] float3 joltPosition() const
+        {
+            return fromJoltVec3( _character->GetPosition() );
+        }
 #endif
 
         [[nodiscard]] bool isSupported() const noexcept { return _character->IsSupported(); }
@@ -3007,10 +3050,15 @@ namespace Divide
 
         PhysicsJolt& _backend;
         JPH::Ref<JPH::CharacterVirtual> _character;
+        /// Candidate shapes of a rejected request, kept so each retry reuses them instead of allocating
+        JPH::ShapeRefC _candidateShape;
+        JPH::ShapeRefC _candidateInnerShape;
         /// Settings in effect; the shape fields lag the request while a shape change is rejected
         PhysicsCharacterSettings _settings;
-        /// Last sanitized request, so a rejected shape is not retried until the request changes
+        /// Last sanitized request; its shape differs from _settings only while the shape is rejected
         PhysicsCharacterSettings _requestedSettings;
+        /// The shape fields _candidateShape was built from
+        PhysicsCharacterSettings _candidateSettings;
         /// Where the controller last left the character, in world space
         float3 _lastPosition;
         /// The position last written into the node
@@ -3048,11 +3096,14 @@ namespace Divide
         _maxBodies = ClampCapacity("maxBodies", physicsConfig.maxBodies);
         _maxBodyPairs = ClampCapacity("maxBodyPairs", physicsConfig.maxBodyPairs);
         _maxContactConstraints = ClampCapacity("maxContactConstraints", physicsConfig.maxContactConstraints);
-        _tempAllocatorMiB = 10u;
-        _allocator = std::make_unique<JPH::TempAllocatorImpl>(Bytes::Mega(_tempAllocatorMiB));
+        const size_t scratchBytes = StepScratchBytes( _maxBodies, _maxContactConstraints );
+        _tempAllocatorMiB = to_U32( scratchBytes / Bytes::Mega<size_t>( 1u ) );
+        // Joints and characters have no configured limit. If they outgrow the block, the heap takes over instead of
+        // Jolt aborting.
+        _allocator = std::make_unique<JPH::TempAllocatorImplWithMallocFallback>( to_U32( scratchBytes ) );
 
-        // hardware_concurrency() may return 0; never underflow the worker count.
-        const U32 hwThreads = std::max(2u, std::thread::hardware_concurrency());
+        // At least one worker, also on a single core
+        const U32 hwThreads = std::max(2u, Runtime::logicalCoreCount());
         _threadPool = std::make_unique<JPH::JobSystemThreadPool>(JPH::cMaxPhysicsJobs,
                                                                  JPH::cMaxPhysicsBarriers,
                                                                  to_I32(hwThreads - 1u));
@@ -3175,7 +3226,7 @@ namespace Divide
                 continue;
             }
 
-            _writeBackOrder.push_back({ asset, bodyID, asset->writeBackDepth() });
+            _writeBackOrder.push_back( { asset, bodyID, asset->writeBackDepth() } );
         }
 
         // Parents first, so each child converts against its parent's already written-back pose.
@@ -5330,6 +5381,8 @@ namespace Divide
         const F32 tickSeconds = Time::MicrosecondsToSeconds<F32>(setup._tickUS);
         result._maxHeight = setup._start.y;
         U32 tickIndex = 0u;
+        // Frame starts sync settings; only the harness's post-change ticks need it
+        bool resyncSettings = false;
         const auto runTicks = [&](const U32 ticks)
         {
             for (U32 tick = 0u; tick < ticks; ++tick, ++tickIndex)
@@ -5358,6 +5411,10 @@ namespace Divide
                 {
                     character->syncPoseFromSceneNode();
                 }
+                if (resyncSettings)
+                {
+                    character->syncSettings();
+                }
                 backend.frameStartedInternal(setup._tickUS);
                 if (setup._sceneNode)
                 {
@@ -5382,29 +5439,29 @@ namespace Divide
         }
         runTicks(setup._ticks);
 
-        if (setup._resetToStart && setup._sceneNode)
+        if ( setup._resetToStart && setup._sceneNode )
         {
-            result._positionBeforeReset = character->position();
-            result._velocityBeforeReset = controller->velocity();
+            result._positionBeforeReset    = character->position();
+            result._velocityBeforeReset    = controller->velocity();
             result._groundStateBeforeReset = controller->groundState();
 
-            // The start is a world position; the node stores it relative to its parent
-            const float3 startLocal = setup._start - character->_testNode.parentWorld()._translation;
+            const float3 startLocal                  = setup._start - character->_testNode.parentWorld()._translation;
             character->_testNode._local._translation = startLocal;
             character->resetSimulationState();
-            result._positionAfterReset = character->joltPosition();
-            result._velocityAfterReset = controller->velocity();
-            result._groundStateAfterReset = controller->groundState();
-            result._groundNormalAfterReset = controller->groundNormal();
-            result._groundVelocityAfterReset = controller->groundVelocity();
+            result._positionAfterReset          = character->joltPosition();
+            result._velocityAfterReset          = controller->velocity();
+            result._groundStateAfterReset       = controller->groundState();
+            result._groundNormalAfterReset      = controller->groundNormal();
+            result._groundVelocityAfterReset    = controller->groundVelocity();
             result._submergedFractionAfterReset = controller->submergedFraction();
 
             const U32 teleportsBefore = character->_testNode._teleports;
             character->syncPoseFromSceneNode();
             result._teleportsAfterReset = character->_testNode._teleports - teleportsBefore;
             character->writeBack();
-            result._nodeAfterReset = character->_testNode.parentWorld()._translation + character->_testNode._local._translation;
-            result._writeBackMovedNodeAfterReset = !(character->_testNode._local._translation == startLocal);
+            result._nodeAfterReset =
+                character->_testNode.parentWorld()._translation + character->_testNode._local._translation;
+            result._writeBackMovedNodeAfterReset = !( character->_testNode._local._translation == startLocal );
         }
 
         if (setup._teleport)
@@ -5426,6 +5483,13 @@ namespace Divide
         {
             controller->settings(setup._changedSettings);
             character->syncSettings();
+        }
+        if (setup._removeLastBoxAfterChange && !boxIDs.empty())
+        {
+            bodies.RemoveBody(boxIDs.back());
+            bodies.DestroyBody(boxIDs.back());
+            boxIDs.pop_back();
+            resyncSettings = true;
         }
         if (setup._recreateAfterChange)
         {
@@ -5575,177 +5639,192 @@ namespace Divide
         return result;
     }
 
-    PhysicsJoltRayTestAccess::SimulationResetProbe PhysicsJoltRayTestAccess::probeSimulationReset(PhysicsJolt& backend, const SimulationResetSetup& setup)
+    PhysicsJoltRayTestAccess::SimulationResetProbe PhysicsJoltRayTestAccess::ProbeSimulationReset(
+        PhysicsJolt&                backend,
+        const SimulationResetSetup& setup )
     {
         SimulationResetProbe result;
-        if (backend._physicsSystem == nullptr)
+        if ( backend._physicsSystem == nullptr )
         {
             return result;
         }
 
-        JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
-        const U32 bodyCount = setup._withChild ? 2u : 1u;
+        JPH::BodyInterface& bodies    = backend._physicsSystem->GetBodyInterface();
+        const U32           bodyCount = setup._withChild ? 2u : 1u;
 
-        ECS::ECSEngine engine;
-        vector<ECS::EntityId> entityIds;
+        ECS::ECSEngine                                   engine;
+        vector<ECS::EntityId>                            entityIds;
         std::array<std::unique_ptr<PhysicsAssetJolt>, 2> assets;
         SCOPE_EXIT
         {
-            for (auto it = assets.rbegin(); it != assets.rend(); ++it)
+            for ( auto it = assets.rbegin(); it != assets.rend(); ++it )
             {
                 it->reset();
             }
-            for (const ECS::EntityId entityId : entityIds)
+            backend.resetSimulationState();
+            for ( const ECS::EntityId entityId : entityIds )
             {
-                engine.GetEntityManager()->DestroyAndRemoveEntity(entityId);
+                engine.GetEntityManager()->DestroyAndRemoveEntity( entityId );
             }
         };
 
-        const JPH::ShapeRefC shape = new JPH::BoxShape(JPH::Vec3::sReplicate(0.5f));
-        const BoundingBox localBounds{ float3{ -0.5f, -0.5f, -0.5f }, float3{ 0.5f, 0.5f, 0.5f } };
+        const JPH::ShapeRefC           shape = new JPH::BoxShape( JPH::Vec3::sReplicate( 0.5f ) );
+        const BoundingBox              localBounds{ float3{ -0.5f, -0.5f, -0.5f }, float3{ 0.5f, 0.5f, 0.5f } };
         std::array<TransformValues, 2> defaultLocals{};
         defaultLocals[0]._translation = setup._start;
         defaultLocals[1]._translation = setup._childOffset;
 
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
-            entityIds.push_back(engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>());
-            auto* rigidBody = engine.GetComponentManager()->AddComponent<RigidBodyComponent>(entityIds.back(), nullptr, backend.context());
-            if (rigidBody == nullptr)
+            entityIds.push_back( engine.GetEntityManager()->CreateEntity<TickPoseHarnessEntity>() );
+            auto* rigidBody = engine.GetComponentManager()->AddComponent<RigidBodyComponent>( entityIds.back(),
+                                                                                              nullptr,
+                                                                                              backend.context() );
+            if ( rigidBody == nullptr )
             {
                 return result;
             }
 
             TransformValues parentWorld{};
-            if (i == 1u)
+            if ( i == 1u )
             {
-                auto parentFound = assets[0]->pendingNodeWorld(parentWorld);
-                DIVIDE_UNUSED(parentFound);
+                auto parentFound = assets[0]->pendingNodeWorld( parentWorld );
+                DIVIDE_UNUSED( parentFound );
             }
-            const TransformValues world = ComposeWorldTransform(defaultLocals[i], &parentWorld, false);
+            const TransformValues world = ComposeWorldTransform( defaultLocals[i], &parentWorld, false );
 
-            JPH::BodyCreationSettings settings(shape.GetPtr(), toJoltVec3(world._translation), toJoltQuat(world._orientation),
-                                               JPH::EMotionType::Dynamic, Layers::MOVING);
-            settings.mLinearDamping = 0.f;
+            JPH::BodyCreationSettings settings( shape.GetPtr(),
+                                                toJoltVec3( world._translation ),
+                                                toJoltQuat( world._orientation ),
+                                                JPH::EMotionType::Dynamic,
+                                                Layers::MOVING );
+            settings.mLinearDamping  = 0.f;
             settings.mAngularDamping = 0.f;
-            settings.mAngularVelocity = JPH::Vec3(setup._angularVelocity.x, setup._angularVelocity.y, setup._angularVelocity.z);
-            const JPH::BodyID bodyID = bodies.CreateAndAddBody(settings, JPH::EActivation::Activate);
-            if (bodyID.IsInvalid())
+            settings.mAngularVelocity =
+                JPH::Vec3( setup._angularVelocity.x, setup._angularVelocity.y, setup._angularVelocity.z );
+            const JPH::BodyID bodyID = bodies.CreateAndAddBody( settings, JPH::EActivation::Activate );
+            if ( bodyID.IsInvalid() )
             {
                 return result;
             }
 
-            assets[i].reset(new PhysicsAssetJolt(*rigidBody, backend, *backend._physicsSystem, backend._wakeScratch,
-                                                 backend._writeBackGeneration, bodyID, world, localBounds, JPH::ShapeRefC{}));
+            assets[i] = std::make_unique<PhysicsAssetJolt>( *rigidBody,                   //parent
+                                                            backend,                      //metrics
+                                                            *backend._physicsSystem,      //physicsSystem
+                                                            backend._wakeScratch,         //wakeScratch
+                                                            backend._writeBackGeneration, //writeBackGeneration
+                                                            bodyID,                       //bodyID
+                                                            world,                        //worldTransform
+                                                            localBounds,                  //localBounds
+                                                            JPH::ShapeRefC{} );           //cookedStaticShape
             PhysicsAssetJolt& asset = *assets[i];
-            bodies.SetUserData(bodyID, reinterpret_cast<JPH::uint64>(&asset));
+            bodies.SetUserData( bodyID, reinterpret_cast<JPH::uint64>( &asset ) );
             asset._testNode._active = true;
-            asset._testNode._local = defaultLocals[i];
+            asset._testNode._local  = defaultLocals[i];
             asset._testNode._parent = i == 1u ? assets[0].get() : nullptr;
-            asset.physicsCollisionGroup(PhysicsGroup::GROUP_DYNAMIC);
+            asset.physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
         }
         backend._physicsSystem->OptimizeBroadPhase();
 
-        const auto position = [&](const U32 index)
+        const auto position = [&bodies, &assets]( const U32 index )
         {
-            const JPH::RVec3 value = bodies.GetPosition(assets[index]->_bodyID);
-            return float3{ to_F32(value.GetX()), to_F32(value.GetY()), to_F32(value.GetZ()) };
+            const JPH::RVec3 value = bodies.GetPosition( assets[index]->_bodyID );
+            return float3{ to_F32( value.GetX() ), to_F32( value.GetY() ), to_F32( value.GetZ() ) };
         };
-        const auto toFloat3 = [](const JPH::Vec3 value)
+        const auto toFloat3 = []( const JPH::Vec3 value )
         {
             return float3{ value.GetX(), value.GetY(), value.GetZ() };
         };
-        const auto syncAll = [&]()
+        const auto syncAll = [&assets, &setup, bodyCount]()
         {
-            for (U32 i = 0u; i < bodyCount; ++i)
+            for ( U32 i = 0u; i < bodyCount; ++i )
             {
-                assets[i]->syncPoseFromSceneNode(setup._tickUS);
+                assets[i]->syncPoseFromSceneNode( setup._tickUS );
             }
         };
-        const auto tick = [&]()
+        const auto tick = [&syncAll, &backend, &setup]()
         {
             syncAll();
-            backend.frameStartedInternal(setup._tickUS);
-            backend.frameEndedInternal(setup._tickUS);
+            backend.frameStartedInternal( setup._tickUS );
+            backend.frameEndedInternal( setup._tickUS );
         };
 
-        if (setup._ticksAfterReset == 0u)
+        if ( setup._ticksAfterReset == 0u )
         {
-            for (U32 i = 0u; i < bodyCount; ++i)
+            for ( U32 i = 0u; i < bodyCount; ++i )
             {
-                result._bodies[i]._referenceAfterRun = position(i);
+                result._bodies[i]._referenceAfterRun = position( i );
             }
         }
-        for (U32 tickIndex = 1u; tickIndex <= setup._ticksBeforeReset; ++tickIndex)
+        for ( U32 tickIndex = 1u; tickIndex <= setup._ticksBeforeReset; ++tickIndex )
         {
             tick();
-            if (tickIndex == setup._ticksAfterReset)
+            if ( tickIndex == setup._ticksAfterReset )
             {
-                for (U32 i = 0u; i < bodyCount; ++i)
+                for ( U32 i = 0u; i < bodyCount; ++i )
                 {
-                    result._bodies[i]._referenceAfterRun = position(i);
+                    result._bodies[i]._referenceAfterRun = position( i );
                 }
             }
         }
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
-            result._bodies[i]._positionAfterFall = position(i);
-            result._bodies[i]._linearVelocityAfterFall = toFloat3(bodies.GetLinearVelocity(assets[i]->_bodyID));
-            result._bodies[i]._angularVelocityAfterFall = toFloat3(bodies.GetAngularVelocity(assets[i]->_bodyID));
+            result._bodies[i]._positionAfterFall        = position( i );
+            result._bodies[i]._linearVelocityAfterFall  = toFloat3( bodies.GetLinearVelocity( assets[i]->_bodyID ) );
+            result._bodies[i]._angularVelocityAfterFall = toFloat3( bodies.GetAngularVelocity( assets[i]->_bodyID ) );
         }
 
-        // The scene restores the nodes' default transforms before resetting anything
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
             assets[i]->_testNode._local = defaultLocals[i];
         }
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
             TransformValues nodeWorld{};
-            auto nodeFound = assets[i]->pendingNodeWorld(nodeWorld);
-            DIVIDE_UNUSED(nodeFound);
+            auto            nodeFound = assets[i]->pendingNodeWorld( nodeWorld );
+            DIVIDE_UNUSED( nodeFound );
             result._bodies[i]._nodeWorld = nodeWorld._translation;
         }
 
-        const U32 rebasedBefore = backend._perfSyncRebased;
+        const U32 rebasedBefore    = backend._perfSyncRebased;
         const U32 teleportedBefore = backend._perfSyncTeleported;
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
             assets[i]->resetSimulationState();
         }
         backend.resetSimulationState();
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
-            SimulationResetBody& body = result._bodies[i];
-            const JPH::BodyID bodyID = assets[i]->_bodyID;
-            body._positionAfterReset = position(i);
-            body._linearVelocityAfterReset = toFloat3(bodies.GetLinearVelocity(bodyID));
-            body._angularVelocityAfterReset = toFloat3(bodies.GetAngularVelocity(bodyID));
-            body._activeAfterReset = bodies.IsActive(bodyID);
+            SimulationResetBody& body       = result._bodies[i];
+            const JPH::BodyID    bodyID     = assets[i]->_bodyID;
+            body._positionAfterReset        = position( i );
+            body._linearVelocityAfterReset  = toFloat3( bodies.GetLinearVelocity( bodyID ) );
+            body._angularVelocityAfterReset = toFloat3( bodies.GetAngularVelocity( bodyID ) );
+            body._activeAfterReset          = bodies.IsActive( bodyID );
         }
 
         const U32 writeBackBefore = backend._perfWriteBackApplied;
         syncAll();
         result._writeBackDuringSync = backend._perfWriteBackApplied - writeBackBefore;
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
-            result._bodies[i]._positionAfterSync = position(i);
+            result._bodies[i]._positionAfterSync  = position( i );
             result._bodies[i]._nodeLocalAfterSync = assets[i]->_testNode._local._translation;
         }
 
-        for (U32 tickIndex = 1u; tickIndex <= setup._ticksAfterReset; ++tickIndex)
+        for ( U32 tickIndex = 1u; tickIndex <= setup._ticksAfterReset; ++tickIndex )
         {
             tick();
         }
-        for (U32 i = 0u; i < bodyCount; ++i)
+        for ( U32 i = 0u; i < bodyCount; ++i )
         {
-            result._bodies[i]._positionAfterRun = position(i);
+            result._bodies[i]._positionAfterRun = position( i );
         }
 
-        result._syncRebased = backend._perfSyncRebased - rebasedBefore;
+        result._syncRebased    = backend._perfSyncRebased - rebasedBefore;
         result._syncTeleported = backend._perfSyncTeleported - teleportedBefore;
-        result._bodyCount = bodyCount;
-        result._valid = true;
+        result._bodyCount      = bodyCount;
+        result._valid          = true;
         return result;
     }
 #endif

@@ -61,8 +61,7 @@ public:
     [[nodiscard]] virtual U32 dynamicBodyHandle() const noexcept { return U32_MAX; }
     /// Bodies of an inactive (retained) scene leave the world until the scene is active again
     virtual void sceneActive(bool state);
-    /// The scene restored its nodes' default transforms. Puts the body on its node's pending pose with zero velocity,
-    /// awake when dynamic, and with the same sync bookkeeping as a body created there.
+    /// Puts the body on its node's pending pose, at rest and awake
     virtual void resetSimulationState();
 
     [[nodiscard]] RigidBodyComponent& getParent() const noexcept { return _parentComponent; }

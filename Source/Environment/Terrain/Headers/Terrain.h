@@ -50,14 +50,6 @@ T TER_COORD(T x, T y, T width) noexcept {
     return x + width * y;
 }
 
-enum class TerrainTextureChannel : U8 {
-    TEXTURE_RED_CHANNEL = 0,
-    TEXTURE_GREEN_CHANNEL = 1,
-    TEXTURE_BLUE_CHANNEL = 2,
-    TEXTURE_ALPHA_CHANNEL = 3,
-    COUNT
-};
-
 class Vegetation;
 class VertexBuffer;
 class TerrainChunk;
@@ -100,6 +92,19 @@ struct TessellationParams
                                                   std::string_view heightfieldFile,
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange, U64 rawHash, bool flipHeight );
+
+/// Where a coordinate in [0, 1] across the terrain falls between two neighbouring height samples of one axis
+struct TerrainHeightSample
+{
+    /// The first of the two samples
+    U32 _first = 0u;
+    /// The second sample's share of the height, in [0, 1]
+    F32 _blend = 0.f;
+};
+/// The samples the drawn surface blends at a coordinate. The shaders read the heights as a texture, whose samples lie at
+/// the centres of its texels, so sample i lies at (i + 0.5) / sampleCount. Past the outer centres this holds the edge's
+/// height, while the drawn surface falls towards the sampler's border, the lowest altitude.
+[[nodiscard]] TerrainHeightSample TerrainHeightSampleAt( F32 coordinate, U32 sampleCount ) noexcept;
 
 /// Source RAW sample for decoded-grid vertex (width, height). Reads the true edge; flipHeight maps rows without clamping.
 [[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;

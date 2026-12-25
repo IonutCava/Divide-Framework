@@ -85,13 +85,13 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
 
         refreshComponentCache();
-        for (CharacterControllerComponent* comp : _componentCache)
+        for ( CharacterControllerComponent* comp : _componentCache )
         {
-            if (PhysicsCharacter* character = CharacterControllerComponent::Attorney::character(*comp))
+            if ( PhysicsCharacter* character = CharacterControllerComponent::Attorney::character( *comp ) )
             {
                 character->resetSimulationState();
             }
-            CharacterControllerComponent::Attorney::resetPublishedState(*comp);
+            CharacterControllerComponent::Attorney::ResetPublishedState( *comp );
         }
     }
 }

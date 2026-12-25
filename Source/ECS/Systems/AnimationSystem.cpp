@@ -3,10 +3,8 @@
 #include "Headers/AnimationSystem.h"
 
 #include "Graphs/Headers/SceneGraphNode.h"
-#include "Graphs/Headers/SceneNode.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
-#include "Platform/Threading/Headers/SharedMutex.h"
 
 namespace Divide {
     AnimationSystem::AnimationSystem(ECS::ECSEngine& parentEngine, PlatformContext& context)
@@ -150,27 +148,9 @@ namespace Divide {
     void AnimationSystem::onSimulationBegin() noexcept
     {
         refreshComponentCache();
-        for (AnimationComponent* comp : _componentCache)
+        for ( AnimationComponent* comp : _componentCache )
         {
             comp->_simulationStartAnimationIndex = comp->animationIndex();
-        }
-    }
-
-    void AnimationSystem::installAnimationBounds( SceneGraphNode& node, const U32 animationIndex, const bool playInReverse )
-    {
-        if ( node.getNode().type() == SceneNodeType::TYPE_SUBMESH )
-        {
-            Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node.getNode<SubMesh>(), &node, animationIndex, false, playInReverse );
-        }
-
-        const SceneGraphNode::ChildContainer& children = node.getChildren();
-        SharedLock<SharedMutex> lock( children._lock );
-        for ( U32 i = 0u; i < children._count; ++i )
-        {
-            if ( children._data[i] != nullptr )
-            {
-                installAnimationBounds( *children._data[i], animationIndex, playInReverse );
-            }
         }
     }
 
@@ -179,21 +159,36 @@ namespace Divide {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         refreshComponentCache();
-        for (AnimationComponent* comp : _componentCache)
+        for ( AnimationComponent* comp : _componentCache )
         {
             // A component that had not started playing starts with the first animation, as PreUpdate does
-            const U32 startIndex = comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
-            if (comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex)
+            const U32 startIndex =
+                comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
+            if ( comp->animationIndex() != U32_MAX && comp->animationIndex() != startIndex )
             {
-                comp->playAnimation(startIndex);
-                // The AnimationChanged event is drained later, so install a computed restored box now
-                installAnimationBounds( *comp->parentSGN(), startIndex, comp->playInReverse() );
+                comp->playAnimation( startIndex );
             }
 
             // Every sibling is switched back by this loop, so a pending change must not fan out again
-            comp->_animationChangeIsLocal = comp->_animationStateChanged;
-            comp->_resyncAllSiblings = false;
-            comp->resetTimers(0.0);
+            comp->_animationChangeIsLocal = true;
+            comp->_resyncAllSiblings      = false;
+            comp->resetTimers( 0.0 );
+
+            // Bounds follow the restored clip now; the queued AnimationChanged would otherwise wait for a later tick
+            if ( comp->_animationStateChanged )
+            {
+                SceneGraphNode* node = comp->parentSGN();
+                if ( node != nullptr && node->getNode().type() == SceneNodeType::TYPE_SUBMESH )
+                {
+                    Attorney::SubMeshMeshSceneGraphNode::onAnimationChange( node->getNode<SubMesh>(),
+                                                                            node,
+                                                                            comp->_animationIndex,
+                                                                            false,
+                                                                            comp->_playInReverse );
+                }
+                comp->_animationStateChanged  = false;
+                comp->_animationChangeIsLocal = false;
+            }
         }
     }
 

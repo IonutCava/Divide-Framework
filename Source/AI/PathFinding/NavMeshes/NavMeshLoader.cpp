@@ -469,9 +469,10 @@ bool AddTransformedGeometry(NavModelData& outData,
         [](const VertexBuffer::Vertex& v) noexcept -> const float3& { return v._position; });
 }
 
-bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn)
+static bool CaptureSubtree( const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn, size_t pathHash )
 {
     DIVIDE_ASSERT(sgn != nullptr);
+    Util::Hash_combine( pathHash, sgn->nameHash() );
 
     const NavigationComponent* navComp = sgn->get<NavigationComponent>();
     if (navComp &&
@@ -562,6 +563,7 @@ bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot,
 
             NavGeometryEntry& entry = outSnapshot._entries.emplace_back();
             entry._detailLevel = MeshDetailLevel::MAXIMUM;
+            entry._nodePathHash = pathHash;
             entry._areaType = areaType;
             entry._worldMatrix = sgn->get<TransformComponent>()->getWorldMatrix();
             entry._positions.reserve(sourceVertices->size());
@@ -575,6 +577,7 @@ bool CaptureSceneSnapshot(const BoundingBox& box, NavSceneSnapshot& outSnapshot,
         {
             NavGeometryEntry& entry = outSnapshot._entries.emplace_back();
             entry._detailLevel = MeshDetailLevel::BOUNDINGBOX;
+            entry._nodePathHash = pathHash;
             entry._areaType = areaType;
             entry._boxPoints = box.getPoints();
         }
@@ -594,12 +597,71 @@ next: // although labels are bad, skipping here using them is the easiest soluti
     for (U32 i = 0u; i < childCount; ++i)
     {
         SceneGraphNode* child = children._data[i];
-        if (!CaptureSceneSnapshot(child->get<BoundsComponent>()->getBoundingBox(), outSnapshot, child))
+        if ( !CaptureSubtree( child->get<BoundsComponent>()->getBoundingBox(), outSnapshot, child, pathHash ) )
         {
             return false;
         }
     }
 
+    return true;
+}
+
+void NavSceneSnapshot::sortByNodePath()
+{
+    // Parallel scene loading can change sibling order. The cache hashes the flattened geometry in order.
+    std::ranges::sort( _entries, []( const NavGeometryEntry& a, const NavGeometryEntry& b )
+    {
+        if ( a._nodePathHash != b._nodePathHash )
+        {
+            return a._nodePathHash < b._nodePathHash;
+        }
+
+        // Generated siblings may share a name. Compare only the geometry used by BuildModelData.
+        if ( a._detailLevel != b._detailLevel )
+        {
+            return a._detailLevel < b._detailLevel;
+        }
+        if ( a._areaType != b._areaType )
+        {
+            return a._areaType < b._areaType;
+        }
+        const auto compareTriples = []( const auto& lhs, const auto& rhs )
+        {
+            if ( lhs.size() != rhs.size() )
+            {
+                return lhs.size() < rhs.size() ? -1 : 1;
+            }
+            for ( size_t i = 0u; i < lhs.size(); ++i )
+            {
+                const I32 order = std::memcmp( lhs[i]._v, rhs[i]._v, 3u * sizeof( lhs[i].x ) );
+                if ( order != 0 )
+                {
+                    return order;
+                }
+            }
+            return 0;
+        };
+        if ( a._detailLevel == MeshDetailLevel::BOUNDINGBOX )
+        {
+            return compareTriples( a._boxPoints, b._boxPoints ) < 0;
+        }
+        const I32 transform = std::memcmp( a._worldMatrix.mat, b._worldMatrix.mat, sizeof( a._worldMatrix.mat ) );
+        if ( transform != 0 )
+        {
+            return transform < 0;
+        }
+        const I32 positions = compareTriples( a._positions, b._positions );
+        return positions != 0 ? positions < 0 : compareTriples( a._triangles, b._triangles ) < 0;
+    } );
+}
+
+bool CaptureSceneSnapshot( const BoundingBox& box, NavSceneSnapshot& outSnapshot, SceneGraphNode* sgn )
+{
+    if ( !CaptureSubtree( box, outSnapshot, sgn, 0u ) )
+    {
+        return false;
+    }
+    outSnapshot.sortByNodePath();
     return true;
 }
 

@@ -36,6 +36,7 @@
 #include "PhysicsRayQueryScratch.h"
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 
 #include <concepts>
 
@@ -105,6 +106,23 @@ enum class PhysicsDragMode : U8
         std::max(std::abs(localHalfExtent.y * worldScale.y), minHalfExtent),
         std::max(std::abs(localHalfExtent.z * worldScale.z), minHalfExtent)
     };
+}
+
+/// Local bounds for a quad collider: the quad's bounds without their +Z depth margin. The margin is in local units,
+/// so on a large quad it would lift the collider's top well above the rendered surface.
+[[nodiscard]] inline BoundingBox QuadColliderBounds(BoundingBox localBounds, const F32 depthMargin) noexcept
+{
+    localBounds._max.z = std::max(localBounds._min.z, localBounds._max.z - depthMargin);
+    return localBounds;
+}
+
+/// Collider shape offset from the body origin: the local bounds centre scaled by the (possibly mirrored) world scale,
+/// so mirrored offsets stay mirrored. Returns false when the scaled offset is within minOffset on every axis. The test
+/// runs after scaling because a large scale turns a negligible local offset into a visible one.
+[[nodiscard]] inline bool ScaledShapeOffset(const float3& localCenter, const float3& worldScale, const F32 minOffset, float3& offsetOut) noexcept
+{
+    offsetOut = float3{ localCenter.x * worldScale.x, localCenter.y * worldScale.y, localCenter.z * worldScale.z };
+    return std::abs(offsetOut.x) > minOffset || std::abs(offsetOut.y) > minOffset || std::abs(offsetOut.z) > minOffset;
 }
 
 /// Pose comparison tolerance at a world position: 1 mm near the origin, growing with distance because a
@@ -239,8 +257,9 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual bool destroyPhysicsScene(const Scene& scene) = 0;
     /// Applies the active scene's settings to the shared world. Backends sanitize before use.
     virtual void applySceneSettings(const PhysicsSceneSettings& settings) = 0;
-    /// After the per-body resets of a simulation reset: drops world-level bookkeeping that carries simulated state
-    virtual void resetSimulationState() {}
+    virtual void resetSimulationState()
+    {
+    }
 
     virtual void frameStartedInternal( const U64 deltaTimeGameUS ) = 0;
     virtual void frameEndedInternal( const U64 deltaTimeGameUS ) = 0;

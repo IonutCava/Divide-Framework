@@ -90,11 +90,14 @@ namespace XML
         struct SerializerContext
         {
             mutable Document _document{ KeyCase::INSENSITIVE };
+            // Optional baseline for sparse settings. The owner keeps the document alive through the write.
+            Node _defaults;
             string _rootNodeName;
             string _fileName;
             ResourcePath _filePath;
 
             [[nodiscard]] bool read( const ResourcePath& filePath, const char* fileName, std::string_view rootNodeName );
+            [[nodiscard]] bool readOverrides( const ResourcePath& directory, const char* fileName );
             [[nodiscard]] bool write( const ResourcePath& filePath, const char* fileName ) const;
 
             [[nodiscard]] Node rootNode() const noexcept;
@@ -121,14 +124,22 @@ namespace XML
             void put( const std::string_view memberPath, const T& value ) const
             {
                 FormattedValue buffer{};
-                EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setText( TextOf( value, buffer ) );
+                const std::string_view text = TextOf( value, buffer );
+                if ( const Node baseline = FindMemberPath( _defaults, memberPath ); !baseline || baseline.text() != text )
+                {
+                    EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setText( text );
+                }
             }
 
             template<typename T>
             void putAttribute( const std::string_view memberPath, const std::string_view attributeName, const T& value ) const
             {
                 FormattedValue buffer{};
-                EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setAttribute( attributeName, TextOf( value, buffer ) );
+                const std::string_view text = TextOf( value, buffer );
+                if ( FindMemberPath( _defaults, memberPath ).attribute( attributeName ) != text )
+                {
+                    EnsureMemberPath( _document.root().ensureChild( _rootNodeName ), memberPath ).setAttribute( attributeName, text );
+                }
             }
         };
     }
@@ -178,13 +189,30 @@ namespace XML
         string _fileName;
         string _backupSource;
         string _progressMessage;
+        /// The scene graph node in the file, or -1
+        I64 _nodeGUID{ -1 };
+        /// TransformEdit::FileID of the transform in the file, or 0 without one
+        U64 _transformFileID{ 0u };
         Backup _backup{ Backup::NONE };
+    };
+
+    /// A scene graph node whose file was written, for it or for another node with the same file name
+    struct WrittenNode
+    {
+        I64 _guid{ -1 };
+        /// FileSnapshot::_transformFileID of what the file has now. If several nodes have the same file name, the last write wins
+        U64 _transformFileID{ 0u };
+
+        [[nodiscard]] bool operator==( const WrittenNode& ) const = default;
     };
 
     struct SaveSnapshot
     {
         vector<ResourcePath> _directories;
         vector<FileSnapshot> _files;
+        /// The nodes whose files writeSnapshot has written, sorted by GUID. A skipped file does not count. Outlives the
+        /// snapshot for whoever collected it. Read it only after the write ended
+        std::shared_ptr<vector<WrittenNode>> _writtenNodes = std::make_shared<vector<WrittenNode>>();
     };
 
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each

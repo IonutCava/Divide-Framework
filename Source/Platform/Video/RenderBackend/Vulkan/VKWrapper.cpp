@@ -11,6 +11,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/TaskPool.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 
@@ -26,6 +27,7 @@
 #include "Platform/Video/Headers/DepthConvention.h"
 #include "Platform/Video/Shaders/Headers/SampledImageResolver.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
 #include "Buffers/Headers/vkRenderTarget.h"
@@ -224,10 +226,7 @@ namespace Divide
 {
     std::atomic_bool g_enableVMADebugLogging{ false };
 
-    static PFN_vkCmdSetColorBlendEnableEXT   vkCmdSetColorBlendEnableEXT   = VK_NULL_HANDLE;
-    static PFN_vkCmdSetColorBlendEquationEXT vkCmdSetColorBlendEquationEXT = VK_NULL_HANDLE;
-    static PFN_vkCmdSetColorWriteMaskEXT     vkCmdSetColorWriteMaskEXT     = VK_NULL_HANDLE;
-    static PFN_vkCmdPushDescriptorSetKHR     vkCmdPushDescriptorSetKHR     = VK_NULL_HANDLE;
+    static PFN_vkCmdPushDescriptorSetKHR vkCmdPushDescriptorSetKHR = VK_NULL_HANDLE;
 
     static PFN_vkGetDescriptorSetLayoutSizeEXT              vkGetDescriptorSetLayoutSizeEXT              = VK_NULL_HANDLE;
     static PFN_vkGetDescriptorSetLayoutBindingOffsetEXT     vkGetDescriptorSetLayoutBindingOffsetEXT     = VK_NULL_HANDLE;
@@ -406,6 +405,87 @@ namespace Divide
         }
     }
 
+    enum class PendingBuildState : U8
+    {
+        IDLE = 0u,
+        BUILDING,
+        RESULT_READY
+    };
+
+    /// Everything a worker thread needs to build one graphics pipeline, copied so the render thread can move on
+    struct PendingPipelineBuild
+    {
+        VKPipelineCacheKey            _key{};
+        PipelineBuilder               _builder{};
+        VertexInputDescription        _vertexDescription{};
+        VkPipelineRenderingCreateInfo _renderInfo{};
+        std::array<VkFormat, to_base( RTColourAttachmentSlot::COUNT )> _colourFormats{};
+        /// Copied so a finished build can be named after its program has gone
+        Str<256>                       _programName;
+        VkPipeline                     _pipeline{ VK_NULL_HANDLE };
+        std::atomic<PendingBuildState> _state{ PendingBuildState::IDLE };
+        std::atomic_bool               _workerActive{ false };
+
+        void resetForReuse() noexcept
+        {
+            _key     = {};
+            _builder = {};
+            _vertexDescription.bindings.clear();
+            _vertexDescription.attributes.clear();
+            _vertexDescription.flags = 0u;
+            _renderInfo              = {};
+            _colourFormats.fill( VK_FORMAT_UNDEFINED );
+            _programName.clear();
+            _pipeline = VK_NULL_HANDLE;
+            _state.store( PendingBuildState::IDLE, std::memory_order_relaxed );
+            _workerActive.store( false, std::memory_order_relaxed );
+        }
+    };
+
+    /// Fixed-capacity slot pool allocated once at API init so deferred pipeline builds never heap-allocate during frames
+    struct PendingPipelineBuildPool
+    {
+        static constexpr size_t CAPACITY = Config::Vulkan::MAX_PENDING_PIPELINE_BUILDS;
+
+        std::array<PendingPipelineBuild, CAPACITY> _slots{};
+        fixed_vector<U16, CAPACITY, false>         _freeSlots;
+        fixed_vector<U16, CAPACITY, false>         _activeSlots;
+        fixed_vector<U16, CAPACITY, false>         _abandonedSlots;
+
+        PendingPipelineBuildPool() noexcept
+        {
+            // Pop from the back so lower slot indices are handed out first
+            for ( size_t i = CAPACITY; i > 0u; --i )
+            {
+                _freeSlots.push_back( to_U16( i - 1u ) );
+            }
+        }
+
+        [[nodiscard]] bool hasPendingOrAbandoned() const noexcept
+        {
+            return !_activeSlots.empty() || !_abandonedSlots.empty();
+        }
+
+        [[nodiscard]] U16 acquireSlot() noexcept
+        {
+            if ( _freeSlots.empty() )
+            {
+                return CompiledPipeline::INVALID_PENDING_BUILD_SLOT;
+            }
+            const U16 slot = _freeSlots.back();
+            _freeSlots.pop_back();
+            return slot;
+        }
+
+        void releaseSlot( const U16 slot ) noexcept
+        {
+            DIVIDE_GPU_ASSERT( slot < CAPACITY );
+            DIVIDE_GPU_ASSERT( !_slots[slot]._workerActive.load( std::memory_order_acquire ) );
+            _slots[slot].resetForReuse();
+            _freeSlots.push_back( slot );
+        }
+    };
+
     constexpr U32 VK_VENDOR_ID_AMD = 0x1002;
     constexpr U32 VK_VENDOR_ID_IMGTECH = 0x1010;
     constexpr U32 VK_VENDOR_ID_NVIDIA = 0x10DE;
@@ -415,7 +495,6 @@ namespace Divide
 
     bool VK_API::s_hasDebugMarkerSupport = false;
     bool VK_API::s_hasDescriptorBufferSupport = false;
-    bool VK_API::s_hasDynamicBlendStateSupport = false;
     U32 VK_API::s_maxDescriptorSetStorageBuffersDynamic{0u};
     U32 VK_API::s_maxPushDescriptors{0u};
     U32 VK_API::s_maxDescriptorSetUniformBuffersDynamic{0u};
@@ -429,6 +508,9 @@ namespace Divide
     VKStateTracker VK_API::s_stateTracker;
     Mutex VK_API::s_reloadedShadersLock;
     vector<I64> VK_API::s_reloadedShaders;
+    Mutex VK_API::s_retiredShaderModulesLock;
+    fixed_vector<VkShaderModule, Config::Vulkan::MAX_RETIRED_SHADER_MODULES, true> VK_API::s_retiredShaderModules;
+    std::atomic_bool VK_API::s_hasRetiredShaderModules{ false };
     SharedMutex VK_API::s_samplerMapLock;
     VK_API::SamplerObjectMap VK_API::s_samplerMap{};
     namespace
@@ -495,6 +577,8 @@ namespace Divide
             _colorBlendAttachments.data()
         );
 
+        // Keep colour blend and write mask state baked. With VK_EXT_extended_dynamic_state3 blend state on an RX 9070 XT, every
+        // velocity write in the depth pre-pass was lost, with no validation message.
         constexpr VkDynamicState dynamicStates[] = {
             VK_DYNAMIC_STATE_VIEWPORT,
             VK_DYNAMIC_STATE_SCISSOR,
@@ -513,10 +597,6 @@ namespace Divide
             VK_DYNAMIC_STATE_RASTERIZER_DISCARD_ENABLE,
             VK_DYNAMIC_STATE_PRIMITIVE_RESTART_ENABLE,
 
-            VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT,
-            VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT,
-            VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT,
-
             /*ToDo:
             VK_DYNAMIC_STATE_BLEND_CONSTANTS,
             VK_DYNAMIC_STATE_PRIMITIVE_TOPOLOGY,
@@ -526,9 +606,7 @@ namespace Divide
             VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE*/
         };
 
-        constexpr U32 stateCount = to_U32( std::size( dynamicStates ) );
-
-        const VkPipelineDynamicStateCreateInfo dynamicState = vk::pipelineDynamicStateCreateInfo( dynamicStates, stateCount - (VK_API::s_hasDynamicBlendStateSupport ? 0u : 3u) );
+        const VkPipelineDynamicStateCreateInfo dynamicState = vk::pipelineDynamicStateCreateInfo( dynamicStates, to_U32( std::size( dynamicStates ) ) );
         const VkPipelineTessellationDomainOriginStateCreateInfo tessellationOrigin
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_DOMAIN_ORIGIN_STATE_CREATE_INFO,
@@ -558,7 +636,7 @@ namespace Divide
         const VkPipelineCreationFeedbackCreateInfo feedbackInfo
         {
             .sType = VK_STRUCTURE_TYPE_PIPELINE_CREATION_FEEDBACK_CREATE_INFO,
-            .pNext = &VK_API::GetStateTracker()._pipelineRenderInfo,
+            .pNext = _renderInfo != nullptr ? _renderInfo : &VK_API::GetStateTracker()._pipelineRenderInfo,
             .pPipelineCreationFeedback = &pipelineFeedback,
             .pipelineStageCreationFeedbackCount = to_U32( _shaderStages.size() ),
             .pPipelineStageCreationFeedbacks = stageFeedback.data()
@@ -963,13 +1041,13 @@ namespace Divide
         return result;
     }
 
-    VKPipelineCacheKey VKPipelineCacheKey::From( const Pipeline& pipeline, const VKRenderingSignature& rendering, const bool dynamicBlendState ) noexcept
+    VKPipelineCacheKey VKPipelineCacheKey::From( const Pipeline& pipeline, const VKRenderingSignature& rendering ) noexcept
     {
         return
         {
             ._pipelineStateHash = pipeline.compiledPipelineHash(),
-            ._blendStateHash = dynamicBlendState ? 0u : pipeline.blendStateHash(),
-            ._colourWrite = dynamicBlendState ? 0u : pipeline.descriptor()._stateBlock._colourWrite.i,
+            ._blendStateHash = pipeline.blendStateHash(),
+            ._colourWrite = pipeline.descriptor()._stateBlock._colourWrite.i,
             ._rendering = rendering
         };
     }
@@ -1020,6 +1098,7 @@ namespace Divide
     {
         _pipeline = {};
         _logicalPipeline = nullptr;
+        _deferredProgram = nullptr;
         _renderingSignature = {};
         _boundRenderingSignature = {};
         _activeWindow = nullptr;
@@ -1124,6 +1203,8 @@ namespace Divide
     {
     }
 
+    VK_API::~VK_API() = default;
+
     VkCommandBuffer VK_API::GetCurrentCommandBuffer() noexcept
     {
         if (FrameData* frameData = nullptr;
@@ -1200,6 +1281,29 @@ namespace Divide
                 it->_request._completion( true );
             }
             it = _pendingBufferReadbacks.erase( it );
+        }
+    }
+
+    void VK_API::pollTextureReadbacks( const VkFence fence, const I64 windowGUID )
+    {
+        // A callback may queue another readback, so take the finished ones off the list before calling any
+        vector<PendingTextureReadback> finished;
+        for ( auto it = _pendingTextureReadbacks.begin(); it != _pendingTextureReadbacks.end(); )
+        {
+            if ( ( fence != VK_NULL_HANDLE && it->_fence != fence ) || it->_windowGUID != windowGUID )
+            {
+                ++it;
+                continue;
+            }
+
+            finished.push_back( MOV( *it ) );
+            it = _pendingTextureReadbacks.erase( it );
+        }
+
+        for ( PendingTextureReadback& readback : finished )
+        {
+            vkTexture::ResolveReadback( *readback._staging, readback._data );
+            readback._callback( readback._data );
         }
     }
 
@@ -1296,6 +1400,7 @@ namespace Divide
             _context.getPerformanceMetrics()._gpuTimeInMS = windowState._swapChain->lastGPUTimeMS();
         }
         pollBufferReadbacks( windowState._swapChain->activeFrameFence(), window.getGUID() );
+        pollTextureReadbacks( windowState._swapChain->activeFrameFence(), window.getGUID() );
         return true;
     }
 
@@ -1650,9 +1755,12 @@ namespace Divide
         }
 
         savePipelineCacheWhenSettled();
+        collectPipelineBuilds();
 
         if ( !_shaderReloadsToProcess.empty() )
         {
+            // A build in flight still compiles the program's previous stages: take it over so it is discarded with the rest
+            finishPendingPipelineBuilds();
             std::sort( _shaderReloadsToProcess.begin(), _shaderReloadsToProcess.end() );
             for ( auto& it : _compiledPipelines )
             {
@@ -1664,6 +1772,8 @@ namespace Divide
             }
             _shaderReloadsToProcess.clear();
         }
+
+        destroyRetiredShaderModules();
 
         GetStateTracker().setDefaultState();
         return true;
@@ -1692,6 +1802,7 @@ namespace Divide
         }
 
         pollBufferReadbacks( VK_NULL_HANDLE, windowState._window->getGUID() );
+        pollTextureReadbacks( VK_NULL_HANDLE, windowState._window->getGUID() );
 
         const ErrorCode err = windowState._swapChain->create( windowState._window->flags() & to_base(WindowFlags::VSYNC),
                                                               _context.context().config().runtime.adaptiveSync,
@@ -1735,6 +1846,9 @@ namespace Divide
 
     void VK_API::destroyStatePerWindow( const I64 windowGUID, VKPerWindowState& windowState )
     {
+        // The callbacks may belong to systems that are already gone, so shutdown drops a window's undelivered texture readbacks
+        erase_if( _pendingTextureReadbacks, [windowGUID]( const PendingTextureReadback& pending ) { return pending._windowGUID == windowGUID; } );
+
         bool hasPendingReadbacks = false;
         for ( const PendingBufferReadback& pending : _pendingBufferReadbacks )
         {
@@ -1884,14 +1998,6 @@ namespace Divide
             Debug::vkCmdInsertDebugUtilsLabelEXT = (PFN_vkCmdInsertDebugUtilsLabelEXT)vkGetDeviceProcAddr( vkDevice, "vkCmdInsertDebugUtilsLabelEXT" );
             Debug::vkSetDebugUtilsObjectNameEXT  = (PFN_vkSetDebugUtilsObjectNameEXT)vkGetDeviceProcAddr(  vkDevice, "vkSetDebugUtilsObjectNameEXT"  );
             Debug::vkSetDebugUtilsObjectTagEXT   = (PFN_vkSetDebugUtilsObjectTagEXT)vkGetDeviceProcAddr(   vkDevice, "vkSetDebugUtilsObjectTagEXT"   );
-        }
-
-        s_hasDynamicBlendStateSupport = _device->supportsDynamicExtension3();
-        if ( s_hasDynamicBlendStateSupport )
-        {
-            vkCmdSetColorBlendEnableEXT   = (PFN_vkCmdSetColorBlendEnableEXT)vkGetDeviceProcAddr(   vkDevice, "vkCmdSetColorBlendEnableEXT"   );
-            vkCmdSetColorBlendEquationEXT = (PFN_vkCmdSetColorBlendEquationEXT)vkGetDeviceProcAddr( vkDevice, "vkCmdSetColorBlendEquationEXT" );
-            vkCmdSetColorWriteMaskEXT     = (PFN_vkCmdSetColorWriteMaskEXT)vkGetDeviceProcAddr(     vkDevice, "vkCmdSetColorWriteMaskEXT"     );
         }
 
         vkCmdPushDescriptorSetKHR = (PFN_vkCmdPushDescriptorSetKHR)vkGetDeviceProcAddr( vkDevice, "vkCmdPushDescriptorSetKHR" );
@@ -2253,6 +2359,8 @@ namespace Divide
             return ErrorCode::VK_DEVICE_CREATE_FAILED;
         }
 
+        _pendingBuildPool = std::make_unique<PendingPipelineBuildPool>();
+
         return ErrorCode::NO_ERR;
     }
 
@@ -2264,11 +2372,13 @@ namespace Divide
             DIVIDE_GPU_ASSERT( pipeline._vkPipelineLayout == VK_NULL_HANDLE );
             DIVIDE_GPU_ASSERT( pipeline._vkPipeline == VK_NULL_HANDLE );
             DIVIDE_GPU_ASSERT( pipeline._vkPipelineWireframe == VK_NULL_HANDLE );
+            DIVIDE_GPU_ASSERT( pipeline._pendingBuildSlot == CompiledPipeline::INVALID_PENDING_BUILD_SLOT );
             return;
         }
 
         DIVIDE_GPU_ASSERT( pipeline._vkPipelineLayout != VK_NULL_HANDLE );
         DIVIDE_GPU_ASSERT( pipeline._vkPipeline != VK_NULL_HANDLE );
+        DIVIDE_GPU_ASSERT( pipeline._pendingBuildSlot == CompiledPipeline::INVALID_PENDING_BUILD_SLOT );
 
         const auto deletePipeline = [layout = pipeline._vkPipelineLayout, pipeline = pipeline._vkPipeline, wireframePipeline = pipeline._vkPipelineWireframe]( VkDevice device )
         {
@@ -2300,6 +2410,7 @@ namespace Divide
 
     void VK_API::destroyPipelineCache()
     {
+        finishPendingPipelineBuilds();
         for ( auto& it : _compiledPipelines )
         {
             destroyPipeline( it.second, false );
@@ -2350,10 +2461,8 @@ namespace Divide
         VK_CHECK( vkCreatePipelineCache( device, &pipelineCacheCreateInfo, nullptr, &_pipelineCache ) );
     }
 
-    void VK_API::savePipelineCache( const bool async )
+    void VK_API::writePipelineCacheFile() const
     {
-        _pipelineCacheDirty = false;
-
         const VkDevice device = _device->getVKDevice();
 
         size_t size = 0u;
@@ -2372,13 +2481,8 @@ namespace Divide
             return;
         }
 
-        if ( async )
-        {
-            ShaderCache::WriteBinaryAsync( _context.context(), PipelineCacheLocation(), _pipelineCacheFileName,
-                                           _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, MOV( data ) );
-        }
-        else if ( !ShaderCache::WriteBinary( PipelineCacheLocation(), _pipelineCacheFileName,
-                                             ShaderCache::MakeBinaryHeader( _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, data ), data ) )
+        if ( !ShaderCache::WriteBinary( PipelineCacheLocation(), _pipelineCacheFileName,
+                                        ShaderCache::MakeBinaryHeader( _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, data ), data ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_CACHE_SAVE" ), Names::fileError[to_base( FileError::FILE_WRITE_ERROR )] );
         }
@@ -2386,7 +2490,7 @@ namespace Divide
 
     void VK_API::savePipelineCacheWhenSettled()
     {
-        if ( !_pipelineCacheDirty )
+        if ( !_pipelineCacheDirty || _pipelineCacheSaving.load( std::memory_order_acquire ) )
         {
             return;
         }
@@ -2394,7 +2498,16 @@ namespace Divide
         // A run that is killed or crashes never reaches closeRenderingAPI, so compiled pipelines are flushed while it is still alive
         if ( PipelineCacheSaveDue( to_U64( Time::App::ElapsedMicroseconds() ), _pipelineCacheFirstMissUS, _pipelineCacheLastMissUS ) )
         {
-            savePipelineCache( true );
+            _pipelineCacheDirty = false;
+            _pipelineCacheSaving.store( true, std::memory_order_relaxed );
+            // Reading a full cache back from the driver takes several frames
+            Task* task = CreateTask( nullptr, [this]( const Task& )
+            {
+                writePipelineCacheFile();
+                _pipelineCacheSaving.store( false, std::memory_order_release );
+                _pipelineCacheSaving.notify_all();
+            } );
+            _context.context().taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
         }
     }
 
@@ -2429,6 +2542,7 @@ namespace Divide
                 {
                     discardBufferReadbacks();
                 }
+                _pendingTextureReadbacks.clear();
                 g_smokeFrameReadback.destroy( _device->getVKDevice() );
                 g_smokeFrameData = {};
                 {
@@ -2451,13 +2565,17 @@ namespace Divide
                 InvalidateSharedDescriptorSets();
 
                 destroyPipelineCache();
+                destroyRetiredShaderModules();
             }
 
+            _pendingBuildPool.reset();
+
+            _pipelineCacheSaving.wait( true, std::memory_order_acquire );
             if ( _pipelineCache != VK_NULL_HANDLE )
             {
                 if ( _pipelineCacheGrew )
                 {
-                    savePipelineCache( false );
+                    writePipelineCacheFile();
                 }
                 vkDestroyPipelineCache( _device->getVKDevice(), _pipelineCache, nullptr );
                 _pipelineCache = VK_NULL_HANDLE;
@@ -2645,7 +2763,7 @@ namespace Divide
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
         VKStateTracker& stateTracker = GetStateTracker();
-        if ( stateTracker.needsGraphicsPipelineRebind() )
+        if ( stateTracker.needsGraphicsPipelineRebind( stateTracker._deferredProgram != nullptr && !canDeferPipelineBuild() ) )
         {
             const Pipeline* logicalPipeline = stateTracker._logicalPipeline;
             if ( bindPipeline( *logicalPipeline, cmdBuffer ) == ShaderResult::Failed )
@@ -2654,6 +2772,8 @@ namespace Divide
                 Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
                 stateTracker._pipeline = {};
                 stateTracker._logicalPipeline = nullptr;
+                stateTracker._deferredProgram = nullptr;
+                _context.noteBindFailed();
                 return false;
             }
         }
@@ -2661,7 +2781,10 @@ namespace Divide
         const auto& pipeline = stateTracker._pipeline;
         if ( pipeline._program == nullptr || pipeline._vkPipeline == VK_NULL_HANDLE )
         {
-            Console::errorfn( "Vulkan submission skipped: no valid pipeline is bound." );
+            if ( stateTracker._deferredProgram == nullptr )
+            {
+                Console::errorfn( "Vulkan submission skipped: no valid pipeline is bound." );
+            }
             return false;
         }
         auto& program = pipeline._program;
@@ -3199,7 +3322,7 @@ namespace Divide
         return true;
     }
 
-    void VK_API::bindDynamicState( const RenderStateBlock& currentState, const RTBlendStates& blendStates, VkCommandBuffer cmdBuffer ) noexcept
+    void VK_API::bindDynamicState( const RenderStateBlock& currentState, VkCommandBuffer cmdBuffer ) noexcept
     {
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
@@ -3312,58 +3435,6 @@ namespace Divide
             ret = true;
         }
 
-        if ( s_hasDynamicBlendStateSupport )
-        {
-            constexpr U8 attCount = to_base(RTColourAttachmentSlot::COUNT);
-            if ( !activeState._isSet || activeState._block._colourWrite != currentState._colourWrite )
-            {
-                VkColorComponentFlags writeMask[attCount];
-                const VkColorComponentFlags colourFlags = (currentState._colourWrite.b[0] == 1 ? VK_COLOR_COMPONENT_R_BIT : 0) |
-                                                          (currentState._colourWrite.b[1] == 1 ? VK_COLOR_COMPONENT_G_BIT : 0) |
-                                                          (currentState._colourWrite.b[2] == 1 ? VK_COLOR_COMPONENT_B_BIT : 0) |
-                                                          (currentState._colourWrite.b[3] == 1 ? VK_COLOR_COMPONENT_A_BIT : 0);
-                std::fill(writeMask, writeMask + attCount, colourFlags);
-                vkCmdSetColorWriteMaskEXT( cmdBuffer, 0, attCount, writeMask );
-                ret = true;
-            }
-
-            if ( !activeState._isSet || activeState._blendStates != blendStates )
-            {
-                VkBool32 blendEnabled[attCount];
-                VkColorBlendEquationEXT blendEquations[attCount];
-
-                for ( U8 i = 0u; i < attCount; ++i )
-                {
-                    const BlendingSettings& blendState = blendStates._settings[i];
-
-                    blendEnabled[i] = blendState.enabled() ? VK_TRUE : VK_FALSE;
-
-                    auto& equation = blendEquations[i];
-                    equation.srcColorBlendFactor = vkBlendTable[to_base( blendState.blendSrc() )];
-                    equation.dstColorBlendFactor = vkBlendTable[to_base( blendState.blendDest() )];
-                    equation.colorBlendOp = vkBlendOpTable[to_base( blendState.blendOp() )];
-                    if ( blendState.blendOpAlpha() != BlendOperation::COUNT )
-                    {
-                        equation.alphaBlendOp = vkBlendOpTable[to_base( blendState.blendOpAlpha() )];
-                        equation.dstAlphaBlendFactor = vkBlendTable[to_base( blendState.blendDestAlpha() )];
-                        equation.srcAlphaBlendFactor = vkBlendTable[to_base( blendState.blendSrcAlpha() )];
-                    }
-                    else
-                    {
-                        equation.srcAlphaBlendFactor = equation.srcColorBlendFactor;
-                        equation.dstAlphaBlendFactor = equation.dstColorBlendFactor;
-                        equation.alphaBlendOp = equation.colorBlendOp;
-                    }
-                }
-
-                vkCmdSetColorBlendEnableEXT(cmdBuffer, 0, attCount, blendEnabled);
-                vkCmdSetColorBlendEquationEXT(cmdBuffer, 0, attCount, blendEquations);
-
-                activeState._blendStates = blendStates;
-                ret = true;
-            }
-        }
-
         if ( ret )
         {
             activeState._block = currentState;
@@ -3434,40 +3505,37 @@ namespace Divide
             builder._rasterizer.depthBiasClamp = ToDeviceDepthBias(defaultState._zUnits);
             builder._rasterizer.depthBiasSlopeFactor = ToDeviceDepthBias(defaultState._zBias);
 
-            if ( !VK_API::s_hasDynamicBlendStateSupport )
+            const P32 cWrite = currentState._colourWrite;
+            VkPipelineColorBlendAttachmentState blend = vk::pipelineColorBlendAttachmentState(
+                (cWrite.b[0] == 1 ? VK_COLOR_COMPONENT_R_BIT : 0) |
+                (cWrite.b[1] == 1 ? VK_COLOR_COMPONENT_G_BIT : 0) |
+                (cWrite.b[2] == 1 ? VK_COLOR_COMPONENT_B_BIT : 0) |
+                (cWrite.b[3] == 1 ? VK_COLOR_COMPONENT_A_BIT : 0),
+                VK_FALSE );
+
+            const size_t attCount = std::min<size_t>(VK_API::GetStateTracker()._activeRenderTargetColourAttachmentCount, to_base(RTColourAttachmentSlot::COUNT));
+            for ( U8 i = 0u; i < attCount; ++i )
             {
-                const P32 cWrite = currentState._colourWrite;
-                VkPipelineColorBlendAttachmentState blend = vk::pipelineColorBlendAttachmentState(
-                    (cWrite.b[0] == 1 ? VK_COLOR_COMPONENT_R_BIT : 0) |
-                    (cWrite.b[1] == 1 ? VK_COLOR_COMPONENT_G_BIT : 0) |
-                    (cWrite.b[2] == 1 ? VK_COLOR_COMPONENT_B_BIT : 0) |
-                    (cWrite.b[3] == 1 ? VK_COLOR_COMPONENT_A_BIT : 0),
-                    VK_FALSE );
+                const BlendingSettings& blendState = descriptor._blendStates._settings[i];
 
-                const size_t attCount = std::min<size_t>(VK_API::GetStateTracker()._activeRenderTargetColourAttachmentCount, to_base(RTColourAttachmentSlot::COUNT));
-                for ( U8 i = 0u; i < attCount; ++i )
+                blend.blendEnable = blendState.enabled() ? VK_TRUE : VK_FALSE;
+                blend.colorBlendOp = vkBlendOpTable[to_base( blendState.blendOp() )];
+                blend.srcColorBlendFactor = vkBlendTable[to_base( blendState.blendSrc() )];
+                blend.dstColorBlendFactor = vkBlendTable[to_base( blendState.blendDest() )];
+                if ( blendState.blendOpAlpha() != BlendOperation::COUNT )
                 {
-                    const BlendingSettings& blendState = descriptor._blendStates._settings[i];
-
-                    blend.blendEnable = blendState.enabled() ? VK_TRUE : VK_FALSE;
-                    blend.colorBlendOp = vkBlendOpTable[to_base( blendState.blendOp() )];
-                    blend.srcColorBlendFactor = vkBlendTable[to_base( blendState.blendSrc() )];
-                    blend.dstColorBlendFactor = vkBlendTable[to_base( blendState.blendDest() )];
-                    if ( blendState.blendOpAlpha() != BlendOperation::COUNT )
-                    {
-                        blend.alphaBlendOp = vkBlendOpTable[to_base( blendState.blendOpAlpha() )];
-                        blend.dstAlphaBlendFactor = vkBlendTable[to_base( blendState.blendDestAlpha() )];
-                        blend.srcAlphaBlendFactor = vkBlendTable[to_base( blendState.blendSrcAlpha() )];
-                    }
-                    else
-                    {
-                        blend.srcAlphaBlendFactor = blend.srcColorBlendFactor;
-                        blend.dstAlphaBlendFactor = blend.dstColorBlendFactor;
-                        blend.alphaBlendOp = blend.colorBlendOp;
-                    }
-
-                    builder._colorBlendAttachments.emplace_back( blend );
+                    blend.alphaBlendOp = vkBlendOpTable[to_base( blendState.blendOpAlpha() )];
+                    blend.dstAlphaBlendFactor = vkBlendTable[to_base( blendState.blendDestAlpha() )];
+                    blend.srcAlphaBlendFactor = vkBlendTable[to_base( blendState.blendSrcAlpha() )];
                 }
+                else
+                {
+                    blend.srcAlphaBlendFactor = blend.srcColorBlendFactor;
+                    blend.dstAlphaBlendFactor = blend.dstColorBlendFactor;
+                    blend.alphaBlendOp = blend.colorBlendOp;
+                }
+
+                builder._colorBlendAttachments.emplace_back( blend );
             }
 
             builder._pipelineLayout = compiled._vkPipelineLayout;
@@ -3521,7 +3589,7 @@ namespace Divide
         }
 
         const Pipeline& logicalPipeline = *stateTracker._logicalPipeline;
-        const VKPipelineCacheKey key = VKPipelineCacheKey::From( logicalPipeline, stateTracker._boundRenderingSignature, s_hasDynamicBlendStateSupport );
+        const VKPipelineCacheKey key = VKPipelineCacheKey::From( logicalPipeline, stateTracker._boundRenderingSignature );
         const auto it = _compiledPipelines.find( key );
         if ( it == _compiledPipelines.end() || !it->second._isValid || it->second._vkPipeline != bound._vkPipeline )
         {
@@ -3570,13 +3638,250 @@ namespace Divide
         return bound._vkPipelineWireframe;
     }
 
+    namespace
+    {
+        void WaitForPendingBuild( const PendingPipelineBuild& build ) noexcept
+        {
+            while ( build._state.load( std::memory_order_acquire ) != PendingBuildState::RESULT_READY )
+            {
+                build._state.wait( PendingBuildState::BUILDING, std::memory_order_acquire );
+            }
+            // Wait until the worker exits notify_all() so the slot is never reset while the worker still touches _state
+            while ( build._workerActive.load( std::memory_order_acquire ) )
+            {
+                std::this_thread::yield();
+            }
+        }
+
+        /// The draws that follow are skipped. Uniforms sent to the program are still staged.
+        [[nodiscard]] ShaderResult DeferPipelineBind( VKStateTracker& stateTrackerInOut,
+                                                      const Pipeline& pipeline,
+                                                      const CompiledPipeline& compiledPipeline ) noexcept
+        {
+            stateTrackerInOut._pipeline = {};
+            // A later render pass binds it again, for a target whose draws may not be skipped
+            stateTrackerInOut._pipeline._bindPoint     = VK_PIPELINE_BIND_POINT_GRAPHICS;
+            stateTrackerInOut._logicalPipeline         = &pipeline;
+            stateTrackerInOut._boundRenderingSignature = stateTrackerInOut._renderingSignature;
+            stateTrackerInOut._deferredProgram         = compiledPipeline._program;
+            Warmup::GetRevealGate().noteUnsettled();
+            return ShaderResult::OK;
+        }
+    }
+
+    bool VK_API::canDeferPipelineBuild() const
+    {
+        if ( _pendingBuildPool == nullptr || !Warmup::GetRevealGate().armed() )
+        {
+            return false;
+        }
+
+        const RenderTargetID target = GetStateTracker()._activeRenderTargetID;
+        if ( target == SCREEN_TARGET_ID || target == INVALID_RENDER_TARGET_ID )
+        {
+            return false;
+        }
+
+        return _context.renderTargetPool().getRenderTarget( target )->allowSkippedDraws();
+    }
+
+    bool VK_API::adoptPipelineBuild( CompiledPipeline& pipelineInOut, const PendingPipelineBuild& build )
+    {
+        notePipelineCacheMisses( build._builder._pipelineCacheMisses );
+        pipelineInOut._pendingBuildSlot = CompiledPipeline::INVALID_PENDING_BUILD_SLOT;
+        Warmup::GetRevealGate().buildFinished();
+
+        if ( build._pipeline == VK_NULL_HANDLE )
+        {
+            if ( pipelineInOut._vkPipelineLayout != VK_NULL_HANDLE )
+            {
+                vkDestroyPipelineLayout( _device->getVKDevice(), pipelineInOut._vkPipelineLayout, nullptr );
+                pipelineInOut._vkPipelineLayout = VK_NULL_HANDLE;
+            }
+            pipelineInOut._program     = nullptr;
+            pipelineInOut._programGUID = I64_LOWEST;
+            pipelineInOut._isValid     = false;
+            return false;
+        }
+
+        pipelineInOut._vkPipeline = build._pipeline;
+        Debug::SetObjectName( _device->getVKDevice(),
+                              std::bit_cast<U64>( pipelineInOut._vkPipeline ),
+                              VK_OBJECT_TYPE_PIPELINE,
+                              build._programName.c_str() );
+        pipelineInOut._isValid = true;
+        return true;
+    }
+
+    void VK_API::discardAbandonedPipelineBuilds( const bool wait )
+    {
+        if ( _pendingBuildPool == nullptr )
+        {
+            return;
+        }
+
+        size_t i = 0u;
+        while ( i < _pendingBuildPool->_abandonedSlots.size() )
+        {
+            const U16             slotIdx = _pendingBuildPool->_abandonedSlots[i];
+            PendingPipelineBuild& build   = _pendingBuildPool->_slots[slotIdx];
+            if ( !wait && build._workerActive.load( std::memory_order_acquire ) )
+            {
+                ++i;
+                continue;
+            }
+
+            WaitForPendingBuild( build );
+            // Never bound, so nothing on the GPU can still use either
+            if ( build._pipeline != VK_NULL_HANDLE )
+            {
+                vkDestroyPipeline( _device->getVKDevice(), build._pipeline, nullptr );
+            }
+            vkDestroyPipelineLayout( _device->getVKDevice(), build._builder._pipelineLayout, nullptr );
+            notePipelineCacheMisses( build._builder._pipelineCacheMisses );
+            _pendingBuildPool->_abandonedSlots[i] = _pendingBuildPool->_abandonedSlots.back();
+            _pendingBuildPool->_abandonedSlots.pop_back();
+            _pendingBuildPool->releaseSlot( slotIdx );
+        }
+    }
+
+    void VK_API::collectPipelineBuilds()
+    {
+        if ( _pendingBuildPool == nullptr || !_pendingBuildPool->hasPendingOrAbandoned() )
+        {
+            return;
+        }
+
+        // Nothing may stay pending once the gate lets go: its pipeline would never be picked up if it is not bound again
+        if ( !Warmup::GetRevealGate().armed() )
+        {
+            finishPendingPipelineBuilds();
+            return;
+        }
+
+        discardAbandonedPipelineBuilds( false );
+        size_t i = 0u;
+        while ( i < _pendingBuildPool->_activeSlots.size() )
+        {
+            const U16             slotIdx = _pendingBuildPool->_activeSlots[i];
+            PendingPipelineBuild& build   = _pendingBuildPool->_slots[slotIdx];
+            if ( !build._workerActive.load( std::memory_order_acquire ) )
+            {
+                DIVIDE_UNUSED( adoptPipelineBuild( _compiledPipelines[build._key], build ) );
+                _pendingBuildPool->_activeSlots[i] = _pendingBuildPool->_activeSlots.back();
+                _pendingBuildPool->_activeSlots.pop_back();
+                _pendingBuildPool->releaseSlot( slotIdx );
+            }
+            else
+            {
+                ++i;
+            }
+        }
+    }
+
+    void VK_API::finishPendingPipelineBuilds()
+    {
+        if ( _pendingBuildPool == nullptr )
+        {
+            return;
+        }
+
+        discardAbandonedPipelineBuilds( true );
+        for ( const U16 slotIdx : _pendingBuildPool->_activeSlots )
+        {
+            PendingPipelineBuild& build = _pendingBuildPool->_slots[slotIdx];
+            WaitForPendingBuild( build );
+            DIVIDE_UNUSED( adoptPipelineBuild( _compiledPipelines[build._key], build ) );
+            _pendingBuildPool->releaseSlot( slotIdx );
+        }
+        _pendingBuildPool->_activeSlots.clear();
+    }
+
+    void VK_API::destroyRetiredShaderModules()
+    {
+        // A worker may still compile a pipeline from a module that was replaced or unloaded since its build started
+        if ( !s_hasRetiredShaderModules.load( std::memory_order_acquire ) ||
+             ( _pendingBuildPool != nullptr && _pendingBuildPool->hasPendingOrAbandoned() ) ||
+             _device == nullptr )
+        {
+            return;
+        }
+
+        // Drain bounded batches so driver destruction never holds the producer lock.
+        std::array<VkShaderModule, Config::Vulkan::MAX_RETIRED_SHADER_MODULES> batch{};
+        bool hasMore = true;
+        while ( hasMore )
+        {
+            size_t count = 0u;
+            {
+                LockGuard<Mutex> lock( s_retiredShaderModulesLock );
+                while ( count < batch.size() && !s_retiredShaderModules.empty() )
+                {
+                    batch[count++] = s_retiredShaderModules.back();
+                    s_retiredShaderModules.pop_back();
+                }
+                hasMore = !s_retiredShaderModules.empty();
+                s_hasRetiredShaderModules.store( hasMore, std::memory_order_release );
+            }
+            for ( size_t i = 0u; i < count; ++i )
+            {
+                vkDestroyShaderModule( _device->getVKDevice(), batch[i], nullptr );
+            }
+        }
+    }
+
     ShaderResult VK_API::bindPipeline( const Pipeline& pipeline, VkCommandBuffer cmdBuffer )
     {
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
         VKStateTracker& stateTracker = GetStateTracker();
-        const VKPipelineCacheKey key = VKPipelineCacheKey::From( pipeline, stateTracker._renderingSignature, s_hasDynamicBlendStateSupport );
+        stateTracker._deferredProgram = nullptr;
+        const VKPipelineCacheKey key = VKPipelineCacheKey::From( pipeline, stateTracker._renderingSignature );
         CompiledPipeline& compiledPipeline = _compiledPipelines[key];
+        if ( !compiledPipeline._isValid && compiledPipeline._vkPipelineLayout != VK_NULL_HANDLE )
+        {
+            // A worker thread owns this build
+            const U16 slotIdx = compiledPipeline._pendingBuildSlot;
+            DIVIDE_GPU_ASSERT( _pendingBuildPool != nullptr && slotIdx < PendingPipelineBuildPool::CAPACITY );
+            PendingPipelineBuild& build = _pendingBuildPool->_slots[slotIdx];
+            if ( build._workerActive.load( std::memory_order_acquire ) )
+            {
+                if ( canDeferPipelineBuild() )
+                {
+                    return DeferPipelineBind( stateTracker, pipeline, compiledPipeline );
+                }
+
+                // A target whose draws cannot be skipped shares this pipeline. The build may still wait behind other work on
+                // the asset workers, so build it here again and discard the worker's result, which keeps its own layout.
+                const auto activeIt = eastl::find( _pendingBuildPool->_activeSlots.begin(),
+                                                   _pendingBuildPool->_activeSlots.end(),
+                                                   slotIdx );
+                DIVIDE_GPU_ASSERT( activeIt != _pendingBuildPool->_activeSlots.end() );
+                *activeIt = _pendingBuildPool->_activeSlots.back();
+                _pendingBuildPool->_activeSlots.pop_back();
+                _pendingBuildPool->_abandonedSlots.push_back( slotIdx );
+                compiledPipeline._vkPipelineLayout = VK_NULL_HANDLE;
+                compiledPipeline._pendingBuildSlot = CompiledPipeline::INVALID_PENDING_BUILD_SLOT;
+                // Nothing waits for its result any more
+                Warmup::GetRevealGate().buildFinished();
+            }
+            else
+            {
+                const bool adopted = adoptPipelineBuild( compiledPipeline, build );
+                const auto activeIt = eastl::find( _pendingBuildPool->_activeSlots.begin(),
+                                                   _pendingBuildPool->_activeSlots.end(),
+                                                   slotIdx );
+                DIVIDE_GPU_ASSERT( activeIt != _pendingBuildPool->_activeSlots.end() );
+                *activeIt = _pendingBuildPool->_activeSlots.back();
+                _pendingBuildPool->_activeSlots.pop_back();
+                _pendingBuildPool->releaseSlot( slotIdx );
+                if ( !adopted && canDeferPipelineBuild() )
+                {
+                    return ShaderResult::Failed;
+                }
+            }
+        }
+
         if ( !compiledPipeline._isValid )
         {
             PROFILE_SCOPE( "Compile PSO", Profiler::Category::Graphics);
@@ -3638,20 +3943,85 @@ namespace Divide
             compiledPipeline._bindPoint = isGraphicsPipeline ? VK_PIPELINE_BIND_POINT_GRAPHICS : VK_PIPELINE_BIND_POINT_COMPUTE;
             compiledPipeline._multiDrawCompatible = isGraphicsPipeline && hasVertexStage && multiDrawCompatible;
 
-            const VertexInputDescription vertexDescription = getVertexDescription( pipelineDescriptor._vertexFormat,
-                                                                                   compiledPipeline._program->vertexInputs() );
-            PipelineBuilder pipelineBuilder;
-            ConfigurePipelineBuilder( pipelineBuilder, pipelineDescriptor, compiledPipeline, vertexDescription );
+            Debug::SetObjectName( _device->getVKDevice(),
+                                  std::bit_cast<U64>( compiledPipeline._vkPipelineLayout ),
+                                  VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+                                  program->resourceName().c_str() );
 
             if ( RenderSmokeTest::PipelineTraceRequested() )
             {
                 TracePipeline( *compiledPipeline._program, isGraphicsPipeline, false );
             }
+
+            if ( isGraphicsPipeline && canDeferPipelineBuild() )
+            {
+                const U16 slotIdx = _pendingBuildPool->acquireSlot();
+                if ( slotIdx != CompiledPipeline::INVALID_PENDING_BUILD_SLOT )
+                {
+                    PendingPipelineBuild& build = _pendingBuildPool->_slots[slotIdx];
+                    build._key               = key;
+                    build._vertexDescription = getVertexDescription( pipelineDescriptor._vertexFormat,
+                                                                     compiledPipeline._program->vertexInputs() );
+                    ConfigurePipelineBuilder( build._builder,
+                                              pipelineDescriptor,
+                                              compiledPipeline,
+                                              build._vertexDescription );
+
+                    // The tracker's copy changes with the next render pass, so the worker gets its own
+                    build._renderInfo = stateTracker._pipelineRenderInfo;
+                    DIVIDE_GPU_ASSERT( build._renderInfo.pNext == nullptr );
+                    DIVIDE_GPU_ASSERT( build._renderInfo.colorAttachmentCount <= build._colourFormats.size() );
+                    if ( build._renderInfo.colorAttachmentCount > 0u )
+                    {
+                        std::copy_n( build._renderInfo.pColorAttachmentFormats,
+                                     build._renderInfo.colorAttachmentCount,
+                                     build._colourFormats.data() );
+                    }
+                    build._renderInfo.pColorAttachmentFormats = build._colourFormats.data();
+                    build._builder._renderInfo                = &build._renderInfo;
+                    build._programName                        = program->resourceName();
+
+                    build._state.store( PendingBuildState::BUILDING, std::memory_order_release );
+                    build._workerActive.store( true, std::memory_order_release );
+                    compiledPipeline._pendingBuildSlot = slotIdx;
+                    _pendingBuildPool->_activeSlots.push_back( slotIdx );
+                    Warmup::GetRevealGate().buildStarted();
+
+                    PendingPipelineBuild* const buildPtr = &build;
+                    const auto buildPipeline = [buildPtr, device = _device->getVKDevice(), cache = _pipelineCache]( const Task& )
+                    {
+                        buildPtr->_pipeline = buildPtr->_builder.build_pipeline( device, cache, true );
+                        buildPtr->_state.store( PendingBuildState::RESULT_READY, std::memory_order_release );
+                        buildPtr->_state.notify_all();
+                        buildPtr->_workerActive.store( false, std::memory_order_release );
+                    };
+                    Task* const task = CreateTask( nullptr, buildPipeline );
+                    // The asset workers stay at their load-time count until the reveal and are idle once the scene has loaded
+                    TaskPool& loader = _context.context().taskPool( TaskPoolType::ASSET_LOADER );
+                    loader.enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
+
+                    return DeferPipelineBind( stateTracker, pipeline, compiledPipeline );
+                }
+            }
+
+            const VertexInputDescription vertexDescription = getVertexDescription( pipelineDescriptor._vertexFormat,
+                                                                                   compiledPipeline._program->vertexInputs() );
+            PipelineBuilder pipelineBuilder;
+            ConfigurePipelineBuilder( pipelineBuilder, pipelineDescriptor, compiledPipeline, vertexDescription );
+
             compiledPipeline._vkPipeline = pipelineBuilder.build_pipeline( _device->getVKDevice(), _pipelineCache, isGraphicsPipeline );
 
             notePipelineCacheMisses( pipelineBuilder._pipelineCacheMisses );
+            if ( compiledPipeline._vkPipeline == VK_NULL_HANDLE )
+            {
+                vkDestroyPipelineLayout( _device->getVKDevice(), compiledPipeline._vkPipelineLayout, nullptr );
+                compiledPipeline._vkPipelineLayout = VK_NULL_HANDLE;
+                compiledPipeline._program          = nullptr;
+                compiledPipeline._programGUID      = I64_LOWEST;
+                compiledPipeline._isValid          = false;
+                return ShaderResult::Failed;
+            }
 
-            Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipelineLayout, VK_OBJECT_TYPE_PIPELINE_LAYOUT, program->resourceName().c_str() );
             Debug::SetObjectName( _device->getVKDevice(), (uint64_t)compiledPipeline._vkPipeline, VK_OBJECT_TYPE_PIPELINE, program->resourceName().c_str() );
 
             compiledPipeline._isValid = true;
@@ -3668,7 +4038,7 @@ namespace Divide
             stateTracker._pushConstantsValid = false;
         }
 
-        bindDynamicState( pipeline.descriptor()._stateBlock, pipeline.descriptor()._blendStates, cmdBuffer );
+        bindDynamicState( pipeline.descriptor()._stateBlock, cmdBuffer );
 
         return compiledPipeline._program->validatePreBind(_context.context().config(), false);
     }
@@ -4072,8 +4442,13 @@ namespace Divide
                 PROFILE_SCOPE( "READ_TEXTURE", Profiler::Category::Graphics );
 
                 const GFX::ReadTextureCommand* crtCmd = cmd->As<GFX::ReadTextureCommand>();
-                const ImageReadbackData data = static_cast<vkTexture*>(Get(crtCmd->_texture))->readData( cmdBuffer, crtCmd->_mipLevel, crtCmd->_pixelPackAlignment);
-                crtCmd->_callback( data );
+                const VKPerWindowState& windowState = *GetStateTracker()._activeWindow;
+                PendingTextureReadback pending{};
+                pending._staging = static_cast<vkTexture*>( Get( crtCmd->_texture ) )->recordReadback( cmdBuffer, crtCmd->_mipLevel, pending._data );
+                pending._callback = crtCmd->_callback;
+                pending._fence = windowState._swapChain->activeFrameFence();
+                pending._windowGUID = windowState._window->getGUID();
+                _pendingTextureReadbacks.push_back( MOV( pending ) );
             }break;
             case GFX::CommandType::BIND_PIPELINE:
             {
@@ -4087,13 +4462,30 @@ namespace Divide
                     Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
                     stateTracker._pipeline = {};
                     stateTracker._logicalPipeline = nullptr;
+                    stateTracker._deferredProgram = nullptr;
+                    _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
                 }
             } break;
             case GFX::CommandType::SEND_PUSH_CONSTANTS:
             {
                 PROFILE_SCOPE( "SEND_PUSH_CONSTANTS", Profiler::Category::Graphics );
 
-                if ( stateTracker._pipeline._vkPipeline != VK_NULL_HANDLE )
+                if ( stateTracker._pipeline._vkPipeline == VK_NULL_HANDLE && stateTracker._deferredProgram != nullptr )
+                {
+                    // The draw is skipped, but its data may not be sent again: stage it for when the pipeline arrives
+                    GFX::SendPushConstantsCommand* pushConstantsCmd = cmd->As<GFX::SendPushConstantsCommand>();
+                    if ( pushConstantsCmd->_uniformData != nullptr )
+                    {
+                        stateTracker._deferredProgram->uploadUniformData( *pushConstantsCmd->_uniformData );
+                    }
+                    if ( pushConstantsCmd->_fastData.dataFlags() != PushConstantsStruct::DataFlags::NONE )
+                    {
+                        _lastPushConstants.merge( pushConstantsCmd->_fastData );
+                        _hasLastPushConstants            = true;
+                        stateTracker._pushConstantsValid = false;
+                    }
+                }
+                else if ( stateTracker._pipeline._vkPipeline != VK_NULL_HANDLE )
                 {
                     GFX::SendPushConstantsCommand* pushConstantsCmd = cmd->As<GFX::SendPushConstantsCommand>();
                     UniformData* uniforms = pushConstantsCmd->_uniformData;
@@ -4217,6 +4609,7 @@ namespace Divide
                         case PrimitiveTopology::COMPUTE:
                         {
                             VK_PROFILE( vkCmdDispatch, cmdBuffer, crtCmd->_workGroupSize.x, crtCmd->_workGroupSize.y, crtCmd->_workGroupSize.z );
+                            crtCmd->noteIssued();
                         } break;
                         case PrimitiveTopology::MESHLET:
                         {
@@ -4540,6 +4933,7 @@ namespace Divide
             case GFX::CommandType::SET_CAMERA:
             case GFX::CommandType::PUSH_CAMERA:
             case GFX::CommandType::POP_CAMERA:
+            case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
             case GFX::CommandType::SET_CLIP_PLANES:
             case GFX::CommandType::BIND_SHADER_RESOURCES:
             case GFX::CommandType::READ_BUFFER_DATA:
@@ -4785,6 +5179,13 @@ namespace Divide
     {
         LockGuard<Mutex> lock( s_reloadedShadersLock );
         s_reloadedShaders.push_back( programGUID );
+    }
+
+    void VK_API::RetireShaderModule( const VkShaderModule shaderModule )
+    {
+        LockGuard<Mutex> lock( s_retiredShaderModulesLock );
+        s_retiredShaderModules.push_back( shaderModule );
+        s_hasRetiredShaderModules.store( true, std::memory_order_release );
     }
 
     VKStateTracker& VK_API::GetStateTracker() noexcept

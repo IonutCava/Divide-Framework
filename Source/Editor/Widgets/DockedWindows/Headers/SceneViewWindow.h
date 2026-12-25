@@ -53,9 +53,7 @@ namespace Divide {
     private:
         enum class Section : U8
         {
-            SIMULATION_CENTRE = 0,
-            SIMULATION_RIGHT,
-            TRANSFORM_CENTRE,
+            TRANSFORM_CENTRE = 0,
             TRANSFORM_RIGHT,
             COUNT
         };
@@ -65,13 +63,9 @@ namespace Divide {
         void drawViewportStateBorder( SimulationState simulationState ) const;
         void drawResetDialog();
 
-        string _stepSecondDetail;
-        string _stepSecondTooltip;
         std::array<F32, to_base( Section::COUNT )> _sectionWidths{};
-        /// The scene a pending Reset was requested for; a scene change cancels the request
-        I64 _resetSceneGUID{ -1 };
+        I64  _resetSceneGUID{ -1 }; ///< A scene change cancels a pending Reset
         F32 _transformToolbarHeight{ 0.f };
-        U32 _stepSecondTicks{ 0u };
         bool _resetConfirmRequested{ false };
     };
 } //namespace Divide

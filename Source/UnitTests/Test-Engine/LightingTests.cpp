@@ -20,18 +20,444 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
+#include "Platform/Video/Headers/CubeFaces.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
-#include "../../../assets/shaders/glsl/common/shadowStrength.cmn"
-#include "../../../assets/shaders/glsl/common/spotShadowProjection.cmn"
-#include "../../../assets/shaders/glsl/common/softShadows.cmn"
+#include "../../../Assets/Shaders/glsl/common/shadowStrength.cmn"
+#include "../../../Assets/Shaders/glsl/common/spotShadowProjection.cmn"
+#include "../../../Assets/Shaders/glsl/common/softShadows.cmn"
 
 #include <algorithm>
 #include <glm/common.hpp>
 
 namespace Divide
 {
+    TEST_CASE( "A failed replacement keeps only an untouched resident lighting pair", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        const bool prefilterFailed  = GENERATE( true, false );
+        const bool irradianceFailed = GENERATE( true, false );
+        const bool intact = prefilterFailed == irradianceFailed;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.empty() );
+        filters.beginPass();
+        SceneEnvironmentProbePool::FilterResult result{};
+        result._issued   = ( prefilterFailed ? 0u : 1u ) + ( irradianceFailed ? 0u : 1u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        if ( !prefilterFailed && !irradianceFailed )
+        {
+            CHECK( filters.empty() );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            return;
+        }
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == SKY );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        filters.advance();
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Discarding a repair keeps mixed lighting hidden until all dispatches run", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        GFX::DispatchShaderTaskCommand prefilter{};
+        GFX::DispatchShaderTaskCommand irradiance{};
+        prefilter._issuedCount  = &result._issued;
+        irradiance._issuedCount = &result._issued;
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 3u;
+        prefilter.noteIssued();
+        // A skipped prefilter mip must block publication even when irradiance succeeded.
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        REQUIRE( filters.sampleLayer( 10 ) == SKY );
+
+        filters.advance();
+        filters.advance();
+        // Acquisition failed. No dispatch reached the backend.
+        result._expected = 3u;
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        result._expected = 3u;
+        prefilter.noteIssued();
+        prefilter.noteIssued();
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Filter retries preserve ownership and defer to newer captures", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        filters.advance();
+        filters.advance();
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        filters.enqueue( 0u, 11 );
+        result._issued   = GENERATE( 0u, 1u, 2u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.ownedLayer( 10 ) == SKY );
+        CHECK( filters.ownedLayer( 11 ) == 0u );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        REQUIRE( filters.pending( 0u ) );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.empty() );
+        filters.forgetLayer( 0u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        result._expected = 2u;
+        filters.finishFilter( SKY, result );
+        CHECK( filters.pending( SKY ) );
+    }
+
+    TEST_CASE( "Re-enabled one-shot probes compete once even when oversubscribed", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+
+        filters.forgetLayer( 0u );
+        REQUIRE( filters.allocateSlice( true, 0u, 11 ) == 0u );
+        const bool full = GENERATE( false, true );
+        if ( full )
+        {
+            for ( U16 layer = 2u; layer < SKY; ++layer )
+            {
+                filters.enqueue( layer, 20 + layer );
+                filters.advance();
+                filters.advance();
+            }
+        }
+        filters.enqueue( 1u, 12 );
+        filters.beginPass();
+        REQUIRE_FALSE( filters.fitsOnDemand( SKY ) );
+        REQUIRE( EnvironmentProbeComponent::NeedsCaptureOnEnable( false, true ) );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 2u );
+        filters.enqueue( 2u, 10 );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.ownedLayer( 22 ) == SKY );
+        CHECK( filters.pending( 1u ) );
+        CHECK( filters.ownedLayer( 12 ) == 1u );
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 2u );
+        CHECK_FALSE( EnvironmentProbeComponent::NeedsCaptureOnEnable( true, true ) );
+        CHECK_FALSE( EnvironmentProbeComponent::NeedsCaptureOnEnable( true, false ) );
+    }
+
+    TEST_CASE( "Frequent recaptures retain the previous lighting pair until both outputs update", "[lighting][ibl]" )
+    {
+        using Stage = SceneEnvironmentProbePool::ComputationStages;
+        SceneEnvironmentProbePool::FilterQueue filters;
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        for ( U8 cycle = 0u; cycle < 3u; ++cycle )
+        {
+            filters.enqueue( 1u, 11 );
+            filters.enqueue( 0u, 10 );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            filters.advance();
+            filters.advance();
+            REQUIRE( filters.front() == 0u );
+            CHECK( filters.stage() == Stage::MIP_MAP_SOURCE );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            filters.advance();
+            filters.enqueue( 0u, 10 );
+            CHECK( filters.stage() == Stage::FILTER_LIGHTING );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            CHECK( filters.pending( 0u ) );
+            filters.advance();
+            CHECK( filters.empty() );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+        }
+    }
+
+    TEST_CASE( "Retired probe captures are not sampled until they are captured again", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+        // Still queued when the captures are retired
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+
+        filters.retireFiltered();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        filters.advance();
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.ownedLayer( 11 ) == 1u );
+
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+    }
+
+    TEST_CASE( "A retired capture whose filter partly fails is not repaired", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.retireFiltered();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 1u;
+        filters.finishFilter( 0u, result );
+        // The probe is drawn again anyway, so the retired capture is neither repaired nor shown
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "A probe whose retired capture is still queued captures again once it is filtered", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY     = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        // The revised sky light is queued first, and a probe captured in the same frame waits behind it
+        filters.enqueue( SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        REQUIRE( filters.filtering( SKY ) );
+        filters.retireFiltered();
+
+        // The dirty probe cannot capture over a source that is still queued, so it stays dirty until that entry drains
+        for ( U8 step = 0u; step < 3u; ++step )
+        {
+            filters.beginPass();
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+            CHECK( filters.sampleLayer( 10 ) == SKY );
+            filters.advance();
+        }
+        REQUIRE( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr size_t COUNT = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.forgetLayer( 0u );
+        filters.beginPass();
+        CHECK_FALSE( filters.fitsOnDemand( COUNT ) );
+        CHECK( filters.fitsOnDemand( COUNT - 1u ) );
+        filters.unlockSlice( 0u );
+        CHECK( filters.fitsOnDemand( COUNT ) );
+        CHECK( filters.pending( 0u ) );
+    }
+
+    TEST_CASE( "Probe fallback skips pending and locked layers and leaves room for a displaced neighbour", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        REQUIRE( filters.allocateSlice( true, 1u, 11 ) == 1u );
+        REQUIRE( filters.allocateSlice( false, SKY, 12 ) == 2u );
+        filters.enqueue( 2u, 12 );
+        REQUIRE( filters.allocateSlice( false, 2u, 13 ) == 3u );
+        filters.enqueue( 3u, 13 );
+        REQUIRE( filters.allocateSlice( false, 1u, 14 ) == 4u );
+        filters.enqueue( 4u, 14 );
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, SKY, 15 ) == 5u );
+        CHECK( filters.allocateSlice( false, SKY, 16 ) == SKY );
+        CHECK( filters.sampleLayer( 12 ) == SKY );
+        CHECK( filters.sampleLayer( 0 ) == SKY );
+        for ( I64 owner : { 10, 12, 13, 14 } )
+        {
+            const U16 layer = filters.front();
+            filters.advance();
+            CHECK( filters.sampleLayer( owner ) == layer );
+            filters.advance();
+            CHECK( filters.sampleLayer( owner ) == layer );
+        }
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, SKY, 19 ) == 5u );
+        filters.enqueue( 5u, 19 );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        REQUIRE( filters.allocateSlice( false, SKY, 20 ) == 0u );
+        filters.enqueue( 0u, 20 );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 20 ) == SKY );
+        CHECK( filters.sampleLayer( 13 ) == 3u );
+        REQUIRE( filters.allocateSlice( false, 0u, 21 ) == 2u );
+        filters.enqueue( 2u, 21 );
+        CHECK( filters.sampleLayer( 12 ) == SKY );
+        filters.forgetLayer( 3u );
+        CHECK( filters.sampleLayer( 13 ) == SKY );
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 0u, 13 ) == 3u );
+    }
+
+    TEST_CASE( "Locking and releasing a captured probe does not release its pending reads", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        REQUIRE( filters.allocateSlice( true, 0u, 10 ) == 0u );
+        filters.beginPass();
+        CHECK( filters.pending( 0u ) );
+        filters.unlockSlice( 0u );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == Config::MAX_REFLECTIVE_PROBES_PER_PASS );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == 0u );
+    }
+
+    TEST_CASE( "Deferred probes keep their material layer when an earlier probe becomes clean", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        REQUIRE( filters.allocateSlice( false, 1u, 11 ) == 1u );
+        filters.enqueue( 0u, 10 );
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
+        CHECK( filters.allocateSlice( false, 2u, 12 ) == 2u );
+        filters.advance();
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == INVALID );
+        filters.advance();
+        filters.advance();
+        filters.beginPass();
+        CHECK( filters.allocateSlice( false, 1u, 11 ) == 1u );
+        CHECK( filters.pending( 0u ) );
+    }
+
+    TEST_CASE( "Probe layers remain reserved through the last filter read", "[lighting][ibl][warmup]" )
+    {
+        using Stage = SceneEnvironmentProbePool::ComputationStages;
+        SceneEnvironmentProbePool::FilterQueue filters;
+        const U16 sky = SceneEnvironmentProbePool::SkyProbeLayerIndex();
+        filters.enqueue( 0u );
+        filters.enqueue( sky );
+        CHECK_FALSE( filters.pending( 1u ) );
+
+        for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::FILTER_LIGHTING } )
+        {
+            REQUIRE_FALSE( filters.empty() );
+            CHECK( filters.front() == 0u );
+            CHECK( filters.stage() == stage );
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.pending( sky ) );
+            filters.enqueue( 0u );
+            filters.advance();
+        }
+
+        CHECK_FALSE( filters.pending( 0u ) );
+        REQUIRE_FALSE( filters.empty() );
+        CHECK( filters.front() == sky );
+        filters.enqueue( 0u );
+        for ( U16 layer : { sky, U16{ 0u } } )
+        {
+            for ( const Stage stage : { Stage::MIP_MAP_SOURCE, Stage::FILTER_LIGHTING } )
+            {
+                REQUIRE_FALSE( filters.empty() );
+                CHECK( filters.front() == layer );
+                CHECK( filters.stage() == stage );
+                filters.advance();
+            }
+        }
+        CHECK( filters.empty() );
+    }
+
     TEST_CASE("Probe roughness maps onto the mips large enough to hold a specular lobe", "[lighting][ibl]")
     {
         CHECK(SceneEnvironmentProbePool::RoughnessMipCount(256u) == 8u - Config::REFLECTION_PROBE_ROUGHNESS_TAIL_MIPS);
@@ -475,8 +901,10 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Cube shadow cameras agree with sampler coordinates along every shared edge", "[lighting][shadows][local]")
+    TEST_CASE("Cube capture cameras match the cube sampler on every face and shared edge", "[lighting][shadows][local][ibl]")
     {
+        // Shadow, reflection and sky light captures all aim their face cameras through CubeFaceDirection
+        // and CubeFaceUp, so one basis holds for every cube a shader samples by direction.
         // Invert the cube sampler's (s,t) coordinates on each face, including all
         // twelve edges. Off-centre witnesses distinguish mirrored seams.
         for (const F32 s : { -1.f, 0.25f, 1.f })
@@ -488,11 +916,11 @@ namespace Divide
                     { 1.f, -t, -s }, { -1.f, -t, s }, { s, 1.f, t },
                     { s, -1.f, -t }, { s, -t, 1.f }, { -s, -t, -1.f }
                 }};
-                const std::array directions{ WORLD_X_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_AXIS, WORLD_Z_NEG_AXIS };
-                for (size_t i = 0u; i < directions.size(); ++i)
+                for (size_t i = 0u; i < rays.size(); ++i)
                 {
                     CAPTURE(i, s, t);
-                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, directions[i], ShadowCubeUp(directions[i]));
+                    const float3& direction = CubeFaceDirection(to_U8(i));
+                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, direction, CubeFaceUp(direction));
                     const float4 position = view * float4(rays[i], 1.f);
                     CHECK(position.x == Catch::Approx(s));
                     CHECK(position.y == Catch::Approx(t));
@@ -637,6 +1065,73 @@ namespace Divide
         CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
+    TEST_CASE("A slope clears the depth its own shadow texel holds, however the light meets it", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        // Lit head-on, a receiver stays put, and rounding of the cosine changes nothing
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.0001f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(-0.25f) == CSM_RECEIVER_OFFSET_TEXELS(0.25f));
+
+        for (F32 degrees = 1.f; degrees < 89.f; degrees += 1.f)
+        {
+            CAPTURE(degrees);
+            const F32 incidence = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            const F32 texels = CSM_RECEIVER_OFFSET_TEXELS(std::cos(incidence));
+            // More would shrink the shadows of thin casters without need
+            CHECK(texels <= 1.f);
+            // Along the light, a step along the normal clears the slope by its length over the cosine
+            const F32 clearance = texels / std::cos(incidence);
+            const F32 slopeAcrossTexel = std::tan(incidence);
+            CHECK(clearance == Catch::Approx(slopeAcrossTexel).epsilon(1e-3));
+            // The moments still clear the half texel between a texel's centre and its edge, with room for their blur
+            CHECK(clearance * CSM_MOMENTS_OFFSET_SCALE > 0.5f * slopeAcrossTexel);
+        }
+    }
+
+    TEST_CASE("The shadow lookup moves off its own surface, whichever way the triangle is wound", "[lighting][shadows][csm]")
+    {
+        using std::abs;
+        constexpr bool ONE_SIDED = false, TWO_SIDED = true;
+        const auto dot = [](const float2 a, const float2 b) { return Dot(a, b); };
+        // In a plane, by angle from straight up. The light falls straight down.
+        const auto direction = [](const F32 degrees)
+        {
+            const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            return float2(std::sin(angle), std::cos(angle));
+        };
+        const float2 light = -direction(0.f);
+        const auto moved = [&light, &dot](const bool isTwoSided, const float2 face, const float2 shading)
+        {
+            return CSM_RECEIVER_NORMAL(isTwoSided, face, shading, light);
+        };
+
+        for (const F32 winding : { 1.f, -1.f })
+        {
+            CAPTURE(winding);
+            for (F32 slope = 0.f; slope < 90.f; slope += 5.f)
+            {
+                CAPTURE(slope);
+                const float2 outer = direction(slope);
+                // A lit surface moves towards the light, also without a shading normal
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(TWO_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, float2(0.f)), outer) > 0.f);
+            }
+
+            // The face leans 20 degrees past the light while its smooth shading still faces it
+            const float2 leaning = direction(110.f);
+            const float2 smooth = direction(70.f);
+            // A one-sided surface moves out of itself, a two-sided one towards the light
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, smooth), leaning) > 0.f);
+            CHECK(Dot(moved(TWO_SIDED, leaning * winding, smooth), light) < 0.f);
+
+            // Shading that also turned away from the light, or that has little to do with the face, changes nothing
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(100.f)), light) < 0.f);
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(30.f)), light) < 0.f);
+        }
+    }
+
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
     {
         using std::clamp;
@@ -652,13 +1147,6 @@ namespace Divide
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f + 0.25f, tolerance) == 0.f);
         // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
-
-        // Receivers facing the light stay put. Grazing ones step a full texel off their own silhouette.
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.f) == 1.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(-0.25f) == CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.0001f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.5f) < CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
 
         // The lit half of each texel edge keeps the moments' visibility.
         for (const F32 occluded : { 0.f, 0.25f, 0.5f })
@@ -1490,6 +1978,43 @@ namespace Divide
         CHECK_FALSE(TryReuseShadowLayers(layers, 20, 4u, 4u, 3u));
     }
 
+    TEST_CASE( "Every directional light fits the configured CSM layers", "[lighting][shadows][csm]" )
+    {
+        constexpr U8 MAX_CASCADES = Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
+        constexpr U8 LIGHT_COUNT  = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS;
+        STATIC_CHECK( CSMCascadeCount( 0u, MAX_CASCADES ) == 1u );
+        STATIC_CHECK( CSMCascadeCount( U8_MAX, MAX_CASCADES ) == MAX_CASCADES );
+
+        struct Layer
+        {
+            U8 _lifetime = ShadowMap::MAX_SHADOW_FRAME_LIFETIME;
+        };
+
+        for ( U8 splitCount = 1u; splitCount <= MAX_CASCADES; ++splitCount )
+        {
+            CAPTURE( splitCount );
+            const U8 cascades = CSMCascadeCount( splitCount, MAX_CASCADES );
+            REQUIRE( cascades == splitCount );
+
+            std::array<Layer, ShadowMap::CSM_LAYER_COUNT> storage{};
+            const size_t layerCount = ShadowMap::CSMLayerCount( cascades );
+            REQUIRE( layerCount <= storage.size() );
+            const std::span<Layer> layers{ storage.data(), layerCount };
+            const size_t count = ShadowReservationCount( cascades, cascades, true );
+            REQUIRE( count == cascades );
+            for ( U8 light = 0u; light < LIGHT_COUNT; ++light )
+            {
+                const size_t offset = FindAvailableShadowLayers( layers, count, ShadowMap::MAX_SHADOW_FRAME_LIFETIME );
+                REQUIRE( offset != layers.size() );
+                for ( Layer& layer : layers.subspan( offset, count ) )
+                {
+                    layer._lifetime = 0u;
+                }
+            }
+            CHECK( FindAvailableShadowLayers( layers, 1u, ShadowMap::MAX_SHADOW_FRAME_LIFETIME ) == layers.size() );
+        }
+    }
+
     TEST_CASE("Shadow slots cover the budget and repack cached lights safely", "[lighting][shadows]")
     {
         ShadowPassSlots<3> full(12u);
@@ -1913,6 +2438,47 @@ namespace Divide
         const F32 edges[]{ bands[1]._fromDistance, bands[std::size(bands) - 1u]._fromDistance * 4.f };
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u) == bands[1]._minExtent);
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
+    }
+
+    TEST_CASE("Marked casters are drawn at any size, except into the farthest cascades", "[lighting][shadows]")
+    {
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        // Once a band stops drawing marked casters, no farther one draws them again.
+        bool drawsMarked = true;
+        for (const Config::Lighting::CSMCasterSizeBand& band : bands)
+        {
+            CHECK((drawsMarked || !band._drawsMarkedCasters));
+            drawsMarked = band._drawsMarkedCasters;
+        }
+        CHECK(bands[0]._drawsMarkedCasters);
+        CHECK_FALSE(drawsMarked);
+
+        F32 splitEnds[std::size(bands)]{};
+        for (size_t i = 1u; i < std::size(bands); ++i)
+        {
+            splitEnds[i - 1u] = bands[i]._fromDistance;
+        }
+        for (U8 cascade = 0u; cascade < std::size(bands); ++cascade)
+        {
+            const Config::Lighting::CSMCasterSizeBand& band = bands[cascade];
+            CHECK(&ShadowMap::CascadeCasterSizeBand(splitEnds, cascade) == &band);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, false) == band._minExtent);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, true) == (band._drawsMarkedCasters ? 0.f : band._minExtent));
+        }
+
+        // World AO holds the shape of the surroundings, so a small moving object must not make it redraw.
+        CHECK((ShadowMap::WorldAOCullFlags() & to_base(CullOptions::KEEP_ANY_SIZE_CASTERS)) == 0u);
+    }
+
+    TEST_CASE("A small empty parent does not hide a marked caster below it", "[lighting][shadows]")
+    {
+        const U16 defaults = to_base(CullOptions::DEFAULT_CULL_OPTIONS);
+        const U16 keepsMarked = defaults | to_base(CullOptions::KEEP_ANY_SIZE_CASTERS);
+
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, true, false));
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, false, true));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(keepsMarked, false, false));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(defaults, true, true));
     }
 
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")

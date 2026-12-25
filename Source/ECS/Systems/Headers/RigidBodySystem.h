@@ -54,7 +54,6 @@ namespace Divide {
         /// While the owning scene is inactive (retained after a switch) its bodies leave the world and are not synced
         void sceneActive(bool state);
 
-        /// Puts every body back on its node's pending pose with zero velocity and fresh sync bookkeeping
         void onSimulationReset();
 
     private:

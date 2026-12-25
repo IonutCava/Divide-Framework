@@ -91,8 +91,7 @@ namespace Divide
         : BaseComponentType<RenderingComponent, ComponentType::RENDERING>( parentSGN, context ),
         _gfxContext( context.gfx() ),
         _config( context.config() ),
-        _nodeType( parentSGN->getNode().type() ),
-        _reflectionProbeIndex( SceneEnvironmentProbePool::SkyProbeLayerIndex() )
+        _nodeType( parentSGN->getNode().type() )
     {
         _lodLevels.fill( 0u );
         _lodLockLevels.fill( { false, U8_ZERO } );
@@ -436,7 +435,7 @@ namespace Divide
 
         if ( _materialInstance != INVALID_HANDLE<Material> )
         {
-            Get(_materialInstance)->getData( _reflectionProbeIndex, dataOut );
+            Get(_materialInstance)->getData( SceneEnvironmentProbePool::SampleLayer( _reflectionProbePosition ), dataOut );
             if ( _emissiveOverride )
             {
                 dataOut._emissiveAndParallax.set( *_emissiveOverride, dataOut._emissiveAndParallax.w );
@@ -472,14 +471,15 @@ namespace Divide
         }
 
 
-        SceneGraphNode* parent = _parentSGN->parent();
-        if ( parent != nullptr && !parent->hasFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED ) )
+        // Imported model hierarchies put transform-only nodes between a mesh and its submeshes: pass over them to the nearest ancestor that renders
+        SceneGraphNode* ancestor = ClaimPostRenderAncestor( _parentSGN->parent(),
+                                                            GFXDevice::FrameCount(),
+                                                            []( const SceneGraphNode& node ) { return node.parent(); },
+                                                            []( SceneGraphNode& node ) -> U64& { return Attorney::SceneGraphNodeComponent::postRenderFrame( &node ); },
+                                                            []( const SceneGraphNode& node ) { return node.HasComponents( ComponentType::RENDERING ); } );
+        if ( ancestor != nullptr )
         {
-            parent->setFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED );
-            if ( parent->HasComponents( ComponentType::RENDERING ) )
-            {
-                parent->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
-            }
+            ancestor->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
         }
     }
 
@@ -1025,13 +1025,32 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut )
+    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* const pipelineOverride )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
-        bufferInOut.add( pkg->pipelineCmd() );
+        GFX::BindPipelineCommand* pipelineCmd = bufferInOut.add( pkg->pipelineCmd() );
+        if ( pipelineOverride != nullptr )
+        {
+            pipelineCmd->_pipeline = pipelineOverride;
+        }
         bufferInOut.add( pkg->descriptorSetCmd() );
-        bufferInOut.add( pkg->pushConstantsCmd() );
+
+        // The command runs after every local player's pass is recorded, and each pass prepares this package again,
+        // so it reads a copy taken now rather than the package's uniforms.
+        GFX::SendPushConstantsCommand pushConstants = pkg->pushConstantsCmd();
+        if ( pushConstants._uniformData != nullptr && pushConstants._uniformData->entries().empty() )
+        {
+            pushConstants._uniformData = nullptr;
+        }
+        else if ( pushConstants._uniformData != nullptr )
+        {
+            uniformSnapshots.record( GFXDevice::FrameCount(), *pushConstants._uniformData, [&pushConstants]( UniformData& snapshot )
+            {
+                pushConstants._uniformData = &snapshot;
+            } );
+        }
+        bufferInOut.add( pushConstants );
 
         GFX::DrawCommand* drawCmd = bufferInOut.add<GFX::DrawCommand>();
 
@@ -1181,47 +1200,30 @@ namespace Divide
 
     void RenderingComponent::updateNearestProbes( const float3& position )
     {
-        _envProbes.resize( 0 );
-        _reflectionProbeIndex = SceneEnvironmentProbePool::SkyProbeLayerIndex();
-
+        _reflectionProbePosition = position;
         const SceneEnvironmentProbePool* probePool = _context.kernel().projectManager()->getEnvProbes();
         if ( probePool != nullptr )
         {
             probePool->lockProbeList();
-            const auto& probes = probePool->getLocked();
-            _envProbes.reserve( probes.size() );
-
-            U8 idx = 0u;
-            for ( const auto& probe : probes )
+            EnvironmentProbeComponent* nearest = nullptr;
+            F32 bestDistance = F32_MAX;
+            for ( EnvironmentProbeComponent* probe : probePool->getLocked() )
             {
-                if ( ++idx == Config::MAX_REFLECTIVE_PROBES_PER_PASS )
+                if ( probe->enabled() && probe->getBounds().containsPoint( position ) )
                 {
-                    break;
-                }
-                _envProbes.push_back( probe );
-            }
-            probePool->unlockProbeList();
-
-            if ( idx > 0u )
-            {
-                eastl::sort( begin( _envProbes ),
-                             end( _envProbes ),
-                             [&position]( const auto& a, const auto& b ) noexcept -> bool
-                             {
-                                 return a->distanceSqTo( position ) < b->distanceSqTo( position );
-                             } );
-
-                // We need to update this probe because we are going to use it. This will always lag one frame, but at least we keep updates separate from renders.
-                for ( EnvironmentProbeComponent* probe : _envProbes )
-                {
-                    if ( probe->getBounds().containsPoint( position ) )
+                    const F32 distance = probe->distanceSqTo( position );
+                    if ( distance < bestDistance )
                     {
-                        _reflectionProbeIndex = probe->poolIndex();
-                        probe->queueRefresh();
-                        break;
+                        nearest      = probe;
+                        bestDistance = distance;
                     }
                 }
             }
+            if ( nearest != nullptr )
+            {
+                nearest->queueRefresh();
+            }
+            probePool->unlockProbeList();
         }
     }
 

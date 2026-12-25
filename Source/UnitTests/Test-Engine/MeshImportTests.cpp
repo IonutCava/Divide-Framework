@@ -12,6 +12,7 @@
 #include "Geometry/Animations/Headers/Bone.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Animations/Headers/Skeleton.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
@@ -1450,6 +1451,43 @@ namespace Divide
         CHECK( lastIndex == Config::MAX_BONE_COUNT_PER_NODE );
     }
 
+    TEST_CASE( "A bind pose that scales its vertices skins with matrices", "[mesh_import][animation]" )
+    {
+        using namespace Animation;
+        using namespace DVDConverter::detail;
+
+        // Bones own the children they are constructed with
+        Bone root{ "root", nullptr };
+        Bone* const joint = new Bone{ "joint", &root };
+
+        JointTransform local;
+        local._translation.set( 3.f, 45.f, -5.f );
+        local._rotation.fromEuler( Angle::DEGREES_F( 20.f ), Angle::DEGREES_F( 70.f ), Angle::DEGREES_F( -35.f ) );
+        joint->_localTransform = ToMatrix( local );
+        joint->_offsetMatrix = joint->_localTransform.getInverse();
+        joint->_boneID = 0u;
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
+
+        // A scale above the joint that the inverse bind matrix does not undo, as when an exporter resizes the whole model
+        JointTransform rootLocal;
+        rootLocal._scale.set( 1.85f );
+        root._localTransform = ToMatrix( rootLocal );
+        CHECK( BindPoseNeedsMatrixSkinning( root ) );
+
+        // The same scale, undone by the inverse bind matrix
+        joint->_offsetMatrix = ( joint->_localTransform * root._localTransform ).getInverse();
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
+
+        rootLocal._scale.set( -1.f, 1.f, 1.f );
+        root._localTransform = ToMatrix( rootLocal );
+        joint->_offsetMatrix = joint->_localTransform.getInverse();
+        CHECK( BindPoseNeedsMatrixSkinning( root ) );
+
+        // Only bones that move vertices count
+        joint->_boneID = Bone::INVALID_BONE_IDX;
+        CHECK_FALSE( BindPoseNeedsMatrixSkinning( root ) );
+    }
+
     namespace
     {
         struct UnweldedGrid
@@ -2556,7 +2594,7 @@ namespace Divide
 
     TEST_CASE( "Flat geometry cache names keep nested paths and underscores distinct", "[mesh_import]" )
     {
-        const ResourcePath modelPath{ "assets/models" };
+        const ResourcePath modelPath{ "Assets/Models" };
         Import::ImportData nested{ modelPath, "folder/mesh.gltf" };
         Import::ImportData underscored{ modelPath, "folder_mesh.gltf" };
         Import::ImportData nestedBackslash{ modelPath, "folder\\mesh.gltf" };
@@ -2603,7 +2641,7 @@ namespace Divide
             context.terminate();
         };
 
-        const ResourcePath nestedPath{ "assets/models" };
+        const ResourcePath nestedPath{ "Assets/Models" };
         const ResourcePath wrongPath{ "assets/other" };
         const Str<256> nestedName{ "folder/mesh.gltf" };
         const Str<256> underscoredName{ "folder_mesh.gltf" };
@@ -2678,7 +2716,7 @@ namespace Divide
             DIVIDE_UNUSED( removeError );
         };
 
-        const ResourcePath modelPath{ "assets/models" };
+        const ResourcePath modelPath{ "Assets/Models" };
         const Str<256> modelName{ "animated.fbx" };
         Import::ImportData identity{ modelPath, modelName };
         const string stem = Import::FlatGeometryCacheFileName( identity );

@@ -16,6 +16,7 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/PushConstants.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Core/Resources/Headers/ResourceCache.h"
@@ -32,17 +33,32 @@ namespace {
     constexpr U16 s_IrradianceTextureSize = 32u;
     constexpr U16 s_LUTTextureSize = 128u;
 
-    NO_DESTROY eastl::queue<U16> s_computationQueue;
-    NO_DESTROY eastl::set<U16> s_computationSet;
-    U16 s_queuedLayer = 0u;
+    NO_DESTROY SceneEnvironmentProbePool::FilterQueue s_filters;
+    // Published before recording workers start. Capture recording only changes the next pass's mapping.
+    struct PublishedProbe
+    {
+        BoundingBox _bounds;
+        U16 _layer;
+    };
+    fixed_vector<PublishedProbe, Config::MAX_REFLECTIVE_PROBES_PER_PASS, false> g_publishedProbes;
 
-    static SceneEnvironmentProbePool::ComputationStages s_queuedStage = SceneEnvironmentProbePool::ComputationStages::COUNT;
+    // Players may reuse a layer before the earlier player's commands execute.
+    struct CaptureResult
+    {
+        I64              _owner{ -1 };
+        std::atomic_bool _failed{ false };
+    };
+    std::array<CaptureResult, Config::MAX_REFLECTIVE_PROBES_PER_PASS * Config::MAX_LOCAL_PLAYER_COUNT> g_captures{};
+    size_t g_captureCount = 0u;
+    U64    g_captureFrame = U64_MAX;
+    std::atomic_bool g_skyFailed{ false };
+    std::atomic_bool g_lutFailed{ false };
+    std::array<SceneEnvironmentProbePool::FilterResult, Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u> g_filterResults{};
+
 }
 
 NO_DESTROY vector<DebugView_ptr> SceneEnvironmentProbePool::s_debugViews;
-bool SceneEnvironmentProbePool::s_probesDirty = true;
 
-std::array<SceneEnvironmentProbePool::ProbeSlice, Config::MAX_REFLECTIVE_PROBES_PER_PASS> SceneEnvironmentProbePool::s_availableSlices;
 RenderTargetHandle SceneEnvironmentProbePool::s_reflection;
 RenderTargetHandle SceneEnvironmentProbePool::s_prefiltered;
 RenderTargetHandle SceneEnvironmentProbePool::s_irradiance;
@@ -55,6 +71,7 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
+bool SceneEnvironmentProbePool::s_skyLightStale = false;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
 SceneEnvironmentProbePool::SceneEnvironmentProbePool(Scene& parentScene) noexcept
@@ -67,38 +84,325 @@ SceneEnvironmentProbePool::~SceneEnvironmentProbePool()
 {
 }
 
-U16 SceneEnvironmentProbePool::AllocateSlice(const bool lock)
+bool SceneEnvironmentProbePool::FilterQueue::pending( const U16 layer ) const noexcept
 {
-    static_assert(Config::MAX_REFLECTIVE_PROBES_PER_PASS < I16_MAX);
+    return eastl::find( _layers.begin(), _layers.end(), layer ) != _layers.end();
+}
 
-    for (U16 i = 0; i < Config::MAX_REFLECTIVE_PROBES_PER_PASS; ++i)
+bool SceneEnvironmentProbePool::FilterQueue::filtering( const U16 layer ) const noexcept
+{
+    return !empty() && front() == layer && stage() == ComputationStages::FILTER_LIGHTING;
+}
+
+void SceneEnvironmentProbePool::FilterQueue::enqueue( const U16 layer, const I64 owner )
+{
+    DIVIDE_ASSERT( layer <= SkyProbeLayerIndex() );
+    if ( !pending( layer ) )
     {
-        if (s_availableSlices[i]._available)
+        if ( layer < _slices.size() )
         {
-            s_availableSlices[i] = { false, lock };
-            return i;
+            if ( _slices[layer]._owner != owner )
+            {
+                for ( ProbeSlice& slice : _slices )
+                {
+                    if ( slice._owner == owner )
+                    {
+                        slice._owner = 0;
+                    }
+                }
+                _slices[layer]._owner           = owner;
+                _slices[layer]._filtered        = false;
+                _slices[layer]._needsRepair     = false;
+            }
         }
-    }
-
-    if constexpr (Config::Build::IS_DEBUG_BUILD)
-    {
-        DIVIDE_UNEXPECTED_CALL();
-    }
-    else
-    {
-        return Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        _layers.push_back( layer );
     }
 }
 
-void SceneEnvironmentProbePool::UnlockSlice(const U16 slice) noexcept
+U16 SceneEnvironmentProbePool::FilterQueue::ownedLayer( const I64 owner ) const noexcept
 {
-    s_availableSlices[slice] = { true, false };
+    if ( owner != 0 )
+    {
+        for ( U16 layer = 0u; layer < _slices.size(); ++layer )
+        {
+            if ( _slices[layer]._owner == owner )
+            {
+                return layer;
+            }
+        }
+    }
+    return SkyProbeLayerIndex();
+}
+
+U16 SceneEnvironmentProbePool::FilterQueue::sampleLayer( const I64 owner ) const noexcept
+{
+    const U16 layer = ownedLayer( owner );
+    // Recaptures keep the previous pair through source mip generation. Both outputs
+    // are replaced together before scene draws consume this snapshot.
+    if ( layer < _slices.size() && !_slices[layer]._needsRepair &&
+         ( _slices[layer]._filtered || ( !_slices[layer]._retired && filtering( layer ) ) ) )
+    {
+        return layer;
+    }
+    return SkyProbeLayerIndex();
+}
+
+U16 SceneEnvironmentProbePool::SampleLayer( const float3& position ) noexcept
+{
+    U16 layer        = SkyProbeLayerIndex();
+    F32 bestDistance = F32_MAX;
+    for ( const PublishedProbe& probe : g_publishedProbes )
+    {
+        if ( probe._bounds.containsPoint( position ) )
+        {
+            const F32 distance = probe._bounds.getCenter().distanceSquared( position );
+            if ( distance < bestDistance )
+            {
+                bestDistance = distance;
+                layer        = probe._layer;
+            }
+        }
+    }
+    return layer;
+}
+
+void SceneEnvironmentProbePool::publishProbeLayers( GFXDevice& context ) const
+{
+    g_publishedProbes.clear();
+    std::array<bool, Config::MAX_REFLECTIVE_PROBES_PER_PASS> enabled{};
+    std::array<bool, Config::MAX_REFLECTIVE_PROBES_PER_PASS> resident{};
+    SceneShaderData& data = *context.sceneData();
+    lockProbeList();
+    size_t onDemandCount = 0u;
+    for ( const EnvironmentProbeComponent* probe : getLocked() )
+    {
+        if ( probe->enabled() )
+        {
+            if ( probe->updateType() != EnvironmentProbeComponent::UpdateType::ALWAYS )
+            {
+                ++onDemandCount;
+            }
+            const U16 owned = s_filters.ownedLayer( probe->getGUID() );
+            if ( owned < resident.size() )
+            {
+                resident[owned] = true;
+            }
+            const U16 layer = s_filters.sampleLayer( probe->getGUID() );
+            if ( layer < enabled.size() )
+            {
+                enabled[layer] = true;
+                const BoundingBox& bounds = probe->getBounds();
+                g_publishedProbes.push_back( PublishedProbe{ bounds, layer } );
+                data.probeData( layer, bounds.getCenter(), bounds.getHalfExtent() );
+            }
+        }
+    }
+    // Restore displaced one-shot probes when capacity returns without continuously evicting other clean probes.
+    bool restoreOnDemand = false;
+    {
+        LockGuard<Mutex> guard( s_queueLock );
+        restoreOnDemand = s_filters.fitsOnDemand( onDemandCount );
+    }
+    for ( EnvironmentProbeComponent* probe : getLocked() )
+    {
+        if ( probe->enabled() && ( restoreOnDemand || probe->updateType() == EnvironmentProbeComponent::UpdateType::ALWAYS ) &&
+             s_filters.ownedLayer( probe->getGUID() ) == SkyProbeLayerIndex() )
+        {
+            probe->dirty( true );
+        }
+    }
+    unlockProbeList();
+    for ( U16 layer = 0u; layer < enabled.size(); ++layer )
+    {
+        if ( !resident[layer] )
+        {
+            s_filters.forgetLayer( layer );
+        }
+        data.probeState( layer, enabled[layer] );
+    }
+}
+
+void SceneEnvironmentProbePool::FilterQueue::finishFilter( const U16 layer, FilterResult& resultInOut )
+{
+    // A discarded buffer issues no dispatches. Reset the counts even for retired owners.
+    const U32 expected = std::exchange( resultInOut._expected, 0u );
+    const U32 issued   = resultInOut._issued.exchange( 0u, std::memory_order_relaxed );
+    DIVIDE_ASSERT( expected > 0u && issued <= expected );
+    if ( layer == SkyProbeLayerIndex() )
+    {
+        if ( issued != expected )
+        {
+            enqueue( layer );
+        }
+        return;
+    }
+
+    ProbeSlice& slice = _slices[layer];
+    if ( !slice._filtered || slice._owner == 0 )
+    {
+        // A different owner has already claimed the source or the probe has been retired.
+        return;
+    }
+    if ( issued == expected )
+    {
+        slice._needsRepair = false;
+        return;
+    }
+
+    // A partial write must stay hidden through retries until every mip and irradiance dispatch runs.
+    slice._filtered    = issued == 0u && slice._hadFilteredPair;
+    slice._needsRepair = !slice._filtered;
+    enqueue( layer, slice._owner );
+}
+
+void SceneEnvironmentProbePool::FilterQueue::advance()
+{
+    DIVIDE_ASSERT( !empty() );
+    switch ( _stage )
+    {
+        case ComputationStages::MIP_MAP_SOURCE:
+            _stage = ComputationStages::FILTER_LIGHTING;
+            break;
+        case ComputationStages::FILTER_LIGHTING:
+            if ( front() < _slices.size() )
+            {
+                ProbeSlice& slice = _slices[front()];
+                slice._hadFilteredPair = slice._filtered;
+                slice._filtered        = !slice._retired;
+                slice._retired         = false;
+            }
+            _layers.erase( _layers.begin() );
+            _stage = ComputationStages::MIP_MAP_SOURCE;
+            break;
+        default:
+            DIVIDE_UNEXPECTED_CALL();
+    }
+}
+
+bool SceneEnvironmentProbePool::LayerPending( const U16 layer ) noexcept
+{
+    LockGuard<Mutex> lock( s_queueLock );
+    return s_filters.pending( layer );
+}
+
+bool SceneEnvironmentProbePool::FilterQueue::fitsOnDemand( const size_t count ) const noexcept
+{
+    // Disabled probes and retained scenes can still hold persistent reservations.
+    size_t capacity = 0u;
+    for ( const ProbeSlice& slice : _slices )
+    {
+        if ( !slice._locked )
+        {
+            ++capacity;
+        }
+    }
+    return count <= capacity;
+}
+
+void SceneEnvironmentProbePool::FilterQueue::forgetLayer( const U16 layer ) noexcept
+{
+    // Retire only the identity. Outstanding filter reads and persistent reservations still own the slice.
+    _slices[layer]._owner           = 0;
+    _slices[layer]._filtered        = false;
+    _slices[layer]._needsRepair     = false;
+}
+
+void SceneEnvironmentProbePool::FilterQueue::retireFiltered() noexcept
+{
+    for ( U16 layer = 0u; layer < _slices.size(); ++layer )
+    {
+        _slices[layer]._filtered = false;
+        _slices[layer]._retired  = pending( layer );
+    }
+}
+
+void SceneEnvironmentProbePool::FilterQueue::beginPass() noexcept
+{
+    for ( ProbeSlice& slice : _slices )
+    {
+        slice._available = !slice._locked;
+    }
+}
+
+U16 SceneEnvironmentProbePool::FilterQueue::allocateSlice( const bool lock, const U16 preferred, const I64 owner ) noexcept
+{
+    constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+    const U16 resident = ownedLayer( owner );
+    if ( !lock && resident < INVALID && pending( resident ) )
+    {
+        return INVALID;
+    }
+
+    // Promotion may reserve a pending source. Refresh still checks for outstanding reads.
+    const auto usable = [this, lock]( const U16 index )
+    {
+        return !_slices[index]._locked && ( lock || ( _slices[index]._available && !pending( index ) ) );
+    };
+    U16 layer = resident < INVALID ? resident : preferred;
+    if ( layer >= INVALID || !usable( layer ) ||
+         ( _slices[layer]._owner != 0 && _slices[layer]._owner != owner ) )
+    {
+        U16 fallback = INVALID;
+        for ( U16 i = 0u; i < INVALID; ++i )
+        {
+            if ( usable( i ) )
+            {
+                if ( _slices[i]._owner == 0 )
+                {
+                    fallback = i;
+                    break;
+                }
+                if ( fallback == INVALID )
+                {
+                    fallback = i;
+                }
+            }
+        }
+        layer = fallback;
+    }
+    if ( layer == INVALID )
+    {
+        return INVALID;
+    }
+    _slices[layer]._available = false;
+    _slices[layer]._locked    = lock;
+    return layer;
+}
+
+void SceneEnvironmentProbePool::FilterQueue::unlockSlice( const U16 slice ) noexcept
+{
+    _slices[slice]._locked    = false;
+    _slices[slice]._available = true;
+}
+
+U16 SceneEnvironmentProbePool::AllocateSlice( const bool lock, const U16 preferred, const I64 owner )
+{
+    LockGuard<Mutex> guard( s_queueLock );
+    return s_filters.allocateSlice( lock, preferred, owner );
+}
+
+void SceneEnvironmentProbePool::UnlockSlice( const U16 slice ) noexcept
+{
+    LockGuard<Mutex> guard( s_queueLock );
+    s_filters.unlockSlice( slice );
 }
 
 void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
     SkyLightNeedsRefresh(true);
 
-    s_availableSlices.fill({});
+    g_publishedProbes.clear();
+    s_filters = FilterQueue{};
+    g_captureCount    = 0u;
+    g_captureFrame    = U64_MAX;
+    g_skyFailed       = false;
+    g_lutFailed       = false;
+    s_skyLightStale   = false;
+    s_lutTextureDirty = true;
+    for ( FilterResult& result : g_filterResults )
+    {
+        result._expected = 0u;
+        result._issued   = 0u;
+    }
 
     // Reflection Targets
     const SamplerDescriptor reflectionSampler = {
@@ -136,6 +440,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
         desc._name = "ReflectionEnvMap";
         desc._resolution.set(reflectRes, reflectRes);
         s_reflection = context.renderTargetPool().allocateRT(desc);
+        s_reflection._rt->allowSkippedDraws( true );
 
         AddImageUsageFlag( environmentDescriptor, ImageUsage::SHADER_WRITE );
         desc._attachments = 
@@ -256,10 +561,8 @@ void SceneEnvironmentProbePool::OnShutdown(GFXDevice& context) {
     s_pipelineCalcPrefiltered = nullptr;
     s_pipelineCalcIrradiance = nullptr;
 
-    s_computationQueue = {};
-    s_computationSet.clear();
-    s_queuedLayer = 0u;
-    s_queuedStage = SceneEnvironmentProbePool::ComputationStages::COUNT;
+    g_publishedProbes.clear();
+    s_filters = FilterQueue{};
 }
 
 RenderTargetHandle SceneEnvironmentProbePool::ReflectionTarget() noexcept {
@@ -288,37 +591,28 @@ const EnvironmentProbeList& SceneEnvironmentProbePool::sortAndGetLocked(const fl
     eastl::sort(begin(_envProbes),
                 end(_envProbes),
                 [&position](const auto& a, const auto& b) noexcept -> bool {
+                    // A continuously dirty nearby probe must not monopolise the first slice that becomes free.
+                    if ( a->_lastCaptureFrame != b->_lastCaptureFrame )
+                    {
+                        return a->_lastCaptureFrame < b->_lastCaptureFrame;
+                    }
                     return a->distanceSqTo(position) < b->distanceSqTo(position);
                 });
 
     return _envProbes;
 }
 
-void SceneEnvironmentProbePool::Prepare(GFX::CommandBuffer& bufferInOut) {
-    for (U16 i = 0u; i < Config::MAX_REFLECTIVE_PROBES_PER_PASS; ++i) {
-        if (!s_availableSlices[i]._locked) {
-            s_availableSlices[i]._available = true;
-        }
-    }
-
-    if (ProbesDirty()) {
-        GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
-        renderPassCmd->_name = "DO_REFLECTION_PROBE_CLEAR";
-        renderPassCmd->_target = s_reflection._targetID;
-        renderPassCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
-        renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
-        renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
-
-
-        GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
-        ProbesDirty(false);
-    }
+void SceneEnvironmentProbePool::Prepare()
+{
+    // Each capture clears its own faces. Keep the source intact until filter bind results arrive.
+    LockGuard<Mutex> lock( s_queueLock );
+    s_filters.beginPass();
 }
 
 void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) {
     PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
 
-    if (s_lutTextureDirty)
+    if ( s_lutTextureDirty || g_lutFailed.exchange( false ) )
     {
         PROFILE_SCOPE("Upadate LUT", Profiler::Category::Graphics);
 
@@ -329,7 +623,9 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
 
         const Pipeline* pipelineCalcLut = context.newPipeline(pipelineDescriptor);
 
-        GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = pipelineCalcLut;
+        auto* const bind   = GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut );
+        bind->_pipeline    = pipelineCalcLut;
+        bind->_bindFailure = &g_lutFailed;
 
         Handle<Texture> brdfLutTexture = SceneEnvironmentProbePool::BRDFLUTTarget()._rt->getAttachment(RTAttachmentType::COLOUR)->texture();
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
@@ -367,7 +663,7 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         s_lutTextureDirty = false;
     }
 
-    if (SkyLightNeedsRefresh() && s_queuedLayer != SkyProbeLayerIndex())
+    if ( SkyLightNeedsRefresh() && !LayerPending( SkyProbeLayerIndex() ) )
     {
         PROFILE_SCOPE( "Upadate Sky Probe", Profiler::Category::Graphics );
 
@@ -394,6 +690,8 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
         params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLUE, true };
 
+        params._targetDescriptorPrePass._bindFailure  = &g_skyFailed;
+        params._targetDescriptorMainPass._bindFailure = &g_skyFailed;
         context.generateCubeMap(params,
                                 SkyProbeLayerIndex(),
                                 VECTOR3_ZERO,
@@ -404,24 +702,25 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
 
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
 
-        ProcessEnvironmentMap(SkyProbeLayerIndex(), false);
+        ProcessEnvironmentMap( SkyProbeLayerIndex(), 0 );
 
         SkyLightNeedsRefresh(false);
+        s_skyLightStale = false;
     }
     {
         LockGuard<Mutex> w_lock(s_queueLock);
-        if (s_queuedStage == ComputationStages::COUNT && !s_computationQueue.empty())
+        // This buffer is submitted before reflection captures, so the final read precedes reuse in the same frame.
+        while ( !s_filters.empty() )
         {
-            s_queuedLayer = s_computationQueue.front();
-            s_queuedStage = ComputationStages::MIP_MAP_SOURCE;
-            s_computationQueue.pop();
-            s_computationSet.erase(s_queuedLayer);
-        }
-
-        while (s_queuedStage != ComputationStages::COUNT)
-        {
-            ProcessEnvironmentMapInternal(s_queuedLayer, s_queuedStage, bufferInOut);
-            if constexpr ( !s_AlwaysProcessFullProbeRefreshPerFrame )
+            // Another player can recapture the layer before this frame's binds execute.
+            FilterResult& result = g_filterResults[s_filters.front()];
+            if ( result._expected != 0u )
+            {
+                break;
+            }
+            ProcessEnvironmentMapInternal( s_filters.front(), s_filters.stage(), bufferInOut );
+            s_filters.advance();
+            if ( !s_AlwaysProcessFullProbeRefreshPerFrame || s_filters.stage() == ComputationStages::MIP_MAP_SOURCE )
             {
                 break;
             }
@@ -450,16 +749,15 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
     }
 }
 
-void SceneEnvironmentProbePool::ProcessEnvironmentMap(const U16 layerID, [[maybe_unused]] const bool highPriority)
+void SceneEnvironmentProbePool::ProcessEnvironmentMap( const U16 layerID, const I64 owner )
 {
     LockGuard<Mutex> w_lock(s_queueLock);
-    if (s_computationSet.insert(layerID).second)
-    {
-        s_computationQueue.push(layerID);
-    }
+    s_filters.enqueue( layerID, owner );
 }
 
-void SceneEnvironmentProbePool::ProcessEnvironmentMapInternal(const U16 layerID, ComputationStages& stage, GFX::CommandBuffer& bufferInOut)
+void SceneEnvironmentProbePool::ProcessEnvironmentMapInternal( const U16 layerID,
+                                                              const ComputationStages stage,
+                                                              GFX::CommandBuffer& bufferInOut )
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -481,19 +779,11 @@ void SceneEnvironmentProbePool::ProcessEnvironmentMapInternal(const U16 layerID,
             GFX::EnqueueCommand(bufferInOut, computeMipMapsCommand);
 
             GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
-
-            stage = ComputationStages::PREFILTER_MAP;
         } break;
-        case ComputationStages::PREFILTER_MAP:
+        case ComputationStages::FILTER_LIGHTING:
         {
-            PrefilterEnvMap(layerID, bufferInOut);
-            stage = ComputationStages::IRRADIANCE_CALC;
-        } break;
-        case ComputationStages::IRRADIANCE_CALC:
-        {
-            ComputeIrradianceMap(layerID, bufferInOut);
-            stage = ComputationStages::COUNT;
-            s_queuedLayer = 0u;
+            PrefilterEnvMap( layerID, bufferInOut );
+            ComputeIrradianceMap( layerID, bufferInOut );
         } break;
         case ComputationStages::COUNT:
         default:
@@ -513,7 +803,7 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
     auto scopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( scopeCmd->_scopeName, "PreFilter environment map #{}", layerID);
 
-    GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = s_pipelineCalcPrefiltered;
+    GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_pipelineCalcPrefiltered;
 
     // width is the width/length of a single face of our cube map
     const U16 width = sourceTex->width();
@@ -553,7 +843,10 @@ void SceneEnvironmentProbePool::PrefilterEnvMap(const U16 layerID, GFX::CommandB
 
         // Dispatch enough groups to cover the entire _mipped_ face
         const U16 mipWidth = width / to_U16(std::pow(2.f, mipLevel));
-        GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { std::max(1u, mipWidth / 8u), std::max(1u, mipWidth / 8u), 1 };
+        auto* const dispatch = GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut );
+        dispatch->_workGroupSize = { std::max( 1u, mipWidth / 8u ), std::max( 1u, mipWidth / 8u ), 1u };
+        dispatch->_issuedCount   = &g_filterResults[layerID]._issued;
+        ++g_filterResults[layerID]._expected;
 
         GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back(TextureLayoutChange
         {
@@ -577,7 +870,7 @@ void SceneEnvironmentProbePool::ComputeIrradianceMap( const U16 layerID, GFX::Co
     auto scopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut);
     Util::StringFormatTo( scopeCmd->_scopeName, "Compute Irradiance #{}", layerID);
 
-    GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = s_pipelineCalcIrradiance;
+    GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_pipelineCalcIrradiance;
 
     ImageView destinationView = Get(destinationAtt->texture())->getView( TextureType::TEXTURE_CUBE_ARRAY, { 0u, 1u }, { 0u , ALL_LAYERS });
 
@@ -603,7 +896,10 @@ void SceneEnvironmentProbePool::ComputeIrradianceMap( const U16 layerID, GFX::Co
 
     const U32 groupsX = to_U32(std::ceil(s_IrradianceTextureSize / to_F32(8)));
     const U32 groupsY = to_U32(std::ceil(s_IrradianceTextureSize / to_F32(8)));
-    GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { groupsX, groupsY, 1 };
+    auto* const dispatch = GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut );
+    dispatch->_workGroupSize = { groupsX, groupsY, 1u };
+    dispatch->_issuedCount   = &g_filterResults[layerID]._issued;
+    ++g_filterResults[layerID]._expected;
 
     GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back( TextureLayoutChange
     {
@@ -651,12 +947,19 @@ void SceneEnvironmentProbePool::unregisterProbe(const EnvironmentProbeComponent*
 {
     if (probe != nullptr) {
         LockGuard<SharedMutex> w_lock(_probeLock);
-        auto it = _envProbes.erase(eastl::remove_if(begin(_envProbes), end(_envProbes),
-                                                    [probeGUID = probe->getGUID()](const auto& p) noexcept { return p->getGUID() == probeGUID; }),
-                                   end(_envProbes));
-        while (it != cend(_envProbes)) {
-            (*it)->poolIndex((*it)->poolIndex() - 1);
-            it++;
+        const U16 removed = probe->poolIndex();
+        const auto it = eastl::find( _envProbes.begin(), _envProbes.end(), probe );
+        if ( it == _envProbes.end() )
+        {
+            return;
+        }
+        _envProbes.erase( it );
+        for ( EnvironmentProbeComponent* remaining : _envProbes )
+        {
+            if ( remaining->poolIndex() > removed )
+            {
+                remaining->poolIndex( to_U16( remaining->poolIndex() - 1u ) );
+            }
         }
     }
 
@@ -788,6 +1091,120 @@ void SceneEnvironmentProbePool::OnTimeOfDayChange(const SceneEnvironmentProbePoo
     }
     probePool.unlockProbeList();
     SkyLightNeedsRefresh(true);
+}
+
+void SceneEnvironmentProbePool::TrackCapture( RenderPassParams& paramsInOut, const I64 owner ) noexcept
+{
+    if ( !DIVIDE_ASSERT( g_captureCount < g_captures.size() ) )
+    {
+        return;
+    }
+    CaptureResult& result                              = g_captures[g_captureCount++];
+    result._owner                                      = owner;
+    result._failed                                     = false;
+    paramsInOut._targetDescriptorPrePass._bindFailure  = &result._failed;
+    paramsInOut._targetDescriptorMainPass._bindFailure = &result._failed;
+}
+
+void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
+{
+    const U64 frame = GFXDevice::FrameCount();
+    if ( g_captureFrame == frame )
+    {
+        return;
+    }
+    g_captureFrame = frame;
+
+    const U32 revision = Warmup::GetRevealGate().contentRevision();
+    const bool revised = _contentRevision != revision;
+    _contentRevision   = revision;
+    if ( g_skyFailed || revised )
+    {
+        g_skyFailed = false;
+        SkyLightNeedsRefresh( true );
+        if ( revised || _redrawAfterSkyLight )
+        {
+            // Probe captures are lit by the sky light's filtered result, so the probes wait for its new capture
+            _redrawAfterSkyLight = true;
+            s_skyLightStale      = true;
+        }
+    }
+    const U16 sky = SkyProbeLayerIndex();
+    bool skyFilterFinished = false;
+    bool skyFilterRetried  = false;
+    for ( U16 layer = 0u; layer < g_filterResults.size(); ++layer )
+    {
+        FilterResult& result = g_filterResults[layer];
+        if ( result._expected != 0u )
+        {
+            LockGuard<Mutex> guard( s_queueLock );
+            s_filters.finishFilter( layer, result );
+            if ( layer == sky )
+            {
+                skyFilterFinished = true;
+                skyFilterRetried  = s_filters.pending( sky );
+            }
+        }
+    }
+    if ( skyFilterFinished )
+    {
+        // Probes drawn with a sky light filter that has to run again are drawn again once a retry succeeds.
+        // A filter that keeps failing keeps the previous sky light and does not draw the probes again.
+        if ( std::exchange( _redrawnWithSkyFilter, false ) && skyFilterRetried )
+        {
+            _redrawWhenSkyFiltered = true;
+        }
+        else if ( !skyFilterRetried && std::exchange( _redrawWhenSkyFiltered, false ) )
+        {
+            _redrawAfterSkyLight = true;
+        }
+    }
+
+    const size_t count = std::exchange( g_captureCount, 0u );
+    bool retry = false;
+    for ( size_t i = 0u; i < count && !retry; ++i )
+    {
+        retry = g_captures[i]._failed;
+    }
+
+    bool redrawAll = false;
+    if ( _redrawAfterSkyLight && !s_skyLightStale )
+    {
+        LockGuard<Mutex> guard( s_queueLock );
+        // A probe drawn before the revised sky light is filtered would be lit by the capture that is being replaced.
+        // Filter results are finished above, so UpdateSkyLight records the next filter step before this frame's probe
+        // captures. That step may be the sky's.
+        if ( !s_filters.pending( sky ) || s_filters.filtering( sky ) )
+        {
+            // Nodes inside a probe sample its previous capture, which may also hold skipped draws
+            s_filters.retireFiltered();
+            _redrawnWithSkyFilter  = s_filters.filtering( sky );
+            _redrawWhenSkyFiltered = false;
+            _redrawAfterSkyLight   = false;
+            redrawAll              = true;
+        }
+    }
+    if ( !retry && !redrawAll )
+    {
+        return;
+    }
+    lockProbeList();
+    for ( const auto& probe : getLocked() )
+    {
+        if ( redrawAll )
+        {
+            probe->dirty( true );
+        }
+        for ( size_t i = 0u; i < count; ++i )
+        {
+            if ( g_captures[i]._owner == probe->getGUID() && g_captures[i]._failed )
+            {
+                probe->dirty( true );
+                break;
+            }
+        }
+    }
+    unlockProbeList();
 }
 
 bool SceneEnvironmentProbePool::DebuggingSkyLight() noexcept

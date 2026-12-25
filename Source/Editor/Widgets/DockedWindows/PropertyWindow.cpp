@@ -71,35 +71,52 @@ namespace Divide
         {
             float3 _scale;
             TransformComponent::ScalingMode _mode{ TransformComponent::ScalingMode::UNIFORM };
+
+            bool operator==( const ScaleUndoState& other ) const noexcept = default;
         };
 
-        /// A transform edit's value plus the node's simulation default on that side of the edit
-        template<typename T>
-        struct TransformUndoState
+        template <typename T> struct TransformUndoState
         {
             TransformValues _defaults;
-            T _value;
+            T               _value;
+            U32             _simulationRun{ 0u };
         };
 
-        /// The transform and its default when a field became active, so a multi-frame drag records one undo step
+        template <typename T>
+        [[nodiscard]] bool SameTransformUndo( const TransformUndoState<T>& lhs,
+                                              const TransformUndoState<T>& rhs ) noexcept
+        {
+            return lhs._defaults == rhs._defaults && lhs._value == rhs._value;
+        }
+
         struct TransformEditStart
         {
-            TransformValues _values;
-            TransformValues _defaults;
+            TransformValues                 _values;
+            TransformValues                 _defaults;
+            U32                             _simulationRun{ 0u };
             TransformComponent::ScalingMode _scalingMode{ TransformComponent::ScalingMode::UNIFORM };
         };
         FieldEditStarts<TransformEditStart> g_transformEditStarts;
 
-        template<typename T, typename Pred>
-        void RegisterTransformUndo( Editor& editor, const char* name, const TransformUndoState<T>& oldVal, const TransformUndoState<T>& newVal, const I64 ownerGUID, Pred&& dataSetter )
+        template <typename T, typename Pred>
+        void RegisterTransformUndo( Editor&                      editor,
+                                    const char*                  name,
+                                    const TransformUndoState<T>& oldVal,
+                                    const TransformUndoState<T>& newVal,
+                                    const I64                    ownerGUID,
+                                    Pred&&                       dataSetter )
         {
             UndoEntry<TransformUndoState<T>> undo = {};
-            undo._type = PushConstantType::COUNT;
-            undo._name = name;
-            undo._oldVal = oldVal;
-            undo._newVal = newVal;
-            undo._dataSetter = FWD( dataSetter );
-            undo._ownerGUID = ownerGUID;
+            undo._type                            = PushConstantType::COUNT;
+            undo._name                            = name;
+            undo._oldVal                          = oldVal;
+            undo._newVal                          = newVal;
+            undo._dataSetter                      = FWD( dataSetter );
+            undo._ownerGUID                       = ownerGUID;
+            if ( SameTransformUndo( oldVal, newVal ) )
+            {
+                return;
+            }
             editor.registerUndoEntry( undo );
         }
 
@@ -1310,49 +1327,54 @@ namespace Divide
 
         Util::PushNarrowLabelWidth();
         bool ret = false;
-        // Stopped and Paused are the edit states; while playing, transforms are simulated values
-        const bool playing = !_parent.simulationPaused();
-        const bool transformReadOnly = readOnly || playing || transform->editorLockPosition();
-        const bool rotationReadOnly = readOnly || playing || transform->editorLockRotation();
-        const bool scaleReadOnly = readOnly || playing || transform->editorLockScale();
-        const ImGuiInputTextFlags positionFlags = transformReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
-        const ImGuiInputTextFlags rotationFlags = rotationReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        // Transforms are simulated values while playing
+        const bool                playing           = !_parent.simulationPaused();
+        const bool                transformReadOnly = readOnly || playing || transform->editorLockPosition();
+        const bool                rotationReadOnly  = readOnly || playing || transform->editorLockRotation();
+        const bool                scaleReadOnly     = readOnly || playing || transform->editorLockScale();
+        const ImGuiInputTextFlags positionFlags =
+            transformReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        const ImGuiInputTextFlags rotationFlags =
+            rotationReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
         const ImGuiInputTextFlags scaleFlags = scaleReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
 
-        const TransformValues transformValues = Attorney::TransformComponentPropertyWindow::pendingLocalValues( *transform );
+        const TransformValues transformValues =
+            Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform );
         float3 pos = transformValues._translation;
         vec3<Angle::DEGREES_F> rot = Angle::to_DEGREES( transformValues._orientation.getEuler() );
         float3 scale = transformValues._scale;
 
         const SceneGraphNode& node = *transform->parentSGN();
-        // Entries die with the component, so replay never reaches a deleted node
-        const I64 undoOwnerGUID = transform->editorComponent().getGUID();
-        const TransformValues defaultsBefore = Attorney::EditorPropertyWindow::simulationDefaultTransform( _parent, node );
+        const I64             undoOwnerGUID = transform->editorComponent().getGUID();
+        const TransformValues defaultsBefore =
+            Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node );
         const auto commitEdit = [this, &node]( const U32 parts ) -> TransformValues
         {
-            Attorney::EditorPropertyWindow::onNodeTransformEdited( _parent, node, parts );
-            return Attorney::EditorPropertyWindow::simulationDefaultTransform( _parent, node );
+            Attorney::EditorPropertyWindow::OnNodeTransformEdited( _parent, node, parts );
+            return Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node );
         };
 
         const TransformComponent::ScalingMode scalingMode = transform->scalingMode();
-        // Field edits record one undo step from activation to deactivation; reset buttons and step presses commit at once
-        const auto editStart = [&]( const Util::DrawReturnValue& result ) -> const TransformEditStart*
+        const U32  run       = Attorney::EditorPropertyWindow::SimulationRun( _parent );
+        const auto editStart = [playing, run, &transformValues, &defaultsBefore, scalingMode, undoOwnerGUID](
+                                   const Util::DrawReturnValue& result ) -> const TransformEditStart*
         {
-            // An edit still held when Play starts ends while playing, and undo is for the edit states only
+            // An edit can still be held when Play starts
             if ( playing )
             {
                 g_transformEditStarts.clear();
                 return nullptr;
             }
 
-            return g_transformEditStarts.update( { transformValues, defaultsBefore, scalingMode },
+            return g_transformEditStarts.update( { transformValues, defaultsBefore, run, scalingMode },
                                                  undoOwnerGUID,
                                                  result.activatedItem,
                                                  result.wasDeactivatedAfterEdit ? result.deactivatedItem : 0u,
                                                  result.wasReset );
         };
 
-        const Util::DrawReturnValue positionResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags );
+        const Util::DrawReturnValue positionResult =
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags );
         if ( positionResult.wasChanged )
         {
             ret = true;
@@ -1361,19 +1383,24 @@ namespace Divide
         }
         if ( const TransformEditStart* start = editStart( positionResult ) )
         {
-            RegisterTransformUndo<float3>( _parent,
-                                           "Transform position",
-                                           { start->_defaults, start->_values._translation },
-                                           { Attorney::EditorPropertyWindow::simulationDefaultTransform( _parent, node ), pos },
-                                           undoOwnerGUID,
-                                           [this, transform]( const TransformUndoState<float3>& val )
+            const TransformUndoState<float3> before{ start->_defaults, start->_values._translation, start->_simulationRun };
+            const TransformUndoState<float3> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), pos, run };
+            RegisterTransformUndo<float3>( _parent,                                                   //editor
+                                           "Transform position",                                      //name
+                                           before,                                                    //oldVal
+                                           after,                                                     //newVal
+                                           undoOwnerGUID,                                             //ownerGUID
+                                           [this, transform]( const TransformUndoState<float3>& val ) //dataSetter
                                            {
-                                               transform->setPosition( val._value );
-                                               Attorney::EditorPropertyWindow::onNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::TRANSLATION ), val._defaults );
+                                               const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                         Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                               transform->setPosition( fromDefaults ? val._defaults._translation : val._value );
+                                               Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::TRANSLATION ), val._defaults );
                                            } );
         }
 
-        const Util::DrawReturnValue rotationResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationFlags );
+        const Util::DrawReturnValue rotationResult =
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationFlags );
         if ( rotationResult.wasChanged )
         {
             ret = true;
@@ -1382,15 +1409,19 @@ namespace Divide
         }
         if ( const TransformEditStart* start = editStart( rotationResult ) )
         {
-            RegisterTransformUndo<vec3<Angle::DEGREES_F>>( _parent,
-                                                           "Transform rotation",
-                                                           { start->_defaults, Angle::to_DEGREES( start->_values._orientation.getEuler() ) },
-                                                           { Attorney::EditorPropertyWindow::simulationDefaultTransform( _parent, node ), rot },
-                                                           undoOwnerGUID,
-                                                           [this, transform]( const TransformUndoState<vec3<Angle::DEGREES_F>>& val )
+            const TransformUndoState<vec3<Angle::DEGREES_F>> before{ start->_defaults, Angle::to_DEGREES( start->_values._orientation.getEuler() ), start->_simulationRun };
+            const TransformUndoState<vec3<Angle::DEGREES_F>> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), rot, run };
+            RegisterTransformUndo<vec3<Angle::DEGREES_F>>( _parent,                                                                   //editor
+                                                           "Transform rotation",                                                      //name
+                                                           before,                                                                    //oldVal
+                                                           after,                                                                     //newVal
+                                                           undoOwnerGUID,                                                             //ownerGUID
+                                                           [this, transform]( const TransformUndoState<vec3<Angle::DEGREES_F>>& val ) //dataSetter
                                                            {
-                                                               transform->setRotationEuler( val._value );
-                                                               Attorney::EditorPropertyWindow::onNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ROTATION ), val._defaults );
+                                                               const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                         Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                               transform->setRotationEuler( fromDefaults ? Angle::to_DEGREES( val._defaults._orientation.getEuler() ) : val._value );
+                                                               Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ROTATION ), val._defaults );
                                                            } );
         }
 
@@ -1425,22 +1456,26 @@ namespace Divide
         {
             // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
             // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
-            RegisterTransformUndo<ScaleUndoState>( _parent,
-                                                   "Transform scale",
-                                                   { start->_defaults, ScaleUndoState{ start->_values._scale, start->_scalingMode } },
-                                                   { Attorney::EditorPropertyWindow::simulationDefaultTransform( _parent, node ), ScaleUndoState{ Attorney::TransformComponentPropertyWindow::pendingLocalValues( *transform )._scale, transform->scalingMode() } },
-                                                   undoOwnerGUID,
-                                                   [this, transform]( const TransformUndoState<ScaleUndoState>& val )
+            const TransformUndoState<ScaleUndoState> before{ start->_defaults, ScaleUndoState{ start->_values._scale, start->_scalingMode }, start->_simulationRun };
+            const TransformUndoState<ScaleUndoState> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), ScaleUndoState{ Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform )._scale, transform->scalingMode() }, run };
+            RegisterTransformUndo<ScaleUndoState>( _parent,                                                           //editor
+                                                   "Transform scale",                                                 //name
+                                                   before,                                                            //oldVal
+                                                   after,                                                             //newVal
+                                                   undoOwnerGUID,                                                     //ownerGUID
+                                                   [this, transform]( const TransformUndoState<ScaleUndoState>& val ) //dataSetter
                                                    {
+                                                       const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                 Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
                                                        // Non-uniform mode stores every axis as captured
                                                        transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
-                                                       transform->setScale( val._value._scale );
+                                                       transform->setScale( fromDefaults ? val._defaults._scale : val._value._scale );
                                                        transform->scalingMode( val._value._mode );
-                                                       Attorney::EditorPropertyWindow::onNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ), val._defaults );
+                                                       Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ), val._defaults );
                                                    } );
         }
 
-        ImGui::BeginDisabled( playing );
+        ImGui::BeginDisabled( scaleReadOnly );
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
@@ -1449,7 +1484,7 @@ namespace Divide
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
             undo._name = "Non-uniform scaling";
-            undo._ownerGUID = undoOwnerGUID;
+            undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( scalingMode );
             undo._newVal = to_U32( newMode );
             undo._dataSetter = [transform]( const U32& mode )
@@ -1467,6 +1502,9 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( rotationReadOnly );
         const TransformComponent::RotationMode rotationMode = transform->rotationMode();
         bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
@@ -1475,7 +1513,7 @@ namespace Divide
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
             undo._name = "Parent-relative rotations";
-            undo._ownerGUID = undoOwnerGUID;
+            undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( rotationMode );
             undo._newVal = to_U32( newMode );
             undo._dataSetter = [transform]( const U32& mode )
@@ -1493,20 +1531,26 @@ namespace Divide
             skipAutoTooltip(true);
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( transformReadOnly || rotationReadOnly || scaleReadOnly );
         if ( ImGui::Button( ICON_FK_UNDO" RESET", ImVec2( 90.f, 20 ) ) )
         {
             transform->reset();
             const TransformValues defaultsAfter = commitEdit( to_base( TransformType::ALL ) );
-            // A button press is a complete edit, so it records its own step
-            RegisterTransformUndo<TransformValues>( _parent,
-                                                    "Transform Reset",
-                                                    { defaultsBefore, transformValues },
-                                                    { defaultsAfter, Attorney::TransformComponentPropertyWindow::pendingLocalValues( *transform ) },
-                                                    undoOwnerGUID,
-                                                    [this, transform]( const TransformUndoState<TransformValues>& val )
+            const TransformUndoState<TransformValues> before{ defaultsBefore, transformValues, run };
+            const TransformUndoState<TransformValues> after{ defaultsAfter, Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform ), run };
+            RegisterTransformUndo<TransformValues>( _parent,                                                            //editor
+                                                    "Transform Reset",                                                  //name
+                                                    before,                                                             //oldVal
+                                                    after,                                                              //newVal
+                                                    undoOwnerGUID,                                                      //ownerGUID
+                                                    [this, transform]( const TransformUndoState<TransformValues>& val ) //dataSetter
                                                     {
-                                                        transform->setTransform( val._value );
-                                                        Attorney::EditorPropertyWindow::onNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ALL ), val._defaults );
+                                                        const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                  Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                        transform->setTransform( fromDefaults ? val._defaults : val._value );
+                                                        Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ALL ), val._defaults );
                                                     } );
             ret = true;
         }

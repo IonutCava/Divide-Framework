@@ -1,5 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #pragma once
+#ifndef DIVIDE_PHYSICS_JOLT_RAY_TEST_H_
+#define DIVIDE_PHYSICS_JOLT_RAY_TEST_H_
 
 #if defined(ENABLE_UNIT_TESTING)
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
@@ -262,11 +264,12 @@ namespace Divide
             bool _recreateAfterChange = false;
             /// With _recreateAfterChange, removes the last box first
             bool _removeLastBoxBeforeRecreate = false;
+            /// After the settings change, removes the last box and syncs the unchanged settings before every later tick
+            bool _removeLastBoxAfterChange = false;
             /// With _sceneNode, the parent is shifted by this between a step's start and its write-back on tick _parentShiftTick
             float3 _parentShift{};
             U32 _parentShiftTick = U32_MAX;
-            /// With _sceneNode, after _ticks the node goes back to _start and the character is reset, as a simulation reset does
-            bool _resetToStart = false;
+            bool _resetToStart = false; ///< Needs _sceneNode; runs after _ticks
         };
 
         struct CharacterProbe
@@ -298,21 +301,18 @@ namespace Divide
             U32 _nodeTeleports = 0u;
             I64 _queryNodeGUID = -1;
             I64 _queryHitGUID = -1;
-            /// With _resetToStart: the character just before the reset and just after it
-            float3 _positionBeforeReset{};
-            float3 _velocityBeforeReset{};
-            float3 _positionAfterReset{};
-            float3 _velocityAfterReset{};
-            float3 _groundNormalAfterReset{};
-            float3 _groundVelocityAfterReset{};
-            float3 _nodeAfterReset{};
-            F32 _submergedFractionAfterReset = 0.f;
-            CharacterGroundState _groundStateBeforeReset = CharacterGroundState::COUNT;
-            CharacterGroundState _groundStateAfterReset = CharacterGroundState::COUNT;
-            /// Teleports the node's pose caused after the reset by one pose sync
+            float3               _positionBeforeReset{};
+            float3               _velocityBeforeReset{};
+            float3               _positionAfterReset{};
+            float3               _velocityAfterReset{};
+            float3               _groundNormalAfterReset{};
+            float3               _groundVelocityAfterReset{};
+            float3               _nodeAfterReset{};
+            F32                  _submergedFractionAfterReset = 0.f;
+            CharacterGroundState _groundStateBeforeReset      = CharacterGroundState::COUNT;
+            CharacterGroundState _groundStateAfterReset       = CharacterGroundState::COUNT;
             U32 _teleportsAfterReset = 0u;
-            /// The write-back after the reset changed the node's pose
-            bool _writeBackMovedNodeAfterReset = false;
+            bool                 _writeBackMovedNodeAfterReset = false;
             CharacterGroundState _groundState = CharacterGroundState::COUNT;
             /// The downward ray's first hit resolved to the character
             bool _rayHitsCharacter = false;
@@ -341,23 +341,17 @@ namespace Divide
 
         struct SimulationResetSetup
         {
-            /// Local position of the first body's node under a world-origin parent
             float3 _start{ 0.f, 10.f, 0.f };
-            /// Local position of the second body's node under the first body's node, when _withChild is set
-            float3 _childOffset{ 0.f, 3.f, 0.f };
-            /// Angular velocity every body starts with, so the reset has spin to clear
+            float3 _childOffset{ 0.f, 3.f, 0.f }; ///< Relative to the first body
             float3 _angularVelocity{};
-            U64 _tickUS = 16'666u;
-            /// Ticks of free fall before the node poses are restored and the bodies are reset
+            U64    _tickUS = 16'666u;
             U32 _ticksBeforeReset = 30u;
-            /// Ticks run after the reset and one step-free pose sync; at most _ticksBeforeReset
-            U32 _ticksAfterReset = 10u;
-            bool _withChild = false;
+            U32  _ticksAfterReset = 10u; ///< At most _ticksBeforeReset
+            bool _withChild       = false;
         };
 
         struct SimulationResetBody
         {
-            /// World pose of the node after its default was restored
             float3 _nodeWorld{};
             float3 _positionAfterFall{};
             float3 _positionAfterReset{};
@@ -366,30 +360,25 @@ namespace Divide
             float3 _linearVelocityAfterReset{};
             float3 _angularVelocityAfterReset{};
             float3 _positionAfterSync{};
-            /// The node's local position after the step-free sync
             float3 _nodeLocalAfterSync{};
             float3 _positionAfterRun{};
-            /// Where a body that fell for the same number of ticks from the start pose was, in the first run
-            float3 _referenceAfterRun{};
-            bool _activeAfterReset = false;
+            float3 _referenceAfterRun{}; ///< First run, after the same number of ticks
+            bool   _activeAfterReset = false;
         };
 
         struct SimulationResetProbe
         {
             std::array<SimulationResetBody, 2> _bodies{};
-            /// Counters between the reset and the end of the second run
-            U32 _syncRebased = 0u;
+            U32 _syncRebased    = 0u;
             U32 _syncTeleported = 0u;
-            /// Write-backs applied by the step-free sync (there are none: it runs no step)
-            U32 _writeBackDuringSync = 0u;
-            U32 _bodyCount = 0u;
-            bool _valid = false;
+            U32  _writeBackDuringSync = 0u;
+            U32  _bodyCount           = 0u;
+            bool _valid               = false;
         };
 
-        /// Drops one dynamic box (and optionally a second, whose node is a child of the first), then restores the nodes' default
-        /// poses and resets the bodies and the backend as a simulation reset does, and checks what the next sync and steps do.
-        /// The bodies follow stand-in nodes: pose sync before and write-back after every tick.
-        [[nodiscard]] static SimulationResetProbe probeSimulationReset(PhysicsJolt& backend, const SimulationResetSetup& setup);
+        /// Drops the boxes, resets them, then checks the next pose sync and steps
+        [[nodiscard]] static SimulationResetProbe ProbeSimulationReset( PhysicsJolt&                backend,
+                                                                        const SimulationResetSetup& setup );
 
     private:
         [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,
@@ -401,3 +390,5 @@ namespace Divide
     };
 }
 #endif
+
+#endif // DIVIDE_PHYSICS_JOLT_RAY_TEST_H_

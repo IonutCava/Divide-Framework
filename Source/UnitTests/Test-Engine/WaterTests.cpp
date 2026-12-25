@@ -7,15 +7,18 @@
 #include "Environment/Water/Headers/Water.h"
 #include "Scenes/Headers/SceneState.h"
 
+#define SKY_SATURATE(X) WaterTestSaturate((X))
+#include "../../../Assets/Shaders/glsl/common/skyTwilight.cmn"
+
 #define WATER_SATURATE(X) WaterTestSaturate((X))
 #define WATER_SMOOTHSTEP(LO, HI, X) WaterTestSmoothStep((LO), (HI), (X))
-#include "../../../assets/shaders/glsl/common/waterComposite.cmn"
+#include "../../../Assets/Shaders/glsl/common/waterComposite.cmn"
 
 #define UNDERWATER_SMOOTHSTEP(EDGE0, EDGE1, X) WaterTestSmoothStep((EDGE0), (EDGE1), (X))
 #define UNDERWATER_SATURATE(X) WaterTestSaturate((X))
 #define UNDERWATER_MIN(A, B) std::min((A), (B))
 #define UNDERWATER_MAX(A, B) std::max((A), (B))
-#include "../../../assets/shaders/glsl/common/underwaterBlend.cmn"
+#include "../../../Assets/Shaders/glsl/common/underwaterBlend.cmn"
 
 #include <algorithm>
 #include <cmath>
@@ -112,18 +115,18 @@ namespace Divide
 
     TEST_CASE( "Water fog and highlights dim continuously from daylight to moonlight", "[water][render_smoke]" )
     {
-        const F32 noon = WATER_NIGHT_WEIGHT( 1.f );
+        const F32 noon = SKY_NIGHT_WEIGHT( 1.f );
         CHECK( WATER_DAYLIGHT( noon ) == 1.f );
         CHECK( WATER_MOONLIGHT( noon ) == 0.f );
 
-        const F32 midnight = WATER_NIGHT_WEIGHT( -1.f );
+        const F32 midnight = SKY_NIGHT_WEIGHT( -1.f );
         CHECK( WATER_DAYLIGHT( midnight ) == 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) > 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) < 0.1f );
 
         // The sky already blends towards day before sunrise. A fully fogged
         // horizon must stay as dark as the rest of the night until sunrise.
-        REQUIRE( WATER_DAYLIGHT( WATER_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
+        REQUIRE( WATER_DAYLIGHT( SKY_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
         CHECK( WATER_FOG_LIGHT( -0.08f ) == WATER_FOG_LIGHT( -1.f ) );
         CHECK( WATER_FOG_LIGHT( 0.f ) == WATER_MOONLIGHT( midnight ) );
         CHECK( WATER_FOG_LIGHT( 0.01f ) > WATER_FOG_LIGHT( 0.f ) );
