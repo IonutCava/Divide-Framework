@@ -1,0 +1,12 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _SCATTERING_PHASE_CMN_
+#define _SCATTERING_PHASE_CMN_
+
+float PhaseHenyeyGreenstein( in float cosTheta, in float g )
+{
+    const float g2 = g * g;
+    return ( 1.f - g2 ) / ( 4.f * M_PI * pow( max( 1.f + g2 - 2.f * g * cosTheta, 1e-4f ), 1.5f ) );
+}
+
+#endif //_SCATTERING_PHASE_CMN_

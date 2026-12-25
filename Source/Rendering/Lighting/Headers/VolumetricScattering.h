@@ -75,6 +75,27 @@ namespace Divide::VolumetricScattering
         return sceneFog.x > 0.f && sceneFog.y > 0.f;
     }
 
+    /// Sunlight scattered by the scene fog past the end of the march. The fog shader adds it.
+    struct DistantGlow
+    {
+        FColour3 radiance{ 0.f, 0.f, 0.f }; ///< Before the phase function
+        F32      startDistance = 0.f;       ///< Where the march ends, or 0 without a march
+        F32      anisotropy    = 0.f;
+    };
+
+    /// marchedScale is the light's volumetric intensity, or nothing if the march skips the light.
+    /// A strength of 1 goes on as bright as the march was.
+    [[nodiscard]] inline DistantGlow ComputeDistantGlow( const Settings& settings, const FColour3& lightRadiance, const std::optional<F32> marchedScale, const F32 strength ) noexcept
+    {
+        const F32 scale = marchedScale.has_value() ? *marchedScale * settings.intensity : 1.f;
+        return DistantGlow
+        {
+            .radiance      = lightRadiance * std::max( scale * strength, 0.f ),
+            .startDistance = marchedScale.has_value() ? settings.maxDistance : 0.f,
+            .anisotropy    = settings.anisotropy
+        };
+    }
+
     /// Atomic measurements shared by shadow recording, PostFX and smoke runs.
     struct Counters
     {

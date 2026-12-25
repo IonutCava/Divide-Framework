@@ -5,6 +5,7 @@
 #define _LIGHTING_CALC_FRAG_
 
 #include "lightInput.cmn"
+#include "scatteringPhase.cmn"
 #include "spotAttenuation.cmn"
 
 #include "IBL.frag"
@@ -299,12 +300,11 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 }
 
 #define HAZE_CLOUD_SAMPLES 4
-#define HAZE_DIRECT_LIGHT_SHARE 0.6f // The rest comes from the sky
 #define HAZE_SHADE_FADE_START 0.02f // Thinner haze is too faint for its shade to show
 #define HAZE_SHADE_FADE_END 0.04f
 
-// What the clouds leave of the light on the haze between the camera and this pixel
-float getHazeLight( in vec3 cameraToPoint, in float hazeAmount )
+// What the clouds leave of the sunlight on the haze between the camera and this pixel
+float getHazeCloudVisibility( in vec3 cameraToPoint, in float hazeAmount )
 {
     const vec3 toLightWV = getCloudShadedLightDirectionWV();
     if ( !( hazeAmount > HAZE_SHADE_FADE_START ) || toLightWV == vec3( 0.f ) )
@@ -321,7 +321,14 @@ float getHazeLight( in vec3 cameraToPoint, in float hazeAmount )
     }
 
     const float fade = smoothstep( HAZE_SHADE_FADE_START, HAZE_SHADE_FADE_END, hazeAmount );
-    return mix( 1.f, visibility / float( HAZE_CLOUD_SAMPLES ), HAZE_DIRECT_LIGHT_SHARE * fade );
+    return mix( 1.f, visibility / float( HAZE_CLOUD_SAMPLES ), fade );
+}
+
+// The lobe of the volumetric march, so the glow goes on where the march ends
+float getHazeSunPhase( in vec3 viewDirectionW )
+{
+    const vec3 toLightW = mat3( dvd_InverseViewMatrix ) * getCloudShadedLightDirectionWV();
+    return PhaseHenyeyGreenstein( dot( viewDirectionW, toLightW ), dvd_HazeGlowAnisotropy );
 }
 
 vec3 computeViewDirectionWV()

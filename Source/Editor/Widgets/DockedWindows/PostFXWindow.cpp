@@ -323,6 +323,21 @@ namespace
                 Util::PopNarrowLabelWidth();
             }
             {
+                F32 sunGlow = activeSceneState->renderState().fogSunGlow();
+                // Ctrl+click text entry accepts "nan" here too
+                if ( ImGui::SliderFloat( "Sun Glow",                    // label
+                                         &sunGlow,                      // v
+                                         0.f,                           // v_min
+                                         2.f,                           // v_max
+                                         "%.2f",                        // format
+                                         ImGuiSliderFlags_AlwaysClamp ) // flags
+                     && std::isfinite( sunGlow ) )
+                {
+                    activeSceneState->renderState().fogSunGlow( sunGlow );
+                    sceneChanged = true;
+                }
+            }
+            {
                 SceneRenderState& renderState = activeSceneState->renderState();
                 bool hasNightColour = renderState.nightFogColour().has_value();
                 if ( ImGui::Checkbox( "Own colour at night", &hasNightColour ) )
