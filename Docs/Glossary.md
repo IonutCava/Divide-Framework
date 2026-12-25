@@ -23,6 +23,7 @@ For source locations, use the [component map](Architecture/index.md).
 | `PXDevice` | The engine's physics service. |
 | Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene (`PhysicsPlayTools`). |
 | Selection pick | A point or rectangle query that finds the nodes a player or the editor can select, with collision shapes hiding what is behind them (`SelectionPicker`). |
+| Highlight channel | The outline colour of a node: hover, selection or one a game assigns, such as a team (`Config::Stencil`). |
 | `SFXDevice` | The engine's sound and music service. |
 | `Script` | An isolated Luau environment for a script and its engine bindings. |
 
