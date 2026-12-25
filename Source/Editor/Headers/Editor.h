@@ -313,6 +313,7 @@ namespace Divide
             NodePreview,
             SceneView,
             Diagnostics,
+            DayNight,
             COUNT
         };
 
@@ -560,6 +561,7 @@ namespace Divide
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
+        bool           _resetLayout = false;
         bool           _isScenePaused = false;
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
@@ -800,6 +802,16 @@ namespace Divide
             [[nodiscard]] static bool memoryEditorEnabled( const Editor& editor ) noexcept
             {
                 return editor._showMemoryEditor;
+            }
+
+            [[nodiscard]] static const auto& dockedWindows( const Editor& editor ) noexcept
+            {
+                return editor._dockedWindows;
+            }
+
+            static void resetLayout( Editor& editor ) noexcept
+            {
+                editor._resetLayout = true;
             }
 
             [[nodiscard]] static bool& sampleWindowEnabled( Editor& editor ) noexcept

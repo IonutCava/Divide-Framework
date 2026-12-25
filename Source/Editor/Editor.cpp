@@ -495,7 +495,6 @@ namespace Divide
 
         ImGuiPlatformIO& platform_io = editorContext->PlatformIO;
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        const ResourcePath defaultLayout = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation / "ImGui.ini";
         io.IniFilename = nullptr;
         if ( _context.kernel().userDataEnabled() )
         {
@@ -505,10 +504,6 @@ namespace Divide
                 _layoutFile = (editorPath / "ImGui.ini").string();
                 io.IniFilename = _layoutFile.c_str();
             }
-        }
-        if ( io.IniFilename == nullptr || !fileExists( ResourcePath{ _layoutFile } ) )
-        {
-            ImGui::LoadIniSettingsFromDisk( defaultLayout.string().c_str() );
         }
         createFontTexture(io);
         initBasicImGUIState( io, platform_io, true, _imguiStringBuffers[to_base(ImGuiContextType::Editor)] );
@@ -823,7 +818,9 @@ namespace Divide
 
         descriptor.position = ImVec2( 0, 0 );
         descriptor.size = ImVec2( 300, 550 );
-        descriptor.minSize = ImVec2( 200, 200 );
+        descriptor.name = ICON_FK_SUN_O " Day/Night";
+        _dockedWindows[to_base( WindowType::DayNight )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::DayNight );
+
         descriptor.name = ICON_FK_PICTURE_O " PostFX Settings";
         _dockedWindows[to_base( WindowType::PostFX )] = std::make_unique<PostFXWindow>( *this, _context, descriptor );
 
@@ -1374,16 +1371,20 @@ namespace Divide
         const F32 originalSize = style.WindowMinSize.x;
         style.WindowMinSize.x = 300.f;
         const ImGuiID dockspace_id = ImGui::GetID( "EditorDockspace" );
-        DockedWindow::BuildDefaultLayoutIfNeeded( dockspace_id, workRect.GetSize(), {
-            _dockedWindows[to_base( WindowType::ContentExplorer )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::Output )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::SolutionExplorer )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::PostFX )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::Properties )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::NodePreview )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::SceneView )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::Diagnostics )]->descriptor().name.c_str()
-        } );
+        const auto windowName = [this]( const WindowType type ) { return _dockedWindows[to_base( type )]->descriptor().name.c_str(); };
+        const DockedWindow::DefaultLayoutWindows layoutWindows
+        {
+            ._content     = windowName( WindowType::ContentExplorer ),
+            ._output      = windowName( WindowType::Output ),
+            ._solution    = windowName( WindowType::SolutionExplorer ),
+            ._postFX      = windowName( WindowType::PostFX ),
+            ._properties  = windowName( WindowType::Properties ),
+            ._preview     = windowName( WindowType::NodePreview ),
+            ._scene       = windowName( WindowType::SceneView ),
+            ._diagnostics = windowName( WindowType::Diagnostics ),
+            ._dayNight    = windowName( WindowType::DayNight )
+        };
+        DockedWindow::UpdateLayout( dockspace_id, workRect.GetSize(), layoutWindows, std::exchange( _resetLayout, false ) );
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
         style.WindowMinSize.x = originalSize;
         if ( useClearColour )
