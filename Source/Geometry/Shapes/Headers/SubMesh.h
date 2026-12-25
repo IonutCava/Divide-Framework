@@ -50,6 +50,8 @@ the parent mesh position.
 
 namespace Divide {
 
+class AnimationSystem;
+
 namespace Attorney
 {
     class SubMeshMesh;
@@ -148,6 +150,7 @@ class SubMeshMeshSceneGraphNode
     }
 
     friend class Divide::SceneGraphNode;
+    friend class Divide::AnimationSystem;
 };
 };  // namespace Attorney
 };  // namespace Divide

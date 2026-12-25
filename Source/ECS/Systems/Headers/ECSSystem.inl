@@ -94,12 +94,25 @@ namespace Divide {
             _componentsGeneration = generation;
             const auto container = _engine.GetComponentManager()->template GetComponentContainer<U>();
             const size_t compCount = container->size();
-            _componentCache.resize(compCount);
+            _componentCache.clear();
+            _componentCache.reserve( compCount );
 
             auto iterBegin = container->begin();
             for (size_t idx = 0u; idx < compCount; ++idx)
             {
-                _componentCache[idx] = &*iterBegin;
+                if constexpr ( requires { ( *iterBegin ).simulationRemoved(); } )
+                {
+                    if ( ( *iterBegin ).simulationRemoved() )
+                    {
+                        if constexpr ( requires { ( *iterBegin ).onSimulationRemoved(); } )
+                        {
+                            ( *iterBegin ).onSimulationRemoved();
+                        }
+                        ++iterBegin;
+                        continue;
+                    }
+                }
+                _componentCache.push_back( &*iterBegin );
                 ++iterBegin;
             }
         }

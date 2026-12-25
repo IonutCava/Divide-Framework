@@ -61,9 +61,11 @@ namespace Divide
         [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
         /// Puts a copy of the backup in the place of a current save that can't be read
         [[nodiscard]] static bool restoreBackupSave( const ResourcePath& path );
+        /// The editor's own moves only: the rest of the save and its backup stays as it is
+        static void dropTransformEdits( const Scene& scene );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
-        static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node );
+        static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
     };
 
     enum class RenderStage : U8;
@@ -269,7 +271,7 @@ namespace Divide
 
         [[nodiscard]] bool resetSelection( PlayerIndex idx, const bool resetIfLocked );
         void setSelected( PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive );
-        void onNodeDestroy( Scene* parentScene, SceneGraphNode* node );
+        void               onSelectionPruned( Scene& scene, PlayerIndex idx );
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
         void findNode( const float3& cameraEye, const I64 nodeGUID, bool includeSky, VisibleNodeList<>& nodesOut );
@@ -299,6 +301,10 @@ namespace Divide
         }
 
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
+
+        /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open
+        [[nodiscard]] bool sceneSaveCacheEnabled() const;
+        void dropSavedTransformEdits( const Scene& scene );
 
         [[nodiscard]] AI::Navigation::DivideRecast* recast() const noexcept
         {
@@ -367,7 +373,7 @@ namespace Divide
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode );
-        bool loadNode( SceneGraphNode* targetNode );
+        bool loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -394,6 +400,7 @@ namespace Divide
 
         bool _playerQueueDirty = false;
         bool _autoSaveQueued = false;
+        bool _openEditorAtStartup = false;
         struct QueuedPlayerAdd
         {
             Scene* _scene = nullptr;
@@ -489,6 +496,11 @@ namespace Divide
                 manager->initPostLoadState( openEditor );
             }
 
+            static void SetOpenEditorAtStartup( Divide::ProjectManager* manager, const bool openEditor ) noexcept
+            {
+                manager->_openEditorAtStartup = openEditor;
+            }
+
             static ErrorCode loadStartupProject( Divide::ProjectManager* manager, const ProjectID& project, const std::optional<std::string>& scene )
             {
                 return manager->loadProjectInternal( project, scene, true );
@@ -529,9 +541,11 @@ namespace Divide
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( Divide::ProjectManager* mgr, SceneGraphNode* targetNode )
+            static bool loadNode( Divide::ProjectManager* mgr,
+                                  SceneGraphNode*         targetNode,
+                                  const bool              rebaseDefault )
             {
-                return mgr->loadNode( targetNode );
+                return mgr->loadNode( targetNode, rebaseDefault );
             }
 
             static Camera* playerCamera( const Divide::ProjectManager* mgr, bool skipOverride = false ) noexcept

@@ -111,6 +111,14 @@ namespace Divide
             bufferInOut.put( sizeof( VERSION ), header );
         }
 
+        void UpdateHash( ByteBuffer& bufferInOut )
+        {
+            Header header{};
+            bufferInOut.readNoSkipFrom( sizeof( VERSION ), header );
+            header._stateHash = HashState( bufferInOut, to_size( header._stateSize ) );
+            bufferInOut.put( sizeof( VERSION ), header );
+        }
+
         OpenResult OpenFile( ByteBuffer& bufferInOut, U16& versionOut )
         {
             versionOut = 0u;

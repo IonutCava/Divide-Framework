@@ -46,6 +46,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Scenes/Headers/SimulationBaseline.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include "Platform/Video/Headers/Pipeline.h"
@@ -217,6 +218,7 @@ namespace Divide
     }
     class Application;
     class Scene;
+    class Kernel;
     class Camera;
     class Texture;
     class LightPool;
@@ -353,8 +355,9 @@ namespace Divide
         void toggle( bool state );
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
-        void selectionChangeCallback( PlayerIndex idx, const vector<SceneGraphNode*>& nodes ) const;
+        void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
         void onChangeScene( Scene* newScene );
+        void onNodeReparented( const SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
         [[nodiscard]] bool Undo() const;
@@ -371,6 +374,8 @@ namespace Divide
 
         [[nodiscard]] inline bool inEditMode() const noexcept;
         [[nodiscard]] inline bool simulationPaused() const noexcept;
+        [[nodiscard]] inline SimulationState          simulationState() const noexcept;
+        void                                          setSimulationState( SimulationState state );
         [[nodiscard]] inline U32  stepQueue() const noexcept;
         [[nodiscard]] inline const TransformSettings& getTransformSettings() const noexcept;
         inline void setTransformSettings( const TransformSettings& settings ) const noexcept;
@@ -378,7 +383,7 @@ namespace Divide
         void infiniteGridAxisWidth( const F32 value ) noexcept;
         void infiniteGridScale( const F32 value ) noexcept;
 
-        void showStatusMessage( const string& message, F32 durationMS, bool error ) const;
+        void showStatusMessage( std::string_view message, F32 durationMS, bool error ) const noexcept;
 
         [[nodiscard]] inline const RenderTargetHandle& getNodePreviewTarget() const noexcept;
 
@@ -419,6 +424,19 @@ namespace Divide
 
         void toggleInternal(bool state);
         void setSimulationPaused( bool paused );
+        void queueSimulationSteps( U32 steps );
+        void onSimulationStepTicked() noexcept;
+        void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
+        /// Undo and redo put back the default an edit replaced, not the live value it started from
+        void                          onNodeTransformRestored( const SceneGraphNode&  node,
+                                                               U32                    partsMask,
+                                                               const TransformValues& defaultValues ) const;
+        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] U32             simulationRun() const noexcept;
+        [[nodiscard]] bool            simulationBaselineActive() const noexcept;
+        [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
+        void                          onSceneDefaultEdited( SceneDefaultsField field );
+        [[nodiscard]] Scene*          activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         void saveNode( const SceneGraphNode* sgn ) const;
@@ -554,11 +572,12 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         EditorKeyRouting _keyRouting{};
-        bool           _simulationPaused = true;
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
-        bool           _canSaveSettings = false;
+        SimulationState _simulationState             = SimulationState::STOPPED;
+        bool            _simulationStopStatusPending = false;
+        bool            _canSaveSettings             = false;
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
@@ -593,6 +612,40 @@ namespace Divide
                 editor.renderDrawList( pDrawData, windowGUID, targetViewport, false, bufferInOut, memCmdInOut );
             }
 
+            static void OnNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void OnNodeTransformRestored( const Editor&          editor,
+                                                 const SceneGraphNode&  node,
+                                                 const U32              partsMask,
+                                                 const TransformValues& defaultValues )
+            {
+                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+            }
+
+            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
+                                                                             const SceneGraphNode& node )
+            {
+                return editor.simulationDefaultTransform( node );
+            }
+
+            [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept
+            {
+                return editor.simulationRun();
+            }
+
+            [[nodiscard]] static bool SimulationBaselineActive( const Editor& editor ) noexcept
+            {
+                return editor.simulationBaselineActive();
+            }
+
+            [[nodiscard]] static SceneGraphNode* FindSceneNode( const Editor& editor, const I64 guid )
+            {
+                return editor.findSceneNode( guid );
+            }
+
             friend class Divide::Gizmo;
         };
 
@@ -623,14 +676,14 @@ namespace Divide
                 editor.setEditorCameraSpeed( speed );
             }
 
-            static void editorStepQueue( Editor& editor, const U32 steps ) noexcept
+            static void editorStepQueue( Editor& editor, const U32 steps )
             {
-                editor._stepQueue = steps;
+                editor.queueSimulationSteps( steps );
             }
 
-            static void simulationPaused( Editor& editor, const bool state ) noexcept
+            [[nodiscard]] static I64 ActiveSceneGUID( const Editor& editor ) noexcept
             {
-                editor.setSimulationPaused( state );
+                return editor._activeSceneUndoGUID;
             }
 
             static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
@@ -689,6 +742,7 @@ namespace Divide
                 editor.queueRemoveNode( nodeGUID );
             }
 
+
             [[nodiscard]] static bool lockSolutionExplorer( const Editor& editor )
             {
                 return editor.lockSolutionExplorer();
@@ -721,6 +775,35 @@ namespace Divide
             static void saveNode( const Editor& editor, const SceneGraphNode* targetNode )
             {
                 editor.saveNode( targetNode );
+            }
+
+            static void OnNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void OnNodeTransformRestored( const Editor&          editor,
+                                                 const SceneGraphNode&  node,
+                                                 const U32              partsMask,
+                                                 const TransformValues& defaultValues )
+            {
+                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+            }
+
+            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
+                                                                             const SceneGraphNode& node )
+            {
+                return editor.simulationDefaultTransform( node );
+            }
+
+            [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept
+            {
+                return editor.simulationRun();
+            }
+
+            [[nodiscard]] static bool SimulationBaselineActive( const Editor& editor ) noexcept
+            {
+                return editor.simulationBaselineActive();
             }
 
             friend class Divide::PropertyWindow;
@@ -894,6 +977,16 @@ namespace Divide
                 editor.unsavedSceneChanges( true );
             }
 
+            static void OnNodeTransformEdited( const Editor& editor, const SceneGraphNode& node, const U32 partsMask )
+            {
+                editor.onNodeTransformEdited( node, partsMask );
+            }
+
+            static void OnSceneDefaultEdited( Editor& editor, const SceneDefaultsField field )
+            {
+                editor.onSceneDefaultEdited( field );
+            }
+
             [[nodiscard]] static bool saveSceneChanges( const Editor& editor, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
             {
                 return editor.saveSceneChanges( msgCallback, finishCallback );
@@ -944,7 +1037,10 @@ namespace Divide
                 return editor.removeComponent( selections, newComponentType );
             }
 
-            static void showStatusMessage( const Editor& editor, const string& message, const F32 durationMS, const bool error )
+            static void showStatusMessage( const Editor&          editor,
+                                           const std::string_view message,
+                                           const F32              durationMS,
+                                           const bool             error ) noexcept
             {
                 editor.showStatusMessage( message, durationMS, error );
             }
@@ -1002,6 +1098,7 @@ namespace Divide
                 editor.clearUndoForOwner( ownerGUID );
             }
 
+
             friend class Divide::EditorComponent;
             friend class Divide::RenderingComponent;
         };
@@ -1011,6 +1108,11 @@ namespace Divide
             static void simulationPaused( Editor& editor, const bool state )
             {
                 editor.setSimulationPaused( state );
+            }
+
+            static void OnSimulationStepTicked( Editor& editor ) noexcept
+            {
+                editor.onSimulationStepTicked();
             }
 
             friend class Divide::Kernel;
