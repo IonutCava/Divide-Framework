@@ -192,8 +192,8 @@ vec4 getUnderwaterAlbedo(in vec2 uv, in float causticsStrength) {
 
     const vec3 sand = GetCaustics(vec3(uv, 1)).rgb;
     const vec3 caustics = GetCaustics(vec3(uvNormal.xy, 0)).rgb + GetCaustics(vec3(uvNormal.zw, 0)).rgb;
-    // The two layers add up to about 0.5 on average, so the bed keeps its brightness
-    return vec4(sand * mix(vec3(1.f), 0.5f + caustics, causticsStrength), UNDERWATER_ROUGNESS);
+    // Each layer averages about 0.5, so the bed keeps its brightness
+    return vec4(sand * mix(vec3(1.f), caustics, causticsStrength), UNDERWATER_ROUGNESS);
 }
 
 vec4 BuildTerrainData(out vec3 normalWV) {
