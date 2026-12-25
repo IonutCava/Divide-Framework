@@ -163,7 +163,8 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
-            U32 _count{ 0u };
+            /// Changes under the lock, but a caller that only asks whether there are any children can read it without
+            std::atomic<U32> _count{ 0u };
 
             /// Return a specific child by index. Does not recurse.
             SceneGraphNode* getChild( const U32 idx );
