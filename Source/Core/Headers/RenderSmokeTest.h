@@ -10,6 +10,7 @@
 
 namespace Divide
 {
+    class Scene;
     struct LoopTimingData;
     enum class MaterialDebugFlag : U8;
 }
@@ -110,6 +111,7 @@ namespace Divide::RenderSmokeTest
         U64 _cameraStepUS{ Config::SmokeCapture::DEFAULT_CAMERA_STEP_US };
         FrameCaptureRange _frameCapture{};
         U32 _targetPresents{ 300u };
+        U32     _resetSimulationAtPresent{ 0u }; ///< 0: no reset
         Backend _backend{ Backend::VULKAN };
         U8 _msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
         // Perf mode only: runs as if the machine had this many CPU threads. Zero uses all of them.
@@ -286,6 +288,7 @@ namespace Divide::RenderSmokeTest
         explicit Progress( U32 targetPresents, bool requireWindowCapture = false ) noexcept;
 
         void reset( U32 targetPresents, bool requireWindowCapture = false ) noexcept;
+        [[nodiscard]] bool consumeSimulationReset( U32 atPresent ) noexcept;
         void markSceneReady() noexcept;
         void beginFrame() noexcept;
         void markSceneFrame() noexcept;
@@ -313,6 +316,7 @@ namespace Divide::RenderSmokeTest
         std::atomic_bool _windowCaptureComplete{ false };
         std::atomic_bool _failed{ false };
         bool _requireWindowCapture;
+        bool             _simulationResetConsumed{ false };
     };
 
     namespace RuntimeOptions
@@ -540,6 +544,8 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] bool SceneReady() noexcept;
     [[nodiscard]] const std::string& CameraScriptSource() noexcept;
     [[nodiscard]] U64 CameraStepUS() noexcept;
+    void                             ReportSimulationReset( const Divide::Scene& scene );
+    void                             OnSceneFrameStart( Divide::Scene& scene );
     void ReportCameraScriptStart( size_t keyCount, U64 durationUS ) noexcept;
     void ReportCameraScriptEnd( U32 present ) noexcept;
     /// True if the counted present should be saved to frames/ and the byte limit has not been reached
