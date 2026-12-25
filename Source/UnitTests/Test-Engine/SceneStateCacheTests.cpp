@@ -292,6 +292,16 @@ namespace Divide
                 _pool.waitForAllTasks( true );
             }
 
+            /// Opens the editor on the scene while an autosave of its state waits behind another task
+            void openEditorDuringSave( TestScene& scene )
+            {
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                Task* blocker = CreateTask( []( const Task& ) { std::this_thread::sleep_for( std::chrono::milliseconds( 250 ) ); } );
+                _pool.enqueue( *blocker, TaskPriority::HIGH );
+                REQUIRE( _manager.saveActiveScene( true, true ) );
+                _manager.dropSavedTransformEdits( scene.scene() );
+            }
+
             /// Asks the file system. Both nodes must have been saved
             [[nodiscard]] static bool haveOneFile( TestScene& scene, const NodePath lhs, const NodePath rhs )
             {
@@ -679,6 +689,79 @@ namespace Divide
             TestScene nextScene{ context, project, description };
             CHECK( LoadSave::loadScene( &nextScene.scene() ) );
             CHECK( nextScene.state( lamp ) == expectedState );
+        } );
+    }
+
+    TEST_CASE( "Opening the editor removes only its own moves from the saved state", "[scene_graph][scene_save][transform_edit]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+            static constexpr std::array<const char*, 2> SAVES{ "current_save.sav", "save.bak" };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            const ResourcePath folder = Scene::GetSceneDataPath( scene.scene(), Paths::g_saveLocation );
+            const auto readSaves = [&folder]()
+            {
+                std::array<ByteBuffer, 2> saves;
+                for ( size_t i = 0u; i < SAVES.size(); ++i )
+                {
+                    REQUIRE( saves[i].loadFromFile( folder, SAVES[i], 0u ) );
+                }
+                return saves;
+            };
+            const auto checkNextGame = [&]()
+            {
+                TestScene nextScene{ context, project, description };
+                files.loadNode( nextScene, lamp );
+                files.loadNode( nextScene, crate );
+                CHECK( LoadSave::loadScene( &nextScene.scene() ) );
+                CHECK( nextScene.state( lamp ) == 0 );
+                CHECK( nextScene.state( crate ) == 0 );
+            };
+
+            scene.edit( lamp, 5 );
+            scene.edit( crate, 6 );
+            REQUIRE( files.save( scene, true ) );
+            REQUIRE( files.save( scene, true ) );
+            const std::array<ByteBuffer, 2> before = readSaves();
+
+            SECTION( "The next game starts from the scene file" )
+            {
+                files.openEditorDuringSave( scene );
+                checkNextGame();
+
+                scene.edit( lamp, 0 );
+                scene.edit( crate, 0 );
+                REQUIRE( files.save( scene ) );
+                checkNextGame();
+
+                ByteBuffer damaged = readSaves()[0];
+                damaged.put( damaged.wpos() / 2u, static_cast<Byte>( to_U8( damaged[damaged.wpos() / 2u] ) ^ 0x10u ) );
+                REQUIRE( damaged.dumpToFile( folder, SAVES[0] ) );
+                checkNextGame();
+            }
+
+            SECTION( "Everything else stays the same byte for byte" )
+            {
+                files.openEditorDuringSave( scene );
+                const std::array<ByteBuffer, 2> after = readSaves();
+                constexpr size_t STATE_OFFSET = sizeof( SceneStateCache::VERSION ) + 2u * sizeof( U64 );
+                for ( size_t i = 0u; i < SAVES.size(); ++i )
+                {
+                    REQUIRE( after[i].wpos() == before[i].wpos() );
+                    size_t changedBytes = 0u;
+                    for ( size_t position = STATE_OFFSET; position < after[i].wpos(); ++position )
+                    {
+                        changedBytes += after[i][position] != before[i][position] ? 1u : 0u;
+                    }
+                    CHECK( changedBytes == 2u );
+                }
+            }
         } );
     }
 
