@@ -544,12 +544,26 @@ namespace Divide
 
         bool CancelButton( const char* label, const ImVec2& size )
         {
-            return ColouredButton( label, size, ThemeColours::Current()._danger );
+            if ( size.x > 0.f && ImGui::GetCursorPosX() <= ImGui::GetCursorStartPos().x )
+            {
+                // A window that fits its content could never shrink if the buttons followed its edge
+                const ImGuiWindow* window = ImGui::GetCurrentWindow();
+                const bool fitsContent = (window->Flags & ImGuiWindowFlags_AlwaysAutoResize) != 0;
+                const F32 available = fitsContent ? window->DC.CursorMaxPos.x - window->DC.CursorPos.x : ImGui::GetContentRegionAvail().x;
+                const F32 pairWidth = size.x * 2.f + ImGui::GetStyle().ItemSpacing.x;
+                ImGui::SetCursorPosX( ImGui::GetCursorPosX() + std::max( available - pairWidth, 0.f ) );
+            }
+            return ImGui::Button( label, size );
         }
 
         bool ConfirmButton( const char* label, const ImVec2& size )
         {
             return ColouredButton( label, size, ThemeColours::Current()._playing );
+        }
+
+        bool DangerButton( const char* label, const ImVec2& size )
+        {
+            return ColouredButton( label, size, ThemeColours::Current()._danger );
         }
 
         bool AnchoredSliderInt( const char* label,

@@ -880,7 +880,7 @@ namespace Divide {
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
+            if (Util::DangerButton("Yes", ImVec2(120, 0)))
             {
 
                 ImGui::CloseCurrentPopup();
