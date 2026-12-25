@@ -59,6 +59,8 @@ namespace Divide
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
         // File I/O only; safe on any thread.
         [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
+        /// Puts a copy of the backup in the place of a current save that can't be read
+        [[nodiscard]] static bool restoreBackupSave( const ResourcePath& path );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
         static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node );
@@ -72,6 +74,7 @@ namespace Divide
 
         class ProjectManagerScene;
         class ProjectManagerEditor;
+        class ProjectManagerTestAccess;
         class ProjectManagerKernel;
         class ProjectManagerRenderPass;
         class ProjectManagerSSRAccessor;
@@ -157,6 +160,7 @@ namespace Divide
     {
         friend class Attorney::ProjectScenePool;
         friend class Attorney::ProjectManagerProject;
+        friend class Attorney::ProjectManagerTestAccess;
 
       public:
          [[nodiscard]] static bool CreateNewProject( const ProjectID& projectID );
@@ -239,6 +243,7 @@ namespace Divide
 
         friend class Attorney::ProjectManagerScene;
         friend class Attorney::ProjectManagerEditor;
+        friend class Attorney::ProjectManagerTestAccess;
         friend class Attorney::ProjectManagerKernel;
         friend class Attorney::ProjectManagerRenderPass;
         friend class Attorney::ProjectManagerSSRAccessor;
@@ -322,7 +327,6 @@ namespace Divide
         void mouseMovedExternally( const Input::MouseMoveEvent& arg );
 
         PROPERTY_R_IW(ProjectIDs, availableProjects);
-        PROPERTY_R(Project_uptr, activeProject, nullptr);
 
         [[nodiscard]] const PlatformContext& platformContext() const noexcept;
         [[nodiscard]]       PlatformContext& platformContext()       noexcept;
@@ -334,13 +338,20 @@ namespace Divide
         ProjectIDs& init( );
         void initPostLoadState( bool openEditor ) noexcept;
 
-        void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
+        void addPlayerInternal( Scene* parentScene, SceneGraphNode* playerNode, PlayerIndex slot );
         void removePlayerInternal( Scene* parentScene, SceneGraphNode* playerNode );
 
-        void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
+        /// The scene picks the slot, so queued adds and the gaps removed players leave cannot hand two nodes the same one
+        void addPlayer( Scene* parentScene, SceneGraphNode* playerNode, PlayerIndex slot, bool queue );
+        /// A deactivated scene's queued adds would land in slots its next activation hands out again
+        void dropQueuedPlayerAdds( const Scene* parentScene );
         void removePlayer( Scene* parentScene, SceneGraphNode* playerNode, bool queue );
 
+        [[nodiscard]] bool resetSelection( Scene* scene, PlayerIndex idx, bool resetIfLocked );
+
         void waitForSaveTask();
+        /// Queued by the autosave timer and by every save to the scene files. Stays queued while another save still writes
+        void saveQueuedSceneState();
 
     protected:
         [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;
@@ -355,8 +366,8 @@ namespace Divide
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
-        bool saveNode( const SceneGraphNode* targetNode ) const;
-        bool loadNode( SceneGraphNode* targetNode ) const;
+        bool saveNode( const SceneGraphNode* targetNode );
+        bool loadNode( SceneGraphNode* targetNode );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -383,7 +394,13 @@ namespace Divide
 
         bool _playerQueueDirty = false;
         bool _autoSaveQueued = false;
-        eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerAddQueue;
+        struct QueuedPlayerAdd
+        {
+            Scene* _scene = nullptr;
+            SceneGraphNode* _node = nullptr;
+            PlayerIndex _slot = 0u;
+        };
+        eastl::queue<QueuedPlayerAdd>  _playerAddQueue;
         eastl::queue<std::pair<Scene*, SceneGraphNode*>>  _playerRemoveQueue;
         AI::Navigation::DivideRecast_uptr _recast;
 
@@ -393,6 +410,8 @@ namespace Divide
         vector<SceneGraphNode*> _committedSelection;
         VisibleNodeList<> _recentlyRenderedNodes;
 
+        // Destroyed first: unloading its scenes uses the members above
+        PROPERTY_R(Project_uptr, activeProject, nullptr);
     };
 
     namespace Attorney
@@ -435,14 +454,24 @@ namespace Divide
 
         class ProjectManagerScene
         {
-            static void addPlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
+            static void addPlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const PlayerIndex slot, const bool queue )
             {
-                manager.addPlayer( parentScene, playerNode, queue );
+                manager.addPlayer( parentScene, playerNode, slot, queue );
+            }
+
+            static void dropQueuedPlayerAdds( Divide::ProjectManager& manager, const Scene* parentScene )
+            {
+                manager.dropQueuedPlayerAdds( parentScene );
             }
 
             static void removePlayer( Divide::ProjectManager& manager, Scene* parentScene, SceneGraphNode* playerNode, const bool queue )
             {
                 manager.removePlayer( parentScene, playerNode, queue );
+            }
+
+            static void clearSelection( Divide::ProjectManager& manager, Scene* scene, const PlayerIndex idx )
+            {
+                DIVIDE_EXPECTED_CALL( manager.resetSelection( scene, idx, true ) );
             }
 
             friend class Divide::Scene;
@@ -495,12 +524,12 @@ namespace Divide
                 return manager->getEnvProbes();
             }
 
-            static bool saveNode( const Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
+            static bool saveNode( Divide::ProjectManager* mgr, const SceneGraphNode* targetNode )
             {
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( const Divide::ProjectManager* mgr, SceneGraphNode* targetNode )
+            static bool loadNode( Divide::ProjectManager* mgr, SceneGraphNode* targetNode )
             {
                 return mgr->loadNode( targetNode );
             }

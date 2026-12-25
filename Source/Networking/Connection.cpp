@@ -11,9 +11,11 @@ namespace Divide::Networking
     Connection::Connection(Owner parent, boost::asio::io_context& asioContext, boost::asio::ip::tcp::socket socket, OwnedPacketQueue& qIn)
         : _socket(MOV(socket))
         , _asioContext(asioContext)
+        , _closeTimer(asioContext)
         , _messagesIn(qIn)
         , _msgTemporaryIn(OPCodes::MSG_NOP)
         , _ownerType( parent )
+        , _isSocketOpen(_socket.is_open())
     {
     }
 
@@ -35,6 +37,7 @@ namespace Divide::Networking
         // Only clients can connect to servers
         if (_ownerType == Owner::CLIENT)
         {
+            _isSocketOpen = true;
             boost::asio::async_connect
             (
                 _socket,
@@ -70,7 +73,7 @@ namespace Divide::Networking
     bool Connection::waitUntilClosed(const std::chrono::steady_clock::time_point deadline)
     {
         UniqueLock<Mutex> lock(_closeMutex);
-        return _closeCv.wait_until(lock, deadline, [this]() { return _closed; });
+        return _closeCv.wait_until(lock, deadline, [this]() { return !_isSocketOpen; });
     }
 
     void Connection::closeNow()
@@ -82,9 +85,10 @@ namespace Divide::Networking
     {
         boost::system::error_code ignored;
         _socket.close(ignored);
+        _closeTimer.cancel();
         {
             LockGuard<Mutex> lock(_closeMutex);
-            _closed = true;
+            _isSocketOpen = false;
         }
         _closeCv.notify_all();
     }
@@ -101,6 +105,16 @@ namespace Divide::Networking
             closeSocket();
             return;
         }
+
+        _closeTimer.expires_after(closeTimeout());
+        _closeTimer.async_wait([this, lifetime = weak_from_this().lock()](const boost::system::error_code ec)
+        {
+            if (!ec && _socket.is_open())
+            {
+                Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), "Timed out waiting for peer to close connection");
+                closeSocket();
+            }
+        });
 
         // Keep reading so unread peer data is drained and we observe the peer's FIN.
         // Closing a socket with unread data makes the OS send RST (WSAECONNRESET on the peer).
@@ -214,7 +228,12 @@ namespace Divide::Networking
 
     bool Connection::isConnected() const
     {
-        return _socket.is_open() && !_closeRequested;
+        return _isSocketOpen && !_closeRequested;
+    }
+
+    bool Connection::isSocketOpen() const noexcept
+    {
+        return _isSocketOpen;
     }
 
     bool Connection::hasUnsentFile() const noexcept
@@ -464,6 +483,13 @@ namespace Divide::Networking
     // Once a full message is received, add it to the incoming queue
     void Connection::addToIncomingMessageQueue()
     {
+        if ( !_isSocketOpen )
+        {
+            // A failed write closed the socket while this packet was on its way here. The owner may have dropped the connection since
+            _reading = false;
+            return;
+        }
+
         // Counted before the packet is visible to the thread that takes it
         if ( _waitingPackets.fetch_add( 1u ) >= Config::Networking::MAX_WAITING_PACKETS )
         {
