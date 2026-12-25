@@ -3,6 +3,8 @@
 #ifndef _TERRAIN_PARALLAX_FRAG_
 #define _TERRAIN_PARALLAX_FRAG_
 
+#include "terrainLayerWeights.frag"
+
 vec4 sampleNearTerrain( sampler2DArray tex, vec3 coords, bool isNormal, vec2 dx, vec2 dy )
 {
 #if defined( REDUCE_TEXTURE_TILE_ARTIFACT )
@@ -14,9 +16,6 @@ vec4 sampleNearTerrain( sampler2DArray tex, vec3 coords, bool isNormal, vec2 dx,
 
 #if defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND )
 #include "terrainHeightBlend.cmn"
-// Keep the painted coverage fixed throughout the march, even when the detail UV crosses a splat boundary.
-vec4 g_terrainWeights[MAX_TEXTURE_LAYERS];
-
 ivec2 g_heightLayers;
 float g_secondHeightWeight;
 
@@ -154,10 +153,7 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 {
     const vec2 uvDx = dFdx( baseUV );
     const vec2 uvDy = dFdy( baseUV );
-    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
-    {
-        g_terrainWeights[i] = texture( texOpacityMap, vec3( splatUV, i ) ) * TerrainChannelMask( i );
-    }
+    readTerrainWeights( splatUV );
     // Outer rings use different tile transforms. Keep their painted weights.
     if ( ring != 0u )
     {
@@ -188,9 +184,9 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
     float third    = 0.f;
     vec2 strongest = vec2( 0.f );
     g_heightLayers = ivec2( 0 );
-    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
+    for ( int i = 0; i < TERRAIN_LAYER_GROUPS; ++i )
     {
-        for ( int j = 0; j < 4; ++j )
+        for ( int j = 0; j < 4 && i * 4 + j < TERRAIN_LAYERS; ++j )
         {
             const float weight = g_terrainWeights[i][j];
             const int   layer  = i * 4 + j;

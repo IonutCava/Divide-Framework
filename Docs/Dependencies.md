@@ -214,6 +214,7 @@ by [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambi
 | `std_pebbles` | [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles) by Amal Kumar (Poly Haven) |
 | `std_sand_yellow` | [Ground080](https://ambientcg.com/view?id=Ground080) (ambientCG) |
 | `std_mud` | [Brown Mud Dry](https://polyhaven.com/a/brown_mud_dry) by Rob Tuytel (Poly Haven) |
+| `std_forest_floor` | [Leaves Forest Ground](https://polyhaven.com/a/leaves_forest_ground) by Dario Barresi and Dimitrios Savva (Poly Haven), darkened and warmed |
 | `std_default` | Generated: flat, neutral grey |
 
 Changes from the scans: colours are toned and desaturated, broad light and dark patches are evened out, part of

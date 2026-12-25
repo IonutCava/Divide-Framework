@@ -63,6 +63,26 @@ namespace Divide
             }
         }
 
+        const TerrainCoverLayer& cover = descriptor._coverLayer;
+        if ( !cover._material.empty() )
+        {
+            Util::Hash_combine( hash,
+                                cover._material,
+                                cover._tileFactors.s,
+                                cover._tileFactors.t,
+                                cover._openness.x,
+                                cover._openness.y,
+                                cover._variation.x,
+                                cover._variation.y,
+                                cover._relief._depth,
+                                cover._relief._bottom,
+                                cover._relief._top );
+            for ( const float4& shares : cover._layerShares )
+            {
+                Util::Hash_combine( hash, shares.x, shares.y, shares.z, shares.w );
+            }
+        }
+
         for ( const GrassMapEntry& grassMap : descriptor._grassMaps )
         {
             Util::Hash_combine( hash, grassMap._file, grassMap._channelMask );

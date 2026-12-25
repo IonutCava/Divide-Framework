@@ -601,13 +601,29 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().toggleTransparency(false);
 
     const TerrainDescriptor::LayerData& layerTileData = _descriptor._layerDataEntries;
-    string tileFactorStr = BuildTerrainTileFactorArrayHeader( layerCount );
+    TerrainDescriptor::LayerReliefs layerReliefs = _descriptor._layerReliefs;
+    const TerrainCoverLayer& coverLayer = _descriptor._coverLayer;
+    // The cover layer follows the painted ones in every array
+    const bool hasCover = !coverLayer._material.empty();
+    const U8 shaderLayerCount = layerCount + ( hasCover ? 1u : 0u );
+    if ( hasCover )
+    {
+        layerReliefs[layerCount].fill( coverLayer._relief );
+    }
+    string tileFactorStr = BuildTerrainTileFactorArrayHeader( shaderLayerCount );
     for (U8 i = 0u; i < layerCount; ++i) {
         const TerrainDescriptor::LayerDataEntry& entry = layerTileData[i];
         for (U8 j = 0u; j < 4u; ++j) {
             const float2 factors = entry[j];
             tileFactorStr.append("        ");
             tileFactorStr.append(Util::StringFormat("vec2({:3.2f}, {:3.2f}),\n", factors.s, factors.t));
+        }
+    }
+    if ( hasCover )
+    {
+        for ( U8 j = 0u; j < 4u; ++j )
+        {
+            tileFactorStr.append( Util::StringFormat( "        vec2({:3.2f}, {:3.2f}),\n", coverLayer._tileFactors.s, coverLayer._tileFactors.t ) );
         }
     }
     tileFactorStr.pop_back();
@@ -678,7 +694,7 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
     if ( useHeight )
     {
-        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefArray( _descriptor._layerReliefs, layerCount ), false );
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefArray( layerReliefs, shaderLayerCount ), false );
     }
     terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
 
@@ -926,6 +942,10 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
             return;
         }
         materialAverages.push_back( TerrainLayerAverage( pixels ) );
+        if ( material == _descriptor._coverLayer._material )
+        {
+            _coverColour = materialAverages.back();
+        }
     }
 
     vector<FColour4> layerAverages( channelMaterials.size() );
@@ -1055,14 +1075,24 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
     return true;
 }
 
-string Terrain::skyOpennessDefine() const
+void Terrain::addSkyOpennessDefines( Material& material ) const
 {
     const BoundingBox& bounds = getBounds();
-    return Util::StringFormat( "SKY_OPENNESS_UV vec4({:.6f}, {:.6f}, {:.9f}, {:.9f})",
-                               bounds._min.x,
-                               bounds._min.z,
-                               1.f / ( bounds._max.x - bounds._min.x ),
-                               1.f / ( bounds._max.z - bounds._min.z ) );
+    material.addShaderDefine( ShaderType::FRAGMENT,
+                              Util::StringFormat( "SKY_OPENNESS_UV vec4({:.6f}, {:.6f}, {:.9f}, {:.9f})",
+                                                  bounds._min.x,
+                                                  bounds._min.z,
+                                                  1.f / ( bounds._max.x - bounds._min.x ),
+                                                  1.f / ( bounds._max.z - bounds._min.z ) ) );
+
+    const TerrainCoverLayer& cover = _descriptor._coverLayer;
+    if ( !cover._material.empty() )
+    {
+        const auto define = [&material]( const string& text ) { material.addShaderDefine( ShaderType::FRAGMENT, text ); };
+        define( Util::StringFormat( "GROUND_COVER_OPENNESS vec2({:.4f}, {:.4f})", cover._openness.x, cover._openness.y ) );
+        define( Util::StringFormat( "GROUND_COVER_VARIATION vec2({:.4f}, {:.4f})", cover._variation.x, cover._variation.y ) );
+        define( Util::StringFormat( "GROUND_COVER_COLOUR vec4({:.4f}, {:.4f}, {:.4f}, {:.4f})", _coverColour.r, _coverColour.g, _coverColour.b, _coverColour.a ) );
+    }
 }
 
 Handle<Texture> Terrain::skyOpenness( const std::span<const U8> openness, const U16 size, const char* label )
@@ -1079,14 +1109,14 @@ Handle<Texture> Terrain::skyOpenness( const std::span<const U8> openness, const 
         return map;
     }
 
-    if ( !material->setTexture( TextureSlot::ROUGHNESS, map, TerrainFieldSampler(), TextureOperation::NONE ) )
+    if ( !material->setTexture( TextureSlot::ROUGHNESS, map, TerrainFieldSampler(), TextureOperation::NONE, true ) )
     {
         DestroyResource( map );
         return INVALID_HANDLE<Texture>;
     }
 
     material->setTextureLabel( TextureSlot::ROUGHNESS, label );
-    material->addShaderDefine( ShaderType::FRAGMENT, skyOpennessDefine() );
+    addSkyOpennessDefines( *material );
     return map;
 }
 
