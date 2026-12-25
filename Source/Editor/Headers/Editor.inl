@@ -73,6 +73,10 @@ template<typename T>
 void Editor::registerUndoEntry(const UndoEntry<T>& entry)
 {
     _undoManager->registerUndoEntry(entry);
+    if (entry._editsScene)
+    {
+        unsavedSceneChanges(true);
+    }
 }
 
 inline size_t Editor::UndoStackSize() const noexcept
