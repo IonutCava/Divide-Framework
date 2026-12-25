@@ -93,7 +93,6 @@ namespace Divide {
         {
             DestroyResource( icon.second );
         }
-        DestroyResource(_previewTexture);
     }
 
     void ContentExplorerWindow::init()
@@ -316,7 +315,6 @@ namespace Divide {
                     
                         if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(tex)->resourceName(), imageButtonIndex++).c_str(), to_TexID(tex), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
                         {
-                            DestroyResource( _previewTexture );
                             _previewTexture = tex;
                             previewTexture = true;
                         }
