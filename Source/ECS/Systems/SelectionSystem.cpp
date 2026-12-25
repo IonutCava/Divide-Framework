@@ -17,44 +17,6 @@ namespace Divide
     {
     }
 
-    void SelectionSystem::Update( const F32 dt )
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        Parent::Update( dt );
-
-        for ( SelectionComponent* comp : _componentCache )
-        {
-            const SceneGraphNode* sgn = comp->parentSGN();
-
-            comp->_selectionType = SelectionComponent::SelectionType::NONE;
-
-            if ( sgn->hasFlag( SceneGraphNode::Flags::SELECTED ) )
-            {
-                if ( sgn->parent() && sgn->parent()->hasFlag( SceneGraphNode::Flags::SELECTED ) )
-                {
-                    comp->_selectionType = SelectionComponent::SelectionType::PARENT_SELECTED;
-                }
-                else
-                {
-                    comp->_selectionType = SelectionComponent::SelectionType::SELECTED;
-                }
-            }
-            else if ( sgn->hasFlag( SceneGraphNode::Flags::HOVERED ) )
-            {
-                if ( sgn->parent() && sgn->parent()->hasFlag( SceneGraphNode::Flags::HOVERED ) )
-                {
-                    comp->_selectionType = SelectionComponent::SelectionType::PARENT_HOVERED;
-                }
-                else
-                {
-                    comp->_selectionType = SelectionComponent::SelectionType::HOVERED;
-                }
-            }
-        }
-    }
-
-
     bool SelectionSystem::saveCache( const SceneGraphNode* sgn, ByteBuffer& outputBuffer )
     {
         if ( Parent::saveCache( sgn, outputBuffer ) )
