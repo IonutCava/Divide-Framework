@@ -225,7 +225,11 @@ extern void SetThreadName(std::string_view threadName) noexcept;
 /// Platform part of Runtime::limitLogicalCores()
 [[nodiscard]] extern bool SetLogicalCoreLimit(U32 logicalCores) noexcept;
 
-extern bool CallSystemCmd(std::string_view cmd, std::string_view args);
+/// Doesn't wait for the program to exit
+extern bool OpenFileInProgram(std::string_view program, std::string_view file);
+extern bool OpenFileInDefaultTextEditor(std::string_view file);
+/// Empty if the system can't name one
+[[nodiscard]] extern string DefaultTextEditorName();
 
 bool DebugBreak(bool condition = true) noexcept;
 

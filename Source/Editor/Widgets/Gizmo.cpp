@@ -61,6 +61,12 @@ namespace Divide
         _enabled = state;
     }
 
+    void Gizmo::thickness( const F32 value ) noexcept
+    {
+        _thickness = value;
+        updateDisplaySize();
+    }
+
     void Gizmo::update( [[maybe_unused]] const U64 deltaTimeUS )
     {
         if ( _shouldRegisterUndo )
@@ -77,11 +83,27 @@ namespace Divide
 
     void Gizmo::onWindowSizeChange([[maybe_unused]] const SizeChangeParams& params) noexcept
     {
-        const DisplayWindow* mainWindow = static_cast<DisplayWindow*>(ImGui::GetMainViewport()->PlatformHandle);
-        const vec2<U16> size = mainWindow->getDrawableSize();
+        updateDisplaySize();
+    }
+
+    void Gizmo::updateDisplaySize() noexcept
+    {
+        const DisplayWindow* mainWindow = static_cast<DisplayWindow*>(_imguiContext->Viewports[0]->PlatformHandle);
+        const vec2<U16> size = mainWindow->getDimensions();
+        if ( size.width == 0u || size.height == 0u )
+        {
+            return;
+        }
+
+        // ImGuizmo's line widths and click distances are fixed pixel counts, so they cover more of a smaller display
+        const vec2<U16> drawableSize = mainWindow->getDrawableSize();
+        ImGuiIO& io = _imguiContext->IO;
+        io.DisplaySize = ImVec2( size.width / _thickness, size.height / _thickness );
+        io.DisplayFramebufferScale = ImVec2( drawableSize.width / io.DisplaySize.x, drawableSize.height / io.DisplaySize.y );
+        _imguiContext->Style.FontScaleMain = 1.f / _thickness;
 
         ScopedImGuiContext ctx(_imguiContext);
-        ImGuizmo::SetRect(0.f, 0.f, to_F32(size.width), to_F32(size.height));
+        ImGuizmo::SetRect( 0.f, 0.f, io.DisplaySize.x, io.DisplaySize.y );
     }
 
     void Gizmo::render( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )

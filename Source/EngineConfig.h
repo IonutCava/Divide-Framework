@@ -405,6 +405,16 @@ namespace Window
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
 
+namespace Editor
+{
+    constexpr F32 GRID_AXIS_WIDTH = 2.f;
+    constexpr F32 GRID_SCALE = 1.f; ///< Lines per metre
+    constexpr F32 GRID_MIN_LINE_SPACING = 0.1f;
+    constexpr F32 GRID_MAX_LINE_SPACING = 10.f;
+    constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
+    constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
+    constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+} // namespace Editor
 
 namespace Camera
 {
