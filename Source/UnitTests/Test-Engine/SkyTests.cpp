@@ -759,6 +759,10 @@ namespace Divide
                 const F32 light = sample._cloud + sample._clearSky * SKY_CLOUD_FILL( sample._cloud, sample._clearSky, SKY_CLOUD_SHARE( heightAt( sample._altitude ) ) );
                 darkest         = std::min( darkest, light );
                 CHECK( light < 1.3f * darkest );
+            }
+        }
+    }
+
     TEST_CASE( "Cloud drift sweeps coverage between the scene's bounds", "[sky]" )
     {
         CloudDrift drift{};
