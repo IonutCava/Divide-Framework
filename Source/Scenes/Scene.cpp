@@ -1703,10 +1703,15 @@ namespace Divide
         {
             if ( player != nullptr )
             {
+                // The editor's gizmo points at the selected nodes, and this scene may be unloaded next
+                Attorney::ProjectManagerScene::clearSelection( _parent.parent(), this, player->index() );
                 Attorney::ProjectManagerScene::removePlayer( _parent.parent(), this, player->getBoundNode(), false );
                 player = nullptr;
             }
         }
+        // A reactivated scene starts its players from slot 0, so the adds still queued must not land later
+        Attorney::ProjectManagerScene::dropQueuedPlayerAdds( _parent.parent(), this );
+        _reservedPlayerSlots = 0u;
 
         input()->onRemoveActive();
     }
@@ -1715,18 +1720,26 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
-        if ( playerCount() == Config::MAX_LOCAL_PLAYER_COUNT )
+        // The lowest slot that holds no player and no queued add: the player count can't name it, because queued adds
+        // don't count yet and a removed player leaves a gap below the players that remain
+        PlayerIndex slot = 0u;
+        while ( slot < Config::MAX_LOCAL_PLAYER_COUNT && ( _scenePlayers[slot] != nullptr || ( _reservedPlayerSlots & ( 1u << slot ) ) != 0u ) )
+        {
+            ++slot;
+        }
+        if ( slot == Config::MAX_LOCAL_PLAYER_COUNT )
         {
             return;
         }
 
-        const string playerName = GetPlayerSGNName( static_cast<PlayerIndex>(playerCount()) );
+        const string playerName = GetPlayerSGNName( slot );
 
         SceneGraphNode* playerSGN( _sceneGraph->findNode( playerName.c_str() ) );
-        if ( !playerSGN )
+        // The slot is free, so a node that still holds a unit is the previous player's: it stays in the graph until the end of the frame
+        if ( !playerSGN || playerSGN->get<UnitComponent>()->getUnit() != nullptr )
         {
             ResourceDescriptor<TransformNode> playerDescriptor{ playerName };
-            playerDescriptor.ID(playerCount());
+            playerDescriptor.ID( slot );
 
             SceneGraphNode* root = _sceneGraph->getRoot();
 
@@ -1743,8 +1756,11 @@ namespace Divide
             playerSGN = root->addChildNode( playerNodeDescriptor );
         }
 
-        Attorney::ProjectManagerScene::addPlayer( _parent.parent(), this, playerSGN, queue );
-        DIVIDE_ASSERT( playerSGN->get<UnitComponent>()->getUnit() != nullptr );
+        if ( queue )
+        {
+            _reservedPlayerSlots |= to_U8( 1u << slot );
+        }
+        Attorney::ProjectManagerScene::addPlayer( _parent.parent(), this, playerSGN, slot, queue );
     }
 
     void Scene::removePlayerInternal( const PlayerIndex idx )
@@ -1763,6 +1779,9 @@ namespace Divide
         DIVIDE_ASSERT( player != nullptr );
         state()->onPlayerAdd( player->index() );
         input()->onPlayerAdd( player->index() );
+        // Mask in 8 bits: the complement of a wider mask doesn't fit the checked conversion
+        const U8 slotBit = to_U8( 1u << player->index() );
+        _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
         ++_playerCount;
     }
 
