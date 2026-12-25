@@ -33,12 +33,13 @@ bool IsUnderWater(in vec3 vertexW)
 }
 
 // x = blend toward underwater look (0 dry .. 1 submerged)
-// y = shallow factor (1 near the surface .. 0 deep, where caustics no longer reach)
+// y = strength of the caustics (0 at the waterline and above, 1 just below it .. 0 deep)
 // defaultShoreWidth is used when a body's extents.w is 0 (legacy / unset).
 vec2 GetWaterDetails(in vec3 vertexW, in float defaultShoreWidth, in float shallowFade)
 {
     float blendWeight = 0.0f;
     float shallowFactor = 1.0f;
+    float causticsReach = 0.0f;
 
     for (int i = 0; i < GLOBAL_WATER_BODIES_COUNT; ++i)
     {
@@ -47,9 +48,10 @@ vec2 GetWaterDetails(in vec3 vertexW, in float defaultShoreWidth, in float shall
         {
             const float shoreWidth = data.extents.w > 0.f ? data.extents.w : defaultShoreWidth;
             UNDERWATER_ACCUMULATE_BODY(blendWeight, shallowFactor, data.positionW.y, data.extents.y, vertexW.y, shoreWidth, shallowFade);
+            causticsReach = max(causticsReach, UNDERWATER_CAUSTICS_REACH(data.positionW.y, data.positionW.y - data.extents.y, vertexW.y, shoreWidth));
         }
     }
 
-    return Saturate(vec2(blendWeight, shallowFactor));
+    return Saturate(vec2(blendWeight, shallowFactor * causticsReach));
 }
 #endif //_WATER_DATA_CMN_
