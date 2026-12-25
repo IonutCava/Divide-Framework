@@ -870,7 +870,8 @@ namespace Divide {
 
         if (ImGui::BeginPopupModal("Confirm Remove", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Are you sure you want remove the selected node [ %zu ]?", _nodeToRemove);
+            const SceneGraphNode* node = context().kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph()->findNodeByGUID( _nodeToRemove );
+            ImGui::Text( "Are you sure you want to remove [ %s ]?", node != nullptr ? node->name().c_str() : "" );
             ImGui::Separator();
 
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))

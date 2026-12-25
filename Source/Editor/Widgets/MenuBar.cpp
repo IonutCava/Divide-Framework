@@ -351,7 +351,8 @@ namespace Divide
                 Util::OpenCenteredPopup( "Confirm Quit" );
                 if ( ImGui::BeginPopupModal( "Confirm Quit", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::Text( "Are you sure you want to quit?" );
+                    const bool unsaved = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+                    ImGui::Text( unsaved ? "Are you sure you want to quit? You have unsaved changes!" : "Are you sure you want to quit?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
                     // Quitting stays allowed while the editor is read-only; deleting the cache does not
@@ -368,7 +369,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( unsaved ? Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) : Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
@@ -387,7 +388,8 @@ namespace Divide
                 Util::OpenCenteredPopup( "Confirm Restart" );
                 if ( ImGui::BeginPopupModal( "Confirm Restart", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::Text( "Are you sure you want to restart the application?" );
+                    const bool unsaved = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+                    ImGui::Text( unsaved ? "Are you sure you want to restart the application? You have unsaved changes!" : "Are you sure you want to restart the application?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
                     ImGui::Checkbox("Clear All Cache Items", &clearCache);
@@ -401,7 +403,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( unsaved ? Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) : Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _restartPopup = false;
