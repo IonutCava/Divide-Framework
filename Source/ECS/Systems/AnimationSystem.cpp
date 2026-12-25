@@ -20,12 +20,18 @@ namespace Divide {
 
         for (AnimationComponent* comp : _componentCache)
         {
+            if ( !comp->_characterSettingsApplied )
+            {
+                // Runs once the scene has loaded, so the character root's settings have been read from XML
+                comp->applyCharacterRootSettings();
+            }
+
             if (comp->animationIndex() == U32_MAX)
             {
                 comp->playAnimation(0);
             }
 
-            comp->_parentTimeStamp += comp->playAnimations() ? dt * comp->animationSpeed() : 0.0;
+            comp->_parentTimeStamp += comp->playAnimations() ? static_cast<D64>( dt ) * comp->animationSpeed() : 0.0;
         }
     }
 
@@ -45,15 +51,18 @@ namespace Divide {
                 continue;
             }
 
-            const bool playing = comp->playAnimations();
-            if (!COMPARE(comp->_parentTimeStamp, comp->_currentTimeStamp))
+            if ( comp->_sampledReverse != comp->playInReverse() ||
+                 !COMPARE( comp->_parentTimeStamp, comp->_currentTimeStamp ) )
             {
                 comp->_currentTimeStamp = comp->_parentTimeStamp;
-                const D64 timeStampSec = Time::MillisecondsToSeconds<D64>(comp->_currentTimeStamp);
+                const D64 timeStampSec = Time::MillisecondsToSeconds<D64>( comp->_currentTimeStamp ) + comp->timeOffset();
 
-                if (playing && comp->animationIndex() != U32_MAX)
+                if ( comp->animationIndex() != U32_MAX )
                 {
-                    comp->_frameIndex = animator->frameIndexForTimeStamp(comp->animationIndex(), timeStampSec, !comp->playInReverse());
+                    comp->_sampledReverse = comp->playInReverse();
+                    comp->_frameIndex     = animator->frameIndexForTimeStamp( comp->animationIndex(),
+                                                                              timeStampSec,
+                                                                              !comp->_sampledReverse );
                 }
             }
 
@@ -79,36 +88,10 @@ namespace Divide {
                 );
             }
 
-            if ( comp->_animationStateChanged )
+            comp->emitAnimationEvents( [comp]( ECS::CustomEvent&& event )
             {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationChanged,
-                        ._sourceCmp = comp,
-                        ._flag = comp->_animationIndex,
-                        ._dataPair = 
-                        {
-                            ._first  = to_U16(comp->_applyAnimationChangeToAllMeshes ? 1u : 0u),
-                            ._second = to_U16(comp->_playInReverse ? 1u : 0u)
-                        }
-                    }
-                );
-                comp->_animationStateChanged = false;
-            }
-            else if ( comp->_resyncAllSiblings )
-            {
-                comp->parentSGN()->SendEvent(
-                    ECS::CustomEvent
-                    {
-                        ._type = ECS::CustomEvent::Type::AnimationReSync,
-                        ._sourceCmp = comp,
-                        ._flag = comp->_animationIndex,
-                        ._data = comp->_playInReverse ? 1u : 0u
-                    }
-                );
-                comp->_resyncAllSiblings = false;
-            }
+                comp->parentSGN()->SendEvent( MOV( event ) );
+            } );
         }
     }
 

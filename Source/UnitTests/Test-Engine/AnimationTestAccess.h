@@ -1,0 +1,65 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#pragma once
+#ifndef DVD_TEST_ANIMATION_TEST_ACCESS_H_
+#define DVD_TEST_ANIMATION_TEST_ACCESS_H_
+
+#include "ECS/Systems/Headers/AnimationSystem.h"
+#include "Geometry/Animations/Headers/SceneAnimator.h"
+
+namespace Divide::Attorney
+{
+    class SceneAnimatorTestAccess
+    {
+    public:
+        static void RegisterAnimations( SceneAnimator& animatorInOut,
+                                        vector<std::unique_ptr<AnimEvaluator>>&& animations )
+        {
+            SceneAnimatorMeshImporter::registerAnimations( animatorInOut, animations );
+        }
+    };
+
+    class AnimationSystemTestAccess
+    {
+    public:
+        using SpeedEdit = AnimationComponent::SpeedEdit;
+
+        template<typename Emit>
+        static void EmitEvents( AnimationComponent& componentInOut, const Emit& emit )
+        {
+            componentInOut.emitAnimationEvents( emit );
+        }
+
+        static void SetDirection( AnimationComponent& componentInOut, const bool reverse )
+        {
+            componentInOut.setPlaybackDirection( reverse );
+        }
+
+        [[nodiscard]] static std::optional<ECS::CustomEvent> TakeChange( AnimationComponent& componentInOut )
+        {
+            return componentInOut.takeAnimationChange();
+        }
+
+        static void SetComponents( AnimationSystem& systemInOut, const vector<AnimationComponent*>& components )
+        {
+            systemInOut._componentCache = components;
+        }
+
+        [[nodiscard]] static D64 CurrentTimeStamp( const AnimationComponent& component ) noexcept
+        {
+            return component._currentTimeStamp;
+        }
+
+        static void SetCurrentTimeStamp( AnimationComponent& componentInOut, const D64 value ) noexcept
+        {
+            componentInOut._currentTimeStamp = value;
+        }
+
+        static void SetFrame( AnimationComponent& componentInOut, const AnimEvaluator::FrameIndex frame ) noexcept
+        {
+            componentInOut._frameIndex = frame;
+        }
+    };
+} // namespace Divide::Attorney
+
+#endif //DVD_TEST_ANIMATION_TEST_ACCESS_H_

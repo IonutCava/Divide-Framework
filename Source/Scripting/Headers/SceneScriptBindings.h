@@ -40,9 +40,23 @@ class TransformComponent;
 /// during a project transition and calls while the script body runs (at load or
 /// hot reload) return false. Invalid durations raise a Luau error.
 ///
+///   playAnimation(handle, name)             -> true if the character changed clip; false if
+///                                              it has no clip with that name
+///   setAnimationPlaying(handle, playing)    bool; false pauses on the current frame
+///   setAnimationSpeed(handle, speed)        1 is the clip's own speed
+///   setAnimationReverse(handle, reverse)    bool
+///   setAnimationTimeOffset(handle, seconds) added to the clip time, so that copies of one
+///                                              character need not move in step
+///
+/// Animation calls act on the whole character that owns the node: its mesh root and every
+/// submesh under it, so parts such as a held prop stay in step. Speed and time offset must be
+/// finite, non-negative and in float range; for a live node anything else throws
+/// std::invalid_argument. Invalid handles do nothing, including for out-of-range numbers.
+///
 /// Resolve handles once (for example when the script body runs) and reuse them
-/// every tick: findNode searches the scene graph, the other calls do not and
-/// allocate nothing. Destroyed nodes invalidate their handles. For invalid
+/// every tick. findNode searches the scene graph. Animation controls walk the
+/// owning character without allocating and stop at nested meshes.
+/// Destroyed nodes invalidate their handles. For invalid
 /// handles or missing components or materials, getters return zero and setters
 /// do nothing. Retain the initial values before animating them.
 class SceneScriptBindings
@@ -70,6 +84,11 @@ public:
     [[nodiscard]] F32 getRectangleRadiance( I32 handle );
     /// Invalid radiance raises a Luau error only for an active rectangle.
     void setRectangleRadiance( I32 handle, D64 radiance );
+    [[nodiscard]] bool playAnimation( I32 handle, std::string_view name );
+    void setAnimationPlaying( I32 handle, bool playing );
+    void setAnimationSpeed( I32 handle, D64 speed );
+    void setAnimationReverse( I32 handle, bool reverse );
+    void setAnimationTimeOffset( I32 handle, D64 seconds );
 
     /// Names of every call registerWith exposes to scripts
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;

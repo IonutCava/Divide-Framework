@@ -2,17 +2,56 @@
 
 #include "Headers/AnimationComponent.h"
 
-#include "Managers/Headers/ProjectManager.h"
-#include "Geometry/Shapes/Headers/Object3D.h"
-#include "Geometry/Animations/Headers/SceneAnimator.h"
-
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Geometry/Shapes/Headers/Object3D.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Managers/Headers/ProjectManager.h"
 
 namespace Divide
 {
 
 DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(AnimationComponent);
+
+namespace
+{
+    F32 ReadSpeed( const void* const value ) noexcept
+    {
+        const F32 speed = *static_cast<const F32*>( value );
+        return std::isfinite( speed ) && speed >= 0.f ? speed : 1.f;
+    }
+
+    template<typename Func>
+    void ForEachAnimationComponent( SceneGraphNode* const node, Func&& func )
+    {
+        if ( AnimationComponent* const comp = node->get<AnimationComponent>() )
+        {
+            func( *comp );
+        }
+
+        const SceneGraphNode::ChildContainer& children = node->getChildren();
+        SharedLock<SharedMutex> childLock( children._lock );
+        const U32 childCount = children._count;
+        for ( U32 i = 0u; i < childCount; ++i )
+        {
+            SceneGraphNode* const child = children._data[i];
+            if ( child->getNode().type() != SceneNodeType::TYPE_MESH )
+            {
+                ForEachAnimationComponent( child, func );
+            }
+        }
+    }
+
+    template<typename Func>
+    void ForEachCharacterComponent( SceneGraphNode* const node, Func&& func )
+    {
+        if ( node != nullptr )
+        {
+            ForEachAnimationComponent( AnimationComponent::CharacterRoot( node ), func );
+        }
+    }
+}
 
 bool AnimationComponent::s_globalAnimationState = true;
 
@@ -60,13 +99,45 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     _editorComponent.registerField(MOV(playAnimationsReverseField));
 
     EditorComponentField animationSpeedField = {};
-    animationSpeedField._name = "Animation Speed";
-    animationSpeedField._data = &_animationSpeed;
-    animationSpeedField._type = EditorComponentFieldType::PUSH_TYPE;
-    animationSpeedField._basicType = PushConstantType::FLOAT;
-    animationSpeedField._range = { 0.01f, 100.0f };
-    animationSpeedField._readOnly = false;
-    _editorComponent.registerField(MOV(animationSpeedField));
+    animationSpeedField._name                  = "Animation Speed";
+    animationSpeedField._dataGetter            = [this]( void* const dataOut, void* ) noexcept
+    {
+        *static_cast<F32*>( dataOut ) = _animationSpeed;
+    };
+    animationSpeedField._dataSetter            = [this]( const void* const dataIn, void* ) noexcept
+    {
+        animationSpeed( ReadSpeed( dataIn ) );
+    };
+    animationSpeedField._captureBeforeEdit     = true;
+    animationSpeedField._undoDataSetterFactory = [this]( const void*, const void* )
+    {
+        return beginSpeedEdit();
+    };
+    animationSpeedField._type                  = EditorComponentFieldType::PUSH_TYPE;
+    animationSpeedField._basicType             = PushConstantType::FLOAT;
+    animationSpeedField._range                 = { 0.01f, 100.0f };
+    animationSpeedField._readOnly              = false;
+    animationSpeedField._clampOnLoad           = false;
+    _editorComponent.registerField( MOV( animationSpeedField ) );
+
+    EditorComponentField timeOffsetField = {};
+    timeOffsetField._name        = "Time Offset";
+    timeOffsetField._tooltip     = "Seconds added to the clip time of the whole character";
+    timeOffsetField._dataGetter  = [this]( void* const dataOut, void* ) noexcept
+    {
+        *static_cast<F32*>( dataOut ) = _timeOffset;
+    };
+    timeOffsetField._dataSetter  = [this]( const void* const dataIn, void* ) noexcept
+    {
+        const F32 seconds = *static_cast<const F32*>( dataIn );
+        timeOffset( std::isfinite( seconds ) && seconds >= 0.f ? seconds : 0.f );
+    };
+    timeOffsetField._type        = EditorComponentFieldType::PUSH_TYPE;
+    timeOffsetField._basicType   = PushConstantType::FLOAT;
+    timeOffsetField._range       = { 0.0f, 600.0f };
+    timeOffsetField._readOnly    = false;
+    timeOffsetField._clampOnLoad = false;
+    _editorComponent.registerField( MOV( timeOffsetField ) );
 
     EditorComponentField animationFrameIndexInfoField = {};
     animationFrameIndexInfoField._name = "Animation Frame Index";
@@ -85,25 +156,51 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
     resyncTimersField._readOnly = false;
     _editorComponent.registerField(MOV(resyncTimersField));
 
-    _editorComponent.onChangedCbk([this]([[maybe_unused]] std::string_view field)
+    _editorComponent.onChangedCbk( [this]( const std::string_view field )
     {
-        if (field == "Show Skeleton")
+        if ( field == "Show Skeleton" && _parentSGN != nullptr )
         {
-            if (_parentSGN->HasComponents(ComponentType::RENDERING) )
+            if ( _parentSGN->HasComponents( ComponentType::RENDERING ) )
             {
-                _parentSGN->get<RenderingComponent>()->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SKELETON, showSkeleton());
+                _parentSGN->get<RenderingComponent>()->toggleRenderOption(
+                    RenderingComponent::RenderOptions::RENDER_SKELETON, showSkeleton() );
             }
         }
-        else if (field == "Apply animation to entire mesh" ||
-                 field == "Play Animations In Reverse" )
+        else if ( field == "Apply animation to entire mesh" )
         {
-            _animationStateChanged = true;
+            _clipChanged = true;
         }
-        else if (field == "Resync All Siblings" )
+        else if ( field == "Play Animations In Reverse" )
+        {
+            _localPoseChanged = true;
+        }
+        else if ( field == "Resync All Siblings" )
         {
             _resyncAllSiblings = true;
         }
-    });
+
+        if ( _parentSGN == nullptr )
+        {
+            return;
+        }
+
+        if ( field == "Time Offset" )
+        {
+            SetCharacterTimeOffset( _parentSGN, _timeOffset );
+        }
+        else if ( _animator == nullptr && CharacterRoot( _parentSGN ) == _parentSGN )
+        {
+            // Settings on a character's root node apply to the whole character
+            if ( field == "Play Animations" )
+            {
+                SetCharacterPlaying( _parentSGN, _playAnimations );
+            }
+            else if ( field == "Play Animations In Reverse" )
+            {
+                SetCharacterReverse( _parentSGN, _playInReverse );
+            }
+        }
+    } );
 
     enabled(false);
 }
@@ -179,14 +276,228 @@ void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
     _frameTicked = false;
 }
 
-bool AnimationComponent::playAnimation(const string& name)
+bool AnimationComponent::playAnimation( const std::string_view name )
 {
-    if (!_animator)
+    if ( _animator == nullptr )
     {
         return false;
     }
 
-    return playAnimation(_animator->animationID(name));
+    const U32 animationID = _animator->animationID( name );
+    return animationID != U32_MAX && playAnimation( animationID );
+}
+
+void AnimationComponent::timeOffset( const F32 seconds ) noexcept
+{
+    DIVIDE_ASSERT( std::isfinite( seconds ) && seconds >= 0.f,
+                   "Animation time offsets must be finite and non-negative" );
+
+    _timeOffset = seconds;
+    // Re-evaluate the frame on the next update, even if the parent time stamp has not moved
+    _currentTimeStamp = -1.0;
+}
+
+void AnimationComponent::animationSpeed( const F32 speed ) noexcept
+{
+    DIVIDE_ASSERT( std::isfinite( speed ) && speed >= 0.f, "Animation speeds must be finite and non-negative" );
+
+    _animationSpeed = speed;
+}
+
+void AnimationComponent::applyCharacterRootSettings()
+{
+    // A submesh can reach the animation system before its mesh hands it the animator; wait for it
+    if ( _animator == nullptr || _parentSGN == nullptr )
+    {
+        return;
+    }
+
+    _characterSettingsApplied = true;
+
+    SceneGraphNode* const           root     = CharacterRoot( _parentSGN );
+    const AnimationComponent* const rootComp = root != _parentSGN ? root->get<AnimationComponent>() : nullptr;
+    if ( rootComp == nullptr || rootComp->_animator != nullptr )
+    {
+        return;
+    }
+
+    timeOffset( rootComp->_timeOffset );
+    _animationSpeed = rootComp->_animationSpeed;
+    _playAnimations = rootComp->_playAnimations;
+    setPlaybackDirection( rootComp->_playInReverse );
+}
+
+void AnimationComponent::SpeedEdit::capture( const AnimationComponent& part )
+{
+    _parts.emplace_back( part.editorComponent().getGUID(), part.animationSpeed() );
+}
+
+void AnimationComponent::SpeedEdit::apply( AnimationComponent& partInOut, const F32 speed ) const
+{
+    const I64 id = partInOut.editorComponent().getGUID();
+    for ( const auto& [partID, original] : _parts )
+    {
+        if ( partID == id )
+        {
+            partInOut.animationSpeed( speed == _originalSpeed ? original : speed );
+            return;
+        }
+    }
+}
+
+EditorComponentField::UndoSetter AnimationComponent::beginSpeedEdit()
+{
+    if ( _animator != nullptr || _parentSGN == nullptr || CharacterRoot( _parentSGN ) != _parentSGN )
+    {
+        return [this]( const void* const value )
+        {
+            animationSpeed( ReadSpeed( value ) );
+        };
+    }
+
+    // The editor removes history with the owner. Parts can disappear independently,
+    // so keep only their identities and resolve them again on preview, undo and redo.
+    SpeedEdit edit{ animationSpeed(), {} };
+    ForEachAnimationComponent( _parentSGN, [&edit]( const AnimationComponent& part )
+    {
+        edit.capture( part );
+    } );
+    return [this, edit = MOV( edit )]( const void* const value )
+    {
+        const F32 speed = ReadSpeed( value );
+        ForEachAnimationComponent( _parentSGN, [&edit, speed]( AnimationComponent& partInOut )
+        {
+            edit.apply( partInOut, speed );
+        } );
+    };
+}
+
+void AnimationComponent::setPlaybackDirection( const bool reverse ) noexcept
+{
+    if ( _playInReverse != reverse )
+    {
+        _playInReverse    = reverse;
+        _localPoseChanged = true;
+    }
+}
+
+std::optional<ECS::CustomEvent> AnimationComponent::takeAnimationChange() noexcept
+{
+    if ( !_clipChanged && !_localPoseChanged )
+    {
+        return std::nullopt;
+    }
+
+    const bool propagate = _clipChanged && _applyAnimationChangeToAllMeshes;
+
+    _clipChanged      = false;
+    _localPoseChanged = false;
+    return ECS::CustomEvent
+    {
+        ._type      = ECS::CustomEvent::Type::AnimationChanged,
+        ._sourceCmp = this,
+        ._flag      = _animationIndex,
+        ._dataPair  =
+        {
+            ._first  = to_U16( propagate ? 1u : 0u ),
+            ._second = to_U16( _playInReverse ? 1u : 0u )
+        }
+    };
+}
+
+SceneGraphNode* AnimationComponent::CharacterRoot( SceneGraphNode* const node ) noexcept
+{
+    for ( SceneGraphNode* it = node; it != nullptr; it = it->parent() )
+    {
+        if ( it->getNode().type() == SceneNodeType::TYPE_MESH )
+        {
+            return it;
+        }
+    }
+
+    return node;
+}
+
+void AnimationComponent::SetCharacterTimeOffset( SceneGraphNode* const node, const F32 seconds )
+{
+    ForEachCharacterComponent( node, [seconds]( AnimationComponent& partInOut )
+    {
+        partInOut.timeOffset( seconds );
+    } );
+}
+
+void AnimationComponent::SetCharacterSpeed( SceneGraphNode* const node, const F32 speed )
+{
+    ForEachCharacterComponent( node, [speed]( AnimationComponent& partInOut )
+    {
+        partInOut.animationSpeed( speed );
+    } );
+}
+
+void AnimationComponent::SetCharacterPlaying( SceneGraphNode* const node, const bool state )
+{
+    ForEachCharacterComponent( node, [state]( AnimationComponent& partInOut )
+    {
+        partInOut.playAnimations( state );
+    } );
+}
+
+void AnimationComponent::SetCharacterReverse( SceneGraphNode* const node, const bool state )
+{
+    ForEachCharacterComponent( node, [state]( AnimationComponent& partInOut )
+    {
+        partInOut.setPlaybackDirection( state );
+    } );
+}
+
+template<typename SelectClip>
+bool AnimationComponent::ChangeCharacterClips( SceneGraphNode* const node, const SelectClip& selectClip )
+{
+    bool changed = false;
+    ForEachCharacterComponent( node, [&selectClip, &changed]( AnimationComponent& partInOut )
+    {
+        if ( selectClip( partInOut ) )
+        {
+            // The character walk already visits every part. Replaying each part's clip on its
+            // siblings would overwrite independent selections in event delivery order.
+            partInOut._clipChanged      = false;
+            partInOut._localPoseChanged = true;
+            changed                     = true;
+        }
+    } );
+    return changed;
+}
+
+bool AnimationComponent::PlayCharacterAnimation( SceneGraphNode* const node, const U32 index )
+{
+    return ChangeCharacterClips( node, [index]( AnimationComponent& partInOut )
+    {
+        return partInOut.playAnimation( index );
+    } );
+}
+
+bool AnimationComponent::PlayCharacterAnimation( SceneGraphNode* const node, const std::string_view name )
+{
+    return ChangeCharacterClips( node, [name]( AnimationComponent& partInOut )
+    {
+        return partInOut.playAnimation( name );
+    } );
+}
+
+void AnimationComponent::PlayCharacterNextAnimation( SceneGraphNode* const node )
+{
+    ChangeCharacterClips( node, []( AnimationComponent& partInOut )
+    {
+        return partInOut.playNextAnimation();
+    } );
+}
+
+void AnimationComponent::PlayCharacterPreviousAnimation( SceneGraphNode* const node )
+{
+    ChangeCharacterClips( node, []( AnimationComponent& partInOut )
+    {
+        return partInOut.playPreviousAnimation();
+    } );
 }
 
 bool AnimationComponent::playAnimation(U32 pAnimIndex)
@@ -209,29 +520,34 @@ bool AnimationComponent::playAnimation(U32 pAnimIndex)
 
     _animationIndex = pAnimIndex;  // only set this after the checks for good data and the object was actually inserted
     resetTimers(0.0);
-    _animationStateChanged = true;
+    _clipChanged = true;
     return true;
 }
 
 bool AnimationComponent::playNextAnimation() noexcept
 {
-    return playAnimation((_animationIndex + 1u) % _animator->animations().size());
+    if ( !_animator || _animator->animations().empty() )
+    {
+        return false;
+    }
+
+    return playAnimation( ( _animationIndex + 1u ) % to_U32( _animator->animations().size() ) );
 }
 
 bool AnimationComponent::playPreviousAnimation() noexcept
 {
-    if (!_animator)
+    if ( !_animator || _animator->animations().empty() )
     {
         return false;
     }
 
     U32 oldIndex = _animationIndex;
-    if (oldIndex == 0 || oldIndex == U32_MAX)
+    if ( oldIndex == 0u || oldIndex == U32_MAX )
     {
-        oldIndex = to_I32(_animator->animations().size());
+        oldIndex = to_U32( _animator->animations().size() );
     }
 
-    return playAnimation(--oldIndex);
+    return playAnimation( oldIndex - 1u );
 }
 
 const vector<Line>& AnimationComponent::skeletonLines() const

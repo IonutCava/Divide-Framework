@@ -14,6 +14,30 @@
 
 namespace Divide
 {
+    template<size_t N, typename Value, typename Component>
+    void ClampPropertyEdit( Value& valueInOut,
+                            const Component minimum,
+                            const Component maximum,
+                            const bool deactivatedAfterEdit,
+                            const bool reset )
+    {
+        if ( ( !deactivatedAfterEdit && !reset ) || maximum <= minimum )
+        {
+            return;
+        }
+        if constexpr ( N == 1 )
+        {
+            valueInOut = CLAMPED( valueInOut, minimum, maximum );
+        }
+        else
+        {
+            for ( I32 i = 0; i < to_I32( N ); ++i )
+            {
+                valueInOut[i] = CLAMPED( valueInOut[i], minimum, maximum );
+            }
+        }
+    }
+
     template<typename Value>
     class PropertyEditState
     {

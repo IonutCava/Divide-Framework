@@ -4,33 +4,19 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
-#include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "Editor/Headers/UndoManager.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
 #include "Geometry/Animations/Headers/PoseEvaluation.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include <assimp/anim.h>
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class SceneAnimatorTestAccess
-        {
-        public:
-            static void RegisterAnimations( SceneAnimator& animator, vector<std::unique_ptr<AnimEvaluator>>&& animations )
-            {
-                for ( std::unique_ptr<AnimEvaluator>& animation : animations )
-                {
-                    animator._animations.emplace_back( MOV( animation ) );
-                }
-            }
-        };
-    } // namespace Attorney
-
     using namespace Animation;
 
     namespace
@@ -984,4 +970,390 @@ namespace Divide
         CHECK( clipless.skeletonLines().empty() );
     }
 
+    TEST_CASE( "A time offset shifts the clip time and wraps with the clip", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application     app{};
+        PlatformContext context{ app };
+        ECS::ECSEngine  engine{};
+        AnimationSystem system{ engine, context };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( GreyboxCharacterDescriptor{} );
+        SceneAnimator    animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const AnimEvaluator& clip = animator.animationByIndex( 0u );
+        REQUIRE( clip.frameCount() > 2u );
+        const F32 clipSeconds = to_F32( clip.duration() / clip.ticksPerSecond() );
+
+        AnimationComponent unshifted{ nullptr, context };
+        AnimationComponent halfway{ nullptr, context };
+        AnimationComponent wholeClip{ nullptr, context };
+        for ( AnimationComponent* component : { &unshifted, &halfway, &wholeClip } )
+        {
+            component->setAnimator( &animator );
+        }
+        halfway.timeOffset( 0.5f * clipSeconds );
+        wholeClip.timeOffset( clipSeconds );
+        Attorney::AnimationSystemTestAccess::SetComponents( system, { &unshifted, &halfway, &wholeClip } );
+
+        const bool previousGlobalState = system.getAnimationState();
+        SCOPE_EXIT
+        {
+            system.toggleAnimationState( previousGlobalState );
+        };
+        system.toggleAnimationState( true );
+
+        system.Update( 0.f );
+        CHECK( unshifted.renderedFrameIndex() == 0u );
+        CHECK( halfway.renderedFrameIndex() + 1u >= clip.frameCount() / 2u );
+        CHECK( halfway.renderedFrameIndex() <= clip.frameCount() / 2u + 1u );
+        CHECK( wholeClip.renderedFrameIndex() == unshifted.renderedFrameIndex() );
+
+        SECTION( "Paused and zero-speed parts resample both directions at the same playback time" )
+        {
+            using Access = Attorney::AnimationSystemTestAccess;
+            unshifted.playAnimations( false );
+            halfway.animationSpeed( 0.f );
+            halfway.timeOffset( 0.f );
+            const D64 positionMS = 250.0 * clipSeconds;
+            for ( AnimationComponent* const part : { &unshifted, &halfway } )
+            {
+                part->resetTimers( positionMS );
+                REQUIRE( Access::TakeChange( *part ).has_value() );
+            }
+            system.Update( 0.f );
+            const U32 forward = unshifted.renderedFrameIndex();
+            REQUIRE( halfway.renderedFrameIndex() == forward );
+
+            const auto edit = [&halfway]( const std::string_view name, const bool value )
+            {
+                for ( EditorComponentField& field : halfway.editorComponent().fields() )
+                {
+                    if ( field._name == name )
+                    {
+                        if ( field._type == EditorComponentFieldType::SWITCH_TYPE )
+                        {
+                            field.set( value );
+                        }
+                        field._onUndoRedo( name );
+                        return;
+                    }
+                }
+                FAIL( "Missing animation field" );
+            };
+
+            edit( "Resync All Siblings", true );
+            for ( const bool reverse : { true, false } )
+            {
+                Access::SetDirection( unshifted, reverse );
+                edit( "Play Animations In Reverse", reverse );
+                system.PreUpdate( 16.f );
+                system.Update( 16.f );
+                CHECK( halfway.renderedFrameIndex() == unshifted.renderedFrameIndex() );
+                CHECK( ( halfway.renderedFrameIndex() != forward ) == reverse );
+                CHECK( halfway.parentTimeStamp() == positionMS );
+                CHECK( unshifted.parentTimeStamp() == positionMS );
+                CHECK( halfway.frameTicked() );
+
+                U32 count = 0u;
+                Access::EmitEvents( halfway, [&count]( const ECS::CustomEvent& event )
+                {
+                    if ( count == 0u )
+                    {
+                        CHECK( event._type == ECS::CustomEvent::Type::AnimationChanged );
+                        CHECK( event._dataPair._first == 0u );
+                    }
+                    else
+                    {
+                        CHECK( event._type == ECS::CustomEvent::Type::AnimationReSync );
+                    }
+                    ++count;
+                } );
+                CHECK( count == ( reverse ? 2u : 1u ) );
+            }
+        }
+
+        SECTION( "Changing the offset while paused moves the rendered frame" )
+        {
+            unshifted.playAnimations( false );
+            unshifted.timeOffset( 0.5f * clipSeconds );
+            system.Update( 0.f );
+            CHECK( unshifted.renderedFrameIndex() == halfway.renderedFrameIndex() );
+        }
+    }
+
+    TEST_CASE( "Animation clips are chosen by name, and unknown names keep the current clip", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application     app{};
+        PlatformContext context{ app };
+
+        GreyboxCharacterDescriptor descriptor{};
+        descriptor._partialClips = true;
+
+        GreyboxCharacter character = BuildGreyboxCharacter( descriptor );
+        SceneAnimator    animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+        REQUIRE( animator.animations().size() == 2u );
+
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        REQUIRE( component.animationIndex() == 0u );
+
+        CHECK( component.playAnimation( animator.animationByIndex( 1u ).name() ) );
+        CHECK( component.animationIndex() == 1u );
+        CHECK_FALSE( component.playAnimation( "no_such_clip" ) );
+        CHECK( component.animationIndex() == 1u );
+
+        AnimationComponent withoutAnimator{ nullptr, context };
+        CHECK_FALSE( withoutAnimator.playNextAnimation() );
+        CHECK_FALSE( withoutAnimator.playPreviousAnimation() );
+    }
+
+    TEST_CASE( "Reversing mixed clips notifies each part without replaying siblings", "[animation]" )
+    {
+        using Access = Attorney::AnimationSystemTestAccess;
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application     app{};
+        PlatformContext context{ app };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( {} );
+        SceneAnimator    animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        AnimationComponent first{ nullptr, context };
+        AnimationComponent second{ nullptr, context };
+        first.setAnimator( &animator );
+        second.setAnimator( &animator );
+        second.applyAnimationChangeToAllMeshes( false );
+        REQUIRE( second.playAnimation( 1u ) );
+        const std::optional<ECS::CustomEvent> firstClip  = Access::TakeChange( first );
+        const std::optional<ECS::CustomEvent> secondClip = Access::TakeChange( second );
+        REQUIRE( firstClip.has_value() );
+        REQUIRE( secondClip.has_value() );
+        CHECK( firstClip->_dataPair._first == 1u );
+        CHECK( secondClip->_dataPair._first == 0u );
+
+        first.resetTimers( 125.0 );
+        second.resetTimers( 375.0 );
+        for ( AnimationComponent* part : { &first, &second } )
+        {
+            Access::SetDirection( *part, true );
+            const std::optional<ECS::CustomEvent> event = Access::TakeChange( *part );
+            REQUIRE( event.has_value() );
+            CHECK( event->_type == ECS::CustomEvent::Type::AnimationChanged );
+            CHECK( event->_flag == part->animationIndex() );
+            CHECK( event->_dataPair._first == 0u );
+            CHECK( event->_dataPair._second == 1u );
+            Access::SetDirection( *part, true );
+            CHECK_FALSE( Access::TakeChange( *part ).has_value() );
+        }
+        CHECK( first.animationIndex() == 0u );
+        CHECK( second.animationIndex() == 1u );
+        CHECK( first.parentTimeStamp() == 125.0 );
+        CHECK( second.parentTimeStamp() == 375.0 );
+        CHECK( first.applyAnimationChangeToAllMeshes() );
+        CHECK_FALSE( second.applyAnimationChangeToAllMeshes() );
+
+        REQUIRE( first.playAnimation( 1u ) );
+        Access::SetDirection( first, false );
+        const std::optional<ECS::CustomEvent> change = Access::TakeChange( first );
+        REQUIRE( change.has_value() );
+        CHECK( change->_dataPair._first == 1u );
+        CHECK( change->_dataPair._second == 0u );
+    }
+
+    TEST_CASE( "Speed undo restores part overrides and ignores replacement components", "[animation][editor][undo]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application        app{};
+        PlatformContext    context{ app };
+        AnimationComponent root{ nullptr, context };
+        AnimationComponent part{ nullptr, context };
+        auto& fields = root.editorComponent().fields();
+        const auto field = std::ranges::find_if( fields, []( const EditorComponentField& candidate )
+        {
+            return candidate._name == "Animation Speed";
+        } );
+        REQUIRE( field != fields.end() );
+        REQUIRE( field->_captureBeforeEdit );
+        const F32 invalid = -1.f;
+        const F32 initial = root.animationSpeed();
+        const auto preview = field->_undoDataSetterFactory( &initial, &invalid );
+        preview( &invalid );
+        CHECK( root.animationSpeed() == 1.f );
+        part.animationSpeed( 0.f );
+
+        Attorney::AnimationSystemTestAccess::SpeedEdit edit{ root.animationSpeed(), {} };
+        edit.capture( root );
+        edit.capture( part );
+        {
+            AnimationComponent removed{ nullptr, context };
+            edit.capture( removed );
+        }
+        AnimationComponent replacement{ nullptr, context };
+        replacement.animationSpeed( 7.f );
+
+        UndoManager history{ 3u };
+        UndoEntry<F32> entry{};
+        entry._ownerGUID  = root.editorComponent().getGUID();
+        entry._oldVal     = root.animationSpeed();
+        entry._newVal     = 3.f;
+        entry._dataSetter = [&root, &part, &replacement, edit]( const F32 speed )
+        {
+            edit.apply( root, speed );
+            edit.apply( part, speed );
+            edit.apply( replacement, speed );
+        };
+        entry._dataSetter( 2.f );
+        entry._dataSetter( entry._newVal );
+        history.registerUndoEntry( entry );
+        REQUIRE( history.Undo() );
+        CHECK( root.animationSpeed() == 1.f );
+        CHECK( part.animationSpeed() == 0.f );
+        CHECK( replacement.animationSpeed() == 7.f );
+        REQUIRE( history.Redo() );
+        CHECK( root.animationSpeed() == 3.f );
+        CHECK( part.animationSpeed() == 3.f );
+        CHECK( replacement.animationSpeed() == 7.f );
+        history.removeEntriesForOwner( entry._ownerGUID );
+        CHECK_FALSE( history.Undo() );
+    }
+
+    TEST_CASE( "Animation speeds of zero survive XML round trips", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application     app{};
+        PlatformContext context{ app };
+
+        AnimationComponent saved{ nullptr, context };
+        saved.animationSpeed( 0.f );
+
+        XML::Document doc{};
+        const XML::Node node = doc.root().appendChild( "ANIMATION" );
+        saved.saveToXML( node );
+
+        AnimationComponent loaded{ nullptr, context };
+        loaded.animationSpeed( 2.f );
+        loaded.loadFromXML( node );
+        CHECK( loaded.animationSpeed() == 0.f );
+
+        SECTION( "Speeds above the editor range survive XML round trips" )
+        {
+            saved.animationSpeed( 150.f );
+            XML::Document wideDoc{};
+            const XML::Node wideNode = wideDoc.root().appendChild( "ANIMATION" );
+            saved.saveToXML( wideNode );
+
+            AnimationComponent wideLoaded{ nullptr, context };
+            wideLoaded.loadFromXML( wideNode );
+            CHECK( wideLoaded.animationSpeed() == 150.f );
+        }
+
+        SECTION( "Negative and non-finite XML speeds fall back to one" )
+        {
+            const XML::Node speedNode = node.firstChild().child( "Animation__Speed" );
+            REQUIRE( speedNode.valid() );
+
+            speedNode.setValue( -5.f );
+            AnimationComponent negativeLoaded{ nullptr, context };
+            negativeLoaded.animationSpeed( 2.f );
+            negativeLoaded.loadFromXML( node );
+            CHECK( negativeLoaded.animationSpeed() == 1.f );
+
+            for ( const F32 nonFiniteValue : { std::numeric_limits<F32>::quiet_NaN(), std::numeric_limits<F32>::infinity() } )
+            {
+                speedNode.setValue( nonFiniteValue );
+                AnimationComponent nonFiniteLoaded{ nullptr, context };
+                nonFiniteLoaded.loadFromXML( node );
+                CHECK( nonFiniteLoaded.animationSpeed() == 1.f );
+            }
+        }
+    }
+
+    TEST_CASE( "Time offsets above the editor range survive XML round trips", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application     app{};
+        PlatformContext context{ app };
+
+        AnimationComponent saved{ nullptr, context };
+        saved.timeOffset( 601.f );
+
+        XML::Document doc{};
+        const XML::Node node = doc.root().appendChild( "ANIMATION" );
+        saved.saveToXML( node );
+
+        AnimationComponent loaded{ nullptr, context };
+        loaded.loadFromXML( node );
+        CHECK( loaded.timeOffset() == 601.f );
+
+        SECTION( "Negative and non-finite XML offsets fall back to zero" )
+        {
+            const XML::Node offsetNode = node.firstChild().child( "Time__Offset" );
+            REQUIRE( offsetNode.valid() );
+
+            offsetNode.setValue( -5.f );
+            AnimationComponent negativeLoaded{ nullptr, context };
+            negativeLoaded.timeOffset( 12.f );
+            negativeLoaded.loadFromXML( node );
+            CHECK( negativeLoaded.timeOffset() == 0.f );
+
+            for ( const F32 nonFiniteValue : { std::numeric_limits<F32>::quiet_NaN(), std::numeric_limits<F32>::infinity() } )
+            {
+                offsetNode.setValue( nonFiniteValue );
+                AnimationComponent nonFiniteLoaded{ nullptr, context };
+                nonFiniteLoaded.loadFromXML( node );
+                CHECK( nonFiniteLoaded.timeOffset() == 0.f );
+            }
+        }
+    }
+
+    TEST_CASE( "Large animation speeds do not overflow PreUpdate timestamps", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        Application     app{};
+        PlatformContext context{ app };
+        ECS::ECSEngine  engine{};
+        AnimationSystem system{ engine, context };
+
+        GreyboxCharacter character = BuildGreyboxCharacter( GreyboxCharacterDescriptor{} );
+        SceneAnimator    animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( character._clips ) );
+        REQUIRE( animator.init( context, MOV( character._root ) ) );
+
+        const AnimEvaluator& clip = animator.animationByIndex( 0u );
+        AnimationComponent component{ nullptr, context };
+        component.setAnimator( &animator );
+        component.animationSpeed( std::numeric_limits<F32>::max() * 0.5f );
+        Attorney::AnimationSystemTestAccess::SetComponents( system, { &component } );
+
+        const bool previousGlobalState = system.getAnimationState();
+        SCOPE_EXIT
+        {
+            system.toggleAnimationState( previousGlobalState );
+        };
+        system.toggleAnimationState( true );
+
+        system.PreUpdate( 16.f );
+        system.Update( 16.f );
+        CHECK( std::isfinite( Attorney::AnimationSystemTestAccess::CurrentTimeStamp( component ) ) );
+        CHECK( component.renderedFrameIndex() < clip.frameCount() );
+    }
 } // namespace Divide
