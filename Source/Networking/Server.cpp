@@ -6,8 +6,11 @@
 
 namespace Divide::Networking
 {
-    Server::Server(const U16 port)
-        : _asioAcceptor(_asioContext, boost::asio::ip::tcp::endpoint(boost::asio::ip::tcp::v4(), port))
+    Server::Server(const U16 port, const ListenScope scope)
+        : _asioAcceptor(_asioContext,
+                        boost::asio::ip::tcp::endpoint(scope == ListenScope::ALL_INTERFACES ? boost::asio::ip::address_v4::any()
+                                                                                            : boost::asio::ip::address_v4::loopback(),
+                                                       port))
     {
     }
 
@@ -60,9 +63,9 @@ namespace Divide::Networking
             {
                 boost::system::error_code ignored;
                 _asioAcceptor.close(ignored);
-                for (const Connection_ptr& connection : _deqConnections)
+                for (const std::weak_ptr<Connection>& entry : _openConnections)
                 {
-                    if (connection)
+                    if (const Connection_ptr connection = entry.lock())
                     {
                         connection->disconnect();
                     }
@@ -82,8 +85,10 @@ namespace Divide::Networking
             }
             if (completed)
             {
-                for (const Connection_ptr& connection : _deqConnections)
+                // The acceptor is closed, so the context thread no longer changes the list
+                for (const std::weak_ptr<Connection>& entry : _openConnections)
                 {
+                    const Connection_ptr connection = entry.lock();
                     if (connection && !connection->waitUntilClosed(deadline))
                     {
                         completed = false;
@@ -108,15 +113,16 @@ namespace Divide::Networking
         boost::system::error_code ignored;
         _asioAcceptor.close(ignored);
 
-        for (Connection_ptr& connection : _deqConnections)
+        for (const std::weak_ptr<Connection>& entry : _openConnections)
         {
-            if (connection)
+            if (const Connection_ptr connection = entry.lock())
             {
                 connection->closeNow();
             }
         }
 
         _messagesIn.clear();
+        _acceptedConnections.clear();
         _fileRequests.clear();
         _openConnections.clear();
         _deqConnections.clear();
@@ -175,22 +181,26 @@ namespace Divide::Networking
         eastl::erase_if(_openConnections, [](const std::weak_ptr<Connection>& entry)
         {
             const Connection_ptr connection = entry.lock();
-            return connection == nullptr || !connection->isConnected();
+            return connection == nullptr || !connection->isSocketOpen();
         });
 
+        // Peers that join and leave while nothing updates the server must not pile up either
+        const bool isFull = _openConnections.size() >= Config::Networking::MAX_SERVER_CONNECTIONS ||
+                            _acceptedConnections.count() >= Config::Networking::MAX_SERVER_CONNECTIONS;
+
         // Give the user server a chance to deny connection
-        if (_openConnections.size() < Config::Networking::MAX_SERVER_CONNECTIONS && onClientConnect(newconn))
+        if (!isFull && onClientConnect(newconn))
         {
             _openConnections.push_back(newconn);
 
-            // Connection allowed, so add to container of new connections
-            _deqConnections.push_back(MOV(newconn));
-
-            // And very important! Issue a task to the connection's
+            // Very important! Issue a task to the connection's
             // asio context to sit and wait for bytes to arrive!
-            _deqConnections.back()->connectToClient(_IDCounter++);
+            newconn->connectToClient(_IDCounter++);
+            Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_ACCEPTED"), newconn->id());
 
-            Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_ACCEPTED"), _deqConnections.back()->id());
+            // The next update adds it to the container of connections. Its packets are read
+            // on this thread, so they reach the message queue after this
+            _acceptedConnections.push_back(MOV(newconn));
         }
         else
         {
@@ -206,69 +216,67 @@ namespace Divide::Networking
         {
             client->send(msg);
         }
-        else
-        {
-            // If we can't communicate with client then we may as 
-            // well remove the client - let the server know, it may
-            // be tracking it somehow
-            onClientDisconnect(client);
-
-            _deqConnections.erase(std::remove(_deqConnections.begin(), _deqConnections.end(), client), _deqConnections.end());
-        }
     }
 
     void Server::messageAllClients(const NetworkPacket& msg, Connection_ptr ignoreClient)
     {
-        bool invalidClientExists = false;
-
-        for (auto& client : _deqConnections)
+        for (const Connection_ptr& client : _deqConnections)
         {
-            if (client && client->isConnected())
+            if (client != ignoreClient && client->isConnected())
             {
-                if (client != ignoreClient)
-                {
-                    client->send(msg);
-                }
-            }
-            else
-            {
-                // The client couldn't be contacted, so assume it has
-                // disconnected.
-                onClientDisconnect(client);
-                client.reset();
-
-                // Set this flag to then remove dead clients from container
-                invalidClientExists = true;
+                client->send(msg);
             }
         }
+    }
 
-        // Remove dead clients, all in one go - this way, we dont invalidate the
-        // container as we iterated through it.
-        if (invalidClientExists)
+    void Server::addAcceptedConnections()
+    {
+        const size_t acceptedCount = _acceptedConnections.count();
+        for (size_t i = 0u; i < acceptedCount; ++i)
         {
-            _deqConnections.erase( std::remove(_deqConnections.begin(), _deqConnections.end(), nullptr), _deqConnections.end());
+            _deqConnections.push_back(_acceptedConnections.pop_front());
+        }
+    }
+
+    void Server::removeClosedConnections()
+    {
+        for (size_t i = 0u; i < _deqConnections.size();)
+        {
+            // What a client sent before it left is still handled first. No packet follows once the socket is closed, so ask that first
+            if (_deqConnections[i]->isSocketOpen() || _deqConnections[i]->hasWaitingPackets())
+            {
+                ++i;
+                continue;
+            }
+
+            // Removed first, so that the callback may message the clients that remain
+            const Connection_ptr client = MOV(_deqConnections[i]);
+            _deqConnections.erase(_deqConnections.begin() + i);
+            onClientDisconnect(client);
         }
     }
 
     // Force server to respond to incoming messages
-    void Server::update(const size_t nMaxMessages, const bool bWait)
+    void Server::update(const size_t nMaxMessages)
     {
-        if (bWait && _fileRequests.empty())
-        {
-            _messagesIn.wait();
-        }
-
         // Process as many messages as you can up to the value
-        // specified
-        size_t nMessageCount = 0;
-        while (nMessageCount < nMaxMessages && !_messagesIn.empty())
+        // specified. Later ones wait for the next update, so a client
+        // that keeps sending cannot hold this one up
+        const size_t messageCount = std::min(nMaxMessages, _messagesIn.count());
+
+        // After counting, so that every client whose message is handled below is in the list
+        addAcceptedConnections();
+
+        for (size_t i = 0u; i < messageCount; ++i)
         {
             auto msg = _messagesIn.pop_front();
+            msg._remote->onPacketTaken();
 
             receiveMessage(msg._remote, msg._msg);
-
-            nMessageCount++;
+            msg._remote->onPacketHandled(msg._msg);
         }
+
+        removeClosedConnections();
 
         answerFileRequest();
     }
@@ -293,12 +301,20 @@ namespace Divide::Networking
             {
                 U8 codeIn{U8_MAX};
                 msg >> codeIn;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_HEARTBEAT"), codeIn, client->id());
             } break;
             case OPCodes::CMSG_PING:
             {
                 D64 timeIn = 0.;
                 msg >> timeIn;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_PING"), timeIn, client->id());
 
                 NetworkPacket msgOut{ OPCodes::SMSG_PONG };
@@ -320,6 +336,10 @@ namespace Divide::Networking
                 U32 frameCount{0u};
                 msg >> guid;
                 msg >> frameCount;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
 
                 Console::printfn(LOCALE_STR("SERVER_ON_RECEIVE_ENTITY_UPDATE"), client->id(), guid);
 
@@ -345,25 +365,16 @@ namespace Divide::Networking
     {
         U32 requestID{ 0u };
         U64 sceneID{ 0u };
-        if ( msg.body().bufferSize() < sizeof( requestID ) + sizeof( sceneID ) )
-        {
-            logRefusedFile( client, FileTransferError::MALFORMED_REQUEST );
-            return;
-        }
-
-        msg >> requestID;
-        msg >> sceneID;
-        const ByteBuffer& body = msg.body();
-        if ( !StartsWithStrings( { body.contents() + body.rpos(), body.bufferSize() }, 2u ) )
-        {
-            logRefusedFile( client, FileTransferError::MALFORMED_REQUEST );
-            return;
-        }
-
         string folder;
         string fileName;
+        msg >> requestID;
+        msg >> sceneID;
         msg >> folder;
         msg >> fileName;
+        if ( msg.isMalformed() )
+        {
+            return;
+        }
 
         TransferPath path;
         FileTransferError error = ResolveTransferPath( _sceneFolder, folder, fileName, path );

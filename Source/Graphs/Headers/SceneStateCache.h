@@ -14,7 +14,7 @@ namespace Divide
     namespace SceneStateCache
     {
         /// Raise it whenever the layout of the file or of anything in it changes
-        constexpr U16 VERSION = 2u;
+        constexpr U16 VERSION = 3u;
 
         enum class OpenResult : U8
         {
@@ -43,6 +43,8 @@ namespace Divide
         void BeginFile( ByteBuffer& bufferOut );
         /// Completes the header that BeginFile left open
         void EndFile( ByteBuffer& bufferInOut );
+        /// For a change that keeps the size of the state
+        void UpdateHash( ByteBuffer& bufferInOut );
         /// Checks the whole file, so that a damaged one changes nothing in the scene. The read head moves to the state if READY
         [[nodiscard]] OpenResult OpenFile( ByteBuffer& bufferInOut, U16& versionOut );
     }
