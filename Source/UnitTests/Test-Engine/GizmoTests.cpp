@@ -36,6 +36,18 @@ namespace Divide
                 gizmoInOut._findNode = MOV( findNode );
             }
 
+            static void EnableSnap( Gizmo& gizmoInOut )
+            {
+                TransformSettings settings = gizmoInOut.getTransformSettings();
+                settings.useSnap = true;
+                gizmoInOut.setTransformSettings( settings );
+            }
+
+            [[nodiscard]] static float3 Centre( const Gizmo& gizmo )
+            {
+                return gizmo._workMatrix.getTranslation();
+            }
+
             static void FocusScene( Gizmo& gizmoInOut )
             {
                 gizmoInOut.onSceneFocus( true );
@@ -176,13 +188,12 @@ namespace Divide
                 REQUIRE( _gizmo->isUsing() );
             }
 
-            void dragBy( const F32 pixelsX, const F32 pixelsY )
+            void dragBy( const F32 pixelsX, const F32 pixelsY, const U32 steps = 4u )
             {
-                constexpr U32 STEPS = 4u;
                 const ImVec2 start = _mouse;
-                for ( U32 i = 1u; i <= STEPS; ++i )
+                for ( U32 i = 1u; i <= steps; ++i )
                 {
-                    const F32 factor = to_F32( i ) / STEPS;
+                    const F32 factor = to_F32( i ) / steps;
                     moveTo( start.x + pixelsX * factor, start.y + pixelsY * factor );
                 }
             }
@@ -229,6 +240,7 @@ namespace Divide
             [[nodiscard]] F32 projectedCentre()
             {
                 BoundingBox bounds{};
+                bounds.reset();
                 for ( const TransformOnlyNode* node : _nodes )
                 {
                     bounds.add( node->transform().getWorldPosition() );
@@ -419,6 +431,49 @@ namespace Divide
             const TransformValues moved = third.transform().getLocalValues();
             session.undo();
             CheckNear( TransformComponentTestAccess::PendingLocalValues( third.transform() ), moved );
+        }
+
+        SECTION( "A drag in equal snapped steps ends where a single jump of the mouse does" )
+        {
+            const ImGuizmo::OPERATION operation = GENERATE( ImGuizmo::TRANSLATE, ImGuizmo::ROTATE_Z, ImGuizmo::SCALE );
+            const size_t nodeCount = GENERATE( size_t{ 1u }, size_t{ 2u } );
+            CAPTURE( to_U32( operation ), nodeCount );
+
+            const std::array<const TransformOnlyNode*, 2> nodes{ &first, &second };
+            session.setOperation( operation );
+            GizmoTestAccess::EnableSnap( session.gizmo() );
+            session.select( std::span{ nodes }.first( nodeCount ) );
+
+            constexpr U32 UNITS = 4u;
+            constexpr F32 PIXELS_PER_UNIT = 43.3f;
+            const auto dragInSteps = [&]( const U32 steps )
+            {
+                session.press();
+                session.dragBy( PIXELS_PER_UNIT * UNITS, PIXELS_PER_UNIT * UNITS, steps );
+                session.release();
+                REQUIRE( editor.UndoStackSize() == 1u );
+                const std::array result{ first.transform().getLocalValues(), second.transform().getLocalValues() };
+                session.undo();
+                return result;
+            };
+
+            const auto jump = dragInSteps( 1u );
+            const auto steady = dragInSteps( UNITS );
+            for ( size_t i = 0u; i < nodeCount; ++i )
+            {
+                CAPTURE( i );
+                REQUIRE( Differs( jump[i], nodes[i]->transform().getLocalValues() ) );
+                CheckNear( steady[i], jump[i] );
+            }
+        }
+
+        SECTION( "The gizmo sits in the middle of the selected nodes" )
+        {
+            first.transform().setPosition( 3.f, 4.f, -1.f );
+            second.transform().setPosition( 5.f, 2.f, -3.f );
+            const std::array<const TransformOnlyNode*, 2> nodes{ &first, &second };
+            session.select( nodes );
+            CHECK( GizmoTestAccess::Centre( session.gizmo() ).compare( float3{ 4.f, 3.f, -2.f }, 0.0001f ) );
         }
     }
 }
