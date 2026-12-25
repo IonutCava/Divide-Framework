@@ -814,6 +814,46 @@ namespace Audio {
     constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
 } // namespace Audio
 
+namespace Sky {
+    /// The procedural clouds' noise and weather textures both repeat over this distance (sky.glsl samples them at
+    /// 0.00008 and 0.00006 repeats per metre), so the wind and shape offsets wrap here without a seam.
+    constexpr F32 CLOUD_PATTERN_PERIOD_METRES = 50'000.f;
+    /// Cloud speed, in metres per second, for each unit of scene wind speed
+    constexpr F32 DEFAULT_CLOUD_WIND_SPEED = 30.f;
+    /// Metres per second the cloud noise rises through the clouds, which changes their shape
+    constexpr F32 DEFAULT_CLOUD_SHAPE_SPEED = 15.f;
+    /// Share of the sun's light thick clouds take from the ground below them
+    constexpr F32 DEFAULT_CLOUD_SHADOW_STRENGTH = 0.85f;
+    /// Height of a direction (y of its unit vector) below which the sky fades its clouds out towards the horizon
+    constexpr F32 CLOUD_HORIZON_FADE_HEIGHT = 0.4f;
+    /// Metres above the underside of the clouds over which their shadows fade out: a peak that rises through them stands in the sun
+    constexpr F32 CLOUD_SHADOW_FADE_METRES = 1000.f;
+    /// Metres above the underside of the clouds at which the map's texels lie, roughly the middle of the clouds' mass in a layer
+    /// 2500 m thick. A light that turns between two redraws then shifts the upper and the lower parts of a shadow in opposite ways,
+    /// not the whole shadow.
+    constexpr F32 CLOUD_SHADOW_REFERENCE_METRES = 750.f;
+    /// The cloud shadow map covers one repeat of the cloud pattern: 2048 texels of about 24 m, one byte each
+    constexpr U32 CLOUD_SHADOW_RESOLUTION = 2048u;
+    /// Rows redrawn per frame while the clouds or the sun change, so a full redraw takes 64 frames
+    constexpr U32 CLOUD_SHADOW_ROWS_PER_FRAME = 32u;
+    /// Most rows redrawn per frame, unless the light races across the sky: a full redraw in 8 frames
+    constexpr U32 CLOUD_SHADOW_MAX_ROWS_PER_FRAME = 256u;
+    /// Metres the shadows in a row may shift after it was drawn before more rows are redrawn per frame
+    constexpr F32 CLOUD_SHADOW_MAX_SHIFT = 100.f;
+    /// The same while the light races, when any number of rows may be redrawn: rows that lag behind in turns look like steps
+    /// that run across the landscape
+    constexpr F32 CLOUD_SHADOW_RACE_MAX_SHIFT = 10.f;
+    /// A light races if it turns faster than this: a day that lasts less than 8 minutes. The sun of a day of 20 minutes turns 0.3 degrees per second.
+    constexpr F32 CLOUD_SHADOW_RACE_DEGREES_PER_SECOND = 0.75f;
+    /// Seconds without a move after which a light no longer races. A sun may move in steps of half a minute, but one fast enough to
+    /// race takes less time than this between two of them. So a jump after a rest is no race, however far it goes.
+    constexpr F32 CLOUD_SHADOW_RACE_PAUSE_SECONDS = 0.25f;
+    /// Samples along each ray through the cloud layer
+    constexpr U32 CLOUD_SHADOW_STEPS = 32u;
+    /// Workgroup width and height of cloudShadow.glsl
+    constexpr U32 CLOUD_SHADOW_GROUP_SIZE = 8u;
+} // namespace Sky
+
 namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;

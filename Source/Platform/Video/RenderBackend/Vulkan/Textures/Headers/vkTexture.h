@@ -257,6 +257,26 @@ namespace Divide
         /// Staging offset alignment for vkCmdCopyBufferToImage: a multiple of both the texel size and 4 bytes.
         [[nodiscard]] static size_t StagingOffsetAlignment( size_t bytesPerTexel ) noexcept;
 
+        /// Narrows `layers` to the one mip level a barrier transitions. With maintenance9 the layers of a 3D image
+        /// created 2D-array compatible are its depth slices (`barriersNameDepthSlices`), and a mip level has fewer of
+        /// them than the base level. Those barriers name the level's own slice count instead of
+        /// VK_REMAINING_ARRAY_LAYERS: synchronisation validation sizes the remaining layers by the base depth, so the
+        /// range it tracks for a smaller level would run past the image into the next one.
+        [[nodiscard]] static constexpr VkImageSubresourceRange MipBarrierRange( VkImageSubresourceRange layers,
+                                                                                const U32 mipLevel,
+                                                                                const bool barriersNameDepthSlices,
+                                                                                const U32 baseDepth ) noexcept
+        {
+            layers.baseMipLevel = mipLevel;
+            layers.levelCount   = 1u;
+            if ( barriersNameDepthSlices )
+            {
+                layers.baseArrayLayer = 0u;
+                layers.layerCount     = std::max( 1u, baseDepth >> mipLevel );
+            }
+            return layers;
+        }
+
         struct NamedVKImage
         {
             VkImage _image{VK_NULL_HANDLE};

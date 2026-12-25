@@ -45,18 +45,10 @@ float sampleWorldAOLevel(in int level, in vec2 uv, in float depth)
     return rows.x + (rows.y - rows.x) * f.y;
 }
 
-// 1 where nothing static stands between the fragment and the sky straight above it, 0 where something does.
-float getWorldAO(in vec4 positionDx, in vec4 positionDy)
+// 1 where nothing static stands between probe and the sky straight above it, 0 where something does.
+// depthBias is in metres: positive values let a surface see past geometry that sits just above it.
+float worldAOSkyVisibility( in vec3 probe, in float depthBias )
 {
-    // Geometric normal from the position derivatives, flipped to face the viewer. An orthographic projection
-    // (w row of 0, 0, 0, 1) views along the camera's back axis instead of from its position.
-    const vec3 faceCross = cross(positionDx.xyz, positionDy.xyz);
-    const vec3 toViewer = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz : dvd_CameraPosition - VAR._vertexW.xyz;
-    const vec3 faceNormal = dot(faceCross, toViewer) < 0.f ? -faceCross : faceCross;
-    const vec3 normalW = faceNormal / max(length(faceNormal), 1e-20f);
-    const float depthBias = WORLD_AO_DEPTH_BIAS_FOR_FACING(normalW.y);
-    const vec3 probe = VAR._vertexW.xyz + vec3(normalW.x, 0.f, normalW.z) * WORLD_AO_PROBE_DISTANCE;
-
     // Coarsest level first, each finer one laid over it. Every level is sampled and nothing branches: in the alpha-tested
     // tree pass a branch per level cost several times what the fetch it skipped did.
     // Past the last level nothing is known, which counts as open sky.
@@ -82,7 +74,21 @@ float getWorldAO(in vec4 positionDx, in vec4 positionDy)
 
     return visibility;
 }
+
+// 1 where nothing static stands between the fragment and the sky straight above it, 0 where something does.
+float getWorldAO(in vec4 positionDx, in vec4 positionDy)
+{
+    // Geometric normal from the position derivatives, flipped to face the viewer. An orthographic projection
+    // (w row of 0, 0, 0, 1) views along the camera's back axis instead of from its position.
+    const vec3 faceCross = cross(positionDx.xyz, positionDy.xyz);
+    const vec3 toViewer = dvd_ProjectionMatrix[2][3] == 0.f ? dvd_InverseViewMatrix[2].xyz : dvd_CameraPosition - VAR._vertexW.xyz;
+    const vec3 faceNormal = dot(faceCross, toViewer) < 0.f ? -faceCross : faceCross;
+    const vec3 normalW = faceNormal / max(length(faceNormal), 1e-20f);
+    const vec3 probe = VAR._vertexW.xyz + vec3( normalW.x, 0.f, normalW.z ) * WORLD_AO_PROBE_DISTANCE;
+    return worldAOSkyVisibility( probe, WORLD_AO_DEPTH_BIAS_FOR_FACING( normalW.y ) );
+}
 #else //DISABLE_WORLD_AO
+#define worldAOSkyVisibility(PROBE, BIAS) 1.f
 #define getWorldAO(DX, DY) 1.f
 #endif //DISABLE_WORLD_AO
 

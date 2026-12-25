@@ -28,4 +28,6 @@ A level can lag the scene by one frame per level after a change that invalidates
 
 Trees stay out of the map as casters, and tree materials do not sample it: a top-down test cannot resolve a canopy. They take their sky visibility from a per-vertex canopy term computed in the [tree vertex shader](../../Assets/Shaders/glsl/tree.glsl), which attenuates indirect light only.
 
+The map cannot tell how much sky their crowns hide from the ground. [Terrain and grass](../../Assets/Shaders/glsl/common/groundLighting.cmn) therefore take only a small share of the captured sky light. The flat ambient light makes up the rest.
+
 The wall test cannot tell a wide overhang from a shallow room. Its reach is a trade between walls under eaves that read as covered and rooms that read as open. Levels agree on a wall except where its overhang is within a texel of that reach. World AO still renders in the shadow stage and is off when shadow mapping is off. See the [lighting tests](../../Source/UnitTests/Test-Engine/LightingTests.cpp).

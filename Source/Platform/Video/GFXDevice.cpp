@@ -3,6 +3,7 @@
 
 #include "Core/Headers/RenderResolution.h"
 #include "Headers/GFXDevice.h"
+#include "Headers/CubeFaces.h"
 #include "Headers/GFXRTPool.h"
 #include "Headers/BlurPass.h"
 #include "Editor/Headers/Editor.h"
@@ -25,7 +26,6 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
-#include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
 #include "Geometry/Material/Headers/Material.h"
@@ -117,7 +117,7 @@ namespace Divide
         };
 
         /// Every fixed compute workgroup shape the engine dispatches. Literal shapes mirror the layout declared in the named shader/source.
-        constexpr std::array<RequiredComputeWorkgroup, 11> REQUIRED_COMPUTE_WORKGROUPS
+        constexpr std::array<RequiredComputeWorkgroup, 12> REQUIRED_COMPUTE_WORKGROUPS
         { {
             { "lightCull.glsl", Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS },
             { "HiZConstruct.glsl", DEPTH_REDUCE_LOCAL_SIZE, DEPTH_REDUCE_LOCAL_SIZE, 1u },
@@ -130,6 +130,7 @@ namespace Divide
             { "irradianceCalc.glsl (BRDF LUT)", 16u, 16u, 1u },
             { "irradianceCalc.glsl (prefilter)", 8u, 8u, 1u },
             { "waterFoamEdge.glsl", Config::Water::FOAM_EDGE_GROUP_SIZE, Config::Water::FOAM_EDGE_GROUP_SIZE, 1u },
+            { "cloudShadow.glsl", Config::Sky::CLOUD_SHADOW_GROUP_SIZE, Config::Sky::CLOUD_SHADOW_GROUP_SIZE, 1u },
         } };
 
         FORCE_INLINE U32 getGroupCount( const U32 threadCount, U32 const localSize )
@@ -312,6 +313,7 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_COLOUR_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_NORMAL_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_SURFACE_ARRAY,    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::CLOUD_SHADOW,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
     }
 
     ErrorCode GFXDevice::initDescriptorSets()
@@ -1986,8 +1988,6 @@ namespace Divide
             return;
         }
 
-        static const float3 CameraDirections[] = { WORLD_X_AXIS,  WORLD_X_NEG_AXIS, WORLD_Y_AXIS,  WORLD_Y_NEG_AXIS,  WORLD_Z_AXIS,  WORLD_Z_NEG_AXIS };
-        static const float3 CameraUpVectors[] =  { WORLD_Y_AXIS,  WORLD_Y_AXIS,     WORLD_Z_AXIS,  WORLD_Z_NEG_AXIS,  WORLD_Y_AXIS,  WORLD_Y_AXIS     };
         constexpr const char* PassNames[] =         { "CUBEMAP_X+",  "CUBEMAP_X-",     "CUBEMAP_Y+",  "CUBEMAP_Y-",      "CUBEMAP_Z+",  "CUBEMAP_Z-"     };
 
         DIVIDE_ASSERT( cubeMapTarget->getWidth() == cubeMapTarget->getHeight());
@@ -2018,8 +2018,8 @@ namespace Divide
 
             // Set a 90 degree horizontal FoV perspective projection
             camera->setProjection( 1.f, Angle::to_VerticalFoV( Angle::DEGREES_F( 90.f ), 1.f ), zPlanes );
-            const float3 up = params._stagePass._stage == RenderStage::SHADOW ? ShadowCubeUp( CameraDirections[i] ) : CameraUpVectors[i];
-            camera->lookAt( pos, pos + (CameraDirections[i] * zPlanes.max), up );
+            const float3& direction = CubeFaceDirection( i );
+            camera->lookAt( pos, pos + (direction * zPlanes.max), CubeFaceUp( direction ) );
             passMgr->doCustomPass( camera, params, commandsInOut, memCmdInOut );
 
             if ( viewProjectionOut != nullptr )

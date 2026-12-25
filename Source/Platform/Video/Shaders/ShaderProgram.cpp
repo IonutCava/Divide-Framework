@@ -1014,6 +1014,10 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_SHADOW_CASTING_SPOT_LIGHTS " + Util::to_string( Config::Lighting::MAX_SHADOW_CASTING_SPOT_LIGHTS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_LEVEL_COUNT " + Util::to_string( Config::Lighting::WORLD_AO_LEVEL_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define WORLD_AO_RESOLUTION " + Util::to_string( Config::Lighting::WORLD_AO_RESOLUTION ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_PATTERN_PERIOD {:.1f}f", Config::Sky::CLOUD_PATTERN_PERIOD_METRES ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_HORIZON_FADE_HEIGHT {:.3f}f", Config::Sky::CLOUD_HORIZON_FADE_HEIGHT ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_SHADOW_FADE_METRES {:.1f}f", Config::Sky::CLOUD_SHADOW_FADE_METRES ) );
+        AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define CLOUD_SHADOW_REFERENCE_METRES {:.1f}f", Config::Sky::CLOUD_SHADOW_REFERENCE_METRES ) );
         if ( !config.rendering.shadowMapping.enabled )
         {
             AppendToShaderHeader( ShaderType::FRAGMENT, "#define DISABLE_WORLD_AO" );

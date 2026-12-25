@@ -268,6 +268,7 @@ namespace
         {
             return input + direct + material._emissive;
         }
+        F32 getHazeLight( const vec3&, F32 ) { return 1.f; }
 
 #define _MATERIAL_DATA_FRAG_
 #define _LIGHTING_CALC_FRAG_
