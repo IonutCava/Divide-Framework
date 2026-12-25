@@ -33,6 +33,11 @@ namespace Divide
                 gizmoInOut.setTransformSettings( settings );
             }
 
+            static void SetNodeFinder( Gizmo& gizmoInOut, DELEGATE_STD<SceneGraphNode*, I64> findNode )
+            {
+                gizmoInOut._findNode = MOV( findNode );
+            }
+
             static void FocusScene( Gizmo& gizmoInOut )
             {
                 gizmoInOut.onSceneFocus( true );
@@ -131,6 +136,16 @@ namespace Divide
             [[nodiscard]] Gizmo& gizmo() const noexcept
             {
                 return *_gizmo;
+            }
+
+            /// Stands in for the scene the nodes do not have
+            void setSceneNodes( const vector<const TransformOnlyNode*>& nodes )
+            {
+                GizmoTestAccess::SetNodeFinder( *_gizmo, [nodes]( const I64 guid ) -> SceneGraphNode*
+                {
+                    const auto it = std::ranges::find_if( nodes, [guid]( const TransformOnlyNode* node ) { return node->node().getGUID() == guid; } );
+                    return it != nodes.end() ? &(*it)->node() : nullptr;
+                } );
             }
 
             void select( const std::span<const TransformOnlyNode* const> nodes )
@@ -301,6 +316,7 @@ namespace Divide
         third.transform().setPosition( 0.f, 2.f, 0.f );
 
         GizmoSession session{ editor };
+        session.setSceneNodes( { &first, &second, &third } );
 
         SECTION( "Every operation, for one node and for several" )
         {
