@@ -208,6 +208,7 @@ namespace Divide
         class EditorSolutionExplorerWindow;
         class EditorRenderPassExecutor;
         class EditorEditorComponent;
+        class EditorKernel;
     }
 
     namespace GFX
@@ -297,6 +298,7 @@ namespace Divide
         friend class Attorney::EditorSolutionExplorerWindow;
         friend class Attorney::EditorRenderPassExecutor;
         friend class Attorney::EditorEditorComponent;
+        friend class Attorney::EditorKernel;
 
         struct QueueModelSpawn;
 
@@ -1002,6 +1004,16 @@ namespace Divide
 
             friend class Divide::EditorComponent;
             friend class Divide::RenderingComponent;
+        };
+
+        class EditorKernel
+        {
+            static void simulationPaused( Editor& editor, const bool state )
+            {
+                editor.setSimulationPaused( state );
+            }
+
+            friend class Divide::Kernel;
         };
     } //namespace Attorney
 

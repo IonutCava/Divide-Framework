@@ -1154,9 +1154,9 @@ namespace Divide
             state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( {255u, MoveDirection::NONE} );
         };
 
-        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params ) noexcept
+        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params )
         {
-            _context.kernel().timingData().freezeGameTime( !_context.kernel().timingData().freezeGameTime() );
+            _context.kernel().togglePause();
         };
 
         const auto takeScreenShot = [this]( [[maybe_unused]] const InputParams params )
