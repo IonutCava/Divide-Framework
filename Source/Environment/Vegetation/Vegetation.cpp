@@ -946,6 +946,7 @@ namespace Divide
         // tree.glsl works out how much of the sky each vertex sees through the canopy (vegetationCanopy.cmn). That stands
         // in for the top-down sky test, which resolves roofs and has no trees in its map.
         material->addShaderDefine( "USE_VERTEX_OCCLUSION" );
+        material->addShaderDefine( "USE_VERTEX_TINT" );
         material->addShaderDefine( ShaderType::FRAGMENT, "DISABLE_WORLD_AO" );
         if ( material->hasTransparency() )
         {
