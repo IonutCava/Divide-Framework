@@ -166,6 +166,31 @@ namespace Divide
             }
         }
 
+        [[nodiscard]] const char* CopyTooltip( const bool play,
+                                               const SceneViewCamera::PoseAccess access,
+                                               const bool toEditor ) noexcept
+        {
+            if ( play )
+            {
+                return "Camera copies are available while paused or stopped.";
+            }
+
+            switch ( access )
+            {
+                case SceneViewCamera::PoseAccess::WRITABLE:
+                    return toEditor ? "Copy the player's camera position, orientation and lens to the editor camera once.\nUse Link to keep them in sync."
+                                    : "Copy the editor camera's position and orientation to the player's own camera once. The player keeps its lens.\nUse Link to keep them in sync.";
+                case SceneViewCamera::PoseAccess::NO_CAMERA:
+                    return "There is no player camera.";
+                case SceneViewCamera::PoseAccess::OVERRIDDEN:
+                    return "The scene's gameplay camera override controls the player's camera, so it is not overwritten.";
+                case SceneViewCamera::PoseAccess::DRIVEN:
+                    return toEditor ? "The editor camera is scripted or driven by a camera track."
+                                    : "The player's camera is scripted, target-driven or driven by a camera track, so it is not overwritten.";
+            }
+            return "";
+        }
+
         // Buttons joined into one rounded pill; the selected segment is filled with the accent colour. Returns the clicked segment or -1.
         I32 SegmentedButtons( const char* id, const std::span<const char* const> labels, const std::span<const char* const> tooltips, const I32 selected )
         {
@@ -525,8 +550,6 @@ namespace Divide
         ImGui::EndGroup();
         const ImVec2 playbackMax = ImGui::GetItemRectMax() - window->Pos + window->Scroll;
 
-        // The camera the scene view is actually rendering through right now: the player's camera, or the editor
-        // camera while it overrides it. Read from the live player state rather than inferred from the play flag.
         const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera(_parent);
         const bool hasCamera = effectiveCamera != nullptr && effectiveCamera->resourceName().length() > 0u;
         const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
@@ -706,15 +729,45 @@ namespace Divide
 
         const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
         ImGui::BeginGroup();
-        GroupLabel("VIEW", rowHeight);
-        if (button(!play, ICON_FK_CAMERA_RETRO, "Copy the player's camera snapshot to the editor camera"))
+        GroupLabel( "VIEW", rowHeight );
+        const SceneViewCamera::CameraPair cameras        = Attorney::EditorSceneViewWindow::SceneViewCameras( _parent );
+        const SceneViewCamera::PoseAccess playerToEditor = cameras.access( true );
+        const SceneViewCamera::PoseAccess editorToPlayer = cameras.access( false );
+        if ( button( !play && playerToEditor == SceneViewCamera::PoseAccess::WRITABLE,
+                     ICON_FK_GAMEPAD " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_CAMERA_RETRO,
+                     CopyTooltip( play, playerToEditor, true ) ) )
         {
-            Attorney::EditorSceneViewWindow::copyPlayerCamToEditorCam(_parent);
+            Attorney::EditorSceneViewWindow::CopySceneViewCamera( _parent, true );
         }
         ImGui::SameLine();
-        if (button(!play, ICON_FK_HOME, "Set the editor's camera's position to (0, 0, 0) and view direction to (0, -1, 0)"))
+        if ( button( !play && editorToPlayer == SceneViewCamera::PoseAccess::WRITABLE,
+                     ICON_FK_CAMERA_RETRO " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_GAMEPAD,
+                     CopyTooltip( play, editorToPlayer, false ) ) )
         {
-            Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
+            Attorney::EditorSceneViewWindow::CopySceneViewCamera( _parent, false );
+        }
+        ImGui::SameLine();
+
+        const SceneViewCamera::PoseAccess linkAccess = play ? playerToEditor : editorToPlayer;
+        const bool                        canLink    = linkAccess == SceneViewCamera::PoseAccess::WRITABLE;
+        const bool                        isLinked   = Attorney::EditorSceneViewWindow::IsCameraLinkEnabled( _parent );
+
+        const char* linkTooltip = canLink
+            ? "Link position and orientation. The first player follows the editor while editing.\n"
+              "During Play the editor follows gameplay. Reset turns Link off."
+            : CopyTooltip( false, linkAccess, play );
+        PushSelectedStyle( isLinked );
+        if ( button( isLinked || canLink,
+                     isLinked ? ICON_FK_LINK " Link###CameraLink" : ICON_FK_CHAIN_BROKEN " Link###CameraLink",
+                     linkTooltip ) )
+        {
+            Attorney::EditorSceneViewWindow::SetCameraLinkEnabled( _parent, !isLinked );
+        }
+        PopSelectedStyle();
+        ImGui::SameLine();
+        if ( button( !play, ICON_FK_HOME, "Return the editor camera to the origin facing -Z" ) )
+        {
+            Attorney::EditorSceneViewWindow::setEditorCamLookAt( _parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS );
         }
 
         SectionDivider(viewRowTop, rowHeight);
@@ -741,7 +794,7 @@ namespace Divide
         if ( ImGui::BeginPopupModal( g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
         {
             ImGui::TextUnformatted( "Restores the supported scene state in place." );
-            ImGui::TextDisabled( "Deleted nodes are not recreated. Editor changes are kept." );
+            ImGui::TextDisabled( "Deleted nodes are not recreated. Editor changes are kept. The player camera returns to the pose captured at Play." );
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();

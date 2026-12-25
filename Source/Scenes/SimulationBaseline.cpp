@@ -361,6 +361,18 @@ const SimulationBaseline::PlayerCameraList& SimulationBaseline::playerCameras() 
     return _playerCameras;
 }
 
+void SimulationBaseline::rebasePlayerCamera( const U8 playerIndex, const float3& eye, const quatf& orientation ) noexcept
+{
+    for ( PlayerCameraDefault& camera : _playerCameras )
+    {
+        if ( camera._playerIndex == playerIndex )
+        {
+            camera._eye         = eye;
+            camera._orientation = orientation;
+        }
+    }
+}
+
 SimulationBaseline::Stats& SimulationBaseline::stats() noexcept
 {
     return _stats;

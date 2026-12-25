@@ -15,6 +15,7 @@
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "Rendering/Camera/Headers/Camera.h"
 
 #include <charconv>
 #include <imgui_internal.h>
@@ -661,6 +662,98 @@ namespace Divide
         CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
+    }
+
+    TEST_CASE( "Scene View links poses without taking control of gameplay cameras", "[editor][camera]" )
+    {
+        Camera editor{ "link-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "link-player", Camera::Mode::FREE_FLY };
+        Camera scripted{ "link-scripted", Camera::Mode::SCRIPTED };
+
+        CHECK( SceneViewCamera::ViewCount( 2u, &editor ) == 1u );
+        CHECK( SceneViewCamera::ViewCount( 2u, nullptr ) == 2u );
+        CHECK( SceneViewCamera::ViewCount( 0u, &editor ) == 0u );
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        const SceneViewCamera::CameraPair overridden{ &editor, &player, true };
+        const SceneViewCamera::CameraPair driven{ &editor, &scripted };
+
+        editor.setEye( { 1.f, 2.f, 3.f } );
+        editor.setVerticalFoV( 75.f );
+        player.setVerticalFoV( 55.f );
+        editor.updateLookAt();
+        player.updateLookAt();
+
+        const float3 originalEye = player.snapshot()._eye;
+        CHECK( overridden.syncFrom( editor ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( player.snapshot()._eye == originalEye );
+        CHECK( driven.copy( false, true ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( cameras.syncFrom( scripted ) == SceneViewCamera::CopyResult::REFUSED );
+
+        REQUIRE( cameras.syncFrom( editor ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( player.snapshot()._eye == editor.snapshot()._eye );
+        CHECK( player.snapshot()._fov == Catch::Approx( 55.f ) );
+
+        player.setEye( { 4.f, 5.f, 6.f } );
+        player.updateLookAt();
+        REQUIRE( overridden.syncFrom( player ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( editor.snapshot()._eye == player.snapshot()._eye );
+        CHECK( editor.snapshot()._fov == Catch::Approx( 75.f ) );
+    }
+
+    TEST_CASE( "A perspective camera copy reports unchanged when pose and lens already match", "[editor][camera]" )
+    {
+        Camera* editorCamera = Camera::CreateCamera( "editor-copy-unchanged-editor", Camera::Mode::FREE_FLY );
+        Camera* playerCamera = Camera::CreateCamera( "editor-copy-unchanged-player", Camera::Mode::FREE_FLY );
+        SCOPE_EXIT
+        {
+            Camera::DestroyCamera( editorCamera );
+            Camera::DestroyCamera( playerCamera );
+        };
+
+        editorCamera->setEye( { 1.f, 2.f, 3.f } );
+        playerCamera->setEye( { 1.f, 2.f, 3.f } );
+        editorCamera->setOrientation( playerCamera->snapshot()._orientation );
+        editorCamera->setVerticalFoV( playerCamera->snapshot()._fov );
+        editorCamera->setZPlanes( playerCamera->snapshot()._zPlanes );
+        editorCamera->updateLookAt();
+        playerCamera->updateLookAt();
+
+        const SceneViewCamera::CameraPair cameras{ editorCamera, playerCamera, false };
+        CHECK( cameras.copy( true, true ) == SceneViewCamera::CopyResult::UNCHANGED );
+
+        playerCamera->setVerticalFoV( playerCamera->snapshot()._fov + 5.f );
+        CHECK( cameras.copy( true, true ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( editorCamera->snapshot()._fov == Catch::Approx( playerCamera->snapshot()._fov ) );
+    }
+
+    TEST_CASE( "Copying the editor camera to the player keeps the player's lens", "[editor][camera]" )
+    {
+        Camera editor{ "lens-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "lens-player", Camera::Mode::FREE_FLY };
+
+        editor.setVerticalFoV( 75.f );
+        editor.setZPlanes( { 0.5f, 500.f } );
+        editor.setAspectRatio( 2.f );
+        player.setVerticalFoV( 55.f );
+        player.setZPlanes( { 0.2f, 900.f } );
+        player.setAspectRatio( 1.5f );
+        editor.updateLookAt();
+        player.updateLookAt();
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        CHECK( cameras.copy( false, true ) == SceneViewCamera::CopyResult::UNCHANGED );
+
+        editor.setEye( { 1.f, 2.f, 3.f } );
+        editor.setRotation( 30.f, 10.f, 0.f );
+        editor.updateLookAt();
+        REQUIRE( cameras.copy( false, true ) == SceneViewCamera::CopyResult::CHANGED );
+
+        CHECK( player.snapshot()._eye == editor.snapshot()._eye );
+        CHECK( player.snapshot()._orientation._elements == editor.snapshot()._orientation._elements );
+        CHECK( player.snapshot()._fov == Catch::Approx( 55.f ) );
+        CHECK( player.snapshot()._zPlanes == float2( 0.2f, 900.f ) );
+        CHECK( player.snapshot()._aspectRatio == Catch::Approx( 1.5f ) );
     }
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )

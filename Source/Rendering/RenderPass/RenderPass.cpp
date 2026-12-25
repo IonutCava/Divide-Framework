@@ -121,9 +121,10 @@ namespace Divide
 
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Main Display Pass";
 
-                Camera* playerCamera = Attorney::ProjectManagerCameraAccessor::playerCamera( _parent.parent().projectManager().get() );
-                _parent.doCustomPass( playerCamera, params, bufferInOut, memCmdInOut );
-                const CameraSnapshot& camSnapshot = playerCamera->snapshot();
+                const auto& manager   = _parent.parent().projectManager();
+                Camera* displayCamera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( manager.get() );
+                _parent.doCustomPass( displayCamera, params, bufferInOut, memCmdInOut );
+                const CameraSnapshot& camSnapshot = displayCamera->snapshot();
 
                 GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = camSnapshot;
 
@@ -196,7 +197,7 @@ namespace Divide
                     ProjectManager* mgr = _parent.parent().projectManager().get();
                     LightPool& lightPool = Attorney::ProjectManagerRenderPass::lightPool( mgr );
 
-                    const Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                    const Camera* camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
 
                     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Shadow Render Stage";
                     lightPool.sortLightData( RenderStage::SHADOW, camera->snapshot() );
@@ -208,8 +209,8 @@ namespace Divide
 
             case RenderStage::REFLECTION:
             {
-                ProjectManager* mgr = _parent.parent().projectManager().get();
-                Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                ProjectManager* mgr    = _parent.parent().projectManager().get();
+                Camera*         camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
 
                 _parent.beginViewBatch( _stageFlag, idx, bufferInOut );
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Reflection Pass";
@@ -281,8 +282,8 @@ namespace Divide
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Refraction Pass";
 
                 PROFILE_SCOPE( "RenderPass - Refraction", Profiler::Category::Scene );
-                const ProjectManager* mgr = _parent.parent().projectManager().get();
-                Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                const ProjectManager* mgr    = _parent.parent().projectManager().get();
+                Camera*               camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
                 {
                     mgr->getSortedRefractiveNodes( camera, true, s_Nodes );
                     // While in budget, update refractions

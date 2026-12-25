@@ -142,7 +142,7 @@ namespace Divide
 
         TransformComponent* tComp = sgn->get<TransformComponent>();
 
-        const float3& newEye = sceneState.parentScene().playerCamera()->snapshot()._eye;
+        const float3& newEye = sceneState.parentScene().displayCamera()->snapshot()._eye;
         if ( newEye.xz().distanceSquared( tComp->getWorldPosition().xz() ) > SQUARED( 2 ) )
         {
             tComp->setPosition( newEye.x, tComp->getWorldPosition().y, newEye.z );

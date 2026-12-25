@@ -474,6 +474,7 @@ namespace Divide
                 cam->setRotation( cameraDefault._orientation );
                 cam->setVerticalFoV( cameraDefault._fov );
                 cam->setZPlanes( cameraDefault._zPlanes );
+                cam->updateLookAt();
                 state()->playerState( cameraDefault._playerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
             }
         }
@@ -1993,20 +1994,26 @@ namespace Divide
         state()->renderState().renderPass( idx );
         state()->playerPass( idx );
 
-        Camera* activeCamera = playerCamera( idx );
-        activeCamera->updateLookAt();
-        state()->playerState( idx ).cameraUnderwater( checkCameraUnderwater( *activeCamera ) );
+        const Camera* gameplay = playerCamera( idx );
+        Camera*       view     = displayCamera( idx );
+        view->updateLookAt();
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            const Editor& editor = _context.editor();
+            Editor& editor = _context.editor();
+            if ( idx == 0u )
+            {
+                editor.syncLinkedCameras( *view );
+            }
             if ( editor.inEditMode() && editor.stepQueue() == 0u && editor.nodePreviewWindowVisible() )
             {
                 editor.nodePreviewCamera()->updateLookAt();
             }
         }
 
-        if ( state()->playerState().cameraUnderwater() )
+        const bool viewUnderwater = checkCameraUnderwater( *view );
+        state()->playerState( idx ).cameraUnderwater( view == gameplay ? viewUnderwater : checkCameraUnderwater( *gameplay ) );
+        if ( viewUnderwater )
         {
             _context.gfx().getRenderer().postFX().pushFilter( FilterType::FILTER_UNDERWATER );
         }
@@ -2252,7 +2259,7 @@ namespace Divide
                 return editor.nodePreviewCamera();
             }
         }
-        return playerCamera( idx );
+        return displayCamera( idx );
     }
 
     bool Scene::updateCameraControls( const PlayerIndex idx ) const
@@ -2790,7 +2797,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        const Camera* crtCamera = playerCamera( idx );
+        const Camera* crtCamera = displayCamera( idx );
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
 
@@ -3184,7 +3191,7 @@ namespace Divide
 
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
-        _selectionPicker->pickRect( *playerCamera( idx ), viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
+        _selectionPicker->pickRect( *displayCamera( idx ), viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
 
         _rectPickNodes.resize( 0 );
         for ( const PickHit& hit : _rectPickHits )
@@ -3401,6 +3408,16 @@ namespace Divide
         }
         bufferInOut.readSkip( savedPlayerCount * PLAYER_BYTES );
         return _sceneGraph->dropSavedTransformEdits( bufferInOut );
+    }
+
+    Camera* Scene::displayCamera() const noexcept
+    {
+        return displayCamera( _parent.parent().playerPass() );
+    }
+
+    Camera* Scene::displayCamera( const PlayerIndex index ) const noexcept
+    {
+        return Attorney::ProjectManagerCameraAccessor::DisplayCamera( _parent.parent(), index );
     }
 
     Camera* Scene::playerCamera( const bool skipOverride ) const

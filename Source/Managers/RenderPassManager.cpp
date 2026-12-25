@@ -270,7 +270,7 @@ void RenderPassManager::render(const RenderParams& params)
         }
     }
 
-    const Camera* cam = Attorney::ProjectManagerRenderPass::playerCamera(projectManager);
+    const Camera* cam = Attorney::ProjectManagerRenderPass::DisplayCamera( projectManager );
     const I64 cameraGUID = cam->getGUID();
     if ( _previousCameraGUID[params._playerPass] != cameraGUID )
     {
@@ -425,7 +425,8 @@ void RenderPassManager::render(const RenderParams& params)
         {
             // The editor UI covers the whole window and shows every view, so it is drawn once, after the last view. Its vertex
             // buffers have one slot per frame: drawing it once per view would overwrite slots the GPU is still reading.
-            const bool lastView = params._playerPass + 1u >= projectManager->activePlayerCount();
+            const U8   viewCount = SceneViewCamera::ViewCount( projectManager->activePlayerCount(), context.editor().editingCamera() );
+            const bool lastView  = params._playerPass + 1u >= viewCount;
             if ( lastView && !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
             {
                 const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };

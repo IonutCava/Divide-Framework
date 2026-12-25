@@ -28,6 +28,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0022 · Sampler descriptors in XML](0022-sampler-xml.md)
 - [0023 · Load-time asset workers](0023-load-time-asset-workers.md)
 - [0024 · Render API validation levels](0024-render-api-validation.md)
+- [0025 · Scene View and gameplay camera ownership](0025-scene-view-camera-ownership.md)
 - [0026 · Cached directional shadow coverage](0026-cached-directional-shadow-coverage.md)
 - [0027 · Finite local emitters](0027-finite-local-emitters.md)
 - [0028 · Scene lighting inputs](0028-scene-lighting.md)

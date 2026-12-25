@@ -264,6 +264,27 @@ namespace Divide
         CHECK( baseline.stats()._memoryBytes == 0u );
     }
 
+    TEST_CASE( "Rebasing a player camera changes only that player's pose", "[simulation_reset]" )
+    {
+        SimulationBaseline baseline;
+        baseline.begin( 0u );
+        for ( U8 i = 0u; i < 2u; ++i )
+        {
+            baseline.playerCameras().emplace_back( SimulationBaseline::PlayerCameraDefault{ ._zPlanes = { 0.2f, 900.f }, ._fov = 55.f, ._playerIndex = i } );
+        }
+
+        const float3 eye( 1.f, 2.f, 3.f );
+        const quatf  orientation( 0.f, 1.f, 0.f, 0.f );
+        const float3 otherEye = baseline.playerCameras()[1]._eye;
+        baseline.rebasePlayerCamera( 0u, eye, orientation );
+
+        CHECK( baseline.playerCameras()[0]._eye == eye );
+        CHECK( baseline.playerCameras()[0]._orientation._elements == orientation._elements );
+        CHECK( baseline.playerCameras()[0]._zPlanes == float2( 0.2f, 900.f ) );
+        CHECK( baseline.playerCameras()[0]._fov == Catch::Approx( 55.f ) );
+        CHECK( baseline.playerCameras()[1]._eye == otherEye );
+    }
+
     TEST_CASE( "Every component type has a simulation reset policy", "[simulation_reset]" )
     {
         for ( U32 i = 1u; i <= to_U32( ComponentType::COUNT ); ++i )

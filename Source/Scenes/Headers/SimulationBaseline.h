@@ -120,6 +120,7 @@ class SimulationBaseline
     using PlayerCameraList = fixed_vector<PlayerCameraDefault, Config::MAX_LOCAL_PLAYER_COUNT, false>;
     [[nodiscard]] PlayerCameraList& playerCameras() noexcept;
     [[nodiscard]] const PlayerCameraList& playerCameras() const noexcept;
+    void rebasePlayerCamera( U8 playerIndex, const float3& eye, const quatf& orientation ) noexcept;
 
     [[nodiscard]] Stats& stats() noexcept;
     [[nodiscard]] const Stats& stats() const noexcept;

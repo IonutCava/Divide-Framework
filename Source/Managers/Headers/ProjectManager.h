@@ -370,6 +370,7 @@ namespace Divide
         [[nodiscard]] Camera* playerCamera( bool skipOverride = false ) const noexcept;
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex idx ) const noexcept;
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode );
@@ -578,6 +579,16 @@ namespace Divide
 
         class ProjectManagerCameraAccessor
         {
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
+            {
+                return mgr->displayCamera( mgr->playerPass() );
+            }
+
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr.displayCamera( idx );
+            }
+
             static Camera* playerCamera( const Divide::ProjectManager* mgr, const bool skipOverride = false ) noexcept
             {
                 return mgr->playerCamera( skipOverride );
@@ -650,9 +661,9 @@ namespace Divide
                 mgr->postRender(bufferInOut, memCmdInOut);
             }
 
-            static const Camera* playerCamera( const Divide::ProjectManager* mgr ) noexcept
+            [[nodiscard]] static const Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
             {
-                return mgr->playerCamera();
+                return mgr->displayCamera( mgr->playerPass() );
             }
 
             static const SceneStatePerPlayer& playerState( const Divide::ProjectManager* mgr ) noexcept
