@@ -195,9 +195,9 @@ struct Configuration final : XML::IXMLSerializable {
             bool enabled = true;
         } decals = {};
         bool enableFog = true;
-        F32 fogDensity = 0.01f;
-        F32 fogScatter = 0.01f;
-        float3 fogColour = { 0.2f, 0.2f, 0.2f };
+        F32 fogDensity = 0.008f;
+        F32 fogScatter = 0.06f;
+        float3 fogColour = { 0.2f, 0.27f, 0.35f };
         vec4<U16> lodThresholds = { 25u, 45u, 85u, 165u };
         struct PostFX
         {
@@ -213,7 +213,19 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 minLogLuminance = -4.f;
                 F32 maxLogLuminance = 3.f;
                 F32 tau = 1.1f;
-                string mappingFunction = "UNCHARTED_2";
+                string mappingFunction = "ACES_PER_CHANNEL";
+                struct Grading
+                {
+                    float3 lift = { 0.f, 0.f, 0.f };
+                    float3 gamma = { 1.3f, 1.3f, 1.3f };
+                    float3 gain = { 1.f, 1.f, 1.f };
+                    F32 temperature = 0.f;
+                    F32 tint = 0.f;
+                    F32 exposureOffset = 0.3f;
+                    F32 contrast = 0.92f;
+                    F32 saturation = 1.1f;
+                    F32 vibrance = 0.f;
+                } grading;
             } toneMap;
             struct DOF
             {

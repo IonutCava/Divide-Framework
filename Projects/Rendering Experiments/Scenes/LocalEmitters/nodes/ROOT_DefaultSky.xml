@@ -6,6 +6,10 @@
     <Use__Night__Skybox>false</Use__Night__Skybox>
     <Enable__Procedural__Clouds>false</Enable__Procedural__Clouds>
     <Exposure>0.01</Exposure>
+    <Rayleigh__Colour r="0.26" g="0.41" b="0.58" />
+    <Rayleigh__Factor>2</Rayleigh__Factor>
+    <Mie__Factor>0.005</Mie__Factor>
+    <Turbidity__Factor>10</Turbidity__Factor>
     <Ground__Colour r="0" g="0" b="0" a="1" />
     <Night__Colour r="0" g="0" b="0" a="1" />
     <Moon__Colour r="0" g="0" b="0" a="1" />

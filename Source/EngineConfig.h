@@ -499,6 +499,27 @@ namespace Camera
     constexpr F32 TRAIL_TELEPORT_MIN_DISTANCE = 2.f;
 } // namespace Camera
 
+namespace ColourGrading
+{
+    /// Limits of the colour grading controls. Resolved values are clamped to them and the editor sliders stop at them.
+    constexpr F32 MIN_LIFT = -0.5f;
+    constexpr F32 MAX_LIFT = 0.5f;
+    constexpr F32 MIN_GAMMA = 0.2f;
+    constexpr F32 MAX_GAMMA = 5.f;
+    constexpr F32 MIN_GAIN = 0.f;
+    constexpr F32 MAX_GAIN = 4.f;
+    /// Temperature and tint run from minus this to plus this
+    constexpr F32 MAX_WHITE_BALANCE = 1.f;
+    /// The exposure offset runs from minus this to plus this, in stops
+    constexpr F32 MAX_EXPOSURE_OFFSET = 5.f;
+    constexpr F32 MIN_CONTRAST = 0.5f;
+    constexpr F32 MAX_CONTRAST = 2.f;
+    /// Saturation runs from zero (greyscale) to this
+    constexpr F32 MAX_SATURATION = 2.f;
+    /// Vibrance runs from minus this to plus this
+    constexpr F32 MAX_VIBRANCE = 1.f;
+} // namespace ColourGrading
+
 namespace AllocationTracking
 {
     constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;
@@ -935,6 +956,12 @@ namespace DayNight {
     constexpr U8 DEFAULT_SUN_MONTH = 6u;
     /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
     constexpr I32 SUN_YEAR = 2025;
+
+    /// Default scene weather: cloud coverage drifts between these bounds, one way in about a minute. They sit around the default
+    /// sky's coverage. A scene with a cloudier or clearer sky has to set its own in `<dayNight><clouds>`
+    constexpr F32 CLOUD_DRIFT_COVERAGE_PER_SECOND = 0.0015f;
+    constexpr F32 CLOUD_DRIFT_MIN_COVERAGE = 0.1f;
+    constexpr F32 CLOUD_DRIFT_MAX_COVERAGE = 0.2f;
 } // namespace DayNight
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!

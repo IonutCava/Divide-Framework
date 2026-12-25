@@ -40,6 +40,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
+- [0039 · Colour grading in the tone map pass](0039-colour-grading-stage.md)
 - [0040 · Environment-aware vegetation placement](0040-environment-aware-vegetation-placement.md)
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
 - [0045 · Scene wind gusts and vegetation response as data](0045-scene-wind-and-vegetation-response.md)

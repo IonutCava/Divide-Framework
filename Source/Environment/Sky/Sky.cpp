@@ -705,7 +705,7 @@ void Sky::registerEditorFields( PlatformContext& context )
         rayleighField._name = "Rayleigh Factor";
         rayleighField._data = &_atmosphere._rayleigh;
         rayleighField._type = EditorComponentFieldType::SLIDER_TYPE;
-        rayleighField._resetValue = 2.f;
+        rayleighField._resetValue = initialAtmosphere()._rayleigh;
         rayleighField._readOnly = false;
         rayleighField._range = { 0.f, 64.0f };
         rayleighField._basicType = PushConstantType::FLOAT;
@@ -723,7 +723,7 @@ void Sky::registerEditorFields( PlatformContext& context )
         mieField._name = "Mie Factor";
         mieField._data = &_atmosphere._mie;
         mieField._type = EditorComponentFieldType::SLIDER_TYPE;
-        mieField._resetValue = 0.005f;
+        mieField._resetValue = initialAtmosphere()._mie;
         mieField._readOnly = false;
         mieField._range = { 0.f, 64.0f };
         mieField._basicType = PushConstantType::FLOAT;
@@ -733,7 +733,7 @@ void Sky::registerEditorFields( PlatformContext& context )
         mieEccentricityField._name = "Mie Eccentricity Factor";
         mieEccentricityField._data = &_atmosphere._mieEccentricity;
         mieEccentricityField._type = EditorComponentFieldType::SLIDER_TYPE;
-        mieEccentricityField._resetValue = 0.8f;
+        mieEccentricityField._resetValue = initialAtmosphere()._mieEccentricity;
         mieEccentricityField._readOnly = false;
         mieEccentricityField._range = { -1.f, 1.f };
         mieEccentricityField._basicType = PushConstantType::FLOAT;
@@ -743,7 +743,7 @@ void Sky::registerEditorFields( PlatformContext& context )
         turbidityField._name = "Turbidity Factor";
         turbidityField._data = &_atmosphere._turbidity;
         turbidityField._type = EditorComponentFieldType::SLIDER_TYPE;
-        turbidityField._resetValue = 10.f;
+        turbidityField._resetValue = initialAtmosphere()._turbidity;
         turbidityField._readOnly = false;
         turbidityField._range = { 0.f, 1000.f };
         turbidityField._basicType = PushConstantType::FLOAT;
@@ -759,7 +759,7 @@ void Sky::registerEditorFields( PlatformContext& context )
         cloudCoverageField._name = "Cloud Coverage";
         cloudCoverageField._data = &_atmosphere._cloudCoverage;
         cloudCoverageField._type = EditorComponentFieldType::SLIDER_TYPE;
-        cloudCoverageField._resetValue = 0.35f;
+        cloudCoverageField._resetValue = initialAtmosphere()._cloudCoverage;
         cloudCoverageField._readOnly = false;
         cloudCoverageField._range = { 0.001f, 1.f };
         cloudCoverageField._basicType = PushConstantType::FLOAT;
@@ -769,7 +769,7 @@ void Sky::registerEditorFields( PlatformContext& context )
         cloudDensityField._name = "Cloud Density";
         cloudDensityField._data = &_atmosphere._cloudDensity;
         cloudDensityField._type = EditorComponentFieldType::SLIDER_TYPE;
-        cloudDensityField._resetValue = 0.05f;
+        cloudDensityField._resetValue = initialAtmosphere()._cloudDensity;
         cloudDensityField._readOnly = false;
         cloudDensityField._range = { 0.001f, 1.f };
         cloudDensityField._basicType = PushConstantType::FLOAT;
