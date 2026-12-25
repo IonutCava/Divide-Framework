@@ -371,6 +371,7 @@ namespace Divide
         const F32 transformToolbarHeight = _transformToolbarHeight > 0.f ? _transformToolbarHeight : ImGui::GetFontSize() * 3.f;
         NodePreviewWindow::drawInternal(gameView, transformToolbarHeight + style.ItemSpacing.y + style.WindowPadding.y + 2.f);
         drawViewportStateBorder( simulationState );
+        drawCameraSpeed();
 
         const F32 toolbarStart = ImGui::GetCursorPosY();
         ToolbarRow(
@@ -395,6 +396,39 @@ namespace Divide
                                              ImGui::GetColorU32( StateColour( simulationState ) ),
                                              0.f,
                                              thickness );
+    }
+
+    void SceneViewWindow::drawCameraSpeed() const
+    {
+        if ( _imageMax.x <= _imageMin.x || !Attorney::EditorSceneViewWindow::cameraControl( _parent ).showSpeed() )
+        {
+            return;
+        }
+
+        std::array<char, 32> text{};
+        ImFormatString( text.data(), text.size(), "Camera speed %.3g m/s", _parent.editorCamera()->speedFactor().move );
+
+        const F32 padding = ImGui::GetFontSize() * 0.6f;
+        const ImVec2 size = ImGui::CalcTextSize( text.data() ) + ImVec2( padding, padding ) * 2.f;
+        const ImVec2 min( ( _imageMin.x + _imageMax.x - size.x ) * 0.5f, _imageMax.y - size.y - padding * 2.f );
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled( min, min + size, ImGui::GetColorU32( ImGuiCol_PopupBg ), size.y * 0.5f );
+        drawList->AddText( min + ImVec2( padding, padding ), ImGui::GetColorU32( ImGuiCol_Text ), text.data() );
+    }
+
+    void SceneViewWindow::selectTool( const I32 tool )
+    {
+        TransformSettings settings = _parent.getTransformSettings();
+        if ( tool < 0 )
+        {
+            settings.currentAxisSelected = 0u;
+        }
+        else
+        {
+            SelectTool( settings, tool );
+        }
+        _parent.setTransformSettings( settings );
+        Attorney::EditorSceneViewWindow::editorEnableGizmo( _parent, tool >= 0 );
     }
 
     void SceneViewWindow::drawSimulationToolbar( const SimulationState simulationState )
@@ -557,7 +591,19 @@ namespace Divide
         }
         StateChip(shownName.data(), hasCamera ? Util::ThemeColours::Current()._accent : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), rowHeight, cameraChipWidth);
         ImGui::EndGroup();
-        ItemTooltip(fullName);
+        if ( effectiveCamera == _parent.editorCamera() )
+        {
+            ItemTooltip( "Right mouse button: look around. Hold it and use W A S D to fly, Q and E for down and up,\n"
+                         "Shift to fly faster and the wheel to change the speed\n"
+                         "Alt + left mouse button: orbit\n"
+                         "Middle mouse button: pan\n"
+                         "Wheel: move closer or further away\n"
+                         "F: show the selected nodes, or the whole scene if there are none" );
+        }
+        else
+        {
+            ItemTooltip(fullName);
+        }
 
         ImGui::SetCursorPos( ImVec2( regionMin, cameraRowTop + rowHeight + style.ItemSpacing.y ) );
     }
@@ -579,17 +625,12 @@ namespace Divide
             ImGui::BeginDisabled();
         }
         constexpr std::array<const char*, 4> toolLabels{ ICON_FK_MOUSE_POINTER, ICON_FK_ARROWS, ICON_FK_REPEAT, ICON_FK_EXPAND };
-        constexpr std::array<const char*, 4> toolTooltips{ "Select", "Translate", "Rotate", "Scale" };
+        constexpr std::array<const char*, 4> toolTooltips{ "Select (Q)", "Translate (W)", "Rotate (E)", "Scale (R)" };
         const I32 clickedTool = SegmentedButtons("##Tools", toolLabels, toolTooltips, activeTool + 1);
-        if (clickedTool == 0)
+        if ( clickedTool >= 0 )
         {
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, false);
-            settings.currentAxisSelected = 0u;
-        }
-        else if (clickedTool > 0)
-        {
-            SelectTool(settings, clickedTool - 1);
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, true);
+            selectTool(clickedTool - 1);
+            settings = _parent.getTransformSettings();
         }
         if (play)
         {
@@ -712,9 +753,9 @@ namespace Divide
             Attorney::EditorSceneViewWindow::copyPlayerCamToEditorCam(_parent);
         }
         ImGui::SameLine();
-        if (button(!play, ICON_FK_HOME, "Set the editor's camera's position to (0, 0, 0) and view direction to (0, -1, 0)"))
+        if (button(!play, ICON_FK_HOME, "Show the whole scene (F with nothing selected)"))
         {
-            Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
+            Attorney::EditorSceneViewWindow::frameScene(_parent);
         }
 
         SectionDivider(viewRowTop, rowHeight);

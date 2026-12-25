@@ -6,6 +6,7 @@
     <uiScalePercent>100</uiScalePercent>
     <textEditor/>
     <lastOpenSceneName/>
+    <cameraSpeed>8</cameraSpeed>
     <grid enabled_scene="true" enabled_node="true" axisWidth="2" scale="1"/>
     <nodeBGColour r="0.349999994" g="0.319999993" b="0.449999988"/>
     <nodePreviewSky enabled="true"/>

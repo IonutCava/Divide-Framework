@@ -419,6 +419,46 @@ namespace Camera
     constexpr F32 TRAIL_TELEPORT_MIN_DISTANCE = 2.f;
 } // namespace Camera
 
+/// Speeds are in metres per second and distances in metres
+namespace EditorCamera
+{
+    /// Turn of the camera for one pixel of mouse movement
+    constexpr F32 DEGREES_PER_PIXEL = 0.17f;
+    /// Straight up and down have no heading, so the camera stops just before them
+    constexpr F32 MAX_PITCH_DEGREES = 89.f;
+    /// Turn speed of the arrow keys and gamepad sticks, in degrees per second
+    constexpr F32 KEY_TURN_SPEED = 90.f;
+    constexpr F32 VERTICAL_FOV_DEGREES = 60.f;
+    /// Direction a scene opens with
+    constexpr F32 HOME_HEADING_DEGREES = -30.f;
+    constexpr F32 HOME_PITCH_DEGREES = -30.f;
+    /// The view a scene opens with leaves out objects that reach this many times further than the middle one, such as the ground
+    constexpr F32 OVERVIEW_REACH_FACTOR = 5.f;
+    /// Objects within this distance always count
+    constexpr F32 MIN_OVERVIEW_REACH = 50.f;
+    constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
+
+    constexpr F32 DEFAULT_SPEED = 8.f;
+    constexpr F32 MIN_SPEED = 0.25f;
+    constexpr F32 MAX_SPEED = 500.f;
+    /// Speed change for one step of the wheel
+    constexpr F32 SPEED_FACTOR = 1.2f;
+    /// Speed change while Shift is held
+    constexpr F32 FAST_FACTOR = 5.f;
+    /// Time in which the camera covers most of a speed change
+    constexpr F32 SMOOTHING_SECONDS = 0.06f;
+    constexpr F32 SPEED_SHOWN_SECONDS = 1.5f;
+    /// The bounds of nodes settle in the first simulation ticks after a scene has loaded
+    constexpr F32 FRAME_SCENE_SECONDS = 0.5f;
+
+    /// Change of the distance to what the camera looks at for one step of the wheel
+    constexpr F32 ZOOM_FACTOR = 1.15f;
+    constexpr F32 MIN_PIVOT_DISTANCE = 0.5f;
+    /// Nodes smaller than this have no size of their own, such as lights and empty nodes
+    constexpr F32 MIN_FRAMED_RADIUS = 0.01f;
+    constexpr F32 DEFAULT_FRAMED_RADIUS = 3.f;
+} // namespace EditorCamera
+
 namespace AllocationTracking
 {
     constexpr U32 SMOKE_WARMUP_PRESENTS = 60u;
