@@ -3,8 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/PlatformContext.h"
-#include "ECS/Components/Headers/AnimationComponent.h"
-#include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/JointBounds.h"
@@ -16,21 +15,6 @@
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class SceneAnimatorTestAccess
-        {
-        public:
-            static void RegisterAnimations( SceneAnimator& animator, vector<std::unique_ptr<AnimEvaluator>>&& animations )
-            {
-                for ( std::unique_ptr<AnimEvaluator>& animation : animations )
-                {
-                    animator._animations.emplace_back( MOV( animation ) );
-                }
-            }
-        };
-    } // namespace Attorney
-
     using namespace Animation;
 
     namespace
@@ -982,6 +966,205 @@ namespace Divide
         CHECK( clipless.getBoneBuffer() == nullptr );
         CHECK( clipless.renderedFrameIndex() == 0u );
         CHECK( clipless.skeletonLines().empty() );
+    }
+
+    namespace
+    {
+        constexpr F32 BAKE_STEP_SECONDS = 1.f / ANIMATION_TICKS_PER_SECOND;
+
+        /// A component that plays the first clip of a greybox character
+        struct HeldClipFixture
+        {
+            explicit HeldClipFixture( const F32 clipSeconds )
+            {
+                GreyboxCharacterDescriptor descriptor{};
+                descriptor._partialClips        = true;
+                descriptor._clipDurationSeconds = clipSeconds;
+                GreyboxCharacter character      = BuildGreyboxCharacter( descriptor );
+                Attorney::SceneAnimatorTestAccess::RegisterAnimations( _animator, MOV( character._clips ) );
+                REQUIRE( _animator.init( _context, MOV( character._root ) ) );
+                _component.setAnimator( &_animator );
+                Attorney::AnimationSystemTestAccess::SetComponents( _system, { &_component } );
+            }
+
+            void step()
+            {
+                _system.PreUpdate( 16.f );
+                _system.Update( 16.f );
+            }
+
+            [[nodiscard]] U32 frameAt( const F32 seconds )
+            {
+                _component.holdAnimationAt( seconds );
+                return _component.renderedFrameIndex();
+            }
+
+            [[nodiscard]] U32 frameCount() const { return _component.getCurrentAnimation().frameCount(); }
+
+            Application _app;
+            PlatformContext _context{ _app };
+            ECS::ECSEngine _engine;
+            SceneAnimator _animator{ false };
+            AnimationComponent _component{ nullptr, _context };
+            AnimationSystem _system{ _engine, _context };
+        };
+
+        /// The largest difference between two poses in any element of any joint's matrix
+        [[nodiscard]] F32 PoseDifference( const BoneMatrices& a, const BoneMatrices& b )
+        {
+            REQUIRE( a.size() == b.size() );
+            F32 difference = 0.f;
+            for ( size_t joint = 0u; joint < a.size(); ++joint )
+            {
+                for ( U8 i = 0u; i < 16u; ++i )
+                {
+                    difference = std::max( difference, std::abs( a[joint].mat[i] - b[joint].mat[i] ) );
+                }
+            }
+            return difference;
+        }
+    } // namespace
+
+    TEST_CASE( "A held clip shows the pose of its time without wrapping", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        // Baked frame N shows the clip N + 1 steps after its start, so the last of 40 is the start again
+        constexpr F32 CLIP_SECONDS = 2.f;
+        constexpr U32 START_FRAME  = 39u;
+        constexpr U32 END_FRAME    = 38u;
+        HeldClipFixture fixture{ CLIP_SECONDS };
+        AnimationComponent& component = fixture._component;
+        REQUIRE( fixture.frameCount() == START_FRAME + 1u );
+
+        SECTION( "It shows the frame baked for that time, both ways" )
+        {
+            for ( const U32 frame : { 0u, 1u, 2u, END_FRAME, 2u, 1u, 0u } )
+            {
+                INFO( "frame " << frame );
+                CHECK( fixture.frameAt( (frame + 1u) * BAKE_STEP_SECONDS ) == frame );
+                CHECK( fixture.frameAt( (frame + 1.4f) * BAKE_STEP_SECONDS ) == frame );
+            }
+        }
+
+        SECTION( "Its start is the pose of time zero" )
+        {
+            CHECK( fixture.frameAt( 0.f ) == START_FRAME );
+            CHECK( fixture.frameAt( 0.4f * BAKE_STEP_SECONDS ) == START_FRAME );
+
+            const vector<BoneMatrices>& baked = component.getCurrentAnimation().transformMatrices();
+            const BoneMatrices start          = Attorney::SceneAnimatorTestAccess::PoseAt( fixture._animator, 0u, 0.0 );
+            CHECK( PoseDifference( baked[START_FRAME], start ) < 1e-3f );
+            CHECK( PoseDifference( baked[0u], start ) > 1e-2f );
+        }
+
+        SECTION( "Times outside the clip stop at its ends" )
+        {
+            CHECK( fixture.frameAt( CLIP_SECONDS ) == END_FRAME );
+            CHECK( fixture.frameAt( CLIP_SECONDS * 1.5f ) == END_FRAME );
+            CHECK( fixture.frameAt( std::numeric_limits<F32>::infinity() ) == END_FRAME );
+            CHECK( fixture.frameAt( -1.f ) == START_FRAME );
+            CHECK( fixture.frameAt( std::numeric_limits<F32>::quiet_NaN() ) == START_FRAME );
+        }
+
+        SECTION( "Updates keep the frame and report the change once" )
+        {
+            fixture.step();
+            component.holdAnimationAt( 3.f * BAKE_STEP_SECONDS );
+            CHECK_FALSE( component.playAnimations() );
+            REQUIRE( component.renderedFrameIndex() == 2u );
+            fixture.step();
+            CHECK( component.frameTicked() );
+            CHECK( component.renderedFrameIndex() == 2u );
+            fixture.step();
+            CHECK_FALSE( component.frameTicked() );
+            CHECK( component.renderedFrameIndex() == 2u );
+        }
+
+        SECTION( "Playing again goes on from the clock, not from the held pose" )
+        {
+            for ( U32 i = 0u; i < 20u; ++i )
+            {
+                fixture.step();
+            }
+            const U32 before = component.renderedFrameIndex();
+            REQUIRE( before > 2u );
+            component.holdAnimationAt( 1.5f );
+            REQUIRE( component.renderedFrameIndex() > before + 10u );
+            for ( U32 i = 0u; i < 50u; ++i )
+            {
+                fixture.step();
+            }
+            component.playAnimations( true );
+            fixture.step();
+            CHECK( component.renderedFrameIndex() >= before );
+            CHECK( component.renderedFrameIndex() <= before + 1u );
+        }
+
+        SECTION( "Another clip starts at its first frame and waits there until something plays it" )
+        {
+            component.holdAnimationAt( 1.f );
+            REQUIRE( component.playAnimation( 1u ) );
+            fixture.step();
+            fixture.step();
+            CHECK( component.renderedFrameIndex() == 0u );
+            component.playAnimations( true );
+            for ( U32 i = 0u; i < 20u; ++i )
+            {
+                fixture.step();
+            }
+            CHECK( component.renderedFrameIndex() > 2u );
+        }
+
+        SECTION( "A clip chosen just before is held too" )
+        {
+            REQUIRE( component.playAnimation( 1u ) );
+            component.holdAnimationAt( 2.f * BAKE_STEP_SECONDS );
+            CHECK( component.renderedFrameIndex() == 1u );
+            fixture.step();
+            CHECK( component.renderedFrameIndex() == 1u );
+        }
+
+        SECTION( "Nothing to hold is no error" )
+        {
+            AnimationComponent bare{ nullptr, fixture._context };
+            bare.holdAnimationAt( 1.f );
+            CHECK( bare.renderedFrameIndex() == 0u );
+
+            SceneAnimator empty{ false };
+            bare.setAnimator( &empty );
+            bare.holdAnimationAt( 1.f );
+            CHECK( bare.renderedFrameIndex() == 0u );
+        }
+    }
+
+    TEST_CASE( "A held clip that is no whole number of bake steps starts one step in", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        // The bake adds a frame at 1.05 s, which wraps to 0.03 s: neither the start nor the end
+        constexpr F32 CLIP_SECONDS = 1.02f;
+        HeldClipFixture fixture{ CLIP_SECONDS };
+        REQUIRE( fixture.frameCount() == 21u );
+        CHECK( fixture.frameAt( 0.f ) == 0u );
+        CHECK( fixture.frameAt( BAKE_STEP_SECONDS ) == 0u );
+        CHECK( fixture.frameAt( CLIP_SECONDS ) == 19u );
+        CHECK( fixture.frameAt( 5.f ) == 19u );
+    }
+
+    TEST_CASE( "A held clip with a single baked frame always shows it", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        HeldClipFixture fixture{ 0.04f };
+        REQUIRE( fixture.frameCount() == 1u );
+        for ( const F32 seconds : { -1.f, 0.f, 0.02f, 0.04f, 3.f } )
+        {
+            CHECK( fixture.frameAt( seconds ) == 0u );
+        }
     }
 
 } // namespace Divide

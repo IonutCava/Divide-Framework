@@ -179,6 +179,21 @@ void AnimationComponent::resetTimers(const D64 parentTimeStamp) noexcept
     _frameTicked = false;
 }
 
+void AnimationComponent::holdAnimationAt( const F32 seconds ) noexcept
+{
+    _playAnimations = false;
+    // Marks the playback time as shown, so that the next update keeps the held frame
+    _currentTimeStamp = _parentTimeStamp;
+
+    if ( _animator == nullptr || _animationIndex >= _animator->animations().size() )
+    {
+        return;
+    }
+
+    const I32 frame = to_I32( _animator->bakedFrameNear( _animationIndex, seconds ) );
+    _frameIndex     = { ._curr = frame, ._prev = frame, ._next = frame };
+}
+
 bool AnimationComponent::playAnimation(const string& name)
 {
     if (!_animator)
