@@ -182,7 +182,7 @@ class Scene : public Resource, public PlatformContextComponent {
             F32 _speedFactor = 1.0f;
             F32 _timeAccumulatorSec = 0.0f;
             F32 _timeAccumulatorHour = 0.0f;
-            SimpleTime _time = { 14u, 30u };
+            SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
             bool _resetTime = true;
             bool _increaseWeatherScale = true;

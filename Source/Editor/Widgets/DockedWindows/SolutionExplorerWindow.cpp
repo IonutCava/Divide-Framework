@@ -780,6 +780,7 @@ namespace Divide {
             if (latitudeChanged || longitudeChanged)
             {
                 activeScene->setGeographicLocation(location);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
 
             if ( ImGui::CollapsingHeader( "Day/Night details", ImGuiTreeNodeFlags_SpanAvailWidth ) )
