@@ -2823,15 +2823,15 @@ namespace Divide
                                     &minLayers,
                                     &maxLayers );
             }
-            U16 maxMip = texPtr->mipCount();
+            U32 maxMip = texPtr->mipCount();
             if ( maxMip > 1u )
             {
                 maxMip -= 1u;
-                U16 minMip = 0u;
+                U32 minMip = 0u;
                 ImGui::Text( "Mip: " );
                 ImGui::SameLine();
                 Util::SliderScalar( "##modalTextureMipSelect",
-                                    ImGuiDataType_U16,
+                                    ImGuiDataType_U32,
                                     &g_modalTextureData._mip,
                                     &minMip,
                                     &maxMip );
