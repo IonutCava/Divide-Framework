@@ -36,6 +36,7 @@
 #include "CameraLookLock.h"
 #include "SceneState.h"
 #include "SelectionPickingCore.h"
+#include "SimulationBaseline.h"
 
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
@@ -105,6 +106,7 @@ namespace GFX
 }
 
 namespace Attorney {
+    class SceneTestAccess;
     class SceneProjectManager;
     class SceneGraph;
     class SceneRenderPass;
@@ -160,6 +162,7 @@ class Scene : public Resource, public PlatformContextComponent {
     friend class Attorney::SceneGraph;
     friend class Attorney::SceneRenderPass;
     friend class Attorney::SceneLoadSave;
+    friend class Attorney::SceneTestAccess;
     friend class Attorney::SceneGUI;
     friend class Attorney::SceneInput;
     friend class Attorney::SceneEnvironmentProbeComponent;
@@ -307,6 +310,29 @@ class Scene : public Resource, public PlatformContextComponent {
 
         void markWaterBodiesDirty() noexcept { _waterBodiesDirty = true; }
 
+#pragma region Simulation Reset
+        void beginSimulation();
+        void requestSimulationReset() noexcept;
+        /// Applied at frame start. A later beginSimulation() queues a restart
+        void requestSimulationStop() noexcept;
+        [[nodiscard]] bool                      simulationResetPending() const noexcept;
+        [[nodiscard]] SimulationBaseline&       simulationBaseline() noexcept;
+        [[nodiscard]] const SimulationBaseline& simulationBaseline() const noexcept;
+        [[nodiscard]] U32                       simulationRun() const noexcept
+        {
+            return _simulationRun;
+        }
+        void rebaseSimulationDefault( const SceneGraphNode& node, U32 transformPartsMask );
+        void rebaseSimulationDefault( const SceneGraphNode&  node,
+                                      U32                    transformPartsMask,
+                                      const TransformValues& values );
+        /// Keeps the authored world pose, whatever the simulation did to either parent
+        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// The node's default local values, or its pending local values when no baseline holds them
+        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        void rebaseSimulationSceneDefault( SceneDefaultsField field );
+#pragma endregion
+
         /// Contains all game related info for the scene (wind speed, visibility ranges, etc)
         PROPERTY_R(SceneState_uptr, state);
         PROPERTY_RW(bool, dayNightCycleEnabled, true);
@@ -341,12 +367,18 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool frameStarted();
         [[nodiscard]] virtual bool frameEnded();
 
+        virtual void onSimulationBegin();
+        /// Runs before the engine's own reset steps, which win. False when the scene could not restore its state
+        [[nodiscard]] virtual bool onSimulationReset();
+
         /// Returns the first available action ID
         [[nodiscard]] virtual U16 registerInputActions();
 
         void       onNodeAdd(SceneGraphNode* node, bool reparented);
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
+        void       onNodeRemoved( SceneGraphNode* node );
+        void       clearFlashlight( PlayerIndex idx );
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
@@ -362,13 +394,14 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Save Load
         [[nodiscard]] virtual bool save(ByteBuffer& outputBuffer) const;
         [[nodiscard]] virtual bool load(ByteBuffer& inputBuffer);
+        [[nodiscard]] bool dropSavedTransformEdits(ByteBuffer& bufferInOut) const;
 
         /// Builds every scene XML file in memory. Reads live scene state, so call it on the main thread outside the
         /// scene update; XML::writeSnapshot() can then write the files on any thread.
         [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
-        [[nodiscard]]         bool loadNodeFromXML(SceneGraphNode* node) const;
+        [[nodiscard]] bool         loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
         [[nodiscard]] virtual bool loadXML();
 
         [[nodiscard]] virtual bool load();
@@ -417,13 +450,18 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
-        void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask, bool destroyed);
+        void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask);
         void flushDirtySceneData();
         void resetWaterBodySlots();
+        void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
+        void               applySimulationReset();
+        size_t             restoreSimulationTransforms();
+        void               updateDayNight( U64 gameDeltaTimeUS );
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
 
     protected:
         Project&         _parent;
@@ -452,6 +490,7 @@ class Scene : public Resource, public PlatformContextComponent {
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;
         vector<SceneGraphNode*> _rectPickNodes;
+        SimulationBaseline      _simulationBaseline;
 
         vector<TimerStruct> _taskTimers;
         vector<TimerStruct> _guiTimers;
@@ -461,7 +500,6 @@ class Scene : public Resource, public PlatformContextComponent {
             I64 _guid = -1;
             U8 _eventMask = 0u;
             U8 _dirtyMask = 0u;
-            bool _destroyed = false;
         };
 
         Mutex _dirtyNodeEventLock;
@@ -477,6 +515,9 @@ class Scene : public Resource, public PlatformContextComponent {
         CameraLookLock _cameraLookLock;
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
+        bool                                                              _simulationResetPending  = false;
+        bool                                                              _simulationBeginPending  = false;
+        U32                                                               _simulationRun           = 0u;
 };
 
 namespace Attorney {
@@ -603,12 +644,16 @@ class SceneLoadSave {
         return scene->load(inputBuffer);
     }
 
+    static bool dropSavedTransformEdits(const Scene& scene, ByteBuffer& bufferInOut) {
+        return scene.dropSavedTransformEdits(bufferInOut);
+    }
+
     static bool saveNodeToXML(Scene* scene, const SceneGraphNode* node) {
         return scene->saveNodeToXML(node);
     }
 
-    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node) {
-        return scene->loadNodeFromXML(node);
+    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
+        return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     
     static bool saveXML(const Scene* scene, XML::SaveSnapshot& snapshotOut) {
@@ -623,6 +668,11 @@ class SceneGraph
     static void onNodeAdd(Scene* scene, SceneGraphNode* node, const bool reparented)
     {
         scene->onNodeAdd(node, reparented);
+    }
+
+    static void OnNodeRemoved( Scene* scene, SceneGraphNode* node )
+    {
+        scene->onNodeRemoved( node );
     }
 
     static void onNodeDestroy(Scene* scene, SceneGraphNode* node)
