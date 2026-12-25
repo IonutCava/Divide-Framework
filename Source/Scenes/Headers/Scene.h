@@ -177,7 +177,7 @@ class Scene : public Resource, public PlatformContextComponent {
         {
             // Largest members first to minimise padding.
             SunClock _sunClock{};
-            float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
+            SkyLightSource _skyLightSource{}; ///< At the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
             CloudDrift _cloudDrift{};
@@ -289,12 +289,13 @@ class Scene : public Resource, public PlatformContextComponent {
                       void                  setGeographicLocation(const SimpleLocation& location) noexcept;
         [[nodiscard]] const SimpleLocation& getGeographicLocation() const noexcept;
 
+        /// Where the sky has its sun, by night too, when the scene's directional light is the moon's
         [[nodiscard]] float3  getSunPosition() const;
         [[nodiscard]] float3  getSunDirection() const;
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
         /// See Sun::HazeDarkness. Always 0 without a sky.
         [[nodiscard]] F32        getHazeDarkness() const noexcept;
-        /// The sun light's intensity as the light pool resolves it: 0 without a sun, with the light off or after sunset
+        /// The intensity of the sun's light, or at night the moon's, as the light pool resolves it: 0 without a sun or with the light off
         [[nodiscard]] F32 sunIntensity() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
@@ -452,6 +453,11 @@ class Scene : public Resource, public PlatformContextComponent {
 
     private:
         void processInternalTimers( U64 appDeltaUS, U64 gameDeltaUS, vector<TimerStruct>& timers );
+        /// Points the scene's directional light away from the sun by day and from the moon by night
+        void aimSkyLight();
+        void tintSkyLight( bool sunMoved ) noexcept;
+        [[nodiscard]] F32 moonlightIntensity() const noexcept;
+        [[nodiscard]] SkyLightSource skyLightSource() const noexcept;
         [[nodiscard]] Camera* cameraForInput(PlayerIndex idx) const;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;

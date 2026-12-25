@@ -58,6 +58,14 @@ namespace Divide {
     /// Takes unit vectors towards the sun, or a zero `capturedSunDirection` if nothing has been captured yet
     [[nodiscard]] bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept;
 
+    /// The light on the ground that the sky light shows
+    struct SkyLightSource
+    {
+        float3   _toSun = VECTOR3_ZERO; ///< Unit vector, or zero if nothing has been captured yet
+        FColour3 _light = VECTOR3_ZERO; ///< The sun's or the moon's, without the fade at the horizon, which follows the sun's steps
+    };
+    [[nodiscard]] bool SkyLightOutdated( const SkyLightSource& captured, const SkyLightSource& current ) noexcept;
+
     /// The date and time of a scene's day/night cycle
     class SunClock
     {
@@ -90,7 +98,10 @@ namespace Divide {
     struct Sun
     {
         [[nodiscard]] static F32 AmbientShare(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
+        /// Share of the sun's light that reaches the ground. Zero once the sun, or a light travelling that way, is below the horizon.
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
+        /// The same for the moon, which stands opposite the sun. At most one of the two is above zero.
+        [[nodiscard]] static F32 MoonlightVisibility(Angle::RADIANS_F sunAltitude, const float3& travelDirection) noexcept;
         /// How far the haze near the horizon has turned from its day colour to its night colour: 0 while the sun stands higher than
         /// about 9 degrees, 1 from 2 degrees down. The sky low over the horizon goes dark as early.
         [[nodiscard]] static F32 HazeDarkness(Angle::RADIANS_F altitude) noexcept;

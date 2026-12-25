@@ -59,7 +59,7 @@ namespace {
     // Height of the light as a share of its height at `fullDegrees`
     F32 HeightShare( const Angle::RADIANS_F altitude, const float3& travelDirection, const F32 fullDegrees ) noexcept
     {
-        // A rotated parent can put the light lower than the sky's sun, or vice versa.
+        // A rotated parent can put the light lower than the body in the sky, or vice versa.
         const F32 height = std::min( std::sin( altitude.value ), -travelDirection.y );
         return std::clamp( height / std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ fullDegrees } ).value ), 0.f, 1.f );
     }
@@ -152,6 +152,11 @@ bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDire
 
     const bool lowSun = sunDirection.y > s_lowSunMinHeight && sunDirection.y < s_lowSunMaxHeight;
     return capturedSunDirection.distanceSquared( sunDirection ) > SQUARED( lowSun ? s_lowSunStep : s_step );
+}
+
+bool SkyLightOutdated( const SkyLightSource& captured, const SkyLightSource& current ) noexcept
+{
+    return captured._light != current._light || SkyLightOutdated( captured._toSun, current._toSun );
 }
 
 void SunClock::set( const SimpleDate date, const SimpleTime time ) noexcept
@@ -316,6 +321,11 @@ void Sun::SetDate(const struct tm &dateTime, const D64 secondsAfter) noexcept
 F32 Sun::LightVisibility( const Angle::RADIANS_F altitude, const float3& travelDirection ) noexcept
 {
     return HeightShare( altitude, travelDirection, Config::DayNight::SUN_FADE_END_DEGREES );
+}
+
+F32 Sun::MoonlightVisibility( const Angle::RADIANS_F sunAltitude, const float3& travelDirection ) noexcept
+{
+    return HeightShare( -sunAltitude.value, travelDirection, Config::DayNight::MOON_FADE_END_DEGREES );
 }
 
 F32 Sun::AmbientShare( const Angle::RADIANS_F altitude, const float3& travelDirection ) noexcept
