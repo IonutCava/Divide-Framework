@@ -146,14 +146,37 @@ namespace Divide
             {
                 return "A scene name can't contain any of < > : \" / \\ | ? * or end with a dot or a space!\n";
             }
-            if ( Util::CompareIgnoreCase( name, Config::DEFAULT_SCENE_NAME ) || Util::CompareIgnoreCase( name, "DefaultScene" ) )
+            const auto sameName = [name]( const Str<256>& other ) { return Util::CompareIgnoreCase( name, other.c_str() ); };
+            const vector<Str<256>> codedScenes = project.scenePool().customCodeScenes( false );
+            if ( Util::CompareIgnoreCase( name, Config::DEFAULT_SCENE_NAME ) || std::ranges::any_of( codedScenes, sameName ) )
             {
                 return "This scene name is reserved! Try a different name.\n";
             }
             const ResourcePath target = Scene::GetSceneRootFolder( project ) / name;
-            if ( pathExists( target ) || fileExists( ResourcePath{ target.string() + ".xml" } ) )
+            if ( std::ranges::any_of( project.getSceneEntries(), sameName, &SceneEntry::_name ) ||
+                 pathExists( target ) ||
+                 fileExists( ResourcePath{ target.string() + ".xml" } ) )
             {
                 return "A scene with this name already exists! Try a different name.\n";
+            }
+            return nullptr;
+        }
+
+        /// The code of a scene is found by the scene's name, so a copy goes without it
+        [[nodiscard]] const char* SceneCopyWarning( const Project& project )
+        {
+            const Str<256>& name = project.getActiveScene()->entry()._name;
+            const vector<Str<256>> codedScenes = project.scenePool().customCodeScenes( false );
+            if ( std::ranges::find( codedScenes, name ) != codedScenes.end() )
+            {
+                return "This scene has its own C++ code. The copy will be a plain scene without it.";
+            }
+            if ( std::ranges::any_of( project.getSceneEntries(), [&name]( const SceneEntry& entry )
+                 {
+                     return entry._scriptEnabled && entry._name == name;
+                 } ) )
+            {
+                return "The copy's scripts won't run until its name is added to \"sceneScripts\" in the project's config.xml.";
             }
             return nullptr;
         }
@@ -328,6 +351,10 @@ namespace Divide
                     if ( ImGui::InputText( "##Target Name:", &buf[0], 254 ) )
                     {
 
+                    }
+                    if ( const char* warning = SceneCopyWarning( *_context.kernel().projectManager()->activeProject() ) )
+                    {
+                        ImGui::TextUnformatted( warning );
                     }
                     ImGui::Separator();
                     if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
