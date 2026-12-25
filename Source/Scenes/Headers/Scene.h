@@ -239,6 +239,8 @@ class Scene : public Resource, public PlatformContextComponent {
         bool setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive, vector<SceneGraphNode*>* committedOut = nullptr);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
+        /// True if this build has the physics play tools and the scene opts into them
+        [[nodiscard]] bool physicsToolsAvailable() const;
         /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;

@@ -275,6 +275,8 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
     PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
+    /// Opts the scene into the physics play tools and their on-screen text (scene XML `<physicsPlayTools>`). Editor builds only.
+    PROPERTY_RW(bool, physicsPlayToolsEnabled, false);
 
 protected:
     SceneRenderState _renderState;

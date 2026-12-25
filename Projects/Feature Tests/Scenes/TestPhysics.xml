@@ -18,6 +18,7 @@
     <velocitySteps>10</velocitySteps>
     <positionSteps>2</positionSteps>
 </physics>
+<physicsPlayTools enabled="true" />
 <camera>
     <Player_Cam_0>
         <reflectionPlane>
