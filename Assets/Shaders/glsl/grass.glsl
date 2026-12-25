@@ -28,7 +28,7 @@ layout(location = ATTRIB_FREE_START + 3) flat out vec3  _groundBlend;
 // The gust at the clump's root: 0 in a lull, 1 in a full gust
 layout(location = ATTRIB_FREE_START + 4) flat out float _gust;
 // The ground variation at the clump's root, so grass and the ground under it turn dry together
-layout(location = ATTRIB_FREE_START + 5) flat out vec3  _groundTint;
+layout(location = ATTRIB_FREE_START + 5) flat out vec2  _groundPatches;
 
 // xy: world XZ of the ground colour map's first corner. zw: one over its world size.
 uniform vec4 dvd_grassGroundUV;
@@ -200,10 +200,10 @@ void main() {
     }
     _variation = vec3(smoothstep(0.35f, 0.8f, patches), hashCell(clumpCell), mirrored ? -1.f : 1.f);
 #if !defined(SHADOW_PASS) && !defined(PRE_PASS)
-    _groundTint = groundVariationTint(groundPatches(rootXZ), vec2(1.f));
+    _groundPatches = groundPatches( rootXZ );
 #else //!SHADOW_PASS && !PRE_PASS
     // Only the colour pass reads it
-    _groundTint = vec3(1.f);
+    _groundPatches = vec2( 0.f );
 #endif //!SHADOW_PASS && !PRE_PASS
     float scale = data.positionAndScale.w * Saturate(data.data.z);
 
@@ -336,7 +336,7 @@ layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 layout(location = ATTRIB_FREE_START + 3) flat in vec3  _groundBlend;
 layout(location = ATTRIB_FREE_START + 4) flat in float _gust;
-layout(location = ATTRIB_FREE_START + 5) flat in vec3  _groundTint;
+layout(location = ATTRIB_FREE_START + 5) flat in vec2  _groundPatches;
 
 // x: stiffness. y: how much brighter the upper blades of a bowed clump read in a full gust (see grassWind.cmn).
 uniform vec4 dvd_grassWind[3];
@@ -420,8 +420,7 @@ void main (void){
     }
 #endif //!VEGETATION_WIND_DISABLED
     prepareGrassRootBlend(VAR._texCoord);
-    // After the root blend, whose ground colours carry no variation of their own
-    albedo.rgb = grassRootAlbedo(albedo.rgb) * _groundTint;
+    albedo.rgb = grassRootAlbedo( albedo.rgb, _groundPatches );
 
 #if defined(DEBUG_LODS)
     if (VAR._LoDLevel == 0) {

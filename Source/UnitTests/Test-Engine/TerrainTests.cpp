@@ -962,12 +962,12 @@ namespace Divide
 
             XML::Document alphaMaps;
             REQUIRE( alphaMaps.parse( "<alphaMaps><tileFactor material='1' channel='2' cover='0.25'/>"
-                                      "<coverLayer s='3' t='0.5' startOpenness='0.5' fullOpenness='0.8' brightness='2'>leaves</coverLayer></alphaMaps>",
+                                      "<coverLayer s='3' t='0.5' startOpenness='0.5' fullOpenness='0.8' dryness='0.5' brightness='0.25'>leaves</coverLayer></alphaMaps>",
                                       XML::Whitespace::TRIM, "cover layer" ) );
             descriptor._coverLayer = ReadTerrainCoverLayer( alphaMaps.root().child( "alphaMaps" ), "test" );
             CHECK( descriptor._coverLayer._tileFactors == float2{ 3.f, 1.f } );
             CHECK( descriptor._coverLayer._openness.y < descriptor._coverLayer._openness.x );
-            CHECK( descriptor._coverLayer._variation == float2{ 1.f, 1.f } );
+            CHECK( descriptor._coverLayer._variation == float2{ 0.5f, 0.25f } );
 
             CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "cliffs", "leaves" } );
             const string lookup = BuildTerrainChannelLookup( descriptor );

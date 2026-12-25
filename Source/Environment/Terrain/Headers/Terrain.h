@@ -232,7 +232,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
 
     /// The splatted surface at low resolution, for anything that has to match the ground: rgb = albedo as the terrain shades
-    /// it, a = roughness. A one-layer array stretched over getBounds() in X and Z, first texel at the minimum corner.
+    /// it, a = roughness. Stretched over getBounds() in X and Z, first texel at the minimum corner. A second layer holds the same
+    /// ground where the cover layer has fully taken over, when the terrain has one.
     /// Invalid when the bake failed. The terrain owns it; take a reference to keep it.
     [[nodiscard]] Handle<Texture> groundColourMap() const noexcept { return _groundColourMap; }
 
@@ -322,8 +323,6 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     mutable Mutex _vegetationLock;
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     Handle<Texture> _groundColourMap = INVALID_HANDLE<Texture>;
-    /// The cover layer's average colour and roughness
-    FColour4 _coverColour{ 0.f, 0.f, 0.f, 1.f };
     /// rgb: the coverage tint's colour. a: its strength, 0 while no tint is set.
     float4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
     std::atomic<F32> _coverageTintStart{ F32_MAX };

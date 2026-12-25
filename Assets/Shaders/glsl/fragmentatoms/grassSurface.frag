@@ -11,6 +11,7 @@
 #define GRASS_BLADE_NORMAL_STRENGTH 0.6f
 
 #include "groundCover.cmn"
+#include "groundVariation.cmn"
 
 #if defined(GRASS_FLAT_LAYERS)
 // Flat cards lie on the ground (decision 0054)
@@ -24,6 +25,8 @@ uniform vec4 dvd_grassRootBlend;
 float _grassRootFade = 0.f;
 // The ground under the clump: rgb = albedo, a = roughness
 vec4 _grassGround = vec4(0.f);
+// How much of the ground variation that ground takes (see groundVariationTint)
+vec2 _grassGroundVariationShare = vec2( 1.f );
 
 void prepareGrassRootBlend(in vec2 uv)
 {
@@ -33,7 +36,10 @@ void prepareGrassRootBlend(in vec2 uv)
     {
         _grassGround = textureLod(texDiffuse1, vec3(_groundBlend.xy, 0), 0.f);
 #if defined(HAS_GROUND_COVER)
-        _grassGround = mix(_grassGround, GROUND_COVER_COLOUR, groundCover(VAR._vertexW.xyz));
+        const float cover = groundCover( VAR._vertexW.xyz );
+        // Slice 1 is the same ground once the cover layer has taken over
+        _grassGround = mix( _grassGround, textureLod( texDiffuse1, vec3( _groundBlend.xy, 1 ), 0.f ), cover );
+        _grassGroundVariationShare = mix( vec2( 1.f ), GROUND_COVER_VARIATION, cover );
 #endif //HAS_GROUND_COVER
     }
 #endif //USE_UNIT1_TEXTURE
@@ -44,10 +50,12 @@ float grassRootFade()
     return _grassRootFade;
 }
 
-// The blade grows out of the ground's colour
-vec3 grassRootAlbedo(in vec3 albedo)
+// The blade grows out of the ground's colour, and both vary with the patches of ground they stand on
+vec3 grassRootAlbedo( in vec3 albedo, in vec2 patches )
 {
-    return mix(albedo, _grassGround.rgb, _grassRootFade);
+    return mix( albedo * groundVariationTint( patches, vec2( 1.f ) ),
+                _grassGround.rgb * groundVariationTint( patches, _grassGroundVariationShare ),
+                _grassRootFade );
 }
 
 // The cards' packed map uses the glTF layout: R = occlusion, G = roughness and B = metalness, the last two scaling the material factors
