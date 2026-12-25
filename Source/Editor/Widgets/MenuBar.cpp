@@ -176,7 +176,7 @@ namespace Divide
                      return entry._scriptEnabled && entry._name == name;
                  } ) )
             {
-                return "The copy's scripts won't run until its name is added to \"sceneScripts\" in the project's config.xml.";
+                return "The copy's scripts won't run until you add its name to \"sceneScripts\" in the project's config.xml and restart the editor.";
             }
             return nullptr;
         }
@@ -352,7 +352,12 @@ namespace Divide
                     {
 
                     }
-                    if ( const char* warning = SceneCopyWarning( *_context.kernel().projectManager()->activeProject() ) )
+                    static const char* warning = nullptr;
+                    if ( ImGui::IsWindowAppearing() )
+                    {
+                        warning = SceneCopyWarning( *_context.kernel().projectManager()->activeProject() );
+                    }
+                    if ( warning != nullptr )
                     {
                         ImGui::TextUnformatted( warning );
                     }
