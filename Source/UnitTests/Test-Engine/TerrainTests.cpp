@@ -558,6 +558,8 @@ namespace Divide
 
         CHECK( TREE_WIND_ENABLED( 1.f ) );
         CHECK_FALSE( TREE_WIND_ENABLED( 0.f ) );
+        CHECK( TREE_WIND_ENABLED( 1.99f ) ); // The fraction holds the shade of the crowns overhead
+        CHECK_FALSE( TREE_WIND_ENABLED( 0.99f ) );
     }
 
     TEST_CASE("Every cascade that draws swaying trees is refreshed each frame, and no other", "[vegetation][wind][shadow]")

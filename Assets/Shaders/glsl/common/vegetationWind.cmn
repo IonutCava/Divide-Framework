@@ -5,8 +5,8 @@
 
 // SWAY_BAND is the cull shader's draw data z: 1 within a third of the tree visibility distance, 2 beyond it.
 #define TREE_WIND_ANIMATED(SWAY_BAND, HEIGHT) ((SWAY_BAND) < 2u && (HEIGHT) > 0.f)
-// The vegetation cull stores the per-pass wind flag in the draw data's x component.
-#define TREE_WIND_ENABLED(DRAW_FLAG) ((DRAW_FLAG) > 0.5f)
+// The vegetation cull stores the per-pass wind flag in the whole part of the draw data's x component.
+#define TREE_WIND_ENABLED(DRAW_FLAG) ((DRAW_FLAG) >= 1.f)
 
 // How grass and trees answer the wind is tuned in the terrain descriptor: see grassWind.cmn and tree.glsl. The cull
 // shader pads for the largest motion with dvd_grassWindMaxTurn and dvd_treeWindPadding.

@@ -400,7 +400,7 @@ struct PropertyDescriptor<Vegetation>
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDensities = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     /// Metres from the viewer past which a mesh is not drawn. Zero draws it as far as the scene draws trees.
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDrawDistances{};
-    /// False for a mesh the wind does not move
+    /// False for a mesh the wind does not move. Undergrowth without wind is a solid, such as a rock: it has no crown to light.
     std::array<bool, MAX_VEGETATION_TREE_MESHES> treeSways = create_array<MAX_VEGETATION_TREE_MESHES>( true );
     /// Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassScales = VECTOR4_UNIT;

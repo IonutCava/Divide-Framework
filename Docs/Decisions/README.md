@@ -53,6 +53,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0060 · Shadows of the procedural clouds](0060-cloud-shadow-map.md)
 - [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)
 - [0066 · Screen-space sun shadows](0066-screen-space-sun-shadows.md)
+- [0074 · Sky openness map of a terrain](0074-sky-openness-map.md)
 
 ## Recording a decision
 

@@ -93,4 +93,13 @@
 #define TREE_LEAF_TRANSMISSION(CORE_DISTANCE) \
     (TREE_LEAF_TRANSMISSION_SHARE * smoothstep(TREE_CANOPY_NORMAL_START, TREE_CANOPY_NORMAL_END, (CORE_DISTANCE)))
 
+// Share of the sky light that reaches the ground under a closed canopy
+#define CANOPY_SHADE_VISIBILITY 0.45f
+#define CANOPY_SHADE_OPENNESS(SHADE) (1.f - (1.f - CANOPY_SHADE_VISIBILITY) * (SHADE))
+
+// Rocks and fallen wood: share of the sky light left where they meet the ground, and the height in metres that sees it all
+#define GROUND_CONTACT_VISIBILITY 0.25f
+#define GROUND_CONTACT_HEIGHT 0.6f
+#define GROUND_CONTACT_OPENNESS(METRES) mix(GROUND_CONTACT_VISIBILITY, 1.f, smoothstep(0.f, GROUND_CONTACT_HEIGHT, (METRES)))
+
 #endif //_VEGETATION_CANOPY_CMN_

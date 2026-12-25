@@ -150,6 +150,9 @@ struct TerrainCollisionRawUpdate
 /// albedo array order, four per blend map. Layers without an average count as black and no weight at all gives black.
 [[nodiscard]] UColour4 TerrainGroundColourTexel( std::span<const FColour4> blendWeights, std::span<const FColour4> layerAverages ) noexcept;
 
+/// For textures that hold one value per texel across a terrain
+[[nodiscard]] SamplerDescriptor TerrainFieldSampler() noexcept;
+
 /// A colour the ground takes where a mask has coverage, fading in with distance from the viewer. The owner of the mask
 /// decides what it stands for.
 struct TerrainCoverageTint
@@ -236,6 +239,12 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     /// Sets the terrain's coverage tint. Call while the terrain loads, before a node uses its material.
     /// Returns false, and leaves the ground untinted, when the mask cannot be used.
     [[nodiscard]] bool coverageTint( const TerrainCoverageTint& tint );
+    /// Sets the share of the sky light, 0 to 255, that reaches the ground: size x size texels across the terrain.
+    /// label is what the editor calls it, with static storage duration. Call while the terrain loads, before a node uses
+    /// its material. Returns the map, which the terrain's material owns, or an invalid handle when it cannot be used.
+    [[nodiscard]] Handle<Texture> skyOpenness( std::span<const U8> openness, U16 size, const char* label );
+    /// Fragment define for a material that reads skyOpenness's map from its roughness slot (groundLighting.cmn)
+    [[nodiscard]] string skyOpennessDefine() const;
     /// Viewer distances, across the ground, at which the coverage tint starts and at which it is complete.
     /// The tint stays off until this is called. Safe to call from any thread.
     void coverageTintFade( F32 startDistance, F32 endDistance ) noexcept;
