@@ -148,7 +148,10 @@ void main()
 #else
     const vec3 refractColour = vec3(0.f);
 #endif
-    const vec3 refractionColour = overlayVec( refractColour, _refractionTint);
+    const vec3 sunDirection = -GetSunFWDDirection();
+    const float nightWeight = SKY_NIGHT_WEIGHT( sunDirection.y );
+    // The overlay doubles dark colours, which would make water glow at night. There the tint only absorbs.
+    const vec3 refractionColour = mix(overlayVec( refractColour, _refractionTint), refractColour * _refractionTint, nightWeight);
 
 #if defined(MATERIAL_DEBUG_VIEWS)
     switch (dvd_MaterialDebugFlag) {
@@ -231,14 +234,15 @@ void main()
 #endif //MATERIAL_DEBUG_VIEWS
 #endif
 
-    const vec3 sunDirection = -GetSunFWDDirection();
-    const float nightWeight = SKY_NIGHT_WEIGHT( sunDirection.y );
     const float daylight = WATER_DAYLIGHT(nightWeight);
     const float moonlight = WATER_MOONLIGHT(nightWeight);
 
-    // Keep distant planar target edges hidden even when the fog is moonlit.
+    // Hides the edges of the planar targets in the distance. As the sun sinks it takes the colour of the fog on the land there.
     const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));
-    const vec3 fogColour = _waterDistanceFogColour * WATER_FOG_LIGHT(sunDirection.y);
+    // Without fog the land goes dark at night, and so does the water.
+    const vec3 nightFogColour = dvd_fogDetails._colourAndDensity.a > 0.f ? dvd_fogDetails._colourAndDensity.rgb
+                                                                         : _waterDistanceFogColour * WATER_NIGHT_FLOOR;
+    const vec3 fogColour = mix( nightFogColour, _waterDistanceFogColour, SKY_HAZE_LIGHT( sunDirection.y ) );
     vec3 outColour = mix(ApplyFog(surfaceColour), fogColour, fogDensity);
 
     // Opposing sun and moon reflections share a cosine with opposite signs.
