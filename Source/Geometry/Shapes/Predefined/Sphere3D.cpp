@@ -28,7 +28,8 @@ bool Sphere3D::load( PlatformContext& context )
     {
         ._name = resourceName(),
         ._smallIndices = vertexCount < U16_MAX,
-        ._keepCPUData = true
+        ._keepCPUData = true,
+        ._allowDynamicUpdates = true
     };
     
     VertexBuffer* vb = geometryBuffer(context.gfx(), vbDescriptor );
@@ -44,7 +45,52 @@ bool Sphere3D::load( PlatformContext& context )
         Get( matTemp )->properties().shadingMode( ShadingMode::PBR_MR );
         setMaterialTemplate( matTemp, vb->generateAttributeMap() );
     }
+    registerEditorFields( context );
     return Object3D::load(context);
+}
+
+void Sphere3D::registerEditorFields( PlatformContext& context )
+{
+    constexpr F32 MAX_RADIUS     = 5000.f;
+    constexpr U32 MIN_RESOLUTION = 4u;
+    constexpr U32 MAX_RESOLUTION = 128u; // The indices are 16-bit
+
+    registerEditorComponent( context );
+
+    EditorComponentField radiusField = {};
+    radiusField._name       = "Radius";
+    radiusField._tooltip    = "In metres, before the node's scale";
+    radiusField._type       = EditorComponentFieldType::PUSH_TYPE;
+    radiusField._basicType  = PushConstantType::FLOAT;
+    radiusField._range      = { s_minRadius, MAX_RADIUS };
+    radiusField._serialise  = false; // Saved by saveToXML
+    radiusField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData ) noexcept
+    {
+        *static_cast<F32*>( dataOut ) = radius();
+    };
+    radiusField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
+    {
+        setRadius( CLAMPED( *static_cast<const F32*>( data ), s_minRadius, MAX_RADIUS ) );
+    };
+    _editorComponent->registerField( MOV( radiusField ) );
+
+    EditorComponentField resolutionField = {};
+    resolutionField._name       = "Resolution";
+    resolutionField._tooltip    = "Number of segments around the sphere and from pole to pole";
+    resolutionField._type       = EditorComponentFieldType::PUSH_TYPE;
+    resolutionField._basicType  = PushConstantType::UINT;
+    resolutionField._range      = { to_F32( MIN_RESOLUTION ), to_F32( MAX_RESOLUTION ) };
+    resolutionField._serialise  = false; // Saved by saveToXML
+    resolutionField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData ) noexcept
+    {
+        *static_cast<U32*>( dataOut ) = resolution();
+    };
+    resolutionField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
+    {
+        setResolution( CLAMPED( *static_cast<const U32*>( data ), MIN_RESOLUTION, MAX_RESOLUTION ) );
+        rebuildDrawCommands( true );
+    };
+    _editorComponent->registerField( MOV( resolutionField ) );
 }
 
 void Sphere3D::setRadius(const F32 radius) noexcept

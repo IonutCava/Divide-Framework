@@ -122,7 +122,8 @@ namespace Divide
             ._buffer = this,
         };
 
-        if ( _params._updateFrequency != BufferUpdateFrequency::ONCE) [[likely]]
+        // Buffers created as ONCE have no fences: new data may only go to memory that the GPU does not use yet.
+        if ( data != nullptr || _params._updateFrequency != BufferUpdateFrequency::ONCE ) [[likely]]
         {
             LockGuard<Mutex> w_lock(_dataLock);
         
