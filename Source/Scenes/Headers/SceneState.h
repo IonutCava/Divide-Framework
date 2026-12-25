@@ -53,7 +53,7 @@ constexpr U8 GLOBAL_WATER_BODIES_COUNT = 5u;
 
 struct WaterBodyData
 {
-    float4 _positionW = VECTOR4_ZERO;
+    float4 _positionW = VECTOR4_ZERO; ///< w = height above the water up to which the shore is wet (0 = dry)
     /// xyz = {width, depth, length}; w = shoreline width (0 = use terrain default)
     /// matches WaterPlane::extractWaterBodyData
     float4 _extents = VECTOR4_ZERO;
