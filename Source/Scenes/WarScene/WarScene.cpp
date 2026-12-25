@@ -113,6 +113,13 @@ namespace {
     F32 phi = 0.0f;
     float3 initPos;
     bool initPosSet = false;
+
+    void AimFlashlight( const SceneGraphNode& light, const Camera& camera )
+    {
+        TransformComponent* tComp = light.get<TransformComponent>();
+        tComp->setPosition( camera.snapshot()._eye );
+        tComp->setRotationEuler( camera.euler() );
+    }
 }
 
 namespace{
@@ -139,7 +146,7 @@ void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
                 const Terrain& ter = g_terrain->getNode<Terrain>();
 
                 camPos -= g_terrain->get<TransformComponent>()->getWorldPosition();
-                playerCamera()->setEye(ter.getVertFromGlobal(camPos.x, camPos.z, true)._position + float3(0.0f, PLAYER_EYE_HEIGHT, 0.0f));
+                playerCamera()->setEye( ter.getVertFromGlobal( camPos.x, camPos.z, true )._position + float3( 0.0f, PLAYER_EYE_HEIGHT, 0.0f ) );
             }
         }
     }
@@ -308,61 +315,72 @@ U16 WarScene::registerInputActions() {
     }
     {
         PressReleaseActions::Entry actionEntry = {};
-        DIVIDE_EXPECTED_CALL( _input->actionList().registerInputAction(actionID, [this](const InputParams& param) {
-            if constexpr (Config::Build::ENABLE_EDITOR) {
-                if (_context.editor().inEditMode()) {
+        DIVIDE_EXPECTED_CALL( _input->actionList().registerInputAction( actionID, [this]( const InputParams& param )
+        {
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                if ( _context.editor().inEditMode() )
+                {
                     return;
                 }
             }
-            toggleFlashlight(getPlayerIndexForDevice(param._deviceType, param._deviceIndex));
-        }) );
+            toggleFlashlight( getPlayerIndexForDevice( param._deviceType, param._deviceIndex ) );
+        } ) );
 
-        actionEntry.releaseIDs().insert(actionID);
-        _input->addKeyMapping(Input::KeyCode::KC_F, actionEntry);
-        _input->addJoystickMapping(Input::Joystick::JOYSTICK_1, Input::JoystickElementType::BUTTON_PRESS, 1u, actionEntry);
+        actionEntry.releaseIDs().insert( actionID );
+        _input->addKeyMapping( Input::KeyCode::KC_F, actionEntry );
+        _input->addJoystickMapping( Input::Joystick::JOYSTICK_1, Input::JoystickElementType::BUTTON_PRESS, 1u, actionEntry );
         actionID++;
     }
 
     return actionID;
 }
 
-void WarScene::toggleFlashlight(const PlayerIndex idx) {
-    SceneGraphNode* flashlight = _sceneGraph->findNodeByGUID(_flashlights[idx]);
-    if (flashlight == nullptr) {
-        ResourceDescriptor<TransformNode> descriptor(Util::StringFormat("Flashlight_{}", idx));
+void WarScene::toggleFlashlight( const PlayerIndex idx )
+{
+    Flashlight& flashlight = _flashlights[idx];
+    SceneGraphNode* node = _sceneGraph->findNodeByGUID( flashlight._nodeGUID );
+    if ( node == nullptr )
+    {
+        ResourceDescriptor<TransformNode> descriptor( Util::StringFormat( "Flashlight_{}", idx ) );
 
         SceneGraphNodeDescriptor lightNodeDescriptor;
         lightNodeDescriptor._serialize = false;
-        lightNodeDescriptor._nodeHandle = FromHandle(CreateResource(descriptor));
+        lightNodeDescriptor._nodeHandle = FromHandle( CreateResource( descriptor ) );
         lightNodeDescriptor._name = descriptor.resourceName().c_str();
         lightNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
-        lightNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
-                                             to_base(ComponentType::BOUNDS) |
-                                             to_base(ComponentType::NETWORKING) |
-                                             to_base(ComponentType::SPOT_LIGHT);
+        lightNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
+                                             to_base( ComponentType::BOUNDS ) |
+                                             to_base( ComponentType::NETWORKING ) |
+                                             to_base( ComponentType::SPOT_LIGHT );
 
-        Player* player = getPlayerForIndex(idx);
+        Player* player = getPlayerForIndex( idx );
         // The player's node takes the light with it when the player leaves or the scene unloads
-        flashlight = player->getBoundNode()->addChildNode(lightNodeDescriptor);
-        flashlight->get<BoundsComponent>()->collisionsEnabled(false);
-        SpotLightComponent* spotLight = flashlight->get<SpotLightComponent>();
-        spotLight->castsShadows(true);
-        spotLight->setDiffuseColour(DefaultColours::WHITE.rgb);
+        node = player->getBoundNode()->addChildNode( lightNodeDescriptor );
+        node->get<BoundsComponent>()->collisionsEnabled( false );
+        SpotLightComponent* spotLight = node->get<SpotLightComponent>();
+        spotLight->castsShadows( true );
+        spotLight->setDiffuseColour( DefaultColours::WHITE.rgb );
+        flashlight._nodeGUID = node->getGUID();
 
-        const I64 guid = flashlight->getGUID();
-        _flashlights[idx] = guid;
-
-        const U32 listenerID = player->camera()->addUpdateListener([this, guid](const Camera& cam) {
-            if (const SceneGraphNode* node = _sceneGraph->findNodeByGUID(guid)) {
-                TransformComponent* tComp = node->get<TransformComponent>();
-                tComp->setPosition(cam.snapshot()._eye);
-                tComp->setRotationEuler(cam.euler());
-            }
-        });
-        DIVIDE_UNUSED(listenerID);
+        Camera* camera = player->camera();
+        AimFlashlight( *node, *camera );
+        // A player that is added again before the old one is gone gets the same camera
+        if ( flashlight._cameraGUID != camera->getGUID() )
+        {
+            flashlight._cameraGUID = camera->getGUID();
+            const U32 listenerID = camera->addUpdateListener( [this, idx]( const Camera& cam )
+            {
+                if ( const SceneGraphNode* light = _sceneGraph->findNodeByGUID( _flashlights[idx]._nodeGUID ) )
+                {
+                    AimFlashlight( *light, cam );
+                }
+            } );
+            DIVIDE_UNUSED( listenerID );
+        }
     }
 
-    flashlight->get<SpotLightComponent>()->toggleEnabled();
+    node->get<SpotLightComponent>()->toggleEnabled();
 }
 
 void WarScene::toggleCamera(const InputParams& param) {

@@ -67,7 +67,7 @@ BEGIN_SCENE(WarScene)
     void onSetActive() override;
     void startSimulation(I64 btnGUID);
     void toggleCamera(const InputParams& param);
-    void toggleFlashlight(PlayerIndex idx);
+    void toggleFlashlight( PlayerIndex idx );
     bool removeUnits();
     bool addUnits();
     bool resetUnits();
@@ -83,7 +83,15 @@ BEGIN_SCENE(WarScene)
     GUIMessageBox* _infoBox = nullptr;
     Handle<AudioDescriptor> _selectionSound{ INVALID_HANDLE<AudioDescriptor> };
 
+   private:
+    struct Flashlight
+    {
+        I64 _nodeGUID = -1;
+        I64 _cameraGUID = -1; ///< The camera that already aims it
+    };
+
    private:  // Game
+    std::array<Flashlight, Config::MAX_LOCAL_PLAYER_COUNT> _flashlights;
     U32  _timeLimitMinutes;
     U32  _scoreLimit;
     U32  _runCount = 0;
@@ -102,7 +110,6 @@ BEGIN_SCENE(WarScene)
     SceneGraphNode* _firstPersonWeapon = nullptr;
     /// Teams are factions for AIEntites so they can manage friend/foe situations
     AI::AITeam* _faction[2]{nullptr, nullptr};
-    std::array<I64, Config::MAX_LOCAL_PLAYER_COUNT> _flashlights = create_array<Config::MAX_LOCAL_PLAYER_COUNT, I64>(-1); ///< Node GUIDs
 END_SCENE(WarScene)
 
 }  // namespace Divide
