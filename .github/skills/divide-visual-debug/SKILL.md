@@ -11,13 +11,13 @@ Start with [a scene smoke](../divide-smoke/SKILL.md). Check `scene.png` for the 
 
 ## Motion or intermittent artefacts
 
-On Windows, use the smoke skill's `$run` settings for a Vulkan diagnostic. Keep timing and allocation experiments separate. Use `orbit` or adapt the [example track](../../../Tools/Smoke/CameraTracks/rise-and-look-down.camtrack). The [camera script tests](../../../Source/UnitTests/Test-Engine/SmokeCameraScriptTests.cpp) cover accepted input.
+On Windows, use the smoke skill's `$run` settings for a diagnostic on either backend. Keep timing and allocation experiments separate. Use `orbit` or adapt the [example track](../../../Tools/Smoke/CameraTracks/rise-and-look-down.camtrack). The [camera script tests](../../../Source/UnitTests/Test-Engine/SmokeCameraScriptTests.cpp) cover accepted input.
 
 ```powershell
 .\Tools\Smoke\FrameworkSmokeTest.ps1 @run -DiagnosticPresents 120 -CameraScript orbit -CameraStepUS 16667 -FreezeSimulation -CaptureRange 61-120 -CaptureEvery 5
 ```
 
-For GIFs and videos, use a Release build. On Windows, add `-Configuration Release` to a Vulkan diagnostic with `-CaptureRange` or `-CaptureEvery`. Leave `-PerfMode` off and record after the scene has warmed up. Run acceptance separately in Debug.
+For GIFs and videos, use a Release build. On Windows, add `-Configuration Release` to a diagnostic with `-CaptureRange` or `-CaptureEvery`. Leave `-PerfMode` off and record after the scene has warmed up. Run acceptance separately in Debug.
 
 For offline animation, add `-FixedCaptureStep` (direct mode `--smokeFixedCaptureStep`). For example, with `$run` set to `Rendering Experiments / LightEngine`:
 

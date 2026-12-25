@@ -105,7 +105,8 @@ namespace Divide
                                  std::string_view{ "--smokeRun=attempt-01" },
                                  std::string_view{ "--smokeExpectedGPU=00000000030000000000000000000000" },
                                  std::string_view{ "--smokeCaptureEvery=10" } };
-        CHECK( ParseOptions( openGL, options, error ) == ParseResult::ERROR );
+        REQUIRE( ParseOptions( openGL, options, error ) == ParseResult::ENABLED );
+        CHECK( options._frameCapture._every == 10u );
     }
 
     TEST_CASE( "Fixed capture owns the camera step and requires an unpaused frame capture", "[render_smoke][camera_script]" )

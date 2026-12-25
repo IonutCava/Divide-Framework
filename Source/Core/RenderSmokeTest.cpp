@@ -10,8 +10,10 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Headers/TextureData.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
+#include "Utility/Headers/ImageToolsFwd.h"
 
 #include <cstdarg>
 #include <cinttypes>
@@ -841,9 +843,9 @@ namespace Divide::RenderSmokeTest
                 errorOut = "Frame capture options must select between 1 and " + std::to_string( Config::SmokeCapture::MAX_FRAMES ) + " presents";
                 return ParseResult::ERROR;
             }
-            if ( options._backend != Backend::VULKAN || options._perfMode || options._midFrameAllocs != MidFrameAllocMode::OFF )
+            if ( options._perfMode || options._midFrameAllocs != MidFrameAllocMode::OFF )
             {
-                errorOut = "Frame captures require Vulkan and cannot be combined with --smokePerfMode or --smokeMidFrameAllocs";
+                errorOut = "Frame captures cannot be combined with --smokePerfMode or --smokeMidFrameAllocs";
                 return ParseResult::ERROR;
             }
         }
@@ -2086,6 +2088,32 @@ namespace Divide::RenderSmokeTest
         {
             Emit( "FRAME_CAPTURE_LIMIT present=%u bytes=%" PRIu64, present, state._frameCaptureBytes );
         }
+    }
+
+    void SaveFrameCapture( const U32 present, const ImageReadbackData& image )
+    {
+        std::array<char, 64> relativePath{};
+        FrameCaptureRelativePath( present, relativePath );
+        const ResourcePath path = ResourcePath{ OutputDirectory() } / relativePath.data();
+        if ( image._data.empty() ||
+             !ImageTools::SaveImage( path,                                //filename
+                                     image._width,                        //width
+                                     image._height,                       //height
+                                     image._numComponents,                //numberOfComponents
+                                     image._bpp,                          //bytesPerPixel
+                                     image._sourceIsBGR,                  //sourceIsBGR
+                                     image._data.data(),                  //imageData
+                                     ImageTools::SaveImageFormat::PNG ) ) //format
+        {
+            Fail( "frame_capture", "Unable to save frame image", CAPTURE_FAILURE_EXIT );
+        }
+
+        U64 bytes = 0u;
+        if ( fileSize( path, bytes ) != FileError::NONE )
+        {
+            Fail( "frame_capture", "Unable to inspect the saved frame image", CAPTURE_FAILURE_EXIT );
+        }
+        RecordFrameCapture( present, bytes );
     }
 
     void RecordAppStop( const bool normalStop ) noexcept

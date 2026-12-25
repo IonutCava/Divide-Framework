@@ -284,24 +284,7 @@ namespace Divide
             }
 
             static_cast<const vkTexture*>( texture )->readDataForSmoke( g_smokeFrameReadback, g_smokeFrameData );
-
-            std::array<char, 64> relativePath{};
-            RenderSmokeTest::FrameCaptureRelativePath( present, relativePath );
-            const ResourcePath path = ResourcePath{ RenderSmokeTest::OutputDirectory() } / relativePath.data();
-            if ( g_smokeFrameData._data.empty() ||
-                 !ImageTools::SaveImage( path, g_smokeFrameData._width, g_smokeFrameData._height, g_smokeFrameData._numComponents,
-                                         g_smokeFrameData._bpp, g_smokeFrameData._sourceIsBGR, g_smokeFrameData._data.data(),
-                                         ImageTools::SaveImageFormat::PNG ) )
-            {
-                RenderSmokeTest::Fail( "frame_capture", "Unable to save frame image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-            }
-
-            U64 bytes = 0u;
-            if ( fileSize( path, bytes ) != FileError::NONE )
-            {
-                RenderSmokeTest::Fail( "frame_capture", "Unable to inspect the saved frame image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
-            }
-            RenderSmokeTest::RecordFrameCapture( present, bytes );
+            RenderSmokeTest::SaveFrameCapture( present, g_smokeFrameData );
         }
 
         FORCE_INLINE ResourcePath PipelineCacheLocation()

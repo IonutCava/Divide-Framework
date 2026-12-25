@@ -950,6 +950,15 @@ namespace Divide
                 RenderSmokeTest::FinishWindowCapture( true );
             }
         }
+        if ( smokeEnabled && mainWindow && RenderSmokeTest::FrameCaptureRequested() ) [[unlikely]]
+        {
+            // The scene colour target keeps its contents after the swap.
+            const U32 presentCount = RenderSmokeTest::PresentCount();
+            if ( presentCount > presentsBeforeCapture && RenderSmokeTest::FrameCaptureDue( presentCount ) )
+            {
+                RenderSmokeTest::SaveFrameCapture( presentCount, CaptureSmokeScene( _context ) );
+            }
+        }
 
         if ( mainWindow )
         {
