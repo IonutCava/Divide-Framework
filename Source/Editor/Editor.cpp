@@ -3430,15 +3430,17 @@ namespace Divide
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
         // Outside Play a reload is an editor edit
-        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
-                                                       sgn,
-                                                       _simulationState != SimulationState::PLAYING ) )
+        const NodeLoadResult result = Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
+                                                                                sgn,
+                                                                                _simulationState != SimulationState::PLAYING );
+        string message;
+        switch ( result )
         {
-            showStatusMessage( Util::StringFormat( "Reloaded node [ {} ] from file!",
-                                                   sgn->name().c_str() ),
-                               Time::SecondsToMilliseconds<F32>( 3 ),
-                               false );
+            case NodeLoadResult::COMPLETE:        message = Util::StringFormat( "Reloaded node [ {} ] from file!", sgn->name() ); break;
+            case NodeLoadResult::COMPONENTS_ONLY: message = Util::StringFormat( "Reloaded only the components of [ {} ]: its file belongs to another node", sgn->name() ); break;
+            case NodeLoadResult::FAILED:          message = Util::StringFormat( "Couldn't read the file of [ {} ]", sgn->name() ); break;
         }
+        showStatusMessage( message, Time::SecondsToMilliseconds<F32>( 3 ), result != NodeLoadResult::COMPLETE );
     }
 
     void Editor::queueRemoveNode( const I64 nodeGUID )
