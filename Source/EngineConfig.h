@@ -318,12 +318,9 @@ namespace Decals
 
 namespace HeatHaze
 {
-    /// Volumes one view bends at once, the nearest first. Each costs a ray test on every pixel.
-    constexpr U32 MAX_VISIBLE_VOLUMES = 16u;
-    /// A volume that shifts the picture by less than this many pixels is not drawn
-    constexpr F32 MIN_VISIBLE_SHIFT_PIXELS = 0.25f;
-    /// Volumes closer than this many metres shift the picture as if they were this far away. Matches heatHaze.glsl
-    constexpr F32 MIN_SHIFT_DISTANCE = 1.f;
+    constexpr U32 MAX_VISIBLE_VOLUMES = 16u; ///< per view, the nearest first; each costs a ray test on every pixel
+    constexpr F32 MIN_VISIBLE_SHIFT_PIXELS = 0.25f; ///< volumes that shift the picture by less are not drawn
+    constexpr F32 MIN_SHIFT_DISTANCE = 1.f; ///< metres; closer volumes shift as if this far away. Matches heatHaze.glsl
     /// Bounds of the authored values: metres, metres per second and a fraction
     constexpr F32 MIN_SIZE = 0.01f;
     constexpr F32 MAX_SIZE = 1000.f;

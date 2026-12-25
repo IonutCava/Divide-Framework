@@ -62,8 +62,7 @@ namespace Divide::HeatHaze
                                          U16 viewportHeight,
                                          VisibleVolumes& volumesOut );
 
-    /// Smoke run measurements
-    struct Counters
+    struct Counters ///< smoke run measurements
     {
         std::atomic<U64> drawnFrames{ 0u };
         std::atomic<U64> skippedFrames{ 0u }; ///< the effect was on but no volume was in view

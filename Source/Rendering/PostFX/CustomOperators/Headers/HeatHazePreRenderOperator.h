@@ -30,8 +30,7 @@ class HeatHazePreRenderOperator final : public PreRenderOperator {
     [[nodiscard]] const Scene* activeScene() const;
 
    private:
-    /// All views are recorded before the first one is submitted, so each view's commands read their own copy
-    UniformDataSnapshots _viewUniforms{ Config::MAX_LOCAL_PLAYER_COUNT };
+    UniformDataSnapshots _viewUniforms{ Config::MAX_LOCAL_PLAYER_COUNT }; ///< one per view, recorded before any submit
     SamplerDescriptor _linearSampler{};
     SamplerDescriptor _nearestSampler{};
     Handle<ShaderProgram> _shader{ INVALID_HANDLE<ShaderProgram> };
