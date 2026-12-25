@@ -18,6 +18,8 @@ namespace Divide {
         constexpr F32 FILE_DIALOG_WIDTH = 45.f;
         constexpr F32 FILE_DIALOG_HEIGHT = 35.f;
 
+        constexpr const char* WINDOW_NAME = "Editor options";
+
         void SettingLabel( const char* label )
         {
             ImGui::AlignTextToFramePadding();
@@ -79,7 +81,7 @@ namespace Divide {
 
         Util::CenterNextWindow( ImGuiCond_Appearing );
         ImGui::SetNextWindowSize( ImVec2( ImGui::GetFontSize() * WINDOW_WIDTH, 0.f ) );
-        if (!ImGui::Begin("Editor options", nullptr, flags))
+        if (!ImGui::Begin(WINDOW_NAME, nullptr, flags))
         {
             ImGui::End();
             return;
@@ -118,6 +120,11 @@ namespace Divide {
             if (_fileOpenDialog.hasUserJustCancelledDialog())
             {
                 _openDialog = false;
+            }
+
+            if (!_openDialog)
+            {
+                ImGui::SetWindowFocus(WINDOW_NAME);
             }
         }
     }
@@ -285,7 +292,8 @@ namespace Divide {
         }
 
         ImGui::SameLine();
-        const bool save = Util::ConfirmButton( ICON_FK_FLOPPY_O " Save", buttonSize );
+        const bool enterPressed = !_openDialog && !ImGui::GetIO().NavVisible && (ImGui::Shortcut( ImGuiKey_Enter ) || ImGui::Shortcut( ImGuiKey_KeypadEnter ));
+        const bool save = Util::ConfirmButton( ICON_FK_FLOPPY_O " Save", buttonSize ) || enterPressed;
         ImGui::SetItemDefaultFocus();
         if ( save )
         {
