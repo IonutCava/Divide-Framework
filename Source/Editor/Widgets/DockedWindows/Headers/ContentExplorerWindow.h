@@ -83,6 +83,12 @@ namespace Divide {
         vector<Directory_uptr> _children;
     };
 
+    struct FileSearchResult
+    {
+        const Directory* _directory = nullptr;
+        const File* _file = nullptr;
+    };
+
     class ContentExplorerWindow final : public DockedWindow {
     public:
         ContentExplorerWindow(Editor& parent, const Descriptor& descriptor);
@@ -94,7 +100,11 @@ namespace Divide {
 
     private:
         void getDirectoryStructureForPath(const ResourcePath& directoryPath, Directory& directoryOut) const;
-        void printDirectoryStructure(const Directory& dir, bool open) const;
+        void printDirectoryStructure(const Directory& dir, bool open);
+
+        void refresh();
+        void search();
+        void searchDirectory( const Directory& dir );
 
         Handle<Texture> getTextureForPath(const ResourcePath& texturePath, std::string_view textureName) const;
         Handle<Mesh> getModelForPath(const ResourcePath& modelPath, std::string_view modelName) const;
@@ -105,8 +115,12 @@ namespace Divide {
         Handle<Texture> _soundIcon = INVALID_HANDLE<Texture>;
         std::array<Handle<Texture>, to_base(GeometryFormat::COUNT) + 1> _geometryIcons = {};
         std::array<string, to_base(GeometryFormat::COUNT) + 1> _geometryIconNames = {};
-        mutable const Directory* _selectedDir = nullptr;
+        ImGuiTextFilter _filter;
+        const Directory* _selectedDir = nullptr;
+        const Directory* _dirToExpand = nullptr;
         vector<Directory> _currentDirectories;
+        vector<FileSearchResult> _searchResults;
+        size_t _matchCount = 0u;
 
         hashMap<size_t, Handle<Texture>> _loadedTextures;
 

@@ -3,6 +3,7 @@
 #include "Headers/ContentExplorerWindow.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/PlatformContext.h"
@@ -13,11 +14,14 @@
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 
+#include <IconsForkAwesome.h>
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
 
 namespace Divide {
     namespace {
+        constexpr size_t MAX_SEARCH_RESULTS = 200u;
+
         constexpr const char* g_extensions[] = {
             "glsl", "cmn", "frag", "vert", "cmp", "geom", "tesc", "tese",  //Shaders
             "ogg", "wav", //Sounds
@@ -73,6 +77,25 @@ namespace Divide {
 
             return false;
         }
+
+        const Directory* FindDirectory( const Directory& dir, const ResourcePath& path )
+        {
+            if ( dir._path == path )
+            {
+                return &dir;
+            }
+
+            for ( const Directory_uptr& child : dir._children )
+            {
+                const Directory* match = FindDirectory( *child, path );
+                if ( match != nullptr )
+                {
+                    return match;
+                }
+            }
+
+            return nullptr;
+        }
     }
 
     ContentExplorerWindow::ContentExplorerWindow(Editor& parent, const Descriptor& descriptor)
@@ -98,15 +121,7 @@ namespace Divide {
 
     void ContentExplorerWindow::init()
     {
-        _currentDirectories.resize(2);
-
-        getDirectoryStructureForPath(Paths::g_assetsLocation, _currentDirectories[0]);
-        _currentDirectories[0]._name = Paths::g_assetsLocation;
-        _currentDirectories[0]._label = _currentDirectories[0]._name.string();
-
-        getDirectoryStructureForPath(Paths::g_xmlDataLocation, _currentDirectories[1]);
-        _currentDirectories[1]._name = Paths::g_xmlDataLocation;
-        _currentDirectories[1]._label = _currentDirectories[1]._name.string();
+        refresh();
 
         _fileIcon   = getTextureForPath(Paths::g_iconsPath, "file_icon.png");
         _soundIcon  = getTextureForPath( Paths::g_iconsPath, "sound_icon.png");
@@ -128,6 +143,71 @@ namespace Divide {
         for (U8 i = 0u; i < to_U8(GeometryFormat::COUNT) + 1u; ++i)
         {
             _geometryIcons[i] = getTextureForPath(Paths::g_iconsPath, _geometryIconNames[i]);
+        }
+    }
+
+    void ContentExplorerWindow::refresh()
+    {
+        const ResourcePath selectedPath = _selectedDir != nullptr ? _selectedDir->_path : Paths::g_assetsLocation;
+
+        _selectedDir = nullptr;
+        _dirToExpand = nullptr;
+        _currentDirectories.clear();
+        _currentDirectories.resize(2);
+
+        getDirectoryStructureForPath(Paths::g_assetsLocation, _currentDirectories[0]);
+        _currentDirectories[0]._name = Paths::g_assetsLocation;
+        _currentDirectories[0]._label = _currentDirectories[0]._name.string();
+
+        getDirectoryStructureForPath(Paths::g_xmlDataLocation, _currentDirectories[1]);
+        _currentDirectories[1]._name = Paths::g_xmlDataLocation;
+        _currentDirectories[1]._label = _currentDirectories[1]._name.string();
+
+        for ( const Directory& dir : _currentDirectories )
+        {
+            if ( _selectedDir == nullptr )
+            {
+                _selectedDir = FindDirectory( dir, selectedPath );
+            }
+        }
+        if ( _selectedDir == nullptr )
+        {
+            _selectedDir = &_currentDirectories[0];
+        }
+
+        search();
+    }
+
+    void ContentExplorerWindow::search()
+    {
+        _matchCount = 0u;
+        _searchResults.clear();
+        if ( _filter.IsActive() )
+        {
+            for ( const Directory& dir : _currentDirectories )
+            {
+                searchDirectory( dir );
+            }
+        }
+    }
+
+    void ContentExplorerWindow::searchDirectory( const Directory& dir )
+    {
+        for ( const File& file : dir._files )
+        {
+            if ( _filter.PassFilter( file._path.string().c_str() ) )
+            {
+                ++_matchCount;
+                if ( _searchResults.size() < MAX_SEARCH_RESULTS )
+                {
+                    _searchResults.push_back( { &dir, &file } );
+                }
+            }
+        }
+
+        for ( const Directory_uptr& child : dir._children )
+        {
+            searchDirectory( *child );
         }
     }
 
@@ -180,20 +260,38 @@ namespace Divide {
         }
     }
 
-    void ContentExplorerWindow::printDirectoryStructure(const Directory& dir, const bool open) const
+    void ContentExplorerWindow::printDirectoryStructure(const Directory& dir, const bool open)
     {
-        ImGuiTreeNodeFlags nodeFlags = (open ? ImGuiTreeNodeFlags_DefaultOpen : 0);
+        ImGuiTreeNodeFlags nodeFlags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth;
+        if ( open )
+        {
+            nodeFlags |= ImGuiTreeNodeFlags_DefaultOpen;
+        }
+        if ( _selectedDir == &dir && !_filter.IsActive() )
+        {
+            nodeFlags |= ImGuiTreeNodeFlags_Selected;
+        }
 
         if (dir._children.empty()) {
             nodeFlags |= ImGuiTreeNodeFlags_Leaf | ImGuiTreeNodeFlags_NoTreePushOnOpen;
         }
 
-        if (ImGui::TreeNodeEx(dir._label.c_str(), nodeFlags))
+        if ( _dirToExpand == &dir )
         {
-            if (ImGui::IsItemClicked() || ImGui::IsItemToggledOpen()) {
-                _selectedDir = &dir;
-            }
+            ImGui::SetNextItemOpen( true );
+            _dirToExpand = nullptr;
+        }
 
+        const bool nodeOpen = ImGui::TreeNodeEx( dir._label.c_str(), nodeFlags );
+        if ( ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen() )
+        {
+            _selectedDir = &dir;
+            _filter.Clear();
+            search();
+        }
+
+        if ( nodeOpen )
+        {
             for (const auto& childDirectory : dir._children) {
                 printDirectoryStructure(*childDirectory, false);
             }
@@ -253,6 +351,29 @@ namespace Divide {
         const ImVec2 uv0{ 0.f, flipImages ? 1.f : 0.f };
         const ImVec2 uv1{ 1.f, flipImages ? 0.f : 1.f };
 
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted( ICON_FK_SEARCH );
+        ImGui::SameLine();
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 refreshWidth = ImGui::CalcTextSize( ICON_FK_REFRESH ).x + 2.f * style.FramePadding.x;
+        if ( Util::DrawTextFilter( _filter, "##FindFile", std::max( 1.f, ImGui::GetContentRegionAvail().x - refreshWidth - style.ItemSpacing.x ) ) )
+        {
+            search();
+        }
+        if ( ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "Find files in all folders" );
+        }
+        ImGui::SameLine();
+        if ( ImGui::Button( ICON_FK_REFRESH "##RefreshFiles" ) )
+        {
+            refresh();
+        }
+        if ( ImGui::IsItemHovered() )
+        {
+            ImGui::SetTooltip( "Read the folders from disk again" );
+        }
+
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
 
         {
@@ -270,27 +391,58 @@ namespace Divide {
 
             if (_selectedDir != nullptr)
             {
+                const bool searching = _filter.IsActive();
+                const size_t folderCount = searching ? 0u : _selectedDir->_children.size();
+                const size_t fileCount = searching ? _searchResults.size() : _selectedDir->_files.size();
+                if ( folderCount + fileCount == 0u )
+                {
+                    ImGui::TextDisabled( searching ? "No files found" : "This folder is empty" );
+                }
+                else if ( searching && _matchCount > fileCount )
+                {
+                    ImGui::TextDisabled( "Showing the first %zu of %zu files", fileCount, _matchCount );
+                }
+
                 const I32 fittingColumns = std::max( 1, to_I32( ImGui::GetContentRegionAvail().x / (ImGui::GetFontSize() * 8.f) ) );
-                ImGui::Columns( std::clamp( to_I32( _selectedDir->_files.size() ), 1, fittingColumns ) );
+                ImGui::Columns( std::clamp( to_I32( folderCount + fileCount ), 1, fittingColumns ) );
                 bool lockTextureQueue = false;
 
-                size_t imageButtonIndex = 0u;
-                for (const auto& file : _selectedDir->_files)
+                const Directory* clickedFolder = nullptr;
+                for ( size_t i = 0u; i < folderCount; ++i )
                 {
+                    const Directory& folder = *_selectedDir->_children[i];
+                    ImGui::PushID( &folder );
+                    ImGui::PushFont( nullptr, buttonSize * 0.5f );
+                    const bool clicked = ImGui::Button( ICON_FK_FOLDER, ImVec2( buttonSize, buttonSize ) );
+                    ImGui::PopFont();
+                    if ( clicked )
+                    {
+                        clickedFolder = &folder;
+                    }
+                    ImGui::TextUnformatted( folder._label.c_str() );
+                    ImGui::PopID();
+                    ImGui::NextColumn();
+                }
+
+                size_t imageButtonIndex = 0u;
+                for ( size_t i = 0u; i < fileCount; ++i )
+                {
+                    const Directory& dir = searching ? *_searchResults[i]._directory : *_selectedDir;
+                    const File& file = searching ? *_searchResults[i]._file : _selectedDir->_files[i];
                     Handle<Texture> tex = INVALID_HANDLE<Texture>;
                     { // Textures
                         for (const char* extension : g_imageExtensions)
                         {
                             if (Util::CompareIgnoreCase(file._extension.c_str(), extension))
                             {
-                                const string path = (_selectedDir->_path / file._path).string();
+                                const string path = (dir._path / file._path).string();
 
                                 const auto it = _loadedTextures.find(_ID(path));
                                 if (it == std::cend(_loadedTextures) || it->second == INVALID_HANDLE<Texture>)
                                 {
-                                    if (!_textureLoadQueueLocked)
+                                    if (!_textureLoadQueueLocked && ImGui::IsRectVisible( ImVec2( buttonSize, buttonSize ) ))
                                     {
-                                        _textureLoadQueue.push(EditorFileEntry(_selectedDir->_path, file));
+                                        _textureLoadQueue.push(EditorFileEntry(dir._path, file));
                                         lockTextureQueue = true;
                                     }
                                 }
@@ -303,7 +455,7 @@ namespace Divide {
                         }
                     }
 
-                    ImGui::PushID( _selectedDir->_path.fileSystemPath().c_str() );
+                    ImGui::PushID( dir._path.fileSystemPath().c_str() );
 
                     const GeometryFormat format = tex != INVALID_HANDLE<Texture> ? GeometryFormat::COUNT : GetGeometryFormatForExtension(file._extension.c_str());
 
@@ -330,9 +482,10 @@ namespace Divide {
 
                         const bool modifierPressed = imguiContext.IO.KeyShift;
                         const ImVec4 bgColour(modifierPressed ? 1.f : 0.f, 0.f, 0.f, modifierPressed ? 1.f : 0.f);
-                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1)))
+                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1)) &&
+                            imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u)
                         {
-                            const Handle<Mesh> spawnMesh = getModelForPath(_selectedDir->_path, file._path.string());
+                            const Handle<Mesh> spawnMesh = getModelForPath(dir._path, file._path.string());
                             if ( spawnMesh == INVALID_HANDLE<Mesh>)
                             {
                                 Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't load specified mesh!", Time::SecondsToMilliseconds<F32>(3), true);
@@ -348,7 +501,7 @@ namespace Divide {
                         hasTooltip = true;
                         if (ImGui::IsItemHovered())
                         {
-                            ImGui::SetTooltip("Hold down [Shift] to spawn directly at the camera position");
+                            ImGui::SetTooltip("Double-click to add to the scene\nHold [Shift] as well to add it at the camera position without asking");
                         }
                     }
                     else if (isSoundFile(file._extension.c_str()))
@@ -368,7 +521,7 @@ namespace Divide {
 
                         if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(_shaderIcon)->resourceName(), imageButtonIndex++).c_str(), to_TexID(_shaderIcon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
                         {
-                            openFileInEditor(_selectedDir->_path, file);
+                            openFileInEditor(dir._path, file);
                         }
                     }
                     else
@@ -379,7 +532,7 @@ namespace Divide {
 
                         if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(_fileIcon)->resourceName(), imageButtonIndex++).c_str(), to_TexID(_fileIcon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
                         {
-                            openFileInEditor( _selectedDir->_path, file);
+                            openFileInEditor( dir._path, file);
                         }
                     }
 
@@ -392,6 +545,10 @@ namespace Divide {
                     }
 
                     ImGui::Text( pathString.c_str() );
+                    if ( searching && ImGui::IsItemHovered() )
+                    {
+                        ImGui::SetTooltip( "%s", dir._path.string().c_str() );
+                    }
 
                     ImGui::PopID();
                     ImGui::NextColumn();
@@ -399,6 +556,12 @@ namespace Divide {
                     {
                         _textureLoadQueueLocked = true;
                     }
+                }
+
+                if ( clickedFolder != nullptr )
+                {
+                    _dirToExpand = _selectedDir;
+                    _selectedDir = clickedFolder;
                 }
             }
             ImGui::EndChild();
