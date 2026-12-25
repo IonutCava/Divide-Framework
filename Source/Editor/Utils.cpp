@@ -790,9 +790,9 @@ namespace Divide
 
         ScalarText FormatScalar( const ImGuiDataType dataType, const void* data, const char* format )
         {
-            ScalarText text{};
-            ImGui::DataTypeFormatString( text.data(), to_I32( text.size() ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
-            return text;
+            ScalarText ret{};
+            ImGui::DataTypeFormatString( ret._text, to_I32( std::size( ret._text ) ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
+            return ret;
         }
 
         const char* GetFormat( ImGuiDataType dataType, const char* input, const bool hex )
@@ -932,7 +932,7 @@ namespace Divide
                           const ImGuiInputTextFlags flags )
         {
             const F32 stepButtonsWidth = step != nullptr ? (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x) * 2.f : 0.f;
-            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() - stepButtonsWidth );
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format )._text, ImGui::CalcItemWidth() - stepButtonsWidth );
             return ImGui::InputScalar( label,    //label
                                        dataType, //data_type
                                        data,     //p_data
@@ -1014,7 +1014,7 @@ namespace Divide
                          const char* format,
                          const ImGuiSliderFlags flags )
         {
-            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format )._text, ImGui::CalcItemWidth() );
             return ImGui::DragScalar( label,    //label
                                       dataType, //data_type
                                       data,     //p_data
@@ -1033,7 +1033,7 @@ namespace Divide
                            const char* format,
                            const ImGuiSliderFlags flags )
         {
-            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format )._text, ImGui::CalcItemWidth() );
             return ImGui::SliderScalar( label,    //label
                                         dataType, //data_type
                                         data,     //p_data

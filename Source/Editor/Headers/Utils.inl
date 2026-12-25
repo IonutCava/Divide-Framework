@@ -160,7 +160,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Reset to %s", FormatScalar(data_type, &resetValue, format).data());
+        ImGui::SetTooltip("Reset to %s", FormatScalar(data_type, &resetValue, format)._text);
     }
 
     ImGui::SameLine();
@@ -530,7 +530,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
                     matrixText.append(" ");
                 }
 
-                matrixText.append(FormatScalar(data_type, &row[j], parsedFormat).data());
+                matrixText.append(FormatScalar(data_type, &row[j], parsedFormat)._text);
                 if (j < num_rows - 1)
                 {
                     matrixText.append("  ");
