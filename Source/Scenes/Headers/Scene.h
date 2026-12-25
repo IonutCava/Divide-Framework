@@ -401,7 +401,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] virtual bool saveXML(const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
-        [[nodiscard]] bool         loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
+        [[nodiscard]] NodeLoadResult loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
         [[nodiscard]] virtual bool loadXML();
 
         [[nodiscard]] virtual bool load();
@@ -652,7 +652,7 @@ class SceneLoadSave {
         return scene->saveNodeToXML(node);
     }
 
-    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
+    static NodeLoadResult loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
         return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     

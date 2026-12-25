@@ -1147,7 +1147,7 @@ namespace Divide
         return saved;
     }
 
-    bool ProjectManager::loadNode( SceneGraphNode* targetNode, const bool rebaseDefault )
+    NodeLoadResult ProjectManager::loadNode( SceneGraphNode* targetNode, const bool rebaseDefault )
     {
         // A scene save can still be writing the same file
         waitForSaveTask();
@@ -1578,7 +1578,7 @@ namespace Divide
         return Attorney::SceneLoadSave::saveNodeToXML( activeScene, node );
     }
 
-    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, const bool rebaseDefault )
+    NodeLoadResult LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, const bool rebaseDefault )
     {
         return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node, rebaseDefault );
     }

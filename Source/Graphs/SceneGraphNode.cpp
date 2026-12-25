@@ -1607,7 +1607,7 @@ void SceneGraphNode::saveChildSnapshots(const ResourcePath& sceneLocation, const
     }
 }
 
-bool SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut )
+NodeLoadResult SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut )
 {
     transformLoadedOut = false;
 
@@ -1617,15 +1617,30 @@ bool SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, bool& trans
     XML::Document document;
     if ( !XML::readXML( savePath, document ) )
     {
-        return false;
+        return NodeLoadResult::FAILED;
     }
 
-    loadFromXML( document.root() );
+    const XML::Node root      = document.root();
+    SceneNode&      sceneNode = getNode();
+    NodeLoadResult  result    = NodeLoadResult::COMPLETE;
+    if ( serialize() && sceneNode.type() != SceneNodeType::TYPE_PARTICLE_EMITTER )
+    {
+        if ( sceneNode.matchesXML( root ) )
+        {
+            sceneNode.loadFromXML( root );
+        }
+        else
+        {
+            Console::errorfn( "The file of scene node {} was saved for another type of node or another model. Only its components were loaded", name().c_str() );
+            result = NodeLoadResult::COMPONENTS_ONLY;
+        }
+    }
+    loadFromXML( root );
     // Same guard as EditorComponent::loadFromXML: an empty component element loads nothing
     transformLoadedOut =
         serialize() && get<TransformComponent>() != nullptr &&
-        document.root().child( TypeUtil::ComponentTypeToString( ComponentType::TRANSFORM ) ).firstChild().valid();
-    return true;
+        root.child( TypeUtil::ComponentTypeToString( ComponentType::TRANSFORM ) ).firstChild().valid();
+    return result;
 }
 
 void SceneGraphNode::loadFromXML(const XML::Node& pt)
