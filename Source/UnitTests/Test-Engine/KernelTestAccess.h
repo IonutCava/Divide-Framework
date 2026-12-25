@@ -65,7 +65,7 @@ namespace Divide::Attorney
             return managerInOut.saveNode( &node );
         }
 
-        [[nodiscard]] static bool LoadNode( ProjectManager& managerInOut, SceneGraphNode& nodeInOut )
+        [[nodiscard]] static NodeLoadResult LoadNode( ProjectManager& managerInOut, SceneGraphNode& nodeInOut )
         {
             return managerInOut.loadNode( &nodeInOut, false );
         }
