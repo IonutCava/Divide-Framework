@@ -371,6 +371,17 @@ namespace Divide
 
         _editorComponent->registerField( MOV( shorelineWidthField ) );
 
+        EditorComponentField wetShoreHeightField = {};
+        wetShoreHeightField._name = "Wet shore height";
+        wetShoreHeightField._tooltip = "Height above the water, in metres, up to which the ground is wet. 0 keeps the shore dry";
+        wetShoreHeightField._data = &_wetShoreHeight;
+        wetShoreHeightField._range = { 0.f, Config::Water::MAX_WET_SHORE_HEIGHT };
+        wetShoreHeightField._type = EditorComponentFieldType::PUSH_TYPE;
+        wetShoreHeightField._readOnly = false;
+        wetShoreHeightField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( wetShoreHeightField ) );
+
         EditorComponentField foamWidthField = {};
         foamWidthField._name = "Foam width";
         foamWidthField._tooltip = "Depth of water, in metres, at which the foam around anything touching the surface fades out";
@@ -438,7 +449,7 @@ namespace Divide
         _editorComponent->onChangedCbk( [this, ctx]( const std::string_view field ) noexcept
         {
             onEditorChange( field );
-            if ( field == "Shoreline width" || field == "Dimensions" )
+            if ( field == "Shoreline width" || field == "Wet shore height" || field == "Dimensions" )
             {
                 auto& sMgr = ctx->kernel().projectManager();
                 if ( sMgr != nullptr && sMgr->activeProject() != nullptr )
@@ -806,7 +817,7 @@ namespace Divide
 
         dataOut = WaterBodyData
         {
-            ._positionW = sgn->get<TransformComponent>()->getWorldPosition(),
+            ._positionW = float4{ sgn->get<TransformComponent>()->getWorldPosition(), wetShoreHeight() },
             ._extents = { to_F32( _dimensions.width ), to_F32( _dimensions.depth ),
                           to_F32( _dimensions.height ), shorelineWidth() }
         };

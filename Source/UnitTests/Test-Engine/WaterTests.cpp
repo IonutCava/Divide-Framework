@@ -262,6 +262,37 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Shoreline__width" ) == Catch::Approx( 1.5f ) );
     }
 
+    TEST_CASE( "The shore is wettest at the waterline", "[water][render_smoke]" )
+    {
+        CHECK( SHORE_WETNESS( 10.f, 9.f, 0.2f ) == 1.f );
+        CHECK( SHORE_WETNESS( 10.f, 10.f, 0.2f ) == 1.f );
+        CHECK( SHORE_WETNESS( 10.f, 10.2f, 0.2f ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+
+        CHECK( SHORE_DARKENING( 10.f, 10.f, 0.2f ) == 1.f );
+        CHECK( SHORE_DARKENING( 10.f, 10.f - SHORE_DARKENING_DEPTH, 0.2f ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+        CHECK( SHORE_DARKENING( 10.f, 10.2f, 0.2f ) == Catch::Approx( 0.f ).margin( 1e-5f ) );
+    }
+
+    TEST_CASE( "A water plane keeps the height of its wet shore", "[water][scene_loading][render_smoke]" )
+    {
+        platformInitRunListener::PlatformInit();
+        Application app;
+        PlatformContext context{ app };
+        ResourceDescriptor<WaterPlane> descriptor{ "water_wet_shore_test" };
+        WaterPlane water{ descriptor };
+        Attorney::WaterPlaneTestAccess::PostLoad( water, context );
+
+        XML::Document input;
+        UnitTests::PutXML( input.root(), "WATER.Wet__shore__height", 0.f );
+        water.loadFromXML( input.root() );
+        CHECK( water.wetShoreHeight() == 0.f );
+
+        XML::Document saved;
+        water.wetShoreHeight( 0.25f );
+        water.saveToXML( saved.root() );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Wet__shore__height" ) == Catch::Approx( 0.25f ) );
+    }
+
     TEST_CASE( "Water foam settings serialize", "[water][scene_loading][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();

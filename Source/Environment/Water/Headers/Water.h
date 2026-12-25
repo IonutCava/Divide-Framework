@@ -85,6 +85,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_R(F32, refrPlaneOffset, 0.0f);
     PROPERTY_RW(F32, specularShininess, 200.f);
     PROPERTY_RW(F32, shorelineWidth, 0.75f);
+    PROPERTY_RW(F32, wetShoreHeight, 0.2f); ///< Height above the water, in metres, up to which the ground is wet. 0 keeps the shore dry
     /// Depth of water, in metres, at which the foam around anything touching the surface fades out
     PROPERTY_RW(F32, foamWidth, 0.5f);
     /// 0 disables the foam

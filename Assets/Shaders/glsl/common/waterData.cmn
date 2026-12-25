@@ -4,6 +4,7 @@
 #define _WATER_DATA_CMN_
 
 #include "underwaterBlend.cmn"
+#include "valueNoise.cmn"
 
 bool IsWithinWaterFootprint(in WaterBodyData data, in vec3 vertexW)
 {
@@ -51,5 +52,45 @@ vec2 GetWaterDetails(in vec3 vertexW, in float defaultShoreWidth, in float shall
     }
 
     return Saturate(vec2(blendWeight, shallowFactor));
+}
+
+#define SHORE_WET_LEAST_REACH 0.25f // Share of the wet height that every stretch of shore reaches
+
+// How far above the water the ground is wet at a place on the shore
+float GetWetShoreReach( in float wetHeight, in vec2 positionXZ )
+{
+    const float unevenness = 0.65f * valueNoise( positionXZ * 0.45f ) + 0.35f * valueNoise( positionXZ.yx * 1.7f );
+    return wetHeight * mix( SHORE_WET_LEAST_REACH, 1.f, smoothstep( 0.25f, 0.75f, unevenness ) );
+}
+
+// x = how wet the lake bed's sand is (always 1 without a wet shore), y = how much the ground around the waterline darkens
+vec2 GetShoreWetness( in vec3 vertexW )
+{
+    vec2 wetness = vec2( 0.f );
+    bool hasWetShore = false;
+    for ( int i = 0; i < GLOBAL_WATER_BODIES_COUNT; ++i )
+    {
+        const WaterBodyData data = dvd_waterEntities[i];
+        const float surfaceY = data.positionW.y;
+        if ( vertexW.y < surfaceY - data.extents.y || !IsWithinWaterFootprint( data, vertexW ) )
+        {
+            continue;
+        }
+
+        const float wetHeight = data.positionW.w;
+        if ( wetHeight <= 0.f )
+        {
+            wetness.x = max( wetness.x, step( vertexW.y, surfaceY ) );
+            continue;
+        }
+
+        hasWetShore = true;
+        if ( vertexW.y < surfaceY + wetHeight )
+        {
+            const float reach = vertexW.y > surfaceY ? GetWetShoreReach( wetHeight, vertexW.xz ) : wetHeight; // Under water the reach has no effect
+            wetness = max( wetness, vec2( SHORE_WETNESS( surfaceY, vertexW.y, reach ), SHORE_DARKENING( surfaceY, vertexW.y, reach ) ) );
+        }
+    }
+    return hasWetShore ? wetness : vec2( 1.f, 0.f );
 }
 #endif //_WATER_DATA_CMN_
