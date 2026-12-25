@@ -9,8 +9,6 @@
 
 #include <IconsForkAwesome.h>
 
-#include <imgui_stdlib.h>
-
 namespace Divide {
     EditorOptionsWindow::EditorOptionsWindow(PlatformContext& context)
         : PlatformContextComponent(context),
@@ -56,21 +54,21 @@ namespace Divide {
         F32 axisWidth = _context.editor().infiniteGridAxisWidth();
         ImGui::Text(ICON_FK_PLUS_SQUARE_O);
         ImGui::SameLine();
-        if (ImGui::SliderFloat("Grid axis width", &axisWidth, 0.01f, 10.0f, "%.3f"))
+        if (Util::SliderFloat("Grid axis width", &axisWidth, 0.01f, 10.0f, "%.3f"))
         {
             _context.editor().infiniteGridAxisWidth(axisWidth);
         }
 
         ImGui::SameLine();
         F32 gridLineWidth = 10.1f - _context.editor().infiniteGridScale();
-        if (ImGui::SliderFloat("Grid scale", &gridLineWidth, 1.f, 10.f, "%.3f"))
+        if (Util::SliderFloat("Grid scale", &gridLineWidth, 1.f, 10.f, "%.3f"))
         {
             _context.editor().infiniteGridScale(10.1f - gridLineWidth);
         }
 
         const I32 crtThemeIdx = Attorney::EditorOptionsWindow::getTheme(_context.editor());
         I32 selection = crtThemeIdx;
-        if (ImGui::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
+        if (Util::Combo("Editor Theme", &selection, EditorTheme::NAMES.data(), EditorTheme::COUNT))
         {
             Attorney::EditorOptionsWindow::setTheme(_context.editor(), selection);
 
@@ -93,7 +91,7 @@ namespace Divide {
 
         const ImGuiStyle& style = ImGui::GetStyle();
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("200%").x + style.FramePadding.x * 2.f + ImGui::GetFrameHeight());
-        if (ImGui::BeginCombo("UI scale", scalePreview, ImGuiComboFlags_HeightLarge))
+        if (Util::BeginCombo("UI scale", scalePreview, ImGuiComboFlags_HeightLarge))
         {
             for (size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i)
             {
@@ -121,7 +119,7 @@ namespace Divide {
         ImGui::Separator();
 
         ImGui::Text( "Text Editor:" ); ImGui::SameLine();
-        if (ImGui::InputText("##Text Editor:", &_externalTextEditorPathDraft, ImGuiInputTextFlags_ReadOnly))
+        if (Util::InputText("##Text Editor:", _externalTextEditorPathDraft.data(), _externalTextEditorPathDraft.size() + 1u, ImGuiInputTextFlags_ReadOnly))
         {
         }
 

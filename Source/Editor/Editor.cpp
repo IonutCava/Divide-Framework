@@ -2817,11 +2817,11 @@ namespace Divide
                 U32 minLayers = 0u;
                 ImGui::Text( "Layer: " );
                 ImGui::SameLine();
-                ImGui::SliderScalar( "##modalTextureLayerSelect",
-                                     ImGuiDataType_U32,
-                                     &g_modalTextureData._arrayLayer,
-                                     &minLayers,
-                                     &maxLayers );
+                Util::SliderScalar( "##modalTextureLayerSelect",
+                                    ImGuiDataType_U32,
+                                    &g_modalTextureData._arrayLayer,
+                                    &minLayers,
+                                    &maxLayers );
             }
             U16 maxMip = texPtr->mipCount();
             if ( maxMip > 1u )
@@ -2830,11 +2830,11 @@ namespace Divide
                 U16 minMip = 0u;
                 ImGui::Text( "Mip: " );
                 ImGui::SameLine();
-                ImGui::SliderScalar( "##modalTextureMipSelect",
-                                     ImGuiDataType_U16,
-                                     &g_modalTextureData._mip,
-                                     &minMip,
-                                     &maxMip );
+                Util::SliderScalar( "##modalTextureMipSelect",
+                                    ImGuiDataType_U16,
+                                    &g_modalTextureData._mip,
+                                    &minMip,
+                                    &maxMip );
             }
 
             const bool nonDefaultColours = g_modalTextureData._isDepthTexture || !state[0] || !state[1] || !state[2] || !state[3] || g_modalTextureData._flip || isArray;
@@ -2969,14 +2969,20 @@ namespace Divide
             ImGui::Text( "Scale:" ); ImGui::SameLine();
             if ( uniformScaling )
             {
-                if ( ImGui::InputFloat("##Scale:", &modelSpawn.transform._scale.x, 0.f, 0.f, "%.5f") )
+                if ( Util::InputFloat("##Scale:", &modelSpawn.transform._scale.x, 0.f, 0.f, "%.5f") )
                 {
                     modelSpawn.transform._scale.set(std::max(modelSpawn.transform._scale.x, EPSILON_F32));
                 }
             }
             else
             {
-                if ( ImGui::InputFloat3( "##Scale:", modelSpawn.transform._scale._v, "%.5f" ) )
+                if ( Util::InputScalarN( "##Scale:",                     //label
+                                         ImGuiDataType_Float,            //dataType
+                                         modelSpawn.transform._scale._v, //data
+                                         3,                              //components
+                                         nullptr,                        //step
+                                         nullptr,                        //stepFast
+                                         "%.5f" ) )                      //format
                 {
                     modelSpawn.transform._scale = Max(modelSpawn.transform._scale, VECTOR3_EPSILON);
                 }
@@ -2986,18 +2992,18 @@ namespace Divide
             }
 
             ImGui::Text( "Position:" ); ImGui::SameLine();
-            if ( ImGui::InputFloat3( "##Position:", modelSpawn.transform._translation._v ) )
+            if ( Util::InputScalarN( "##Position:", ImGuiDataType_Float, modelSpawn.transform._translation._v, 3 ) )
             {
             }
 
             vec3<Angle::DEGREES_F> rotation = Angle::to_DEGREES(modelSpawn.transform._orientation.getEuler());
             ImGui::Text( "Rotation (euler):" ); ImGui::SameLine();
-            if ( ImGui::InputFloat3( "##Rotation (euler):", &rotation.x.value ) )
+            if ( Util::InputScalarN( "##Rotation (euler):", ImGuiDataType_Float, &rotation.x.value, 3 ) )
             {
                 modelSpawn.transform._orientation.fromEuler(Angle::to_RADIANS(rotation));
             }
             ImGui::Text( "Name:" ); ImGui::SameLine();
-            if ( ImGui::InputText( "##Name:",
+            if ( Util::InputText( "##Name:",
                                    inputBuf,
                                    IM_ARRAYSIZE( inputBuf ),
                                    ImGuiInputTextFlags_EnterReturnsTrue ) )

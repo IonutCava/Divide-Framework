@@ -368,7 +368,7 @@ namespace Divide {
         ImGui::PushID("GraphSearchFilter");
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 visibilityToggleWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(ICON_FK_EYE).x;
-        _filter.Draw("##FindNode", std::max(1.f, ImGui::GetContentRegionAvail().x - visibilityToggleWidth - style.ItemSpacing.x));
+        Util::DrawTextFilter(_filter, "##FindNode", std::max(1.f, ImGui::GetContentRegionAvail().x - visibilityToggleWidth - style.ItemSpacing.x));
         if (ImGui::IsItemHovered())
         {
             ImGui::SetTooltip("Find node");
@@ -687,7 +687,7 @@ namespace Divide {
             const F32 speedWidth = std::max(1.f, ImGui::GetContentRegionAvail().x - resetWidth - style.ItemSpacing.x);
             const bool showSteps = speedWidth >= ImGui::GetFrameHeight() * 2.f + ImGui::CalcTextSize("0.00").x + style.ItemInnerSpacing.x * 2.f;
             ImGui::SetNextItemWidth(speedWidth);
-            const bool entered = ImGui::InputFloat("##SimulationSpeed", &simSpeed, showSteps ? 0.1f : 0.f, showSteps ? 1.0f : 0.f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool entered = Util::InputFloat("##SimulationSpeed", &simSpeed, showSteps ? 0.1f : 0.f, showSteps ? 1.0f : 0.f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue);
             const bool committed = entered || ImGui::IsItemDeactivatedAfterEdit();
             if (ImGui::IsItemHovered())
             {
@@ -725,8 +725,8 @@ namespace Divide {
             constexpr U8 maxHour = 23u;
             constexpr U8 maxMinute = 59u;
 
-            const bool hourChanged = ImGui::SliderScalar("Hour", ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
-            const bool minutesChanged = ImGui::SliderScalar("Minute", ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
+            const bool hourChanged = Util::SliderScalar("Hour", ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
+            const bool minutesChanged = Util::SliderScalar("Minute", ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
             if (hourChanged || minutesChanged)
             {
                 activeScene->setTimeOfDay(time);
@@ -736,22 +736,22 @@ namespace Divide {
             constexpr U8 minDate = 1u;
             constexpr U8 maxDay = 31u;
             constexpr U8 maxMonth = 12u;
-            const bool dayChanged = ImGui::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
-            const bool monthChanged = ImGui::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
+            const bool dayChanged = Util::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
+            const bool monthChanged = Util::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
             if (dayChanged || monthChanged)
             {
                 activeScene->setSunDate(date);
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
             F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
-            if (ImGui::InputFloat("Time factor", &timeFactor))
+            if (Util::InputFloat("Time factor", &timeFactor))
             {
                 activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
             }
 
             ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
-            const bool latitudeChanged = ImGui::SliderFloat("Latitude", &location._latitude, -90.f, 90.f, "%.6f");
-            const bool longitudeChanged = ImGui::SliderFloat("Longitude", &location._longitude, -180.f, 180.f, "%.6f");
+            const bool latitudeChanged = Util::SliderFloat("Latitude", &location._latitude, -90.f, 90.f, "%.6f");
+            const bool longitudeChanged = Util::SliderFloat("Longitude", &location._longitude, -180.f, 180.f, "%.6f");
             if (latitudeChanged || longitudeChanged)
             {
                 activeScene->setGeographicLocation(location);
@@ -826,7 +826,7 @@ namespace Divide {
         ImGui::BeginDisabled(!limitEnabled);
         I32 fpsLimit = limitEnabled ? configuredLimit : _frameRateLimitState.lastPositiveLimit();
         ImGui::SetNextItemWidth(std::max(1.f, availableWidth - checkboxWidth - numberWidth - spacing * 2.f));
-        if (ImGui::SliderInt("##FPSLimitSlider", &fpsLimit, FrameRateLimitState::MIN_FPS, FrameRateLimitState::MAX_FPS, "", ImGuiSliderFlags_AlwaysClamp))
+        if (Util::SliderInt("##FPSLimitSlider", &fpsLimit, FrameRateLimitState::MIN_FPS, FrameRateLimitState::MAX_FPS, "", ImGuiSliderFlags_AlwaysClamp))
         {
             configChanged |= _frameRateLimitState.setValue(fpsLimit, configuredLimit);
         }
@@ -837,7 +837,13 @@ namespace Divide {
         ImGui::SameLine(0.f, spacing);
         ImGui::SetNextItemWidth(numberWidth);
         fpsLimit = limitEnabled ? configuredLimit : _frameRateLimitState.lastPositiveLimit();
-        const bool entered = ImGui::InputInt("##FPSLimitValue", &fpsLimit, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool entered = Util::InputScalar("##FPSLimitValue",                     //label
+                                               ImGuiDataType_S32,                     //dataType
+                                               &fpsLimit,                             //data
+                                               nullptr,                               //step
+                                               nullptr,                               //stepFast
+                                               nullptr,                               //format
+                                               ImGuiInputTextFlags_EnterReturnsTrue); //flags
         if (entered || ImGui::IsItemDeactivatedAfterEdit())
         {
             configChanged |= _frameRateLimitState.setValue(fpsLimit, configuredLimit);
@@ -936,13 +942,13 @@ namespace Divide {
 
             static char buf[64];
             ImGui::Text( "Name:" ); ImGui::SameLine();
-            if (ImGui::InputText("##Name:", &buf[0], 61))
+            if (Util::InputText("##Name:", &buf[0], 61))
             {
                 g_nodeDescriptor._name = buf;
             }
 
             const char* currentType = Names::sceneNodeType[to_base(g_currentNodeType)];
-            if (ImGui::BeginCombo("Node Type", currentType, ImGuiComboFlags_PopupAlignLeft))
+            if (Util::BeginCombo("Node Type", currentType, ImGuiComboFlags_PopupAlignLeft))
             {
                 for (U8 t = 0; t < to_U8(SceneNodeType::COUNT); ++t)
                 {
@@ -1092,14 +1098,14 @@ namespace Divide {
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.f);
             ImGui::BeginChild("Type Specific Properties", ImVec2(0, 200), true, 0);
             ImGui::Checkbox("Enabled", &g_particleSettings._enabled);
-            ImGui::InputScalar("Capacity", ImGuiDataType_U32, &g_particleSettings._capacity);
-            ImGui::InputFloat("Emission rate", &g_particleSettings._rate);
-            ImGui::InputScalar("Seed", ImGuiDataType_U32, &g_particleSettings._seed);
-            ImGui::InputFloat2("Lifetime (s)", &g_particleSettings._lifetime.x);
-            ImGui::InputFloat2("Size", &g_particleSettings._size.x);
+            Util::InputScalar("Capacity", ImGuiDataType_U32, &g_particleSettings._capacity);
+            Util::InputFloat("Emission rate", &g_particleSettings._rate);
+            Util::InputScalar("Seed", ImGuiDataType_U32, &g_particleSettings._seed);
+            Util::InputScalarN("Lifetime (s)", ImGuiDataType_Float, &g_particleSettings._lifetime.x, 2);
+            Util::InputScalarN("Size", ImGuiDataType_Float, &g_particleSettings._size.x, 2);
             std::array<char, 256> texture{};
             eastl::copy(g_particleSettings._texture.begin(), g_particleSettings._texture.end(), texture.begin());
-            if (ImGui::InputText("Texture", texture.data(), texture.size()))
+            if (Util::InputText("Texture", texture.data(), texture.size()))
             {
                 g_particleSettings._texture = texture.data();
             }

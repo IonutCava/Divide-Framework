@@ -870,6 +870,276 @@ namespace Divide
             return colourInputField<FColour3>( parent, field );
         }
 
+        namespace
+        {
+            class ScopedCentredText final : NonCopyable, NonMovable
+            {
+            public:
+                ScopedCentredText( const char* label, const char* text, const F32 fieldWidth )
+                {
+                    const ImGuiID id = ImGui::GetID( label );
+                    ImGuiInputTextState* state = ImGui::GetActiveID() == id ? ImGui::GetInputTextState( id ) : nullptr;
+                    if ( state != nullptr && !(state->Flags & ImGuiInputTextFlags_ReadOnly) )
+                    {
+                        text = state->GetText();
+                    }
+
+                    const F32 defaultPadding = ImGui::GetStyle().FramePadding.x;
+                    const F32 centredPadding = std::floor( (fieldWidth - ImGui::CalcTextSize( text ).x) * 0.5f );
+                    if ( state != nullptr && centredPadding > defaultPadding )
+                    {
+                        state->Scroll.x = 0.f;
+                    }
+                    ImGui::PushStyleVarX( ImGuiStyleVar_FramePadding, std::max( centredPadding, defaultPadding ) );
+                }
+
+                ~ScopedCentredText()
+                {
+                    ImGui::PopStyleVar();
+                }
+            };
+
+            using ScalarText = std::array<char, 64>;
+
+            [[nodiscard]] ScalarText FormatScalar( const ImGuiDataType dataType, const void* data, const char* format )
+            {
+                ScalarText text{};
+                ImGui::DataTypeFormatString( text.data(), to_I32( text.size() ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
+                return text;
+            }
+        }
+
+        bool InputText( const char* label,
+                        char* buffer,
+                        const size_t bufferSize,
+                        const ImGuiInputTextFlags flags,
+                        const ImGuiInputTextCallback callback,
+                        void* userData )
+        {
+            const ScopedCentredText centred( label, buffer, ImGui::CalcItemWidth() );
+            return ImGui::InputText( label,      //label
+                                     buffer,     //buf
+                                     bufferSize, //buf_size
+                                     flags,      //flags
+                                     callback,   //callback
+                                     userData ); //user_data
+        }
+
+        bool InputScalar( const char* label,
+                          const ImGuiDataType dataType,
+                          void* data,
+                          const void* step,
+                          const void* stepFast,
+                          const char* format,
+                          const ImGuiInputTextFlags flags )
+        {
+            const F32 stepButtonsWidth = step != nullptr ? (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x) * 2.f : 0.f;
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() - stepButtonsWidth );
+            return ImGui::InputScalar( label,    //label
+                                       dataType, //data_type
+                                       data,     //p_data
+                                       step,     //p_step
+                                       stepFast, //p_step_fast
+                                       format,   //format
+                                       flags );  //flags
+        }
+
+        bool InputScalarN( const char* label,
+                           const ImGuiDataType dataType,
+                           void* data,
+                           const I32 components,
+                           const void* step,
+                           const void* stepFast,
+                           const char* format,
+                           const ImGuiInputTextFlags flags )
+        {
+            const F32 spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+            const size_t componentSize = ImGui::DataTypeGetInfo( dataType )->Size;
+
+            bool changed = false;
+            ImGui::BeginGroup();
+            ImGui::PushID( label );
+            ImGui::PushMultiItemsWidths( components, ImGui::CalcItemWidth() );
+            for ( I32 i = 0; i < components; ++i )
+            {
+                if ( i > 0 )
+                {
+                    ImGui::SameLine( 0.f, spacing );
+                }
+                ImGui::PushID( i );
+                Byte* component = static_cast<Byte*>( data ) + to_size( i ) * componentSize;
+                const bool edited = InputScalar( "",        //label
+                                                 dataType,  //dataType
+                                                 component, //data
+                                                 step,      //step
+                                                 stepFast,  //stepFast
+                                                 format,    //format
+                                                 flags );   //flags
+                changed = edited || changed;
+                ImGui::PopID();
+                ImGui::PopItemWidth();
+            }
+            ImGui::PopID();
+
+            const char* labelEnd = ImGui::FindRenderedTextEnd( label );
+            if ( label != labelEnd )
+            {
+                ImGui::SameLine( 0.f, spacing );
+                ImGui::TextUnformatted( label, labelEnd );
+            }
+            ImGui::EndGroup();
+            return changed;
+        }
+
+        bool InputFloat( const char* label,
+                         F32* value,
+                         const F32 step,
+                         const F32 stepFast,
+                         const char* format,
+                         const ImGuiInputTextFlags flags )
+        {
+            return InputScalar( label,                                //label
+                                ImGuiDataType_Float,                  //dataType
+                                value,                                //data
+                                step > 0.f ? &step : nullptr,         //step
+                                stepFast > 0.f ? &stepFast : nullptr, //stepFast
+                                format,                               //format
+                                flags );                              //flags
+        }
+
+        bool DragScalar( const char* label,
+                         const ImGuiDataType dataType,
+                         void* data,
+                         const F32 speed,
+                         const void* min,
+                         const void* max,
+                         const char* format,
+                         const ImGuiSliderFlags flags )
+        {
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
+            return ImGui::DragScalar( label,    //label
+                                      dataType, //data_type
+                                      data,     //p_data
+                                      speed,    //v_speed
+                                      min,      //p_min
+                                      max,      //p_max
+                                      format,   //format
+                                      flags );  //flags
+        }
+
+        bool SliderScalar( const char* label,
+                           const ImGuiDataType dataType,
+                           void* data,
+                           const void* min,
+                           const void* max,
+                           const char* format,
+                           const ImGuiSliderFlags flags )
+        {
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
+            return ImGui::SliderScalar( label,    //label
+                                        dataType, //data_type
+                                        data,     //p_data
+                                        min,      //p_min
+                                        max,      //p_max
+                                        format,   //format
+                                        flags );  //flags
+        }
+
+        bool SliderFloat( const char* label,
+                          F32* value,
+                          const F32 min,
+                          const F32 max,
+                          const char* format,
+                          const ImGuiSliderFlags flags )
+        {
+            return SliderScalar( label,               //label
+                                 ImGuiDataType_Float, //dataType
+                                 value,               //data
+                                 &min,                //min
+                                 &max,                //max
+                                 format,              //format
+                                 flags );             //flags
+        }
+
+        bool SliderInt( const char* label,
+                        I32* value,
+                        const I32 min,
+                        const I32 max,
+                        const char* format,
+                        const ImGuiSliderFlags flags )
+        {
+            return SliderScalar( label,             //label
+                                 ImGuiDataType_S32, //dataType
+                                 value,             //data
+                                 &min,              //min
+                                 &max,              //max
+                                 format,            //format
+                                 flags );           //flags
+        }
+
+        bool DrawTextFilter( ImGuiTextFilter& filter, const char* label, const F32 width )
+        {
+            const ScopedCentredText centred( label, filter.InputBuf, width );
+            return filter.Draw( label, width );
+        }
+
+        bool BeginCombo( const char* label, const char* preview, const ImGuiComboFlags flags )
+        {
+            DIVIDE_ASSERT( (flags & (ImGuiComboFlags_NoPreview | ImGuiComboFlags_NoArrowButton | ImGuiComboFlags_WidthFitPreview)) == 0 );
+
+            const ImGuiWindow* window = ImGui::GetCurrentWindow();
+            const ImVec2 padding = ImGui::GetStyle().FramePadding;
+            const F32 height = ImGui::GetFrameHeight();
+            const ImVec2 textStart = ImGui::GetCursorScreenPos() + padding;
+            const ImVec2 previewEnd = ImGui::GetCursorScreenPos() + ImVec2( ImGui::CalcItemWidth() - height, height );
+
+            const bool open = ImGui::BeginCombo( label, "", flags );
+            if ( !window->SkipItems )
+            {
+                const ImRect clipRect( textStart, previewEnd );
+                ImGui::RenderTextClippedEx( window->DrawList,                          //draw list
+                                            textStart,                                 //min
+                                            previewEnd - ImVec2( padding.x, 0.f ),     //max
+                                            preview,                                   //text
+                                            ImGui::FindRenderedTextEnd( preview ),     //text end
+                                            nullptr,                                   //text size
+                                            ImVec2( 0.5f, 0.f ),                       //align
+                                            &clipRect );                               //clip rect
+            }
+            return open;
+        }
+
+        bool Combo( const char* label, I32* selection, const char* const items[], const I32 itemCount )
+        {
+            if ( !BeginCombo( label, *selection >= 0 && *selection < itemCount ? items[*selection] : "" ) )
+            {
+                return false;
+            }
+
+            bool changed = false;
+            for ( I32 i = 0; i < itemCount; ++i )
+            {
+                const bool selected = i == *selection;
+                ImGui::PushID( i );
+                if ( ImGui::Selectable( items[i], selected ) && !selected )
+                {
+                    *selection = i;
+                    changed = true;
+                }
+                if ( selected )
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+            if ( changed )
+            {
+                ImGui::MarkItemEdited( ImGui::GetItemID() );
+            }
+            return changed;
+        }
+
         void CenterNextWindow()
         {
             const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
