@@ -102,6 +102,8 @@ namespace Divide {
         [[nodiscard]] const ImGuiContext& getContext() const noexcept;
 
         void enable(bool state) noexcept;
+        /// Scales the handles' line width and the area around them that reacts to the mouse
+        void thickness(F32 value) noexcept;
 
         [[nodiscard]] bool needsMouse() const;
         [[nodiscard]] bool isHovered() const noexcept;
@@ -132,6 +134,7 @@ namespace Divide {
         void onSceneFocus(bool state) noexcept;
 
         void updateSelectionsInternal();
+        void updateDisplaySize() noexcept;
 
         void onResolutionChange(const SizeChangeParams& params) noexcept;
         void onWindowSizeChange(const SizeChangeParams& params) noexcept;
@@ -159,6 +162,7 @@ namespace Divide {
         mat4<F32> _localToWorldMatrix;
         mat4<F32> _deltaMatrix;
         F32 _clipSpaceSize{1.f};
+        F32 _thickness{1.f};
     };
 
     FWD_DECLARE_MANAGED_CLASS(Gizmo);

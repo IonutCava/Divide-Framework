@@ -45,8 +45,20 @@ class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
     void update(U64 deltaTimeUS);
 
  private:
+    void drawAppearance();
+    void drawGrid();
+    void drawGizmo();
+    /// Returns true when the user wants to pick a text editor
+    [[nodiscard]] bool drawExternalTools();
+    void drawButtons(bool& open);
+
+ private:
     ImGuiFs::Dialog _fileOpenDialog;
-    std::string _externalTextEditorPathDraft;
+    std::string _externalTextEditorPathDraft; ///< Empty for the system's default
+    std::string _defaultTextEditorLabel;
+    F32 _initialGridAxisWidth = 0.f;
+    F32 _initialGridScale = 0.f;
+    F32 _initialGizmoThickness = 0.f;
     I32 _initialTheme = 0;
     I32 _initialUIScalePercent = 100;
     bool _sessionOpen = false;

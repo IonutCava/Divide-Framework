@@ -724,19 +724,9 @@ FileError openFile(const std::string_view cmd, const ResourcePath& filePath, con
         return FileError::FILE_NOT_FOUND;
     }
 
-    const ResourcePath file = const_sysInfo()._workingDirectory / filePath / fileName;
-
-    bool ret = false;
-    if (cmd.empty())
-    {
-        ret = CallSystemCmd(file.string(), "");
-    }
-    else
-    {
-        ret = CallSystemCmd( cmd, file.string() );
-    }
-
-    return ret ? FileError::NONE : FileError::FILE_OPEN_ERROR;
+    const auto file = (const_sysInfo()._workingDirectory / filePath / fileName).string();
+    const bool opened = cmd.empty() ? OpenFileInDefaultTextEditor( file ) : OpenFileInProgram( cmd, file );
+    return opened ? FileError::NONE : FileError::FILE_OPEN_ERROR;
 }
 
 FileError deleteFileInternal(const ResourcePath& filePathAndName)

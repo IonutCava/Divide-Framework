@@ -234,16 +234,9 @@ namespace Divide {
         const auto openFileInEditor = [&](const ResourcePath& path, const File& file) {
             const ResourcePath& textEditor = Attorney::EditorGeneralWidget::externalTextEditorPath(_parent);
 
-            if (textEditor.empty())
+            if (openFile(textEditor.string(), path, file._path.string()) != FileError::NONE)
             {
-                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: No text editor specified!", Time::SecondsToMilliseconds<F32>(3), true);
-            }
-            else
-            {
-                if (openFile(textEditor.string(), path, file._path.string()) != FileError::NONE)
-                {
-                    Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>(3), true);
-                }
+                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>(3), true);
             }
         };
 

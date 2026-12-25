@@ -5,6 +5,7 @@
 
 #include "Headers/PlatformDefinesWindows.h"
 #include <ShellScalingApi.h>
+#include <Shlwapi.h>
 #include <comdef.h>
 
 // SDL redefines WIN32_LEAN_AND_MEAN
@@ -187,7 +188,7 @@ namespace Divide {
                SetProcessAffinityMask(GetCurrentProcess(), limitMask) != 0;
     }
 
-    bool CallSystemCmd(const std::string_view cmd, const std::string_view args)
+    bool OpenFileInProgram(const std::string_view program, const std::string_view file)
     {
         STARTUPINFO si;
         ZeroMemory(&si, sizeof(si));
@@ -196,7 +197,7 @@ namespace Divide {
         PROCESS_INFORMATION pi;
         ZeroMemory(&pi, sizeof(pi));
 
-        const string commandLine = Util::StringFormat("\"{}\" {}", cmd, args);
+        const string commandLine = Util::StringFormat("\"{}\" \"{}\"", program, file);
         char* lpCommandLine = const_cast<char*>(commandLine.c_str());
 
         const BOOL ret = CreateProcess(nullptr, lpCommandLine, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi);
@@ -208,6 +209,28 @@ namespace Divide {
         }
 
         return false;
+    }
+
+    bool OpenFileInDefaultTextEditor(const std::string_view file)
+    {
+        std::array<char, 1024> program{};
+        DWORD length = to_U32(program.size());
+        return SUCCEEDED(AssocQueryStringA(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, ".txt", "open", program.data(), &length)) &&
+               OpenFileInProgram(program.data(), file);
+    }
+
+    string DefaultTextEditorName()
+    {
+        std::array<WCHAR, 256> name{};
+        DWORD length = to_U32(name.size());
+        if (FAILED(AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, L".txt", L"open", name.data(), &length)))
+        {
+            return {};
+        }
+
+        std::array<char, name.size() * 3u> utf8Name{};
+        const I32 utf8Length = WideCharToMultiByte(CP_UTF8, 0u, name.data(), -1, utf8Name.data(), to_I32(utf8Name.size()), nullptr, nullptr);
+        return utf8Length > 0 ? string(utf8Name.data()) : string();
     }
 }; //namespace Divide
 
