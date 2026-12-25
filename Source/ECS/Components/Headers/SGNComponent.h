@@ -108,7 +108,6 @@ class SGNComponent : protected PlatformContextComponent,
         friend class EditorComponent;
 
         std::atomic_bool _enabled{true};
-        mutable std::atomic_bool _hasChanged{false};
 };
 
 template<typename T, ComponentType C>

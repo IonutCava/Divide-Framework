@@ -36,7 +36,7 @@ AITeam::~AITeam()
 }
 
 void AITeam::addCrowd(const AIEntity::PresetAgentRadius radius, Navigation::NavigationMesh* navMesh) {
-    if (navMesh == nullptr || !navMesh->isReady()) {
+    if (navMesh == nullptr || !navMesh->isComplete()) {
         return;
     }
 

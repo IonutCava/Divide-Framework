@@ -83,16 +83,21 @@ bool DecomposeMatrix(const mat4<F32>& transform,
     Row[2] = glm::detail::scale(Row[2], static_cast<T>(1));
     isUniformScaleOut = IsUniform(scaleOut, EPSILON_F32);
 
-    rotationOut.y = asin(-Row[0][2]);
-    if (!IS_ZERO(cos(rotationOut.y)))
+    const T cosYaw = std::hypot(Row[0][0], Row[0][1]);
+    const T roll = std::atan2(Row[0][1], Row[0][0]);
+    rotationOut.y = std::atan2(-Row[0][2], cosYaw);
+    rotationOut.z = roll;
+
+    if (cosYaw > static_cast<T>(1e-3))
     {
-        rotationOut.x = atan2(Row[1][2], Row[2][2]);
-        rotationOut.z = atan2(Row[0][1], Row[0][0]);
+        rotationOut.x = std::atan2(Row[1][2], Row[2][2]);
     }
     else
     {
-        rotationOut.x = atan2(-Row[2][0], Row[1][1]);
-        rotationOut.z = 0;
+        // Near a quarter turn of yaw the terms above vanish, so read the pitch from what is left after undoing the roll
+        const T sinRoll = std::sin(roll);
+        const T cosRoll = std::cos(roll);
+        rotationOut.x = std::atan2(sinRoll * Row[2][0] - cosRoll * Row[2][1], cosRoll * Row[1][1] - sinRoll * Row[1][0]);
     }
 
     return true;
