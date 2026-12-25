@@ -2,6 +2,8 @@
 
 #include "Headers/HeatHazeComponent.h"
 
+#include "Graphs/Headers/SceneGraphNode.h"
+
 namespace Divide
 {
     DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(HeatHazeComponent);
