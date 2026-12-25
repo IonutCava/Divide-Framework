@@ -1113,7 +1113,10 @@ namespace Divide
             {
                 SceneGraphNodeDescriptor descriptor{};
                 descriptor._name          = name;
-                descriptor._nodeHandle    = { ._nodePtr = &water, ._type = SceneNodeType::TYPE_WATER, ._deleter = [](){} };
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &water,
+                                              ._type    = SceneNodeType::TYPE_WATER,
+                                              ._deleter = [](){} };
                 descriptor._componentMask = to_base( ComponentType::TRANSFORM );
                 return graph.getRoot()->addChildNode( descriptor );
             };
