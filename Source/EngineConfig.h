@@ -176,6 +176,10 @@ namespace Physics
     constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
+    /// Smallest scratch memory for a physics step; larger capacities raise it
+    constexpr U32 MIN_STEP_SCRATCH_MIB = 10u;
+    /// Added on top of what the configured capacities need, for joints, characters and queued body pairs
+    constexpr U32 STEP_SCRATCH_HEADROOM_MIB = 4u;
 
     /// Per-scene simulation settings (scene XML `<physics>`); the Kernel fixed tick is not affected
     constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;
@@ -318,6 +322,8 @@ namespace Navigation
     constexpr U32 PARALLEL_GEOMETRY_VERTEX_THRESHOLD = 32u * 1024u;
     /// Vertices or triangles processed per task when capturing geometry in parallel
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
+    /// LZ4 HC level for baked tile cache layers. Decoding speed does not depend on it; higher levels bake slower and store less
+    constexpr I32 TILE_CACHE_LZ4HC_LEVEL = 9;
 } // namespace Navigation
 
 namespace TextureCache
@@ -764,6 +770,8 @@ namespace Networking {
     constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
     /// A server refuses further connections until one closes
     constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
+    /// How long a peer may take to finish a graceful disconnect before its connection is closed anyway
+    constexpr U32 GRACEFUL_CLOSE_TIMEOUT_MS = 10'000u;
 } // namespace Networking
 
 namespace Scripting {

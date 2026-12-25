@@ -229,7 +229,7 @@ namespace Divide::Networking
         eastl::erase_if(_openConnections, [](const std::weak_ptr<Connection>& entry)
         {
             const Connection_ptr connection = entry.lock();
-            return connection == nullptr || !connection->isConnected();
+            return connection == nullptr || !connection->isSocketOpen();
         });
 
         // Peers that join and leave while nothing updates the server must not pile up either
@@ -290,8 +290,8 @@ namespace Divide::Networking
     {
         for (size_t i = 0u; i < _deqConnections.size();)
         {
-            // What a client sent before it left is still handled first
-            if (_deqConnections[i]->isConnected() || _deqConnections[i]->hasWaitingPackets())
+            // What a client sent before it left is still handled first. No packet follows once the socket is closed, so ask that first
+            if (_deqConnections[i]->isSocketOpen() || _deqConnections[i]->hasWaitingPackets())
             {
                 ++i;
                 continue;
@@ -305,13 +305,8 @@ namespace Divide::Networking
     }
 
     // Force server to respond to incoming messages
-    void Server::update(const size_t nMaxMessages, const bool bWait)
+    void Server::update(const size_t nMaxMessages)
     {
-        if (bWait && _fileRequests.empty())
-        {
-            _messagesIn.wait();
-        }
-
         // Process as many messages as you can up to the value
         // specified. Later ones wait for the next update, so a client
         // that keeps sending cannot hold this one up

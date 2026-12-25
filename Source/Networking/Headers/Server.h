@@ -67,7 +67,7 @@ namespace Networking
         void messageAllClients(const NetworkPacket& msg, Connection_ptr ignoreClient = nullptr);
 
         // Force server to respond to incoming messages
-        void update(size_t nMaxMessages = -1, bool bWait = false);
+        void update(size_t nMaxMessages = -1);
 
         /// The active scene's folder, the only place clients may request files from. Every request is refused while it is empty,
         /// and so is one from a client in a scene with another ID; see Scene::GetNetworkID
