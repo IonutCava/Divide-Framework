@@ -5,6 +5,7 @@
 #include "Headers/glShader.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
@@ -17,8 +18,94 @@ namespace
     constexpr size_t g_validationBufferMaxSize = 64 * 1024;
     NO_DESTROY moodycamel::BlockingConcurrentQueue<ValidationEntry> g_sValidationQueue;
 
+    // Queue generation-checked handles so unloading a material can retire its request.
+    NO_DESTROY moodycamel::ConcurrentQueue<Handle<ShaderProgram>> g_prelinks;
+    NO_DESTROY fixed_vector<Handle<ShaderProgram>, Config::Shaders::MAX_ACTIVE_GL_PRELINKS> g_activePrelinks;
+
     SharedMutex      g_deletionSetLock;
     NO_DESTROY eastl::set<gl46core::GLuint> g_deletionSet;
+}
+
+ShaderResult glShaderProgram::requestPrelink( const Handle<ShaderProgram> handle )
+{
+    ShaderResult expected = ShaderResult::COUNT;
+    if ( _prelink.compare_exchange_strong( expected, ShaderResult::PENDING ) )
+    {
+        if ( !g_prelinks.enqueue( handle ) )
+        {
+            _prelink.store( ShaderResult::Failed );
+            return ShaderResult::Failed;
+        }
+        return ShaderResult::PENDING;
+    }
+    return expected;
+}
+
+void glShaderProgram::ClearPrelinks()
+{
+    g_activePrelinks.clear();
+    Handle<ShaderProgram> handle{};
+    while ( g_prelinks.try_dequeue( handle ) )
+    {
+    }
+}
+
+void glShaderProgram::AdvancePrelinks( const Configuration& config, const bool parallel )
+{
+    // Fill the free slots. Never poll on a worker or spin waiting for the driver.
+    Handle<ShaderProgram> next{};
+    while ( g_activePrelinks.size() < Config::Shaders::MAX_ACTIVE_GL_PRELINKS && g_prelinks.try_dequeue( next ) )
+    {
+        g_activePrelinks.push_back( next );
+    }
+    // A source compile runs on this thread, so a frame starts at most one, with or without parallel compile.
+    // Binary restores, completion polls and stages the early compile queue already submitted do not count.
+    // Once a frame has compiled, other new uploads wait.
+    bool submitted = false;
+    const auto isFinished = [&config, parallel, &submitted]( const Handle<ShaderProgram> handle )
+    {
+        if ( ResourceCache::Inspect( handle )._state != ResourceState::RES_LOADED )
+        {
+            // A reload resets the request too, but a dropped entry must not leave its material waiting.
+            auto* const dropped = static_cast<glShaderProgram*>( Get( handle ) );
+            if ( dropped != nullptr )
+            {
+                ShaderResult expected = ShaderResult::PENDING;
+                dropped->_prelink.compare_exchange_strong( expected, ShaderResult::COUNT );
+            }
+            return true;
+        }
+        auto* const program = static_cast<glShaderProgram*>( Get( handle ) );
+        if ( program == nullptr || program->_prelink.load() != ShaderResult::PENDING )
+        {
+            return true;
+        }
+        for ( const glShaderEntry& stage : program->_shaderStage )
+        {
+            const bool needsUpload = stage._shader->needsUpload();
+            if ( needsUpload && submitted )
+            {
+                return false;
+            }
+            bool               compiled = false;
+            const ShaderResult result   = stage._shader->advancePrelink( config, parallel, compiled );
+
+            submitted = submitted || compiled;
+            if ( result == ShaderResult::PENDING )
+            {
+                return false;
+            }
+            if ( result == ShaderResult::Failed )
+            {
+                program->_prelink.store( result );
+                return true;
+            }
+        }
+        program->_prelink.store( ShaderResult::OK );
+        return true;
+    };
+    const auto end = eastl::remove_if( g_activePrelinks.begin(), g_activePrelinks.end(), isFinished );
+    g_activePrelinks.erase( end, g_activePrelinks.end() );
 }
 
 void glShaderProgram::Idle( [[maybe_unused]] PlatformContext& platformContext )
@@ -208,6 +295,7 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
 
     if (ShaderProgram::loadInternal(fileData, overwrite))
     {
+        _prelink.store( ShaderResult::COUNT );
         _stagesBound = false;
         _complete    = false;
 

@@ -2775,4 +2775,62 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK_FALSE( Attorney::ShaderProgramTestAccess::ReadCachedSPIRV( empty, output ) );
         CHECK( output.empty() );
     }
+
+    TEST_CASE( "Sky pre-pass shaders ignore material samplers that do not match the sky textures", "[shader][sky][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime                    compilerLifetime{};
+        const ConsoleScope                              console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        Configuration config{};
+        REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( RenderAPI::OpenGL, config ) );
+        const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+        REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+        ShaderProgram::LoadData data{};
+        data._type       = ShaderType::FRAGMENT;
+        data._sourceFile = "sky.glsl";
+        data._sourceName = "sky.Fragment.PrePass";
+        data._shaderName = data._sourceName;
+        eastl::vector_set<U64> atoms{};
+        const ModuleDefines defines
+        {
+            { "NO_ATMOSPHERE" },
+            { "PRE_PASS" },
+            { "MAIN_DISPLAY_PASS" },
+            { "USE_NORMALMAP_TEXTURE" },
+            { "USE_HEIGHTMAP_TEXTURE" },
+            { "USE_SPECULAR_TEXTURE" },
+            { "USE_UNIT0_TEXTURE" },
+            { "USE_UNIT1_TEXTURE" }
+        };
+        Attorney::ShaderProgramTestAccess::Parse( RenderAPI::OpenGL,
+                                                  defines,
+                                                  data,
+                                                  atoms );
+        REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+        CHECK( data._sourceCodeGLSL.find( "texNormalMap" ) == string::npos );
+        CHECK( data._sourceCodeGLSL.find( "texHeight" ) == string::npos );
+        CHECK( data._sourceCodeGLSL.find( "texSSAO" ) == string::npos );
+        CHECK( data._sourceCodeGLSL.find( "packNormal" ) != string::npos );
+
+        std::vector<unsigned int> spirv;
+        REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT,
+                                         data._sourceCodeGLSL.c_str(),
+                                         spirv,
+                                         RenderAPI::OpenGL ) );
+    }
 }

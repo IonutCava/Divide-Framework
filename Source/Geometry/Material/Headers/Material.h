@@ -311,7 +311,14 @@ class Material final : public CachedResource {
    public:
     explicit Material( const ResourceDescriptor<Material>& descriptor );
 
-    static void OnStartup();
+    enum class DebugViewStatus : U8
+    {
+        PENDING,
+        FAILED
+    };
+    using DebugViewObserver = void (*)( DebugViewStatus ) noexcept;
+    /// Configure before rendering starts. An observer requires the selected view to be ready before drawing.
+    static void OnStartup( MaterialDebugFlag flag, DebugViewObserver observer ) noexcept;
     static void OnShutdown();
     static void RecomputeShaders();
     /// Display colour passes draw with the dedicated debug programs while a view that the material shaders draw is selected
@@ -485,7 +492,7 @@ class Material final : public CachedResource {
     [[nodiscard]] bool advanceShaderBuildLocked(ShaderProgramInfo& info, RenderStagePass stagePass, bool debugProgram);
     /// True when the pass draws with the debug program while a material debug view is selected
     [[nodiscard]] bool usesDebugProgram(RenderStagePass stagePass) const noexcept;
-    /// True while a smoke run that requires a view must not capture: the pass will draw with a debug program that is not built yet
+    /// True while this pass is waiting for a required debug program.
     [[nodiscard]] bool requiredViewPending(RenderStagePass stagePass) const;
 
     void computeAndAppendShaderDefines( ShaderProgramDescriptor& shaderDescriptor, RenderStagePass renderStagePass) const;
@@ -548,6 +555,14 @@ class Material final : public CachedResource {
     StatePassesPerStage<ShaderProgramInfo> _shaderInfo{};
     /// Display colour programs with the material debug views compiled in, built the first time a view needs them
     StateVariantsPerPass<ShaderProgramInfo> _debugShaderInfo{};
+    StateVariantsPerPass<std::atomic<MaterialDebugFlag>> _debugViews{};
+    struct CachedDebugView
+    {
+        const ShaderProgramInfo* _slot    = nullptr;
+        MaterialDebugFlag        _view    = MaterialDebugFlag::COUNT;
+        ShaderProgramInfo        _program{};
+    };
+    vector<CachedDebugView> _inactiveDebugViews;
     /// Serialises cold shader-build transitions only; READY/FAILED are read lock-free via ShaderProgramInfo::_shaderCompStage
     Mutex _shaderBuildLock;
     StatePassesPerStage<RenderStateBlockEntry> _defaultRenderStates{};
@@ -572,9 +587,8 @@ class Material final : public CachedResource {
 
     /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
     static std::atomic<U32> s_shaderEpoch;
-    static std::atomic_bool s_debugViewActive;
-    /// A smoke run that starts in a view waits for the debug programs instead of drawing with the main ones
-    static bool s_debugViewRequired;
+    static std::atomic<MaterialDebugFlag> s_debugView;
+    static DebugViewObserver s_debugViewObserver;
     static MaterialExtensionPool s_extensionPool;
 };
 

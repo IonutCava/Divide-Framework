@@ -44,6 +44,7 @@ namespace Divide {
     {
         Failed = 0,
         OK,
+        PENDING,
         COUNT
     };
 

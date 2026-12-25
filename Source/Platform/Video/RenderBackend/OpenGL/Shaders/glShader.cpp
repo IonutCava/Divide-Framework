@@ -600,8 +600,63 @@ bool glShader::submitCompile( const Configuration& config )
     gl46core::glLinkProgram( _handle );
     _linked           = true;
     _compileSubmitted = true;
+    _submitStartUS    = submitStartUS;
     _submitDurationUS = Time::App::ElapsedMicroseconds() - submitStartUS;
     return true;
+}
+
+bool glShader::needsUpload() const noexcept
+{
+    return !_valid && !_compileSubmitted && !_uploadFailed;
+}
+
+ShaderResult glShader::advancePrelink( const Configuration& config,
+                                       const bool           parallel,
+                                       bool&                compiledOut )
+{
+    compiledOut = false;
+    if ( _valid )
+    {
+        return ShaderResult::OK;
+    }
+    if ( _uploadFailed )
+    {
+        return ShaderResult::Failed;
+    }
+
+    if ( parallel )
+    {
+        if ( !_compileSubmitted && submitCompile( config ) )
+        {
+            compiledOut = true;
+            return ShaderResult::PENDING;
+        }
+        if ( _compileSubmitted )
+        {
+            gl::GLint complete = 0;
+            gl::glGetProgramiv( _handle, gl::GL_COMPLETION_STATUS_KHR, &complete );
+            if ( complete == 0 )
+            {
+                return ShaderResult::PENDING;
+            }
+            if constexpr ( Config::ENABLE_GPU_VALIDATION )
+            {
+                // The early compile queue may have submitted the stages before the prelink request
+                Console::printfn( "OpenGL prelink [{}] driver submission to observed completion: {:.3f} ms, "
+                                  "main-thread submission: {:.3f} ms",
+                                  name().c_str(),
+                                  Time::MicrosecondsToMilliseconds<F32>( ElapsedUS( _submitStartUS ) ),
+                                  Time::MicrosecondsToMilliseconds<F32>( to_U64( _submitDurationUS ) ) );
+            }
+        }
+    }
+
+    // Collect a finished submission, restore a cached binary or, without parallel compile, compile here.
+    // A cached binary the driver rejects also compiles here, as it does at first bind.
+    const ShaderResult result = uploadToGPU( config );
+
+    compiledOut = _uploadCompiled;
+    return result;
 }
 
 U64 glShader::ProgramBinaryKey( const U64 driverInputKey ) noexcept
@@ -652,6 +707,7 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
         {
             return ShaderResult::Failed;
         }
+        _uploadCompiled = false;
 
         PROFILE_SCOPE( "OpenGL shader upload", Profiler::Category::Graphics );
 
@@ -702,6 +758,7 @@ ShaderResult glShader::uploadToGPU(const Configuration& config)
         // A submitted program counts the time spent submitting it, not the frames it waited for its first bind
         const D64  binaryStartUS      = Time::App::ElapsedMicroseconds() - ( submitted ? _submitDurationUS : 0.0 );
         const bool restoredFromBinary = !submitted && restoreProgramBinary();
+        _uploadCompiled               = !submitted && !restoredFromBinary;
         if (restoredFromBinary)
         {
             DIVIDE_ASSERT(!_linked);

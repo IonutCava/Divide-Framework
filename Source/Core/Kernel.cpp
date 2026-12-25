@@ -1388,6 +1388,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     ResourceCache::Init(renderingAPI, _platformContext);
     Attorney::TextureKernel::UseTextureDDSCache( config.debug.cache.enabled && config.debug.cache.textureDDS );
 
+    if ( RenderSmokeTest::Enabled() )
+    {
+        RenderSmokeTest::ConfigureMaterialView();
+    }
     Camera::InitPool();
     initError = _platformContext.gfx().initRenderingAPI(_commandLine._argc, _commandLine._argv, renderingAPI);
 

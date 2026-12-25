@@ -15,7 +15,8 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
     debugColour = vec3(0.f);
 
     bool returnFlag = true;
-    switch (dvd_MaterialDebugFlag) {
+    switch ( MATERIAL_DEBUG_VIEWS )
+    {
         case DEBUG_NONE:
         case DEBUG_SSR:
         case DEBUG_VELOCITY:

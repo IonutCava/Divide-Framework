@@ -10,6 +10,7 @@
 
 namespace Divide
 {
+    struct ImageReadbackData;
     struct LoopTimingData;
     enum class MaterialDebugFlag : U8;
 }
@@ -527,11 +528,9 @@ namespace Divide::RenderSmokeTest
     void SkipCaptureFrame() noexcept;
     [[nodiscard]] U64 CapturePostFXStepUS( U64 gameTimeUS ) noexcept;
     void MarkSceneFrame( U64 sceneRuntimeUS ) noexcept;
-    /// The requested material view is still building this frame, so no capture is taken from it
-    void MarkMaterialViewPending() noexcept;
-    /// A program the requested material view needs failed to build: the run fails instead of capturing the fallback
-    void FailMaterialView() noexcept;
-    void RecordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
+    void ConfigureMaterialView() noexcept;
+    void SavePresentedCapture( const ImageReadbackData& scene, const ImageReadbackData& editor );
+    bool RecordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
     [[nodiscard]] bool TryBeginCapture() noexcept;
     void FinishCapture( bool successful ) noexcept;
     void FinishWindowCapture( bool successful ) noexcept;

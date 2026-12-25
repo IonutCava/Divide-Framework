@@ -145,11 +145,6 @@ namespace Divide
             return material.debugShaderInfo( pass );
         }
 
-        static void RequireDebugView( const bool required ) noexcept
-        {
-            Material::s_debugViewRequired = required;
-        }
-
         [[nodiscard]] static bool RequiredViewPending( const Material& material, const RenderStagePass pass )
         {
             return material.requiredViewPending( pass );
@@ -2360,6 +2355,14 @@ namespace Divide
         CHECK( debugInfo._shaderCompStage.load() != ShaderBuildStage::COUNT );
         CHECK_FALSE( material.shaderPending( colourPass ) );
 
+        // Replacing an outstanding request must not publish either view early.
+        Material::SelectDebugView( MaterialDebugFlag::LIGHTING );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+
         debugInfo._shaderRef = debugHandle;
         debugInfo._shaderCompStage = ShaderBuildStage::COMPUTED;
         REQUIRE( debugInfo.updateReadiness( ResourceState::RES_LOADED, 29 ) == ShaderResourceStatus::READY );
@@ -2370,6 +2373,21 @@ namespace Divide
         // Depth passes never use the debug program
         REQUIRE( material.canDraw( prePass, justFinished ) );
         CHECK( material.getProgramHandle( prePass ) == depthHandle );
+
+        // A different view must never draw with the previous view's specialization.
+        Material::SelectDebugView( MaterialDebugFlag::LIGHTING );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( material.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( debugInfo._shaderRef == debugHandle );
+        CHECK( debugInfo._shaderCompStage == ShaderBuildStage::COMPUTED );
+        REQUIRE( debugInfo.updateReadiness( ResourceState::RES_LOADED, 29 ) == ShaderResourceStatus::READY );
+        CHECK( material.canDraw( colourPass, justFinished ) );
+        CHECK( justFinished );
+        CHECK( material.getProgramHandle( colourPass ) == debugHandle );
 
         // Clearing the view returns to the main program without rebuilding it
         Material::SelectDebugView( MaterialDebugFlag::COUNT );
@@ -2384,8 +2402,7 @@ namespace Divide
         DIVIDE_UNUSED( ret );
         SCOPE_EXIT
         {
-            MaterialTestAccess::RequireDebugView( false );
-            Material::SelectDebugView( MaterialDebugFlag::COUNT );
+            Material::OnStartup( MaterialDebugFlag::COUNT, nullptr );
         };
 
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
@@ -2397,8 +2414,10 @@ namespace Divide
         REQUIRE( debugInfo._shaderCompStage.load() == ShaderBuildStage::COUNT );
         CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
 
-        MaterialTestAccess::RequireDebugView( true );
-        Material::SelectDebugView( MaterialDebugFlag::ALBEDO );
+        Material::OnStartup( MaterialDebugFlag::ALBEDO,
+                             []( Material::DebugViewStatus ) noexcept
+                             {
+                             } );
         CHECK( MaterialTestAccess::RequiredViewPending( material, colourPass ) );
         CHECK_FALSE( MaterialTestAccess::RequiredViewPending( material, prePass ) );
 

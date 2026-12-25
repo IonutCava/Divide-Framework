@@ -147,7 +147,8 @@ void main()
     const vec3 refractionColour = overlayVec( refractColour, _refractionTint);
 
 #if defined(MATERIAL_DEBUG_VIEWS)
-    switch (dvd_MaterialDebugFlag) {
+    switch ( MATERIAL_DEBUG_VIEWS )
+    {
         case DEBUG_REFRACTIONS:
             writeScreenColour(vec4(refractionColour, 1.f), vec3( 0.f ), normalWV );
             return;
@@ -214,13 +215,25 @@ void main()
 
 #if defined(MAIN_DISPLAY_PASS)
 #if defined(MATERIAL_DEBUG_VIEWS)
-    if (dvd_MaterialDebugFlag != DEBUG_NONE)
+    if ( MATERIAL_DEBUG_VIEWS != DEBUG_NONE )
     {
-        const PBRMaterial material = initMaterialProperties(data, surfaceColour, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq());
+        const PBRMaterial material = initMaterialProperties( data,                          //matData
+                                                             surfaceColour,                 //albedo
+                                                             VAR._texCoord,                 //uv
+                                                             normalWV,                      //N
+                                                             NdotV,                         //nDotV
+                                                             vertexNormalDerivativesSq() ); //normalDerivativesSq
         vec3 debugColour;
-        if (getDebugColour(material, data, VAR._texCoord, normalWV, positionDx, positionDy, gradients, debugColour))
+        if ( getDebugColour( material,       //material
+                             data,           //materialData
+                             VAR._texCoord,  //uv
+                             normalWV,       //normalWV
+                             positionDx,     //positionDx
+                             positionDy,     //positionDy
+                             gradients,      //gradients
+                             debugColour ) ) //debugColour
         {
-            writeScreenColour(vec4(debugColour, 1.f), vec3(0.f), normalWV);
+            writeScreenColour( vec4( debugColour, 1.f ), vec3( 0.f ), normalWV );
             return;
         }
     }

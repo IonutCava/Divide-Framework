@@ -10,8 +10,10 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Headers/TextureData.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
+#include "Utility/Headers/ImageToolsFwd.h"
 
 #include <cstdarg>
 #include <cinttypes>
@@ -1862,31 +1864,63 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    void MarkMaterialViewPending() noexcept
+    void ConfigureMaterialView() noexcept
     {
-        if ( Enabled() )
+        const auto report = []( const Material::DebugViewStatus status ) noexcept
         {
-            State()._progress.markViewPending();
+            Runtime& state = State();
+            if ( status == Material::DebugViewStatus::PENDING )
+            {
+                state._progress.markViewPending();
+            }
+            else if ( state._materialViewFailure.tryClaim() )
+            {
+                state._progress.fail();
+                Emit( "MATERIAL_VIEW_FAILED" );
+            }
+        };
+        Material::OnStartup( MaterialView(), report );
+    }
+
+    void SavePresentedCapture( const ImageReadbackData& scene, const ImageReadbackData& editor )
+    {
+        const ResourcePath directory{ OutputDirectory() };
+        const auto save = [&directory]( const char* name, const ImageReadbackData& image )
+        {
+            return !image._data.empty() &&
+                   ImageTools::SaveImage( directory / name,                   //filename
+                                          image._width,                       //width
+                                          image._height,                      //height
+                                          image._numComponents,               //numberOfComponents
+                                          image._bpp,                         //bytesPerPixel
+                                          image._sourceIsBGR,                 //sourceIsBGR
+                                          image._data.data(),                 //imageData
+                                          ImageTools::SaveImageFormat::PNG ); //format
+        };
+        if ( !save( "scene.png", scene ) )
+        {
+            FinishCapture( false );
+            Fail( "capture", "Unable to save scene image", CAPTURE_FAILURE_EXIT );
+        }
+        const bool shouldSaveWindow = WindowCaptureRequested();
+        if ( shouldSaveWindow && !save( "editor.pending.png", editor ) )
+        {
+            Fail( "window_capture", "Unable to save editor image", CAPTURE_FAILURE_EXIT );
+        }
+        FinishCapture( true );
+        if ( shouldSaveWindow )
+        {
+            FinishWindowCapture( true );
         }
     }
 
-    void FailMaterialView() noexcept
-    {
-        Runtime& state = State();
-        if ( Enabled() && state._materialViewFailure.tryClaim() )
-        {
-            state._progress.fail();
-            Emit( "MATERIAL_VIEW_FAILED" );
-        }
-    }
-
-    void RecordPresent( const bool mainWindow, const bool successful, const bool recreating ) noexcept
+    bool RecordPresent( const bool mainWindow, const bool successful, const bool recreating ) noexcept
     {
         AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
         Runtime& state = State();
         if ( !Enabled() || !state._progress.recordPresent( mainWindow, successful, recreating ) )
         {
-            return;
+            return false;
         }
 
         const U32 presentCount = state._progress.presentCount();
@@ -1897,6 +1931,7 @@ namespace Divide::RenderSmokeTest
         }
 
         Emit( "PRESENT count=%u", presentCount );
+        return true;
     }
 
     bool InMidFrameAllocMeasurementWindow( const U32 presentsBefore ) noexcept

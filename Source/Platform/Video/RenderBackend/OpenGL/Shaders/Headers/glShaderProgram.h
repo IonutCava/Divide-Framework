@@ -66,6 +66,9 @@ class glShaderProgram final : public ShaderProgram {
     ~glShaderProgram() override;
 
     static void Idle(PlatformContext& platformContext);
+    static void AdvancePrelinks( const Configuration& config, bool parallel );
+    static void ClearPrelinks();
+    [[nodiscard]] ShaderResult requestPrelink( Handle<ShaderProgram> handle ) override;
     [[nodiscard]] bool complete() const noexcept { return _complete; }
 
     /// Make sure this program is ready for deletion
@@ -86,6 +89,7 @@ class glShaderProgram final : public ShaderProgram {
    private:
     gl46core::GLuint _glHandle = GL_NULL_HANDLE;
 
+    std::atomic<ShaderResult> _prelink{ ShaderResult::COUNT };
     bool _validationQueued = false;
     bool _stagesBound = false;
     bool _complete = false;

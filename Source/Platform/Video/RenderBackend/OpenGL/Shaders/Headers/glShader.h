@@ -128,6 +128,14 @@ class glShader final : public ShaderModule
     /// thread continues. uploadToGPU collects the result. False if there is nothing to submit.
     bool submitCompile( const Configuration& config );
     void reportCompileFailure( gl46core::GLuint shader, ShaderType type ) const;
+    /// Moves a background link one step without waiting for the driver: submit, poll, then collect.
+    /// Without parallel compile, or with a cached binary, the upload runs here.
+    /// compiledOut: this call compiled from source.
+    [[nodiscard]] ShaderResult advancePrelink( const Configuration& config,
+                                               bool                 parallel,
+                                               bool&                compiledOut );
+    /// True if the next upload starts work: nothing linked, submitted or failed for this generation
+    [[nodiscard]] bool needsUpload() const noexcept;
 
     void onParentValidation();
 
@@ -149,12 +157,16 @@ class glShader final : public ShaderModule
     U64 _binaryKey{ 0u };
     /// Time submitCompile spent handing the stages to the driver
     D64 _submitDurationUS{ 0.0 };
+    /// When submitCompile started handing the stages to the driver
+    D64 _submitStartUS{ 0.0 };
     StageCoverage _coverage{};
     bool _linked = false;
     /// submitCompile ran: uploadToGPU only collects the result
     bool _compileSubmitted = false;
     /// Compile or link failed for this generation. Later binds return Failed without compiling again.
     bool _uploadFailed = false;
+    /// The last uploadToGPU compiled from source instead of collecting a submission or restoring a binary
+    bool _uploadCompiled = false;
 };
 
 };  // namespace Divide
