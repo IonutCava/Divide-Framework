@@ -881,6 +881,10 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_vertexTransmission", "_vertexTransmission" ) );
             passData.append( "\n#endif //ENABLE_VERTEX_TRANSMISSION\n" );
 
+            passData.append( "#if defined(ENABLE_VERTEX_TINT)\n" );
+            passData.append( Util::StringFormat( baseString, "_vertexTint", "_vertexTint" ) );
+            passData.append( "\n#endif //ENABLE_VERTEX_TINT\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -915,6 +919,10 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_TRANSMISSION)" );
             AppendToShaderHeader( type, "    float _vertexTransmission;" );
             AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_TRANSMISSION" );
+
+            AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_TINT)" );
+            AppendToShaderHeader( type, "    vec3 _vertexTint;" );
+            AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_TINT" );
         };
 
         // Initialize GLSW
@@ -1147,6 +1155,9 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_TRANSMISSION) && !defined(DEPTH_PASS)" );
         AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_TRANSMISSION" );
         AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_TRANSMISSION && !DEPTH_PASS" );
+        AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_TINT) && !defined(DEPTH_PASS)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_TINT" );
+        AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_TINT && !DEPTH_PASS" );
 
         AppendToShaderHeader( ShaderType::GEOMETRY, "#if !defined(INPUT_PRIMITIVE_SIZE)" );
         AppendToShaderHeader( ShaderType::GEOMETRY, "#   define INPUT_PRIMITIVE_SIZE 1" );
