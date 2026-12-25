@@ -602,14 +602,9 @@ bool Terrain::load( PlatformContext& context )
 
     const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
-    Handle<Texture> albedoTileHandle = terrainMaterial->getTexture(TextureSlot::UNIT0);
-    ResourcePtr<Texture> albedoTile = Get(albedoTileHandle);
-
-    WAIT_FOR_CONDITION(albedoTile->getState() == ResourceState::RES_LOADED);
-    const U16 tileMapSize = albedoTile->width();
 
     terrainMaterial->addShaderDefine("ENABLE_TBN");
-    terrainMaterial->addShaderDefine("TEXTURE_TILE_SIZE " + Util::to_string(tileMapSize));
+    terrainMaterial->addShaderDefine("TEXTURE_TILE_SIZE " + Util::to_string(Config::Terrain::TEXTURE_TILE_REPEATS));
     terrainMaterial->addShaderDefine("TERRAIN_HEIGHT_OFFSET " + Util::to_string(altitudeRange.x));
     terrainMaterial->addShaderDefine("WORLD_SCALE_X " + Util::to_string(WorldScale.width));
     terrainMaterial->addShaderDefine("WORLD_SCALE_Y " + Util::to_string(altitudeRange.y - altitudeRange.x));
