@@ -1903,7 +1903,7 @@ namespace Divide
             }
 
             // Only the opaque bins prepare pre-pass packages
-            const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
+            const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance(), params._stagePass._stage );
             const bool isOpaque = binType != RenderBinType::ALPHA_TESTED && binType != RenderBinType::TRANSLUCENT;
             RenderStagePass stagePass = params._stagePass;
             stagePass._passType = RenderPassType::PRE_PASS;
