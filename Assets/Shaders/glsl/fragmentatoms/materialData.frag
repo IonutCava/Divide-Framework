@@ -335,6 +335,9 @@ vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
 #if defined(USE_VERTEX_COLOUR)
     colour *= VAR._vertexColour;
 #endif //USE_VERTEX_COLOUR
+#if defined(ENABLE_VERTEX_TINT)
+    colour.rgb *= VAR._vertexTint;
+#endif //ENABLE_VERTEX_TINT
 
     return colour;
 }
@@ -427,7 +430,10 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
         normalWV = getTBNWV() * normalData;
     }
 #endif //COMPUTE_TBN
-#if defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
+#if defined(USE_SHARED_FACE_NORMAL)
+    // The vertex stage supplies one normal for both faces of the surface
+    return normalize(normalWV);
+#elif defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
     return normalize(normalWV) * (2.f * float(gl_FrontFacing) - 1.f);
 #else
     return normalize(normalWV) * (dvd_IsDoubleSided(data) ? (2.f * float(gl_FrontFacing) - 1.f) : 1.f);
