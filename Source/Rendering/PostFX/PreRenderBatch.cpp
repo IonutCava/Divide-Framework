@@ -599,7 +599,7 @@ void PreRenderBatch::lightingPass(const PlayerIndex idx, const CameraSnapshot& c
     executeOffscreen(FilterSpace::FILTER_SPACE_LIGHTING, idx, cameraSnapshot, filterStack, bufferInOut);
 }
 
-void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut)
+void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, const F32 darkness, U32 filterStack, GFX::CommandBuffer& bufferInOut)
 {
     _screenRTs._swappedHDR = _screenRTs._swappedLDR = false;
     const bool showWorldAO = _context.materialDebugFlag() == MaterialDebugFlag::WORLD_AO;
@@ -820,7 +820,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             }
         }
 
-        const ToneMapParams toneMap = ResolveToneMap( _context.context().config(), sceneSettings );
+        const ToneMapParams toneMap = ResolveToneMap( _context.context().config(), sceneSettings, darkness );
         const auto mappingFunction = to_base( _context.materialDebugFlag() == MaterialDebugFlag::COUNT ? toneMap._function : ToneMapFunction::NONE );
 
         PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;

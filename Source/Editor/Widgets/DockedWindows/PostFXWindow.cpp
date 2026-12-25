@@ -179,17 +179,27 @@ namespace
         };
 
         using namespace Config::ColourGrading;
-        SceneColourGrading& grading = settings._grading;
-        const ColourGrading& inheritedGrading = inherited._grading;
-        overrideValue( "Temperature", grading._temperature, inheritedGrading._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-        overrideValue( "Tint", grading._tint, inheritedGrading._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
-        overrideValue( "Exposure offset", grading._exposureOffset, inheritedGrading._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
-        overrideValue( "Contrast", grading._contrast, inheritedGrading._contrast, MIN_CONTRAST, MAX_CONTRAST );
-        overrideValue( "Saturation", grading._saturation, inheritedGrading._saturation, 0.f, MAX_SATURATION );
-        overrideValue( "Vibrance", grading._vibrance, inheritedGrading._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
-        overrideColour( "Lift", grading._lift, inheritedGrading._lift, MIN_LIFT, MAX_LIFT );
-        overrideColour( "Gamma", grading._gamma, inheritedGrading._gamma, MIN_GAMMA, MAX_GAMMA );
-        overrideColour( "Gain", grading._gain, inheritedGrading._gain, MIN_GAIN, MAX_GAIN );
+        const auto overrideGrading = [&overrideValue, &overrideColour]( const char* id, SceneColourGrading& grading, const ColourGrading& fallback )
+        {
+            ImGui::PushID( id );
+            overrideValue( "Temperature", grading._temperature, fallback._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+            overrideValue( "Tint", grading._tint, fallback._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+            overrideValue( "Exposure offset", grading._exposureOffset, fallback._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+            overrideValue( "Contrast", grading._contrast, fallback._contrast, MIN_CONTRAST, MAX_CONTRAST );
+            overrideValue( "Saturation", grading._saturation, fallback._saturation, 0.f, MAX_SATURATION );
+            overrideValue( "Vibrance", grading._vibrance, fallback._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+            overrideColour( "Lift", grading._lift, fallback._lift, MIN_LIFT, MAX_LIFT );
+            overrideColour( "Gamma", grading._gamma, fallback._gamma, MIN_GAMMA, MAX_GAMMA );
+            overrideColour( "Gain", grading._gain, fallback._gain, MIN_GAIN, MAX_GAIN );
+            ImGui::PopID();
+        };
+        overrideGrading( "day", settings._grading, inherited._grading );
+        if ( ImGui::TreeNode( "Night" ) )
+        {
+            ImGui::TextWrapped( "Checked fields replace the ones above once the sky is dark." );
+            overrideGrading( "night", settings._nightGrading, ResolveToneMap( config, settings )._grading );
+            ImGui::TreePop();
+        }
 
         ImGui::BeginDisabled( settings == SceneToneMapSettings{} );
         if ( ImGui::Button( "Clear scene overrides" ) )

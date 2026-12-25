@@ -222,6 +222,23 @@ namespace Divide
         CHECK( wrongHours == 0 );
     }
 
+    TEST_CASE( "Darkness follows the height of the sun", "[sun][sky]" )
+    {
+        const auto darkness = []( const F32 degrees )
+        {
+            return Sun::Darkness( Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) );
+        };
+        CHECK( darkness( 90.f ) == 0.f );
+        CHECK( darkness( 9.f ) == 0.f );
+        CHECK( darkness( 0.f ) == Catch::Approx( 0.4425f ) );
+        CHECK( darkness( -12.f ) == 1.f );
+        CHECK( darkness( -90.f ) == 1.f );
+        for ( I32 degrees = 90; degrees > -90; --degrees )
+        {
+            CHECK( darkness( to_F32( degrees - 1 ) ) >= darkness( to_F32( degrees ) ) );
+        }
+    }
+
     TEST_CASE( "The haze turns dark before the sun sets", "[sun][sky]" )
     {
         const auto darkness = []( const F32 degrees )

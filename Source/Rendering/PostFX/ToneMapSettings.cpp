@@ -81,14 +81,14 @@ namespace Divide
             return isValid;
         }
 
-        void SaveSceneColourGrading( const XML::Node& toneMap, const SceneColourGrading& grading )
+        void SaveSceneColourGrading( const XML::Node& toneMap, const char* name, const SceneColourGrading& grading )
         {
             if ( grading == SceneColourGrading{} )
             {
                 return;
             }
 
-            const XML::Node node = toneMap.ensureChild( "grading" );
+            const XML::Node node = toneMap.ensureChild( name );
             const auto writeColour = [&node]( const char* name, const std::optional<float3>& field )
             {
                 if ( field )
@@ -132,6 +132,48 @@ namespace Divide
             return grading;
         }
 
+        [[nodiscard]] ColourGrading ResolveGrading( const Configuration& config, const SceneToneMapSettings& scene, const F32 darkness ) noexcept
+        {
+            const ColourGrading day = ResolveGrading( config, scene._grading );
+            if ( darkness <= 0.f || scene._nightGrading == SceneColourGrading{} )
+            {
+                return day;
+            }
+
+            SceneColourGrading nightFields = scene._grading;
+            const auto replace = [&nightFields, &scene]( const auto field )
+            {
+                if ( ( scene._nightGrading.*field ).has_value() )
+                {
+                    nightFields.*field = scene._nightGrading.*field;
+                }
+            };
+            replace( &SceneColourGrading::_lift );
+            replace( &SceneColourGrading::_gamma );
+            replace( &SceneColourGrading::_gain );
+            replace( &SceneColourGrading::_temperature );
+            replace( &SceneColourGrading::_tint );
+            replace( &SceneColourGrading::_exposureOffset );
+            replace( &SceneColourGrading::_contrast );
+            replace( &SceneColourGrading::_saturation );
+            replace( &SceneColourGrading::_vibrance );
+            const ColourGrading night = ResolveGrading( config, nightFields );
+
+            const F32 weight = std::min( darkness, 1.f );
+            ColourGrading blended{};
+            const auto blend = [&blended, &day, &night, weight]( const auto field ) { blended.*field = Lerp( day.*field, night.*field, weight ); };
+            blend( &ColourGrading::_lift );
+            blend( &ColourGrading::_gamma );
+            blend( &ColourGrading::_gain );
+            blend( &ColourGrading::_temperature );
+            blend( &ColourGrading::_tint );
+            blend( &ColourGrading::_exposureOffset );
+            blend( &ColourGrading::_contrast );
+            blend( &ColourGrading::_saturation );
+            blend( &ColourGrading::_vibrance );
+            return blended;
+        }
+
         /// Linear sRGB to the cone response space white balance scales in, and back (CAT02 on a D65 white).
         constexpr F32 RGB_TO_LMS[3][3] = { {  0.390472502f,  0.549904370f,  0.008901594f },
                                            {  0.070925862f,  0.963107387f,  0.001358093f },
@@ -159,13 +201,13 @@ namespace Divide
         }
     }
 
-    ToneMapParams ResolveToneMap( const Configuration& config, const SceneToneMapSettings& scene ) noexcept
+    ToneMapParams ResolveToneMap( const Configuration& config, const SceneToneMapSettings& scene, const F32 darkness ) noexcept
     {
         const auto& global = config.rendering.postFX.toneMap;
         const ToneMapFunction function = scene._function ? *scene._function
             : ParseFunction( global.mappingFunction.c_str() ).value_or( ToneMapFunction::NONE );
         return {
-            ResolveGrading( config, scene._grading ),
+            ResolveGrading( config, scene, darkness ),
             scene._manualExposureFactor.value_or( global.manualExposureFactor ),
             function,
             function != ToneMapFunction::NONE && scene._adaptive.value_or( global.adaptive )
@@ -197,7 +239,9 @@ namespace Divide
         {
             settings._manualExposureFactor.reset();
         }
-        const bool isGradingValid = LoadSceneColourGrading( toneMap.child( "grading" ), settings._grading );
+        const bool isDayGradingValid = LoadSceneColourGrading( toneMap.child( "grading" ), settings._grading );
+        const bool isNightGradingValid = LoadSceneColourGrading( toneMap.child( "nightGrading" ), settings._nightGrading );
+        const bool isGradingValid = isDayGradingValid && isNightGradingValid;
         if ( ( function && !settings._function ) || ( manual && !settings._manualExposureFactor ) || ( adaptive && !settings._adaptive ) ||
              !isGradingValid )
         {
@@ -235,7 +279,8 @@ namespace Divide
         {
             toneMap.ensureChild( "adaptive" ).setValue( *settings._adaptive );
         }
-        SaveSceneColourGrading( toneMap, settings._grading );
+        SaveSceneColourGrading( toneMap, "grading", settings._grading );
+        SaveSceneColourGrading( toneMap, "nightGrading", settings._nightGrading );
     }
 
     bool IsIdentity( const ColourGrading& grading ) noexcept
