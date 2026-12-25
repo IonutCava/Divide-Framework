@@ -128,9 +128,27 @@ namespace Divide
         /// Select, move, rotate and scale, in the order of the toolbar
         constexpr std::array TOOL_KEYS{ Input::KeyCode::KC_Q, Input::KeyCode::KC_W, Input::KeyCode::KC_E, Input::KeyCode::KC_R };
 
-        constexpr U16 COMMAND_MODIFIERS = to_base( Input::KeyModifier::LCTRL ) | to_base( Input::KeyModifier::RCTRL ) |
+        constexpr U16 CTRL_MODIFIERS    = to_base( Input::KeyModifier::LCTRL )  | to_base( Input::KeyModifier::RCTRL );
+        constexpr U16 SHIFT_MODIFIERS   = to_base( Input::KeyModifier::LSHIFT ) | to_base( Input::KeyModifier::RSHIFT );
+        constexpr U16 COMMAND_MODIFIERS = CTRL_MODIFIERS |
                                           to_base( Input::KeyModifier::LALT )  | to_base( Input::KeyModifier::RALT )  |
                                           to_base( Input::KeyModifier::LGUI )  | to_base( Input::KeyModifier::RGUI );
+
+        [[nodiscard]] MenuBar::Command MenuCommandForKey( const Input::KeyEvent& key ) noexcept
+        {
+            const U16 modifiers = key._modMask & COMMAND_MODIFIERS;
+            if ( modifiers == 0u || ( modifiers & ~CTRL_MODIFIERS ) != 0u )
+            {
+                return MenuBar::Command::NONE;
+            }
+            const bool shift = ( key._modMask & SHIFT_MODIFIERS ) != 0u;
+            switch ( key._key )
+            {
+                case Input::KeyCode::KC_S: return shift ? MenuBar::Command::SAVE_SCENE_AS : MenuBar::Command::SAVE_SCENE;
+                case Input::KeyCode::KC_N: return shift ? MenuBar::Command::NONE : MenuBar::Command::NEW_SCENE;
+                default:                   return MenuBar::Command::NONE;
+            }
+        }
 
         [[nodiscard]] EditorCameraControl::Drag CameraDragForButton( const Input::MouseButton button, const bool altHeld ) noexcept
         {
@@ -2279,13 +2297,21 @@ namespace Divide
 
     bool Editor::onSceneViewKey( const Input::KeyEvent& key, const bool flyKey )
     {
-        if ( !usesEditorCamera() )
+        if ( !inEditMode() || stepQueue() > 0u )
         {
             return false;
         }
         if ( _cameraControl.drag() == EditorCameraControl::Drag::LOOK )
         {
             return flyKey;
+        }
+        if ( onMenuKey( key ) )
+        {
+            return true;
+        }
+        if ( !usesEditorCamera() )
+        {
+            return false;
         }
         if ( onToolKey( key ) )
         {
@@ -2302,9 +2328,32 @@ namespace Divide
         return flyKey && ( key._modMask & COMMAND_MODIFIERS ) == 0u;
     }
 
+    bool Editor::dialogOpen() const noexcept
+    {
+        return _showOptionsWindow || !_imguiContexts[to_base( ImGuiContextType::Editor )]->OpenPopupStack.empty();
+    }
+
+    bool Editor::onMenuKey( const Input::KeyEvent& key )
+    {
+        const MenuBar::Command command = MenuCommandForKey( key );
+        if ( command == MenuBar::Command::NONE || dialogOpen() )
+        {
+            return false;
+        }
+        _menuBar->queuedCommand( command );
+        // The dialog it opens needs the keyboard
+        if ( Focused( _windowFocusState ) )
+        {
+            _windowFocusState._focusedScenePreview = false;
+            _windowFocusState._focusedNodePreview  = false;
+            updateEditorFocus();
+        }
+        return true;
+    }
+
     bool Editor::onToolKey( const Input::KeyEvent& key )
     {
-        if ( ( key._modMask & COMMAND_MODIFIERS ) != 0u )
+        if ( ( key._modMask & COMMAND_MODIFIERS ) != 0u || dialogOpen() )
         {
             return false;
         }
@@ -2313,6 +2362,12 @@ namespace Divide
         {
             frameSelection();
             return true;
+        }
+        if ( key._key == Input::KeyCode::KC_ESCAPE )
+        {
+            ProjectManager* projectManager = _context.kernel().projectManager().get();
+            return projectManager->activeProject()->getActiveScene()->getCurrentSelection()._selectionCount > 0u &&
+                   projectManager->resetSelection( 0, false );
         }
 
         const auto tool = eastl::find( std::cbegin( TOOL_KEYS ), std::cend( TOOL_KEYS ), key._key );
@@ -2486,8 +2541,12 @@ namespace Divide
                         ret = true;
                     }
                 }
+                else
+                {
+                    ret = onMenuKey(argInOut);
+                }
             }
-            else if (!io.WantTextInput && _imguiContexts[to_base(ImGuiContextType::Editor)]->OpenPopupStack.empty())
+            else if (!io.WantTextInput)
             {
                 ret = onToolKey(argInOut);
             }
