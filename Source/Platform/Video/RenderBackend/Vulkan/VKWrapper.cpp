@@ -2461,10 +2461,8 @@ namespace Divide
         VK_CHECK( vkCreatePipelineCache( device, &pipelineCacheCreateInfo, nullptr, &_pipelineCache ) );
     }
 
-    void VK_API::savePipelineCache( const bool async )
+    void VK_API::writePipelineCacheFile() const
     {
-        _pipelineCacheDirty = false;
-
         const VkDevice device = _device->getVKDevice();
 
         size_t size = 0u;
@@ -2483,13 +2481,8 @@ namespace Divide
             return;
         }
 
-        if ( async )
-        {
-            ShaderCache::WriteBinaryAsync( _context.context(), PipelineCacheLocation(), _pipelineCacheFileName,
-                                           _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, MOV( data ) );
-        }
-        else if ( !ShaderCache::WriteBinary( PipelineCacheLocation(), _pipelineCacheFileName,
-                                             ShaderCache::MakeBinaryHeader( _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, data ), data ) )
+        if ( !ShaderCache::WriteBinary( PipelineCacheLocation(), _pipelineCacheFileName,
+                                        ShaderCache::MakeBinaryHeader( _pipelineCacheDriverHash, 0u, PipelineCachePayloadFormat, data ), data ) )
         {
             Console::errorfn( LOCALE_STR( "ERROR_VK_PIPELINE_CACHE_SAVE" ), Names::fileError[to_base( FileError::FILE_WRITE_ERROR )] );
         }
@@ -2497,7 +2490,7 @@ namespace Divide
 
     void VK_API::savePipelineCacheWhenSettled()
     {
-        if ( !_pipelineCacheDirty )
+        if ( !_pipelineCacheDirty || _pipelineCacheSaving.load( std::memory_order_acquire ) )
         {
             return;
         }
@@ -2505,7 +2498,16 @@ namespace Divide
         // A run that is killed or crashes never reaches closeRenderingAPI, so compiled pipelines are flushed while it is still alive
         if ( PipelineCacheSaveDue( to_U64( Time::App::ElapsedMicroseconds() ), _pipelineCacheFirstMissUS, _pipelineCacheLastMissUS ) )
         {
-            savePipelineCache( true );
+            _pipelineCacheDirty = false;
+            _pipelineCacheSaving.store( true, std::memory_order_relaxed );
+            // Reading a full cache back from the driver takes several frames
+            Task* task = CreateTask( nullptr, [this]( const Task& )
+            {
+                writePipelineCacheFile();
+                _pipelineCacheSaving.store( false, std::memory_order_release );
+                _pipelineCacheSaving.notify_all();
+            } );
+            _context.context().taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task, TaskPriority::HIGH, {}, TaskPool::QueueFailure::RUN_INLINE );
         }
     }
 
@@ -2568,11 +2570,12 @@ namespace Divide
 
             _pendingBuildPool.reset();
 
+            _pipelineCacheSaving.wait( true, std::memory_order_acquire );
             if ( _pipelineCache != VK_NULL_HANDLE )
             {
                 if ( _pipelineCacheGrew )
                 {
-                    savePipelineCache( false );
+                    writePipelineCacheFile();
                 }
                 vkDestroyPipelineCache( _device->getVKDevice(), _pipelineCache, nullptr );
                 _pipelineCache = VK_NULL_HANDLE;

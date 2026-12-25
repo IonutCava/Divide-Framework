@@ -42,7 +42,7 @@ namespace Divide::AI::Navigation
     class NavModelData;
 
     constexpr I32 TILE_CACHE_MAGIC = 'T' << 24 | 'C' << 16 | 'N' << 8 | 'M';
-    constexpr I32 TILE_CACHE_VERSION = 2;
+    constexpr I32 TILE_CACHE_VERSION = 3;
     /// Extra cells added to the agent radius to form the overlap around each tile.
     constexpr I32 TILE_BORDER_PADDING = 3;
     constexpr I32 MAX_TILE_LAYERS = 32;
@@ -171,6 +171,15 @@ namespace Divide::AI::Navigation
     /// Compressed layers produced by DivideTileCache::stageTiles, not yet visible to the tile cache or navigation mesh.
     using StagedTiles = vector<StagedTile>;
 
+    enum class TileCommitResult : U8
+    {
+        COMMITTED,
+        /// Refused before any tile changed; the cache and the navigation mesh are as they were
+        REJECTED,
+        /// Failed after replacing tiles; the cache and the navigation mesh need a full rebuild
+        PARTIAL
+    };
+
     using NavMeshPtr = std::unique_ptr<dtNavMesh, decltype( &dtFreeNavMesh )>;
 
     /// Owns a Detour tile cache: compressed heightfield layers for each tile of a navigation mesh grid.
@@ -204,7 +213,7 @@ namespace Divide::AI::Navigation
         [[nodiscard]] bool stageTiles( const NavModelData& data, const TileRange& range, rcContext& ctx, const std::atomic_bool* cancel, StagedTiles& stagedOut );
         /// Replaces the cached layers for the staged tiles and rebuilds their Detour tiles, removing Detour
         /// layers that no longer exist. The optional lock is held for one tile at a time, never across a wait.
-        [[nodiscard]] bool commitTiles( StagedTiles& staged, dtNavMesh& navMesh, Mutex* navMeshLock );
+        [[nodiscard]] TileCommitResult commitTiles( StagedTiles& staged, dtNavMesh& navMesh, Mutex* navMeshLock );
         /// Rebuilds every Detour tile from the cached layers.
         [[nodiscard]] bool buildAllNavMeshTiles( dtNavMesh& navMesh, const std::atomic_bool* cancel );
 

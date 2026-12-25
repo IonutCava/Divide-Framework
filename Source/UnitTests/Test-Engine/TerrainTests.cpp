@@ -573,6 +573,51 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
     }
 
+    TEST_CASE( "Every blend map channel reads the texture slice of its own ground material", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TerrainDescriptor descriptor{};
+        descriptor._textureLayers = 2u;
+
+        SECTION( "Repeated materials share a slice and empty channels are hidden" )
+        {
+            AddVariable( descriptor, "green0_mat", "grass" );
+            AddVariable( descriptor, "alpha0_mat", "mud" );
+            AddVariable( descriptor, "red1_mat", "grass" );
+            AddVariable( descriptor, "green1_mat", "cliffs" );
+
+            CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "mud", "cliffs" } );
+            const string lookup = BuildTerrainChannelLookup( descriptor );
+            CHECK( lookup.contains( "if ( layer / 4u == 0u ) return ( 0x01000000u " ) );
+            CHECK( lookup.contains( "if ( layer / 4u == 1u ) return ( 0x00000200u " ) );
+            CHECK( lookup.contains( "if ( blendMap == 0 ) return vec4( 0, 1, 0, 1 )" ) );
+            CHECK( lookup.contains( "if ( blendMap == 1 ) return vec4( 1, 1, 0, 0 )" ) );
+        }
+
+        SECTION( "Without any material there is nothing to sample" )
+        {
+            CHECK( TerrainSliceMaterials( descriptor ).empty() );
+            CHECK_FALSE( BuildTerrainChannelLookup( descriptor ).contains( "vec4( 1" ) );
+        }
+
+        SECTION( "Many blend maps can all use different materials" )
+        {
+            descriptor._textureLayers = 10u;
+            for ( const char* const channel : { "red", "green", "blue", "alpha" } )
+            {
+                for ( U8 blendMap = 0u; blendMap < 10u; ++blendMap )
+                {
+                    AddVariable( descriptor, Util::StringFormat( "{}{}_mat", channel, blendMap ), Util::StringFormat( "{}{}", channel, blendMap ) );
+                }
+            }
+
+            const string lookup = BuildTerrainChannelLookup( descriptor );
+            CHECK( lookup.contains( "if ( layer / 4u == 0u ) return ( 0x03020100u " ) );
+            CHECK( lookup.contains( "if ( layer / 4u == 9u ) return ( 0x27262524u " ) );
+            CHECK( lookup.contains( "if ( blendMap == 9 ) return vec4( 1, 1, 1, 1 )" ) );
+        }
+    }
+
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
     {
         const auto addGrassMap = []( const XML::Node& node, const std::string& file, const I32 mask )
