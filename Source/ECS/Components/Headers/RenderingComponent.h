@@ -150,6 +150,20 @@ using RenderCallback = DELEGATE<bool, RenderCbkParams&, GFX::CommandBuffer&, GFX
 
 using DrawCommandContainer = vector<IndirectIndexedDrawCommand>;
 
+/// Visits the nearest matching node on every branch below the given one. tryVisit returns false for nodes to look below,
+/// such as the transform nodes an imported model has between its root and its submeshes.
+template<typename Node, typename ForEachChild, typename TryVisit>
+void VisitNearestDescendants(const Node& node, const ForEachChild& forEachChild, const TryVisit& tryVisit)
+{
+    forEachChild(node, [&](Node& child)
+    {
+        if (!tryVisit(child))
+        {
+            VisitNearestDescendants(child, forEachChild, tryVisit);
+        }
+    });
+}
+
 BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPass;
     friend class Attorney::RenderingCompGFXDevice;
@@ -277,6 +291,9 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
+
+    /// Calls back with the nearest renderable node on every branch below the given one
+    static void ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback);
 
                   void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
