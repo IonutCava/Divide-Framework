@@ -92,6 +92,12 @@ static bool AssertFailedImpl(const char* inExpression, const char* inMessage, co
 namespace Divide
 {
 
+    namespace
+    {
+        /// The rigid body component of the body's node asks for the collider to be drawn
+        [[nodiscard]] bool ShowsCollider( const JPH::Body& body );
+    }
+
     class JoltDebugRenderer final : public JPH::DebugRendererSimple
     {
     public:
@@ -128,13 +134,18 @@ namespace Divide
         void DrawText3D([[maybe_unused]] JPH::RVec3Arg position, [[maybe_unused]] const JPH::string_view& text,
                         [[maybe_unused]] JPH::ColorArg color, [[maybe_unused]] float height) override {}
 
-        class TerrainDrawFilter final : public JPH::BodyDrawFilter
+        class ColliderDrawFilter final : public JPH::BodyDrawFilter
         {
         public:
-            explicit TerrainDrawFilter(JoltDebugRenderer& renderer) : _renderer(renderer) {}
+            ColliderDrawFilter( JoltDebugRenderer& renderer, const bool allColliders ) : _renderer( renderer ), _allColliders( allColliders ) {}
 
             bool ShouldDraw(const JPH::Body& body) const override
             {
+                if ( !_allColliders && !ShowsCollider( body ) )
+                {
+                    return false;
+                }
+
                 const JPH::Shape* shape = body.GetShape();
                 if (shape->GetSubType() == JPH::EShapeSubType::Scaled)
                 {
@@ -151,10 +162,11 @@ namespace Divide
 
         private:
             JoltDebugRenderer& _renderer;
+            bool _allColliders = false;
         };
 
-        void draw(JPH::PhysicsSystem& physics, const JoltWaterVolumes& waterVolumes, const float3& cameraPosition,
-                  GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+        void draw( JPH::PhysicsSystem& physics, const JoltWaterVolumes& waterVolumes, const float3& cameraPosition, const bool allColliders,
+                   GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
         {
             SetCameraPos(JPH::RVec3(cameraPosition.x, cameraPosition.y, cameraPosition.z));
             _hasLines = false;
@@ -166,12 +178,15 @@ namespace Divide
             settings.mDrawShapeWireframe = true;
             settings.mDrawShapeColor = JPH::BodyManager::EShapeColor::SleepColor;
             settings.mDrawVelocity = true;
-            const TerrainDrawFilter filter(*this);
+            const ColliderDrawFilter filter( *this, allColliders );
             physics.DrawBodies(settings, this, &filter);
-            waterVolumes.forEachActive([this](const float3& min, const float3& max)
+            waterVolumes.forEachActive( [this, allColliders]( const float3& min, const float3& max, const bool shown )
             {
-                DrawWireBox(JPH::AABox(JPH::Vec3(min.x, min.y, min.z), JPH::Vec3(max.x, max.y, max.z)), JPH::Color::sBlue);
-            });
+                if ( allColliders || shown )
+                {
+                    DrawWireBox( JPH::AABox( JPH::Vec3( min.x, min.y, min.z ), JPH::Vec3( max.x, max.y, max.z ) ), JPH::Color::sBlue );
+                }
+            } );
             _primitive->end();
             if (_hasLines)
             {
@@ -2448,6 +2463,7 @@ namespace Divide
                 Console::warnfn("PhysicsJolt: water [ {} ] has out-of-range buoyancy settings; using corrected values", node->name().c_str());
             }
             _settingsWarned = corrected;
+            _volumes.setShown( _slot, getParent().showCollider() );
 
             const BoundsComponent* bounds = node->get<BoundsComponent>();
             auto valid = _volumes.update(_slot, bounds != nullptr ? bounds->getBoundingBox() : BoundingBox(VECTOR3_ZERO, VECTOR3_ZERO), settings);
@@ -3562,7 +3578,26 @@ namespace Divide
         }
     }
 
-    void PhysicsJolt::debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+    namespace
+    {
+        bool ShowsCollider( const JPH::Body& body )
+        {
+            const SceneGraphNode* node = nullptr;
+            if ( const PhysicsCharacterJolt* character = CharacterFromUserData( body.GetUserData() ) )
+            {
+                node = character->getParent().parentSGN();
+            }
+            else if ( const PhysicsAssetJolt* asset = AssetFromUserData( body.GetUserData() ) )
+            {
+                node = asset->getParent().parentSGN();
+            }
+
+            const RigidBodyComponent* component = node != nullptr ? node->get<RigidBodyComponent>() : nullptr;
+            return component != nullptr && component->showCollider();
+        }
+    }
+
+    void PhysicsJolt::debugDraw( const float3& cameraPosition, const bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         if (_physicsSystem == nullptr)
         {
@@ -3572,7 +3607,7 @@ namespace Divide
         {
             _debugRenderer = std::make_unique<JoltDebugRenderer>(context().gfx());
         }
-        _debugRenderer->draw(*_physicsSystem, _waterVolumes, cameraPosition, bufferInOut, memCmdInOut);
+        _debugRenderer->draw( *_physicsSystem, _waterVolumes, cameraPosition, allColliders, bufferInOut, memCmdInOut );
     }
 
     bool PhysicsJolt::supportsRigidActor(const SceneGraphNode* node) const

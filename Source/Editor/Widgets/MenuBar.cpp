@@ -1988,6 +1988,12 @@ namespace Divide
                     Console::d_printfn( LOCALE_STR( "TOGGLE_SCENE_BOUNDING_SPHERES" ), temp ? "On" : "Off" );
                     renderState.toggleOption( SceneRenderState::RenderOptions::RENDER_BSPHERES, temp );
                 }
+                temp = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_COLLIDERS );
+                if ( ImGui::MenuItem( "Show physics colliders", "", &temp ) )
+                {
+                    Console::d_printfn( LOCALE_STR( "TOGGLE_SCENE_COLLIDERS" ), temp ? "On" : "Off" );
+                    renderState.toggleOption( SceneRenderState::RenderOptions::RENDER_COLLIDERS, temp );
+                }
                 temp = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_SKELETONS );
                 if ( ImGui::MenuItem( "Show skeletons", "", &temp ) )
                 {

@@ -25,9 +25,12 @@ namespace Divide {
             return;
         }
 
+        _showsCollider = false;
         PXDevice& pfx = context().pfx();
         for (RigidBodyComponent* comp : _componentCache)
         {
+            _showsCollider = _showsCollider || comp->showCollider();
+
             // A character controller owns its node's collision through its inner body
             if (comp->parentSGN()->HasComponents(ComponentType::CHARACTER_CONTROLLER))
             {

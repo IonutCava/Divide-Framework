@@ -86,6 +86,7 @@ class SceneGraph;
 
         PROPERTY_R(PhysicsGroup, physicsCollisionGroup, PhysicsGroup::GROUP_COUNT);
         PROPERTY_R(bool, isKinematic, false);
+        PROPERTY_RW(bool, showCollider, false);
         PROPERTY_RW(StaticSubmeshCollider, staticSubmeshCollider, StaticSubmeshCollider::NONE);
 
         class Attorney

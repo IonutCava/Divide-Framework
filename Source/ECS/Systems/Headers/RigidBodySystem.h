@@ -50,6 +50,7 @@ namespace Divide {
         /// Per-tick pose sync for existing bodies; create, group, shape and world membership stay on OnFrameStart
         void syncExistingBodies(U64 simulatedStepUS);
         [[nodiscard]] bool hasComponents() const noexcept { return !_componentCache.empty(); }
+        [[nodiscard]] bool showsCollider() const noexcept { return _showsCollider; }
 
         /// While the owning scene is inactive (retained after a switch) its bodies leave the world and are not synced
         void sceneActive(bool state);
@@ -58,6 +59,7 @@ namespace Divide {
 
     private:
         bool _sceneActive = true;
+        bool _showsCollider = false; ///< At least one component has its collider shown
     };
 }
 
