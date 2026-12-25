@@ -107,6 +107,11 @@ namespace Divide {
         _currentDirectories[1]._name = Paths::g_xmlDataLocation;
         _currentDirectories[1]._label = _currentDirectories[1]._name.string();
 
+        if ( _fileIcon != INVALID_HANDLE<Texture> )
+        {
+            return;
+        }
+
         _fileIcon   = getTextureForPath(Paths::g_iconsPath, "file_icon.png");
         _soundIcon  = getTextureForPath( Paths::g_iconsPath, "sound_icon.png");
         _shaderIcon = getTextureForPath( Paths::g_iconsPath, "shader_icon.png");
