@@ -3,6 +3,7 @@
 #include "Headers/Material.h"
 #include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
+#include "Headers/SurfaceHeight.h"
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -15,6 +16,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
 
 namespace Divide
@@ -312,6 +314,11 @@ namespace Divide
         s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
     }
 
+    bool Material::ShadesReliefForward( const Configuration& config ) noexcept
+    {
+        return config.rendering.parallax.quality != 0u && !PostFX::ReadsSceneNormals( config );
+    }
+
     Material::Material( const ResourceDescriptor<Material>& descriptor )
         : CachedResource( descriptor, "Material")
     {
@@ -413,6 +420,9 @@ namespace Divide
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
+        cloneMat->_customShader   = srcMat->_customShader;
+        cloneMat->_lateRelief     = srcMat->_lateRelief;
+        cloneMat->_reliefEligible = srcMat->_reliefEligible;
         cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
@@ -506,6 +516,26 @@ namespace Divide
         if ( _extensionsDirty.exchange( false, std::memory_order_acq_rel ) )
         {
             updateExtensionBlock();
+        }
+        // Snapshot the route before queue preparation. The pass, shader and depth state
+        // must change together when the global quality crosses Off.
+        if ( shadersOutdated() )
+        {
+            _reliefEligible = ( properties().parallaxDepthOffset() || properties().parallaxClipUV() || properties().parallaxCurvature() ) &&
+                              properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION &&
+                              !_customShader &&
+                              ( _baseShaderData._colourShaderVertSource == "baseVertexShaders" ||
+                                HasDefine( _extraShaderDefines[to_base( ShaderType::VERTEX )], "SHARE_NORMAL_MAP_SLOT" ) ) &&
+                              _baseShaderData._colourShaderFragSource == "material" &&
+                              _baseShaderData._colourShaderFragVariant.empty() &&
+                              getTexture( TextureSlot::HEIGHTMAP ) != INVALID_HANDLE<Texture>;
+        }
+        const bool lateRelief = _reliefEligible && ( !hasTransparency() || isAlphaTested() ) &&
+                                _context != nullptr && _context->context().config().rendering.parallax.quality != 0u;
+        if ( _lateRelief != lateRelief )
+        {
+            _lateRelief = lateRelief;
+            properties()._needsNewShader = true;
         }
         if ( shadersOutdated() )
         {
@@ -1214,6 +1244,7 @@ namespace Divide
         const bool isPrePass = renderStagePass._passType == RenderPassType::PRE_PASS;
         const bool isShadowPass = renderStagePass._stage == RenderStage::SHADOW;
         const bool isWorldAOPass = ShadowMap::IsWorldAOPass( renderStagePass );
+        const Configuration& config = _context->context().config();
 
         DIVIDE_ASSERT( properties().shadingMode() != ShadingMode::COUNT, "Material computeShader error: Invalid shading mode specified!" );
         std::array<ModuleDefines, to_base( ShaderType::COUNT )> moduleDefines = {};
@@ -1244,7 +1275,16 @@ namespace Divide
         if ( renderStagePass._stage == RenderStage::DISPLAY )
         {
             shaderDescriptor._globalDefines.emplace_back( "MAIN_DISPLAY_PASS", true );
-            if ( _context->context().config().rendering.MSAASamples > 0u )
+            // PostFX::persistFilterState and the editor's parallax menu recompute the shaders when these change
+            if ( !PostFX::ReadsSceneNormals( config ) )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_FORWARD_ONLY", true );
+            }
+            if ( config.rendering.parallax.quality == 0u )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "PARALLAX_OFF", true );
+            }
+            if ( config.rendering.MSAASamples > 0u )
             {
                 shaderDescriptor._globalDefines.emplace_back( "SCENE_NORMALS_MSAA", true );
             }
@@ -1276,7 +1316,9 @@ namespace Divide
             default:                       DIVIDE_UNEXPECTED_CALL();
         }
 
-        if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() ) )
+        const bool reliefPass = writesReliefDepth( renderStagePass._stage ) &&
+                                renderStagePass._passType == RenderPassType::MAIN_PASS;
+        if ( properties().specularAntiAliasing() && ComputesRoughness( renderStagePass, isAlphaTested() || reliefPass ) )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_SPECULAR_AA", true );
         }
@@ -1370,7 +1412,6 @@ namespace Divide
             }
         }
 
-        const Configuration& config = _context->context().config();
         if ( !config.rendering.shadowMapping.enabled )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "DISABLE_SHADOW_MAPPING", true );
@@ -1438,6 +1479,47 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "COMPUTE_TBN", true );
         }
 
+        if ( renderStagePass._stage == RenderStage::DISPLAY &&
+             properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION &&
+             _textures[to_base( TextureSlot::HEIGHTMAP )]._ptr != INVALID_HANDLE<Texture> &&
+             UsesStandardMaterialStages( shaderDescriptor ) )
+        {
+            shaderDescriptor._globalDefines.emplace_back( "MESH_POM", true );
+            // A cutout's pre-pass still marches, because its coverage must match the colour pass at the shifted UV
+            const bool discards = hasTransparency() && ( isAlphaTested() || properties().overrides().useAlphaDiscard() );
+            if ( ShadesReliefForward( config ) && !discards )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "RELIEF_FORWARD_ONLY", true );
+                if ( properties().specularAntiAliasing() && !ComputesRoughness( renderStagePass, reliefPass ) )
+                {
+                    // The colour pass now owns the roughness that the pre-pass would have filtered
+                    shaderDescriptor._globalDefines.emplace_back( "USE_SPECULAR_AA", true );
+                }
+            }
+            if ( reliefPass )
+            {
+                if ( !isAlphaTested() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "ALPHA_TEST_PASS", true );
+                }
+                if ( properties().parallaxDepthOffset() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "POM_DEPTH_OFFSET", true );
+                }
+                if ( properties().parallaxClipUV() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "POM_CLIP_UV", true );
+                }
+                if ( properties().parallaxCurvature() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "POM_CURVATURE", true );
+                }
+            }
+            if ( !isPrePass && properties().parallaxSelfShadow() )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
+            }
+        }
         appendTextureShaderDefines( shaderDescriptor, isPrePass, isShadowPass );
     }
 
@@ -1814,6 +1896,11 @@ namespace Divide
         _descriptorSetShadow._bindingCount = 0u;
     }
 
+    bool Material::writesReliefDepth( const RenderStage stage ) const noexcept
+    {
+        return stage == RenderStage::DISPLAY && _lateRelief;
+    }
+
     const RenderStateBlock& Material::getOrCreateRenderStateBlock( const RenderStagePass renderStagePass )
     {
         auto&[ret, isSet] = _defaultRenderStates[to_base( renderStagePass._stage )][to_base( renderStagePass._passType )][to_base( renderStagePass._variant )];
@@ -1875,6 +1962,18 @@ namespace Divide
         }
 
         return ret;
+    }
+
+    RenderStateBlock Material::pipelineRenderState( const RenderStagePass renderStagePass )
+    {
+        // Never expose the temporary depth override to material editing or serialisation.
+        RenderStateBlock state = getOrCreateRenderStateBlock( renderStagePass );
+        if ( writesReliefDepth( renderStagePass._stage ) && renderStagePass._passType == RenderPassType::MAIN_PASS )
+        {
+            state._zFunc             = ComparisonFunction::LEQUAL;
+            state._depthWriteEnabled = true;
+        }
+        return state;
     }
 
     bool Material::usesAlphaToCoverage( const RenderStagePass renderStagePass ) const noexcept
@@ -2548,12 +2647,21 @@ namespace Divide
                     bool& srgb = _textures[to_base(usage)]._srgb;
 
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
-                    srgb = textureNode.child("srgb").value<bool>(srgb);
+                    const BumpMethod bump = properties().bumpMethod();
+                    const bool surfaceHeight = usage == TextureSlot::HEIGHTMAP &&
+                                               ( bump == BumpMethod::PARALLAX || bump == BumpMethod::PARALLAX_OCCLUSION );
+                    srgb = !surfaceHeight && textureNode.child( "srgb" ).value<bool>( srgb );
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    if ( crtTex != INVALID_HANDLE<Texture> )
                     {
-                        continue;
+                        const Texture* current = Get( crtTex );
+                        const bool cookedHeight = current->descriptor()._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4;
+                        if ( ( usage != TextureSlot::HEIGHTMAP || surfaceHeight == cookedHeight ) &&
+                             ( current->assetLocation() / current->assetName() ) == ( texPath / texName ) )
+                        {
+                            continue;
+                        }
                     }
 
                     _textures[to_base( usage )]._useInGeometryPasses = useInGeometryPasses;
@@ -2565,7 +2673,11 @@ namespace Divide
 
                     TextureDescriptor& texDesc = texture._propertyDescriptor;
                     texDesc._texType = TextureType::TEXTURE_2D_ARRAY;
-                    if ( srgb )
+                    if ( surfaceHeight )
+                    {
+                        texDesc = SurfaceHeightDescriptor();
+                    }
+                    else if ( srgb )
                     {
                         texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
                     }

@@ -14,6 +14,9 @@
 #define NO_OCCLUSION_TEX
 #define NO_METALNESS_TEX
 #include "materialData.frag"
+#if defined( MAIN_DISPLAY_PASS ) && defined( DECAL_RECEIVER ) && !defined( SCENE_NORMALS_FORWARD_ONLY )
+#include "decals.frag"
+#endif
 
 #if defined(MAIN_DISPLAY_PASS)
 layout(location = TARGET_VELOCITY) out vec2 _velocityOut;
@@ -30,13 +33,29 @@ void writeGBuffer(in vec3 normalWV, in float roughness) {
 #endif //MAIN_DISPLAY_PASS
 }
 
+#if defined( MAIN_DISPLAY_PASS )
+void writeGBuffer( NodeMaterialData data, vec3 normalWV, float roughness )
+{
+#if defined( HAS_DECALS )
+    const DecalResult decals = evaluateDecals( data,
+                                               VAR._vertexW.xyz,
+                                               normalWV,
+                                               dFdx( VAR._vertexW.xyz ),
+                                               dFdy( VAR._vertexW.xyz ) );
+    normalWV  = decals._normalWV;
+    roughness = Saturate( DecalApply1( decals._roughness, roughness ) );
+#endif
+    writeGBuffer( normalWV, roughness );
+}
+#endif
+
 void writeGBuffer(in NodeMaterialData data, in float normalDerivativesSq) {
 #if defined(MAIN_DISPLAY_PASS)
     float normalVariation = 0.f;
     const vec3 normalWV = getNormalWV(data, vec3(VAR._texCoord, 0), normalVariation);
     const float roughness = getRoughness(data, VAR._texCoord, normalVariation, normalDerivativesSq);
 
-    writeGBuffer(normalWV, roughness);
+    writeGBuffer( data, normalWV, roughness );
 #endif //MAIN_DISPLAY_PASS
 }
 

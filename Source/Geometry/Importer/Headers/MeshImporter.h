@@ -104,6 +104,7 @@ namespace Divide {
             { 30u, "#187: merge of master's #328 (default tangent)" },
             { 31u, "#191: glTF KHR_materials_transmission factor and blend fallback" },
             { 33u, "Matrix skinning for bind poses that scale, shear or mirror (32 is the POM branch's)" },
+            { 34u, "Select occlusion mapping for displacement and separate relief depth from bump strength" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -229,7 +230,7 @@ namespace Divide {
             PROPERTY_RW(SpecularGlossiness, specGloss);
             PROPERTY_RW(F32, metallic, 0.0f);
             PROPERTY_RW(F32, roughness, 1.0f);
-            PROPERTY_RW(F32, parallaxFactor, 1.0f);
+            PROPERTY_RW(F32, parallaxFactor, 0.05f);
             PROPERTY_RW(F32, normalScale, 1.0f);
             PROPERTY_RW(F32, occlusionStrength, 1.0f);
             PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);

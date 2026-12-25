@@ -10,6 +10,7 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Headers/TextureData.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Scenes/Headers/Scene.h"
@@ -99,6 +100,8 @@ namespace Divide::RenderSmokeTest
             // Camera script and frame capture state is written on the main thread and read by Complete() after the loop
             U64 _cameraTrackDurationUS{ 0u };
             U64 _sceneRuntimeUS{ 0u };
+            std::atomic<U32> _missingHeightImports{ 0u };
+            std::atomic<U32> _bc4LoadFailures{ 0u };
             U64 _frameCaptureBytes{ 0u };
             std::atomic<U32> _pendingSceneChecks{ 0u };
             U32 _frameCaptures{ 0u };
@@ -2125,6 +2128,129 @@ namespace Divide::RenderSmokeTest
         if ( !buffer.empty() )
         {
             std::snprintf( buffer.data(), buffer.size(), "frames/frame-%06u.png", present );
+        }
+    }
+
+    void RecordMissingHeightImport() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._missingHeightImports.fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
+
+    void RecordBC4LoadFailure() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._bc4LoadFailures.fetch_add( 1u, std::memory_order_relaxed );
+        }
+    }
+
+    ParallaxMetrics MeasureParallax( const ImageReadbackData& data, const bool sources ) noexcept
+    {
+        ParallaxMetrics result{};
+        if ( data._numComponents != 4u || data._data.size() != to_size( data._width ) * data._height * 4u )
+        {
+            return result;
+        }
+
+        std::bitset<Config::MAX_CONCURRENT_MATERIALS> materials;
+        std::bitset<Config::Decals::MAX_ACTIVE_DECALS> decalsSeen;
+        std::bitset<256> layers;
+        // Only opaque debug outputs carry the alpha tag. RGB holds either source indices
+        // or total iterations, longest march and receiver/decal counts plus a check nibble.
+        for ( size_t i = 0u; i < data._data.size(); i += 4u )
+        {
+            if ( data._data[i + 3u] != Byte{ 173 } )
+            {
+                continue;
+            }
+            const U32 red = std::to_integer<U32>( data._data[i + ( data._sourceIsBGR ? 2u : 0u )] );
+            const U32 green = std::to_integer<U32>( data._data[i + 1u] );
+            const U32 blue = std::to_integer<U32>( data._data[i + ( data._sourceIsBGR ? 0u : 2u )] );
+            if ( sources )
+            {
+                const U32 kind = blue & 7u;
+                if ( ( blue >> 3u ) != ( ( red + 3u * green + 7u * kind + 11u ) & 31u ) )
+                {
+                    continue;
+                }
+                const size_t index = red + ( green << 8u );
+                if ( kind == 1u && index < materials.size() )
+                {
+                    materials.set( index );
+                }
+                else if ( kind == 2u || kind == 3u )
+                {
+                    layers.set( red );
+                    if ( kind == 3u )
+                    {
+                        layers.set( green );
+                    }
+                }
+                else if ( kind == 4u && index < decalsSeen.size() )
+                {
+                    decalsSeen.set( index );
+                }
+                continue;
+            }
+            const U32 steps = red;
+            const U32 longest = green & 63u;
+            const U32 counts = blue & 63u;
+            const U32 surface = counts & 3u;
+            const U32 decals = counts >> 2u;
+            const U32 rays = decals + ( surface == 0u ? 0u : 1u );
+            const U32 check = ( green >> 6u ) | ( ( blue >> 6u ) << 2u );
+            if ( rays == 0u || check != ( ( steps + 3u * longest + 7u * counts + 11u ) & 15u ) )
+            {
+                continue;
+            }
+            if ( longest == 63u && steps == 255u )
+            {
+                ++result._overflowPixels;
+                continue;
+            }
+            if ( longest > 32u || steps < longest || steps > longest * rays )
+            {
+                continue;
+            }
+            result._meshPixels += surface == 1u ? 1u : 0u;
+            result._terrainPixels += surface >= 2u ? 1u : 0u;
+            result._terrainLayerPixels += surface >= 2u ? surface - 1u : 0u;
+            result._decalRays += decals;
+            result._steps += steps;
+            result._maxSteps = std::max( result._maxSteps, longest );
+        }
+        result._materials = materials.count();
+        result._decals = decalsSeen.count();
+        result._layers = layers.count();
+        return result;
+    }
+
+    void RecordScenePixels( const U32 present, const ImageReadbackData& data ) noexcept
+    {
+        const MaterialDebugFlag view = MaterialView();
+        if ( !DebugViewEncodesData( view ) )
+        {
+            return;
+        }
+        if ( view == MaterialDebugFlag::PARALLAX_SOURCES )
+        {
+            const ParallaxMetrics m = MeasureParallax( data, true );
+            Emit( "[ParallaxMetrics] present=%u materials=%zu terrain_layers=%zu decals=%zu",
+                  present, m._materials, m._layers, m._decals );
+        }
+        else if ( view == MaterialDebugFlag::PARALLAX_METRICS )
+        {
+            const ParallaxMetrics m = MeasureParallax( data, false );
+            const U64 rays = m._meshPixels + m._terrainPixels + m._decalRays;
+            Emit( "[ParallaxMetrics] present=%u mesh_pixels=%" PRIu64 " terrain_pixels=%" PRIu64 " terrain_layer_pixels=%" PRIu64
+                  " decal_rays=%" PRIu64 " rays=%" PRIu64 " avg_steps=%.3f max_steps=%u overflow_pixels=%u failed_height_import_slots=%u bc4_load_failures=%u",
+                  present, m._meshPixels, m._terrainPixels, m._terrainLayerPixels, m._decalRays, rays,
+                  rays == 0u ? 0.0 : to_D64( m._steps ) / to_D64( rays ), m._maxSteps, m._overflowPixels,
+                  State()._missingHeightImports.load( std::memory_order_relaxed ),
+                  State()._bc4LoadFailures.load( std::memory_order_relaxed ) );
         }
     }
 

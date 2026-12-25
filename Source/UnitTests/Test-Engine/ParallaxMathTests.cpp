@@ -5,6 +5,7 @@
 // runs unchanged here. The fixture lives outside namespace Divide so its GLSL-named aliases never reach engine templates.
 namespace ParallaxMathFixture
 {
+    using std::sqrt;
     using Divide::F32;
     using Divide::U32;
     using Divide::float2;
@@ -40,12 +41,31 @@ namespace ParallaxMathFixture
         return a * ( 1.f - t ) + b * t;
     }
 
+    inline F32 length( const vec3& v ) noexcept
+    {
+        return v.length();
+    }
+
+    inline F32 dot( const vec3& a, const vec3& b ) noexcept
+    {
+        return a.dot( b );
+    }
+
+    inline vec3 cross( const vec3& a, const vec3& b ) noexcept
+    {
+        vec3 result;
+        result.cross( a, b );
+        return result;
+    }
+
     using HeightFunction = F32 ( * )( const vec2& uv );
 
     inline HeightFunction g_heightFunction = nullptr;
+    inline U32 g_heightSamples = 0u;
 
     inline F32 SampleField( const vec2& uv, const vec2&, const vec2& ) noexcept
     {
+        ++g_heightSamples;
         return g_heightFunction( uv );
     }
 
@@ -56,6 +76,7 @@ namespace ParallaxMathFixture
     }
 
 #include "../../../Assets/Shaders/glsl/common/parallaxMath.cmn"
+#include "../../../Assets/Shaders/glsl/common/terrainHeightBlend.cmn"
 
 #define PARALLAX_MARCH_NAME FieldMarch
 #define PARALLAX_SHADOW_NAME FieldShadow
@@ -71,6 +92,92 @@ namespace ParallaxMathFixture
 namespace ParallaxMathTests
 {
 using namespace Divide;
+
+TEST_CASE( "Decal relief in box units is independent of atlas layout", "[decals][parallax]" )
+{
+    using namespace ParallaxMathFixture;
+    const auto shift = []( const float2 cell )
+    {
+        const float3 view = decalParallaxView( { 0.5f * cell.x, 0.f },   //dx
+                                               { 0.f, cell.y },          //dy
+                                               cell,                     //cellSize
+                                               { 1.f, 0.f, 0.f },        //px
+                                               { 0.f, 1.f, 0.f },        //py
+                                               { 0.36f, 0.48f, 0.8f } ); //eye
+        return ParallaxShiftUV( view, { 1.f, 1.f }, 0.04f );
+    };
+    const float2 full = shift( { 1.f, 1.f } );
+    CHECK( full.x == Catch::Approx( -0.009f ) );
+    CHECK( full.y == Catch::Approx( -0.024f ) );
+    CHECK( shift( { 0.25f, 0.25f } ) == full * 0.25f );
+    CHECK( shift( { 0.5f, 0.25f } ) == float2{ full.x * 0.5f, full.y * 0.25f } );
+}
+
+TEST_CASE( "Decal relief reserves the filter footprint at shared sheet edges", "[decals][parallax]" )
+{
+    using namespace ParallaxMathFixture;
+    const F32 inset = decalParallaxInset( 1024.f, 512.f, 0.f );
+    CHECK( inset == 0.5f / 512.f );
+    CHECK( decalParallaxInset( 1024.f, 512.f, 0.01f ) > inset );
+    const float4 left = decalParallaxBounds( { 0.5f, 1.f, 0.f, 0.f }, inset );
+    CHECK( ParallaxInsideUVBounds( { 0.f, 1.f }, left ) );
+    CHECK( ParallaxInsideUVBounds( { 0.5f - inset, 0.5f }, left ) );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.5f, 0.5f }, left ) );
+    const float4 upper = decalParallaxBounds( { 0.5f, 0.5f, 0.5f, 0.5f }, inset );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.5f, 0.75f }, upper ) );
+    CHECK_FALSE( ParallaxInsideUVBounds( { 0.75f, 0.5f }, upper ) );
+    CHECK( ParallaxInsideUVBounds( { 1.f, 1.f }, upper ) );
+}
+
+TEST_CASE( "Mesh relief follows world direction through UV transforms", "[parallax][render_smoke]" )
+{
+    using namespace ParallaxMathFixture;
+    const auto check = []( const float2 dx, const float2 dy, const float2 expected )
+    {
+        const float3 view = surfaceParallaxView( dx, dy, { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.6f, 0.f, 0.8f } );
+        const float2 shift = ParallaxShiftUV( view, { 1.f, 1.f }, 1.f );
+        CHECK( shift == expected );
+        const float2 pixels = meshParallaxPixels( shift, dx, dy, dx.x * dy.y - dx.y * dy.x );
+        CHECK( pixels == float2{ -0.75f, 0.f } );
+    };
+    check( { 1.f, 0.f }, { 0.f, 1.f }, { -0.75f, 0.f } );
+    check( { -1.f, 0.f }, { 0.f, 1.f }, { 0.75f, 0.f } );
+    check( { 0.f, 1.f }, { -1.f, 0.f }, { 0.f, -0.75f } );
+    check( { 0.0625f, 0.f }, { 0.f, 1.f }, { -0.046875f, 0.f } );
+}
+
+TEST_CASE( "Terrain raises the higher material without painting new coverage", "[terrain][parallax][render_smoke]" )
+{
+    using ParallaxMathFixture::terrainHeightCoverage;
+    CHECK( terrainHeightCoverage( 0.f, 1.f ) == 0.f );
+    CHECK( terrainHeightCoverage( 1.f, -1.f ) == 1.f );
+    CHECK( terrainHeightCoverage( 0.3f, 0.f ) == 0.3f );
+    CHECK( terrainHeightCoverage( 0.35f, 0.1f ) > 0.5f );
+    CHECK( terrainHeightCoverage( 0.65f, -0.1f ) < 0.5f );
+}
+
+TEST_CASE( "Terrain relief reaches further as the eye rises, within its limits", "[terrain][parallax]" )
+{
+    using ParallaxMathFixture::terrainReliefReach;
+    CHECK( terrainReliefReach( 0.f, 12.f, 30.f ) == 12.f );
+    CHECK( terrainReliefReach( 0.5f, 12.f, 30.f ) == 12.f );
+    CHECK( terrainReliefReach( 1.f, 12.f, 30.f ) == 15.f );
+    CHECK( terrainReliefReach( 1.7f, 12.f, 30.f ) > terrainReliefReach( 1.f, 12.f, 30.f ) );
+    CHECK( terrainReliefReach( 40.f, 12.f, 30.f ) == 30.f );
+}
+
+TEST_CASE( "Terrain relief stretches a layer's height range over its depth", "[terrain][parallax]" )
+{
+    using ParallaxMathFixture::terrainCarvedDepth;
+    const float3 relief{ 0.04f, 0.25f, 0.75f };
+    CHECK( terrainCarvedDepth( 1.f, relief ) == 0.f );
+    CHECK( terrainCarvedDepth( 0.75f, relief ) == 0.f );
+    CHECK( terrainCarvedDepth( 0.5f, relief ) == 0.02f );
+    CHECK( terrainCarvedDepth( 0.25f, relief ) == 0.04f );
+    CHECK( terrainCarvedDepth( 0.f, relief ) == 0.04f );
+    CHECK( terrainCarvedDepth( 0.f, { 0.f, 0.f, 1.f } ) == 0.f );
+}
+
 using ParallaxMathFixture::ParallaxRay;
 using ParallaxMathFixture::ParallaxHit;
 using ParallaxMathFixture::HeightFunction;
@@ -194,7 +301,7 @@ namespace
         ray._dUVdx = float2( 0.001f, 0.f );
         ray._dUVdy = float2( 0.f, 0.001f );
         ray._shift = shift;
-        ray._curvature = float2( 0.f, 0.f );
+        ray._curvature = float3( 0.f, 0.f, 0.f );
         ray._steps = steps;
         ray._flags = flags;
         return ray;
@@ -284,6 +391,20 @@ namespace
     [[nodiscard]] bool BitEqual( const F32 a, const F32 b ) noexcept
     {
         return std::memcmp( &a, &b, sizeof( F32 ) ) == 0;
+    }
+}
+
+TEST_CASE( "Refining a coarse parallax hit narrows the bracket on either side of a wall", "[parallax][math]" )
+{
+    for ( const F32 start : { 0.f, 0.2f } )
+    {
+        const float2 uv{ start, 0.f };
+        const float2 shift{ 1.f, 0.f };
+        const ParallaxHit coarse  = March( &WallField, MakeRay( uv, shift, 2 ) );
+        const ParallaxHit refined = March( &WallField, MakeRay( uv, shift, 2, PARALLAX_FLAG_REFINE ) );
+        CHECK( std::abs( refined._uv.x - 0.35f ) < std::abs( coarse._uv.x - 0.35f ) );
+        CHECK( refined._uv.x == Catch::Approx( start + refined._t ) );
+        CHECK_FALSE( refined._clipped );
     }
 }
 
@@ -532,12 +653,51 @@ TEST_CASE( "The UV shift follows the per-axis UV rate, so a 4:1 decal marches co
 
 TEST_CASE( "Depth offset, curvature conversion and UV bounds follow their formulas", "[parallax][math]" )
 {
+    const float3 px( 0.04f, 0.f, 0.f );
+    const float3 py( 0.f, 0.02f, 0.f );
+    const float2 dx( -0.01f, 0.f );
+    const float2 dy( 0.f, 0.01f );
+    CHECK( ParallaxMathFixture::parallaxDepthMetres( dx, dy, px, py, 0.1f ) == Catch::Approx( 0.2f ) );
+    CHECK( ParallaxMathFixture::parallaxDepthMetres( dx, dy, px, px, 0.1f ) == 0.f );
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.f, 0.f, 1.f ) ) == Catch::Approx( 0.1f ) );
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.6f, 0.f, 0.8f ) ) == Catch::Approx( 0.125f ) );
     CHECK( ParallaxDepthOffsetView( 1.f, 0.2f, float3( 1.f, 0.f, 0.f ) ) == Catch::Approx( 4.f ) );
     CHECK( ParallaxDepthOffsetView( 0.f, 0.2f, float3( 1.f, 0.f, 0.f ) ) == 0.f );
     // A back-facing z offsets like its mirror image, matching ParallaxShiftUV.
     CHECK( ParallaxDepthOffsetView( 0.5f, 0.2f, float3( 0.6f, 0.f, -0.8f ) ) == Catch::Approx( 0.125f ) );
+
+    const float3 x( 1.f, 0.f, 0.f );
+    const float3 y( 0.f, 1.f, 0.f );
+    const float3 zero( 0.f );
+    const float2 du( -1.f, 1.f );
+    const float2 dv( 1.f, 1.f );
+    const auto curvatureFor = [&du, &dv, &x, &y]( float3 nx, float3 ny )
+    {
+        return ParallaxMathFixture::parallaxSurfaceCurvature( du,      //dx
+                                                              dv,      //dy
+                                                              x,       //px
+                                                              y,       //py
+                                                              nx,      //nx
+                                                              ny,      //ny
+                                                              -2.f,    //det
+                                                              0.1f );  //depth
+    };
+    const float3 cylinder = curvatureFor( x, zero );
+    CHECK( cylinder.x + cylinder.y + cylinder.z == Catch::Approx( 0.f ) );
+    CHECK( cylinder.x + cylinder.y - cylinder.z == Catch::Approx( 5.f ) );
+    using ParallaxMathFixture::parallaxDirectionalDrop;
+    using ParallaxMathFixture::parallaxGrazingScale;
+    const float2 axis( 1.f, 1.f );
+    const float2 across( 1.f, -1.f );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( cylinder, axis ) ) == Catch::Approx( 0.1f ) );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( cylinder, across ) ) == Catch::Approx( 1.f ) );
+    CHECK( parallaxGrazingScale( 0.1f, 0.125f ) == Catch::Approx( 0.55f ) );
+    const float3 saddle( 0.f, 0.f, 1.f );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( saddle, across ) ) == Catch::Approx( 0.1f ) );
+    CHECK( parallaxGrazingScale( 0.1f, parallaxDirectionalDrop( saddle, axis ) ) == Catch::Approx( 1.f ) );
+    const float3 ball = curvatureFor( x * 0.5f, y * 0.5f );
+    CHECK( ball.x + ball.y + ball.z == Catch::Approx( 2.5f ) );
+    CHECK( curvatureFor( zero, zero ) == zero );
 
     // A sphere of radius 1 m with 0.1 m of relief over a surface that spans 1 m of UV.
     const float2 curvature = ParallaxCurvatureToRay( float2( 1.f, 0.5f ), float2( 1.f, 2.f ), 0.1f );
@@ -606,7 +766,7 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     // L < cu * shift.x^2 * L^2, which is past L = 1 / (cu * shift.x^2).
     const float2 sphere = ParallaxCurvatureToRay( float2( 1.f, 1.f ), float2( 1.f, 1.f ), 0.1f );
     ParallaxRay exits = MakeRay( float2( 0.5f, 0.5f ), shift, steps, flags );
-    exits._curvature = sphere;
+    exits._curvature = float3( sphere.x, sphere.y, 0.f );
     const F32 exitDepth = 1.f / ( sphere.x * shift.x * shift.x );
     REQUIRE( exitDepth == Catch::Approx( 0.8f ) );
     const ParallaxHit leaves = March( &FlatDeep, exits );
@@ -616,11 +776,26 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
 
     // A gentler sphere keeps the ray inside until the relief at depth 0.4 plus the curved drop: 0.5 L^2 - L + 0.4 = 0.
     ParallaxRay stays = MakeRay( float2( 0.5f, 0.5f ), shift, steps, flags );
-    stays._curvature = float2( 2.f, 0.f );
+    stays._curvature = float3( 2.f, 0.f, 0.f );
     const F32 analytic = 1.f - std::sqrt( 1.f - 4.f * 0.5f * 0.4f );
     const ParallaxHit hits = March( &FlatDepth0p4, stays );
     CHECK_FALSE( hits._clipped );
     CHECK( std::abs( hits._t - analytic ) <= 1.f / to_F32( steps ) );
+
+    ParallaxRay distant = stays;
+    distant._steps = 1;
+    CHECK_FALSE( March( &FlatDepth0p4, distant )._clipped );
+
+    distant._steps = 3;
+    CHECK_FALSE( March( &FlatHalfDepth, distant )._clipped );
+
+    // k = 0.3. The ray stays in the groove until it reaches the far wall at t = 2.5.
+    ParallaxRay groove = MakeRay( float2( 0.f ), float2( 0.25f, 0.f ), 24, flags );
+    groove._curvature = float3( 4.8f, 0.f, 0.f );
+    const auto farWall = []( const float2& uv ) -> F32 { return uv.x >= 0.625f ? 0.7f : 0.f; };
+    const ParallaxHit wall = March( farWall, groove );
+    CHECK_FALSE( wall._clipped );
+    CHECK( wall._t > 2.f );
 
     // The curvature is ignored without the flag.
     ParallaxRay flatSurface = stays;
@@ -631,7 +806,7 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
 
     // A concave surface (negative curvature) never leaves it and hits earlier than the flat one.
     ParallaxRay concave = stays;
-    concave._curvature = float2( -2.f, 0.f );
+    concave._curvature = float3( -2.f, 0.f, 0.f );
     const ParallaxHit concaveHit = March( &FlatDepth0p4, concave );
     CHECK_FALSE( concaveHit._clipped );
     CHECK( concaveHit._t < 0.4f );
@@ -644,17 +819,23 @@ TEST_CASE( "A curved surface clips the ray where it leaves a sphere and hits the
     // A curved surface that meets the ray exactly at the deepest layer is a hit: twelve accumulated steps of 1/12 would
     // stop just short of depth 1 and report a miss.
     ParallaxRay touches = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 12, flags );
-    touches._curvature = float2( 0.25f, 0.f );
+    touches._curvature = float3( 0.25f, 0.f, 0.f );
     const ParallaxHit touchHit = March( &StepField, touches );
     CHECK_FALSE( touchHit._clipped );
     CHECK( touchHit._t == Catch::Approx( 1.f ).margin( g_tolerance ) );
 
     // A surface that stays below the ray for the whole march is a miss, not a hit at the last step.
     ParallaxRay passes = MakeRay( float2( 0.5f, 0.5f ), float2( 1.f, 0.f ), 4, flags );
-    passes._curvature = float2( 0.5f, 0.f );
+    passes._curvature = float3( 0.5f, 0.f, 0.f );
     const ParallaxHit misses = March( &FlatDeep, passes );
     CHECK( misses._clipped );
-    CHECK( misses._t == Catch::Approx( 1.f ) );
+    CHECK( misses._t == Catch::Approx( 2.f ) );
+
+    // Even black texels are inside a gently curved silhouette.
+    stays._curvature = float3( 0.04f, 0.f, 0.f );
+    const ParallaxHit deep = March( &FlatDeep, stays );
+    CHECK_FALSE( deep._clipped );
+    CHECK( deep._t == Catch::Approx( 2.f / ( 1.f + std::sqrt( 0.96f ) ) ) );
 }
 
 TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[parallax][math]" )
@@ -672,6 +853,17 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
         const ParallaxRay ray = MakeRay( float2( 0.3f, 0.5f ), float2( 0.2f, 0.f ), 16 );
         const ParallaxHit hit = FieldMarch( ray );
         REQUIRE( hit._t > 0.4f );
+        ParallaxMathFixture::g_heightSamples = 0u;
+        CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps ) == 1.f );
+        CHECK( ParallaxMathFixture::g_heightSamples == steps - 1u );
+    }
+
+    // A wall in the next atlas cell cannot shadow this hit.
+    g_heightFunction = &WallField;
+    {
+        ParallaxRay ray = MakeRay( float2( 0.3f, 0.5f ), float2( 0.f ), 16, PARALLAX_FLAG_CLIP_UV );
+        ray._uvBounds = float4( 0.f, 0.f, 0.34f, 1.f );
+        const ParallaxHit hit = FieldMarch( ray );
         CHECK( FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps ) == 1.f );
     }
 
@@ -690,7 +882,7 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
     g_heightFunction = &FlatDepth0p4;
     {
         ParallaxRay ray = MakeRay( float2( 0.5f, 0.5f ), float2( 0.5f, 0.f ), 32, PARALLAX_FLAG_CURVED );
-        ray._curvature = float2( 2.f, 0.f );
+        ray._curvature = float3( 2.f, 0.f, 0.f );
         const ParallaxHit hit = FieldMarch( ray );
         REQUIRE_FALSE( hit._clipped );
         REQUIRE( hit._t > 0.5f );
@@ -706,6 +898,25 @@ TEST_CASE( "The shadow march returns 1 for a flat field and 0 behind a wall", "[
         const F32 visibility = FieldShadow( ray, hit, float2( -0.4f, 0.f ), steps );
         CHECK( visibility > 0.f );
         CHECK( visibility < 1.f );
+    }
+}
+
+TEST_CASE( "Planar visibility agrees with a full shadow ray on a zero-curvature surface", "[parallax][math]" )
+{
+    g_heightFunction = &NoiseField;
+    for ( int sample = 0; sample < 128; ++sample )
+    {
+        const float2 uv( 0.1f + 0.006f * to_F32( sample ), 0.45f );
+        const ParallaxRay planar = MakeRay( uv, float2( 0.04f, -0.02f ), 16 );
+        const ParallaxHit hit = FieldMarch( planar );
+        ParallaxRay full = planar;
+        full._flags |= PARALLAX_FLAG_CURVED;
+        for ( const int steps : { 3, 6 } )
+        {
+            const float2 shift( -0.08f, 0.18f );
+            CHECK( FieldShadow( planar, hit, shift, steps ) ==
+                   Catch::Approx( FieldShadow( full, hit, shift, steps ) ).margin( 1e-6f ) );
+        }
     }
 }
 

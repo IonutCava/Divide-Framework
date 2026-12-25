@@ -67,7 +67,7 @@ class SceneShaderData
         // See WindGustShaderData
         float4 _windGust = VECTOR4_ZERO;
         float4 _windGustRange = VECTOR4_ZERO;
-        // x - sun intensity, y,z,w - unused
+        // x - sun intensity, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z,w - unused
         float4 _sunDetails = VECTOR4_ZERO;
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
@@ -82,7 +82,8 @@ class SceneShaderData
   public:
     explicit SceneShaderData(GFXDevice& context);
 
-    void appData(const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,const MaterialDebugFlag materialDebugFlag)
+    void appData( const U32 elapsedGameTimeMS, const U32 elapsedAppTimeMS,
+                  const MaterialDebugFlag materialDebugFlag, const U8 parallaxQuality, const bool selfShadow )
     {
         if (!COMPARE(_sceneBufferData._appData.x, to_F32(elapsedGameTimeMS)))
         {
@@ -92,6 +93,12 @@ class SceneShaderData
         if (!COMPARE(_sceneBufferData._appData.y, to_F32(elapsedAppTimeMS)))
         {
             _sceneBufferData._appData.y = to_F32(elapsedAppTimeMS);
+            _sceneDataDirty = true;
+        }
+        const F32 flags = to_F32( parallaxQuality | ( selfShadow ? 4u : 0u ) );
+        if ( !COMPARE( _sceneBufferData._sunDetails.y, flags ) )
+        {
+            _sceneBufferData._sunDetails.y = flags;
             _sceneDataDirty = true;
         }
         setMaterialDebugFlag( materialDebugFlag );

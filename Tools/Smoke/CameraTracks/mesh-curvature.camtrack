@@ -1,0 +1,7 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# TestParallax. Smooth sphere and tiled column against the sky.
+camtrack 1
+frame world
+path LINEAR
+key 0 eye 48 -0.4 5 look 48 0 0 fov 29
+key 30 eye 48 -0.4 5 look 48 0 0 fov 29

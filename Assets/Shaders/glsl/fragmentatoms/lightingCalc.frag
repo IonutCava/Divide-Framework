@@ -27,6 +27,10 @@ void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
     halfV = up * light._directionWV.w;
 }
 
+#if defined( MATERIAL_DEBUG_VIEWS )
+#include "parallaxDebug.cmn"
+#endif
+
 float pointVisibility(in Light light, in float ndl, in vec4 positionDx, in vec4 positionDy, in vec3 halfU, in vec3 halfV)
 {
     return getShadowMultiplierPoint(light._options.y, TanAcosNdL(ndl), positionDx, positionDy,
@@ -139,6 +143,15 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
     return ret;
 }
 
+#if defined( SURFACE_RELIEF_SHADOW )
+float surfaceShadow( vec3 lightWV );
+#endif
+
+#if !defined(NO_DECALS) && MAX_DECALS_PER_CLUSTER > 0 && !defined(SHADING_MODE_FLAT)
+#define DECAL_RELIEF_SHADOW
+vec2 g_decalVisibility = vec2( 1.f );
+#endif
+
 vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool receivesShadows,
                           in vec4 positionDx, in vec4 positionDy, vec3 radianceIn)
 {
@@ -155,8 +168,35 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), N, positionDx, positionDy) : 1.f;
-        shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows
+                               ? getShadowMultiplierDirectional( shadowIndex, TanAcosNdL( ndl ), N, positionDx, positionDy )
+                               : 1.f;
+        shadowMultiplier *= receivesShadows && IsShadedByClouds( light ) ? getCloudShadow( VAR._vertexW.xyz, lightVec ) : 1.f;
+#if defined( MATERIAL_DEBUG_VIEWS )
+        float reliefVisibility = 1.f;
+#endif
+#if defined( SURFACE_RELIEF_SHADOW )
+        if ( receivesShadows && shadowMultiplier > 0.f && ndl > M_EPSILON )
+        {
+            const float visibility = surfaceShadow( lightVec );
+            shadowMultiplier *= visibility;
+#if defined( MATERIAL_DEBUG_VIEWS )
+            reliefVisibility *= visibility;
+#endif
+        }
+#endif
+#if defined( DECAL_RELIEF_SHADOW )
+        if ( receivesShadows && lightIdx < 2u )
+        {
+            shadowMultiplier *= g_decalVisibility[lightIdx];
+#if defined( MATERIAL_DEBUG_VIEWS )
+            reliefVisibility *= g_decalVisibility[lightIdx];
+#endif
+        }
+#endif
+#if defined( MATERIAL_DEBUG_VIEWS )
+        g_reliefVisibility = min( g_reliefVisibility, reliefVisibility );
+#endif
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
 #if defined(ENABLE_VERTEX_TRANSMISSION)
         // Sunlight only: the local lights do not pass through

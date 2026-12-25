@@ -28,6 +28,33 @@ namespace Divide
         Configuration config{};
         config.runtime.assetLoaderThreads = 3;
 
+        SECTION( "an explicit legacy Off overrides inherited High quality" )
+        {
+            constexpr std::string_view legacy = "<config><terrain><parallaxMode>0</parallaxMode></terrain></config>";
+            REQUIRE( writeFile( path, fileName, legacy.data(), legacy.size(), FileType::TEXT ) == FileError::NONE );
+            config.rendering.parallax.quality = 2u;
+            REQUIRE( XML::loadFromXML( config, path, fileName ) );
+            CHECK( config.rendering.parallax.quality == 0u );
+        }
+
+        SECTION( "terrain can disable height blending while keeping occlusion mapping" )
+        {
+            constexpr std::string_view legacy = "<config><terrain><parallaxMode>2</parallaxMode></terrain></config>";
+            REQUIRE( writeFile( path, fileName, legacy.data(), legacy.size(), FileType::TEXT ) == FileError::NONE );
+            REQUIRE( XML::loadFromXML( config, path, fileName ) );
+            CHECK( config.terrain.heightBlend );
+            CHECK( config.rendering.parallax.quality == 2u );
+            config.rendering.parallax.quality    = 1u;
+            config.rendering.parallax.selfShadow = true;
+            config.terrain.heightBlend = false;
+            REQUIRE( XML::saveToXML( config, path, fileName ) );
+            Configuration restored{};
+            REQUIRE( XML::loadFromXML( restored, path, fileName ) );
+            CHECK_FALSE( restored.terrain.heightBlend );
+            CHECK( restored.rendering.parallax.quality == 1u );
+            CHECK( restored.rendering.parallax.selfShadow );
+        }
+
         SECTION( "a directory without a backup fails" )
         {
             REQUIRE( createDirectory( ResourcePath{ file } ) == FileError::NONE );

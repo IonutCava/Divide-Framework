@@ -9,6 +9,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Configuration.h"
+#include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -1792,6 +1793,16 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr char fragmentHost[] = R"(
             #include "decalMath.cmn"
             layout(binding = 0) uniform sampler2DArray decalTextures;
+            #define decalSurfaceArray decalTextures
+            #define decalColourArray decalTextures
+            #define decalNormalArray decalTextures
+            #define DECAL_RELIEF_SHADOW
+            #define DIRECTIONAL_LIGHT_COUNT 1u
+            #define dvd_InverseViewMatrix mat4(1.f)
+            #define dvd_ParallaxQuality 2
+            struct TestSun { vec4 _directionWV; };
+            const TestSun dvd_LightSource[1] = TestSun[1](TestSun(vec4(1.f, -0.2f, 0.f, 0.f)));
+            #include "decalParallax.frag"
             #define PARALLAX_HEIGHT_ARRAY decalTextures
             #include "parallax.frag"
             layout(location = 0) in vec4 row0;
@@ -1822,7 +1833,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 ray._dUVdx = dUVdx;
                 ray._dUVdy = dUVdy;
                 ray._shift = ParallaxShiftUV(viewTS, vec2(4.f, 1.f), 0.05f);
-                ray._curvature = ParallaxCurvatureToRay(vec2(1.f), vec2(1.f), 0.05f);
+                ray._curvature = vec3(ParallaxCurvatureToRay(vec2(1.f), vec2(1.f), 0.05f), 0.f);
                 const float fade = ParallaxDistanceFade(length(positionW), 15.f, 25.f);
                 ray._steps = ParallaxStepCount(abs(viewTS.z), fade, 4, 16);
                 ray._flags = PARALLAX_FLAG_CLIP_UV | PARALLAX_FLAG_CURVED;
@@ -1834,14 +1845,28 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 const float shadow = ParallaxShadow(ray, hit, ParallaxShiftUV(normalize(vec3(0.3f, 0.2f, 0.9f)), vec2(1.f), 0.05f), 8);
                 const vec2 uv = ParallaxReconstructUV(ray._uv, ray._shift, hit._t);
                 const float depthOffset = ParallaxDepthOffsetView(hit._t, 0.05f, viewTS);
-                const vec4 texel = textureGrad(decalTextures, vec3(uv, positionAndLayer.w), dUVdx, dUVdy);
+                const ParallaxHit projected = decalParallaxHit( uv,                       //uv
+                                                                dUVdx,                    //dx
+                                                                dUVdy,                    //dy
+                                                                sheetCell,                //cell
+                                                                vec4(0.03, 8, 4, 16),     //settings
+                                                                dFdx(positionW),          //px
+                                                                dFdy(positionW),          //py
+                                                                -positionW,               //toEye
+                                                                length(positionW),        //distanceToEye
+                                                                uint(positionAndLayer.w), //layer
+                                                                true,                     //hasColour
+                                                                true,                     //hasSurface
+                                                                2 );                      //quality
+                const vec4 texel = textureGrad(decalTextures, vec3(projected._uv, positionAndLayer.w), dUVdx, dUVdy);
                 const float weight = texel.a * DecalAngleFade(normal, DecalAxis(row2), 0.8f, 0.2f) *
                                      DecalRangeFade(length(positionW), 20.f, 40.f) *
                                      DecalLifetimeFade(normalAndTime.w, 0.f, 4000.f, 1000.f);
                 const vec3 blendedNormal = DecalBlendNormal(frame, normalize(texel.xyz * 2.f - 1.f), weight);
                 const DecalChannel3 albedo = DecalFold3(DecalChannel3Identity(), texel.rgb, weight, DECAL_BLEND_MULTIPLY);
                 const DecalChannel1 roughness = DecalFold1(DecalChannel1Identity(), texel.b, weight, DECAL_BLEND_ALPHA);
-                colourOut = vec4(DecalApply3(albedo, blendedNormal) * shadow, DecalApply1(roughness, 0.5f) + depthOffset);
+                const vec2 visibility = decalLightVisibility( projected, sheetCell.xy, dFdx(positionW), dFdy(positionW), normal );
+                colourOut = vec4(DecalApply3(albedo, blendedNormal) * shadow * visibility.x, DecalApply1(roughness, 0.5f) + depthOffset);
             }
         )";
         constexpr char computeHost[] = R"(
@@ -1874,6 +1899,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 INFO( diagnostics.c_str() );
                 REQUIRE_FALSE( source.empty() );
                 CHECK( atoms.contains( _ID( "decalMath.cmn" ) ) );
+                CHECK( atoms.contains( _ID( "decalParallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
                 CHECK( atoms.contains( _ID( "parallax.frag" ) ) == ( stage == ShaderType::FRAGMENT ) );
 
                 source.insert( 0, "#version 460 core\n" );
@@ -1883,6 +1909,12 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 INFO( diagnostics.c_str() );
                 REQUIRE( compiled );
                 CHECK_FALSE( spirv.empty() );
+                if ( stage == ShaderType::FRAGMENT )
+                {
+                    source.insert( source.find( '\n' ) + 1u, "#define MATERIAL_DEBUG_VIEWS 1\n" );
+                    spirv.clear();
+                    REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
+                }
             }
         }
     }
@@ -1918,8 +1950,15 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr char fragmentHost[] = R"(
             layout(binding = 0) uniform sampler2DArray heightTextures;
             layout(binding = 1) uniform sampler2D blendTexture;
-            #define PARALLAX_HEIGHT_ARRAY heightTextures
-            #include "parallax.frag"
+            #define texHeight heightTextures
+            #define dvd_ParallaxQuality 2
+            #define dvd_ParallaxSelfShadow true
+            #define MESH_POM
+            #define POM_CLIP_UV
+            #define POM_CURVATURE
+            #define POM_DEPTH_OFFSET
+            #define SURFACE_RELIEF_SHADOW
+            #include "meshParallax.frag"
 
             float blendWeight = 0.5f;
             #define PARALLAX_MARCH_NAME BlendedMarch
@@ -1939,20 +1978,22 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 ray._dUVdx = dFdx(uvAndGradient.xy);
                 ray._dUVdy = dFdy(uvAndGradient.xy);
                 ray._shift = ParallaxShiftUV(viewTS, vec2(1.f), 0.05f);
-                ray._curvature = vec2(0.f);
+                ray._curvature = vec3(0.f);
                 ray._steps = 12;
                 ray._flags = 0u;
                 const vec2 lightShift = ParallaxShiftUV(normalize(vec3(viewAndLight.w, 0.2f, 0.9f)), vec2(1.f), 0.05f);
 
+                g_meshHitPixels = meshHitPixels( uvAndGradient.xy, viewAndLight.xyz, viewTS, 0.05f );
+                const vec4 surface = sampleMeshSlot( heightTextures, uvAndGradient.xyz );
                 parallaxLayer = uvAndGradient.z;
                 parallaxChannel = vec4(1.f, 0.f, 0.f, 0.f);
                 const ParallaxHit meshHit = ParallaxMarch(ray);
-                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4);
+                const float meshShadow = ParallaxShadow(ray, meshHit, lightShift, 4) * surfaceShadow( viewTS );
 
                 blendWeight = uvAndGradient.w;
                 const ParallaxHit blendedHit = BlendedMarch(ray);
                 const float blendedShadow = BlendedShadow(ray, blendedHit, lightShift, 4);
-                colourOut = vec4(meshHit._uv * meshShadow, blendedHit._uv * blendedShadow);
+                colourOut = surface * vec4(meshHit._uv * meshShadow, blendedHit._uv * blendedShadow);
             }
         )";
 
@@ -1965,6 +2006,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
             INFO( diagnostics.c_str() );
             REQUIRE_FALSE( source.empty() );
+            CHECK( atoms.contains( _ID( "meshParallax.frag" ) ) );
             CHECK( atoms.contains( _ID( "parallax.frag" ) ) );
             CHECK( atoms.contains( _ID( "parallaxMarch.cmn" ) ) );
             CHECK( atoms.contains( _ID( "parallaxMath.cmn" ) ) );
@@ -1976,6 +2018,97 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             INFO( diagnostics.c_str() );
             REQUIRE( compiled );
             CHECK_FALSE( spirv.empty() );
+            source.insert( source.find( '\n' ) + 1u, "#define MATERIAL_DEBUG_VIEWS 1\n" );
+            spirv.clear();
+            REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
+        }
+    }
+
+    TEST_CASE( "Terrain height blending and parallax compile with ordinary and mirrored tiles", "[shader][terrain][parallax][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        SCOPE_EXIT
+        {
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        const auto features = GENERATE( "#define TERRAIN_POM\n", "#define TERRAIN_HEIGHT_BLEND\n",
+                                        "#define TERRAIN_POM\n#define TERRAIN_HEIGHT_BLEND\n" );
+        constexpr char HOST[] = R"(
+            #define _NODE_BUFFERED_INPUT_CMN_
+            #define dvd_ParallaxQuality 2
+            #define dvd_ParallaxSelfShadow true
+            #define MAIN_DISPLAY_PASS
+            #if defined( TERRAIN_POM )
+                #define SURFACE_RELIEF_SHADOW
+            #endif
+            #define TERRAIN_FINE_RADIUS 6.000000000e+00
+            #define MAX_TEXTURE_LAYERS 2
+            const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
+                vec2( 1.f ), vec2( 2.f ), vec2( 1.f ), vec2( 0.5f ),
+                vec2( 1.f ), vec2( 1.f ), vec2( 2.f, 1.f ), vec2( 1.f ) );
+            layout( binding = PER_DRAW_TEX_1 ) uniform sampler2DArray texOpacityMap;
+            layout( binding = PER_DRAW_TEX_5 ) uniform sampler2DArray texMetalness;
+            #include "texturing.frag"
+            #include "terrainParallax.frag"
+
+            layout( location = 0 ) in vec2 uv;
+            layout( location = 1 ) in vec3 eyeTS;
+            layout( location = 0 ) out vec2 _detailUV;
+            void main()
+            {
+                const vec3 ray = terrainNeedsRay( eyeTS, 0.f, 0u ) ? eyeTS : vec3( 0.f );
+                _detailUV = terrainDetailUV( uv * 512.f,                 //baseUV
+                                             uv,                         //splatUV
+                                             ray,                        //eyeTS
+                                             0.f,                        //submerged
+                                             length( eyeTS ),            //distanceToEye
+                                             0u );                       //ring
+            #if defined( TERRAIN_POM )
+                g_terrainFrameWV = mat3( 1.f );
+                _detailUV *= surfaceShadow( normalize( eyeTS ) );
+            #endif
+            }
+        )";
+
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            for ( const bool mirrored : { false, true } )
+            {
+                CAPTURE( api, mirrored, features );
+                string source;
+                for ( const PerDrawSlot slot : { PerDrawSlot::TEX_1, PerDrawSlot::TEX_5 } )
+                {
+                    source += Util::StringFormat( "#define PER_DRAW_{} {}\n",
+                                                  Names::perDrawSlot[to_base( slot )],
+                                                  to_U32( to_base( slot ) ) );
+                }
+                source += features;
+                source += BuildTerrainLayerReliefArray( TerrainDescriptor::LayerReliefs{}, 2u );
+                source += HOST;
+                eastl::vector_set<U64> atoms;
+                Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+                REQUIRE_FALSE( source.empty() );
+                CHECK( atoms.contains( _ID( "parallaxMarch.cmn" ) ) );
+                if ( mirrored )
+                {
+                    source.insert( 0, "#define REDUCE_TEXTURE_TILE_ARTIFACT\n" );
+                }
+                source.insert( 0, "#version 460 core\n" );
+                std::vector<unsigned int> spirv;
+                REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
+                CHECK_FALSE( spirv.empty() );
+                source.insert( source.find( '\n' ) + 1u, "#define MATERIAL_DEBUG_VIEWS 1\n" );
+                spirv.clear();
+                REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
+            }
         }
     }
 

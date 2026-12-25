@@ -73,6 +73,7 @@ struct TessellationParams
 
     PROPERTY_RW(float2, WorldScale);
     PROPERTY_RW(float2, SnapGridSize);
+    PROPERTY_R( F32, fineRingRadius, 0.f );
     PROPERTY_RW(U32, tessellatedTriangleWidth, 32u);
 
     static constexpr U8 VTX_PER_TILE_EDGE = 9; // overlap => -2
@@ -181,13 +182,6 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
            TESS_LEVELS,
            BLEND_MAP,
            COUNT
-       };
-
-       enum class ParallaxMode : U8
-       {
-           NONE = 0,
-           NORMAL,
-           OCCLUSION
        };
 
        enum class TextureUsageType : U8

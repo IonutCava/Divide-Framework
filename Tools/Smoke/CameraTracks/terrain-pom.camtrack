@@ -1,0 +1,7 @@
+# Copyright (c) 2026 DIVIDE-Studio
+# WarScene, sand west of the central hills. Hold the eye still for matched captures.
+camtrack 1
+frame world
+path LINEAR
+key 0 eye -565 8.9 0 look -565 7.9 -2.5 fov 70
+key 30 eye -565 8.9 0 look -565 7.9 -2.5 fov 70

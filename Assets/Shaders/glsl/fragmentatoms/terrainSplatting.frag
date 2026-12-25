@@ -37,7 +37,9 @@ vec4 textureNoTileInternal(in sampler2DArray tex, in vec3 texUV, in bool isNorma
 #define SampleNormalTextureNoTile(TEX, UV) textureNoTileInternal(TEX, UV, true)
 #endif //LOW_QUALITY || !REDUCE_TEXTURE_TILE_ARTIFACT
 
-#define getScaledCoords(UV, AMNT) ScaledTextureCoords(UV, TEXTURE_TILE_SIZE)
+#if defined( MAIN_DISPLAY_PASS )
+#include "terrainParallax.frag"
+#endif
 
 #define getUnderwaterNormal() (2.f * GetCaustics(vec3(VAR._texCoord * dvd_underwaterTileScale, 2)).rgb - 1.f)
 
@@ -127,79 +129,123 @@ mat3 GetTerrainTBNWV()
     return mat3(T, B * bSign, N);
 }
 
-vec4 getBlendedAlbedo() {
-    vec4 albedo = vec4(0.f);
-    float totalWeight = 0.f;
-    _groundVariationShare = vec2(0.f);
-    for (int i = 0; i < MAX_TEXTURE_LAYERS; ++i) {
-        const vec4 blendAmnt = GetBlend(vec3(VAR._texCoord, i));
-        _groundVariationShare += vec2(dot(blendAmnt, dvd_groundLayerDryness[i]), dot(blendAmnt, dvd_groundLayerBrightness[i]));
-        const vec2 uv = getScaledCoords(VAR._texCoord, blendAmnt);
-        // Albedo & Roughness
-        for (int j = 0; j < 4; ++j) {
-            const uint offset = Mad(i, 4u, j);
-            albedo += SampleTextureNoTile(texDiffuse0, vec3(uv * CURRENT_TILE_FACTORS[offset], TerrainSlice( offset ))) * blendAmnt[j];
-            totalWeight += blendAmnt[j];
-        }
+#if defined( TERRAIN_POM ) && defined( MAIN_DISPLAY_PASS )
+vec3 terrainEyeTS( vec3 normalWV )
+{
+    // U follows the intersection of the surface and the local XY plane. Differencing
+    // whole-terrain UVs loses precision when a pixel covers a fraction of a height texel.
+    TransformData node = dvd_Transforms[TRANSFORM_IDX]._transform;
+    const vec3  zWV     = mat3( dvd_ViewMatrix ) * QuaternionRotate( node._rotation, vec3( 0.f, 0.f, 1.f ) );
+    const vec3  xWV     = mat3( dvd_ViewMatrix ) * QuaternionRotate( node._rotation, vec3( 1.f, 0.f, 0.f ) );
+    const vec3  tangent = cross( normalWV, zWV );
+    const float lenSq   = dot( tangent, tangent );
+    if ( lenSq <= 1e-8f )
+    {
+        return vec3( 0.f );
     }
 
-    if (totalWeight > 0.f)
-    {
-        albedo /= totalWeight;
-        _groundVariationShare /= totalWeight;
-    }
-    return albedo;
+    const vec3 uWV = tangent * inversesqrt( lenSq );
+    const vec3 vWV = cross( uWV, normalWV );
+    const vec3 tWV = uWV * sign( dot( uWV, xWV ) * node._scale.x );
+    const vec3 bWV = vWV * sign( node._scale.z );
+    const mat3 frameWV = mat3( tWV, bWV, normalWV );
+#if defined( SURFACE_RELIEF_SHADOW )
+    g_terrainFrameWV = frameWV;
+#endif
+    return -VAR._vertexWV.xyz * frameWV;
 }
+#endif
 
-void BuildBlendedSurface(out vec4 albedo, out vec3 normal) {
-    albedo = vec4(0.f);
-    normal = vec3(0.f);
+void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
+{
+    albedoOut = vec4( 0.f );
+    normalOut = vec3( 0.f );
+    _groundVariationShare = vec2( 0.f );
+
+#if defined( MAIN_DISPLAY_PASS )
+    // Preserve the original footprint at relief discontinuities and before skipping unpainted layers.
+    const vec2 baseUV = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
+    const vec2 uvDx   = dFdx( baseUV );
+    const vec2 uvDy   = dFdy( baseUV );
+#endif
     float totalWeight = 0.f;
-    _groundVariationShare = vec2(0.f);
-    for (int i = 0; i < MAX_TEXTURE_LAYERS; ++i) {
-        const vec4 blendAmnt = GetBlend(vec3(VAR._texCoord, i));
-        _groundVariationShare += vec2(dot(blendAmnt, dvd_groundLayerDryness[i]), dot(blendAmnt, dvd_groundLayerBrightness[i]));
-        const vec2 uv = getScaledCoords(VAR._texCoord, blendAmnt);
+    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
+    {
+#if defined( MAIN_DISPLAY_PASS ) && ( defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND ) )
+        const vec4 weights = g_terrainWeights[i];
+#else
+        const vec4 weights = GetBlend( vec3( VAR._texCoord, i ) );
+#endif
+        _groundVariationShare += vec2( dot( weights, dvd_groundLayerDryness[i] ), dot( weights, dvd_groundLayerBrightness[i] ) );
+        for ( int j = 0; j < 4; ++j )
+        {
+            const int   layer  = i * 4 + j;
+            const float weight = weights[j];
+            const vec2  factor = CURRENT_TILE_FACTORS[layer];
+            const vec3  coords = vec3( uv * factor, TerrainSlice( layer ) );
+            totalWeight += weight;
 
-        for (int j = 0; j < 4; ++j) {
-            const uint offset = Mad(i, 4u, j);
-            const vec3 crtUV = vec3(uv * CURRENT_TILE_FACTORS[offset], TerrainSlice( offset ));
-            const vec4 albedoAndRoughness = SampleTextureNoTile(texDiffuse0, crtUV);
-            albedo += albedoAndRoughness * blendAmnt[j];
-            normal += SampleNormalTextureNoTile(texNormalMap, crtUV).rgb * blendAmnt[j];
-            totalWeight += blendAmnt[j];
+#if defined( MAIN_DISPLAY_PASS )
+            if ( VAR._LoDLevel == 0u )
+            {
+                if ( weight > 0.f )
+                {
+                    const vec2 dx = uvDx * factor;
+                    const vec2 dy = uvDy * factor;
+                    albedoOut += sampleNearTerrain( texDiffuse0, coords, false, dx, dy ) * weight;
+#if defined( PRE_PASS ) || defined( SHADE_RELIEF_NORMALS )
+                    normalOut += sampleNearTerrain( texNormalMap, coords, true, dx, dy ).rgb * weight;
+#endif
+                }
+                continue;
+            }
+#endif
+            albedoOut += SampleTextureNoTile( texDiffuse0, coords ) * weight;
+#if defined( PRE_PASS ) || defined( SHADE_RELIEF_NORMALS ) || !defined( MAIN_DISPLAY_PASS )
+            normalOut += SampleNormalTextureNoTile( texNormalMap, coords ).rgb * weight;
+#endif
         }
     }
 
-    if (totalWeight > 0.f)
+    if ( totalWeight > 0.f )
     {
-        albedo /= totalWeight;
+        albedoOut /= totalWeight;
         _groundVariationShare /= totalWeight;
-        normal = 2.f * normal / totalWeight - 1.f;
+        normalOut  = 2.f * normalOut / totalWeight - 1.f;
     }
     else
     {
-        normal = vec3(0.f, 0.f, 1.f);
+        normalOut = vec3( 0.f, 0.f, 1.f );
     }
 }
 
-
 #if defined(MAIN_DISPLAY_PASS) && defined(PRE_PASS)
-vec4 GetBlendedNormalAndRoughness() {
-    vec4 albedo = vec4(0.f);
-    vec3 normal = vec3(0.f);
-    BuildBlendedSurface(albedo, normal);
-    return vec4(normal, albedo.a);
-}
-
-vec4 GetTerrainNormalWVAndRoughness() {
+vec4 GetTerrainNormalWVAndRoughness()
+{
     const vec2 waterData = GetTerrainWaterData();
-    vec4 normalAndRoughness = mix(GetBlendedNormalAndRoughness(), vec4(getUnderwaterNormal(), UNDERWATER_ROUGNESS), waterData.x);
-
-    normalAndRoughness.xyz = normalize(GetTerrainTBNWV() * normalAndRoughness.xyz);
-    _private_roughness = normalAndRoughness.w;
-
-    return normalAndRoughness;
+    const mat3 tbnWV     = GetTerrainTBNWV();
+    vec2       uv        = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
+#if defined( TERRAIN_POM )
+    const vec3 eyeTS = terrainNeedsRay( VAR._vertexWV.xyz, waterData.x, VAR._LoDLevel )
+                     ? terrainEyeTS( tbnWV[2] )
+                     : vec3( 0.f );
+#elif defined( TERRAIN_HEIGHT_BLEND )
+    const vec3 eyeTS = vec3( 0.f );
+#endif
+#if defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND )
+    uv = terrainDetailUV( uv,                         //baseUV
+                          VAR._texCoord,              //splatUV
+                          eyeTS,                      //eyeTS
+                          waterData.x,                //submerged
+                          length( VAR._vertexWV.xyz ),//distanceToEye
+                          VAR._LoDLevel );            //ring
+#endif
+    vec4 albedo;
+    vec3 normal;
+    buildBlendedSurface( uv, albedo, normal );
+    normal             = mix( normal, getUnderwaterNormal(), waterData.x );
+    _private_roughness = mix( albedo.a, UNDERWATER_ROUGNESS, waterData.x );
+    return vec4( normalize( tbnWV * normal ), _private_roughness );
 }
 
 #else //MAIN_DISPLAY_PASS && PRE_PASS
@@ -233,16 +279,43 @@ vec3 applyCoverageTint(in vec3 albedo, in vec2 patches) {
 }
 #endif //HAS_COVERAGE_TINT && !PRE_PASS
 
-vec4 BuildTerrainData(out vec3 normalWV) {
+vec4 BuildTerrainData( out vec3 normalWV )
+{
     const vec2 waterData = GetTerrainWaterData();
-    vec4 terrainAlbedo = vec4(0.f);
+    vec4 terrainAlbedo;
 
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS)
-    terrainAlbedo = getBlendedAlbedo();
-    normalWV = normalize(unpackNormal(sampleTexSceneNormals().rg));
+    vec2 uv = ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE );
+#if defined( SHADE_RELIEF_NORMALS )
+    const mat3 tbnWV           = GetTerrainTBNWV();
+    const vec3 surfaceNormalWV = tbnWV[2];
+#elif defined( TERRAIN_POM )
+    const vec3 surfaceNormalWV = GetTerrainSurfaceNormalWV();
+#endif
+#if defined( TERRAIN_POM )
+    const vec3 eyeTS = terrainNeedsRay( VAR._vertexWV.xyz, waterData.x, VAR._LoDLevel )
+                     ? terrainEyeTS( surfaceNormalWV )
+                     : vec3( 0.f );
+#elif defined( TERRAIN_HEIGHT_BLEND )
+    const vec3 eyeTS = vec3( 0.f );
+#endif
+#if defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND )
+    uv = terrainDetailUV( uv,                         //baseUV
+                          VAR._texCoord,              //splatUV
+                          eyeTS,                      //eyeTS
+                          waterData.x,                //submerged
+                          length( VAR._vertexWV.xyz ),//distanceToEye
+                          VAR._LoDLevel );            //ring
+#endif
+    buildBlendedSurface( uv, terrainAlbedo, normalWV );
+#if defined( SHADE_RELIEF_NORMALS )
+    normalWV = normalize( tbnWV * mix( normalWV, getUnderwaterNormal(), waterData.x ) );
+#else
+    normalWV = normalize( unpackNormal( sampleTexSceneNormals().rg ) );
+#endif
 #else //MAIN_DISPLAY_PASS && !PRE_PASS
     vec3 blendedNormal = vec3(0.f);
-    BuildBlendedSurface(terrainAlbedo, blendedNormal);
+    buildBlendedSurface( ScaledTextureCoords( VAR._texCoord, TEXTURE_TILE_SIZE ), terrainAlbedo, blendedNormal );
     const vec3 normalMap = mix(blendedNormal, getUnderwaterNormal(), waterData.x);
     normalWV = normalize(GetTerrainTBNWV() * normalMap);
 #endif //MAIN_DISPLAY_PASS && !PRE_PASS

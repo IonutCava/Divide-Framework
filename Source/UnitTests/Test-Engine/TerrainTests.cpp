@@ -16,6 +16,22 @@
 
 namespace Divide
 {
+    TEST_CASE( "The fine terrain radius fits both axes even just before a grid snap", "[terrain][parallax]" )
+    {
+        TerrainDescriptor descriptor{};
+        descriptor._dimensions = { 512u, 256u };
+        descriptor._ringTileCount[1] = 8u;
+        descriptor._startWidth = 0.25f;
+        descriptor._ringCount = 5u;
+        TessellationParams params{};
+        params.fromDescriptor( descriptor );
+        // The short axis spans 16 m from the centre. The eye can move 4 m before snapping.
+        CHECK( params.fineRingRadius() == Catch::Approx( 12.f ) );
+        descriptor._ringTileCount[1] = 2u;
+        params.fromDescriptor( descriptor );
+        CHECK( params.fineRingRadius() == 0.f );
+    }
+
     TEST_CASE("Tree wind animates near trees only and pads their culling bounds for every part of the motion", "[vegetation][wind]")
     {
         CHECK_FALSE(TREE_WIND_ANIMATED(1u, 0.f));
@@ -738,6 +754,68 @@ namespace Divide
             CHECK( range.y == Catch::Approx( 12.5f ) );
             CHECK( TerrainAltitudeRangeIsValid( range ) );
         }
+    }
+
+    TEST_CASE( "Terrain layer relief follows the layer's tile and rejects unusable height ranges", "[terrain][parallax]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto read = []( const std::initializer_list<std::pair<const char*, const char*>> attributes, const float2 tileFactors )
+        {
+            XML::Document tree;
+            for ( const auto& [name, value] : attributes )
+            {
+                UnitTests::PutXML( tree.root(), Util::StringFormat( "tileFactor@{}", name ).c_str(), value );
+            }
+            return ReadTerrainLayerRelief( tree.root().child( "tileFactor" ), tileFactors, "relief" );
+        };
+
+        const TerrainLayerRelief defaults{};
+        CHECK( read( {}, { 4.f, 4.f } ) == defaults );
+
+        const TerrainLayerRelief authored = read( { { "reliefDepth", "0.08" }, { "reliefBottom", "0.25" }, { "reliefTop", "0.75" } }, { 2.f, 4.f } );
+        CHECK( authored._depth == Catch::Approx( 0.02f ) );
+        CHECK( authored._bottom == 0.25f );
+        CHECK( authored._top == 0.75f );
+
+        CHECK( read( { { "reliefDepth", "0" } }, { 1.f, 1.f } )._depth == 0.f );
+        CHECK( read( { { "reliefDepth", "100" } }, { 1.f, 1.f } )._depth == Config::Terrain::MAX_RELIEF_DEPTH );
+        CHECK( read( { { "reliefDepth", "-1" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefBottom", "0.6" }, { "reliefTop", "0.6" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefBottom", "0.8" }, { "reliefTop", "0.2" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefBottom", "-0.5" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefTop", "nan" } }, { 1.f, 1.f } ) == defaults );
+        CHECK( read( { { "reliefDepth", "0,08" } }, { 1.f, 1.f } ) == defaults );
+
+        // The narrowest valid range must not depend on how its ends round.
+        for ( const auto& [bottom, top] : { std::pair{ "0.2", "0.25" }, std::pair{ "0.4", "0.45" }, std::pair{ "0.45", "0.5" } } )
+        {
+            CAPTURE( bottom, top );
+            CHECK_FALSE( read( { { "reliefBottom", bottom }, { "reliefTop", top } }, { 1.f, 1.f } ) == defaults );
+        }
+    }
+
+    TEST_CASE( "Terrain layer reliefs reach the shader in material and channel order", "[terrain][parallax]" )
+    {
+        TerrainDescriptor::LayerReliefs reliefs{};
+        reliefs[0][1] = TerrainLayerRelief{ ._depth = 0.5f, ._bottom = 0.25f, ._top = 0.75f };
+        reliefs[1][0] = TerrainLayerRelief{ ._depth = 0.125f, ._bottom = 0.f, ._top = 0.5f };
+
+        const string source = BuildTerrainLayerReliefArray( reliefs, 2u );
+        CHECK( source.find( "TERRAIN_LAYER_RELIEF[8]" ) != string::npos );
+
+        const auto entry = [&source]( const size_t index )
+        {
+            size_t position = source.find( "vec3(" );
+            for ( size_t i = 0u; i < index; ++i )
+            {
+                position = source.find( "vec3(", position + 1u );
+            }
+            return source.substr( position, source.find( ')', position ) - position + 1u );
+        };
+        CHECK( entry( 1u ) == "vec3(0.500000, 0.250000, 0.750000)" );
+        CHECK( entry( 4u ) == "vec3(0.125000, 0.000000, 0.500000)" );
     }
 
     TEST_CASE( "Terrain RAW load keeps a complete sample prefix when trailing bytes are present", "[terrain]" )

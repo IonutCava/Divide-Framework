@@ -944,6 +944,7 @@ namespace Divide
                     RenderSmokeTest::Fail( "window_capture", "Unable to save editor image", RenderSmokeTest::CAPTURE_FAILURE_EXIT );
                 }
             }
+            RenderSmokeTest::RecordScenePixels( RenderSmokeTest::PresentCount(), sceneData );
             RenderSmokeTest::FinishCapture( true );
             if ( RenderSmokeTest::WindowCaptureRequested() )
             {

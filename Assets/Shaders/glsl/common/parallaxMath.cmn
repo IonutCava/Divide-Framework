@@ -7,8 +7,8 @@
 // no swizzles, no in/out qualifiers and no brace or constructor initialisation of structs.
 //
 // Height 1 is the surface and 0 the deepest point. Depth is normalised: 0 at the surface, 1 at the deepest point.
-// viewTS is the unit direction from the surface to the eye in tangent space, with z along the normal. The helpers use
-// |viewTS.z|, so a back-facing direction behaves like its mirror image on the front.
+// viewTS.z is the normal component of the unit direction to the eye. Surface projection scales xy by relative
+// UV rates, so do not renormalise it. Using |viewTS.z| mirrors back-facing directions onto the front.
 
 // The facing clamp that bounds the UV shift at grazing angles.
 #define PARALLAX_MIN_FACING 0.05f
@@ -22,6 +22,41 @@ vec2 ParallaxShiftUV(const vec3 viewTS, const vec2 uvScale, const float heightSc
 {
     const float scale = heightScale / max(abs(viewTS.z), PARALLAX_MIN_FACING);
     return vec2(-viewTS.x * uvScale.x * scale, -viewTS.y * uvScale.y * scale);
+}
+
+// Project onto the two UV gradients in the triangle plane. The common screen-area
+// factor cancels when we scale both gradients by the larger UV rate.
+vec3 surfaceParallaxView( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 eye )
+{
+    const vec3 n = cross( px, py );
+    const float area = length( n );
+    if ( area <= 0.f )
+    {
+        return vec3( 0.f );
+    }
+    const vec3 normal = n / area;
+    const vec3 gx = cross( py, normal );
+    const vec3 gy = cross( normal, px );
+    const vec3 gu = gx * dx.x + gy * dy.x;
+    const vec3 gv = gx * dx.y + gy * dy.y;
+    const float rate = max( length( gu ), length( gv ) );
+    if ( rate <= 0.f )
+    {
+        return vec3( 0.f );
+    }
+    return vec3( dot( eye, gu ) / rate, dot( eye, gv ) / rate, abs( dot( eye, normal ) ) );
+}
+
+// Project in box units, then convert the lateral components back to atlas units.
+vec3 decalParallaxView( vec2 dx, vec2 dy, vec2 cellSize, vec3 px, vec3 py, vec3 eye )
+{
+    const vec3 view = surfaceParallaxView( dx / cellSize, dy / cellSize, px, py, eye );
+    return vec3( view.x * cellSize.x, view.y * cellSize.y, view.z );
+}
+
+vec2 meshParallaxPixels( vec2 delta, vec2 dx, vec2 dy, float det )
+{
+    return vec2( delta.x * dy.y - delta.y * dy.x, dx.x * delta.y - dx.y * delta.x ) / det;
 }
 
 // 1 up to fadeStart, 0 from fadeEnd on.
@@ -52,10 +87,50 @@ vec2 ParallaxReconstructUV(const vec2 uv, const vec2 shift, const float t)
     return vec2(uv.x + shift.x * t, uv.y + shift.y * t);
 }
 
+// Convert the shift at 45 degrees to metres using the same maximum UV rate
+// as surfaceParallaxView. The area cancels the unnormalised dual basis.
+float parallaxDepthMetres( vec2 dx, vec2 dy, vec3 px, vec3 py, float relief )
+{
+    const vec3 n = cross( px, py );
+    const float area = length( n );
+    if ( area <= 0.f )
+    {
+        return 0.f;
+    }
+    const vec3 normal = n / area;
+    const vec3 gx = cross( py, normal );
+    const vec3 gy = cross( normal, px );
+    const float rate = max( length( gx * dx.x + gy * dy.x ), length( gx * dx.y + gy * dy.y ) );
+    return rate > 0.f ? relief * area / rate : 0.f;
+}
+
 // View-space distance along the view ray from the geometric surface to the hit.
 float ParallaxDepthOffsetView(const float t, const float depthW, const vec3 viewTS)
 {
     return t * depthW / max(abs(viewTS.z), PARALLAX_MIN_FACING);
+}
+
+// Pull the second fundamental form back to height UVs. Preserve the mixed
+// term so rotating a cylinder's UVs leaves its straight axis flat.
+vec3 parallaxSurfaceCurvature( vec2 dx, vec2 dy, vec3 px, vec3 py, vec3 nx, vec3 ny, float det, float depth )
+{
+    const vec3 pu = ( px * dy.y - py * dx.y ) / det;
+    const vec3 pv = ( py * dx.x - px * dy.x ) / det;
+    const vec3 nu = ( nx * dy.y - ny * dx.y ) / det;
+    const vec3 nv = ( ny * dx.x - nx * dy.x ) / det;
+    return vec3( dot( pu, nu ), dot( pv, nv ), dot( pu, nv ) + dot( pv, nu ) ) * ( 0.5f / max( depth, 1e-6f ) );
+}
+
+float parallaxDirectionalDrop( vec3 curvature, vec2 shift )
+{
+    return curvature.x * shift.x * shift.x + curvature.y * shift.y * shift.y + curvature.z * shift.x * shift.y;
+}
+
+// At k = 1/4 the deepest relief just touches the ray. Keep the full
+// silhouette there, but restore the grazing fade along a flat axis.
+float parallaxGrazingScale( float planarFade, float k )
+{
+    return mix( planarFade, 1.f, clamp( 4.f * k, 0.f, 1.f ) );
 }
 
 // Principal curvatures in 1/m to depth-per-UV^2 units: the world drop of a quadric surface, curvature * d^2 / 2 for a
@@ -65,6 +140,21 @@ vec2 ParallaxCurvatureToRay(const vec2 curvatureW, const vec2 worldPerUV, const 
     const float inverseDepth = 0.5f / max(depthW, 1e-6f);
     return vec2(curvatureW.x * worldPerUV.x * worldPerUV.x * inverseDepth,
                 curvatureW.y * worldPerUV.y * worldPerUV.y * inverseDepth);
+}
+
+// Surface layers can be coarser than colour and normal layers.
+float decalParallaxInset( float detailWidth, float surfaceWidth, float footprint )
+{
+    return max( 0.5f / min( detailWidth, surfaceWidth ), 1.5f * footprint );
+}
+
+// Guard the internal edges of a decal sheet. Exterior edges use the sampler's clamp mode.
+vec4 decalParallaxBounds( vec4 cell, float inset )
+{
+    const float right = cell.z + cell.x;
+    const float top = cell.w + cell.y;
+    return vec4( cell.z > 0.f ? cell.z + inset : 0.f, cell.w > 0.f ? cell.w + inset : 0.f,
+                 right < 1.f ? right - inset : 1.f, top < 1.f ? top - inset : 1.f );
 }
 
 // uvBounds: min.xy and max.xy.

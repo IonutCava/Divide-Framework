@@ -26,6 +26,7 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/SurfaceHeight.h"
 #include "Platform/Headers/PlatformDefines.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
@@ -330,7 +331,15 @@ UColour4 TerrainGroundColourTexel( const std::span<const FColour4> blendWeights,
 
 void TessellationParams::fromDescriptor(const TerrainDescriptor& descriptor) noexcept
 {
-    WorldScale(descriptor._dimensions * 0.5f / to_F32(PATCHES_PER_TILE_EDGE));
+    WorldScale( descriptor._dimensions * 0.5f / to_F32( PATCHES_PER_TILE_EDGE ) );
+
+    // Ring zero starts at index one. Tile widths double up to the outermost ring.
+    const F32 outerTile = std::ldexp( descriptor._startWidth, to_I32( descriptor._ringCount ) - 2 );
+    SnapGridSize( WorldScale() * outerTile / PATCHES_PER_TILE_EDGE );
+
+    // Floor snapping can move the eye almost one grid interval towards either positive edge.
+    const float2 halfExtent = WorldScale() * ( 0.5f * descriptor._startWidth * descriptor._ringTileCount[1] );
+    _fineRingRadius = std::max( 0.f, ( halfExtent - SnapGridSize() ).minComponent() );
 }
 
 Terrain::Terrain( const ResourceDescriptor<Terrain>& descriptor )
@@ -506,11 +515,7 @@ bool Terrain::load( PlatformContext& context )
     normalDescriptor._textureOptions._alphaChannelTransparency = false; //not really needed
     normalDescriptor._textureOptions._isNormalMap = true;
 
-    TextureDescriptor& extraDescriptor = textureExtraMaps._propertyDescriptor;
-    extraDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    extraDescriptor._layerCount = extraMapCount;
-    extraDescriptor._textureOptions._alphaChannelTransparency = false; //who knows what we pack here?
-    extraDescriptor._textureOptions._isNormalMap = false;
+    textureExtraMaps._propertyDescriptor = SurfaceHeightDescriptor( extraMapCount );
 
     ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);
@@ -531,19 +536,39 @@ bool Terrain::load( PlatformContext& context )
 
     terrainMaterial->properties().shadingMode(ShadingMode::PBR_MR);
 
-    const Terrain::ParallaxMode pMode = static_cast<Terrain::ParallaxMode>(CLAMPED(to_I32(to_U8(context.config().terrain.parallaxMode)), 0, 2));
-    if (pMode == Terrain::ParallaxMode::NORMAL) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX);
-    } else if (pMode == Terrain::ParallaxMode::OCCLUSION) {
-        terrainMaterial->properties().bumpMethod(BumpMethod::PARALLAX_OCCLUSION);
-    } else {
-        terrainMaterial->properties().bumpMethod(BumpMethod::NONE);
+    const Configuration::Terrain terrainConfig = context.config().terrain;
+    const bool heightBlend = terrainConfig.heightBlend && GetVariableF( _descriptor, "heightBlend" ) > 0.f;
+    const bool validHeight = extraMapCount > 0u;
+    const bool useHeight   = validHeight && tessParams().fineRingRadius() > 0.f;
+    const bool useBlend    = heightBlend && useHeight;
+    if ( !validHeight )
+    {
+        Console::warnfn( "Terrain {} lacks aligned height layers. Disabling parallax and height blending.", name.c_str() );
+    }
+    if ( useHeight )
+    {
+        const auto radius = Util::StringFormat( "TERRAIN_FINE_RADIUS {:.9e}", tessParams().fineRingRadius() );
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, radius );
+    }
+    if ( useBlend )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_HEIGHT_BLEND" );
+    }
+    if ( useHeight )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, "TERRAIN_POM" );
+        terrainMaterial->properties().bumpMethod( BumpMethod::PARALLAX_OCCLUSION );
+    }
+    else
+    {
+        terrainMaterial->properties().bumpMethod( BumpMethod::NONE );
     }
 
     terrainMaterial->properties().baseColour(FColour4(DefaultColours::WHITE.rgb * 0.5f, 1.0f));
     terrainMaterial->properties().metallic(0.0f);
     terrainMaterial->properties().roughness(0.8f);
     terrainMaterial->properties().parallaxFactor(0.3f);
+    terrainMaterial->properties().parallaxSelfShadow( GetVariableF( _descriptor, "parallaxSelfShadow" ) > 0.f );
     terrainMaterial->properties().toggleTransparency(false);
 
     const TerrainDescriptor::LayerData& layerTileData = _descriptor._layerDataEntries;
@@ -593,14 +618,17 @@ bool Terrain::load( PlatformContext& context )
          !terrainMaterial->setTexture( TextureSlot::NORMALMAP, textureNormalMaps, albedoSampler, TextureOperation::NONE ) ||
          !terrainMaterial->setTexture( TextureSlot::HEIGHTMAP, heightMapTexture, heightMapSampler, TextureOperation::NONE, true ) ||
          !terrainMaterial->setTexture( TextureSlot::SPECULAR, textureWaterCaustics, albedoSampler, TextureOperation::NONE, true ) ||
-         !terrainMaterial->setTexture( TextureSlot::METALNESS, textureExtraMaps, albedoSampler, TextureOperation::NONE ) ||
+         !terrainMaterial->setTexture( TextureSlot::METALNESS,
+                                       textureExtraMaps,
+                                       albedoSampler,
+                                       TextureOperation::NONE,
+                                       useHeight ) ||
          !terrainMaterial->setTexture( TextureSlot::EMISSIVE, GetResourceRef( Texture::DefaultTexture2DArray() ), albedoSampler, TextureOperation::NONE ) )
     {
         DestroyResource( terrainMaterialHandle );
         return false;
     }
 
-    const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
 
     terrainMaterial->addShaderDefine("ENABLE_TBN");
@@ -619,6 +647,10 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine("REDUCE_TEXTURE_TILE_ARTIFACT");
     }
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
+    if ( useHeight )
+    {
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefArray( _descriptor._layerReliefs, layerCount ), false );
+    }
     terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
 
     if (!terrainMaterial->properties().receivesShadows())
@@ -626,7 +658,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, "DISABLE_SHADOW_MAPPING");
     }
 
-    terrainMaterial->computeShaderCBK([name, terrainConfig]([[maybe_unused]] Material* material, const RenderStagePass stagePass) {
+    terrainMaterial->computeShaderCBK([name, terrainConfig, useHeight, &config = context.config()](Material* material, const RenderStagePass stagePass) {
         
         const Terrain::WireframeMode wMode = terrainConfig.wireframe 
                                                     ? Terrain::WireframeMode::EDGES 
@@ -717,6 +749,10 @@ bool Terrain::load( PlatformContext& context )
             }
             shaderDescriptor._name = ((storesMoments ? "Terrain_ShadowVSM-" : "Terrain_ShadowDepth-") + name + propName).c_str();
         } else if (stagePass._stage == RenderStage::DISPLAY) {
+            if ( useHeight && Material::ShadesReliefForward( config ) )
+            {
+                shaderDescriptor._globalDefines.emplace_back( "RELIEF_FORWARD_ONLY", true );
+            }
             if (stagePass._passType == RenderPassType::PRE_PASS) {
                 for (ShaderModuleDescriptor& shaderModule : shaderDescriptor._modules) {
                     if (shaderModule._moduleType == ShaderType::FRAGMENT) {
@@ -726,6 +762,10 @@ bool Terrain::load( PlatformContext& context )
                 }
                 shaderDescriptor._name = ("Terrain_PrePass-" + name + propName).c_str();
             } else {
+                if ( useHeight && material->properties().parallaxSelfShadow() )
+                {
+                    shaderDescriptor._globalDefines.emplace_back( "SURFACE_RELIEF_SHADOW", true );
+                }
                 shaderDescriptor._name = ("Terrain_Colour-" + name + propName).c_str();
             }
         } else { // Not RenderStage::DISPLAY
@@ -1670,14 +1710,6 @@ void Terrain::postBuild( PlatformContext& context )
             tileWidth *= 2.0f;
         }
 
-        // This is a whole fraction of the max tessellation, i.e., 64/N.  The intent is that 
-        // the height field scrolls through the terrain mesh in multiples of the polygon spacing.
-        // So polygon vertices mostly stay fixed relative to the displacement map and this reduces
-        // scintillation.  Without snapping, it scintillates badly.  Additionally, we make the
-        // snap size equal to one patch width, purely to stop the patches dancing around like crazy.
-        // The non-debug rendering works fine either way, but crazy flickering of the debug patches 
-        // makes understanding much harder.
-        _tessParams.SnapGridSize(tessParams().WorldScale() * _tileRings[ringCount - 1].tileSize() / TessellationParams::PATCHES_PER_TILE_EDGE);
         vector<U16> indices = CreateTileQuadListIB();
 
         // Create a single buffer to hold the data for all of our tile rings

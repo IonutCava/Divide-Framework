@@ -1042,6 +1042,7 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECALS_PER_CLUSTER " + Util::to_string( config.rendering.decals.enabled ? to_U32( config.rendering.decals.decalsPerCluster ) : 0u ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_ACTIVE_DECALS " + Util::to_string( Config::Decals::MAX_ACTIVE_DECALS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MAX_DECAL_DEFINITIONS " + Util::to_string( Config::Decals::MAX_DECAL_DEFINITIONS ) );
+        AppendToShaderHeader( ShaderType::COUNT, "#define DECAL_SUBTILES " + Util::to_string( Config::Decals::SUBTILES_PER_AXIS ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define DECAL_CULL_BATCH_SIZE " + Util::to_string( Config::Decals::CULL_BATCH_SIZE ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_RESOLUTION " + Util::to_string( reflectionProbeRes ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define REFLECTION_PROBE_MIP_COUNT " + Util::to_string( SceneEnvironmentProbePool::RoughnessMipCount( reflectionProbeRes ) ) );
@@ -1133,11 +1134,19 @@ namespace Divide
 
         AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define SHADING_COUNT {}", to_base( ShadingMode::COUNT ) ) );
 
+        Str<256> dataViewTest = "#define DEBUG_ENCODES_DATA(V) (false";
         for ( U8 i = 0u; i < to_U8( MaterialDebugFlag::COUNT ) + 1u; ++i )
         {
             const MaterialDebugFlag flag = static_cast<MaterialDebugFlag>(i);
             AppendToShaderHeader( ShaderType::FRAGMENT, Util::StringFormat( "#define DEBUG_{} {}", TypeUtil::MaterialDebugFlagToString( flag ), i ) );
+            if ( DebugViewEncodesData( flag ) )
+            {
+                dataViewTest.append( " || (V) == DEBUG_" );
+                dataViewTest.append( TypeUtil::MaterialDebugFlagToString( flag ) );
+            }
         }
+        dataViewTest.append( ")" );
+        AppendToShaderHeader( ShaderType::FRAGMENT, dataViewTest.c_str() );
 
         AppendToShaderHeader( ShaderType::COUNT, "#if defined(PRE_PASS) || defined(SHADOW_PASS)" );
         AppendToShaderHeader( ShaderType::COUNT, "#   define DEPTH_PASS" );
