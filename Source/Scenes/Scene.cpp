@@ -2420,6 +2420,10 @@ namespace Divide
             if ( _context.editor().inEditMode() )
             {
                 query._eligibility = PickEligibility::EDITOR;
+                if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
+                {
+                    query._editorBoxes = decals->editorPickBoxes();
+                }
             }
         }
         return query;
