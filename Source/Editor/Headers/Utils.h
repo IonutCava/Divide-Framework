@@ -211,6 +211,7 @@ namespace Util {
                    ImGuiInputTextFlags flags = 0,
                    ImGuiInputTextCallback callback = nullptr,
                    void* userData = nullptr);
+    bool InputTextWithHint(const char* label, const char* hint, std::string& text, ImGuiInputTextFlags flags = 0);
     bool InputScalar(const char* label,
                      ImGuiDataType dataType,
                      void* data,

@@ -31,12 +31,6 @@ set( THIRD_PARTY_LOCAL_HEADER_FILES ThirdParty/EntityComponentSystem/include/ECS
                                     ThirdParty/EntityComponentSystem/include/ECS/util/FamilyTypeID.h
                                     ThirdParty/EntityComponentSystem/include/ECS/util/Handle.h
                                     ThirdParty/EntityComponentSystem/include/ECS/util/Timer.h
-                                    ThirdParty/ImGuiMisc/imguifilesystem/dirent_portable.h
-                                    ThirdParty/ImGuiMisc/imguifilesystem/imguifilesystem.h
-                                    ThirdParty/ImGuiMisc/imguifilesystem/minizip/crypt.h
-                                    ThirdParty/ImGuiMisc/imguifilesystem/minizip/ioapi.h
-                                    ThirdParty/ImGuiMisc/imguifilesystem/minizip/unzip.h
-                                    ThirdParty/ImGuiMisc/imguifilesystem/minizip/zip.h
                                     ThirdParty/ImGuiMisc/imguistyleserializer/imguistyleserializer.h
 )
 set_source_files_properties(${THIRD_PARTY_LOCAL_HEADER_FILES} PROPERTIES HEADER_FILE_ONLY ON)
@@ -63,26 +57,15 @@ set( THIRD_PARTY_LOCAL_SRC_FILES ThirdParty/EntityComponentSystem/src/API.cpp
                                  ThirdParty/EntityComponentSystem/src/util/Timer.cpp
 )
 
-set (THIRD_PARTY_MINIZIP ThirdParty/ImGuiMisc/imguifilesystem/minizip/ioapi.c
-                         ThirdParty/ImGuiMisc/imguifilesystem/minizip/unzip.c
-                         ThirdParty/ImGuiMisc/imguifilesystem/minizip/zip.c
-)
-
-set (THIRD_PARTY_IMGUIFILESYSTEM ThirdParty/ImGuiMisc/imguifilesystem/imguifilesystem.cpp
-                                 ThirdParty/ImGuiMisc/imguistyleserializer/imguistyleserializer.cpp
-)
+set (THIRD_PARTY_IMGUISTYLESERIALIZER ThirdParty/ImGuiMisc/imguistyleserializer/imguistyleserializer.cpp )
 
 if(NOT MSVC_COMPILER)
-    set( MINIZIP_COMPILE_OPTIONS "-Wno-switch-default -Wno-missing-variable-declarations -Wno-date-time -Wno-unused-parameter" )
-    set_source_files_properties(${THIRD_PARTY_MINIZIP} PROPERTIES COMPILE_FLAGS "${MINIZIP_COMPILE_OPTIONS}")
-
-    set( IMGUIFILESYSTEM_COMPILE_OPTIONS "-Wno-unused-parameter" )
-    set_source_files_properties(${THIRD_PARTY_IMGUIFILESYSTEM} PROPERTIES COMPILE_FLAGS "${IMGUIFILESYSTEM_COMPILE_OPTIONS}")
+    set( IMGUISTYLESERIALIZER_COMPILE_OPTIONS "-Wno-unused-parameter" )
+    set_source_files_properties(${THIRD_PARTY_IMGUISTYLESERIALIZER} PROPERTIES COMPILE_FLAGS "${IMGUISTYLESERIALIZER_COMPILE_OPTIONS}")
 endif()
 
 set (THIRD_PARTY_LOCAL_SRC_FILES ${THIRD_PARTY_LOCAL_SRC_FILES}
                                  ${THIRD_PARTY_LOCAL_HEADER_FILES}
-                                 ${THIRD_PARTY_MINIZIP}
-                                 ${THIRD_PARTY_IMGUIFILESYSTEM}
+                                 ${THIRD_PARTY_IMGUISTYLESERIALIZER}
 )
 

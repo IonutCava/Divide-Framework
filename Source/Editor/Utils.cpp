@@ -4,6 +4,7 @@
 #include "Headers/Utils.h"
 
 #include <imgui_internal.h>
+#include <imgui_stdlib.h>
 
 namespace Divide
 {
@@ -923,6 +924,12 @@ namespace Divide
                                      flags,      //flags
                                      callback,   //callback
                                      userData ); //user_data
+        }
+
+        bool InputTextWithHint( const char* label, const char* hint, std::string& text, const ImGuiInputTextFlags flags )
+        {
+            const ScopedCentredText centred( label, text.empty() ? hint : text.c_str(), ImGui::CalcItemWidth() );
+            return ImGui::InputTextWithHint( label, hint, &text, flags );
         }
 
         bool InputScalar( const char* label,
