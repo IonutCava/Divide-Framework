@@ -263,7 +263,7 @@ bool writeXML(const ResourcePath& path, const Document& document)
     return document.save(path, Indent::FOUR_SPACES);
 }
 
-bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback )
+WriteResult writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback )
 {
     for ( const ResourcePath& directory : snapshot._directories )
     {
@@ -276,10 +276,10 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
     vector<WrittenNode>& writtenNodes = *snapshot._writtenNodes;
     writtenNodes.clear();
     // The file of each node in writtenNodes, and what each file has now
-    vector<U64> nodeFiles;
+    vector<std::pair<U64, const FileSnapshot*>> nodeFiles;
     hashMap<U64, const FileSnapshot*> fileContents;
 
-    bool ret = true;
+    WriteResult ret = WriteResult::COMPLETE;
     for ( const FileSnapshot& file : snapshot._files )
     {
         if ( msgCallback && !file._progressMessage.empty() )
@@ -296,7 +296,7 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
             }
             if ( backupError != FileError::NONE && backupError != FileError::FILE_NOT_FOUND && backupError != FileError::FILE_EMPTY )
             {
-                ret = false;
+                ret = WriteResult::FAILED;
                 if constexpr ( !Config::Build::IS_SHIPPING_BUILD )
                 {
                     DIVIDE_UNEXPECTED_CALL();
@@ -307,14 +307,17 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
 
         const ResourcePath path = file._folder / file._fileName;
         const bool written = writeXML( path, file._document );
-        ret = ret && written;
+        if ( !written )
+        {
+            ret = WriteResult::FAILED;
+        }
         if ( file._nodeGUID != -1 )
         {
             const U64 fileHash = filePathKey( path.string() );
             // After a failed write nobody knows what the file has
             fileContents[fileHash] = written ? &file : nullptr;
             writtenNodes.push_back( { ._guid = file._nodeGUID } );
-            nodeFiles.push_back( fileHash );
+            nodeFiles.emplace_back( fileHash, &file );
         }
     }
 
@@ -323,7 +326,8 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
     for ( size_t i = 0u; i < writtenNodes.size(); ++i )
     {
         WrittenNode& node = writtenNodes[i];
-        const FileSnapshot* content = fileContents[nodeFiles[i]];
+        const auto [fileHash, ownContent] = nodeFiles[i];
+        const FileSnapshot* content = fileContents[fileHash];
         if ( content == nullptr )
         {
             node._guid = -1;
@@ -334,6 +338,10 @@ bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::stri
         {
             ++sharedCount;
             sharedFile = content;
+            if ( ownContent->_transformEdited && ownContent->_transformFileID != content->_transformFileID )
+            {
+                ret = std::min( ret, WriteResult::EDIT_REPLACED );
+            }
         }
     }
     if ( sharedFile != nullptr )

@@ -210,6 +210,7 @@ namespace Divide
         class EditorRenderPassExecutor;
         class EditorEditorComponent;
         class EditorKernel;
+        class EditorTestAccess;
     }
 
     namespace GFX
@@ -301,6 +302,7 @@ namespace Divide
         friend class Attorney::EditorRenderPassExecutor;
         friend class Attorney::EditorEditorComponent;
         friend class Attorney::EditorKernel;
+        friend class Attorney::EditorTestAccess;
 
         struct QueueModelSpawn;
 
@@ -356,14 +358,17 @@ namespace Divide
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
         void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
-        void onChangeScene( Scene* newScene );
+        /// Returns false if the scene was already the active one, which keeps its unsaved changes
+        [[nodiscard]] bool onChangeScene( Scene* newScene );
+        /// Call it after the saved state of a newly opened scene was applied
+        void onSceneStateRestored( const Scene& scene );
         void onNodeReparented( const SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
-        [[nodiscard]] bool Undo() const;
+        [[nodiscard]] bool Undo();
         [[nodiscard]] inline size_t UndoStackSize() const noexcept;
 
-        [[nodiscard]] bool Redo() const;
+        [[nodiscard]] bool Redo();
         [[nodiscard]] inline size_t RedoStackSize() const noexcept;
 
         [[nodiscard]] Rect<I32> scenePreviewRect( bool globalCoords ) const noexcept;
@@ -372,6 +377,7 @@ namespace Divide
         template<typename T>
         void registerUndoEntry( const UndoEntry<T>& entry );
 
+        [[nodiscard]] bool unsavedSceneChanges() const noexcept { return _sceneEdits != _savedSceneEdits; }
         [[nodiscard]] inline bool inEditMode() const noexcept;
         [[nodiscard]] inline bool simulationPaused() const noexcept;
         [[nodiscard]] inline SimulationState          simulationState() const noexcept;
@@ -439,7 +445,7 @@ namespace Divide
         [[nodiscard]] Scene*          activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
-        void saveNode( const SceneGraphNode* sgn ) const;
+        void saveNode( const SceneGraphNode* sgn );
         void loadNode( SceneGraphNode* sgn ) const;
         void queueRemoveNode( I64 nodeGUID );
         void updateEditorFocus();
@@ -456,6 +462,8 @@ namespace Divide
 
         [[nodiscard]] bool isDefaultScene() const noexcept;
 
+        void unsavedSceneChanges( bool state ) noexcept;
+
         void postRender( RenderStage stage, const CameraSnapshot& cameraSnapshot, RenderTargetID target, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void getCommandBuffer( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
@@ -463,7 +471,6 @@ namespace Divide
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
         PROPERTY_R_IW( bool, running, false );
-        PROPERTY_R_IW( bool, unsavedSceneChanges, false );
         PROPERTY_R_IW( FocusedWindowState, windowFocusState );
         POINTER_R_IW( Camera, selectedCamera, nullptr );
         POINTER_R_IW( Camera, editorCamera, nullptr );
@@ -485,7 +492,7 @@ namespace Divide
         void renderDrawList( ImDrawData* pDrawData, I64 bufferGUID, const Rect<I32>& targetViewport, bool editorPass, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
         /// Saves all new changes to the current scene and uses the provided callbacks to return progress messages. msgCallback gets called per save-step/process, finishCallback gets called once at the end
-        [[nodiscard]] bool saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback ) const;
+        [[nodiscard]] bool saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback );
         [[nodiscard]] bool switchScene( const SceneEntry& scene, bool createIfNotExists = false );
         [[nodiscard]] bool openProject( const ProjectID& projectID );
         /// Returns true if the window was closed
@@ -564,6 +571,8 @@ namespace Divide
         string         _layoutFile;
         string         _lastOpenSceneName{ "" };
         I64            _activeSceneUndoGUID{ -1 };
+        U64            _sceneEdits      = 0u; ///< Edits made so far, in any scene
+        U64            _savedSceneEdits = 0u; ///< How many of them need no more saving
         U32            _stepQueue = 1u;
         /// The window text input is on for while an editor text field has focus; 0 when it is off
         U32            _textInputWindowID = 0u;
@@ -727,7 +736,7 @@ namespace Divide
                 return editor.teleportToNode( camera, targetNode );
             }
 
-            static void saveNode( const Editor& editor, const SceneGraphNode* targetNode )
+            static void saveNode( Editor& editor, const SceneGraphNode* targetNode )
             {
                 editor.saveNode( targetNode );
             }
@@ -772,7 +781,7 @@ namespace Divide
                 editor.lockSolutionExplorer( state );
             }
 
-            static void saveNode( const Editor& editor, const SceneGraphNode* targetNode )
+            static void saveNode( Editor& editor, const SceneGraphNode* targetNode )
             {
                 editor.saveNode( targetNode );
             }
@@ -987,7 +996,7 @@ namespace Divide
                 editor.onSceneDefaultEdited( field );
             }
 
-            [[nodiscard]] static bool saveSceneChanges( const Editor& editor, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
+            [[nodiscard]] static bool saveSceneChanges( Editor& editor, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
             {
                 return editor.saveSceneChanges( msgCallback, finishCallback );
             }

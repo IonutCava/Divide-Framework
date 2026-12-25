@@ -733,6 +733,7 @@ namespace Divide {
             if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
             {
                 activeScene->dayNightCycleEnabled(dayNightEnabled);
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
             }
 
             ImGui::Text(ICON_FK_CLOCK_O" Time of Day:");
