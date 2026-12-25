@@ -12,6 +12,35 @@
 
 namespace Divide {
 
+void RenderingComponent::ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback)
+{
+    VisitNearestDescendants
+    (
+        node,
+        [](const SceneGraphNode& parent, const auto& visitChild)
+        {
+            const SceneGraphNode::ChildContainer& children = parent.getChildren();
+            SharedLock<SharedMutex> r_lock(children._lock);
+            const U32 childCount = children._count;
+            for (U32 i = 0u; i < childCount; ++i)
+            {
+                visitChild(*children._data[i]);
+            }
+        },
+        [&callback](SceneGraphNode& child)
+        {
+            RenderingComponent* const renderable = child.get<RenderingComponent>();
+            if (renderable == nullptr)
+            {
+                return false;
+            }
+
+            callback(*renderable);
+            return true;
+        }
+    );
+}
+
 bool RenderingComponent::drawState(const RenderStagePass stagePass, const bool defaultState) const
 {
     if (stagePass._stage == RenderStage::SHADOW &&
@@ -109,22 +138,14 @@ bool RenderingComponent::worldAOContributor() const
 }
 
 void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bool recursive) {
+    // Children can differ from this node, for example when they were added after it changed
+    if (recursive)
+    {
+        ForEachChildRenderable(*_parentSGN, [option, state](RenderingComponent& child) { child.toggleRenderOption(option, state, true); });
+    }
+
     if (renderOptionEnabled(option) != state)
     {
-        if (recursive)
-        {
-            const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                if (children._data[i]->HasComponents(ComponentType::RENDERING))
-                {
-                    children._data[i]->get<RenderingComponent>()->toggleRenderOption(option, state, recursive);
-                }
-            }
-        }
-
         const bool previouslyCastShadows = renderOptionEnabled(RenderOptions::CAST_SHADOWS);
         state ? _renderMask |= to_U32(option) : _renderMask &= ~to_U32(option);
 

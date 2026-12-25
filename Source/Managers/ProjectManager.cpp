@@ -86,23 +86,23 @@ namespace Divide
         }
 
         /// Scripts and other files that a save doesn't write come from the source folder. Never replaces a scene
-        [[nodiscard]] bool WriteSceneCopy( const ResourcePath& source, const ResourcePath& target, const XML::SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback )
+        [[nodiscard]] XML::WriteResult WriteSceneCopy( const ResourcePath& source, const ResourcePath& target, const XML::SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback )
         {
             const ResourcePath targetFile{ target.string() + ".xml" };
             if ( pathExists( target ) || fileExists( targetFile ) )
             {
-                return false;
+                return XML::WriteResult::FAILED;
             }
-            if ( copyDirectory( source, target, true, false ) == FileError::NONE && XML::writeSnapshot( snapshot, msgCallback ) )
+            const XML::WriteResult result = copyDirectory( source, target, true, false ) == FileError::NONE ? XML::writeSnapshot( snapshot, msgCallback )
+                                                                                                            : XML::WriteResult::FAILED;
+            if ( result == XML::WriteResult::FAILED )
             {
-                return true;
+                const FileError folderError = removeDirectory( target );
+                const FileError fileError = deleteFile( targetFile );
+                DIVIDE_UNUSED( folderError );
+                DIVIDE_UNUSED( fileError );
             }
-
-            const FileError folderError = removeDirectory( target );
-            const FileError fileError = deleteFile( targetFile );
-            DIVIDE_UNUSED( folderError );
-            DIVIDE_UNUSED( fileError );
-            return false;
+            return result;
         }
     }
 
@@ -453,28 +453,39 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
+        startActiveScene( *scene );
+
+        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
+        parent().platformContext().gui().onChangeScene( scene );
+    }
+
+    void Project::startActiveScene( Scene& scene )
+    {
         // Capture authored defaults before a game checkpoint can change the live pose.
         PlatformContext& context = parent().platformContext();
+        bool changedInEditor = false;
         if ( context.hasEditor() )
         {
-            context.editor().onChangeScene( scene );
+            changedInEditor = context.editor().onChangeScene( &scene );
         }
         else
         {
-            scene->beginSimulation();
+            scene.beginSimulation();
         }
 
         if ( parent().sceneSaveCacheEnabled() )
         {
-            DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
+            DIVIDE_UNUSED( LoadSave::loadScene( &scene ) );
         }
         else
         {
-            parent().dropSavedTransformEdits( *scene );
+            parent().dropSavedTransformEdits( scene );
         }
 
-        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
-        parent().platformContext().gui().onChangeScene( scene );
+        if ( changedInEditor )
+        {
+            context.editor().onSceneStateRestored( scene );
+        }
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )
@@ -1683,7 +1694,7 @@ namespace Divide
             const string sceneName = activeScene->resourceName().c_str();
             startSaveTask( priority, [snapshot, snapshotted, sceneName, msgCallback]()
             {
-                const bool saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback );
+                const bool saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback ) == XML::WriteResult::COMPLETE;
                 Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_END" ), sceneName );
                 return saved;
             }, finishCallback );
@@ -1710,13 +1721,18 @@ namespace Divide
         const ResourcePath target = Scene::GetSceneRootFolder( *activeProject() ) / copy._name;
         auto snapshot = std::make_shared<XML::SaveSnapshot>();
         const bool snapshotted = LoadSave::snapshotSceneXML( activeScene, copy._name, *snapshot );
-        startSaveTask( TaskPriority::HIGH, [snapshot, snapshotted, source, target, msgCallback]()
+        auto result = std::make_shared<XML::WriteResult>( XML::WriteResult::FAILED );
+        startSaveTask( TaskPriority::HIGH, [snapshot, snapshotted, source, target, msgCallback, result]()
         {
-            return snapshotted && WriteSceneCopy( source, target, *snapshot, msgCallback );
+            if ( snapshotted )
+            {
+                *result = WriteSceneCopy( source, target, *snapshot, msgCallback );
+            }
+            return *result == XML::WriteResult::COMPLETE;
         },
-        [this, copy, projectName = activeProject()->id()._name, finishCallback]( const bool saved )
+        [this, copy, projectName = activeProject()->id()._name, finishCallback, result]( const bool saved )
         {
-            if ( saved && activeProject() != nullptr && activeProject()->id()._name == projectName )
+            if ( *result != XML::WriteResult::FAILED && activeProject() != nullptr && activeProject()->id()._name == projectName )
             {
                 activeProject()->addSceneEntry( copy );
             }

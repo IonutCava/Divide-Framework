@@ -124,7 +124,7 @@ namespace Divide
         const string s_messages[] = {
             "Please wait while saving current scene! App may appear frozen or stuttery for up to 30 seconds ...",
             "Saved scene succesfully",
-            "Failed to save the current scene"
+            "Failed to save all changes. See the log for details"
         };
 
         struct SaveSceneParams
