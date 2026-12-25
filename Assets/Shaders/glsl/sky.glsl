@@ -37,6 +37,7 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
 #define NO_POST_FX
 
 #include "sceneData.cmn"
+#include "skyGround.cmn"
 #include "skyTwilight.cmn"
 #include "utility.frag"
 #include "output.frag"
@@ -149,7 +150,8 @@ float henyey_greenstein( in float cos_theta, in float g )
 // clearSky is the same light without the sun's disk
 vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir, out vec3 clearSky )
 {
-    const vec3 ground_color = dvd_GroundColour;
+    // The sky light shades its own ground and keeps the sky above it untinted
+    const vec3 ground_color = dvd_IsSkyLightCapture ? vec3( 1.f ) : dvd_GroundColour;
 
     float zenith_angle = clamp( SKY_LIT_SUN_HEIGHT( sunDirection.y ), -1.f, 1.f );
 
@@ -501,6 +503,29 @@ vec3 atmosphereColour(in vec3 rayDirection, in float lerpValue)
     return getSkyColour( rayDirection, lerpValue );
 }
 
+// Ground lit by the sun and by the clear sky above it. Constant over the capture.
+vec3 groundColour(in float lerpValue)
+{
+    const int SKY_SAMPLES = 16;
+
+    vec3 sky = vec3(0.f);
+    for (int i = 0; i < SKY_SAMPLES; ++i)
+    {
+        // Cosine-weighted directions on a spiral, so the plain mean is what flat ground receives
+        const float radiusSq = (float(i) + 0.5f) / float(SKY_SAMPLES);
+        const float angle = float(i) * 2.39996323f;
+        const vec3 direction = vec3(sqrt(radiusSq) * cos(angle), sqrt(1.f - radiusSq), sqrt(radiusSq) * sin(angle));
+        // The sun's disc is the directional light's share. Stars are too small to sample.
+        if (dot(direction, sunDirection) < 0.995f)
+        {
+            vec3 clearDay;
+            sky += mix(dayColour(direction, lerpValue, clearDay), dvd_NightSkyColour, lerpValue);
+        }
+    }
+
+    return SKY_GROUND_RADIANCE(dvd_GroundAlbedo, dvd_sunColour.rgb * dvd_sunIntensity, sunDirection.y, sky / float(SKY_SAMPLES));
+}
+
 #if defined(MAIN_DISPLAY_PASS)
 vec3 getRawAlbedo(in vec3 rayDirection, in float lerpValue)
 {
@@ -556,7 +581,11 @@ void main()
     }
 
 #else //MAIN_DISPLAY_PASS
-    const vec3 ret = atmosphereColour(rayDirection, lerpValue);
+    vec3 ret = atmosphereColour(rayDirection, lerpValue);
+    if (dvd_IsSkyLightCapture && rayDirection.y < 0.f)
+    {
+        ret = mix(ret, groundColour(lerpValue), SKY_GROUND_WEIGHT(rayDirection.y));
+    }
 #endif //MAIN_DISPLAY_PASS
 
     writeScreenColour(vec4(ret, 1.f), vec3( 0.f ), VAR._normalWV);

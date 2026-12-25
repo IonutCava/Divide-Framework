@@ -1,0 +1,14 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _SKY_GROUND_CMN_
+#define _SKY_GROUND_CMN_
+
+// The sky light holds no scene geometry, so below the horizon it shows an endless flat ground of one colour.
+// SKY is the mean radiance the ground receives from the sky, in the units the irradiance maps use. SUN is the sun's colour
+// times its intensity. Together they shade the ground the way a rough material shades under the same lights.
+#define SKY_GROUND_RADIANCE(ALBEDO, SUN, SUN_HEIGHT, SKY) ((ALBEDO) * ((SUN) * (max((SUN_HEIGHT), 0.f) * 0.31830988618f) + (SKY)))
+
+// Haze hides the last few degrees of a real horizon, so the ground takes over just below it
+#define SKY_GROUND_WEIGHT(DIRECTION_Y) (1.f - smoothstep(-0.06f, 0.f, (DIRECTION_Y)))
+
+#endif // _SKY_GROUND_CMN_

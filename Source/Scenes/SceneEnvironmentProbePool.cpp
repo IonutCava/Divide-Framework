@@ -1227,6 +1227,13 @@ void SceneEnvironmentProbePool::SkyLightNeedsRefresh(const bool state) noexcept
     s_skyLightNeedsRefresh = state;
 }
 
+bool SceneEnvironmentProbePool::IsSkyLightCapture( const RenderStagePass stagePass ) noexcept
+{
+    return stagePass._stage == RenderStage::REFLECTION &&
+           stagePass._variant == static_cast<RenderStagePass::VariantType>(ReflectorType::CUBE) &&
+           stagePass._index == SkyProbeLayerIndex();
+}
+
 U16 SceneEnvironmentProbePool::SkyProbeLayerIndex() noexcept
 {
     return Config::MAX_REFLECTIVE_PROBES_PER_PASS;
