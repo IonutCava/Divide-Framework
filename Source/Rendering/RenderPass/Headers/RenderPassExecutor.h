@@ -316,8 +316,6 @@ public:
         return to_U32( channel ) << Config::Stencil::HIGHLIGHT_CHANNEL_SHIFT;
     }
 
-    /// Highlighted nodes mark every sample they cover, hidden ones included. This removes outlines of the same or a lower channel,
-    /// so nodes and their outlines can draw in any order.
     static constexpr void ConfigureHighlightMark( RenderStateBlock& state, const U8 channel ) noexcept
     {
         state._colourWrite = P32_FLAGS_FALSE;
@@ -327,14 +325,12 @@ public:
         state._stencilFunc = ComparisonFunction::GEQUAL;
         state._stencilRef = HighlightChannelBits( channel );
         state._stencilMask = Config::Stencil::HIGHLIGHT_CHANNEL_MASK;
-        // Also clears the OIT bit, which the outline reuses
         state._stencilWriteMask = Config::Stencil::HIGHLIGHT_CHANNEL_MASK | Config::Stencil::OIT_COVERAGE_BIT;
         state._stencilFailOp = StencilOperation::KEEP;
         state._stencilZFailOp = StencilOperation::KEEP;
         state._stencilPassOp = StencilOperation::REPLACE;
     }
 
-    /// Drawn with shifted viewports: sets the outline bit around the node. It fails on the node's own channel.
     static constexpr void ConfigureHighlightOutline( RenderStateBlock& state, const U8 channel ) noexcept
     {
         ConfigureHighlightMark( state, channel );
@@ -342,7 +338,6 @@ public:
         state._stencilRef = HighlightChannelBits( channel ) | Config::Stencil::OIT_COVERAGE_BIT;
     }
 
-    /// The full-screen fill runs only on the outline samples of one channel
     static constexpr void ConfigureHighlightFill( RenderStateBlock& state, const U8 channel ) noexcept
     {
         state._depthTestEnabled = false;
@@ -467,7 +462,6 @@ private:
                   GFX::CommandBuffer& bufferInOut,
                   GFX::MemoryBarrierCommand& memCmdInOut );
 
-    /// Outlines hovered, selected and team-coloured nodes, through whatever covers them. Records nothing without such nodes.
     void highlightPass(const RenderPassParams& params,
                        const CameraSnapshot& cameraSnapshot,
                        const RenderTarget& target,
@@ -540,6 +534,8 @@ private:
     RenderQueue_uptr _renderQueue{nullptr};
     LightDataBinding _lightDataBinding{};
     UniformDataSnapshots _occlusionSnapshots;
+    /// Recorded draws read these copies of their packages' uniforms, which later player passes prepare again
+    UniformDataSnapshots _drawSnapshots;
     RenderBin::SortedQueues _sortedQueues{};
     DrawCommandContainer _drawCommands{};
     RenderQueuePackages _renderQueuePackages{};
@@ -595,7 +591,6 @@ private:
 
     static std::array<Pipeline*, to_base( OITCompositionVariant::COUNT )> s_OITCompositionPipelines;
     static Pipeline* s_ResolveGBufferPipeline;
-    /// One per channel. The first entry stays empty.
     static std::array<Pipeline*, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> s_HighlightFillPipelines;
 };
 

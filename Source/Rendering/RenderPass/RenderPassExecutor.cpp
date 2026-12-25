@@ -50,7 +50,6 @@ namespace Divide
         constexpr U32 g_nodesPerPrepareDrawPartition = 16u;
         U64 g_nodePreparationEpoch = 0u;
 
-        /// Linear outline colours by highlight channel. The team colours stay distinct with common colour vision deficiencies.
         const std::array<float4, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> HIGHLIGHT_COLOURS
         {
             float4{ 0.f,   0.f,   0.f,   0.f }, // None
@@ -63,7 +62,6 @@ namespace Divide
             float4{ 0.f,   1.f,   0.f,   1.f }  // Selected: green
         };
 
-        /// Viewport shifts, in pixels, that grow a node's silhouette into its outline
         constexpr I32 OUTLINE_WIDTH = Config::Stencil::HIGHLIGHT_OUTLINE_WIDTH;
         constexpr I32 OUTLINE_DIAGONAL = (OUTLINE_WIDTH + 1) / 2;
         const std::array<int2, 8> OUTLINE_OFFSETS
@@ -78,7 +76,6 @@ namespace Divide
             int2{ -OUTLINE_DIAGONAL, -OUTLINE_DIAGONAL }
         };
 
-        /// One node draws a whole chunk of vegetation, and terrain or sky have no useful silhouette
         [[nodiscard]] bool SupportsOutline( const SceneGraphNode& node )
         {
             const SceneNodeType type = node.getNode().type();
@@ -316,6 +313,7 @@ namespace Divide
         , _lane( lane )
         , _laneCount( laneCount )
         , _occlusionSnapshots( TotalPassCountForStage( stage ) * Config::MAX_LOCAL_PLAYER_COUNT )
+        , _drawSnapshots( TotalPassCountForStage( stage ) * Config::MAX_LOCAL_PLAYER_COUNT )
     {
         if ( laneCount == 0u || lane >= laneCount )
         {
@@ -759,16 +757,16 @@ namespace Divide
 
         if ( node->HasComponents( ComponentType::ANIMATION ) )
         {
-            const AnimationComponent* animComp = node->get<AnimationComponent>();
+            AnimationComponent* animComp = node->get<AnimationComponent>();
+            transformOut._prevTransform._scale.w = to_F32(animComp->advanceDrawnPose(GFXDevice::FrameCount()));
             transformOut._data.x = to_F32(animComp->renderedFrameIndex());
             transformOut._data.y = to_F32(animComp->boneCount());
         }
 
         transformOut._data.z = rComp->displayLoDLevel();
 
-        // An outline shows through occluders, so its node has to survive occlusion culling
-        const bool highlighted = SupportsOutline( *node ) &&
-                                 SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+        const bool skipOcclusion = SupportsOutline( *node ) &&
+                                   SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
 
         // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
         const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
@@ -777,7 +775,7 @@ namespace Divide
         (
             Util::PACK_UNORM4x8
             (
-                to_U8( rComp->occlusionCull() && !highlighted ? 1u : 0u ),
+                to_U8( rComp->occlusionCull() && !skipOcclusion ? 1u : 0u ),
                 0u,
                 castsLocalShadows ? 1u : 0u,
                 0u
@@ -1533,7 +1531,7 @@ namespace Divide
                     shaderScopeOpen = true;
                 }
             }
-            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( rComp, pkg, bufferInOut );
+            Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( rComp, pkg, _drawSnapshots, bufferInOut );
         }
         if ( shaderScopeOpen )
         {
@@ -1684,6 +1682,14 @@ namespace Divide
 
             DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
+
+            if ( params._target == RenderTargetNames::SCREEN && params._useMSAA )
+            {
+                // Opaque fragments on an edge read the sample they cover. The resolved value blends every surface in the pixel.
+                RTAttachment* samplesAtt = target.getAttachment( RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS );
+                DescriptorSetBinding& samplesBinding = AddBinding( *cmd, PerPassSlot::SCENE_NORMALS_MS, ShaderStageVisibility::FRAGMENT );
+                Set( samplesBinding._data, samplesAtt->texture(), samplesAtt->_descriptor._sampler );
+            }
         }
         if ( hasHiZ )
         {
@@ -1861,8 +1867,7 @@ namespace Divide
                 continue;
             }
 
-            // The pre-pass shader is the cheapest one, but only the opaque bins prepare it. Every visible node prepares its main pass.
-            // Blended materials test the stencil before they discard, so their outline follows the geometry and not the cut-outs.
+            // Only the opaque bins prepare pre-pass packages
             const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
             const bool isOpaque = binType != RenderBinType::ALPHA_TESTED && binType != RenderBinType::TRANSLUCENT;
             RenderStagePass stagePass = params._stagePass;
@@ -1888,7 +1893,6 @@ namespace Divide
                 descriptor._blendStates = {};
                 if ( !isOpaque )
                 {
-                    // Alpha-tested and blended surfaces show both sides
                     descriptor._stateBlock._cullMode = CullMode::NONE;
                 }
                 ConfigureHighlightMark( descriptor._stateBlock, channel );
@@ -1918,8 +1922,7 @@ namespace Divide
                 continue;
             }
 
-            // Colour writes are off. Attach the targets the reused shaders were built for, because Vulkan wants one for every output,
-            // and main pass shaders sample the normals.
+            // Vulkan wants an attachment for every shader output, even with colour writes off
             GFX::BeginRenderPassCommand* maskPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             maskPassCmd->_name = usesMainPass ? "HIGHLIGHT_MASK_MAIN" : "HIGHLIGHT_MASK_PRE_PASS";
             maskPassCmd->_target = params._target;
@@ -1932,7 +1935,7 @@ namespace Divide
             {
                 if ( draw._usesMainPass == usesMainPass )
                 {
-                    Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._markPipeline );
+                    Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._markPipeline );
                 }
             }
 
@@ -1948,7 +1951,7 @@ namespace Divide
                 {
                     if ( draw._usesMainPass == usesMainPass )
                     {
-                        Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, bufferInOut, draw._outlinePipeline );
+                        Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._outlinePipeline );
                     }
                 }
             }
@@ -1956,7 +1959,6 @@ namespace Divide
             GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
         }
 
-        // The fill writes colour only. Any other attached target would receive undefined values.
         GFX::BeginRenderPassCommand* fillPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
         fillPassCmd->_name = "HIGHLIGHT_FILL";
         fillPassCmd->_target = params._target;

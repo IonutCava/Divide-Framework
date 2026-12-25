@@ -76,7 +76,6 @@ void main() {
 
 -- Fragment.HighlightFill
 
-// The stencil test limits this to the samples of one highlight channel
 layout(location = TARGET_ALBEDO) out vec4 _colourOut;
 
 void main()

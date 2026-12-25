@@ -35,6 +35,7 @@
 
 #include "PreRenderBatch.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 
 namespace Divide {
 
@@ -195,7 +196,10 @@ private:
     bool _depthOfFieldOverridden = false;
 
     Pipeline* _drawPipeline = nullptr;
+    /// Values every view starts from
     UniformData _uniformData;
+    /// All views are recorded before the first one is submitted, so each view's commands read their own copy
+    UniformDataSnapshots _viewUniforms{ Config::MAX_LOCAL_PLAYER_COUNT };
     GFX::SetCameraCommand _setCameraCmd;
 };
 

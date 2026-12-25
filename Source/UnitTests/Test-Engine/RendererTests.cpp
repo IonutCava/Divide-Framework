@@ -2471,7 +2471,6 @@ namespace Divide
 
     TEST_CASE( "Highlight outlines surround marked nodes in any draw order", "[renderer][highlight][stencil]" )
     {
-        // The stencil test and write as both backends define them
         const auto draw = []( const RenderStateBlock& state, U32& stencil )
         {
             REQUIRE( state._stencilEnabled );
@@ -2502,7 +2501,6 @@ namespace Divide
             return result;
         };
 
-        // Game bits and transparent coverage are already there when the outlines draw
         for ( const U32 initial : { 0x00u, 0x05u, 0x80u, 0x8Fu } )
         {
             CHECK( filled( initial ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
@@ -2522,7 +2520,6 @@ namespace Divide
                     {
                         const size_t second = 1u - first;
 
-                        // Inside both nodes: no outline
                         U32 inside = initial;
                         draw( marks[first], inside );
                         draw( marks[second], inside );
@@ -2530,20 +2527,17 @@ namespace Divide
                         draw( outlines[second], inside );
                         CHECK( filled( inside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
 
-                        // Outside both nodes, where their outlines meet: the higher channel
                         U32 edges = initial;
                         draw( outlines[first], edges );
                         draw( outlines[second], edges );
                         CHECK( filled( edges ) == high );
 
-                        // Inside the higher node, on the lower one's edge: no outline
                         U32 higherInside = initial;
                         draw( marks[1], higherInside );
                         draw( outlines[first], higherInside );
                         draw( outlines[second], higherInside );
                         CHECK( filled( higherInside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
 
-                        // Inside both nodes, with each node finished before the next: no outline
                         U32 interleaved = initial;
                         draw( marks[first], interleaved );
                         draw( outlines[first], interleaved );
@@ -2551,7 +2545,6 @@ namespace Divide
                         draw( outlines[second], interleaved );
                         CHECK( filled( interleaved ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
 
-                        // Inside the second node, over an edge the first one already drew: only a higher channel stays visible
                         U32 lateMark = initial;
                         draw( outlines[first], lateMark );
                         draw( marks[second], lateMark );
@@ -2643,8 +2636,7 @@ namespace Divide
         const Pipeline baseline{ descriptor };
         VKRenderingSignature rendering{};
         rendering._sampleCount = 1u;
-        const VKPipelineCacheKey dynamicKey = VKPipelineCacheKey::From( baseline, rendering, true );
-        const VKPipelineCacheKey staticKey = VKPipelineCacheKey::From( baseline, rendering, false );
+        const VKPipelineCacheKey baseKey = VKPipelineCacheKey::From( baseline, rendering );
 
         std::array<PipelineDescriptor, 18u> dynamicStates;
         dynamicStates.fill( descriptor );
@@ -2671,23 +2663,20 @@ namespace Divide
             CAPTURE( i );
             const Pipeline changed{ dynamicStates[i] };
             CHECK( changed.stateHash() != baseline.stateHash() );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) == dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) == staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) == baseKey );
         }
 
         PipelineDescriptor changedColour = descriptor;
         changedColour._stateBlock._colourWrite.b[0] = false;
         const Pipeline colourPipeline{ changedColour };
         CHECK( colourPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering ) != baseKey );
 
         PipelineDescriptor changedBlend = descriptor;
         changedBlend._blendStates._settings[0].enabled( true );
         const Pipeline blendPipeline{ changedBlend };
         CHECK( blendPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering ) != baseKey );
 
         std::array<PipelineDescriptor, 7u> bakedStates;
         bakedStates.fill( descriptor );
@@ -2703,14 +2692,13 @@ namespace Divide
         {
             CAPTURE( i );
             const Pipeline changed{ bakedStates[i] };
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) != dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) != staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
         rendering._depthFormat = VK_FORMAT_D32_SFLOAT;
-        CHECK( VKPipelineCacheKey::From( baseline, rendering, true ) != dynamicKey );
+        CHECK( VKPipelineCacheKey::From( baseline, rendering ) != baseKey );
     }
 
     TEST_CASE( "Vulkan stencil state is reissued across disable and enable transitions", "[render_smoke][pipeline]" )
@@ -6696,18 +6684,6 @@ namespace Divide
         rhs._fastData.computeFlags();
         CHECK( GFX::Merge( &lhs, &rhs ) );
         CHECK( lhs._fastData == before );
-    }
-
-    TEST_CASE( "Optional Vulkan dynamic state requires every consumed feature", "[vulkan_features]" )
-    {
-        for ( U8 mask = 0; mask < 8; ++mask )
-        {
-            VkPhysicalDeviceExtendedDynamicState3FeaturesEXT features{};
-            features.extendedDynamicState3ColorBlendEnable = (mask & 1u) != 0u;
-            features.extendedDynamicState3ColorBlendEquation = (mask & 2u) != 0u;
-            features.extendedDynamicState3ColorWriteMask = (mask & 4u) != 0u;
-            CHECK( VKDevice::HasRequiredDynamicState3Features( features ) == (mask == 7u) );
-        }
     }
 
     TEST_CASE( "Partial push constants preserve previously supplied slots", "[push_constants]" )

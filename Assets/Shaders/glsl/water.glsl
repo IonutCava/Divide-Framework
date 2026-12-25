@@ -47,6 +47,7 @@ layout(location = ATTRIB_FREE_START + 2) in flat vec2 _windUV;
 #endif //PRE_PASS
 
 #include "bumpMapping.frag"
+#include "skyTwilight.cmn"
 #include "waterComposite.cmn"
 #include "valueNoise.cmn"
 
@@ -227,7 +228,7 @@ void main()
 #endif
 
     const vec3 sunDirection = -GetSunFWDDirection();
-    const float nightWeight = WATER_NIGHT_WEIGHT(sunDirection.y);
+    const float nightWeight = SKY_NIGHT_WEIGHT( sunDirection.y );
     const float daylight = WATER_DAYLIGHT(nightWeight);
     const float moonlight = WATER_MOONLIGHT(nightWeight);
 

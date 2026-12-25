@@ -358,7 +358,8 @@ void RenderPassManager::render(const RenderParams& params)
 
             GFX::BeginRenderPassCommand beginRenderPassCmd{};
             beginRenderPassCmd._name = "Flush Display";
-            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
+            // Each player's pass draws only its own viewport: clearing again would erase the views drawn before it
+            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, params._playerPass == 0u };
             beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
             beginRenderPassCmd._target = RenderTargetNames::BACK_BUFFER;
             GFX::EnqueueCommand(*postFXCmdBuffer, beginRenderPassCmd);

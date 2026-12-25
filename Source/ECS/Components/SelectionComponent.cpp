@@ -100,15 +100,14 @@ namespace Divide
         bool hovered  = node.hasFlag(SceneGraphNode::Flags::HOVERED);
         if (selected || hovered)
         {
-            // Child nodes without a component follow the switches of the node above them
-            const SceneGraphNode* owner = &node;
-            while (owner != nullptr && !owner->HasComponents(ComponentType::SELECTION))
+            const SceneGraphNode* switchOwner = &node;
+            while (switchOwner != nullptr && !switchOwner->HasComponents(ComponentType::SELECTION))
             {
-                owner = owner->parent();
+                switchOwner = switchOwner->parent();
             }
-            if (owner != nullptr)
+            if (switchOwner != nullptr)
             {
-                const SelectionComponent* comp = owner->get<SelectionComponent>();
+                const SelectionComponent* comp = switchOwner->get<SelectionComponent>();
                 selected = selected && comp->selectionHighlightEnabled();
                 hovered  = hovered && comp->hoverHighlightEnabled();
             }

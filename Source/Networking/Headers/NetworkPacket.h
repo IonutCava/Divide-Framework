@@ -33,6 +33,8 @@
 #ifndef DVD_NETWORK_PACKET_H_
 #define DVD_NETWORK_PACKET_H_
 
+#include "EngineConfig.h"
+
 #include "Core/Headers/ByteBuffer.h"
 
 namespace Divide
@@ -56,8 +58,25 @@ enum class OPCodes : U16
     SMSG_ENTITY_UPDATE,
     CMSG_REQUEST_FILE,
     SMSG_SEND_FILE,
+    /// Engine packets only. Games define theirs from Config::Networking::FIRST_GAME_OPCODE and register them with RegisterGamePacket
     COUNT
 };
+
+/// Which side of a connection may send a packet
+enum class PacketSender : U8
+{
+    CLIENT = 1,
+    SERVER = 2,
+    ANY    = CLIENT | SERVER
+};
+
+/// Allows a packet that a game defines. A connection closes when it receives any other opcode, so register on both sides before the
+/// first such packet is sent. Safe to call from any thread and before main. Registering the same rule again changes nothing.
+/// False if the opcode is outside the game range, the limit is above MAX_PACKET_BODY_BYTES or the opcode already has a different rule.
+[[nodiscard]] bool RegisterGamePacket( U16 opCode, PacketSender sender, size_t maxBodyBytes = Config::Networking::MAX_PACKET_BODY_BYTES ) noexcept;
+
+/// The largest body this packet may have, or nothing if it is unknown or that side may not send it
+[[nodiscard]] std::optional<size_t> MaxPacketBodyBytes( OPCodes opCode, PacketSender sender ) noexcept;
 
 struct NetworkPacket
 {
@@ -72,6 +91,8 @@ struct NetworkPacket
     explicit NetworkPacket(const OPCodes opCode)
     {
         _header._opCode = opCode;
+        // The connection logs malformed packets, once
+        _body.logFailedRead( false );
     }
 
     template<typename DataType>
@@ -88,6 +109,12 @@ struct NetworkPacket
         msg._body >> data;
         msg._header._byteLength = msg._body.bufferSize();
         return msg;
+    }
+
+    /// True once a handler read more than the packet holds. Handlers drop such a packet before using any value from it
+    [[nodiscard]] bool isMalformed() const noexcept
+    {
+        return _body.readFailed();
     }
 
     friend std::ostream& operator << (std::ostream& os, const NetworkPacket& msg)

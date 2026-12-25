@@ -41,12 +41,9 @@ BEGIN_COMPONENT(Selection, ComponentType::SELECTION)
         SelectionComponent(SceneGraphNode* parentSGN, PlatformContext& context);
         ~SelectionComponent() override;
 
-        /// Outline channel picked by the game, such as a team. Child nodes without a channel of their own inherit it.
-        /// Hovering or selecting the node takes precedence. See Config::Stencil.
         void highlightChannel(U8 channel) noexcept;
         [[nodiscard]] U8 highlightChannel() const noexcept { return _highlightChannel; }
 
-        /// The channel to outline a node with: selection, then hover, then the nearest game channel up the hierarchy.
         [[nodiscard]] static U8 ActiveHighlightChannel(const SceneGraphNode& node);
         [[nodiscard]] static constexpr U8 PickHighlightChannel(const bool selected, const bool hovered, const U8 gameChannel) noexcept
         {
@@ -62,8 +59,7 @@ BEGIN_COMPONENT(Selection, ComponentType::SELECTION)
     private:
         U8 _highlightChannel = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
 
-        /// Components with a game channel. While it is zero, no node needs to search its ancestors.
-        static std::atomic<U32> s_highlightChannelUsers;
+        static std::atomic<U32> s_highlightChannelUsers; // while zero, nodes skip the ancestor search
 
 END_COMPONENT(Selection);
 
