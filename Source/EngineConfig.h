@@ -378,6 +378,8 @@ namespace Terrain
     constexpr U16 ENVIRONMENT_FIELD_SIZE = 512u;
     /// Smallest patch of a terrain's ground variation, in metres
     constexpr F32 GROUND_VARIATION_MIN_PATCH_SIZE = 1.f;
+    /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
+    constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
 
 namespace Vegetation
