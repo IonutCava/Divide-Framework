@@ -846,6 +846,10 @@ namespace Divide
     void WaterPlane::onEditorFieldsLoaded()
     {
         onEditorChange( "Fog start/end distances" );
+        if ( _plane != INVALID_HANDLE<Quad3D> )
+        {
+            updateGeometry();
+        }
     }
 
 } //namespace Divide
