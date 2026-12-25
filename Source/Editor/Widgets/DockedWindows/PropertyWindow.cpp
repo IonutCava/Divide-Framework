@@ -522,7 +522,7 @@ namespace Divide
         }
         else
         {
-            const bool open = ImGui::CollapsingHeader( fieldName, ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ((fieldWasOpen || fieldAlwaysOpen) ? ImGuiTreeNodeFlags_DefaultOpen : 0u) );
+            const bool open = ImGui::CollapsingHeader( fieldName, ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ( fieldWasOpen || fieldAlwaysOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0u ) );
             if ( ImGui::BeginPopupContextItem() )
             {
                 if ( ImGui::MenuItem( ICON_FK_SEARCH" Inspect memory" ) )
