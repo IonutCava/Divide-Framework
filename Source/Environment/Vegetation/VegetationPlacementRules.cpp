@@ -30,7 +30,7 @@ namespace Divide
         constexpr std::array<std::string_view, 9u> PLACEMENT_CHILDREN{ "water", "exclusion", "rock", "forest", "trees", "undergrowth", "treeRule", "grass", "grassRule" };
         constexpr std::array<std::string_view, 7u> FOREST_ATTRIBUTES{ "channelMask", "blur", "wobble", "wobbleSize", "clearings", "clearingSize", "habitatPush" };
         constexpr std::array<std::string_view, 2u> TREES_ATTRIBUTES{ "cellSize", "spacing" };
-        constexpr std::array<std::string_view, 9u> TREE_RULE_ATTRIBUTES{ "mesh", "layer", "crownRadius", "clump", "clumpSize", "sizeMin", "sizeMax", "align", "sink" };
+        constexpr std::array<std::string_view, 10u> TREE_RULE_ATTRIBUTES{ "mesh", "layer", "crownRadius", "clump", "clumpSize", "sizeMin", "sizeMax", "align", "sink", "waterDepth" };
         constexpr std::array<std::string_view, 2u> TREE_RULE_CHILDREN{ "habitat", "size" };
         constexpr std::array<std::string_view, 2u> GRASS_RULE_ATTRIBUTES{ "billboard", "clutter" };
         constexpr std::array<std::string_view, 1u> GRASS_RULE_CHILDREN{ "habitat" };
@@ -304,12 +304,13 @@ namespace Divide
                 rule._layer       = ReadTreeLayer( node, source );
                 if ( rule._layer == TreeLayer::UNDERGROWTH )
                 {
-                    rule._align = read( "align", rule._align, 0.f, 1.f );
-                    rule._sink  = read( "sink", rule._sink, 0.f, TreePlacementRule::MAX_SINK );
+                    rule._align      = read( "align", rule._align, 0.f, 1.f );
+                    rule._sink       = read( "sink", rule._sink, 0.f, TreePlacementRule::MAX_SINK );
+                    rule._waterDepth = read( "waterDepth", rule._waterDepth, 0.f, TreePlacementRule::MAX_WATER_DEPTH );
                 }
-                else if ( node.attribute( "align" ).has_value() || node.attribute( "sink" ).has_value() )
+                else if ( node.attribute( "align" ).has_value() || node.attribute( "sink" ).has_value() || node.attribute( "waterDepth" ).has_value() )
                 {
-                    Console::warnfn( "Vegetation placement in {} aligns or sinks mesh {}, which is no undergrowth. Trees stand upright on the ground. Ignoring it.", source, *mesh + 1u );
+                    Console::warnfn( "Vegetation placement in {} aligns or sinks mesh {} or stands it in water, but the mesh is no undergrowth. Trees stand upright on dry ground. Ignoring it.", source, *mesh + 1u );
                 }
                 ReadResponses( node, "habitat", rule._habitat, available, source );
                 ReadResponses( node, "size", rule._size, available, source );
@@ -802,6 +803,11 @@ namespace Divide
                 hash = _ID( "undergrowth", hash );
                 HashValue( hash, rule._align );
                 HashValue( hash, rule._sink );
+                if ( rule._waterDepth > 0.f )
+                {
+                    hash = _ID( "waterDepth", hash );
+                    HashValue( hash, rule._waterDepth );
+                }
             }
         }
         if ( rules.growsUndergrowth() )

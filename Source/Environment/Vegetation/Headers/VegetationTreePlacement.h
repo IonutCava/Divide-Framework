@@ -75,12 +75,14 @@ struct TreeSite
 /// Decides what undergrowth a candidate of the undergrowth lattice grows at uv, a position as fractions of the
 /// terrain's width and length. A mesh's density is the share of cells it takes on its best ground, which its habitat
 /// thins and its clumping gathers. The shares of a cell add up, and past one they mix. Takes the same rules, maps and
-/// densities as GrowTree, with a density of zero for every mesh of the other layer.
+/// densities as GrowTree, with a density of zero for every mesh of the other layer. Under waterDepth metres of water, at
+/// least zero for covered ground, only meshes whose rule reaches deeper grow.
 [[nodiscard]] std::optional<TreeGrowth> GrowUndergrowth( const TreePlacementRules& rules,
                                                          const TreeSuitability& suitability,
                                                          std::span<const F32> densities,
                                                          const TreeCandidate& candidate,
-                                                         float2 uv ) noexcept;
+                                                         float2 uv,
+                                                         F32 waterDepth = F32_LOWEST ) noexcept;
 
 /// The distance in metres two trees keep: the layout's share of the sum of their crown radii, and never less than
 /// Config::Vegetation::TREE_MIN_TRUNK_SPACING, so meshes without a crown radius do not grow into each other
