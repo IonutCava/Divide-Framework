@@ -223,6 +223,8 @@ namespace Divide
 
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
+        /// The part of setActiveScene that brings back the scene's saved state
+        void startActiveScene( Scene& scene );
 
         SwitchSceneTarget _sceneSwitchTarget{};
         SceneLoadState _sceneLoad;
@@ -300,6 +302,7 @@ namespace Divide
             return _currentPlayerPass;
         }
 
+        /// msgCallback runs on the thread that writes the files, finishCallback on the main thread
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
 
         /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open

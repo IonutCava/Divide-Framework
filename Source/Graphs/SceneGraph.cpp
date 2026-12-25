@@ -1504,7 +1504,7 @@ namespace Divide
 
         XML::SaveSnapshot snapshot{};
         node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
-        const bool ret = XML::writeSnapshot( snapshot, {} );
+        const bool ret = XML::writeSnapshot( snapshot, {} ) != XML::WriteResult::FAILED;
         vector<SceneGraphNode*> nodes;
         Attorney::SceneGraphNodeSceneGraph::getAllNodes( _root, nodes );
         AddNodesOfWrittenFiles( nodes, snapshot );
