@@ -90,6 +90,8 @@ namespace Divide
     struct SceneToneMapSettings
     {
         SceneColourGrading _grading;
+        /// Replaces single grading fields once the sky is dark. Dusk and dawn blend between the two.
+        SceneColourGrading _nightGrading;
         std::optional<F32> _manualExposureFactor;
         std::optional<ToneMapFunction> _function;
         std::optional<bool> _adaptive;
@@ -107,7 +109,8 @@ namespace Divide
         bool operator==( const ToneMapParams& ) const = default;
     };
 
-    [[nodiscard]] ToneMapParams ResolveToneMap( const Configuration& config, const SceneToneMapSettings& scene ) noexcept;
+    /// Darkness runs from 0 by day to 1 by night and picks how much of the scene's night grading applies.
+    [[nodiscard]] ToneMapParams ResolveToneMap( const Configuration& config, const SceneToneMapSettings& scene, F32 darkness = 0.f ) noexcept;
     [[nodiscard]] SceneToneMapSettings LoadSceneToneMapSettings( const XML::Node& sceneTree );
     void SaveSceneToneMapSettings( const XML::Node& sceneTree, const SceneToneMapSettings& settings );
 

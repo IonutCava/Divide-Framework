@@ -224,11 +224,12 @@ namespace Divide
         CHECK_FALSE( root.child( "postFX" ).valid() );
 
         const SceneToneMapSettings cases[] = {
-            { {}, 1.85f, ToneMapFunction::GT, true },
-            { {}, std::nullopt, ToneMapFunction::NONE, false },
-            { {}, 2.f, std::nullopt, std::nullopt },
-            { { ._gain = float3{ 1.1f, 1.f, 0.9f }, ._contrast = 1.2f }, std::nullopt, ToneMapFunction::ACES_PER_CHANNEL, std::nullopt },
-            { { ._temperature = -0.25f }, std::nullopt, std::nullopt, std::nullopt }
+            { {}, {}, 1.85f, ToneMapFunction::GT, true },
+            { {}, {}, std::nullopt, ToneMapFunction::NONE, false },
+            { {}, {}, 2.f, std::nullopt, std::nullopt },
+            { { ._gain = float3{ 1.1f, 1.f, 0.9f }, ._contrast = 1.2f }, {}, std::nullopt, ToneMapFunction::ACES_PER_CHANNEL, std::nullopt },
+            { { ._temperature = -0.25f }, {}, std::nullopt, std::nullopt, std::nullopt },
+            { {}, { ._exposureOffset = -1.f, ._saturation = 0.7f }, std::nullopt, std::nullopt, std::nullopt }
         };
         for ( const SceneToneMapSettings& settings : cases )
         {
@@ -240,11 +241,12 @@ namespace Divide
             CHECK( toneMap.child( "manualExposureFactor" ).valid() == settings._manualExposureFactor.has_value() );
             CHECK( toneMap.child( "adaptive" ).valid() == settings._adaptive.has_value() );
             CHECK( toneMap.child( "grading" ).valid() == ( settings._grading != SceneColourGrading{} ) );
+            CHECK( toneMap.child( "nightGrading" ).valid() == ( settings._nightGrading != SceneColourGrading{} ) );
 
             XML::Document reloaded;
             REQUIRE( reloaded.parse( snapshot.toString( XML::Indent::TAB ), XML::Whitespace::KEEP, "scene tone mapping" ) );
             CHECK( LoadSceneToneMapSettings( reloaded.root() ) == settings );
-            const SceneToneMapSettings replacement{ {}, std::nullopt, std::nullopt, true };
+            const SceneToneMapSettings replacement{ {}, {}, std::nullopt, std::nullopt, true };
             SaveSceneToneMapSettings( reloaded.root(), replacement );
             CHECK( LoadSceneToneMapSettings( reloaded.root() ) == replacement );
             SaveSceneToneMapSettings( reloaded.root(), {} );
@@ -360,7 +362,7 @@ namespace Divide
         CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, false } );
         authored._adaptive.reset();
         CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, true } );
-        CHECK( ResolveToneMap( config, { {}, 1.f, ToneMapFunction::NONE, true } ) == ToneMapParams{ look, 1.f, ToneMapFunction::NONE, false } );
+        CHECK( ResolveToneMap( config, { {}, {}, 1.f, ToneMapFunction::NONE, true } ) == ToneMapParams{ look, 1.f, ToneMapFunction::NONE, false } );
     }
 
     TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
@@ -372,7 +374,7 @@ namespace Divide
         toneMap.ensureChild( "adaptive" ).setText( "maybe" );
         const XML::Node manual = toneMap.ensureChild( "manualExposureFactor" );
         manual.setValue( 1.5f );
-        CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{ {}, 1.5f, std::nullopt, std::nullopt } );
+        CHECK( LoadSceneToneMapSettings( scene.root() ) == SceneToneMapSettings{ ._manualExposureFactor = 1.5f } );
         for ( const char* value : { "nan", "inf", "-1", "0", "1.5oops" } )
         {
             CAPTURE( value );
@@ -426,6 +428,30 @@ namespace Divide
 
         SaveSceneToneMapSettings( partial.root(), {} );
         CHECK_FALSE( partial.root().child( "postFX" ).valid() );
+    }
+
+    TEST_CASE( "A scene's night grading takes over as the sky darkens", "[xml][postfx]" )
+    {
+        Configuration config{};
+        SceneToneMapSettings settings{};
+        settings._grading._exposureOffset = 0.5f;
+        settings._grading._contrast = 1.1f;
+        const ColourGrading day = ResolveToneMap( config, settings )._grading;
+        CHECK( ResolveToneMap( config, settings, 1.f )._grading == day );
+
+        settings._nightGrading._exposureOffset = -1.5f;
+        settings._nightGrading._gain = float3{ 0.8f, 0.9f, 1.f };
+        CHECK( ResolveToneMap( config, settings, 0.f )._grading == day );
+
+        const ColourGrading night = ResolveToneMap( config, settings, 1.f )._grading;
+        CHECK( night._exposureOffset == -1.5f );
+        CHECK( night._gain == float3{ 0.8f, 0.9f, 1.f } );
+        CHECK( night._contrast == Catch::Approx( 1.1f ) );
+        CHECK( night._saturation == Catch::Approx( day._saturation ) );
+
+        const ColourGrading dusk = ResolveToneMap( config, settings, 0.25f )._grading;
+        CHECK( dusk._exposureOffset == Catch::Approx( 0.f ).margin( 1e-6f ) );
+        CHECK( ResolveToneMap( config, settings, 7.f )._grading == night );
     }
 
     TEST_CASE( "Malformed and out-of-range grading values never reach the shader", "[xml][postfx]" )
