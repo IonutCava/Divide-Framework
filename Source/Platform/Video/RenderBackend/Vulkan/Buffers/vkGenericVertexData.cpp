@@ -35,6 +35,7 @@ namespace Divide {
         {
             const auto& existingParams = _internalBuffer->_params;
             if (params._elementCount == 0u || // We don't need indices anymore
+                params._updateFrequency == BufferUpdateFrequency::ONCE || // The CPU cannot write to these after creation
                 existingParams._elementCount < params._elementCount || // Buffer not big enough
                 existingParams._updateFrequency != params._updateFrequency || // Buffer update frequency changed
                 existingParams._elementSize != params._elementSize)  //Different element size

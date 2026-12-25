@@ -144,7 +144,7 @@ private:
     std::unique_ptr<JoltShapeCache> _shapeCache;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
-    std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
+    std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> _allocator;
     std::unique_ptr<JoltDebugRenderer> _debugRenderer;
     U32 _maxBodies = 0u;
     U32 _maxBodyPairs = 0u;

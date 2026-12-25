@@ -573,6 +573,32 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
     }
 
+    TEST_CASE( "Every blend map channel reads the texture slice of its own ground material", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TerrainDescriptor descriptor{};
+        descriptor._textureLayers = 2u;
+
+        SECTION( "Repeated materials share a slice and empty channels are hidden" )
+        {
+            AddVariable( descriptor, "green0_mat", "grass" );
+            AddVariable( descriptor, "alpha0_mat", "mud" );
+            AddVariable( descriptor, "red1_mat", "grass" );
+            AddVariable( descriptor, "green1_mat", "cliffs" );
+
+            CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "mud", "cliffs" } );
+            CHECK( BuildTerrainChannelTables( descriptor ) == "const uint TERRAIN_SLICES[8] = { 0u, 0u, 0u, 1u, 0u, 2u, 0u, 0u };\n"
+                                                              "const vec4 TERRAIN_CHANNEL_MASK[2] = { vec4(0, 1, 0, 1), vec4(1, 1, 0, 0) };" );
+        }
+
+        SECTION( "Without any material there is nothing to sample" )
+        {
+            CHECK( TerrainSliceMaterials( descriptor ).empty() );
+            CHECK( BuildTerrainChannelTables( descriptor ) == "const uint TERRAIN_SLICES[8] = { 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u };\n"
+                                                              "const vec4 TERRAIN_CHANNEL_MASK[2] = { vec4(0, 0, 0, 0), vec4(0, 0, 0, 0) };" );
+        }
+    }
+
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
     {
         const auto addGrassMap = []( const XML::Node& node, const std::string& file, const I32 mask )

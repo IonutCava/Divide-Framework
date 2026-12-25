@@ -180,6 +180,52 @@ namespace Divide
         CHECK( readValue( "missingSource.xml.bak" ) == 6 );
     }
 
+    TEST_CASE( "An XML save snapshot names the nodes whose files were written", "[xml][scene_save]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath folder = getTemporaryDirectory() / ( "divide-xml-written-nodes-" + std::to_string( suffix ) );
+        REQUIRE( createDirectory( folder ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( folder );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        XML::SaveSnapshot snapshot{};
+        const auto addFile = [&]( const I64 nodeGUID, const ResourcePath& fileFolder ) -> XML::FileSnapshot&
+        {
+            XML::FileSnapshot& file = snapshot._files.emplace_back();
+            file._folder = fileFolder;
+            file._fileName = ( "node" + std::to_string( nodeGUID ) + ".xml" ).c_str();
+            file._nodeGUID = nodeGUID;
+            file._transformFileID = to_U64( nodeGUID + 100 );
+            file._document.root().appendChild( "value" ).setValue( 1 );
+            return file;
+        };
+
+        addFile( 9, folder );
+        XML::FileSnapshot& skipped = addFile( 3, folder );
+        skipped._backupSource = "missingSource.xml";
+        skipped._backup = XML::FileSnapshot::Backup::REQUIRED_TO_WRITE;
+        addFile( -1, folder );
+
+        // A skipped file is no failure, but it was not written
+        CHECK( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 9, 109u } } );
+
+        addFile( 7, folder / "missingFolder" );
+        addFile( 5, folder );
+        CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 5, 105u }, { 9, 109u } } );
+
+        // Two nodes with the same file name: the file has the values of the later one
+        addFile( 4, folder )._fileName = "node9.xml";
+        CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 4, 104u }, { 5, 105u }, { 9, 104u } } );
+    }
+
     TEST_CASE( "Scene asset entries read generated marks and count repeated sibling names", "[xml][scene_load]" )
     {
         const std::string_view assets{ R"(<node name="Root" type="TRANSFORM">

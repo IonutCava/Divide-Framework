@@ -256,6 +256,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/SGNComponentFactory.h
                         ECS/Components/Headers/SpotLightComponent.h
                         ECS/Components/Headers/TransformComponent.h
+                        ECS/Components/Headers/TransformEdit.h
                         ECS/Components/Headers/UnitComponent.h
                         ECS/Systems/Headers/AnimationSystem.h
                         ECS/Systems/Headers/BoundsSystem.h
@@ -296,6 +297,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/SGNComponent.cpp
                 ECS/Components/SpotLightComponent.cpp
                 ECS/Components/TransformComponent.cpp
+                ECS/Components/TransformEdit.cpp
                 ECS/Components/UnitComponent.cpp
                 ECS/Systems/AnimationSystem.cpp
                 ECS/Systems/BoundsSystem.cpp
@@ -1075,6 +1077,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/TransformComponentTests.cpp
+                        UnitTests/Test-Engine/TransformEditTests.cpp
                         UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
