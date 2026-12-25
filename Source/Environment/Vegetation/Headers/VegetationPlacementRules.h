@@ -237,6 +237,7 @@ struct TreePlacementRule
     static constexpr F32 MIN_CLUMP_SIZE = 4.f;
     static constexpr F32 MAX_CLUMP_SIZE = 4096.f;
     static constexpr F32 MAX_SINK = 8.f;
+    static constexpr F32 MAX_WATER_DEPTH = 8.f;
 
     /// Where the mesh grows. Until a rule lists one, the fixed slope limit decides.
     PlacementResponses _habitat;
@@ -258,6 +259,7 @@ struct TreePlacementRule
     F32 _align = 0.f;
     /// Metres undergrowth at its mesh's scale sinks into the ground. A smaller one sinks less.
     F32 _sink = 0.f;
+    F32 _waterDepth = 0.f; ///< Metres of water undergrowth can stand in. At zero it keeps to dry ground.
     /// The tree mesh, counted from zero in the order the descriptor's slots name them
     U8 _mesh = 0u;
     TreeLayer _layer = TreeLayer::TREES;
@@ -302,7 +304,9 @@ struct VegetationPlacementRules
     /// True when the terrain's forest mask decides which trees grow
     [[nodiscard]] bool thinsTrees() const noexcept { return _enabled && _forest._enabled; }
     /// True for ground at or below the declared water level, in the terrain's own heights. Nothing grows there.
-    [[nodiscard]] bool submerges( const F32 groundHeight ) const noexcept { return _enabled && _fields._hasWater && groundHeight <= _fields._waterLevel; }
+    [[nodiscard]] bool submerges( const F32 groundHeight ) const noexcept { return waterDepth( groundHeight ) >= 0.f; }
+    /// Metres of declared water over ground of this height: below zero on dry ground and on a terrain without water
+    [[nodiscard]] F32 waterDepth( const F32 groundHeight ) const noexcept { return _enabled && _fields._hasWater ? _fields._waterLevel - groundHeight : F32_LOWEST; }
     /// The fields the grass rules' responses name
     [[nodiscard]] PlacementFieldMask grassFields() const noexcept;
     /// The fields the tree rules' responses name
@@ -348,7 +352,7 @@ struct VegetationPlacementRules
 ///             <habitat field="slope" fullTo="14" zeroAbove="30"/>
 ///             <size field="edge" zeroBelow="-4" fullFrom="14"/>
 ///         </treeRule>
-///         <treeRule mesh="2" layer="undergrowth" crownRadius="1" align="0.8" sink="0.2">
+///         <treeRule mesh="2" layer="undergrowth" crownRadius="1" align="0.8" sink="0.2" waterDepth="0.3">
 ///             <habitat field="rock" zeroBelow="0.1" fullFrom="0.5"/>
 ///         </treeRule>
 ///         <grass sizeMin="0.5">
@@ -367,7 +371,7 @@ struct VegetationPlacementRules
 /// image whose channels paint rock, up to MAX_PLACEMENT_ROCK_MAPS of them, and `<forest>` names the forest mask. Either
 /// is dropped without a file or with such a mask. A `<treeRule>` names the Nth tree mesh the
 /// descriptor names and a `<grassRule>` its Nth grass billboard or clutter card, all counted from one. A layer is
-/// trees, the default, or undergrowth, the only one that reads align and sink. A rule
+/// trees, the default, or undergrowth, the only one that reads align, sink and waterDepth. A rule
 /// for no slot, for a slot that already has one, or a `<grassRule>` left without a response is dropped.
 /// A response names a field (height, slope, hollow, wetness, water, forest, edge, canopy or rock) and the bounds of
 /// PlacementResponse. forest and edge need a `<forest>`, rock a `<rock>` and canopy a `<treeRule>` of a tree with a crown radius:

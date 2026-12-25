@@ -2496,14 +2496,12 @@ namespace Divide
         // Exclusion is absolute: no map, rule or roll can grow anything on ground this turns down
         const auto open = [&]( const float2 uv )
         {
-            return uv.x >= 0.f && uv.y >= 0.f && uv.x <= 1.f && uv.y <= 1.f &&
-                   !rules.submerges( terrain.getVert( uv.x, uv.y, true )._position.y ) &&
-                   !PlacementExcluded( exclusionMaps, uv, terrainSize, true );
+            return uv.x >= 0.f && uv.y >= 0.f && uv.x <= 1.f && uv.y <= 1.f && !PlacementExcluded( exclusionMaps, uv, terrainSize, true );
         };
         const auto growTreeAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
         {
             const float2 uv = (candidate._position - terrainMin) / terrainSize;
-            if ( !open( uv ) )
+            if ( !open( uv ) || rules.submerges( terrain.getVert( uv.x, uv.y, true )._position.y ) )
             {
                 return std::nullopt;
             }
@@ -2525,7 +2523,16 @@ namespace Divide
         const auto growUndergrowthAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
         {
             const float2 uv = (candidate._position - terrainMin) / terrainSize;
-            return open( uv ) ? GrowUndergrowth( fields->_treeRules, fields->_trees, undergrowthDensities, candidate, uv ) : std::nullopt;
+            if ( !open( uv ) )
+            {
+                return std::nullopt;
+            }
+            return GrowUndergrowth( fields->_treeRules,                                                    // rules
+                                    fields->_trees,                                                        // suitability
+                                    undergrowthDensities,                                                  // densities
+                                    candidate,                                                             // candidate
+                                    uv,                                                                    // uv
+                                    rules.waterDepth( terrain.getVert( uv.x, uv.y, true )._position.y ) ); // waterDepth
         };
 
         const float4 chunk = _chunk->getOffsetAndSize();

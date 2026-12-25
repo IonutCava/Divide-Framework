@@ -18,7 +18,8 @@ node. A terrain without the element places vegetation as before and keeps its ca
 **Authority.** Three inputs decide what grows at a point, in this order:
 
 1. Exclusion maps are absolute. Nothing grows where one is set, and no rule, hint or noise can override it. Ground
-   below the declared water level counts as excluded. An exclusion source is an image and a channel mask, so an
+   below the declared water level counts as excluded, except for undergrowth whose rule says how deep it can stand, such
+   as reeds. An exclusion source is an image and a channel mask, so an
    authored mask and a terrain blend layer use the same element. Tree trunks keep clear of excluded ground; crowns
    may overhang it.
 2. Environment suitability, computed from rules.
