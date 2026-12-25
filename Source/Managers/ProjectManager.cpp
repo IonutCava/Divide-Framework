@@ -91,10 +91,15 @@ namespace Divide
             const ResourcePath targetFile{ target.string() + ".xml" };
             if ( pathExists( target ) || fileExists( targetFile ) )
             {
+                Console::errorfn( "Failed to copy the scene to '{}': it already exists", target );
                 return XML::WriteResult::FAILED;
             }
-            const XML::WriteResult result = copyDirectory( source, target, true, false ) == FileError::NONE ? XML::writeSnapshot( snapshot, msgCallback )
-                                                                                                            : XML::WriteResult::FAILED;
+            const FileError copyError = copyDirectory( source, target, true, false );
+            if ( copyError != FileError::NONE )
+            {
+                Console::errorfn( "Failed to copy the scene '{}' to '{}': {}", source, target, Names::fileError[to_base( copyError )] );
+            }
+            const XML::WriteResult result = copyError == FileError::NONE ? XML::writeSnapshot( snapshot, msgCallback ) : XML::WriteResult::FAILED;
             if ( result == XML::WriteResult::FAILED )
             {
                 const FileError folderError = removeDirectory( target );
