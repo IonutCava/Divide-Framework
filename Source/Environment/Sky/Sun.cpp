@@ -9,7 +9,8 @@
 namespace Divide {
 
 namespace {
-    constexpr D64 g_numSecondsUpdateInterval = 30;
+    /// The sun goes around the sky once a day, and never faster
+    constexpr D64 SUN_STEP_SECONDS = to_D64(Config::DayNight::SUN_STEP_DEGREES) / 360.0 * 86400.0;
 
     // Sun computation coefficients
     const Angle::RADIANS_D Eccentricity_A = 0.016709;
@@ -153,7 +154,33 @@ bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDire
     return capturedSunDirection.distanceSquared( sunDirection ) > SQUARED( lowSun ? s_lowSunStep : s_step );
 }
 
-SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude)
+void SunClock::set( const SimpleDate date, const SimpleTime time ) noexcept
+{
+    _dateTime = MakeSunDateTime( date, time );
+    NormalizeSunDateTime( _dateTime );
+    _secondFraction = 0.0;
+    _pending = 0.0;
+}
+
+bool SunClock::advance( const D64 seconds ) noexcept
+{
+    _pending += seconds;
+    // Moves now if the next call would come too late
+    if ( seconds == 0.0 || std::abs( _pending ) + std::abs( seconds ) <= SUN_STEP_SECONDS )
+    {
+        return false;
+    }
+
+    const D64 passed = _secondFraction + _pending;
+    const D64 wholeSeconds = std::floor( passed );
+    _secondFraction = passed - wholeSeconds;
+    _pending = 0.0;
+    _dateTime.tm_sec += to_I32( wholeSeconds );
+    NormalizeSunDateTime( _dateTime );
+    return true;
+}
+
+SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude, const D64 secondsAfter)
 {
     const Angle::DEGREES_D longit = to_D64(longitude);
     const Angle::DEGREES_D latit = to_D64(latitude);
@@ -163,7 +190,7 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const I32 year = dateTime.tm_year + 1900;
     const I32 m = dateTime.tm_mon + 1;
     const I32 day = dateTime.tm_mday;
-    const auto h = dateTime.tm_hour + dateTime.tm_min / 60.0;
+    const D64 h = dateTime.tm_hour + dateTime.tm_min / 60.0 + (dateTime.tm_sec + secondsAfter) / 3600.0;
 
     const D64 tzone = UTCOffsetHours(longitude);
 
@@ -271,17 +298,17 @@ void Sun::SetLocation(const Angle::DEGREES_F longitude, const Angle::DEGREES_F l
     }
 }
 
-void Sun::SetDate(const struct tm &dateTime) noexcept
+void Sun::SetDate(const struct tm &dateTime, const D64 secondsAfter) noexcept
 {
     std::tm current = _dateTime;
     std::tm next = dateTime;
     const time_t t1 = TimeGM(&current);
     const time_t t2 = TimeGM(&next);
-    const D64 diffSecs = std::abs(difftime(t1, t2));
 
-    if (t1 == -1 || diffSecs > g_numSecondsUpdateInterval)
+    if (t1 == -1 || t1 != t2 || _secondsAfterDateTime != secondsAfter)
     {
         _dateTime = dateTime;
+        _secondsAfterDateTime = secondsAfter;
         _dirty = true;
     }
 }
@@ -323,7 +350,7 @@ const SunInfo& Sun::GetDetails() const
 {
     if (_dirty)
     {
-        _cachedDetails = SunPosition::CalculateSunPosition(_dateTime, _latitude, _longitude);
+        _cachedDetails = SunPosition::CalculateSunPosition(_dateTime, _latitude, _longitude, _secondsAfterDateTime);
         _dirty = false;
     }
 
