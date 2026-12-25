@@ -22,6 +22,14 @@ namespace Divide {
         constexpr std::array<FileDialogFilter, 0> PROGRAM_FILTERS{};
 #endif //IS_WINDOWS_BUILD
 
+        /// "Copy as path" adds quotes, and a completed macOS program folder ends in a slash
+        [[nodiscard]] std::string_view CleanProgramPath( std::string_view path ) noexcept
+        {
+            path.remove_prefix( std::min( path.find_first_not_of( " \t\"" ), path.size() ) );
+            path.remove_suffix( path.size() - ( path.find_last_not_of( " \t\"/\\" ) + 1u ) );
+            return path;
+        }
+
         void SettingLabel( const char* label )
         {
             ImGui::AlignTextToFramePadding();
@@ -271,7 +279,7 @@ namespace Divide {
         if ( save )
         {
             open = false;
-            Attorney::EditorOptionsWindow::externalTextEditorPath( editor, ResourcePath{ _externalTextEditorPathDraft } );
+            Attorney::EditorOptionsWindow::externalTextEditorPath( editor, ResourcePath{ CleanProgramPath( _externalTextEditorPathDraft ) } );
             if ( !editor.saveToXML() )
             {
                 Attorney::EditorGeneralWidget::showStatusMessage( editor, "Save failed!", Time::SecondsToMilliseconds<F32>( 3.0f ), true );
