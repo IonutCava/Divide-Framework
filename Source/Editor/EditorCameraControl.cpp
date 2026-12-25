@@ -61,6 +61,19 @@ namespace Divide
             return DirectionFromAngles( heading, CLAMPED( pitch, -maxPitch, maxPitch ) );
         }
 
+        /// Kept away from straight up and down, where only the up direction still tells the heading
+        [[nodiscard]] float3 ForwardOf( const Camera& camera ) noexcept
+        {
+            const F32    maxPitch = Angle::to_RADIANS( Angle::DEGREES_F{ MAX_PITCH_DEGREES } );
+            const float3 forward  = camera.viewMatrix().getForwardDirection();
+            if ( std::abs( forward.y ) < std::sin( maxPitch ) )
+            {
+                return forward;
+            }
+            const float3 heading = camera.viewMatrix().getUpDirection() * -std::copysign( 1.f, forward.y );
+            return DirectionFromAngles( std::atan2( heading.x, -heading.z ), std::copysign( maxPitch, forward.y ) );
+        }
+
         /// The far target keeps the direction exact when the eye is kilometres away from the origin
         void Place( Camera& camera, const float3& eye, const float3& forward )
         {
@@ -118,7 +131,7 @@ namespace Divide
         const I32 yPixels = std::exchange( _yPixels, 0 );
 
         float3 eye     = camera.snapshot()._eye;
-        float3 forward = camera.viewMatrix().getForwardDirection();
+        float3 forward = ForwardOf( camera );
         bool   changed = false;
 
         if ( xPixels != 0 || yPixels != 0 )
@@ -191,7 +204,7 @@ namespace Divide
 
     void EditorCameraControl::frame( Camera& camera, const BoundingSphere& bounds )
     {
-        frame( camera, bounds, camera.viewMatrix().getForwardDirection() );
+        frame( camera, bounds, ForwardOf( camera ) );
     }
 
     void EditorCameraControl::frameFromHome( Camera& camera, const BoundingSphere& bounds )

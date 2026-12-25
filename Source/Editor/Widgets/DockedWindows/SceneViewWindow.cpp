@@ -344,7 +344,7 @@ namespace Divide
 
         const F32 padding = ImGui::GetFontSize() * 0.6f;
         const ImVec2 size = ImGui::CalcTextSize( text.data() ) + ImVec2( padding, padding ) * 2.f;
-        const ImVec2 min( (_imageMin.x + _imageMax.x - size.x) * 0.5f, _imageMax.y - size.y - padding * 2.f );
+        const ImVec2 min( ( _imageMin.x + _imageMax.x - size.x ) * 0.5f, _imageMax.y - size.y - padding * 2.f );
         ImDrawList* drawList = ImGui::GetWindowDrawList();
         drawList->AddRectFilled( min, min + size, ImGui::GetColorU32( ImGuiCol_PopupBg ), size.y * 0.5f );
         drawList->AddText( min + ImVec2( padding, padding ), ImGui::GetColorU32( ImGuiCol_Text ), text.data() );
@@ -530,7 +530,7 @@ namespace Divide
         constexpr std::array<const char*, 4> toolLabels{ ICON_FK_MOUSE_POINTER, ICON_FK_ARROWS, ICON_FK_REPEAT, ICON_FK_EXPAND };
         constexpr std::array<const char*, 4> toolTooltips{ "Select (Q)", "Translate (W)", "Rotate (E)", "Scale (R)" };
         const I32 clickedTool = SegmentedButtons("##Tools", toolLabels, toolTooltips, activeTool + 1);
-        if (clickedTool >= 0)
+        if ( clickedTool >= 0 )
         {
             selectTool(clickedTool - 1);
             settings = _parent.getTransformSettings();

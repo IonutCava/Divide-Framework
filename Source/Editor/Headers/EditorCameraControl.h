@@ -14,8 +14,6 @@
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
 #include "Platform/Input/Headers/Input.h"
 
-#include <span>
-
 namespace Divide
 {
     class Camera;
@@ -29,8 +27,7 @@ namespace Divide
             NONE = 0,
             LOOK, ///< Turns the camera and lets the fly keys move it
             ORBIT,
-            PAN,
-            COUNT
+            PAN
         };
 
         /// Returns true for the keys that fly the camera

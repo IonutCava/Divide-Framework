@@ -2006,7 +2006,7 @@ namespace Divide
 
     bool Editor::usesEditorCamera() const noexcept
     {
-        return inEditMode() && stepQueue() == 0u && !(nodePreviewWindowVisible() && _windowFocusState._focusedNodePreview);
+        return inEditMode() && stepQueue() == 0u && !( nodePreviewWindowVisible() && _windowFocusState._focusedNodePreview );
     }
 
     bool Editor::beginCameraDrag( const Input::MouseButtonEvent& button )
@@ -2063,7 +2063,7 @@ namespace Divide
 
     bool Editor::onCameraWheel( const Input::MouseMoveEvent& wheel )
     {
-        if ( !inEditMode() || stepQueue() > 0u || !(_windowFocusState._hoveredScenePreview || _cameraControl.drag() != EditorCameraControl::Drag::NONE) )
+        if ( !inEditMode() || stepQueue() > 0u || !( _windowFocusState._hoveredScenePreview || _cameraControl.drag() != EditorCameraControl::Drag::NONE ) )
         {
             return false;
         }
@@ -2101,12 +2101,12 @@ namespace Divide
             default: break;
         }
         // The scene would move the camera with these
-        return flyKey && (key._modMask & COMMAND_MODIFIERS) == 0u;
+        return flyKey && ( key._modMask & COMMAND_MODIFIERS ) == 0u;
     }
 
     bool Editor::onToolKey( const Input::KeyEvent& key )
     {
-        if ( (key._modMask & COMMAND_MODIFIERS) != 0u )
+        if ( ( key._modMask & COMMAND_MODIFIERS ) != 0u )
         {
             return false;
         }
@@ -2132,7 +2132,7 @@ namespace Divide
     void Editor::updateEditorCamera( const F32 deltaSeconds )
     {
         const Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-        if ( _cameraControl.drag() != EditorCameraControl::Drag::NONE && (!usesEditorCamera() || !activeScene->cameraLookLock().anyLocked()) )
+        if ( _cameraControl.drag() != EditorCameraControl::Drag::NONE && ( !usesEditorCamera() || !activeScene->cameraLookLock().anyLocked() ) )
         {
             stopCameraDrag();
         }

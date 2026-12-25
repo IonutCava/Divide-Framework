@@ -78,6 +78,16 @@ namespace Divide
             CHECK( view.forward().y > 0.99f );
             CHECK( view.forward().z < 0.f );
         }
+
+        SECTION( "From straight down, keeping the heading" )
+        {
+            EditorView view;
+            view._camera.lookAt( WORLD_Y_AXIS * 10.f, VECTOR3_ZERO, WORLD_X_AXIS );
+            view.drag( Drag::LOOK, 0, -100 );
+            const F32 pitch = Angle::to_RADIANS( Angle::DEGREES_F{ 100.f * Config::EditorCamera::DEGREES_PER_PIXEL - Config::EditorCamera::MAX_PITCH_DEGREES } );
+            CheckClose( view.forward(), { std::cos( pitch ), std::sin( pitch ), 0.f } );
+            CheckClose( view.eye(), WORLD_Y_AXIS * 10.f );
+        }
     }
 
     TEST_CASE( "The editor camera flies only while it looks around", "[editor][camera]" )
