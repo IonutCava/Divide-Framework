@@ -171,6 +171,7 @@ namespace Divide
         const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext( _context.editor(), Editor::ImGuiContextType::Editor );
         const bool modifierPressed = imguiContext.IO.KeyShift;
         _titleDragArea = {};
+        run( std::exchange( _queuedCommand, Command::NONE ) );
 
         if ( readOnly )
         {
@@ -599,6 +600,42 @@ namespace Divide
         if (readOnly)
         {
             ImGui::EndDisabled();
+        }
+    }
+
+    void MenuBar::run( const Command command )
+    {
+        const bool unsavedChanges = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+        const bool isDefaultScene = Attorney::EditorGeneralWidget::isDefaultScene( _context.editor() );
+        const SceneEntry& activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene()->entry();
+
+        switch ( command )
+        {
+            case Command::NEW_SCENE:
+            {
+                if ( unsavedChanges && !isDefaultScene )
+                {
+                    saveAndDrawModalPopup( activeScene );
+                }
+                _newScenePopup = true;
+            } break;
+            case Command::SAVE_SCENE:
+            {
+                if ( isDefaultScene )
+                {
+                    _saveSceneAsPopup = true;
+                }
+                else if ( unsavedChanges )
+                {
+                    saveAndDrawModalPopup( activeScene );
+                }
+                else
+                {
+                    Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "There are no changes to save", Time::SecondsToMilliseconds<F32>( 3.f ), false );
+                }
+            } break;
+            case Command::SAVE_SCENE_AS: _saveSceneAsPopup = true; break;
+            default: break;
         }
     }
 
@@ -1324,11 +1361,7 @@ namespace Divide
 
             if ( ImGui::MenuItem( "New Scene", "Ctrl+N", false, true ) )
             {
-                if ( hasUnsavedElements && !isDefaultScene )
-                {
-                    saveAndDrawModalPopup( _context.kernel().projectManager()->activeProject()->getActiveScene()->entry() );
-                }
-                _newScenePopup = true;
+                run( Command::NEW_SCENE );
             }
 
             const SceneEntries& sceneList = Attorney::EditorMenuBar::getSceneList( _context.editor() );
@@ -1359,15 +1392,15 @@ namespace Divide
                 ImGui::EndMenu();
             }
 
-            if ( ImGui::MenuItem( modifierPressed ? (ICON_FK_FLOPPY_O" Save Scene (Forced)") : (ICON_FK_FLOPPY_O" Save Scene"), "", false, hasUnsavedElements || isDefaultScene || modifierPressed ) )
+            if ( ImGui::MenuItem( modifierPressed ? (ICON_FK_FLOPPY_O" Save Scene (Forced)") : (ICON_FK_FLOPPY_O" Save Scene"), "Ctrl+S", false, hasUnsavedElements || isDefaultScene || modifierPressed ) )
             {
-                if ( isDefaultScene && !modifierPressed )
+                if ( modifierPressed )
                 {
-                    _saveSceneAsPopup = true;
+                    saveAndDrawModalPopup( _context.kernel().projectManager()->activeProject()->getActiveScene()->entry() );
                 }
                 else
                 {
-                    saveAndDrawModalPopup( _context.kernel().projectManager()->activeProject()->getActiveScene()->entry() );
+                    run( Command::SAVE_SCENE );
                 }
             }
             if ( modifierPressed )
@@ -1375,9 +1408,9 @@ namespace Divide
                 Util::AddUnderLine();
             }
 
-            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As", "", false, !isDefaultScene ) )
+            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As", "Ctrl+Shift+S", false, !isDefaultScene ) )
             {
-                _saveSceneAsPopup = true;
+                run( Command::SAVE_SCENE_AS );
             }
 
             ImGui::Separator();
@@ -1529,7 +1562,7 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Edit" ) )
         {
-            if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, _context.editor().UndoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Undo", "Ctrl+Z", false, _context.editor().UndoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Undo() )
                 {
@@ -1537,7 +1570,7 @@ namespace Divide
                 }
             }
 
-            if ( ImGui::MenuItem( "Redo", "CTRL+Y", false, _context.editor().RedoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Redo", "Ctrl+Y", false, _context.editor().RedoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Redo() )
                 {
@@ -1547,15 +1580,15 @@ namespace Divide
 
             ImGui::Separator();
 
-            if ( ImGui::MenuItem( "Cut", "CTRL+X", false, false ) )
+            if ( ImGui::MenuItem( "Cut", "Ctrl+X", false, false ) )
             {
             }
 
-            if ( ImGui::MenuItem( "Copy", "CTRL+C", false, false ) )
+            if ( ImGui::MenuItem( "Copy", "Ctrl+C", false, false ) )
             {
             }
 
-            if ( ImGui::MenuItem( "Paste", "CTRL+V", false, false ) )
+            if ( ImGui::MenuItem( "Paste", "Ctrl+V", false, false ) )
             {
             }
 

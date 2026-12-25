@@ -501,7 +501,10 @@ namespace Divide
         void stopCameraDrag();
         [[nodiscard]] bool onCameraWheel( const Input::MouseMoveEvent& wheel );
         [[nodiscard]] bool onSceneViewKey( const Input::KeyEvent& key, bool flyKey );
-        /// Selects a transform tool or shows the selection. Returns true if the key is one of these shortcuts
+        [[nodiscard]] bool dialogOpen() const noexcept;
+        /// Queues the menu entry the key is a shortcut for. Returns false if there is none
+        [[nodiscard]] bool onMenuKey( const Input::KeyEvent& key );
+        /// Selects a transform tool, or shows or clears the selection. Returns true if the key did something
         [[nodiscard]] bool onToolKey( const Input::KeyEvent& key );
         void updateEditorCamera( F32 deltaSeconds );
         /// Shows the selected nodes, or the whole scene if there are none
