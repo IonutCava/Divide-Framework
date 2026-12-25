@@ -43,7 +43,6 @@ FWD_DECLARE_MANAGED_CLASS(AudioDescriptor);
 
 enum class MusicType : U8 {
     TYPE_BACKGROUND = 0,
-    TYPE_COMBAT,
     COUNT
 };
 
@@ -157,8 +156,6 @@ enum class MoveDirection : I8
     POSITIVE = 1
 };
 
-constexpr F32 DEFAULT_PLAYER_HEIGHT = 1.82f;
-
 struct MoveDirectionRequest
 {
     U8 _speedPercentage = 0u; ///< 0...255 maps to 0...100%
@@ -232,8 +229,6 @@ struct SceneStatePerPlayer {
     MovementStack _zoom;
 
     POINTER_RW(Camera, overrideCamera, nullptr);
-
-    const F32 _headHeight = DEFAULT_PLAYER_HEIGHT;
 };
 
 using WaterBodyDataContainer = std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT>;

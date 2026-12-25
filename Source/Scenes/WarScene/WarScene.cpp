@@ -16,6 +16,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Editor/Headers/Editor.h"
 
 #include "Platform/Audio/Headers/AudioDescriptor.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
@@ -37,6 +38,7 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/UnitComponent.h"
 
@@ -107,6 +109,7 @@ void WarScene::debugDraw(GFX::CommandBuffer& bufferInOut,
 
 namespace {
     constexpr bool g_enableOldGameLogic = false;
+    constexpr F32 PLAYER_EYE_HEIGHT = 1.82f;
     F32 phi = 0.0f;
     float3 initPos;
     bool initPosSet = false;
@@ -135,9 +138,8 @@ void WarScene::updateSceneStateInternal(const U64 deltaTimeUS) {
             if (g_terrain->get<BoundsComponent>()->getBoundingBox().containsPoint(camPos)) {
                 const Terrain& ter = g_terrain->getNode<Terrain>();
 
-                F32 headHeight = state()->playerState(state()->playerPass())._headHeight;
                 camPos -= g_terrain->get<TransformComponent>()->getWorldPosition();
-                playerCamera()->setEye(ter.getVertFromGlobal(camPos.x, camPos.z, true)._position + float3(0.0f, headHeight, 0.0f));
+                playerCamera()->setEye(ter.getVertFromGlobal(camPos.x, camPos.z, true)._position + float3(0.0f, PLAYER_EYE_HEIGHT, 0.0f));
             }
         }
     }
@@ -302,9 +304,65 @@ U16 WarScene::registerInputActions() {
         }
         actionEntry.releaseIDs().insert(actionID);
         _input->addKeyMapping(Input::KeyCode::KC_L, actionEntry);
+        actionID++;
+    }
+    {
+        PressReleaseActions::Entry actionEntry = {};
+        DIVIDE_EXPECTED_CALL( _input->actionList().registerInputAction(actionID, [this](const InputParams& param) {
+            if constexpr (Config::Build::ENABLE_EDITOR) {
+                if (_context.editor().inEditMode()) {
+                    return;
+                }
+            }
+            toggleFlashlight(getPlayerIndexForDevice(param._deviceType, param._deviceIndex));
+        }) );
+
+        actionEntry.releaseIDs().insert(actionID);
+        _input->addKeyMapping(Input::KeyCode::KC_F, actionEntry);
+        _input->addJoystickMapping(Input::Joystick::JOYSTICK_1, Input::JoystickElementType::BUTTON_PRESS, 1u, actionEntry);
+        actionID++;
     }
 
-    return actionID++;
+    return actionID;
+}
+
+void WarScene::toggleFlashlight(const PlayerIndex idx) {
+    SceneGraphNode* flashlight = _sceneGraph->findNodeByGUID(_flashlights[idx]);
+    if (flashlight == nullptr) {
+        ResourceDescriptor<TransformNode> descriptor(Util::StringFormat("Flashlight_{}", idx));
+
+        SceneGraphNodeDescriptor lightNodeDescriptor;
+        lightNodeDescriptor._serialize = false;
+        lightNodeDescriptor._nodeHandle = FromHandle(CreateResource(descriptor));
+        lightNodeDescriptor._name = descriptor.resourceName().c_str();
+        lightNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        lightNodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
+                                             to_base(ComponentType::BOUNDS) |
+                                             to_base(ComponentType::NETWORKING) |
+                                             to_base(ComponentType::SPOT_LIGHT);
+
+        Player* player = getPlayerForIndex(idx);
+        // The player's node takes the light with it when the player leaves or the scene unloads
+        flashlight = player->getBoundNode()->addChildNode(lightNodeDescriptor);
+        flashlight->get<BoundsComponent>()->collisionsEnabled(false);
+        SpotLightComponent* spotLight = flashlight->get<SpotLightComponent>();
+        spotLight->castsShadows(true);
+        spotLight->setDiffuseColour(DefaultColours::WHITE.rgb);
+
+        const I64 guid = flashlight->getGUID();
+        _flashlights[idx] = guid;
+
+        const U32 listenerID = player->camera()->addUpdateListener([this, guid](const Camera& cam) {
+            if (const SceneGraphNode* node = _sceneGraph->findNodeByGUID(guid)) {
+                TransformComponent* tComp = node->get<TransformComponent>();
+                tComp->setPosition(cam.snapshot()._eye);
+                tComp->setRotationEuler(cam.euler());
+            }
+        });
+        DIVIDE_UNUSED(listenerID);
+    }
+
+    flashlight->get<SpotLightComponent>()->toggleEnabled();
 }
 
 void WarScene::toggleCamera(const InputParams& param) {

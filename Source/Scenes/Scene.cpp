@@ -55,7 +55,6 @@
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/SelectionComponent.h"
-#include "ECS/Components/Headers/SpotLightComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 
@@ -93,9 +92,7 @@ namespace Divide
         , _parent( parent )
     {
         _loadingTasks.store( 0 );
-        _flashLight.fill( nullptr );
         _currentHoverTarget.fill( -1 );
-        _cameraUpdateListeners.fill( 0u );
         _sceneGraph = std::make_unique<SceneGraph>( *this );
         _selectionPicker = std::make_unique<SelectionPicker>( *_sceneGraph );
         _rectPickHits.reserve( Config::Selection::MAX_RECT_CANDIDATES );
@@ -902,47 +899,6 @@ namespace Divide
 
     }
 
-    void Scene::toggleFlashlight( const PlayerIndex idx )
-    {
-        SceneGraphNode*& flashLight = _flashLight[idx];
-        if ( !flashLight )
-        {
-            ResourceDescriptor<TransformNode> descriptor( Util::StringFormat( "Flashlight_{}", idx ) );
-
-            SceneGraphNodeDescriptor lightNodeDescriptor;
-            lightNodeDescriptor._serialize = false;
-            lightNodeDescriptor._nodeHandle = FromHandle( CreateResource(descriptor) );
-            lightNodeDescriptor._name = descriptor.resourceName().c_str();
-            lightNodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
-            lightNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
-                                                 to_base( ComponentType::BOUNDS ) |
-                                                 to_base( ComponentType::NETWORKING ) |
-                                                 to_base( ComponentType::SPOT_LIGHT );
-            flashLight = _sceneGraph->getRoot()->addChildNode( lightNodeDescriptor );
-            SpotLightComponent* spotLight = flashLight->get<SpotLightComponent>();
-            spotLight->castsShadows( true );
-            spotLight->setDiffuseColour( DefaultColours::WHITE.rgb );
-            flashLight->get<BoundsComponent>()->collisionsEnabled(false);
-
-            _flashLight[idx] = flashLight;
-
-            _cameraUpdateListeners[idx] = getPlayerForIndex( idx )->camera()->addUpdateListener( [this, idx]( const Camera& cam )
-            {
-                if ( idx < Config::MAX_LOCAL_PLAYER_COUNT && idx < _flashLight.size() && _flashLight[idx] )
-                {
-                    if ( cam.getGUID() == playerCamera( idx )->getGUID() )
-                    {
-                        TransformComponent* tComp = _flashLight[idx]->get<TransformComponent>();
-                        tComp->setPosition( cam.snapshot()._eye );
-                        tComp->setRotationEuler( cam.euler() );
-                    }
-                }
-            } );
-        }
-
-        flashLight->get<SpotLightComponent>()->toggleEnabled();
-    }
-
     SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
     {
         ResourceDescriptor<Sky> skyDescriptor( ("DefaultSky_" + nodeName).c_str() );
@@ -1169,11 +1125,6 @@ namespace Divide
             _context.app().windowManager().toggleFullScreen();
         };
 
-        const auto toggleFlashLight = [this]( const InputParams params )
-        {
-            toggleFlashlight( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
-        };
-
         const auto lockCameraToMouse = [this]( const InputParams  params )
         {
             const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
@@ -1361,7 +1312,7 @@ namespace Divide
         ret = actions.registerInputAction( actionID++, togglePauseState ) && ret;       // 21
         ret = actions.registerInputAction( actionID++, takeScreenShot ) && ret;         // 22
         ret = actions.registerInputAction( actionID++, toggleFullScreen ) && ret;       // 23
-        ret = actions.registerInputAction( actionID++, toggleFlashLight ) && ret;       // 24
+        ret = actions.registerInputAction( actionID++, none ) && ret;                   // 24
         ret = actions.registerInputAction( actionID++, lockCameraToMouse ) && ret;      // 25
         ret = actions.registerInputAction( actionID++, releaseCameraFromMouse ) && ret; // 26
         ret = actions.registerInputAction( actionID++, shutdown ) && ret;               // 27
@@ -1548,7 +1499,6 @@ namespace Divide
         _context.pfx().destroyPhysicsScene( *this );
 
         _xmlSceneGraphRootNode = {};
-        _flashLight.fill( nullptr );
         _sceneGraph->unload();
 
         {
@@ -1797,17 +1747,6 @@ namespace Divide
 
         input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
-        if ( _cameraUpdateListeners[idx] != 0u )
-        {
-            const bool removed = player->camera()->removeUpdateListener( _cameraUpdateListeners[idx] );
-            DIVIDE_UNUSED( removed );
-            _cameraUpdateListeners[idx] = 0u;
-        }
-        if ( _flashLight[idx] != nullptr )
-        {
-            _sceneGraph->getRoot()->removeChildNode( _flashLight[idx] );
-            _flashLight[idx] = nullptr;
-        }
         _sceneGraph->getRoot()->removeChildNode( player->getBoundNode() );
 
         DIVIDE_ASSERT( idx < Config::MAX_LOCAL_PLAYER_COUNT);
