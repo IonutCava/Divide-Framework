@@ -88,7 +88,6 @@ void Sphere3D::registerEditorFields( PlatformContext& context )
     resolutionField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
     {
         setResolution( CLAMPED( *static_cast<const U32*>( data ), MIN_RESOLUTION, MAX_RESOLUTION ) );
-        rebuildDrawCommands( true );
     };
     _editorComponent->registerField( MOV( resolutionField ) );
 }
@@ -105,6 +104,7 @@ void Sphere3D::setResolution(const U32 resolution) noexcept
     {
         _resolution = resolution;
         rebuildInternal();
+        rebuildDrawCommands( true );
     }
 }
 
