@@ -459,13 +459,7 @@ namespace Divide
         _sceneGraph->invalidateStaticGeometryBounds();
         _sceneGraph->updateStaticGeometryBounds();
         // Water slots otherwise follow node notifications in the next scene update, after the underwater checks below
-        for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
-        {
-            if ( node != nullptr )
-            {
-                upsertWaterBodySlot( *node );
-            }
-        }
+        rebuildWaterBodySlots();
 
         for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
         {
@@ -2281,7 +2275,7 @@ namespace Divide
         return updated;
     }
 
-    void Scene::queueDirtyNodeEvent( const SceneGraphNode& node, const U8 eventMask, const bool destroyed )
+    void Scene::queueDirtyNodeEvent( const SceneGraphNode& node, const U8 eventMask )
     {
         const U8 dirtyMask = node.getNode().dirtyFlushMaskForEvent( eventMask );
         if ( dirtyMask == to_base( SceneNode::DirtyFlushType::NONE ) )
@@ -2297,7 +2291,6 @@ namespace Divide
             {
                 event._eventMask |= eventMask;
                 event._dirtyMask |= dirtyMask;
-                event._destroyed = event._destroyed || destroyed;
                 return;
             }
         }
@@ -2306,8 +2299,7 @@ namespace Divide
         {
             ._guid = guid,
             ._eventMask = eventMask,
-            ._dirtyMask = dirtyMask,
-            ._destroyed = destroyed
+            ._dirtyMask = dirtyMask
         } );
     }
 
@@ -2319,6 +2311,18 @@ namespace Divide
         for ( U8 i = 0u; i < GLOBAL_WATER_BODIES_COUNT; ++i )
         {
             _freeWaterBodySlots.emplace_back( i );
+        }
+    }
+
+    void Scene::rebuildWaterBodySlots()
+    {
+        resetWaterBodySlots();
+        for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
+        {
+            if ( node != nullptr )
+            {
+                upsertWaterBodySlot( *node );
+            }
         }
     }
 
@@ -2388,14 +2392,7 @@ namespace Divide
 
         if ( _waterBodiesDirty )
         {
-            resetWaterBodySlots();
-            for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_WATER ) )
-            {
-                if ( node != nullptr )
-                {
-                    upsertWaterBodySlot( *node );
-                }
-            }
+            rebuildWaterBodySlots();
             _waterBodiesDirty = false;
         }
 
@@ -2403,25 +2400,18 @@ namespace Divide
         {
             if ( event._dirtyMask & to_base( SceneNode::DirtyFlushType::REBUILD_WATER_BODIES ) )
             {
-                if ( event._destroyed )
+                // A removed node can be back by now, so only its presence counts
+                if ( const SceneGraphNode* node = _sceneGraph->findNode( event._guid ) )
                 {
-                    removeWaterBodySlot( event._guid );
+                    upsertWaterBodySlot( *node );
                 }
                 else
                 {
-                    SceneGraphNode* node = _sceneGraph->findNode( event._guid );
-                    if ( node != nullptr )
-                    {
-                        upsertWaterBodySlot( *node );
-                    }
-                    else
-                    {
-                        removeWaterBodySlot( event._guid );
-                    }
+                    removeWaterBodySlot( event._guid );
                 }
             }
 
-            if ( !event._destroyed && (event._dirtyMask & to_base( SceneNode::DirtyFlushType::FINALIZE_NODE )) &&
+            if ( (event._dirtyMask & to_base( SceneNode::DirtyFlushType::FINALIZE_NODE )) &&
                  std::find( cbegin( dirtyFinalizeNodes ), cend( dirtyFinalizeNodes ), event._guid ) == cend( dirtyFinalizeNodes ) )
             {
                 dirtyFinalizeNodes.emplace_back( event._guid );
@@ -2844,18 +2834,18 @@ namespace Divide
     {
         if ( node != nullptr )
         {
-            queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_ADDED ), false );
+            queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_ADDED ) );
         }
     }
 
     void Scene::onNodeMoved( const SceneGraphNode& node )
     {
-        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::NODE_MOVED ), false );
+        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::NODE_MOVED ) );
     }
 
     void Scene::onNodeSpatialChange(const SceneGraphNode& node)
     {
-        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::SPATIAL_CHANGE ), false );
+        queueDirtyNodeEvent( node, to_base( SceneNode::DirtyEventType::SPATIAL_CHANGE ) );
 
         if constexpr (Config::Build::ENABLE_EDITOR)
         {
@@ -2904,7 +2894,7 @@ namespace Divide
 
     void Scene::onNodeRemoved( SceneGraphNode* node )
     {
-        queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_DESTROYED ), true );
+        queueDirtyNodeEvent( *node, to_base( SceneNode::DirtyEventType::NODE_DESTROYED ) );
         const I64 guid = node->getGUID();
 
         for ( I64& target : _currentHoverTarget )

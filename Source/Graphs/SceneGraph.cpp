@@ -346,7 +346,8 @@ namespace Divide
             // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
             // Static nodes never initiate queries, so simultaneous
             // static/dynamic SPATIAL_CHANGED drains do not emit duplicate onCollision callbacks.
-            if ( node.usageContext() != NodeUsageContext::NODE_STATIC &&
+            if ( !node.simulationRemoved() &&
+                 node.usageContext() != NodeUsageContext::NODE_STATIC &&
                  bComp->collisionsEnabled() &&
                  node.get<RigidBodyComponent>() != nullptr )
             {

@@ -106,6 +106,7 @@ namespace GFX
 }
 
 namespace Attorney {
+    class SceneTestAccess;
     class SceneProjectManager;
     class SceneGraph;
     class SceneRenderPass;
@@ -161,6 +162,7 @@ class Scene : public Resource, public PlatformContextComponent {
     friend class Attorney::SceneGraph;
     friend class Attorney::SceneRenderPass;
     friend class Attorney::SceneLoadSave;
+    friend class Attorney::SceneTestAccess;
     friend class Attorney::SceneGUI;
     friend class Attorney::SceneInput;
     friend class Attorney::SceneEnvironmentProbeComponent;
@@ -448,9 +450,10 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
-        void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask, bool destroyed);
+        void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask);
         void flushDirtySceneData();
         void resetWaterBodySlots();
+        void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
@@ -497,7 +500,6 @@ class Scene : public Resource, public PlatformContextComponent {
             I64 _guid = -1;
             U8 _eventMask = 0u;
             U8 _dirtyMask = 0u;
-            bool _destroyed = false;
         };
 
         Mutex _dirtyNodeEventLock;

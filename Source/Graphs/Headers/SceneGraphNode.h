@@ -99,6 +99,7 @@ namespace Divide
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
         bool               _generated = false;
         bool               _persistOnReset = false;
+        bool               _restoreOnReset = true; ///< Bring the node back if gameplay removed it
 
     };
 
@@ -431,7 +432,7 @@ namespace Divide
 
             static bool RetainOnRemoval( const SceneGraphNode& node )
             {
-                return !node._permanentRemoval && !node.simulationSpawned();
+                return node._descriptor._restoreOnReset && !node._permanentRemoval && !node.simulationSpawned();
             }
 
             static void SetRemoved( SceneGraphNode& node, const bool removed )

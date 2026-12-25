@@ -93,6 +93,7 @@ namespace Divide
         {
             TransformValues                 _values;
             TransformValues                 _defaults;
+            U32                             _simulationRun{ 0u };
             TransformComponent::ScalingMode _scalingMode{ TransformComponent::ScalingMode::UNIFORM };
         };
         FieldEditStarts<TransformEditStart> g_transformEditStarts;
@@ -1354,7 +1355,8 @@ namespace Divide
         };
 
         const TransformComponent::ScalingMode scalingMode = transform->scalingMode();
-        const auto editStart = [playing, &transformValues, &defaultsBefore, scalingMode, undoOwnerGUID](
+        const U32  run       = Attorney::EditorPropertyWindow::SimulationRun( _parent );
+        const auto editStart = [playing, run, &transformValues, &defaultsBefore, scalingMode, undoOwnerGUID](
                                    const Util::DrawReturnValue& result ) -> const TransformEditStart*
         {
             // An edit can still be held when Play starts
@@ -1364,7 +1366,7 @@ namespace Divide
                 return nullptr;
             }
 
-            return g_transformEditStarts.update( { transformValues, defaultsBefore, scalingMode },
+            return g_transformEditStarts.update( { transformValues, defaultsBefore, run, scalingMode },
                                                  undoOwnerGUID,
                                                  result.activatedItem,
                                                  result.wasDeactivatedAfterEdit ? result.deactivatedItem : 0u,
@@ -1381,8 +1383,7 @@ namespace Divide
         }
         if ( const TransformEditStart* start = editStart( positionResult ) )
         {
-            const U32                        run = Attorney::EditorPropertyWindow::SimulationRun( _parent );
-            const TransformUndoState<float3> before{ start->_defaults, start->_values._translation, run };
+            const TransformUndoState<float3> before{ start->_defaults, start->_values._translation, start->_simulationRun };
             const TransformUndoState<float3> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), pos, run };
             RegisterTransformUndo<float3>( _parent,                                                   //editor
                                            "Transform position",                                      //name
@@ -1408,8 +1409,7 @@ namespace Divide
         }
         if ( const TransformEditStart* start = editStart( rotationResult ) )
         {
-            const U32 run = Attorney::EditorPropertyWindow::SimulationRun( _parent );
-            const TransformUndoState<vec3<Angle::DEGREES_F>> before{ start->_defaults, Angle::to_DEGREES( start->_values._orientation.getEuler() ), run };
+            const TransformUndoState<vec3<Angle::DEGREES_F>> before{ start->_defaults, Angle::to_DEGREES( start->_values._orientation.getEuler() ), start->_simulationRun };
             const TransformUndoState<vec3<Angle::DEGREES_F>> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), rot, run };
             RegisterTransformUndo<vec3<Angle::DEGREES_F>>( _parent,                                                                   //editor
                                                            "Transform rotation",                                                      //name
@@ -1456,8 +1456,7 @@ namespace Divide
         {
             // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
             // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
-            const U32 run = Attorney::EditorPropertyWindow::SimulationRun( _parent );
-            const TransformUndoState<ScaleUndoState> before{ start->_defaults, ScaleUndoState{ start->_values._scale, start->_scalingMode }, run };
+            const TransformUndoState<ScaleUndoState> before{ start->_defaults, ScaleUndoState{ start->_values._scale, start->_scalingMode }, start->_simulationRun };
             const TransformUndoState<ScaleUndoState> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), ScaleUndoState{ Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform )._scale, transform->scalingMode() }, run };
             RegisterTransformUndo<ScaleUndoState>( _parent,                                                           //editor
                                                    "Transform scale",                                                 //name
@@ -1539,7 +1538,6 @@ namespace Divide
         {
             transform->reset();
             const TransformValues defaultsAfter = commitEdit( to_base( TransformType::ALL ) );
-            const U32                                 run = Attorney::EditorPropertyWindow::SimulationRun( _parent );
             const TransformUndoState<TransformValues> before{ defaultsBefore, transformValues, run };
             const TransformUndoState<TransformValues> after{ defaultsAfter, Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform ), run };
             RegisterTransformUndo<TransformValues>( _parent,                                                            //editor

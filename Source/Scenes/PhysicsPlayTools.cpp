@@ -570,6 +570,7 @@ namespace Divide
         SceneGraphNodeDescriptor nodeDescriptor{};
         nodeDescriptor._name = nodeName.c_str();
         nodeDescriptor._serialize = false;
+        nodeDescriptor._restoreOnReset = false;
         nodeDescriptor._usageContext = NodeUsageContext::NODE_DYNAMIC;
         nodeDescriptor._nodeHandle = handle;
         nodeDescriptor._componentMask = to_base(ComponentType::TRANSFORM) |
