@@ -137,7 +137,8 @@ class SceneGraph final : NonCopyable,
     void addToDeleteQueue(I64 guid);
 
     // If this function returns true, the node was successfully removed (or queued for removal)
-    bool removeNode(I64 guid);
+    bool removeNode( I64 guid, bool permanent = false );
+    void restoreSimulationNodes();
     bool removeNode(SceneGraphNode* node);
     // If this function returns true, nodes of the specified type were successfully removed (or queued for removal)
     bool removeNodesByType(SceneNodeType nodeType);
@@ -161,7 +162,9 @@ class SceneGraph final : NonCopyable,
     void postLoad();
 
     bool saveNodeToXML(const SceneGraphNode* node);
-    bool loadNodeFromXML( const ResourcePath& assetsFile, SceneGraphNode* node);
+    [[nodiscard]] bool loadNodeFromXML( const ResourcePath& assetsFile,
+                                        SceneGraphNode*     node,
+                                        bool&               transformLoadedOut );
 
     // Adds the hierarchy file and every node's file to snapshotOut.
     // A later save of any kind reads the result of the write, so let the write end first.
@@ -178,6 +181,7 @@ class SceneGraph final : NonCopyable,
 
     bool saveCache(ByteBuffer& outputBuffer);
     bool loadCache(ByteBuffer& inputBuffer);
+    [[nodiscard]] bool dropSavedTransformEdits(ByteBuffer& bufferInOut) const;
 
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }
@@ -195,6 +199,9 @@ class SceneGraph final : NonCopyable,
 
    protected:
     void onNodeMoved(const SceneGraphNode& node);
+    void processRemovals();
+    void restoreChildren( SceneGraphNode& parent );
+    void setSubtreeRemoved( SceneGraphNode& node, bool removed );
     /// The node still has its components
     void onNodeDestroy(SceneGraphNode* oldNode);
     /// The components are gone. Runs last, because anything before it can still queue an event for the node.

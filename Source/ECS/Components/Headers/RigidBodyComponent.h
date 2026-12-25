@@ -37,6 +37,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Physics/Headers/PhysicsAsset.h"
 
 namespace Divide {
+class SceneGraph;
 
     enum class PhysicsGroup : U8 {
         GROUP_STATIC = 0,
@@ -89,6 +90,14 @@ namespace Divide {
 
         class Attorney
         {
+            friend class Divide::SceneGraph;
+            static void SetSimulationActive( RigidBodyComponent& body, const bool active )
+            {
+                if ( body._rigidBody != nullptr )
+                {
+                    body._rigidBody->sceneActive( active );
+                }
+            }
             friend class PhysicsJolt;
             friend class JoltTerrainColliderGate;
             friend class Terrain;
