@@ -1035,11 +1035,15 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut )
+    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* const pipelineOverride )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
-        bufferInOut.add( pkg->pipelineCmd() );
+        GFX::BindPipelineCommand* pipelineCmd = bufferInOut.add( pkg->pipelineCmd() );
+        if ( pipelineOverride != nullptr )
+        {
+            pipelineCmd->_pipeline = pipelineOverride;
+        }
         bufferInOut.add( pkg->descriptorSetCmd() );
 
         // The command runs after every local player's pass is recorded, and each pass prepares this package again,

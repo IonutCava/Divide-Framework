@@ -433,14 +433,28 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
-        if ( parent().platformContext().kernel().userDataEnabled() )
+        // Capture authored defaults before a game checkpoint can change the live pose.
+        PlatformContext& context = parent().platformContext();
+        if ( context.hasEditor() )
+        {
+            context.editor().onChangeScene( scene );
+        }
+        else
+        {
+            scene->beginSimulation();
+        }
+
+        if ( parent().sceneSaveCacheEnabled() )
         {
             DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
+        }
+        else
+        {
+            parent().dropSavedTransformEdits( *scene );
         }
 
         parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
         parent().platformContext().gui().onChangeScene( scene );
-        parent().platformContext().editor().onChangeScene( scene );
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )
@@ -651,8 +665,44 @@ namespace Divide
         parent().platformContext().taskPool(TaskPoolType::LOW_PRIORITY).wait( *_saveTask );
     }
 
-    void ProjectManager::initPostLoadState( [[maybe_unused]] const bool openEditor ) noexcept
+    void ProjectManager::saveQueuedSceneState()
     {
+        if ( _autoSaveQueued )
+        {
+            _autoSaveQueued = sceneSaveCacheEnabled() && !saveActiveScene( true, true );
+        }
+    }
+
+    bool ProjectManager::sceneSaveCacheEnabled() const
+    {
+        if ( !parent().userDataEnabled() )
+        {
+            return false;
+        }
+
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            const PlatformContext& context = platformContext();
+            return !_openEditorAtStartup && !( context.hasEditor() && context.editor().running() );
+        }
+        else
+        {
+            return true;
+        }
+    }
+
+    void ProjectManager::dropSavedTransformEdits( const Scene& scene )
+    {
+        if ( parent().userDataEnabled() )
+        {
+            waitForSaveTask();
+            LoadSave::dropTransformEdits( scene );
+        }
+    }
+
+    void ProjectManager::initPostLoadState( const bool openEditor ) noexcept
+    {
+        _openEditorAtStartup = openEditor;
         processInput(true);
 
         bool editorRunning = false;
@@ -720,7 +770,8 @@ namespace Divide
         DIVIDE_ASSERT( slot < Config::MAX_LOCAL_PLAYER_COUNT && players[slot] == nullptr, "ProjectManager::addPlayerInternal: the scene picked a slot that is taken" );
         const U32 i = slot;
         players[i] = std::make_shared<Player>( to_U8( i ) );
-        players[i]->camera()->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
+        const Camera& defaultCamera = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+        players[i]->camera()->fromCamera( defaultCamera );
         players[i]->camera()->setGlobalAxis(true, false, false);
 
         {
@@ -729,6 +780,7 @@ namespace Divide
             if ( XML::readXML( sceneDataFile, document ) )
             {
                 players[i]->camera()->loadFromXML( document.root() );
+                FitSavedCamera( *players[i]->camera(), defaultCamera );
             }
         }
 
@@ -799,7 +851,13 @@ namespace Divide
                 return false;
             }
 
-            return Attorney::SceneProjectManager::frameStarted( activeProject()->getActiveScene() );
+            Scene* activeScene = activeProject()->getActiveScene();
+            if ( RenderSmokeTest::Enabled() ) [[unlikely]]
+            {
+                RenderSmokeTest::OnSceneFrameStart( *activeScene );
+            }
+
+            return Attorney::SceneProjectManager::frameStarted( activeScene );
         }
 
         return true;
@@ -814,14 +872,7 @@ namespace Divide
                 return false;
             }
 
-            if ( _autoSaveQueued )
-            {
-                _autoSaveQueued = false;
-                if ( !saveActiveScene( true, true ) )
-                {
-                    NOP();
-                }
-            }
+            saveQueuedSceneState();
 
             return Attorney::SceneProjectManager::frameEnded( activeProject()->getActiveScene() );
         }
@@ -892,7 +943,8 @@ namespace Divide
         }
         _saveTimer += deltaGameTimeUS;
 
-        if ( parent().userDataEnabled() && _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
+        if ( sceneSaveCacheEnabled() &&
+             _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
         {
             // Serialized at frame end: the scene must not be read while the update loop is still changing it.
             _autoSaveQueued = true;
@@ -1049,14 +1101,21 @@ namespace Divide
         return bSphere;
     }
 
-    bool ProjectManager::saveNode( const SceneGraphNode* targetNode ) const
+    bool ProjectManager::saveNode( const SceneGraphNode* targetNode )
     {
-        return LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
+        // A scene save can still be writing the same file
+        waitForSaveTask();
+        const bool saved = LoadSave::saveNodeToXML( activeProject()->getActiveScene(), targetNode );
+        // The last saved state can hold the edit of another node that shares the file, and still knows the file as it was
+        _autoSaveQueued = _autoSaveQueued || parent().userDataEnabled();
+        return saved;
     }
 
-    bool ProjectManager::loadNode( SceneGraphNode* targetNode ) const
+    bool ProjectManager::loadNode( SceneGraphNode* targetNode, const bool rebaseDefault )
     {
-        return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode );
+        // A scene save can still be writing the same file
+        waitForSaveTask();
+        return LoadSave::loadNodeFromXML( activeProject()->getActiveScene(), targetNode, rebaseDefault );
     }
 
     
@@ -1242,9 +1301,14 @@ namespace Divide
 
     bool ProjectManager::resetSelection( const PlayerIndex idx, const bool resetIfLocked )
     {
+        return resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked );
+    }
+
+    bool ProjectManager::resetSelection( Scene* scene, const PlayerIndex idx, const bool resetIfLocked )
+    {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        if ( Attorney::SceneProjectManager::resetSelection( activeProject()->getActiveScene(), idx, resetIfLocked ) )
+        if ( Attorney::SceneProjectManager::resetSelection( scene, idx, resetIfLocked ) )
         {
             for ( auto& cbk : _selectionChangeCallbacks )
             {
@@ -1270,15 +1334,25 @@ namespace Divide
         }
     }
 
-    void ProjectManager::onNodeDestroy( Scene* parentScene, [[maybe_unused]] SceneGraphNode* node )
+    void ProjectManager::onSelectionPruned( Scene& scene, const PlayerIndex idx )
     {
-        auto& players = Attorney::SceneProjectManager::getPlayers( parentScene );
-        for ( U32 i = 0; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        if ( &scene != activeSceneOrNull() )
         {
-            if ( players[i] != nullptr && !resetSelection( players[i]->index(), true ) )
+            return;
+        }
+
+        const Selections& selection = scene.getCurrentSelection( idx );
+        _committedSelection.clear();
+        for ( U8 i = 0u; i < selection._selectionCount; ++i )
+        {
+            if ( SceneGraphNode* node = scene.sceneGraph()->findNode( selection._selections[i] ) )
             {
-                DIVIDE_UNEXPECTED_CALL();
+                _committedSelection.push_back( node );
             }
+        }
+        for ( auto& callback : _selectionChangeCallbacks )
+        {
+            callback.second( idx, _committedSelection );
         }
     }
 
@@ -1399,6 +1473,24 @@ namespace Divide
     {
         constexpr const char* g_saveFile = "current_save.sav";
         constexpr const char* g_bakSaveFile = "save.bak";
+        constexpr const char* g_tempSaveFile = "current_save.sav.tmp";
+
+        /// Renames the temporary file over a save if that is ready, and deletes it otherwise.
+        /// A current save that is only half written would become the backup on the next save.
+        [[nodiscard]] bool ReplaceSave( const ResourcePath& path, const char* saveFile, const bool isTempFileReady )
+        {
+            if ( isTempFileReady && moveFile( path, g_tempSaveFile, path, saveFile ) == FileError::NONE )
+            {
+                return true;
+            }
+
+            if ( fileExists( path, g_tempSaveFile ) )
+            {
+                const FileError error = deleteFile( path, g_tempSaveFile );
+                DIVIDE_UNUSED( error );
+            }
+            return false;
+        }
     }
 
     bool LoadSave::loadScene( Scene* activeScene )
@@ -1437,7 +1529,7 @@ namespace Divide
             {
                 if ( file == g_bakSaveFile )
                 {
-                    return copyFile( path, g_bakSaveFile, path, g_saveFile, true ) == FileError::NONE;
+                    return restoreBackupSave( path );
                 }
                 return true;
             }
@@ -1450,9 +1542,9 @@ namespace Divide
         return Attorney::SceneLoadSave::saveNodeToXML( activeScene, node );
     }
 
-    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node )
+    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, const bool rebaseDefault )
     {
-        return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node );
+        return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node, rebaseDefault );
     }
 
     bool LoadSave::serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut )
@@ -1479,13 +1571,43 @@ namespace Divide
             return true;
         }
 
-        if ( createDirectory( path ) != FileError::NONE ||
-             ( fileExists( path / g_saveFile ) && copyFile( path, g_saveFile, path, g_bakSaveFile, true ) != FileError::NONE ) )
+        if ( createDirectory( path ) != FileError::NONE )
         {
             return false;
         }
 
-        return data.dumpToFile( path, g_saveFile );
+        // The backup may be the only save that can be read, so it is replaced last: by renaming, once the new save is complete
+        const bool isTempFileReady = data.dumpToFile( path, g_tempSaveFile ) &&
+                                     ( !fileExists( path / g_saveFile ) || moveFile( path, g_saveFile, path, g_bakSaveFile ) == FileError::NONE );
+        return ReplaceSave( path, g_saveFile, isTempFileReady );
+    }
+
+    bool LoadSave::restoreBackupSave( const ResourcePath& path )
+    {
+        return ReplaceSave( path, g_saveFile, copyFile( path, g_bakSaveFile, path, g_tempSaveFile, true ) == FileError::NONE );
+    }
+
+    void LoadSave::dropTransformEdits( const Scene& scene )
+    {
+        const ResourcePath path = Scene::GetSceneDataPath( scene, Paths::g_saveLocation );
+        for ( const char* file : { g_saveFile, g_bakSaveFile } )
+        {
+            ByteBuffer save;
+            U16 version = 0u;
+            if ( !fileExists( path, file ) ||
+                 !save.loadFromFile( path, file, 0u ) ||
+                 SceneStateCache::OpenFile( save, version ) != SceneStateCache::OpenResult::READY ||
+                 !Attorney::SceneLoadSave::dropSavedTransformEdits( scene, save ) )
+            {
+                continue;
+            }
+
+            SceneStateCache::UpdateHash( save );
+            if ( !ReplaceSave( path, file, save.dumpToFile( path, g_tempSaveFile ) ) )
+            {
+                Console::errorfn( "Failed to remove the editor's object moves from the saved scene state '{}'.", path / file );
+            }
+        }
     }
 
     bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )
@@ -1513,14 +1635,12 @@ namespace Divide
         TaskPool& pool = parent().platformContext().taskPool( TaskPoolType::LOW_PRIORITY );
         if ( _saveTask != nullptr )
         {
-            if ( !Finished( *_saveTask ) )
+            // An autosave can skip its turn
+            if ( toCache && deferred && !Finished( *_saveTask ) )
             {
-                if ( toCache )
-                {
-                    return false;
-                }
+                return false;
             }
-            // A manual save waits for any autosave that is still writing.
+            // A manual save and the last save on exit wait for any autosave that is still writing.
             pool.wait( *_saveTask );
         }
 
@@ -1555,6 +1675,8 @@ namespace Divide
                     finishCallback( ret );
                 }
             });
+            // Edits in the last saved state belong to the files as they were before this save
+            _autoSaveQueued = true;
         }
         pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME );
 

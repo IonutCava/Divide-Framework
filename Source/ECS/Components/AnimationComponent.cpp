@@ -98,6 +98,7 @@ AnimationComponent::AnimationComponent(SceneGraphNode* parentSGN, PlatformContex
                  field == "Play Animations In Reverse" )
         {
             _animationStateChanged = true;
+            _animationChangeIsLocal = false;
         }
         else if (field == "Resync All Siblings" )
         {
@@ -210,6 +211,7 @@ bool AnimationComponent::playAnimation(U32 pAnimIndex)
     _animationIndex = pAnimIndex;  // only set this after the checks for good data and the object was actually inserted
     resetTimers(0.0);
     _animationStateChanged = true;
+    _animationChangeIsLocal = false;
     return true;
 }
 
