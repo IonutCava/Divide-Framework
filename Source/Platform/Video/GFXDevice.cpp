@@ -1501,6 +1501,7 @@ namespace Divide
         const D64 startupShadersQueuedUS = Time::App::ElapsedMicroseconds();
         WAIT_FOR_CONDITION( loadTasks.load() == 0 );
         const D64 startupShadersEndUS = Time::App::ElapsedMicroseconds();
+        Console::printfn( "Depth convention: {}", Config::Depth::REVERSE_Z ? "reversed" : "forward" );
         Console::printfn( "Startup shaders: queued in {:.2f} ms, waited {:.2f} ms, total {:.2f} ms",
                           ( startupShadersQueuedUS - startupShadersBeginUS ) / 1000.,
                           ( startupShadersEndUS - startupShadersQueuedUS ) / 1000.,
