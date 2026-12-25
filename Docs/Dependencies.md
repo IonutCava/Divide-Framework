@@ -141,7 +141,7 @@ The meshes are simplified to between 700 and 1,800 triangles and stand on the gr
 set scaled down and grouped, and the branches are scaled up and laid around the trunk. The textures are the sources' 1k
 maps with OpenGL normals. The rocks ship no occlusion map, so theirs is full.
 
-## Forest shrubs, stumps and dead wood
+## Forest shrubs, dead wood and lake reeds
 
 These models in `Assets/Models/Undergrowth/` are all [CC0](https://creativecommons.org/publicdomain/zero/1.0/):
 
@@ -153,12 +153,14 @@ These models in `Assets/Models/Undergrowth/` are all [CC0](https://creativecommo
 | `tree_stump_01` | [Tree Stump 01](https://polyhaven.com/a/tree_stump_01) | Rob Tuytel |
 | `fallen_log_02` | [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk) | Rob Tuytel |
 | `fallen_branch_01` | [Dry Branches Medium 01](https://polyhaven.com/a/dry_branches_medium_01) | Rico Cilliers |
+| `reed_stand_01`, `reed_stand_02`, `sedge_tufts_01` | [Foliage 001](https://ambientcg.com/a/Foliage001), [Foliage 002](https://ambientcg.com/a/Foliage002) | ambientCG |
 
 The shrubs are scaled to metres and named by their look. Their roughness is made from the specular maps, and the
 laurel's flowers are removed. The nettles, stump, log and branch are simplified, the soil round `tree_stump_01` is cut
 down, `fallen_log_02` is lightened, and `tree_stump_mossy_01` is scaled, darkened and desaturated. The leaves of the
 shrubs and nettles are recoloured in linear light, by one factor per channel, to the brightness of the ferns and oak
-leaves around them.
+leaves around them. The reeds and sedge share one atlas of straightened, darkened blades and seed heads, which a script
+arranges into plants and stands.
 
 ## Grass card textures
 
