@@ -1564,7 +1564,8 @@ namespace Divide
             {
                 const ImGuiViewport* viewport = ctx->PlatformIO.Viewports[n];
                 const DisplayWindow* window = static_cast<DisplayWindow*>(viewport->PlatformHandle);
-                if ( window != nullptr && window->isHovered() && !(viewport->Flags & ImGuiViewportFlags_NoInputs) )
+                // For a window being dragged, ImGui looks for the one behind it, but only if it is told about the dragged one
+                if ( window != nullptr && window->isHovered() )
                 {
                     ctx->IO.AddMouseViewportEvent( viewport->ID );
                     found = true;
