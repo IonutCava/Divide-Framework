@@ -1036,7 +1036,7 @@ namespace Divide
         const CameraSnapshot& from        = source.snapshot();
         const CameraSnapshot& to          = destination.snapshot();
 
-        const bool copyLens = includeLens && !from._isOrthoCamera && !to._isOrthoCamera;
+        const bool copyLens = includeLens && toEditor && !from._isOrthoCamera && !to._isOrthoCamera;
         const bool samePose = from._eye == to._eye && from._orientation._elements == to._orientation._elements;
         const bool sameLens = from._fov == to._fov && from._zPlanes == to._zPlanes;
         if ( samePose && ( !copyLens || sameLens ) )
@@ -1100,11 +1100,45 @@ namespace Divide
 
     void Editor::copySceneViewCamera( const bool toEditor )
     {
-        const SceneViewCamera::CopyResult result = sceneViewCameras().copy( toEditor, true );
-        if ( result == SceneViewCamera::CopyResult::CHANGED && !toEditor && _simulationState == SimulationState::STOPPED )
+        const SceneViewCamera::CameraPair cameras = sceneViewCameras();
+        const CameraPose previousPose = cameras._gameplay != nullptr ? CaptureCameraPose( *cameras._gameplay ) : CameraPose{};
+        if ( cameras.copy( toEditor, true ) != SceneViewCamera::CopyResult::CHANGED || toEditor || simulationBaselineActive() )
         {
-            unsavedSceneChanges( true );
+            return;
         }
+
+        UndoEntry<CameraPose> undo{};
+        undo._name       = "Copy editor camera to player";
+        undo._ownerGUID  = _activeSceneUndoGUID;
+        undo._oldVal     = previousPose;
+        undo._newVal     = CaptureCameraPose( *cameras._gameplay );
+        undo._dataSetter = [this]( const CameraPose& pose )
+        {
+            restorePlayerCameraPose( pose );
+        };
+        registerUndoEntry( undo );
+        unsavedSceneChanges( true );
+    }
+
+    void Editor::restorePlayerCameraPose( const CameraPose& pose )
+    {
+        Scene* scene = activeSceneOrNull();
+        if ( scene == nullptr )
+        {
+            return;
+        }
+
+        _cameraLinkEnabled = false; // Link would overwrite the restored pose
+        if ( scene->simulationBaseline().active() )
+        {
+            scene->simulationBaseline().rebasePlayerCamera( 0u, pose._eye, pose._orientation );
+        }
+        else if ( Camera* camera = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0u, true ) )
+        {
+            ApplyCameraPose( *camera, pose, CameraTrackChannel::EYE | CameraTrackChannel::ROTATION );
+            camera->updateLookAt();
+        }
+        unsavedSceneChanges( true );
     }
 
     const Camera* Editor::effectiveSceneViewCamera() const noexcept

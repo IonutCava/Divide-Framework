@@ -179,7 +179,7 @@ namespace Divide
             {
                 case SceneViewCamera::PoseAccess::WRITABLE:
                     return toEditor ? "Copy the player's camera position, orientation and lens to the editor camera once.\nUse Link to keep them in sync."
-                                    : "Copy the editor camera's position, orientation and lens to the player's own camera once.\nUse Link to keep them in sync.";
+                                    : "Copy the editor camera's position and orientation to the player's own camera once. The player keeps its lens.\nUse Link to keep them in sync.";
                 case SceneViewCamera::PoseAccess::NO_CAMERA:
                     return "There is no player camera.";
                 case SceneViewCamera::PoseAccess::OVERRIDDEN:

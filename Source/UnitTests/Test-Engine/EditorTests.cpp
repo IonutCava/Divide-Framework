@@ -720,11 +720,40 @@ namespace Divide
         playerCamera->updateLookAt();
 
         const SceneViewCamera::CameraPair cameras{ editorCamera, playerCamera, false };
-        CHECK( cameras.copy( false, true ) == SceneViewCamera::CopyResult::UNCHANGED );
+        CHECK( cameras.copy( true, true ) == SceneViewCamera::CopyResult::UNCHANGED );
 
         playerCamera->setVerticalFoV( playerCamera->snapshot()._fov + 5.f );
-        CHECK( cameras.copy( false, true ) == SceneViewCamera::CopyResult::CHANGED );
-        CHECK( playerCamera->snapshot()._fov == Catch::Approx( editorCamera->snapshot()._fov ) );
+        CHECK( cameras.copy( true, true ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( editorCamera->snapshot()._fov == Catch::Approx( playerCamera->snapshot()._fov ) );
+    }
+
+    TEST_CASE( "Copying the editor camera to the player keeps the player's lens", "[editor][camera]" )
+    {
+        Camera editor{ "lens-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "lens-player", Camera::Mode::FREE_FLY };
+
+        editor.setVerticalFoV( 75.f );
+        editor.setZPlanes( { 0.5f, 500.f } );
+        editor.setAspectRatio( 2.f );
+        player.setVerticalFoV( 55.f );
+        player.setZPlanes( { 0.2f, 900.f } );
+        player.setAspectRatio( 1.5f );
+        editor.updateLookAt();
+        player.updateLookAt();
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        CHECK( cameras.copy( false, true ) == SceneViewCamera::CopyResult::UNCHANGED );
+
+        editor.setEye( { 1.f, 2.f, 3.f } );
+        editor.setRotation( 30.f, 10.f, 0.f );
+        editor.updateLookAt();
+        REQUIRE( cameras.copy( false, true ) == SceneViewCamera::CopyResult::CHANGED );
+
+        CHECK( player.snapshot()._eye == editor.snapshot()._eye );
+        CHECK( player.snapshot()._orientation._elements == editor.snapshot()._orientation._elements );
+        CHECK( player.snapshot()._fov == Catch::Approx( 55.f ) );
+        CHECK( player.snapshot()._zPlanes == float2( 0.2f, 900.f ) );
+        CHECK( player.snapshot()._aspectRatio == Catch::Approx( 1.5f ) );
     }
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )

@@ -123,6 +123,7 @@ namespace Divide
     }
 
     class Camera;
+    struct CameraPose;
 
     namespace SceneViewCamera
     {
@@ -155,6 +156,7 @@ namespace Divide
             bool    _isOverridden = false;
 
             [[nodiscard]] PoseAccess access( bool toEditor ) const noexcept;
+            /// Never changes the gameplay camera's lens
             [[nodiscard]] CopyResult copy( bool toEditor, bool includeLens ) const;
             [[nodiscard]] CopyResult syncFrom( const Camera& view ) const;
         };
@@ -484,6 +486,7 @@ namespace Divide
         /// The camera the scene view renders through, or nullptr if there is no such player or camera
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         [[nodiscard]] SceneViewCamera::CameraPair sceneViewCameras() const noexcept;
+        void restorePlayerCameraPose( const CameraPose& pose );
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
         /// Configures the font atlas for the current DPI scale

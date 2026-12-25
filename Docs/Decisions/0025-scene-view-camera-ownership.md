@@ -10,7 +10,7 @@ The editor used to show its own camera by installing it as the first player's ga
 
 ## Decision
 
-Gameplay owns every player camera and its override. The [editor](../../Source/Editor/Headers/Editor.h) never writes an override, and a player camera never resolves to the editor camera. Rendering, picking and viewport tools use the display camera ([`ProjectManager::displayCamera`](../../Source/Managers/Headers/ProjectManager.h)): the gameplay cameras during Play and standalone runs, and a single editor view while editing. [Scene View](../../Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp) controls may copy or link poses between the two cameras, but never transfer ownership or write an overridden, scripted or target-driven camera.
+Gameplay owns every player camera and its override. The [editor](../../Source/Editor/Headers/Editor.h) never writes an override, and a player camera never resolves to the editor camera. Rendering, picking and viewport tools use the display camera ([`ProjectManager::displayCamera`](../../Source/Managers/Headers/ProjectManager.h)): the gameplay cameras during Play and standalone runs, and a single editor view while editing. [Scene View](../../Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp) controls may copy or link poses between the two cameras, but never transfer ownership or write an overridden, scripted or target-driven camera. Copying or linking to a player camera transfers position and orientation only; framing a shot in the editor must not change the game's field of view or clip planes.
 
 ## Consequences
 
