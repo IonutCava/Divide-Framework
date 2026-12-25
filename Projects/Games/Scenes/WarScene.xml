@@ -44,12 +44,8 @@
 <fog>
     <fogDensity>0.008</fogDensity>
     <fogScatter>0.06</fogScatter>
-<<<<<<< HEAD
-    <fogColour r="0.62" g="0.66" b="0.7" />
-    <fogNightColour r="0.024" g="0.0324" b="0.042" />
-=======
     <fogColour r="0.2" g="0.27" b="0.35" />
->>>>>>> origin/dvd/default-outdoor-look
+    <fogNightColour r="0.024" g="0.0324" b="0.042" />
 </fog>
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165" />

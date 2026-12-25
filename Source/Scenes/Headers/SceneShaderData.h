@@ -67,12 +67,14 @@ class SceneShaderData
         // See WindGustShaderData
         float4 _windGust = VECTOR4_ZERO;
         float4 _windGustRange = VECTOR4_ZERO;
+        // x - sun intensity, y,z,w - unused
+        float4 _sunDetails = VECTOR4_ZERO;
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
         // x,y - how far the wind has carried the clouds, z - height of the clouds' underside, w - strength (0 = off)
         float4 _cloudShadow = VECTOR4_ZERO;
         // Must match dvd_SceneData in sceneData.cmn
-        float4 _padding[13];
+        float4 _padding[12];
     };
     static_assert(sizeof(SceneShaderBufferData) % Config::Shaders::MAX_UNIFORM_BUFFER_OFFSET_ALIGNMENT == 0u,
                   "SceneShaderBufferData must be padded to the largest uniform buffer offset alignment");
@@ -115,6 +117,19 @@ class SceneShaderData
             _sceneBufferData._sunColour.set(colour, azimuth);
             _sceneDataDirty = true;
         }
+    }
+
+    /// Returns true if the intensity changed
+    bool sunIntensity(const F32 intensity) noexcept
+    {
+        if (COMPARE(_sceneBufferData._sunDetails.x, intensity))
+        {
+            return false;
+        }
+
+        _sceneBufferData._sunDetails.x = intensity;
+        _sceneDataDirty = true;
+        return true;
     }
 
     void fogDetails(const FogDetails& details) noexcept

@@ -497,6 +497,7 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].xyz" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale PushData0[1].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox ((int(PushData0[2].x) & 1) != 0)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_IsSkyLightCapture ((int(PushData0[2].x) & 4) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox ((int(PushData0[2].x) & 2) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudOffset vec2(PushData0[2].y, PushData1[3].w)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudShapeOffset PushData1[0].x" );
@@ -505,7 +506,7 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_PlanetRadius PushData0[3].y" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudDensity PushData0[3].z" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_CloudCoverage PushData0[3].w" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_EnableClouds ((int(PushData0[2].x) & 4) != 0)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_EnableClouds ((int(PushData0[2].x) & 8) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Exposure PushData1[0].y" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MieEccentricity PushData1[0].z" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Turbidity PushData1[0].w" );
@@ -514,6 +515,8 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_MieColour PushData1[2].xyz" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_Mie PushData1[2].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_GroundColour PushData1[3].xyz" );
+        // The sky light capture never needs both
+        shaderDescriptor._globalDefines.emplace_back( "dvd_GroundAlbedo PushData1[3].xyz" );
 
         return shaderDescriptor;
     });
@@ -553,13 +556,16 @@ void Sky::setSkyShaderData( const RenderStagePass renderStagePass, PushConstants
 
     constantsInOut.data[0]._vec[0].set( nightSkyColour().rgb, to_F32( targetRayCount ) );
     constantsInOut.data[0]._vec[1].set( moonColour().rgb, moonScale() );
-    const F32 skyFlags = (useDaySkybox() ? 1.f : 0.f) + (useNightSkybox() ? 2.f : 0.f) + (enableProceduralClouds() ? 4.f : 0.f);
+    const bool skyLight = SceneEnvironmentProbePool::IsSkyLightCapture( renderStagePass );
+    const F32 skyFlags = (useDaySkybox() ? 1.f : 0.f) + (useNightSkybox() ? 2.f : 0.f) +
+                         (skyLight ? 4.f : 0.f) + (enableProceduralClouds() ? 8.f : 0.f);
     constantsInOut.data[0]._vec[2].set( skyFlags, _cloudOffset.x, _atmosphere._cloudLayerMinMaxHeight.min, _atmosphere._cloudLayerMinMaxHeight.max );
     constantsInOut.data[0]._vec[3].set( _atmosphere._sunDiskSize, _atmosphere._planetRadius, _atmosphere._cloudDensity, _atmosphere._cloudCoverage );
     constantsInOut.data[1]._vec[0].set( _cloudShapeOffset, exposure(), _atmosphere._mieEccentricity, _atmosphere._turbidity );
     constantsInOut.data[1]._vec[1].set( _atmosphere._rayleighColour.r, _atmosphere._rayleighColour.g, _atmosphere._rayleighColour.b, _atmosphere._rayleigh );
     constantsInOut.data[1]._vec[2].set( _atmosphere._mieColour.r, _atmosphere._mieColour.g, _atmosphere._mieColour.b, _atmosphere._mie );
-    constantsInOut.data[1]._vec[3].set( _groundColour.r, _groundColour.g, _groundColour.b, _cloudOffset.y );
+    const FColour4& ground = skyLight ? _groundAlbedo : _groundColour;
+    constantsInOut.data[1]._vec[3].set( ground.r, ground.g, ground.b, _cloudOffset.y );
 }
 
 void Sky::postLoad( SceneGraphNode* sgn )
@@ -619,7 +625,7 @@ void Sky::registerEditorFields( PlatformContext& context )
                                            {
                                                rebuildDrawCommands( true );
                                            }
-                                           else if ( field == "Update Sky Light" )
+                                           else if ( field == "Update Sky Light" || field == "Ground Albedo" )
                                            {
                                                SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
                                            }
@@ -840,11 +846,21 @@ void Sky::registerEditorFields( PlatformContext& context )
 
         EditorComponentField groundColourField = {};
         groundColourField._name = "Ground Colour";
+        groundColourField._tooltip = "Tints the visible sky below the horizon.";
         groundColourField._data = &_groundColour;
         groundColourField._type = EditorComponentFieldType::PUSH_TYPE;
         groundColourField._readOnly = false;
         groundColourField._basicType = PushConstantType::FCOLOUR4;
         _editorComponent->registerField( MOV( groundColourField ) );
+
+        EditorComponentField groundAlbedoField = {};
+        groundAlbedoField._name = "Ground Albedo";
+        groundAlbedoField._tooltip = "Average share of light the scene's ground reflects. The sky light shows this ground below the horizon.";
+        groundAlbedoField._data = &_groundAlbedo;
+        groundAlbedoField._type = EditorComponentFieldType::PUSH_TYPE;
+        groundAlbedoField._readOnly = false;
+        groundAlbedoField._basicType = PushConstantType::FCOLOUR4;
+        _editorComponent->registerField( MOV( groundAlbedoField ) );
 
         EditorComponentField nightColourField = {};
         nightColourField._name = "Night Colour";

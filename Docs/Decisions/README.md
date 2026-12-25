@@ -47,6 +47,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0050 · Tree leaves shade with the canopy's shared normal](0050-tree-leaf-canopy-normal.md)
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
 - [0054 · Flat clutter cards](0054-flat-clutter-cards.md)
+- [0056 · Ground in the sky light](0056-sky-light-ground.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
 - [0059 · Render thread](0059-render-thread.md)
 - [0060 · Shadows of the procedural clouds](0060-cloud-shadow-map.md)

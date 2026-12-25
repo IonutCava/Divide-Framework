@@ -295,6 +295,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
         /// See Sun::HazeDarkness. Always 0 without a sky.
         [[nodiscard]] F32        getHazeDarkness() const noexcept;
+        /// The sun light's intensity as the light pool resolves it: 0 without a sun, with the light off or after sunset
+        [[nodiscard]] F32 sunIntensity() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion

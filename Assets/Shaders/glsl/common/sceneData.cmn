@@ -31,11 +31,13 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_windGust;
     // x,y - noise values at which a gust starts and reaches full strength
     vec4 dvd_windGustRange;
+    // x - sun intensity, y,z,w - unused
+    vec4 dvd_sunDetails;
     FogDetails dvd_fogDetails;
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];
     // x,y - how far the wind has carried the clouds (metres), z - height of the clouds' underside, w - strength (0 = off)
     vec4 dvd_cloudShadow;
-    vec4 _padding[13];
+    vec4 _padding[12];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)
@@ -45,6 +47,8 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 // It starts again from zero every RENDER_CLOCK_PERIOD seconds: read it through renderClock.cmn or windPhase.
 #define dvd_RenderTimeSeconds dvd_appData.w
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
+// 0 once the sun has set
+#define dvd_sunIntensity dvd_sunDetails.x
 // -1 to 1. -1 = night, 1 = noon
 #define dvd_sunAltitude dvd_sunDirection.w
 #define dvd_sunAzimuth dvd_sunColour.w
