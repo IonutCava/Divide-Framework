@@ -4,6 +4,7 @@
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Scripting/Headers/SceneScript.h"
+#include "Core/Headers/Console.h"
 
 #include "DefaultScene/Headers/DefaultScene.h"
 #include "WarScene/Headers/WarScene.h"
@@ -29,13 +30,42 @@ namespace
 
         void updateSceneStateInternal( const U64 deltaTimeUS ) override
         {
-            _script->update( deltaTimeUS );
+            if ( _script.has_value() )
+            {
+                _script->update( deltaTimeUS );
+            }
+        }
+
+        void onSimulationBegin() override
+        {
+            if ( !_script.has_value() )
+            {
+                DIVIDE_UNUSED( restartScript() );
+            }
+        }
+
+        bool onSimulationReset() override
+        {
+            DIVIDE_UNUSED( Scene::onSimulationReset() );
+            return restartScript();
         }
 
         bool unload() override
         {
             _script.reset();
             return Scene::unload();
+        }
+
+        [[nodiscard]] bool restartScript()
+        {
+            _script.emplace( GetSceneFullPath( *this ), _sceneGraph.get() );
+            if ( !_script->evaluated() )
+            {
+                Console::errorfn( "Scene script failed to restart on simulation reset" );
+                _script.reset();
+                return false;
+            }
+            return true;
         }
 
         std::optional<SceneScript> _script;

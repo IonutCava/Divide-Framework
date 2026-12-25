@@ -455,7 +455,15 @@ namespace Divide {
                         {
                             const bool doubleClicked = _selectedMesh == &file && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) &&
                                                        imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u;
-                            if ( modifierPressed || doubleClicked )
+                            const bool spawnRequested = modifierPressed || doubleClicked;
+                            if ( spawnRequested && _parent.simulationState() == SimulationState::PLAYING )
+                            {
+                                Attorney::EditorGeneralWidget::showStatusMessage( _parent,
+                                                                                  "Pause or stop the simulation to spawn meshes",
+                                                                                  Time::SecondsToMilliseconds<F32>( 3 ),
+                                                                                  true );
+                            }
+                            else if ( spawnRequested )
                             {
                                 Handle<Mesh>        mesh  = getModelForPath( _selectedDir->_path, file._path.string() );
                                 const ResourceState state = mesh != INVALID_HANDLE<Mesh> ? ResourceCache::Inspect( mesh )._state : ResourceState::RES_UNKNOWN;
