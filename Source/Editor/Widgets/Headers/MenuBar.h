@@ -84,6 +84,7 @@ namespace Divide
         bool _restartPopup = false;
         bool _newScenePopup = false;
         bool _saveSceneAsPopup = false;
+        bool _openSceneCopy = true; ///< Once the copy is saved
         bool _closePopup = false;
         bool _savePopup = false;
         bool _aboutPopup = false;

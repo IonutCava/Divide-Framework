@@ -140,24 +140,24 @@ namespace Divide
         {
             if ( name.empty() )
             {
-                return "Scenes must be named!\n";
+                return "Scenes must be named";
             }
             if ( name.find_first_of( "<>:\"/\\|?*" ) != std::string_view::npos || name.ends_with( '.' ) || name.ends_with( ' ' ) )
             {
-                return "A scene name can't contain any of < > : \" / \\ | ? * or end with a dot or a space!\n";
+                return "A scene name can't contain any of < > : \" / \\ | ? * or end with a dot or a space";
             }
             const auto sameName = [name]( const Str<256>& other ) { return Util::CompareIgnoreCase( name, other.c_str() ); };
             const vector<Str<256>> codedScenes = project.scenePool().customCodeScenes( false );
             if ( Util::CompareIgnoreCase( name, Config::DEFAULT_SCENE_NAME ) || std::ranges::any_of( codedScenes, sameName ) )
             {
-                return "This scene name is reserved! Try a different name.\n";
+                return "This name is reserved. Try a different one";
             }
             const ResourcePath target = Scene::GetSceneRootFolder( project ) / name;
             if ( std::ranges::any_of( project.getSceneEntries(), sameName, &SceneEntry::_name ) ||
                  pathExists( target ) ||
                  fileExists( ResourcePath{ target.string() + ".xml" } ) )
             {
-                return "A scene with this name already exists! Try a different name.\n";
+                return "A scene with this name already exists";
             }
             return nullptr;
         }
@@ -346,43 +346,54 @@ namespace Divide
                 Util::OpenCenteredPopup( "Save Scene As ..." );
                 if ( ImGui::BeginPopupModal( "Save Scene As ...", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    static char buf[256];
-                    ImGui::Text( "Target Name:" ); ImGui::SameLine();
-                    if ( ImGui::InputText( "##Target Name:", &buf[0], 254 ) )
-                    {
+                    static char s_name[256];
+                    static const char* s_warning = nullptr;
+                    static const char* s_nameProblem = nullptr;
 
-                    }
-                    static const char* warning = nullptr;
-                    if ( ImGui::IsWindowAppearing() )
+                    const Project& project = *_context.kernel().projectManager()->activeProject();
+                    const bool appearing = ImGui::IsWindowAppearing();
+                    if ( appearing )
                     {
-                        warning = SceneCopyWarning( *_context.kernel().projectManager()->activeProject() );
+                        s_name[0] = '\0';
+                        s_warning = SceneCopyWarning( project );
+                        ImGui::SetKeyboardFocusHere();
                     }
-                    if ( warning != nullptr )
-                    {
-                        ImGui::TextUnformatted( warning );
-                    }
-                    ImGui::Separator();
-                    if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
-                    {
-                        ImGui::CloseCurrentPopup();
-                        _saveSceneAsPopup = false;
-                    }
-                    ImGui::SetItemDefaultFocus();
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextUnformatted( "Name" );
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Save", ImVec2( 120, 0 ) ) )
+                    ImGui::SetNextItemWidth( ImGui::GetFontSize() * 25.f );
+                    if ( ImGui::InputText( "##Name", s_name, sizeof( s_name ) ) || appearing )
+                    {
+                        s_nameProblem = SceneCopyNameBlockedReason( project, s_name );
+                    }
+                    ImGui::PushTextWrapPos( ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x );
+                    if ( s_nameProblem != nullptr && s_name[0] != '\0' )
+                    {
+                        ImGui::TextColored( Util::ThemeColours::Current()._danger, "%s", s_nameProblem );
+                    }
+                    ImGui::Checkbox( "Open the copy", &_openSceneCopy );
+                    if ( s_warning != nullptr )
+                    {
+                        ImGui::TextUnformatted( s_warning );
+                    }
+                    ImGui::PopTextWrapPos();
+                    ImGui::Separator();
+
+                    const bool cancelled = Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) || ImGui::IsKeyPressed( ImGuiKey_Escape );
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled( s_nameProblem != nullptr );
+                    const bool pressedEnter = ImGui::IsKeyPressed( ImGuiKey_Enter, false ) || ImGui::IsKeyPressed( ImGuiKey_KeypadEnter, false );
+                    const bool confirmed = (Util::ConfirmButton( "Save", ImVec2( 120, 0 ) ) || pressedEnter) && s_nameProblem == nullptr && !cancelled;
+                    ImGui::EndDisabled();
+                    if ( cancelled || confirmed )
                     {
                         ImGui::CloseCurrentPopup();
                         _saveSceneAsPopup = false;
-
-                        if ( const char* reason = SceneCopyNameBlockedReason( *_context.kernel().projectManager()->activeProject(), buf ) )
-                        {
-                            _errorMsg.append( reason );
-                        }
-                        else
-                        {
-                            const SceneEntry copy{ ._name = buf };
-                            saveAndDrawModalPopup( &copy );
-                        }
+                    }
+                    if ( confirmed )
+                    {
+                        const SceneEntry copy{ ._name = s_name };
+                        saveAndDrawModalPopup( &copy );
                     }
 
                     ImGui::EndPopup();
@@ -669,10 +680,15 @@ namespace Divide
             g_saveSceneParams._messages.enqueue( string{ msg } );
         };
 
-        const auto closeDialog = [this]( const bool success )
+        const SceneEntry sceneToOpen = copy != nullptr && _openSceneCopy ? *copy : SceneEntry{};
+        const auto closeDialog = [this, sceneToOpen]( const bool success )
         {
             Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), s_messages[success ? 1 : 2], Time::SecondsToMilliseconds<F32>( 6 ), !success );
             g_saveSceneParams._closePopup = true;
+            if ( success && !sceneToOpen._name.empty() )
+            {
+                Attorney::EditorGeneralWidget::switchScene( _context.editor(), sceneToOpen, false );
+            }
         };
 
         _savePopup = copy != nullptr ? _context.kernel().projectManager()->saveActiveSceneCopy( *copy, messageCbk, closeDialog )
