@@ -64,8 +64,7 @@ namespace Divide
         void updateTitleDragArea() const;
         [[nodiscard]] static ImVec4 FrameTimingColour( F32 elapsedMS, I16 frameRateLimit );
 
-        /// Runs with the next draw, for keyboard shortcuts
-        PROPERTY_RW( Command, queuedCommand, Command::NONE );
+        PROPERTY_RW( Command, queuedCommand, Command::NONE ); ///< Runs with the next draw, for keyboard shortcuts
 
     protected:
         void drawFileMenu(bool modifierPressed);

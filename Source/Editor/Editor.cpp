@@ -2365,6 +2365,12 @@ namespace Divide
         }
         if ( key._key == Input::KeyCode::KC_ESCAPE )
         {
+            // A drag of the gizmo or of a field still works on the selection
+            const ImGuiContext& imgui = *_imguiContexts[to_base( ImGuiContextType::Editor )];
+            if ( _gizmo->isUsing() || ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] ) )
+            {
+                return false;
+            }
             ProjectManager* projectManager = _context.kernel().projectManager().get();
             return projectManager->activeProject()->getActiveScene()->getCurrentSelection()._selectionCount > 0u &&
                    projectManager->resetSelection( 0, false );
