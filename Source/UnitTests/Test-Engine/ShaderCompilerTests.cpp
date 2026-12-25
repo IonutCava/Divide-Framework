@@ -2078,6 +2078,11 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             }
         )";
 
+        TerrainDescriptor terrain{};
+        terrain._textureLayers = 2u;
+        AddVariable( terrain, "red0_mat", "grass" );
+        AddVariable( terrain, "alpha1_mat", "mud" );
+
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
             for ( const bool mirrored : { false, true } )
@@ -2092,6 +2097,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 }
                 source += features;
                 source += BuildTerrainLayerReliefArray( TerrainDescriptor::LayerReliefs{}, 2u );
+                source += BuildTerrainChannelLookup( terrain );
                 source += HOST;
                 eastl::vector_set<U64> atoms;
                 Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );

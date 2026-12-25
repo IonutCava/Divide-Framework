@@ -272,6 +272,25 @@ namespace
         }
         return placementMaps;
     }
+
+    [[nodiscard]] FColour4 BlendMapWeights( const ImageTools::ImageData& image, const U16 x, const U16 y, const U16 mapSize )
+    {
+        // Sample positions inside a texel, per axis, so it averages the blend map texels it covers
+        constexpr std::array<F32, 2> taps{ 0.25f, 0.75f };
+        const vec3<U16>& imageSize = image.dimensions( 0u, 0u );
+        FColour4 weights{ 0.f, 0.f, 0.f, 0.f };
+        for ( const F32 tapY : taps )
+        {
+            for ( const F32 tapX : taps )
+            {
+                const I32 imageX = std::min( to_I32( (x + tapX) / mapSize * imageSize.width ), imageSize.width - 1 );
+                const I32 imageY = std::min( to_I32( (y + tapY) / mapSize * imageSize.height ), imageSize.height - 1 );
+                const UColour4 weight = image.getColour( imageX, imageY );
+                weights += FColour4{ to_F32( weight.r ), to_F32( weight.g ), to_F32( weight.b ), to_F32( weight.a ) };
+            }
+        }
+        return weights;
+    }
 }
 
 FColour4 TerrainLayerAverage( const std::span<const U8> rgba8 ) noexcept
@@ -411,6 +430,16 @@ bool Terrain::load( PlatformContext& context )
     for (U8 i = 0u; i < layerCount; ++i) {
         layerOffsetStr = Util::to_string(i);
         splatTextures.push_back(GetVariable( _descriptor, "blendMap" + layerOffsetStr));
+    }
+
+    vector<string> channelMaterials;
+    channelMaterials.reserve( layerCount * 4u );
+    for ( U8 i = 0u; i < layerCount; ++i )
+    {
+        for ( U8 channel = 0u; channel < 4u; ++channel )
+        {
+            channelMaterials.push_back( TerrainChannelMaterial( _descriptor, i, channel ) );
+        }
     }
 
     for ( const string& material : TerrainSliceMaterials( _descriptor ) )
@@ -832,7 +861,7 @@ bool Terrain::load( PlatformContext& context )
     setMaterialTemplate( terrainMaterialHandle, vertexFormat );
 
     TerrainMapImages maps{};
-    bakeGroundColourMap( context, maps, splatTextures, textures[to_base( TextureUsageType::ALBEDO_ROUGHNESS )] );
+    bakeGroundColourMap( context, maps, splatTextures, channelMaterials );
 
     if (!loadResources(context, maps))
     {
@@ -857,7 +886,7 @@ bool Terrain::unload()
 void Terrain::bakeGroundColourMap( PlatformContext& context,
                                    TerrainMapImages& maps,
                                    const std::span<const string> blendMaps,
-                                   const std::span<const ResourcePath> albedoLayers )
+                                   const std::span<const string> channelMaterials )
 {
     const auto fail = [this]( const std::string_view reason, const std::string_view file )
     {
@@ -879,34 +908,39 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
     }
 
     // The smallest copy of a layer gives the same average as the one the terrain draws
-    const ResourcePath layerLocations[] = { Paths::g_climatesLowResLocation, ClimatesLocation( context.config().terrain.textureQuality ) };
-    vector<FColour4> layerAverages;
-    layerAverages.reserve( albedoLayers.size() );
+    const U8 textureQuality = context.config().terrain.textureQuality;
+    const vector<string> materials = TerrainSliceMaterials( _descriptor );
+    vector<FColour4> materialAverages;
+    materialAverages.reserve( materials.size() );
     vector<U8> pixels;
-    for ( const ResourcePath& layer : albedoLayers )
+    for ( const string& material : materials )
     {
+        const ResourcePath layer = LayerTexture( textureQuality, material, "Albedo_roughness.png" );
+        const bool isLow = fileExists( Paths::g_climatesLowResLocation / layer );
+        const ResourcePath location = isLow ? Paths::g_climatesLowResLocation : ClimatesLocation( textureQuality );
         U16 width = 0u;
         U16 height = 0u;
-        bool loaded = false;
-        for ( const ResourcePath& location : layerLocations )
-        {
-            if ( fileExists( location / layer ) && ImageTools::LoadRGBA8( location, layer.string(), pixels, width, height ) )
-            {
-                loaded = true;
-                break;
-            }
-        }
-        if ( !loaded )
+        if ( !fileExists( location / layer ) || !ImageTools::LoadRGBA8( location, layer.string(), pixels, width, height ) )
         {
             fail( "cannot read albedo layer", layer.string() );
             return;
         }
-        layerAverages.push_back( TerrainLayerAverage( pixels ) );
+        materialAverages.push_back( TerrainLayerAverage( pixels ) );
+    }
+
+    vector<FColour4> layerAverages( channelMaterials.size() );
+    vector<F32> channelMask( channelMaterials.size(), 0.f );
+    for ( size_t i = 0u; i < channelMaterials.size(); ++i )
+    {
+        const auto it = std::ranges::find( materials, channelMaterials[i] );
+        if ( it != materials.end() )
+        {
+            layerAverages[i] = materialAverages[to_size( it - materials.begin() )];
+            channelMask[i] = 1.f;
+        }
     }
 
     constexpr U16 mapSize = Config::Terrain::GROUND_COLOUR_MAP_SIZE;
-    // Sample positions inside a texel, per axis, so it averages the blend map texels it covers
-    constexpr std::array<F32, 2> taps{ 0.25f, 0.75f };
     vector<U8> texels( to_size( mapSize ) * mapSize * 4u );
     vector<FColour4> blendWeights( blendImages.size() );
     for ( U16 y = 0u; y < mapSize; ++y )
@@ -915,20 +949,11 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         {
             for ( size_t i = 0u; i < blendImages.size(); ++i )
             {
-                const ImageTools::ImageData& image = *blendImages[i];
-                const vec3<U16>& imageSize = image.dimensions( 0u, 0u );
-                FColour4 weights{ 0.f, 0.f, 0.f, 0.f };
-                for ( const F32 tapY : taps )
+                blendWeights[i] = BlendMapWeights( *blendImages[i], x, y, mapSize );
+                for ( U8 channel = 0u; channel < 4u; ++channel )
                 {
-                    for ( const F32 tapX : taps )
-                    {
-                        const I32 imageX = std::min( to_I32( (x + tapX) / mapSize * imageSize.width ), imageSize.width - 1 );
-                        const I32 imageY = std::min( to_I32( (y + tapY) / mapSize * imageSize.height ), imageSize.height - 1 );
-                        const UColour4 weight = image.getColour( imageX, imageY );
-                        weights += FColour4{ to_F32( weight.r ), to_F32( weight.g ), to_F32( weight.b ), to_F32( weight.a ) };
-                    }
+                    blendWeights[i][channel] *= channelMask[i * 4u + channel];
                 }
-                blendWeights[i] = weights;
             }
 
             const UColour4 texel = TerrainGroundColourTexel( blendWeights, layerAverages );

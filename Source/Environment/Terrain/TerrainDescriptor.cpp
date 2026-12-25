@@ -11,16 +11,16 @@ namespace Divide
     {
         constexpr U8 g_minTerrainSideLength = 8u;
         constexpr std::array<const char*, 4> CHANNEL_NAMES = { "red", "green", "blue", "alpha" };
-
-        [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
-        {
-            return GetVariable( descriptor, Util::StringFormat( "{}{}_mat", CHANNEL_NAMES[channel], blendMap ) );
-        }
     }
 
 string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
 {
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
+}
+
+string TerrainChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
+{
+    return GetVariable( descriptor, Util::StringFormat( "{}{}_mat", CHANNEL_NAMES[channel], blendMap ) );
 }
 
 vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
@@ -30,7 +30,7 @@ vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
     {
         for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
         {
-            string material = ChannelMaterial( descriptor, blendMap, channel );
+            string material = TerrainChannelMaterial( descriptor, blendMap, channel );
             if ( !material.empty() && std::ranges::find( materials, material ) == materials.end() )
             {
                 materials.push_back( MOV( material ) );
@@ -51,7 +51,7 @@ string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor )
         std::array<U8, CHANNEL_NAMES.size()> painted{};
         for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
         {
-            const auto it = std::ranges::find( materials, ChannelMaterial( descriptor, blendMap, channel ) );
+            const auto it = std::ranges::find( materials, TerrainChannelMaterial( descriptor, blendMap, channel ) );
             if ( it != materials.end() )
             {
                 packed |= to_U32( it - materials.begin() ) << ( channel * 8u );
