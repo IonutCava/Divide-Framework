@@ -176,14 +176,13 @@ class Scene : public Resource, public PlatformContextComponent {
         struct DayNightData
         {
             // Largest members first to minimise padding.
-            std::tm _timeOfDay{};
+            SunClock _sunClock{};
             float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
             CloudDrift _cloudDrift{};
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
-            F32 _timeAccumulatorSec = 0.0f;
             F32 _timeAccumulatorHour = 0.0f;
             SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
