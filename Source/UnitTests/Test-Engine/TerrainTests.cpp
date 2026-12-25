@@ -8,8 +8,10 @@
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/renderClock.cmn"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
+#include "../../../Assets/Shaders/glsl/common/vegetationCanopy.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
 
+#include <glm/common.hpp>
 #include <sstream>
 
 namespace Divide
@@ -1960,6 +1962,264 @@ namespace Divide
         const BoundingBox bounds{ float3{ -3.f, -4.f, -2.f }, float3{ 1.f, 2.f, 6.f } };
         CHECK( VegetationTreeCullRadius( bounds ) == Catch::Approx( std::sqrt( 61.f ) ) );
         CHECK( VegetationTreeCullRadius( BoundingBox{ float3{ -1.f }, float3{ 1.f } } ) == Catch::Approx( std::sqrt( 3.f ) ) );
+    }
+
+    TEST_CASE( "Tree canopy sky visibility stays a fraction and never closes going up or out", "[vegetation]" )
+    {
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        const auto visibility = []( const F32 cullRadius, const F32 height, const F32 axisDistance, const F32 vertexHeight )
+        {
+            const F32 radius = TREE_CANOPY_RADIUS( cullRadius, height );
+            return TREE_CANOPY_VISIBILITY( TREE_CANOPY_CORE_DISTANCE( axisDistance / radius, TREE_CANOPY_RISE( vertexHeight / height ) ) );
+        };
+
+        struct Tree
+        {
+            F32 _cullRadius;
+            F32 _height;
+        };
+        // Broken content: a mesh that lies flat on the ground and one that hangs under its root have no height. The
+        // shaders still get one to divide by.
+        const BoundingBox flatBounds{ float3{ -4.f, 0.f, -3.f }, float3{ 3.f, 0.f, 5.f } };
+        const BoundingBox buriedBounds{ float3{ -4.f, -6.f, -3.f }, float3{ 3.f, -1.f, 5.f } };
+        const quatf upright{};
+        CHECK( VegetationTreeHeight( flatBounds, upright ) == 0.f );
+        CHECK( VegetationTreeHeight( buriedBounds, upright ) == 0.f );
+        const F32 flatReach = VegetationTreeCullRadius( flatBounds );
+        const F32 buriedReach = VegetationTreeCullRadius( buriedBounds );
+        const Tree flatTree{ flatReach, VegetationTreeShaderHeight( 0.f, flatReach ) };
+        const Tree buriedTree{ buriedReach, VegetationTreeShaderHeight( 0.f, buriedReach ) };
+        CHECK( flatTree._height > 0.f );
+        CHECK( buriedTree._height > 0.f );
+        // A mesh with a height of its own keeps it.
+        CHECK( VegetationTreeShaderHeight( 12.f, 15.f ) == 12.f );
+
+        // A wide canopy, a mesh with no width, a cull radius that falls short of the height, a tree a millimetre tall and
+        // the two without a height.
+        for ( const Tree& tree : { Tree{ 15.f, 12.f }, Tree{ 12.f, 12.f }, Tree{ 3.f, 12.f }, Tree{ 1.2e-3f, 1e-3f },
+                                   flatTree, buriedTree } )
+        {
+            const F32 radius = TREE_CANOPY_RADIUS( tree._cullRadius, tree._height );
+            CHECK( radius > 0.f );
+            // The lower trunk sees less sky than the crown.
+            const F32 lowerTrunk = visibility( tree._cullRadius, tree._height, 0.f, tree._height * 0.1f );
+            const F32 crown = visibility( tree._cullRadius, tree._height, 0.f, tree._height );
+            CHECK( lowerTrunk < crown );
+
+            // On the trunk axis and far outside the canopy, under the root and over the crown.
+            for ( const F32 axisRatio : { 0.f, 1e-4f, 1.f, 1000.f } )
+            {
+                for ( const F32 heightRatio : { -1.f, 0.f, 0.5f, 1.f, 2.f } )
+                {
+                    const F32 current = visibility( tree._cullRadius, tree._height, radius * axisRatio, tree._height * heightRatio );
+                    CHECK( std::isfinite( current ) );
+                    CHECK( current >= 0.f );
+                    CHECK( current <= 1.f );
+                }
+            }
+
+            // Moving out from the trunk or up the tree never loses sky.
+            for ( const F32 heightRatio : { 0.f, 0.3f, 0.6f, 0.9f } )
+            {
+                F32 previous = 0.f;
+                for ( I32 i = 0; i <= 12; ++i )
+                {
+                    const F32 current = visibility( tree._cullRadius, tree._height, radius * to_F32( i ) * 0.1f, tree._height * heightRatio );
+                    CHECK( current >= previous );
+                    previous = current;
+                }
+            }
+            for ( const F32 axisRatio : { 0.f, 0.4f, 0.8f } )
+            {
+                F32 previous = 0.f;
+                for ( I32 i = 0; i <= 10; ++i )
+                {
+                    const F32 current = visibility( tree._cullRadius, tree._height, radius * axisRatio, tree._height * to_F32( i ) * 0.1f );
+                    CHECK( current >= previous );
+                    previous = current;
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Tree wood is darkest at the root and closes again under the crown", "[vegetation]" )
+    {
+        using glm::mix;
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        const auto distance = []( const F32 axisRatio, const F32 heightRatio )
+        {
+            return TREE_CANOPY_CORE_DISTANCE( axisRatio, TREE_CANOPY_RISE( heightRatio ) );
+        };
+        const auto wood = [&distance]( const F32 axisRatio, const F32 heightRatio )
+        {
+            return TREE_WOOD_VISIBILITY( heightRatio, distance( axisRatio, heightRatio ) );
+        };
+
+        const F32 root = wood( 0.f, 0.f );
+        const F32 open = wood( 0.f, TREE_TRUNK_ROOT_END );
+        const F32 underCrown = wood( 0.f, TREE_CANOPY_CORE_HEIGHT );
+        CHECK( root > 0.f );
+        CHECK( root < underCrown );
+        CHECK( underCrown < open );
+        // Roots that run on under the ground are as dark as the ones that meet it
+        CHECK( wood( 0.f, -1.f ) == root );
+
+        // Opens from the root to the clear trunk, then closes up to the core
+        F32 previous = root;
+        for ( I32 i = 1; i <= 10; ++i )
+        {
+            const F32 current = wood( 0.f, TREE_TRUNK_ROOT_END * to_F32( i ) * 0.1f );
+            CHECK( current >= previous );
+            previous = current;
+        }
+        for ( I32 i = 1; i <= 10; ++i )
+        {
+            const F32 current = wood( 0.f, mix( TREE_TRUNK_ROOT_END, TREE_CANOPY_CORE_HEIGHT, to_F32( i ) * 0.1f ) );
+            CHECK( current <= previous );
+            previous = current;
+        }
+
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.05f, 0.3f, 0.5f, 0.8f, 1.f, 2.f } )
+        {
+            for ( const F32 axisRatio : { 0.f, 0.2f, 0.5f, 1.f, 1000.f } )
+            {
+                const F32 current = wood( axisRatio, heightRatio );
+                CHECK( std::isfinite( current ) );
+                CHECK( current > 0.f );
+                CHECK( current <= 1.f );
+                // Limbs that have left the trunk share the visibility of the leaves they carry
+                const F32 coreDistance = distance( axisRatio, heightRatio );
+                if ( coreDistance >= TREE_TRUNK_END )
+                {
+                    CHECK( current == Catch::Approx( TREE_CANOPY_VISIBILITY( coreDistance ) ) );
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Tree canopy direction faces up at the crown, down at the root and away from the trunk", "[vegetation]" )
+    {
+        using glm::mix;
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        CHECK( TREE_CANOPY_DIRECTION_UP( 1.f ) > 0.f );
+        CHECK( TREE_CANOPY_DIRECTION_UP( 0.f ) < 0.f );
+        // Going up never turns the direction down, under the root and over the crown included.
+        F32 previousUp = TREE_CANOPY_DIRECTION_UP( -1.f );
+        CHECK( std::isfinite( previousUp ) );
+        for ( I32 i = -9; i <= 20; ++i )
+        {
+            const F32 up = TREE_CANOPY_DIRECTION_UP( to_F32( i ) * 0.1f );
+            CHECK( std::isfinite( up ) );
+            CHECK( up > previousUp );
+            previousUp = up;
+        }
+
+        // The direction leaves the trunk on the side the leaf is on and has no sideways part on the axis.
+        CHECK( TREE_CANOPY_DIRECTION_OUT( 0.f ) == 0.f );
+        for ( const F32 axisOffset : { 1e-4f, 0.5f, 1.f, 1000.f } )
+        {
+            CHECK( std::isfinite( TREE_CANOPY_DIRECTION_OUT( axisOffset ) ) );
+            CHECK( TREE_CANOPY_DIRECTION_OUT( axisOffset ) > 0.f );
+            CHECK( TREE_CANOPY_DIRECTION_OUT( -axisOffset ) == -TREE_CANOPY_DIRECTION_OUT( axisOffset ) );
+        }
+
+        // The trunk under the core keeps its own normal down to the root. Moving out or up never hands the normal back,
+        // and the crown has given some of it up.
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.25f, TREE_CANOPY_CORE_HEIGHT } )
+        {
+            CHECK( TREE_CANOPY_NORMAL_OWN_SHARE( TREE_CANOPY_CORE_DISTANCE( 0.f, TREE_CANOPY_RISE( heightRatio ) ) ) == 1.f );
+        }
+        CHECK( TREE_CANOPY_NORMAL_OWN_SHARE( TREE_CANOPY_CORE_DISTANCE( 0.f, TREE_CANOPY_RISE( 1.f ) ) ) < 1.f );
+        for ( const F32 heightRatio : { 0.f, 0.6f, 2.f } )
+        {
+            F32 previousShare = 1.f;
+            for ( I32 i = 0; i <= 30; ++i )
+            {
+                const F32 share = TREE_CANOPY_NORMAL_OWN_SHARE( TREE_CANOPY_CORE_DISTANCE( to_F32( i ) * 0.1f, TREE_CANOPY_RISE( heightRatio ) ) );
+                CHECK( std::isfinite( share ) );
+                CHECK( share <= previousShare );
+                CHECK( share >= 0.f );
+                previousShare = share;
+            }
+        }
+
+        // A card's own normal counts on the canopy's side, so the blend of the two never cancels: it keeps at least half
+        // its length whichever way the card faces. Trunk geometry keeps all of its own normal and is never turned.
+        for ( I32 i = -20; i <= 20; ++i )
+        {
+            const F32 alignment = to_F32( i ) * 0.05f;
+            CHECK_FALSE( TREE_CANOPY_NORMAL_TURNS( alignment, 1.f ) );
+            for ( I32 j = 0; j <= 20; ++j )
+            {
+                const F32 ownShare = to_F32( j ) * 0.05f;
+                const F32 turned = TREE_CANOPY_NORMAL_TURNS( alignment, ownShare ) ? -alignment : alignment;
+                const F32 lengthSq = ( 1.f - ownShare ) * ( 1.f - ownShare ) + ownShare * ownShare + 2.f * ownShare * ( 1.f - ownShare ) * turned;
+                CHECK( lengthSq >= 0.25f );
+            }
+        }
+        // A leaf that takes most of the canopy's direction sides with it whenever it faces away.
+        for ( const F32 ownShare : { 0.f, 0.25f, 0.5f } )
+        {
+            CHECK( TREE_CANOPY_NORMAL_TURNS( -1.f, ownShare ) );
+            CHECK( TREE_CANOPY_NORMAL_TURNS( -0.01f, ownShare ) );
+            CHECK_FALSE( TREE_CANOPY_NORMAL_TURNS( 0.f, ownShare ) );
+            CHECK_FALSE( TREE_CANOPY_NORMAL_TURNS( 1.f, ownShare ) );
+        }
+    }
+
+    TEST_CASE( "Tree leaves pass light on from the crown and none from the trunk under the core", "[vegetation]" )
+    {
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        const auto transmission = []( const F32 axisRatio, const F32 heightRatio )
+        {
+            return TREE_LEAF_TRANSMISSION( TREE_CANOPY_CORE_DISTANCE( axisRatio, TREE_CANOPY_RISE( heightRatio ) ) );
+        };
+
+        // Trunk geometry in the leaf material is wood down to the root.
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.25f, TREE_CANOPY_CORE_HEIGHT } )
+        {
+            CHECK( transmission( 0.f, heightRatio ) == 0.f );
+        }
+        CHECK( transmission( 0.f, 1.f ) > 0.f );
+        CHECK( transmission( 1.f, 0.f ) > 0.f );
+
+        // The share is a fraction of the light and never falls going out from the trunk or up the tree.
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.6f, 2.f } )
+        {
+            F32 previous = 0.f;
+            for ( I32 i = 0; i <= 30; ++i )
+            {
+                const F32 current = transmission( to_F32( i ) * 0.1f, heightRatio );
+                CHECK( std::isfinite( current ) );
+                CHECK( current >= previous );
+                CHECK( current <= 1.f );
+                previous = current;
+            }
+        }
+        for ( const F32 axisRatio : { 0.f, 0.4f, 1000.f } )
+        {
+            F32 previous = 0.f;
+            for ( I32 i = -10; i <= 20; ++i )
+            {
+                const F32 current = transmission( axisRatio, to_F32( i ) * 0.1f );
+                CHECK( std::isfinite( current ) );
+                CHECK( current >= previous );
+                CHECK( current <= 1.f );
+                previous = current;
+            }
+        }
     }
 
     TEST_CASE( "Placed trees keep their authored pose upright under any spin", "[vegetation]" )
