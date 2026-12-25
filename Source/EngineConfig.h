@@ -770,6 +770,8 @@ namespace Networking {
     constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
     /// A server refuses further connections until one closes
     constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
+    /// How long a peer may take to finish a graceful disconnect before its connection is closed anyway
+    constexpr U32 GRACEFUL_CLOSE_TIMEOUT_MS = 10'000u;
 } // namespace Networking
 
 namespace Scripting {
