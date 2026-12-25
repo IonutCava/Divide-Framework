@@ -493,6 +493,8 @@ namespace Divide
             auto& ceguiSystem = CEGUI::System::getSingleton();
             ceguiSystem.injectTimePulse( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
             ceguiSystem.getDefaultGUIContext().injectTimePulse( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
+
+            parent().platformContext().app().windowManager().requestTextInput( InputConsumerType::GUI, _ceguiInput.isEditBoxFocused() );
         }
 
         if ( _console )
@@ -844,6 +846,8 @@ namespace Divide
 
             if ( _ceguiRenderer != nullptr )
             {
+                parent().platformContext().app().windowManager().requestTextInput( InputConsumerType::GUI, false );
+
                 try
                 {
                     CEGUI::System::destroy();
@@ -902,6 +906,11 @@ namespace Divide
         }
     }
 
+    void GUI::releaseEditBoxFocus()
+    {
+        _ceguiInput.releaseEditBoxFocus();
+    }
+
     bool GUI::onKeyInternal( Input::KeyEvent& argInOut)
     {
         return _ceguiInput.onKey(argInOut);
@@ -925,6 +934,11 @@ namespace Divide
             auto ret = _ceguiInput.onMouseButton( argInOut );
             DIVIDE_UNUSED( ret );
         }
+    }
+
+    bool GUI::onLockedOutKey( Input::KeyEvent& argInOut )
+    {
+        return _ceguiInput.onLockedOutKey( argInOut );
     }
 
     bool GUI::onJoystickButtonInternal( Input::JoystickEvent& argInOut)
@@ -952,9 +966,9 @@ namespace Divide
         return _ceguiInput.onJoystickRemap(argInOut);
     }
 
-    bool GUI::onTextInputInternal( [[maybe_unused]] Input::TextInputEvent& argInOut)
+    bool GUI::onTextInputInternal( Input::TextInputEvent& argInOut)
     {
-        return false;
+        return _ceguiInput.onTextInput(argInOut);
     }
 
     bool GUI::onTextEditInternal( [[maybe_unused]] Input::TextEditEvent& argInOut)

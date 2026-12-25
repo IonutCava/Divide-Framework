@@ -1269,7 +1269,8 @@ namespace Divide
         {
             if constexpr( Config::Build::ENABLE_EDITOR )
             {
-                _context.gui().getConsole().setVisible( !_context.gui().getConsole().isVisible() );
+                const bool isKey = params._deviceType == Input::InputDeviceType::KEYBOARD;
+                _context.gui().getConsole().toggle( isKey ? static_cast<Input::KeyCode>( params._elementIndex ) : Input::KeyCode::KC_UNASSIGNED );
             }
         };
 

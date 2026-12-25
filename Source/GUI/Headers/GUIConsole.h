@@ -36,6 +36,7 @@
 constexpr size_t CEGUI_MAX_INPUT_HISTORY = 5;
 
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Platform/Input/Headers/Input.h"
 
 namespace CEGUI {
     class FormattedListboxTextItem;
@@ -55,6 +56,8 @@ class GUIConsole final : public PlatformContextComponent {
     ~GUIConsole() override;
 
     void setVisible(bool visible);
+    void toggle(Input::KeyCode key);
+    [[nodiscard]] bool closesWith(Input::KeyCode key) const;
     bool isVisible() const;
 
     void update(U64 deltaTimeUS);
@@ -83,11 +86,10 @@ class GUIConsole final : public PlatformContextComponent {
     CEGUI::Listbox* _outputWindow;
     std::unique_ptr<GUIConsoleCommandParser> _cmdParser;
     CEGUI::Window* _consoleWindow;
-    /// Used to check the text we are typing so that we don't close the console
-    /// in the middle of a sentence/command
-    CEGUI::String _inputBuffer;
+    CEGUI::String _inputBuffer; // the command being typed
     std::deque<CEGUI::String> _inputHistory;
     I16 _inputHistoryIndex;
+    Input::KeyCode _toggleKey{ Input::KeyCode::KC_UNASSIGNED };
     
     moodycamel::ConcurrentQueue<Console::OutputEntry> _outputBuffer;
 

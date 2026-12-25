@@ -1737,7 +1737,16 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onKey(argInOut))
+        if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
+        {
+            if ( inputConsumer._ptr->processInput() && inputConsumer._ptr->onLockedOutKey( argInOut ) )
+            {
+                return true;
+            }
+            continue;
+        }
+
+        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onKey(argInOut))
         {
             return true;
         }

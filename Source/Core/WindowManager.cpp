@@ -987,6 +987,21 @@ bool WindowManager::IsRelativeMouseMode(const DisplayWindow* window) noexcept
     return SDL_GetWindowRelativeMouseMode(window->getRawWindow());
 }
 
+void WindowManager::requestTextInput(const InputConsumerType consumer, const bool state)
+{
+    U32 windowID = 0u;
+    if (state)
+    {
+        const DisplayWindow* focusedWindow = getFocusedWindow();
+        windowID = (focusedWindow != nullptr ? focusedWindow : mainWindow())->windowID();
+    }
+
+    _textInputRequests.update(consumer, windowID, [this](const U32 targetID, const bool targetState, const bool logFailure)
+    {
+        return SetTextInput(getWindowByID(targetID), targetState, logFailure);
+    });
+}
+
 bool WindowManager::SetTextInput(const DisplayWindow* window, const bool state, const bool logFailure) noexcept
 {
     SDL_Window* rawWindow = window != nullptr ? window->getRawWindow() : nullptr;

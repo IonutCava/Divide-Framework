@@ -34,6 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_CORE_WINDOW_MANAGER_H_
 
 #include "Core/Headers/DisplayManager.h"
+#include "Core/Headers/TextInputRequests.h"
 #include "Platform/Headers/DisplayWindow.h"
 #include "Utility/Headers/Colours.h"
 
@@ -122,10 +123,8 @@ public:
 
     static void ToggleRelativeMouseMode(const DisplayWindow* window, bool state) noexcept;
     static bool IsRelativeMouseMode(const DisplayWindow* window) noexcept;
-    /// Typed characters arrive as text events only while text input is on for the window. On some platforms this also
-    /// shows a screen keyboard or an input method, so keep it on only while a text field has focus.
-    /// Returns false if SDL refused the change, logging why when logFailure is set. Stopping on a missing window succeeds.
-    [[nodiscard]] static bool SetTextInput(const DisplayWindow* window, bool state, bool logFailure) noexcept;
+    /// Can show a screen keyboard. Call it every frame: that follows focus changes and retries what SDL refused.
+    void requestTextInput(InputConsumerType consumer, bool state);
 
     static bool SetCursorPosition(const DisplayWindow* window, I32 x, I32 y) noexcept;
     static void SnapCursorToCenter(const DisplayWindow* window);
@@ -172,6 +171,8 @@ protected:
 
     static void DestroyAPISettings(DisplayWindow* window) noexcept;
 
+    [[nodiscard]] static bool SetTextInput(const DisplayWindow* window, bool state, bool logFailure) noexcept;
+
 protected:
     I64 _mainWindowGUID{ -1 };
     std::pair<vec2<U16>, bool> _resolutionChangeQueued;
@@ -183,7 +184,7 @@ protected:
     static SDL_Surface* s_windowIcon;
     eastl::stack<DisplayWindow*> _activeWindows;
     APISettings _apiSettings{};
-    
+    TextInputRequests _textInputRequests{};
 };
 
 struct WindowDescriptor

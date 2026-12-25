@@ -112,6 +112,7 @@ class GUI final : public GUIInterface,
         [[nodiscard]] CEGUI::Window* rootSheet() const noexcept { return _rootSheet; }
         [[nodiscard]] GUIMessageBox* getDefaultMessageBox() const noexcept { return _defaultMsgBox.get(); }
         void setCursorPosition( I32 x, I32 y );
+        void releaseEditBoxFocus();
         /// Provides direct access to the CEGUI context. Used by plugins  (e.g. GUIConsole, GUIInput, etc)
         [[nodiscard]] CEGUI::GUIContext* getCEGUIContext() noexcept;
         void showDebugCursor( bool state );
@@ -130,6 +131,7 @@ class GUI final : public GUIInterface,
          [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
          [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
          void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
+         [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
          [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
          [[nodiscard]] bool onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut) override;
          [[nodiscard]] bool onJoystickPovMovedInternal(Input::JoystickEvent& argInOut) override;

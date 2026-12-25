@@ -602,7 +602,7 @@ namespace Divide
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 key = 17u;
         CHECK_FALSE( routing.route(key, true, false) );
         CHECK_FALSE( routing.route(key, true, true) );
@@ -625,7 +625,7 @@ namespace Divide
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 owned = 17u;
         constexpr U8 forwarded = 18u;
         constexpr U8 game = 19u;
@@ -661,5 +661,26 @@ namespace Divide
         // Reopened with the keyboard captured: the repeat and the release still reach the game
         CHECK_FALSE( routing.route(owned, true, true) );
         CHECK_FALSE( routing.route(owned, false, true) );
+    }
+
+    TEST_CASE( "A key released while its consumer is locked out does not swallow the next press", "[gui][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 typed = 17u;
+        constexpr U8 game = 18u;
+
+        // Typed into an edit box and still held when a drag selection takes the input
+        CHECK( routing.route(typed, true, true) );
+        CHECK( routing.routeWhileClosed(typed, true) );
+        CHECK( routing.routeWhileClosed(typed, false) );
+
+        // After the drag, and with the box no longer focused, the next press and its release are the game's
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+
+        // Pressed during the drag: still the game's if an edit box gains focus before the release
+        CHECK_FALSE( routing.routeWhileClosed(game, true) );
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
     }
 }
