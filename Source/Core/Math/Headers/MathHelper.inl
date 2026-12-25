@@ -340,8 +340,8 @@ namespace Divide
 
     namespace Angle
     {
-        template <typename T> constexpr DEGREES<T> to_VerticalFoV(   const DEGREES<T> horizontalFoV, const D64 aspectRatio ) noexcept { return to_DEGREES<T>(RADIANS<T>(2 * std::atan( std::tan( to_RADIANS<T>( horizontalFoV ) * 0.5f ) ) / aspectRatio)); }
-        template <typename T> constexpr DEGREES<T> to_HorizontalFoV( const DEGREES<T> verticalFoV,   const D64 aspectRatio ) noexcept { return to_DEGREES<T>(RADIANS<T>(2 * std::atan( std::tan( to_RADIANS<T>( verticalFoV )   * 0.5f ) ) * aspectRatio)); }
+        template <typename T> constexpr DEGREES<T> to_VerticalFoV(   const DEGREES<T> horizontalFoV, const D64 aspectRatio ) noexcept { return to_DEGREES<T>(RADIANS<T>(2 * std::atan( std::tan( to_RADIANS<T>( horizontalFoV ) * 0.5f ) / aspectRatio ))); }
+        template <typename T> constexpr DEGREES<T> to_HorizontalFoV( const DEGREES<T> verticalFoV,   const D64 aspectRatio ) noexcept { return to_DEGREES<T>(RADIANS<T>(2 * std::atan( std::tan( to_RADIANS<T>( verticalFoV )   * 0.5f ) * aspectRatio ))); }
 
         template <typename T> inline       vec4<RADIANS<T>> to_RADIANS( const vec4<DEGREES<T>>& angle ) noexcept { return { to_RADIANS(angle.xyz), to_RADIANS(angle.w) }; }
         template <typename T> inline       vec3<RADIANS<T>> to_RADIANS( const vec3<DEGREES<T>>& angle ) noexcept { return { to_RADIANS(angle.xy),  to_RADIANS(angle.z) }; }
