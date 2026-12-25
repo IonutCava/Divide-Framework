@@ -1401,6 +1401,29 @@ namespace Divide
                     _context.sfx().setMusicEnabled( musicEnabled );
                 }
 
+                if ( ImGui::BeginMenu( "Parallax" ) )
+                {
+                    constexpr const char* NAMES[] = { "Off", "Low", "High" };
+                    for ( U8 tier = 0u; tier < std::size( NAMES ); ++tier )
+                    {
+                        if ( ImGui::MenuItem( NAMES[tier], nullptr, config.rendering.parallax.quality == tier ) )
+                        {
+                            if ( (config.rendering.parallax.quality == 0u) != (tier == 0u) )
+                            {
+                                // Display shaders compile parallax out while it is off
+                                Material::RecomputeShaders();
+                            }
+                            _context.config().rendering.parallax.quality = tier;
+                            _context.config().changed( true );
+                        }
+                    }
+                    if ( ImGui::MenuItem( "Directional self-shadowing", nullptr, &_context.config().rendering.parallax.selfShadow ) )
+                    {
+                        _context.config().changed( true );
+                    }
+                    ImGui::EndMenu();
+                }
+
                 if ( ImGui::BeginMenu( "MSAA" ) )
                 {
                     for ( U8 i = 0; 1 << i <= DisplayManager::MaxMSAASamples(); ++i )

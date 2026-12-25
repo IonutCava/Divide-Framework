@@ -117,11 +117,25 @@ struct GroundVariationSettings
     [[nodiscard]] float4 shaderValue() const noexcept { return float4{ 1.f / _patchSize, _dryness, _brightness, 0.f }; }
 };
 
+/// How a layer's height map carves its parallax relief.
+struct TerrainLayerRelief
+{
+    /// Depth of the deepest point, as a share of the base detail tile.
+    F32 _depth{ Config::Terrain::DEFAULT_RELIEF_DEPTH };
+    /// Heights at or below this value reach the full depth.
+    F32 _bottom{ 0.f };
+    /// Heights at or above this value lie on the terrain surface.
+    F32 _top{ 1.f };
+
+    bool operator==( const TerrainLayerRelief& ) const = default;
+};
+
 template<>
 struct PropertyDescriptor<Terrain>
 {
     using LayerDataEntry = std::array<float2, 4>;
     using LayerData = std::array<LayerDataEntry, 8>;
+    using LayerReliefs = std::array<std::array<TerrainLayerRelief, 4>, 8>;
     using GrassMaps = fixed_vector<GrassMapEntry, MAX_GRASS_MAP_LAYERS, false>;
     using GrassClutter = fixed_vector<GrassClutterEntry, MAX_GRASS_CLUTTER_CARDS, false>;
     using GrassBillboardSheen = std::array<GrassLayerSheen, MAX_GRASS_BILLBOARDS>;
@@ -134,6 +148,7 @@ struct PropertyDescriptor<Terrain>
     VegetationPlacementRules _vegetationPlacement{};
     GrassWindSettings    _grassWind{};
     TreeWindSettings     _treeWind{};
+    LayerReliefs         _layerReliefs{};
     LayerData            _layerDataEntries{};
     GroundVariationSettings _groundVariation{};
     /// The sheen of grassBillboard1 to grassBillboard4, whether or not the descriptor names them
@@ -212,6 +227,11 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] U32    MaxNodesPerStage( const TerrainDescriptor& descriptor ) noexcept;
 [[nodiscard]] U8     TileRingCount( const TerrainDescriptor& descriptor, const U8 index ) noexcept;
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
+/// The shader array with the depth, bottom and top of every channel in the first layerCount materials.
+[[nodiscard]] string BuildTerrainLayerReliefArray( const TerrainDescriptor::LayerReliefs& reliefs, U8 layerCount );
+
+/// Reads the relief attributes of a `<tileFactor>` element. Its depth is a share of the layer's own tile, so it follows the tile factors.
+[[nodiscard]] TerrainLayerRelief ReadTerrainLayerRelief( const XML::Node& layerData, float2 tileFactors, std::string_view descriptorPath );
 
 /// The ground material of every texture array slice, each listed once
 [[nodiscard]] vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor );

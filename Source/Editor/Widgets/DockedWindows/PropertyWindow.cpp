@@ -2656,6 +2656,50 @@ namespace Divide
             }
             { // Parallax
                 ImGui::Separator();
+                const BumpMethod current = material->properties().bumpMethod();
+                ImGui::BeginDisabled( readOnly );
+                const char* preview = current == BumpMethod::PARALLAX ? "Legacy parallax (normal only)"
+                                                                     : TypeUtil::BumpMethodToString( current );
+                if ( ImGui::BeginCombo( "Bump method", preview ) )
+                {
+                    for ( const BumpMethod method : { BumpMethod::NONE, BumpMethod::NORMAL, BumpMethod::PARALLAX_OCCLUSION } )
+                    {
+                        if ( ImGui::Selectable( TypeUtil::BumpMethodToString( method ), current == method ) && current != method )
+                        {
+                            RegisterUndo<I32, false>( _parent,                         //editor
+                                                      PushConstantType::INT,           //Type
+                                                      to_I32( current ),               //oldVal
+                                                      to_I32( method ),                //newVal
+                                                      "Bump method",                   //name
+                                                      [material]( const I32& value )   //dataSetter
+                                                      {
+                                                          material->properties().bumpMethod( static_cast<BumpMethod>( value ) );
+                                                      },
+                                                      undoOwnerGUID );                 //ownerGUID
+                            material->properties().bumpMethod( method );
+                            ret = true;
+                        }
+                    }
+                    ImGui::EndCombo();
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ret = ApplyAllButton( id, readOnly, *material, []( const Material& base, Material* instance )
+                {
+                    instance->properties().bumpMethod( base.properties().bumpMethod() );
+                } ) || ret;
+                const Handle<Texture> heightMap = material->getTexture( TextureSlot::HEIGHTMAP );
+                if ( heightMap != INVALID_HANDLE<Texture> )
+                {
+                    if ( ImGui::Button( "Preview height map" ) )
+                    {
+                        _previewTexture = heightMap;
+                    }
+                }
+                else if ( current == BumpMethod::PARALLAX_OCCLUSION )
+                {
+                    ImGui::TextDisabled( "No height map. Parallax is inactive." );
+                }
                 F32 parallax = material->properties().parallaxFactor();
                 EditorComponentField tempField = {};
                 tempField._name = "Parallax";
@@ -2663,7 +2707,7 @@ namespace Divide
                 tempField._type = EditorComponentFieldType::SLIDER_TYPE;
                 tempField._readOnly = readOnly;
                 tempField._data = &parallax;
-                tempField._range = { 0.0f, 1.0f };
+                tempField._range = { 0.0f, 0.2f };
                 tempField._undoOwnerGUID = undoOwnerGUID;
                 tempField._dataGetter = [material]( void* dataOut, [[maybe_unused]] void* user_data )
                 {
@@ -2681,6 +2725,45 @@ namespace Divide
                                 {
                                     matInstance->properties().parallaxFactor( baseMaterial.properties().parallaxFactor() );
                                 } );
+                ImGui::Separator();
+            }
+            {
+                using Setter = void ( Material::Properties::* )( bool ) noexcept;
+                const auto reliefOption = [this, material, readOnly, undoOwnerGUID, &ret, &id]( const char* label, bool enabled, Setter set )
+                {
+                    ImGui::PushID( label );
+                    ImGui::BeginDisabled( readOnly );
+                    if ( ImGui::Checkbox( label, &enabled ) )
+                    {
+                        RegisterUndo<bool, false>( _parent,                            //editor
+                                                   PushConstantType::BOOL,             //Type
+                                                   !enabled,                           //oldVal
+                                                   enabled,                            //newVal
+                                                   label,                              //name
+                                                   [material, set]( const bool& value )//dataSetter
+                                                   {
+                                                       ( material->properties().*set )( value );
+                                                   },
+                                                   undoOwnerGUID );                    //ownerGUID
+                        ( material->properties().*set )( enabled );
+                        ret = true;
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::SameLine();
+                    ret = ApplyAllButton( id, readOnly, *material, [set, enabled]( const Material&, Material* instance )
+                    {
+                        ( instance->properties().*set )( enabled );
+                    } ) || ret;
+                    ImGui::PopID();
+                };
+                reliefOption( "Directional parallax shadows", material->properties().parallaxSelfShadow(),
+                              &Material::Properties::parallaxSelfShadow );
+                reliefOption( "Parallax depth offset", material->properties().parallaxDepthOffset(),
+                              &Material::Properties::parallaxDepthOffset );
+                reliefOption( "Clip parallax at UV edges", material->properties().parallaxClipUV(),
+                              &Material::Properties::parallaxClipUV );
+                reliefOption( "Clip curved silhouettes", material->properties().parallaxCurvature(),
+                              &Material::Properties::parallaxCurvature );
                 ImGui::Separator();
             }
             { // Imported factors: glTF normal scale, occlusion strength, alpha cutoff, transmission, specular and IOR

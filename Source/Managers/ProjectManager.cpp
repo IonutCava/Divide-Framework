@@ -922,7 +922,12 @@ namespace Divide
             // The ground in the sky light is lit by the sun
             SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
         }
-        sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
+        const auto& parallax = parent().platformContext().config().rendering.parallax;
+        sceneData->appData( _elapsedGameTimeMS,
+                            _elapsedAppTimeMS,
+                            gfx.materialDebugFlag(),
+                            parallax.quality,
+                            parallax.selfShadow );
 
         const SceneRenderState& renderState = activeScene->state()->renderState();
         FogDetails fog = renderState.fogDetails();

@@ -153,6 +153,8 @@ public:
     void clearSceneFade(I64 sceneGUID);
 
     [[nodiscard]] static const char* FilterName(FilterType filter) noexcept;
+    /// True while an enabled screen-space filter reads the display pre-pass normals. Material shaders specialise on it.
+    [[nodiscard]] static bool ReadsSceneNormals(const Configuration& config) noexcept;
 
     // Use this to change various PostFX settings that depend on the time of day (e.g. exterior cube reflections, LUT correction, etc)
     PROPERTY_RW(bool, isDayTime, true);

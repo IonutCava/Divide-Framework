@@ -715,6 +715,95 @@ namespace Divide
         CHECK_FALSE( data.hashSourceFiles( unreadable ) );
     }
 
+    TEST_CASE( "Assimp displacement selects relief without reinterpreting OBJ bump maps", "[mesh_import][materials][parallax]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath root = getTemporaryDirectory() / ResourcePath{ "divide-relief-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( root ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removed = removeDirectory( root );
+            DIVIDE_UNUSED( removed );
+        };
+        REQUIRE( writeFile( root, "relief.png", "data", 4u, FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( root, "bump.png", "data", 4u, FileType::BINARY ) == FileError::NONE );
+
+        aiScene scene{};
+        auto* mat = new aiMaterial{};
+        scene.mMaterials = new aiMaterial*[1]{ mat };
+        scene.mNumMaterials = 1u;
+        const F32 strength = 0.875f;
+        REQUIRE( mat->AddProperty( &strength, 1u, AI_MATKEY_BUMPSCALING ) == AI_SUCCESS );
+        const auto addMap = [mat]( aiTextureType type, const char* name )
+        {
+            const aiString file{ name };
+            REQUIRE( mat->AddProperty( &file, AI_MATKEY_TEXTURE( type, 0 ) ) == AI_SUCCESS );
+        };
+        BumpMethod expected = BumpMethod::PARALLAX_OCCLUSION;
+        const char* height = "relief.png";
+        const char* normal = "";
+        SECTION( "Displacement alone" )
+        {
+            addMap( aiTextureType_DISPLACEMENT, height );
+        }
+        SECTION( "OBJ map_bump alone" )
+        {
+            addMap( aiTextureType_HEIGHT, "bump.png" );
+            expected = BumpMethod::NORMAL;
+            normal = "bump.png";
+            height = "";
+        }
+        SECTION( "An unresolved normal leaves the OBJ bump fallback intact" )
+        {
+            addMap( aiTextureType_NORMALS, "missing-divide-normal.png" );
+            normal = "bump.png";
+            addMap( aiTextureType_HEIGHT, normal );
+            expected = BumpMethod::NORMAL;
+            height = "";
+        }
+        SECTION( "A separate normal disambiguates height" )
+        {
+            normal = "bump.png";
+            addMap( aiTextureType_NORMALS, normal );
+            addMap( aiTextureType_HEIGHT, height );
+        }
+        SECTION( "Explicit displacement takes precedence" )
+        {
+            normal = "bump.png";
+            addMap( aiTextureType_NORMAL_CAMERA, normal );
+            addMap( aiTextureType_HEIGHT, normal );
+            addMap( aiTextureType_DISPLACEMENT, height );
+        }
+        SECTION( "Missing displacement leaves relief disabled" )
+        {
+            addMap( aiTextureType_DISPLACEMENT, "missing-divide-relief.png" );
+            height = "";
+            expected = BumpMethod::NONE;
+        }
+
+        Import::MaterialData imported{};
+        DVDConverter::detail::TextureSearch search{ ._modelDirectory = root };
+        DVDConverter::detail::LoadSubMeshMaterial( imported,              //material
+                                                   &scene,                //source
+                                                   search,                //textureSearch
+                                                   0u,                    //materialIndex
+                                                   "relief",              //materialName
+                                                   GeometryFormat::OBJ,   //format
+                                                   true );                //convertHeightToBumpMap
+        ByteBuffer bytes;
+        REQUIRE( imported.serialize( bytes ) );
+        Import::MaterialData restored{};
+        REQUIRE( restored.deserialize( bytes ) );
+        CHECK( restored.bumpMethod() == expected );
+        CHECK( restored.parallaxFactor() == 0.05f );
+        const auto& map = restored._textures[to_base( TextureSlot::HEIGHTMAP )];
+        CHECK( std::string_view{ map.textureName().c_str() } == height );
+        CHECK_FALSE( map.srgb() );
+        CHECK( std::string_view{ restored._textures[to_base( TextureSlot::NORMALMAP )].textureName().c_str() } == normal );
+    }
+
     TEST_CASE( "Texture fallback probes record missed higher-priority paths", "[mesh_import][cooked_assets]" )
     {
         platformInitRunListener::PlatformInit();

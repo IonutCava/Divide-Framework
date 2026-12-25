@@ -120,7 +120,10 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_GRID, std430)  COMP_ONLY_W buffer
 #define DecalCount(G)      ((G)._decals & ~DECAL_OVERFLOW_BIT)
 #define DecalOverflowed(G) (((G)._decals & DECAL_OVERFLOW_BIT) != 0u)
 // Each cluster's decal slice follows the light index region of the stage's index buffer
-#define DecalSliceStart(CLUSTER) ((CLUSTERS_X * CLUSTERS_Y * CLUSTERS_Z) * MAX_LIGHTS_PER_CLUSTER + (CLUSTER) * MAX_DECALS_PER_CLUSTER)
+#define DECAL_SLICE_STRIDE (MAX_DECALS_PER_CLUSTER + 2 * DECAL_SUBTILES)
+#define DecalSliceStart(CLUSTER) ((CLUSTERS_X * CLUSTERS_Y * CLUSTERS_Z) * MAX_LIGHTS_PER_CLUSTER + (CLUSTER) * DECAL_SLICE_STRIDE)
+#define DecalColumns(START) ((START) + MAX_DECALS_PER_CLUSTER)
+#define DecalRows(START) (DecalColumns(START) + DECAL_SUBTILES)
 
 struct VolumeTileAABB
 {

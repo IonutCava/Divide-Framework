@@ -85,8 +85,6 @@
 		<textureQuality>1</textureQuality>
 		<!-- higher => better (less tilling, more parallax effects, etc) -->
 		<detailLevel>2</detailLevel>
-		<!-- higher => better -->
-		<parallaxMode>0</parallaxMode>
 		<!-- The following debug settings work in cascade mode. The topmost enabled option is the only one considered-->
 		<wireframe>false</wireframe>
 		<showNormals>false</showNormals>
@@ -95,6 +93,10 @@
 		<showBlendMap>false</showBlendMap>
 	</terrain>
 	<rendering>
+		<parallax>
+			<!-- Display mesh and terrain relief. 0 off, 1 low, 2 high. -->
+			<quality>0</quality>
+		</parallax>
 		<MSAASamples>4</MSAASamples>
 		<maxAnisotropicFilteringLevel>16</maxAnisotropicFilteringLevel>
 		<!-- Environment probe resolution. Clamped between 16 and 4096 and rounded to a power of 2 -->
@@ -112,7 +114,6 @@
 			<enabled>true</enabled>
 			<decalsPerCluster>32</decalsPerCluster>
 			<visibleCap>1024</visibleCap>
-			<parallaxQuality>2</parallaxQuality>
 		</decals>
 		<enableFog>true</enableFog>
 		<fogDensity>0.0700000003</fogDensity>

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/Texture.h"
+#include "Core/Headers/RenderSmokeTest.h"
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/DisplayManager.h"
@@ -479,6 +480,10 @@ namespace Divide
         const bool exists = fileExists( path / name );
         if ( !exists || !loadLayer( path, name ) )
         {
+            if ( _descriptor._textureOptions._outputFormat == ImageTools::ImageOutputFormat::BC4 )
+            {
+                RenderSmokeTest::RecordBC4LoadFailure();
+            }
             if ( fileData.layerCount() > 0 )
             {
                 if ( !exists )

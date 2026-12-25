@@ -1455,7 +1455,7 @@ namespace Divide
                 {
                     continue;
                 }
-                const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
+                const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance(), stagePass._stage );
                 DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                 if ( !queueParams.includes( binType ) )
                 {
@@ -2022,7 +2022,7 @@ namespace Divide
                 const RenderingComponent* rComp = node._node->get<RenderingComponent>();
                 if ( rComp != nullptr )
                 {
-                    const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
+                    const RenderBinType binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance(), stagePass._stage );
                     DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                     if ( !RenderQueue::PopulateQueueParams::RequiresMaterialForPreparation(
                              stagePass, binType, rComp->drawState( stagePass ) ) )
@@ -2233,6 +2233,14 @@ namespace Divide
         const bool hasAlphaTestedNodes = !preparedQueue.getBin( RenderBinType::ALPHA_TESTED ).empty();
         const bool hasTranslucentNodes = !preparedQueue.getBin( RenderBinType::TRANSLUCENT ).empty();
 
+        // Display normals and roughness consume the same clustered decal lists as forward shading.
+        _context.getRenderer().prepareLighting( _stage,                                            //stage
+                                                { 0, 0, target->getWidth(), target->getHeight() }, //viewport
+                                                camSnapshot,                                       //cameraSnapshot
+                                                _lightDataBinding,                                 //lightData
+                                                bufferInOut,                                       //bufferInOut
+                                                independentView );                                 //independentView
+
 #   pragma region PRE_PASS
         // We need the pass to be PRE_PASS even if we skip the prePass draw stage as it is the default state subsequent operations expect
         params._stagePass._passType = RenderPassType::PRE_PASS;
@@ -2254,10 +2262,6 @@ namespace Divide
             // This also renders into our HiZ texture that we may want to use later in PostFX
             occlusionPass( *prepared._commandBuffer, camSnapshot, prepared._visibleNodeCount, params._target, params._targetHIZ, bufferInOut );
         }
-#   pragma endregion
-
-#   pragma region LIGHT_PASS
-        _context.getRenderer().prepareLighting( _stage, { 0, 0, target->getWidth(), target->getHeight() }, camSnapshot, _lightDataBinding, bufferInOut, independentView );
 #   pragma endregion
 
 #   pragma region MAIN_PASS
