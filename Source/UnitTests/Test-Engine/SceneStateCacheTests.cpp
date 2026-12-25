@@ -13,6 +13,7 @@
 #include "Graphs/Headers/SceneStateCache.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
@@ -70,16 +71,41 @@ namespace Divide
                 CHECK( state.bufferEmpty() );
             }
 
-            [[nodiscard]] I32 state( const NodePath path )
+            [[nodiscard]] SceneGraphNode& node( const NodePath path )
             {
-                const SceneGraphNode* node = graph().getRoot();
+                SceneGraphNode* node = graph().getRoot();
                 for ( const size_t index : path )
                 {
                     REQUIRE( index < node->getChildren()._data.size() );
                     node = node->getChildren()._data[index];
                 }
-                return to_I32( TransformComponentTestAccess::PendingLocalValues( *node->get<TransformComponent>() )._translation.x );
+                return *node;
             }
+
+            [[nodiscard]] I32 state( const NodePath path )
+            {
+                return to_I32( TransformComponentTestAccess::PendingLocalValues( *node( path ).get<TransformComponent>() )._translation.x );
+            }
+
+            /// Edits the node and applies the edit like the next frame does
+            void edit( const NodePath path, const I32 value )
+            {
+                TransformComponent& transform = *node( path ).get<TransformComponent>();
+                TransformValues values{};
+                values._translation.x = to_F32( value );
+                TransformComponentTestAccess::Edit( transform, values );
+                TransformComponentTestAccess::ResolvePendingValues( transform );
+            }
+
+            void remove( const NodePath path )
+            {
+                SceneGraphNode* removed = &node( path );
+                REQUIRE( removed->parent()->removeChildNode( removed, false, false ) );
+                graph().destroySceneGraphNode( removed );
+                REQUIRE( removed == nullptr );
+            }
+
+            [[nodiscard]] Scene& scene() noexcept { return _scene; }
 
           private:
             [[nodiscard]] SceneGraph& graph() const { return *_scene.sceneGraph(); }
@@ -151,9 +177,130 @@ namespace Divide
                 ResourceCache::OnFrameStart();
             };
 
-            Project project{ *kernel.projectManager(), ProjectID{ ._name = "SceneStateCacheTest" } };
-            body( context, project );
+            ProjectManager& manager = *kernel.projectManager();
+            Attorney::ProjectManagerTestAccess::SetProject( manager, std::make_unique<Project>( manager, ProjectID{ ._name = "SceneStateCacheTest" } ) );
+            SCOPE_EXIT
+            {
+                Attorney::ProjectManagerTestAccess::SetProject( manager, nullptr );
+            };
+            body( context, *manager.activeProject() );
         }
+
+        /// Keeps the files and the saved states of the test project in a temporary folder and saves scenes on a worker thread
+        class SceneFiles
+        {
+          public:
+            using ManagerAccess = Attorney::ProjectManagerTestAccess;
+
+            SceneFiles( PlatformContext& context, Project& project )
+                : _manager( project.parent() )
+                , _pool( context.taskPool( TaskPoolType::LOW_PRIORITY ) )
+                , _projectsLocation( Paths::g_projectsLocation )
+                , _saveLocation( Paths::g_saveLocation )
+                , _folder( getTemporaryDirectory() / ( "divide-scene-files-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) ) )
+            {
+                Paths::g_projectsLocation = _folder / "Projects";
+                Paths::g_saveLocation     = _folder / "Saves";
+                Attorney::KernelTestAccess::EnableUserData( context.kernel() );
+                DIVIDE_UNUSED( _pool.init( 1u ) );
+            }
+
+            ~SceneFiles()
+            {
+                ManagerAccess::WaitForSave( _manager );
+                _pool.shutdown();
+                Paths::g_projectsLocation = _projectsLocation;
+                Paths::g_saveLocation     = _saveLocation;
+                const FileError removeError = removeDirectory( _folder );
+                DIVIDE_UNUSED( removeError );
+            }
+
+            SceneFiles( const SceneFiles& ) = delete;
+            SceneFiles& operator=( const SceneFiles& ) = delete;
+
+            /// Saves the scene, or its state like an autosave, and returns whether every file was written
+            [[nodiscard]] bool save( TestScene& scene, const bool toCache = false )
+            {
+                bool written = false;
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                REQUIRE( _manager.saveActiveScene( toCache, true, {}, [&written]( const bool result ) { written = result; } ) );
+                ManagerAccess::WaitForSave( _manager );
+                return written;
+            }
+
+            /// Starts to save the scene. The write is held up before the file of every node
+            void startSlowSave( TestScene& scene )
+            {
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                REQUIRE( _manager.saveActiveScene( false, true, []( const std::string_view message )
+                {
+                    if ( message.starts_with( "Saving node" ) )
+                    {
+                        std::this_thread::sleep_for( std::chrono::milliseconds( 250 ) );
+                    }
+                }, {} ) );
+            }
+
+            /// Saves the state like quitting does and returns whether it was saved
+            [[nodiscard]] bool saveOnQuit( TestScene& scene )
+            {
+                bool written = false;
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                const bool started = _manager.saveActiveScene( true, false, {}, [&written]( const bool result ) { written = result; } );
+                ManagerAccess::WaitForSave( _manager );
+                return started && written;
+            }
+
+            [[nodiscard]] bool saveNode( TestScene& scene, const NodePath path )
+            {
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                return ManagerAccess::SaveNode( _manager, scene.node( path ) );
+            }
+
+            void loadNode( TestScene& scene, const NodePath path )
+            {
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                REQUIRE( ManagerAccess::LoadNode( _manager, scene.node( path ) ) );
+            }
+
+            /// Does what the end of a frame does after a save. The program can stop at any time after that
+            void endFrame( TestScene& scene )
+            {
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                ManagerAccess::SaveQueuedState( _manager );
+            }
+
+            void waitForSave() { ManagerAccess::WaitForSave( _manager ); }
+
+            /// Asks the file system. Both nodes must have been saved
+            [[nodiscard]] static bool haveOneFile( TestScene& scene, const NodePath lhs, const NodePath rhs )
+            {
+                const ResourcePath nodes = Scene::GetSceneFullPath( scene.scene() ) / Paths::g_nodesSaveLocation;
+                return pathsAreEquivalent( nodes / ( scene.node( lhs ).saveFileName() + ".xml" ),
+                                           nodes / ( scene.node( rhs ).saveFileName() + ".xml" ) );
+            }
+
+            /// Runs body while the file of the node cannot be written. The file keeps its content
+            template<typename Body>
+            void whileBlocked( TestScene& scene, const NodePath path, Body&& body )
+            {
+                const ResourcePath nodes = Scene::GetSceneFullPath( scene.scene() ) / Paths::g_nodesSaveLocation;
+                const ResourcePath file  = nodes / ( scene.node( path ).saveFileName() + ".xml" );
+                const ResourcePath aside = nodes / "aside.xml";
+                REQUIRE( movePath( file, aside ) == FileError::NONE );
+                REQUIRE( createDirectory( file ) == FileError::NONE );
+                body();
+                REQUIRE( removeDirectory( file ) == FileError::NONE );
+                REQUIRE( movePath( aside, file ) == FileError::NONE );
+            }
+
+          private:
+            ProjectManager& _manager;
+            TaskPool&       _pool;
+            ResourcePath    _projectsLocation;
+            ResourcePath    _saveLocation;
+            ResourcePath    _folder;
+        };
 
         /// Gives one node a version that no build writes, so that the node refuses its state. Parents come first in the state
         [[nodiscard]] ByteBuffer WithUnreadableNode( ByteBuffer state, const U32 nodeIndex )
@@ -221,6 +368,14 @@ namespace Divide
                     CHECK( scene.state( { robot, 3u } ) == base + 6 );
                 }
                 CHECK( scene.state( { 2u } ) == 30 );
+
+                // Saving twice without a new edit
+                DIVIDE_UNUSED( scene.save() );
+                const ByteBuffer secondSave = scene.save();
+                TestScene nextScene{ context, project, description };
+                nextScene.load( secondSave );
+                CHECK( nextScene.state( { 0u, 1u, 0u } ) == 14 );
+                CHECK( nextScene.state( { 2u } ) == 30 );
             }
 
             SECTION( "Siblings with different names can change places" )
@@ -288,6 +443,269 @@ namespace Divide
                 CHECK( scene.state( { 0u, 0u, 0u } ) == 0 );
                 CHECK( scene.state( { 0u, 1u } ) == 15 );
                 CHECK( scene.state( { 1u, 0u } ) == 21 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A transform edit is in the scene file or in the saved state after every write", "[scene_graph][scene_save][transform_edit]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+
+            // Ends the session and starts the next one
+            const auto checkNextSession = [&]( const I32 lampState, const I32 crateState )
+            {
+                const ByteBuffer state = scene.save();
+                TestScene nextScene{ context, project, description };
+                files.loadNode( nextScene, lamp );
+                files.loadNode( nextScene, crate );
+                nextScene.load( state );
+                CHECK( nextScene.state( lamp ) == lampState );
+                CHECK( nextScene.state( crate ) == crateState );
+            };
+
+            SECTION( "One of the files cannot be written" )
+            {
+                scene.edit( lamp, 5 );
+                scene.edit( crate, 6 );
+                files.whileBlocked( scene, crate, [&]()
+                {
+                    CHECK_FALSE( files.save( scene ) );
+                } );
+                scene.edit( lamp, 7 );
+                checkNextSession( 7, 6 );
+            }
+
+            SECTION( "A second scene save fails right after the first" )
+            {
+                scene.edit( lamp, 5 );
+                REQUIRE( files.save( scene ) );
+                files.whileBlocked( scene, lamp, [&]()
+                {
+                    CHECK_FALSE( files.save( scene ) );
+                } );
+                scene.edit( lamp, 7 );
+                checkNextSession( 7, 0 );
+            }
+
+            SECTION( "Saving one node fails right after a scene save" )
+            {
+                scene.edit( lamp, 5 );
+                REQUIRE( files.save( scene ) );
+                files.whileBlocked( scene, lamp, [&]()
+                {
+                    CHECK_FALSE( files.saveNode( scene, lamp ) );
+                } );
+                scene.edit( lamp, 7 );
+                checkNextSession( 7, 0 );
+            }
+
+            SECTION( "Only one node is saved" )
+            {
+                scene.edit( lamp, 5 );
+                scene.edit( crate, 6 );
+                REQUIRE( files.saveNode( scene, lamp ) );
+                scene.edit( lamp, 7 );
+                checkNextSession( 7, 6 );
+            }
+
+            SECTION( "A node is read again after another program changed its file" )
+            {
+                scene.edit( lamp, 5 );
+                REQUIRE( files.save( scene ) );
+                {
+                    TestScene otherProgram{ context, project, description };
+                    otherProgram.edit( lamp, 6 );
+                    REQUIRE( files.saveNode( otherProgram, lamp ) );
+                }
+                files.loadNode( scene, lamp );
+                REQUIRE( scene.state( lamp ) == 6 );
+                scene.edit( lamp, 7 );
+                checkNextSession( 7, 0 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A transform edit survives a crash after a save of another node with the same file name", "[scene_graph][scene_save][transform_edit]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath first = { 0u };
+            const NodePath last  = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            files.endFrame( scene );
+            files.waitForSave();
+            scene.edit( first, 5 );
+            REQUIRE( files.save( scene, true ) );
+            scene.edit( last, 6 );
+
+            SECTION( "The other node is saved" )
+            {
+                REQUIRE( files.saveNode( scene, last ) );
+            }
+
+            SECTION( "The scene is saved" )
+            {
+                files.startSlowSave( scene );
+                // The files are not written yet, so the state has to wait for a later frame
+                files.endFrame( scene );
+                files.waitForSave();
+            }
+
+            files.endFrame( scene );
+            files.waitForSave();
+
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, first );
+            REQUIRE( nextScene.state( first ) == 6 );
+            REQUIRE( LoadSave::loadScene( &nextScene.scene() ) );
+            CHECK( nextScene.state( first ) == 5 );
+        } );
+    }
+
+    TEST_CASE( "A transform edit survives a save of another node with the same file name", "[scene_graph][scene_save][transform_edit]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            // The later one owns the file after a scene save
+            const NodePath first = { 0u };
+            const NodePath last  = { 1u };
+            const char* lastName = GENERATE( "Lamp", "lamp" );
+            CAPTURE( lastName );
+            TestNode description{ "ROOT", 0, false, { { "Lamp" }, { lastName } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            // Names that differ only in letter case are two files on Linux
+            const bool isOneFile = files.haveOneFile( scene, first, last );
+            I32 ownFileState = 5;
+            scene.edit( first, 5 );
+            scene.edit( last, 6 );
+
+            SECTION( "Both are saved" )
+            {
+                REQUIRE( files.save( scene ) );
+            }
+
+            SECTION( "Only the other node is saved" )
+            {
+                REQUIRE( files.saveNode( scene, last ) );
+                ownFileState = 0;
+            }
+
+            SECTION( "The other node is gone before the end of the save is noticed" )
+            {
+                REQUIRE( files.save( scene ) );
+                scene.remove( last );
+                description._children.pop_back();
+            }
+
+            const ByteBuffer state = scene.save();
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, first );
+            REQUIRE( nextScene.state( first ) == ( isOneFile ? 6 : ownFileState ) );
+            nextScene.load( state );
+            CHECK( nextScene.state( first ) == 5 );
+        } );
+    }
+
+    TEST_CASE( "A scene takes its state from the backup when the last save cannot be used", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            scene.edit( lamp, 5 );
+            REQUIRE( files.save( scene, true ) );
+            scene.edit( lamp, 6 );
+            REQUIRE( files.save( scene, true ) );
+
+            const ResourcePath folder = Scene::GetSceneDataPath( scene.scene(), Paths::g_saveLocation );
+            constexpr const char* FILE_NAME = "current_save.sav";
+            ByteBuffer lastSave;
+            REQUIRE( lastSave.loadFromFile( folder, FILE_NAME, 0u ) );
+
+            I32 expectedState = 5;
+            SECTION( "The last save is intact" )
+            {
+                expectedState = 6;
+            }
+            SECTION( "The last save is damaged" )
+            {
+                const size_t position = lastSave.wpos() / 2u;
+                lastSave.put( position, static_cast<Byte>( to_U8( lastSave[position] ) ^ 0x10u ) );
+            }
+            SECTION( "The last save has another version" )
+            {
+                lastSave.put( 0u, U16{ 1u } );
+            }
+            REQUIRE( lastSave.dumpToFile( folder, FILE_NAME ) );
+
+            TestScene nextScene{ context, project, description };
+            CHECK( LoadSave::loadScene( &nextScene.scene() ) );
+            CHECK( nextScene.state( lamp ) == expectedState );
+        } );
+    }
+
+    TEST_CASE( "The last save on quit waits for a save that still writes", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            files.startSlowSave( scene );
+            scene.edit( lamp, 5 );
+            CHECK( files.saveOnQuit( scene ) );
+
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, lamp );
+            CHECK( LoadSave::loadScene( &nextScene.scene() ) );
+            CHECK( nextScene.state( lamp ) == 5 );
+        } );
+    }
+
+    TEST_CASE( "Saving or loading one node waits for a scene save that still writes", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, TestNode{ "ROOT", 0, false, { { "Lamp" } } } };
+            REQUIRE( files.save( scene ) );
+
+            scene.edit( lamp, 5 );
+            files.startSlowSave( scene );
+
+            SECTION( "The scene save does not replace a newer node file" )
+            {
+                scene.edit( lamp, 6 );
+                REQUIRE( files.saveNode( scene, lamp ) );
+                files.loadNode( scene, lamp );
+                CHECK( scene.state( lamp ) == 6 );
+            }
+
+            SECTION( "The node is read from the new file" )
+            {
+                files.loadNode( scene, lamp );
+                CHECK( scene.state( lamp ) == 5 );
             }
         } );
     }
