@@ -5,6 +5,7 @@
 
 #include "waterData.cmn"
 #include "groundVariation.cmn"
+#include "terrainLayerWeights.frag"
 
 #define UNDERWATER_ROUGNESS 0.3f
 
@@ -169,15 +170,23 @@ void buildBlendedSurface( vec2 uv, out vec4 albedoOut, out vec3 normalOut )
     const vec2 uvDy   = dFdy( baseUV );
 #endif
     float totalWeight = 0.f;
-    for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
-    {
-#if defined( MAIN_DISPLAY_PASS ) && ( defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND ) )
-        const vec4 weights = g_terrainWeights[i];
-#else
-        const vec4 weights = GetBlend( vec3( VAR._texCoord, i ) );
+#if !defined( MAIN_DISPLAY_PASS ) || !( defined( TERRAIN_POM ) || defined( TERRAIN_HEIGHT_BLEND ) )
+    readTerrainWeights( VAR._texCoord );
 #endif
-        _groundVariationShare += vec2( dot( weights, dvd_groundLayerDryness[i] ), dot( weights, dvd_groundLayerBrightness[i] ) );
-        for ( int j = 0; j < 4; ++j )
+    for ( int i = 0; i < TERRAIN_LAYER_GROUPS; ++i )
+    {
+        const vec4 weights = g_terrainWeights[i];
+        if ( i < MAX_TEXTURE_LAYERS )
+        {
+            _groundVariationShare += vec2( dot( weights, dvd_groundLayerDryness[i] ), dot( weights, dvd_groundLayerBrightness[i] ) );
+        }
+#if defined( HAS_GROUND_COVER )
+        else
+        {
+            _groundVariationShare += weights.x * GROUND_COVER_VARIATION;
+        }
+#endif //HAS_GROUND_COVER
+        for ( int j = 0; j < 4 && i * 4 + j < TERRAIN_LAYERS; ++j )
         {
             const int   layer  = i * 4 + j;
             const float weight = weights[j];

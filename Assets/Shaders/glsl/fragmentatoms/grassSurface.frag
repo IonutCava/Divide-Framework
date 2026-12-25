@@ -10,6 +10,8 @@
 // How far the blade normal map tilts the card normal across the card
 #define GRASS_BLADE_NORMAL_STRENGTH 0.6f
 
+#include "groundCover.cmn"
+
 #if defined(GRASS_FLAT_LAYERS)
 // Flat cards lie on the ground (decision 0054)
 #define GRASS_LAYER_FLAT(LAYER) ((GRASS_FLAT_LAYERS & (1u << (LAYER))) != 0u)
@@ -30,6 +32,9 @@ void prepareGrassRootBlend(in vec2 uv)
     if (_grassRootFade > 0.f)
     {
         _grassGround = textureLod(texDiffuse1, vec3(_groundBlend.xy, 0), 0.f);
+#if defined(HAS_GROUND_COVER)
+        _grassGround = mix(_grassGround, GROUND_COVER_COLOUR, groundCover(VAR._vertexW.xyz));
+#endif //HAS_GROUND_COVER
     }
 #endif //USE_UNIT1_TEXTURE
 }

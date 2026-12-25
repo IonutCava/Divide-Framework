@@ -954,6 +954,32 @@ namespace Divide
             CHECK( lookup.contains( "if ( blendMap == 1 ) return vec4( 1, 1, 0, 0 )" ) );
         }
 
+        SECTION( "The cover layer follows the painted layers and takes the share each one gives" )
+        {
+            AddVariable( descriptor, "red0_mat", "grass" );
+            AddVariable( descriptor, "blue1_mat", "cliffs" );
+            CHECK_FALSE( BuildTerrainChannelLookup( descriptor ).contains( "layer / 4u == 2u" ) );
+
+            XML::Document alphaMaps;
+            REQUIRE( alphaMaps.parse( "<alphaMaps><tileFactor material='1' channel='2' cover='0.25'/>"
+                                      "<coverLayer s='3' t='0.5' startOpenness='0.5' fullOpenness='0.8' brightness='2'>leaves</coverLayer></alphaMaps>",
+                                      XML::Whitespace::TRIM, "cover layer" ) );
+            descriptor._coverLayer = ReadTerrainCoverLayer( alphaMaps.root().child( "alphaMaps" ), "test" );
+            CHECK( descriptor._coverLayer._tileFactors == float2{ 3.f, 1.f } );
+            CHECK( descriptor._coverLayer._openness.y < descriptor._coverLayer._openness.x );
+            CHECK( descriptor._coverLayer._variation == float2{ 1.f, 1.f } );
+
+            CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "cliffs", "leaves" } );
+            const string lookup = BuildTerrainChannelLookup( descriptor );
+            CHECK( lookup.contains( "if ( layer / 4u == 2u ) return 2u;" ) );
+            CHECK( lookup.contains( "if ( blendMap == 1 ) return vec4( 1.000, 1.000, 0.250, 1.000 )" ) );
+
+            // A cover layer that is painted too shares its slice
+            descriptor._coverLayer._material = "cliffs";
+            CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "cliffs" } );
+            CHECK( BuildTerrainChannelLookup( descriptor ).contains( "if ( layer / 4u == 2u ) return 1u;" ) );
+        }
+
         SECTION( "Without any material there is nothing to sample" )
         {
             CHECK( TerrainSliceMaterials( descriptor ).empty() );

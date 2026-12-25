@@ -7,12 +7,6 @@
 #define NO_REFLECTIONS
 #define SKY_LIGHT_SHARE 0.1f // Low, as world AO cannot see the trees overhead
 
-// Terrain::skyOpenness
-#if defined(SKY_OPENNESS_UV)
-#define SKY_LIGHT_OPENNESS(P) \
-    textureLod(texRoughness, vec3(((P).xz - SKY_OPENNESS_UV.xy) * SKY_OPENNESS_UV.zw, 0.f), 0.f).r
-#else //SKY_OPENNESS_UV
-#define SKY_LIGHT_OPENNESS(P) 1.f
-#endif //SKY_OPENNESS_UV
+#include "skyOpenness.cmn"
 
 #endif //_GROUND_LIGHTING_CMN_

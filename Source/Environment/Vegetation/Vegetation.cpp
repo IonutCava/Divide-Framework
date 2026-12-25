@@ -2372,7 +2372,7 @@ namespace Divide
             Handle<Texture> grassMap = GetResourceRef( map );
             if ( grass->setTexture( TextureSlot::ROUGHNESS, grassMap, TerrainFieldSampler(), TextureOperation::NONE, true ) )
             {
-                grass->addShaderDefine( ShaderType::FRAGMENT, _descriptor.parentTerrain->skyOpennessDefine() );
+                _descriptor.parentTerrain->addSkyOpennessDefines( *grass );
             }
             else
             {

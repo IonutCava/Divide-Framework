@@ -243,8 +243,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     /// label is what the editor calls it, with static storage duration. Call while the terrain loads, before a node uses
     /// its material. Returns the map, which the terrain's material owns, or an invalid handle when it cannot be used.
     [[nodiscard]] Handle<Texture> skyOpenness( std::span<const U8> openness, U16 size, const char* label );
-    /// Fragment define for a material that reads skyOpenness's map from its roughness slot (groundLighting.cmn)
-    [[nodiscard]] string skyOpennessDefine() const;
+    /// For a material that reads skyOpenness's map from its roughness slot (skyOpenness.cmn, groundCover.cmn)
+    void addSkyOpennessDefines( Material& material ) const;
     /// Viewer distances, across the ground, at which the coverage tint starts and at which it is complete.
     /// The tint stays off until this is called. Safe to call from any thread.
     void coverageTintFade( F32 startDistance, F32 endDistance ) noexcept;
@@ -322,6 +322,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     mutable Mutex _vegetationLock;
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     Handle<Texture> _groundColourMap = INVALID_HANDLE<Texture>;
+    /// The cover layer's average colour and roughness
+    FColour4 _coverColour{ 0.f, 0.f, 0.f, 1.f };
     /// rgb: the coverage tint's colour. a: its strength, 0 while no tint is set.
     float4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
     std::atomic<F32> _coverageTintStart{ F32_MAX };
