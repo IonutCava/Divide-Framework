@@ -215,6 +215,7 @@ class SceneGraph final : NonCopyable,
     void unregisterCollisionNode(I64 guid);
     void unregisterCollisionSubtree(const SceneGraphNode& node);
     void updateCollisionUsageContext(I64 guid, bool isStatic);
+    void updateCollisionListener(I64 guid, bool hasListener);
 
     static void HandleIntersection( const IntersectionRecord& intersection );
 
@@ -354,6 +355,11 @@ class SceneGraphRigidBodyComponent
     static void onNodeCollisionRemoved(Divide::SceneGraph* sceneGraph, const I64 guid)
     {
         sceneGraph->unregisterCollisionNode(guid);
+    }
+
+    static void onNodeCollisionListenerChanged(Divide::SceneGraph* sceneGraph, const I64 guid, const bool hasListener)
+    {
+        sceneGraph->updateCollisionListener(guid, hasListener);
     }
 
     friend class Divide::RigidBodyComponent;

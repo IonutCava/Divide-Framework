@@ -137,6 +137,15 @@ namespace Divide {
         _physicsCollisionGroup = group;
     }
 
+    void RigidBodyComponent::onCollisionCbk( const DELEGATE<void, const RigidBodyComponent&>& cbk )
+    {
+        _collisionCbk = cbk;
+        if ( _parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr )
+        {
+            Divide::Attorney::SceneGraphRigidBodyComponent::onNodeCollisionListenerChanged( _parentSGN->sceneGraph(), _parentSGN->getGUID(), hasCollisionCbk() );
+        }
+    }
+
     bool RigidBodyComponent::filterCollision([[maybe_unused]] const RigidBodyComponent& collider) {
         // filter by mask, type, etc
         return true;
