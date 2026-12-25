@@ -179,7 +179,7 @@ class Scene : public Resource, public PlatformContextComponent {
             F32 _speedFactor = 1.0f;
             F32 _timeAccumulatorSec = 0.0f;
             F32 _timeAccumulatorHour = 0.0f;
-            SimpleTime _time = { 14u, 30u };
+            SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
             bool _resetTime = true;
             bool _increaseWeatherScale = true;
@@ -191,6 +191,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] static ResourcePath GetSceneDataPath( const Scene& scene, const ResourcePath& root );
         /// Return the full path to the location of Scenes folder in the project (e.g. ./Projects/Foo/Scenes/ for project "Foo")
         [[nodiscard]] static ResourcePath GetSceneRootFolder( const Project& project );
+        /// Made from the project and scene names, so that two machines can tell whether they run the same scene
+        [[nodiscard]] static U64 GetNetworkID( const Scene& scene );
 
     protected:
         static bool OnStartup(PlatformContext& context);
@@ -441,6 +443,9 @@ class Scene : public Resource, public PlatformContextComponent {
         std::array<DragSelectData,  Config::MAX_LOCAL_PLAYER_COUNT> _dragSelectData;
         std::array<SceneGraphNode*, Config::MAX_LOCAL_PLAYER_COUNT> _flashLight;
         std::array<U32,             Config::MAX_LOCAL_PLAYER_COUNT> _cameraUpdateListeners;
+        /// One bit per player slot that a queued add has claimed but the project manager has not filled yet
+        U8 _reservedPlayerSlots = 0u;
+        static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
         SharedMutex          _tasksMutex;

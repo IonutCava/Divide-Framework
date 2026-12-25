@@ -21,7 +21,6 @@ namespace Divide
         NodeDrawCommands drawCommands;
         CHECK( drawCommands.commands().empty() );
 
-        // A node that isn't ready adds nothing, so the next pass has to try again
         CHECK_FALSE( drawCommands.buildOnce( []( GenericDrawCommandContainer& ) {} ) );
         CHECK( drawCommands.commands().empty() );
 
@@ -32,6 +31,11 @@ namespace Divide
         bool builtAgain = false;
         CHECK( drawCommands.buildOnce( [&builtAgain]( GenericDrawCommandContainer& ) { builtAgain = true; } ) );
         CHECK_FALSE( builtAgain );
+
+        drawCommands.reset();
+        CHECK( drawCommands.commands().empty() );
+        CHECK( drawCommands.buildOnce( []( GenericDrawCommandContainer& commandsOut ) { AddCommands( commandsOut, 3u ); } ) );
+        CHECK( drawCommands.commands().size() == 3u );
     }
 
     TEST_CASE( "Copies of node draw commands carry the current render options", "[renderer][node_draw_commands]" )
@@ -87,7 +91,6 @@ namespace Divide
                 U32 expectedArrivals = 0u;
                 for ( const std::unique_ptr<NodeDrawCommands>& drawCommands : rounds )
                 {
-                    // Start each round together, so that the threads really compete for the build
                     expectedArrivals += THREAD_COUNT;
                     arrivals.fetch_add( 1u );
                     while ( arrivals.load() < expectedArrivals )
@@ -95,7 +98,6 @@ namespace Divide
                         std::this_thread::yield();
                     }
 
-                    // Readers may arrive before, during or after the build, but must never see part of it
                     const size_t earlyCount = drawCommands->commands().size();
                     const bool hasCommands = drawCommands->buildOnce( [&buildCount]( GenericDrawCommandContainer& commandsOut )
                     {

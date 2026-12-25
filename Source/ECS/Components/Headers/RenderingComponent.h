@@ -60,6 +60,7 @@ class RenderQueue;
 class SceneGraphNode;
 class ParticleEmitter;
 class RenderPassExecutor;
+class UniformDataSnapshots;
 class SceneEnvironmentProbePool;
 class EnvironmentProbeComponent;
 
@@ -272,7 +273,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
 
-                  void           getCommandBuffer(RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut);
+                  void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
     [[nodiscard]] U8             getLoDLevelInternal(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
 
@@ -367,9 +368,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     std::atomic<U8> _displayLoDLevel{ 0u };
     U8 _lodCounterGroup{ NO_LOD_COUNTER_GROUP };
     bool _selectionGizmoDirty{ true };
-    /// Set with _renderPackagesLock held. Passes check them first, so they only take the lock when there is something to update.
-    std::atomic<bool> _updateReflection{ false };
-    std::atomic<bool> _updateRefraction{ false };
+    std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
+    std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };
     U64 _materialCoverageRevision{0u};
     U64 _nodeCoverageRevision{0u};
@@ -532,9 +532,9 @@ class RenderingCompRenderPassExecutor
         renderable->_indirectionData._materialIDX = materialIDX;
     }
 
-    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut)
+    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut)
     {
-        renderable->getCommandBuffer(pkg, bufferInOut);
+        renderable->getCommandBuffer(pkg, uniformSnapshots, bufferInOut);
     }
 
     friend class Divide::RenderPassExecutor;

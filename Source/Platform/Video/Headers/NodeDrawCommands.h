@@ -11,26 +11,25 @@
 namespace Divide
 {
 
-/// The draw commands of one node. They are built once and never change afterwards, so every pass can read them without a lock.
-/// The render options can still change. Only copies of the commands carry them.
+/// The draw commands of one node. Passes read them without a lock, so reset them only between frames.
 class NodeDrawCommands
 {
   public:
-    /// Empty until the commands are built
     [[nodiscard]] std::span<const GenericDrawCommand> commands() const noexcept
     {
         return _isBuilt.load( std::memory_order_acquire ) ? std::span<const GenericDrawCommand>{ _commands.data(), _commands.size() }
                                                           : std::span<const GenericDrawCommand>{};
     }
 
-    /// Calls build( commands ) unless an earlier call has already added commands. Returns whether there are any commands now.
-    /// Thread safe: a call that arrives during a build waits for its result.
+    /// Calls build( commands ) unless there are commands already. Returns whether there are any now.
     template<typename Func>
     [[nodiscard]] bool buildOnce( Func&& build );
 
+    void reset() noexcept;
+
     void setRenderOptions( bool geometry, bool wireframe ) noexcept;
 
-    /// Replaces the contents of commandsOut with the commands and the current render options
+    /// Only these copies carry the render options
     void copyTo( GenericDrawCommandContainer& commandsOut ) const;
 
   private:

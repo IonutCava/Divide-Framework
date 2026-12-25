@@ -4,9 +4,16 @@
 
 namespace Divide
 {
+    void NodeDrawCommands::reset() noexcept
+    {
+        LockGuard<Mutex> lock( _buildLock );
+        _isBuilt.store( false, std::memory_order_relaxed );
+        _commands.clear();
+    }
+
     void NodeDrawCommands::setRenderOptions( const bool geometry, const bool wireframe ) noexcept
     {
-        // Every pass sets the same options. Writing only changes keeps the passes from invalidating each other's caches.
+        // Rewriting the same value would slow the other passes' reads
         if ( _renderGeometry.load( std::memory_order_relaxed ) != geometry )
         {
             _renderGeometry.store( geometry, std::memory_order_relaxed );
