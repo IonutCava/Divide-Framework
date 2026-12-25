@@ -238,7 +238,7 @@ void PlatformContext::Network::update()
 
     if ( _server != nullptr ) 
     {
-        _server->update(SIZE_MAX, false);
+        _server->update();
     }
 }
 
