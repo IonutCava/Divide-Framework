@@ -30,8 +30,10 @@ namespace Divide
             PAN
         };
 
-        /// Returns true for the keys that fly the camera
-        bool onKey( Input::KeyCode key, bool pressed ) noexcept;
+        [[nodiscard]] static bool IsFlyKey( Input::KeyCode key ) noexcept;
+
+        /// Needs every key event, or a released key counts as held
+        void onKey( Input::KeyCode key, bool pressed ) noexcept;
         void onMouseMoved( I32 xPixels, I32 yPixels ) noexcept;
         /// Changes the speed during a look drag and moves the camera towards or away from what it looks at otherwise
         void onWheel( Camera& camera, I32 ticks );
@@ -39,7 +41,7 @@ namespace Divide
 
         void update( Camera& camera, F32 deltaSeconds, F32 viewHeightPixels );
 
-        /// Moves the camera so that it shows the whole sphere, without turning it
+        /// Moves the camera so that it shows the whole sphere, without turning it. Moves the far plane out if it would cut the sphere.
         void frame( Camera& camera, const BoundingSphere& bounds );
         /// The same, from the direction a scene opens with
         void frameFromHome( Camera& camera, const BoundingSphere& bounds );
@@ -49,8 +51,7 @@ namespace Divide
         [[nodiscard]] bool showSpeed() const noexcept;
 
         PROPERTY_RW( Drag, drag, Drag::NONE );
-        /// Distance to the point the camera orbits, in metres
-        PROPERTY_R( F32, pivotDistance, 10.f );
+        PROPERTY_R( F32, pivotDistance, 10.f ); ///< To the point the camera orbits, in metres
 
       private:
         void frame( Camera& camera, const BoundingSphere& bounds, const float3& forward );

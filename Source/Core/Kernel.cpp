@@ -1729,8 +1729,9 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
     if constexpr ( Config::Build::ENABLE_EDITOR )
     {
-        // A closed editor takes no input, but the release of a key it consumed before closing is still its own
         Editor& editor = _platformContext.editor();
+        editor.trackKey( argInOut );
+        // A closed editor takes no input, but the release of a key it consumed before closing is still its own
         if ( !editor.processInput() && editor.routeKeyWhileClosed( argInOut ) )
         {
             return true;
