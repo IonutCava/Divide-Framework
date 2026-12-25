@@ -25,8 +25,7 @@ uniform vec4 dvd_grassRootBlend;
 float _grassRootFade = 0.f;
 // The ground under the clump: rgb = albedo, a = roughness
 vec4 _grassGround = vec4(0.f);
-// How much of the ground variation that ground takes (see groundVariationTint)
-vec2 _grassGroundVariationShare = vec2( 1.f );
+vec2 _grassGroundVariationShare = vec2( 1.f ); // See groundVariationTint
 
 void prepareGrassRootBlend(in vec2 uv)
 {
