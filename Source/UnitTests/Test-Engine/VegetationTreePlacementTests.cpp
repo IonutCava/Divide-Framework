@@ -827,6 +827,15 @@ namespace Divide
             CHECK( base.grassFollowsTrees() );
             CHECK( grassFollows() );
         }
+
+        SECTION( "Tall grass that alone answers to the forest's edge follows the tree rules as well" )
+        {
+            base._forest._habitatPush = 5.f;
+            CHECK_FALSE( base.grassFollowsTrees() );
+            base._grass._blades.push_back( PlacementResponse{ ._zeroAbove = 20.f, ._field = PlacementField::EDGE } );
+            CHECK( (base.grassFields() & PlacementFieldBit( PlacementField::EDGE )) != 0u );
+            CHECK( base.grassFollowsTrees() );
+        }
     }
 
 } //namespace Divide

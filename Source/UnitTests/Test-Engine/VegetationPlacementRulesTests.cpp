@@ -483,6 +483,7 @@ namespace Divide
             size.setAttribute( "fullFrom", 0.f );
             size.setAttribute( "fullTo", 0.25f );
             size.setAttribute( "zeroAbove", 1.f );
+            AddResponse( grass, "blades", "wetness" ).setAttribute( "zeroAbove", 0.9f );
 
             const VegetationPlacementRules rules = ReadVegetationPlacementRules( node.root(), "test" );
             REQUIRE( rules._enabled );
@@ -496,6 +497,9 @@ namespace Divide
             REQUIRE( rules._grass._density.size() == 2u );
             CHECK( rules._grass._density[0] == PlacementResponse{ ._fullTo = 24.f, ._zeroAbove = 38.f, ._field = PlacementField::SLOPE } );
             CHECK( rules._grass._density[1] == PlacementResponse{ ._zeroBelow = 0.1f, ._fullFrom = 0.4f, ._weight = 0.5f, ._field = PlacementField::WETNESS } );
+            CHECK( rules.thinsBlades() );
+            REQUIRE( rules._grass._blades.size() == 1u );
+            CHECK( rules._grass._blades[0] == PlacementResponse{ ._fullTo = 0.9f, ._zeroAbove = 0.9f, ._field = PlacementField::WETNESS } );
             REQUIRE( rules._grass._size.size() == 1u );
             CHECK( rules._grass._size[0] == PlacementResponse{ ._zeroBelow = -0.5f, ._fullFrom = 0.f, ._fullTo = 0.25f, ._zeroAbove = 1.f, ._field = PlacementField::HOLLOW } );
         }
@@ -848,6 +852,22 @@ namespace Divide
             CHECK( keptAll );
         }
 
+        SECTION( "Thinning the blades takes its share of the grass billboards and moves no other draw" )
+        {
+            GrassSuitability suitability = suitabilityOf( 0.5f, 1.f );
+            const vector<bool> placements = grown( suitability, seed );
+            rules._blades.push_back( PlacementResponse{ ._zeroAbove = 0.5f, ._field = PlacementField::CANOPY } );
+            suitability._blades = ScalarField( 4u, 4u, 0.25f );
+            CHECK( grown( suitability, seed ) == placements );
+
+            U32 blades = 0u;
+            for ( U32 i = 0u; i < POINT_COUNT; ++i )
+            {
+                blades += ApplyGrassRules( rules, suitability, seed, i, ANYWHERE )._growsBlades ? 1u : 0u;
+            }
+            CHECK( to_F32( blades ) / to_F32( POINT_COUNT ) == Catch::Approx( 0.25f ).margin( 0.02f ) );
+        }
+
         SECTION( "Size responses scale a clump between the smallest size and its own and never decide whether it grows" )
         {
             CHECK( ApplyGrassRules( rules, suitabilityOf( 1.f, 0.f ), seed, 3u, ANYWHERE )._sizeScale == Catch::Approx( 0.4f ) );
@@ -916,6 +936,7 @@ namespace Divide
             CHECK( renames( []( VegetationPlacementRules& rules ) { rules._grass._density[0]._field = PlacementField::HOLLOW; } ) );
             CHECK( renames( []( VegetationPlacementRules& rules ) { rules._grass._size[0]._fullFrom = 0.75f; } ) );
             CHECK( renames( []( VegetationPlacementRules& rules ) { rules._grass._size.clear(); } ) );
+            CHECK( renames( []( VegetationPlacementRules& rules ) { rules._grass._blades = rules._grass._density; } ) );
             // The same response sizes clumps instead of thinning them
             CHECK( renames( []( VegetationPlacementRules& rules ) { std::swap( rules._grass._density[0], rules._grass._size[0] ); } ) );
         }

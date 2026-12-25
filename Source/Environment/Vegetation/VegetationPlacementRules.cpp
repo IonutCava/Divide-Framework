@@ -38,7 +38,7 @@ namespace Divide
         constexpr std::array<std::string_view, 1u> ROCK_ATTRIBUTES{ "channelMask" };
         constexpr std::array<std::string_view, 3u> WATER_ATTRIBUTES{ "level", "reach", "rise" };
         constexpr std::array<std::string_view, 1u> GRASS_ATTRIBUTES{ "sizeMin" };
-        constexpr std::array<std::string_view, 2u> GRASS_CHILDREN{ "density", "size" };
+        constexpr std::array<std::string_view, 3u> GRASS_CHILDREN{ "density", "blades", "size" };
         constexpr std::array<std::string_view, 6u> RESPONSE_ATTRIBUTES{ "field", "zeroBelow", "fullFrom", "fullTo", "zeroAbove", "weight" };
 
         /// Warns about every attribute and child of node that the rules do not read
@@ -519,7 +519,7 @@ namespace Divide
 
     PlacementFieldMask VegetationPlacementRules::grassFields() const noexcept
     {
-        PlacementFieldMask fields = FieldsOf( _grass._density ) | FieldsOf( _grass._size );
+        PlacementFieldMask fields = FieldsOf( _grass._density ) | FieldsOf( _grass._blades ) | FieldsOf( _grass._size );
         for ( const GrassSlotRule& rule : _grass._slots )
         {
             fields |= FieldsOf( rule._habitat );
@@ -682,6 +682,7 @@ namespace Divide
             WarnAboutUnknownNames( grass, GRASS_ATTRIBUTES, GRASS_CHILDREN, source );
             rules._grass._sizeMin = read( grass, "sizeMin", rules._grass._sizeMin, GrassPlacementRules::MIN_SIZE, 1.f );
             ReadResponses( grass, "density", rules._grass._density, available, source );
+            ReadResponses( grass, "blades", rules._grass._blades, available, source );
             ReadResponses( grass, "size", rules._grass._size, available, source );
         }
         ReadGrassSlotRules( placement, rules._grass._slots, available, source );
@@ -727,6 +728,11 @@ namespace Divide
         HashValue( hash, rules._grass._size.empty() ? GrassPlacementRules{}._sizeMin : rules._grass._sizeMin );
         HashExclusions( hash, rules._exclusions, false );
         // Terrains without the rules below keep the hash they had before those rules existed
+        if ( !rules._grass._blades.empty() )
+        {
+            hash = _ID( "blades", hash );
+            HashResponses( hash, rules._grass._blades );
+        }
         for ( const GrassSlotRule& rule : rules._grass._slots )
         {
             hash = (hash ^ (to_U32( rule._slot ) << 1u | (rule._clutter ? 1u : 0u))) * prime_64_const;
@@ -1028,6 +1034,7 @@ namespace Divide
         GrassSuitability suitability
         {
             ._density = BuildSuitabilityMap( { rules._density.data(), rules._density.size() }, grids, width, height ),
+            ._blades  = BuildSuitabilityMap( { rules._blades.data(), rules._blades.size() }, grids, width, height ),
             ._size    = BuildSuitabilityMap( { rules._size.data(), rules._size.size() }, grids, width, height ),
             ._slots   = {}
         };

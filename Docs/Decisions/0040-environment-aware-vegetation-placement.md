@@ -51,7 +51,8 @@ are rules, and so is the habitat of each grass billboard and clutter card, which
 point. Each fixed slope rule holds until the terrain lists a response in its place: density responses replace
 the fixed slope limit and size responses replace the fixed slope shrink. Grass rules only remove or resize what the
 painted maps and the terrain's density setting place, so a denser meadow comes from that setting and the rules
-decide where it thins.
+decide where it thins. A terrain can thin its grass billboards alone, so tall grass gives way under crowns while the
+clutter cards that stand for the forest floor keep their number.
 
 Rules are read leniently. A name nothing reads, a repeated element or a response without a bound is logged and
 ignored, so a typing mistake leaves a default or a fixed rule in place and never changes placement silently.

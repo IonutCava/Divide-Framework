@@ -129,6 +129,8 @@ struct GrassPlacementRules
     GrassSlotRules _slots;
     /// Share of the grass placements that grow, where the terrain's grass maps place any
     PlacementResponses _density;
+    /// Share of the clumps drawn as a grass billboard that grow, on top of _density. Clutter cards do not answer to it.
+    PlacementResponses _blades;
     /// How large a clump grows, between _sizeMin of its scale and all of it
     PlacementResponses _size;
     /// The share of its scale a clump keeps where its size responses answer nothing
@@ -213,7 +215,7 @@ struct PlacementRockMap
 using PlacementRockMaps = fixed_vector<PlacementRockMap, MAX_PLACEMENT_ROCK_MAPS, false>;
 
 /// Tree mesh rules one terrain can list
-constexpr U8 MAX_PLACEMENT_TREE_RULES = 16u;
+constexpr U8 MAX_PLACEMENT_TREE_RULES = 24u;
 
 /// What a tree mesh is to its terrain. Each layer stands on a lattice of its own. See Docs/Decisions/0040.
 enum class TreeLayer : U8
@@ -288,13 +290,15 @@ struct VegetationPlacementRules
     /// True when the terrain's density responses decide which grass placements grow. They then stand in for the fixed
     /// slope limit, which holds for as long as the terrain lists none.
     [[nodiscard]] bool thinsGrass() const noexcept { return _enabled && !_grass._density.empty(); }
+    /// True when the terrain thins its grass billboards apart from its clutter cards
+    [[nodiscard]] bool thinsBlades() const noexcept { return _enabled && !_grass._blades.empty(); }
     /// True when the terrain's size responses decide how large grass grows. They then stand in for the fixed shrink
     /// with slope, which holds for as long as the terrain lists none.
     [[nodiscard]] bool sizesGrass() const noexcept { return _enabled && !_grass._size.empty(); }
     /// True when rules weigh the terrain's grass billboards or clutter cards against each other
     [[nodiscard]] bool weighsGrassSlots() const noexcept { return _enabled && !_grass._slots.empty(); }
     /// True when placing grass reads the terrain's suitability maps
-    [[nodiscard]] bool readsGrassSuitability() const noexcept { return thinsGrass() || sizesGrass() || weighsGrassSlots(); }
+    [[nodiscard]] bool readsGrassSuitability() const noexcept { return thinsGrass() || thinsBlades() || sizesGrass() || weighsGrassSlots(); }
     /// True when the terrain's forest mask decides which trees grow
     [[nodiscard]] bool thinsTrees() const noexcept { return _enabled && _forest._enabled; }
     /// True for ground at or below the declared water level, in the terrain's own heights. Nothing grows there.
@@ -350,6 +354,7 @@ struct VegetationPlacementRules
 ///         <grass sizeMin="0.5">
 ///             <density field="slope" fullTo="24" zeroAbove="38"/>
 ///             <density field="rock" fullTo="0.3" zeroAbove="0.8"/>
+///             <blades field="canopy" fullTo="0.2" zeroAbove="0.8"/>
 ///             <size field="slope" zeroBelow=".." fullFrom=".." fullTo="14" zeroAbove="38" weight="0.6"/>
 ///         </grass>
 ///         <grassRule billboard="2"><habitat field="canopy" fullTo="0.2" zeroAbove="0.6"/></grassRule>
@@ -457,6 +462,7 @@ struct GrassSlotSuitability
 struct GrassSuitability
 {
     ScalarField _density;
+    ScalarField _blades;
     ScalarField _size;
     /// One map for each billboard and card with a rule
     vector<GrassSlotSuitability> _slots;
