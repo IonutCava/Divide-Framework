@@ -96,10 +96,8 @@ namespace Divide
         }
 
         // ImGuizmo's line widths and click distances are fixed pixel counts, so they cover more of a smaller display
-        const vec2<U16> drawableSize = mainWindow->getDrawableSize();
         ImGuiIO& io = _imguiContext->IO;
         io.DisplaySize = ImVec2( size.width / _thickness, size.height / _thickness );
-        io.DisplayFramebufferScale = ImVec2( drawableSize.width / io.DisplaySize.x, drawableSize.height / io.DisplaySize.y );
         _imguiContext->Style.FontScaleMain = 1.f / _thickness;
 
         ScopedImGuiContext ctx(_imguiContext);
@@ -112,6 +110,9 @@ namespace Divide
         {
             return;
         }
+
+        ImGuiIO& io = _imguiContext->IO;
+        io.DisplayFramebufferScale = ImVec2( targetViewport.sizeX / io.DisplaySize.x, targetViewport.sizeY / io.DisplaySize.y );
 
         ScopedImGuiContext ctx(_imguiContext);
         manipulateSelection( *camera );

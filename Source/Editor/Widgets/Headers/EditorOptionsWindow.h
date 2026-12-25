@@ -51,7 +51,6 @@ class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
     /// Returns true when the user wants to pick a text editor
     [[nodiscard]] bool drawExternalTools();
     void drawButtons(bool& open);
-    void registerUndo() const;
 
  private:
     ImGuiFs::Dialog _fileOpenDialog;

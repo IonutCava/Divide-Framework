@@ -1,6 +1,5 @@
 
 
-#include "Editor/Headers/UndoManager.h"
 #include "Editor/Headers/Utils.h"
 
 #include "Editor/Headers/Editor.h"
@@ -16,6 +15,8 @@ namespace Divide {
         constexpr F32 WINDOW_WIDTH = 34.f;
         constexpr F32 LABEL_WIDTH = 8.f;
         constexpr F32 BUTTON_WIDTH = 7.f;
+        constexpr F32 FILE_DIALOG_WIDTH = 45.f;
+        constexpr F32 FILE_DIALOG_HEIGHT = 35.f;
 
         void SettingLabel( const char* label )
         {
@@ -76,7 +77,7 @@ namespace Divide {
                           ImGuiWindowFlags_NoDocking |
                           (_openDialog ? ImGuiWindowFlags_NoBringToFrontOnFocus : ImGuiWindowFlags_None);
 
-        Util::CenterNextWindow();
+        Util::CenterNextWindow( ImGuiCond_Appearing );
         ImGui::SetNextWindowSize( ImVec2( ImGui::GetFontSize() * WINDOW_WIDTH, 0.f ) );
         if (!ImGui::Begin("Editor options", nullptr, flags))
         {
@@ -100,8 +101,14 @@ namespace Divide {
 
         if (_openDialog)
         {
-            Util::CenterNextWindow();
-            const char* selectedPath = _fileOpenDialog.chooseFileDialog(openDialog, nullptr, nullptr, "Choose text editor", ImVec2(-1, -1), ImGui::GetMainViewport()->WorkPos);
+            const ImVec2 centre = ImGui::GetMainViewport()->GetCenter();
+            const ImVec2 size( ImGui::GetFontSize() * FILE_DIALOG_WIDTH, ImGui::GetFontSize() * FILE_DIALOG_HEIGHT );
+            const char* selectedPath = _fileOpenDialog.chooseFileDialog( openDialog,                                                     //dialogTriggerButton
+                                                                         nullptr,                                                        //directory
+                                                                         nullptr,                                                        //fileFilterExtensionString
+                                                                         "Choose text editor",                                           //windowTitle
+                                                                         size,                                                           //windowSize
+                                                                         ImVec2( centre.x - size.x * 0.5f, centre.y - size.y * 0.5f ) ); //windowPos
             if (selectedPath != nullptr && selectedPath[0] != '\0')
             {
                 _externalTextEditorPathDraft = selectedPath;
@@ -182,10 +189,15 @@ namespace Divide {
         }
 
         SettingLabel( "Axis width" );
-        F32 axisWidth = editor.infiniteGridAxisWidth();
-        if ( Util::SliderFloat( "##AxisWidth", &axisWidth, 0.01f, 10.f, "%.2f" ) )
+        F32 axisWidth = editor.infiniteGridAxisWidth() * 2.f;
+        if ( Util::SliderFloat( "##AxisWidth",                             //label
+                                &axisWidth,                                //value
+                                Config::Editor::GRID_MIN_AXIS_WIDTH * 2.f, //min
+                                Config::Editor::GRID_MAX_AXIS_WIDTH * 2.f, //max
+                                "%.1f px",                                 //format
+                                ImGuiSliderFlags_AlwaysClamp ) )           //flags
         {
-            editor.infiniteGridAxisWidth( axisWidth );
+            editor.infiniteGridAxisWidth( axisWidth * 0.5f );
         }
         if ( ResetButton( "AxisWidth", COMPARE( editor.infiniteGridAxisWidth(), Config::Editor::GRID_AXIS_WIDTH ) ) )
         {
@@ -262,7 +274,7 @@ namespace Divide {
         }
 
         ImGui::SameLine( ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - ImGui::GetStyle().ItemSpacing.x - buttonSize.x * 2.f );
-        if ( Util::CancelButton( "Cancel", buttonSize ) )
+        if ( Util::CancelButton( "Cancel", buttonSize ) || (!_openDialog && ImGui::Shortcut( ImGuiKey_Escape )) )
         {
             open = false;
             Attorney::EditorOptionsWindow::setTheme( editor, _initialTheme );
@@ -271,51 +283,19 @@ namespace Divide {
             editor.infiniteGridScale( _initialGridScale );
             editor.gizmoThickness( _initialGizmoThickness );
         }
-        ImGui::SetItemDefaultFocus();
 
         ImGui::SameLine();
-        if ( Util::ConfirmButton( ICON_FK_FLOPPY_O " Save", buttonSize ) )
+        const bool save = Util::ConfirmButton( ICON_FK_FLOPPY_O " Save", buttonSize );
+        ImGui::SetItemDefaultFocus();
+        if ( save )
         {
             open = false;
-            registerUndo();
             Attorney::EditorOptionsWindow::externalTextEditorPath( editor, ResourcePath{ _externalTextEditorPathDraft } );
             if ( !editor.saveToXML() )
             {
                 Attorney::EditorGeneralWidget::showStatusMessage( editor, "Save failed!", Time::SecondsToMilliseconds<F32>( 3.0f ), true );
             }
         }
-    }
-
-    void EditorOptionsWindow::registerUndo() const
-    {
-        Editor& editor = _context.editor();
-
-        const auto registerChange = [&editor]( const char* name, const I32 oldValue, const I32 newValue, const bool theme )
-        {
-            if ( oldValue == newValue )
-            {
-                return;
-            }
-            UndoEntry<I32> entry = {};
-            entry._type = PushConstantType::INT;
-            entry._name = name;
-            entry._oldVal = oldValue;
-            entry._newVal = newValue;
-            entry._dataSetter = [&editor, theme]( const I32& value )
-            {
-                if ( theme )
-                {
-                    Attorney::EditorOptionsWindow::setTheme( editor, value );
-                }
-                else
-                {
-                    Attorney::EditorOptionsWindow::setUIScalePercent( editor, value );
-                }
-            };
-            editor.registerUndoEntry( entry );
-        };
-        registerChange( "Theme Selection", _initialTheme, Attorney::EditorOptionsWindow::getTheme( editor ), true );
-        registerChange( "UI Scale", _initialUIScalePercent, Attorney::EditorOptionsWindow::getUIScalePercent( editor ), false );
     }
 
 } //namespace Divide

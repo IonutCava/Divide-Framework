@@ -407,7 +407,9 @@ namespace Window
 
 namespace Editor
 {
-    constexpr F32 GRID_AXIS_WIDTH = 2.f;
+    constexpr F32 GRID_AXIS_WIDTH = 2.f; ///< In pixels, on each side of the line
+    constexpr F32 GRID_MIN_AXIS_WIDTH = 0.5f;
+    constexpr F32 GRID_MAX_AXIS_WIDTH = 10.f;
     constexpr F32 GRID_SCALE = 1.f; ///< Lines per metre
     constexpr F32 GRID_MIN_LINE_SPACING = 0.1f;
     constexpr F32 GRID_MAX_LINE_SPACING = 10.f;
