@@ -48,6 +48,9 @@ namespace Divide {
         [[nodiscard]] static RenderTargetID GameViewRenderTarget() noexcept;
         void drawInternal() override;
 
+        /// 0 moves, 1 rotates and 2 scales nodes. A negative tool only selects them
+        void selectTool( I32 tool );
+
     private:
         enum class Section : U8
         {
@@ -59,6 +62,7 @@ namespace Divide {
         void drawSimulationToolbar( bool play );
         void drawTransformToolbar( bool play );
         void drawViewportStateBorder( bool play ) const;
+        void drawCameraSpeed() const;
 
         std::array<F32, to_base( Section::COUNT )> _sectionWidths{};
         F32 _transformToolbarHeight{ 0.f };

@@ -1,0 +1,220 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "UnitTests/unitTestCommon.h"
+
+#include "Editor/Headers/EditorCameraControl.h"
+#include "Rendering/Camera/Headers/Camera.h"
+
+namespace Divide
+{
+    namespace
+    {
+        using Drag = EditorCameraControl::Drag;
+
+        constexpr F32 FRAME_SECONDS = 1.f / 60.f;
+        constexpr F32 VIEW_HEIGHT   = 1000.f;
+        constexpr F32 TOLERANCE     = 0.001f;
+
+        struct EditorView
+        {
+            EditorView()
+            {
+                _camera.setProjection( 16.f / 9.f, Angle::DEGREES_F{ 60.f }, { 0.1f, 1000.f } );
+                _camera.lookAt( VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS );
+                _camera.speedFactor().move = 10.f;
+            }
+
+            void drag( const Drag drag, const I32 xPixels, const I32 yPixels )
+            {
+                _control.drag( drag );
+                _control.onMouseMoved( xPixels, yPixels );
+                _control.update( _camera, FRAME_SECONDS, VIEW_HEIGHT );
+                _control.drag( Drag::NONE );
+            }
+
+            [[nodiscard]] float3 eye() const { return _camera.snapshot()._eye; }
+            [[nodiscard]] float3 forward() { return _camera.viewMatrix().getForwardDirection(); }
+
+            Camera _camera{ "editor-camera-control-test", Camera::Mode::FREE_FLY };
+            EditorCameraControl _control;
+        };
+
+        void CheckClose( const float3& value, const float3& expected )
+        {
+            CAPTURE( value.x, value.y, value.z, expected.x, expected.y, expected.z );
+            CHECK( value.distance( expected ) < TOLERANCE );
+        }
+    }
+
+    TEST_CASE( "Mouse look turns the editor camera by the distance the mouse moved", "[editor][camera]" )
+    {
+        const I32 quarterTurn = to_I32( std::round( 90.f / Config::EditorCamera::DEGREES_PER_PIXEL ) );
+        const F32 angle = Angle::to_RADIANS( Angle::DEGREES_F{ to_F32( quarterTurn ) * Config::EditorCamera::DEGREES_PER_PIXEL } );
+
+        SECTION( "Right, in one step or in many" )
+        {
+            EditorView once;
+            once.drag( Drag::LOOK, quarterTurn, 0 );
+            CheckClose( once.forward(), { std::sin( angle ), 0.f, -std::cos( angle ) } );
+
+            EditorView often;
+            for ( I32 i = 0; i < quarterTurn; ++i )
+            {
+                often.drag( Drag::LOOK, 1, 0 );
+            }
+            CheckClose( often.forward(), once.forward() );
+            CheckClose( often.eye(), VECTOR3_ZERO );
+        }
+
+        SECTION( "Down, stopping before the camera tips over" )
+        {
+            EditorView view;
+            view.drag( Drag::LOOK, 0, 100 );
+            CHECK( view.forward().y == Catch::Approx( -std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ 100.f * Config::EditorCamera::DEGREES_PER_PIXEL } ) ) ) );
+
+            view.drag( Drag::LOOK, 0, 10'000 );
+            CHECK( view.forward().z < 0.f );
+            view.drag( Drag::LOOK, 0, -20'000 );
+            CHECK( view.forward().y > 0.99f );
+            CHECK( view.forward().z < 0.f );
+        }
+    }
+
+    TEST_CASE( "The editor camera flies only while it looks around", "[editor][camera]" )
+    {
+        const auto fly = []( EditorView& view, const F32 seconds, const F32 frameSeconds )
+        {
+            for ( I32 i = 0; i < to_I32( std::round( seconds / frameSeconds ) ); ++i )
+            {
+                view._control.update( view._camera, frameSeconds, VIEW_HEIGHT );
+            }
+        };
+
+        EditorView view;
+        CHECK( view._control.onKey( Input::KeyCode::KC_W, true ) );
+        CHECK_FALSE( view._control.onKey( Input::KeyCode::KC_F, true ) );
+
+        fly( view, 1.f, FRAME_SECONDS );
+        CheckClose( view.eye(), VECTOR3_ZERO );
+
+        view._control.drag( Drag::LOOK );
+        fly( view, 1.f, FRAME_SECONDS );
+        CHECK( view.eye().z == Catch::Approx( -10.f ).margin( 1.f ) );
+
+        SECTION( "The distance does not depend on the frame rate" )
+        {
+            EditorView slow;
+            CHECK( slow._control.onKey( Input::KeyCode::KC_W, true ) );
+            slow._control.drag( Drag::LOOK );
+            fly( slow, 1.f, 1.f / 20.f );
+            CHECK( slow.eye().z == Catch::Approx( view.eye().z ).margin( 0.4f ) );
+        }
+
+        SECTION( "Shift is faster" )
+        {
+            const F32 start = view.eye().z;
+            CHECK_FALSE( view._control.onKey( Input::KeyCode::KC_LSHIFT, true ) );
+            fly( view, 1.f, FRAME_SECONDS );
+            CHECK( start - view.eye().z == Catch::Approx( 10.f * Config::EditorCamera::FAST_FACTOR ).margin( 4.f ) );
+        }
+
+        SECTION( "It comes to rest after the mouse button is released" )
+        {
+            view._control.drag( Drag::NONE );
+            fly( view, 1.f, FRAME_SECONDS );
+            const float3 rest = view.eye();
+            fly( view, 1.f, FRAME_SECONDS );
+            CHECK( view.eye() == rest );
+        }
+    }
+
+    TEST_CASE( "Orbiting keeps the distance to the point the editor camera looks at", "[editor][camera]" )
+    {
+        EditorView view;
+        view._control.frame( view._camera, BoundingSphere{ float3{ 5.f, 2.f, -20.f }, 2.f } );
+        const F32 distance = view.eye().distance( { 5.f, 2.f, -20.f } );
+
+        view.drag( Drag::ORBIT, 300, 120 );
+        CHECK( view.eye().distance( { 5.f, 2.f, -20.f } ) == Catch::Approx( distance ) );
+        CheckClose( view.eye() + view.forward() * distance, { 5.f, 2.f, -20.f } );
+        CHECK( view.eye().y > 2.f );
+    }
+
+    TEST_CASE( "Panning keeps what the editor camera looks at under the cursor", "[editor][camera]" )
+    {
+        EditorView view;
+        view._control.frame( view._camera, BoundingSphere{ float3{ 0.f, 0.f, -20.f }, 2.f } );
+        const Rect<I32> viewport{ 0, 0, 1778, 1000 };
+        view._camera.updateLookAt();
+        const float2 before = view._camera.project( { 0.f, 0.f, -20.f }, viewport );
+
+        view.drag( Drag::PAN, 100, 0 );
+        view._camera.updateLookAt();
+        const float2 after = view._camera.project( { 0.f, 0.f, -20.f }, viewport );
+        CHECK( after.x - before.x == Catch::Approx( 100.f ).margin( 1.f ) );
+        CHECK( after.y - before.y == Catch::Approx( 0.f ).margin( 1.f ) );
+    }
+
+    TEST_CASE( "The wheel moves the editor camera by a share of the distance", "[editor][camera]" )
+    {
+        EditorView view;
+        view._control.frame( view._camera, BoundingSphere{ float3{ 0.f, 0.f, -100.f }, 10.f } );
+        const F32 distance = view._control.pivotDistance();
+
+        view._control.onWheel( view._camera, 3 );
+        CHECK( view._control.pivotDistance() == Catch::Approx( distance / std::pow( Config::EditorCamera::ZOOM_FACTOR, 3.f ) ) );
+        CHECK( view.eye().distance( { 0.f, 0.f, -100.f } ) == Catch::Approx( view._control.pivotDistance() ) );
+        view._control.onWheel( view._camera, -3 );
+        CHECK( view._control.pivotDistance() == Catch::Approx( distance ) );
+
+        SECTION( "It never gets stuck" )
+        {
+            view._control.onWheel( view._camera, 100 );
+            const F32 closest = view.eye().z;
+            view._control.onWheel( view._camera, 1 );
+            CHECK( view.eye().z < closest );
+        }
+
+        SECTION( "It changes the speed while the camera looks around, within limits" )
+        {
+            const float3 eye = view.eye();
+            view._control.drag( Drag::LOOK );
+            view._control.onWheel( view._camera, 1 );
+            CHECK( view._camera.speedFactor().move == Catch::Approx( 10.f * Config::EditorCamera::SPEED_FACTOR ) );
+            CHECK( view._control.showSpeed() );
+            view._control.onWheel( view._camera, 1000 );
+            CHECK( view._camera.speedFactor().move == Config::EditorCamera::MAX_SPEED );
+            view._control.onWheel( view._camera, -1000 );
+            CHECK( view._camera.speedFactor().move == Config::EditorCamera::MIN_SPEED );
+            CHECK( view.eye() == eye );
+        }
+    }
+
+    TEST_CASE( "Showing something fits it into the editor camera's view", "[editor][camera]" )
+    {
+        const F32 aspectRatio = GENERATE( 16.f / 9.f, 0.5f );
+        CAPTURE( aspectRatio );
+        EditorView view;
+        view._camera.setAspectRatio( aspectRatio );
+        const float3 centre{ 40.f, 3.f, 12.f };
+
+        const float3 forward = view.forward();
+        view._control.frame( view._camera, BoundingSphere{ centre, 5.f } );
+        CheckClose( view.forward(), forward );
+        view._camera.updateLookAt();
+        CHECK( view._camera.getFrustum().ContainsSphere( centre, 4.9f ) == FrustumCollision::FRUSTUM_IN );
+
+        SECTION( "The whole scene is seen from above" )
+        {
+            view._control.frameFromHome( view._camera, BoundingSphere{ centre, 50.f } );
+            CHECK( view.forward().y == Catch::Approx( std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ Config::EditorCamera::HOME_PITCH_DEGREES } ) ) ) );
+            CheckClose( view.eye() + view.forward() * view._control.pivotDistance(), centre );
+        }
+
+        SECTION( "A node without a size gets some space around it" )
+        {
+            view._control.frame( view._camera, BoundingSphere{ centre, 0.f } );
+            CHECK( view.eye().distance( centre ) > Config::EditorCamera::DEFAULT_FRAMED_RADIUS );
+        }
+    }
+} //namespace Divide

@@ -431,32 +431,7 @@ namespace Divide
 
         onKeyInternal(argInOut, false);
 
-        bool ret = false;
-        if ( _imguiContext->IO.KeyCtrl )
-        {
-            TransformSettings settings = _parent.getTransformSettings();
-            if (argInOut._key == Input::KeyCode::KC_T )
-            {
-                settings.currentGizmoOperation = ImGuizmo::TRANSLATE;
-                ret = true;
-            }
-            else if (argInOut._key == Input::KeyCode::KC_R )
-            {
-                settings.currentGizmoOperation = ImGuizmo::ROTATE;
-                ret = true;
-            }
-            else if (argInOut._key == Input::KeyCode::KC_S )
-            {
-                settings.currentGizmoOperation = ImGuizmo::SCALE;
-                ret = true;
-            }
-            if ( ret )
-            {
-                _parent.setTransformSettings( settings );
-            }
-        }
-
-        return ret;
+        return false;
     }
 
     bool Gizmo::onMouseButtonPressed( Input::MouseButtonEvent& argInOut ) noexcept

@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_EDITOR_H_
 #define DVD_EDITOR_H_
 
+#include "EditorCameraControl.h"
 #include "GizmoSelectionRefresh.h"
 #include "UndoManager.h"
 
@@ -419,6 +420,8 @@ namespace Divide
         void setSimulationPaused( bool paused );
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
+        /// Moves the editor's camera to the node, or shows the whole scene for the root
+        void showNode( const SceneGraphNode* sgn );
         void saveNode( const SceneGraphNode* sgn ) const;
         void loadNode( SceneGraphNode* sgn ) const;
         void queueRemoveNode( I64 nodeGUID );
@@ -491,8 +494,19 @@ namespace Divide
         /// Turns text input on for window, and off for the window it was on before. nullptr turns it off. A change SDL
         /// refuses is retried on the next call.
         void textInputWindow( const DisplayWindow* window ) noexcept;
-        void setEditorCamLookAt( const float3& eye, const float3& fwd, const float3& up );
-        void setEditorCameraSpeed( const float3& speed ) noexcept;
+        /// True while the scene view shows the editor's own camera and takes its input
+        [[nodiscard]] bool usesEditorCamera() const noexcept;
+        [[nodiscard]] bool beginCameraDrag( const Input::MouseButtonEvent& button );
+        [[nodiscard]] bool endCameraDrag( const Input::MouseButtonEvent& button );
+        void stopCameraDrag();
+        [[nodiscard]] bool onCameraWheel( const Input::MouseMoveEvent& wheel );
+        [[nodiscard]] bool onSceneViewKey( const Input::KeyEvent& key, bool flyKey );
+        /// Selects a transform tool or shows the selection. Returns true if the key is one of these shortcuts
+        [[nodiscard]] bool onToolKey( const Input::KeyEvent& key );
+        void updateEditorCamera( F32 deltaSeconds );
+        /// Shows the selected nodes, or the whole scene if there are none
+        void frameSelection();
+        void frameScene();
 
         [[nodiscard]] bool addComponent( SceneGraphNode* selection, ComponentType newComponentType ) const;
         [[nodiscard]] bool addComponent( const Selections& selections, ComponentType newComponentType ) const;
@@ -514,6 +528,7 @@ namespace Divide
         EditorOptionsWindow_uptr _optionsWindow;
         UndoManager_uptr         _undoManager;
         Gizmo_uptr               _gizmo ;
+        EditorCameraControl      _cameraControl;
         GizmoSelectionRefresh    _gizmoSelectionRefresh;
 
         DisplayWindow* _mainWindow = nullptr;
@@ -552,6 +567,8 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         EditorKeyRouting _keyRouting{};
+        /// Time left in which the camera follows the bounds of a scene that was just opened
+        F32            _frameSceneSeconds = 0.f;
         bool           _simulationPaused = true;
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
@@ -563,7 +580,6 @@ namespace Divide
         bool           _isScenePaused = false;
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
-        bool           _syncEditorCamToPlayerCam = false;
         /// SDL refused the last text input change; further failures are not logged until one succeeds
         bool           _textInputFailed = false;
         std::optional<bool> _queueToggle;
@@ -611,14 +627,14 @@ namespace Divide
                 editor.copyPlayerCamToEditorCam();
             }
 
-            static void setEditorCamLookAt( Editor& editor, const float3& eye, const float3& fwd, const float3& up ) noexcept
+            static void frameScene( Editor& editor )
             {
-                editor.setEditorCamLookAt( eye, fwd, up );
+                editor.frameScene();
             }
 
-            static void setEditorCameraSpeed( Editor& editor, const float3& speed ) noexcept
+            [[nodiscard]] static const EditorCameraControl& cameraControl( const Editor& editor ) noexcept
             {
-                editor.setEditorCameraSpeed( speed );
+                return editor._cameraControl;
             }
 
             static void editorStepQueue( Editor& editor, const U32 steps ) noexcept
@@ -667,9 +683,9 @@ namespace Divide
                 editor._gizmo->enable( state );
             }
 
-            static BoundingSphere teleportToNode( const Editor& editor, Camera* camera, const SceneGraphNode* targetNode )
+            static void showNode( Editor& editor, const SceneGraphNode* targetNode )
             {
-                return editor.teleportToNode( camera, targetNode );
+                editor.showNode( targetNode );
             }
 
             static void saveNode( const Editor& editor, const SceneGraphNode* targetNode )

@@ -1,0 +1,66 @@
+/*
+   Copyright (c) 2026 DIVIDE-Studio
+   Copyright (c) 2009-2026 Ionut Cava
+
+   This file is part of DIVIDE Framework.
+   SPDX-License-Identifier: MIT
+*/
+
+#pragma once
+#ifndef DVD_EDITOR_CAMERA_CONTROL_H_
+#define DVD_EDITOR_CAMERA_CONTROL_H_
+
+#include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
+#include "Platform/Input/Headers/Input.h"
+
+namespace Divide
+{
+    class Camera;
+
+    /// Moves the editor's own camera from mouse and keyboard input
+    class EditorCameraControl
+    {
+      public:
+        enum class Drag : U8
+        {
+            NONE = 0,
+            LOOK, ///< Turns the camera and lets the fly keys move it
+            ORBIT,
+            PAN,
+            COUNT
+        };
+
+        /// Returns true for the keys that fly the camera
+        bool onKey( Input::KeyCode key, bool pressed ) noexcept;
+        void onMouseMoved( I32 xPixels, I32 yPixels ) noexcept;
+        /// Changes the speed during a look drag and moves the camera towards or away from what it looks at otherwise
+        void onWheel( Camera& camera, I32 ticks );
+        void adjustSpeed( Camera& camera, I32 steps ) noexcept;
+
+        void update( Camera& camera, F32 deltaSeconds, F32 viewHeightPixels );
+
+        /// Moves the camera so that it shows the whole sphere, without turning it
+        void frame( Camera& camera, const BoundingSphere& bounds );
+        /// The same, from the direction a scene opens with
+        void frameFromHome( Camera& camera, const BoundingSphere& bounds );
+
+        [[nodiscard]] bool altHeld() const noexcept;
+        /// True for a short time after the speed changed
+        [[nodiscard]] bool showSpeed() const noexcept;
+
+        PROPERTY_RW( Drag, drag, Drag::NONE );
+        /// Distance to the point the camera orbits, in metres
+        PROPERTY_R( F32, pivotDistance, 10.f );
+
+      private:
+        void frame( Camera& camera, const BoundingSphere& bounds, const float3& forward );
+
+        float3 _velocity{ VECTOR3_ZERO };
+        F32 _speedShownSeconds{ 0.f };
+        I32 _xPixels{ 0 };
+        I32 _yPixels{ 0 };
+        U16 _heldKeys{ 0u };
+    };
+} //namespace Divide
+
+#endif //DVD_EDITOR_CAMERA_CONTROL_H_

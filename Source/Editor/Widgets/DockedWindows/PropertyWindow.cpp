@@ -235,27 +235,41 @@ namespace Divide
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
+            const bool orbits = cam->mode() == Camera::Mode::ORBIT || cam->mode() == Camera::Mode::THIRD_PERSON;
+            if ( !orbits )
             {
-                constexpr const char* CamSpeedLabels[] = {
-                    "T", "M", "Z"
-                };
-
-                float3 speed = cam->speedFactor();
-
+                F32 speed = cam->speedFactor().move;
                 EditorComponentField camField = {};
-                camField._name = "Speed";
-                camField._range = { 0.001f, std::max(Camera::MAX_CAMERA_MOVE_SPEED, Camera::MAX_CAMERA_TURN_SPEED)};
-                camField._labels = CamSpeedLabels;
-                camField._basicType = PushConstantType::VEC3;
-                camField._type = EditorComponentFieldType::SLIDER_TYPE;
+                camField._name = "Move speed";
+                camField._tooltip = "Metres per second";
+                camField._range = { Config::EditorCamera::MIN_SPEED, Config::EditorCamera::MAX_SPEED };
+                camField._resetValue = Config::EditorCamera::DEFAULT_SPEED;
+                camField._basicType = PushConstantType::FLOAT;
+                camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
-                camField._tooltip = "Change camera speed factor. (units / second) \nT = Turn speed, M = Move speed, Z = Zoom speed";
-                camField._data = speed._v;
-                camField._resetValue = 5.f;
+                camField._data = &speed;
                 camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<float3>( []( Camera& live, const float3& value )
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.speedFactor( value );
+                    live.speedFactor().move = value;
+                } );
+                sceneChanged = processField( camField ) || sceneChanged;
+            }
+            {
+                F32 speed = cam->speedFactor().turn;
+                EditorComponentField camField = {};
+                camField._name = "Turn speed";
+                camField._tooltip = "Degrees per second, for the arrow keys and gamepads";
+                camField._range = { 1.f, 360.f };
+                camField._resetValue = Config::EditorCamera::KEY_TURN_SPEED;
+                camField._basicType = PushConstantType::FLOAT;
+                camField._type = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly = false;
+                camField._data = &speed;
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                {
+                    live.speedFactor().turn = value;
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -285,17 +299,17 @@ namespace Divide
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                F32 horizontalFoV = cam->getHorizontalFoV();
+                F32 verticalFoV = cam->snapshot()._fov;
                 EditorComponentField camField = {};
-                camField._name = "FoV (horizontal)";
+                camField._name = "FoV (vertical)";
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
-                camField._data = &horizontalFoV;
+                camField._data = &verticalFoV;
                 camField._undoOwnerGUID = target._guid;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.setHorizontalFoV( value );
+                    live.setVerticalFoV( Angle::DEGREES_F{ value } );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -393,50 +407,53 @@ namespace Divide
                 }
                 ImGui::PopID();
             }
+            if ( orbits )
             {
-                F32 radius = cam->maxRadius();
-                EditorComponentField camField = {};
-                camField._name = "MAX Radius";
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &radius;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.maxRadius( value );
-                } );
-                sceneChanged = processField( camField ) || sceneChanged;
-            }
-            {
-                F32 radius = cam->minRadius();
-                EditorComponentField camField = {};
-                camField._name = "MIN Radius";
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &radius;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    F32 radius = cam->maxRadius();
+                    EditorComponentField camField = {};
+                    camField._name = "MAX Radius";
+                    camField._basicType = PushConstantType::FLOAT;
+                    camField._type = EditorComponentFieldType::PUSH_TYPE;
+                    camField._readOnly = false;
+                    camField._data = &radius;
+                    camField._undoOwnerGUID = target._guid;
+                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    {
+                        live.maxRadius( value );
+                    } );
+                    sceneChanged = processField( camField ) || sceneChanged;
+                }
                 {
-                    live.minRadius( value );
-                } );
-                sceneChanged = processField( camField ) || sceneChanged;
-            }
-            {
-                F32 radius = cam->curRadius();
-                EditorComponentField camField = {};
-                camField._name = "Current Radius";
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &radius;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    F32 radius = cam->minRadius();
+                    EditorComponentField camField = {};
+                    camField._name = "MIN Radius";
+                    camField._basicType = PushConstantType::FLOAT;
+                    camField._type = EditorComponentFieldType::PUSH_TYPE;
+                    camField._readOnly = false;
+                    camField._data = &radius;
+                    camField._undoOwnerGUID = target._guid;
+                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    {
+                        live.minRadius( value );
+                    } );
+                    sceneChanged = processField( camField ) || sceneChanged;
+                }
                 {
-                    live.curRadius( value );
-                } );
-                sceneChanged = processField( camField ) || sceneChanged;
+                    F32 radius = cam->curRadius();
+                    EditorComponentField camField = {};
+                    camField._name = "Current Radius";
+                    camField._basicType = PushConstantType::FLOAT;
+                    camField._type = EditorComponentFieldType::PUSH_TYPE;
+                    camField._readOnly = false;
+                    camField._data = &radius;
+                    camField._undoOwnerGUID = target._guid;
+                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    {
+                        live.curRadius( value );
+                    } );
+                    sceneChanged = processField( camField ) || sceneChanged;
+                }
             }
 
             Util::PopNarrowLabelWidth();
