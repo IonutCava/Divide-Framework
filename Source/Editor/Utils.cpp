@@ -788,11 +788,11 @@ namespace Divide
         }
 
 
-        string FormatScalar( const ImGuiDataType dataType, const void* value, const char* format )
+        ScalarText FormatScalar( const ImGuiDataType dataType, const void* data, const char* format )
         {
-            char text[64];
-            const I32 length = ImGui::DataTypeFormatString( text, IM_ARRAYSIZE( text ), dataType, value, format );
-            return string( text, to_size( length ) );
+            ScalarText text{};
+            ImGui::DataTypeFormatString( text.data(), to_I32( text.size() ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
+            return text;
         }
 
         const char* GetFormat( ImGuiDataType dataType, const char* input, const bool hex )
@@ -905,15 +905,6 @@ namespace Divide
                     ImGui::PopStyleVar();
                 }
             };
-
-            using ScalarText = std::array<char, 64>;
-
-            [[nodiscard]] ScalarText FormatScalar( const ImGuiDataType dataType, const void* data, const char* format )
-            {
-                ScalarText text{};
-                ImGui::DataTypeFormatString( text.data(), to_I32( text.size() ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
-                return text;
-            }
         }
 
         bool InputText( const char* label,
