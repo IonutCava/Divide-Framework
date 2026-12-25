@@ -371,7 +371,7 @@ namespace Divide
                     {
                         ImGui::TextColored( Util::ThemeColours::Current()._danger, "%s", s_nameProblem );
                     }
-                    ImGui::Checkbox( "Open the copy", &_openSceneCopy );
+                    const bool toggled = ImGui::Checkbox( "Open the copy", &_openSceneCopy );
                     if ( s_warning != nullptr )
                     {
                         ImGui::TextUnformatted( s_warning );
@@ -383,7 +383,8 @@ namespace Divide
                     ImGui::SameLine();
                     ImGui::BeginDisabled( s_nameProblem != nullptr );
                     const bool pressedEnter = ImGui::IsKeyPressed( ImGuiKey_Enter, false ) || ImGui::IsKeyPressed( ImGuiKey_KeypadEnter, false );
-                    const bool confirmed = (Util::ConfirmButton( "Save", ImVec2( 120, 0 ) ) || pressedEnter) && s_nameProblem == nullptr && !cancelled;
+                    const bool saveClicked = Util::ConfirmButton( "Save", ImVec2( 120, 0 ) );
+                    const bool confirmed = ( saveClicked || ( pressedEnter && !toggled ) ) && s_nameProblem == nullptr && !cancelled;
                     ImGui::EndDisabled();
                     if ( cancelled || confirmed )
                     {
