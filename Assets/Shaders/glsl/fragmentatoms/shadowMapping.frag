@@ -133,6 +133,11 @@ float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
 
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, CSM_CASTER_DEPTH) uniform sampler2DArray layeredCasterDepths;
 
+// Cutouts skip the check across wide filters: mostly leaves and grass, which layer many costly fragments out in the open.
+#if !defined(DISABLE_WORLD_AO) && !defined(HAS_TRANSPARENCY)
+#define CSM_CASTER_CHECK_WIDE
+#endif
+
 // Places under a wide filter, in filter widths from its centre
 const vec2 CSM_CASTER_TAP_OFFSETS[CSM_CASTER_WIDE_TAPS] = vec2[](
     vec2(0.15f, 0.35f), vec2(0.35f, -0.15f), vec2(-0.15f, -0.35f), vec2(-0.35f, 0.15f)
@@ -168,16 +173,16 @@ float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 lightU, i
     const vec2 depthPerTexel = vec2(dot(lightZ, vCrossN), dot(lightZ, cross(normal, lightU))) / (dot(lightU, vCrossN) * size);
     const vec2 texel = coords.xy * size - 0.5f;
     const float centre = casterOcclusion(texel, texel, coords.z, size, receiverDepth, depthPerTexel);
-#if defined(DISABLE_WORLD_AO)
-    const float wideBound = 1.f;
-#else //DISABLE_WORLD_AO
+#if defined(CSM_CASTER_CHECK_WIDE)
     float occluded = centre;
     for (int i = 0; i < CSM_CASTER_WIDE_TAPS; ++i)
     {
         occluded += casterOcclusion(texel + CSM_CASTER_TAP_OFFSETS[i] * filterTexels, texel, coords.z, size, receiverDepth, depthPerTexel);
     }
     const float wideBound = mix(1.f, CSM_CASTER_WIDE_BOUND(occluded / (CSM_CASTER_WIDE_TAPS + 1)), roofed);
-#endif //DISABLE_WORLD_AO
+#else //CSM_CASTER_CHECK_WIDE
+    const float wideBound = 1.f;
+#endif //CSM_CASTER_CHECK_WIDE
     // Nearly edge-on to the light, or degenerate (NaN fails the test): leave it to the moments.
     const float slope = abs(depthPerTexel.x) + abs(depthPerTexel.y);
     return slope < CSM_CASTER_MAX_SLOPE ? mix(wideBound, CSM_CASTER_BOUND(centre), CSM_CASTER_BOUND_WEIGHT(filterTexels)) : 1.f;
@@ -347,7 +352,11 @@ float directionalShadowVisibility(in int shadowIndex, in float TanAcosNdotL, in 
     const float maxPenumbraMetres = properties.dvd_shadowLightSoftness.z;
     const vec3 normal = shadowReceiverNormal(normalWV, properties.dvd_shadowLightDirection.xyz, positionDx.xyz, positionDy.xyz);
     // World AO holds no trees, so leaf shade keeps its soft edges
+#if defined(CSM_CASTER_CHECK_WIDE)
     const float roofed = 1.f - getWorldAO(positionDx, positionDy);
+#else //CSM_CASTER_CHECK_WIDE
+    const float roofed = 0.f;
+#endif //CSM_CASTER_CHECK_WIDE
     float visibility;
     float penumbraMetres;
     const bool currentValid = sampleDirectionalShadow(properties, split, TanAcosNdotL, referenceGradientSq,
