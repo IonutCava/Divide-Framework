@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "Yughues (Nobiax), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "Yughues (Nobiax)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://opengameart.org/content/bushes",
+   "changes": "Bush 01 of the pack, scaled to 2.2 m, origin at the stem's foot, roughness made from the specular map."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "elder_shrub_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "elder_shrub_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "elder_shrub",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.05
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "elder_shrub_baseColor.png"
+  },
+  {
+   "uri": "elder_shrub_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "elder_shrub_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 618,
+   "type": "VEC3",
+   "min": [
+    -1.0284817218780518,
+    -0.029999999329447746,
+    -0.9904160499572754
+   ],
+   "max": [
+    0.909595251083374,
+    2.1700000762939453,
+    0.9326708912849426
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 618,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 618,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 618,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 1668,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 7416,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 7416,
+   "byteLength": 7416,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 14832,
+   "byteLength": 9888,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24720,
+   "byteLength": 4944,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 29664,
+   "byteLength": 3336,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 33000,
+   "uri": "elder_shrub_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}
