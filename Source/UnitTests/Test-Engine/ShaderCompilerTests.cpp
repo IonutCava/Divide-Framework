@@ -269,7 +269,9 @@ namespace
         {
             return input + direct + material._emissive;
         }
-        F32 getHazeLight( const vec3&, F32 ) { return 1.f; }
+        F32 dvd_HazeGlowStart{ 0.f };
+        F32 getHazeCloudVisibility( const vec3&, F32 ) { return 1.f; }
+        F32 getHazeSunPhase( const vec3& ) { return 0.5f; }
 
 #define _MATERIAL_DATA_FRAG_
 #define _LIGHTING_CALC_FRAG_
@@ -728,6 +730,22 @@ TEST_CASE( "Only the indirect term carries ambient occlusion: direct light, emis
         dvd_fogDetails._colourSunScatter.a = 0.8f;
         const F32 fogAmount = 0.8f * ( 1.f - std::exp( -1.f ) );
         checkPixel( pixel(), mix( direct + material._emissive, dvd_fogDetails._colourAndDensity.rgb, fogAmount ) );
+    }
+    SECTION( "The fog adds the sunlight it scatters behind the volumetric march" )
+    {
+        visibility = 0.f;
+        dvd_fogDetails._colourAndDensity = float4{ 3.f, 2.f, 1.f, 0.1f };
+        dvd_fogDetails._colourSunScatter = float4{ 8.f, 4.f, 2.f, 0.8f };
+        const auto fogTo = []( const F32 height ) { return 0.8f * ( 1.f - std::exp( -0.1f * height ) ); };
+        const float3 fogged = mix( direct + material._emissive, dvd_fogDetails._colourAndDensity.rgb, fogTo( 10.f ) );
+
+        dvd_HazeGlowStart = 4.f;
+        const F32 scattered = std::exp( -fogTo( 4.f ) ) - std::exp( -fogTo( 10.f ) );
+        checkPixel( pixel(), fogged + float3{ 8.f, 4.f, 2.f } * ( 0.5f * scattered ) );
+
+        dvd_HazeGlowStart = 10.f;
+        checkPixel( pixel(), fogged );
+        dvd_HazeGlowStart = 0.f;
     }
     SECTION( "Fog stays finite when its exponentials would overflow" )
     {

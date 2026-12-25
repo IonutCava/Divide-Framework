@@ -111,6 +111,8 @@ namespace Divide {
         /// How far the haze near the horizon has turned from its day colour to its night colour: 0 while the sun stands higher than
         /// about 9 degrees, 1 from 2 degrees down. The sky low over the horizon goes dark as early.
         [[nodiscard]] static F32 HazeDarkness(Angle::RADIANS_F altitude) noexcept;
+        /// Colour that distant haze gives the light it scatters: warm by day, warmest for a low sun, neutral for moonlight
+        [[nodiscard]] static FColour3 HazeGlowTint(Angle::RADIANS_F altitude) noexcept;
         void SetLocation(Angle::DEGREES_F longitude, Angle::DEGREES_F latitude) noexcept;
         void SetDate(const struct tm &dateTime, D64 secondsAfter = 0.0) noexcept;
         SimpleTime GetTimeOfDay() const noexcept;

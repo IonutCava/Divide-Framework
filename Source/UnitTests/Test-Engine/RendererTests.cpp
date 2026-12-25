@@ -1059,6 +1059,23 @@ namespace Divide
         CHECK_FALSE( VolumetricScattering::FogIsMedium( float2{ -0.05f, -0.6f } ) );
     }
 
+    TEST_CASE( "The distant glow of the fog takes over where the volumetric march ends", "[renderer][volumetric][fog]" )
+    {
+        const VolumetricScattering::Settings settings{ .maxDistance = 80.f, .anisotropy = 0.5f, .intensity = 2.f };
+        const FColour3 radiance{ 3.f, 2.f, 1.f };
+
+        const VolumetricScattering::DistantGlow marched = VolumetricScattering::ComputeDistantGlow( settings, radiance, 1.5f, 1.f );
+        CHECK( marched.startDistance == 80.f );
+        CHECK( marched.anisotropy == 0.5f );
+        CHECK( marched.radiance == radiance * 3.f );
+
+        const VolumetricScattering::DistantGlow unmarched = VolumetricScattering::ComputeDistantGlow( settings, radiance, std::nullopt, 0.5f );
+        CHECK( unmarched.startDistance == 0.f );
+        CHECK( unmarched.radiance == radiance * 0.5f );
+
+        CHECK( VolumetricScattering::ComputeDistantGlow( settings, radiance, 1.5f, 0.f ).radiance == FColour3{ 0.f, 0.f, 0.f } );
+    }
+
     TEST_CASE( "Volumetric scattering settings are clamped to supported ranges", "[renderer][volumetric]" )
     {
         Configuration::Rendering::PostFX::VolumetricScattering config{};

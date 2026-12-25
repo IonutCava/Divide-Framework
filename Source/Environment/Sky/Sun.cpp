@@ -348,6 +348,21 @@ F32 Sun::HazeDarkness( const Angle::RADIANS_F altitude ) noexcept
     return 1.f - SKY_HAZE_LIGHT( std::sin( altitude.value ) );
 }
 
+FColour3 Sun::HazeGlowTint( const Angle::RADIANS_F altitude ) noexcept
+{
+    constexpr F32 HIGH_SUN_HEIGHT = 0.5f; // Sine of 30 degrees
+
+    const F32 sunHeight = std::sin( altitude.value );
+    if ( sunHeight <= 0.f )
+    {
+        return FColour3{ 1.f, 1.f, 1.f };
+    }
+
+    const FColour3 lowSun{ 1.25f, 0.95f, 0.55f };
+    const FColour3 highSun{ 1.08f, 1.f, 0.85f };
+    return Lerp( lowSun, highSun, std::min( sunHeight / HIGH_SUN_HEIGHT, 1.f ) );
+}
+
 SimpleTime Sun::GetTimeOfDay() const noexcept
 {
     return SimpleTime

@@ -28,6 +28,7 @@
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
@@ -71,6 +72,28 @@ namespace Divide
                                            ? 0.f
                                            : bComp->getBoundingBox().nearestPoint( cameraEye ).distanceSquared( cameraEye );
             nodesOut.append( temp );
+        }
+
+        [[nodiscard]] VolumetricScattering::DistantGlow SceneHazeGlow( PlatformContext& context, const Scene& scene )
+        {
+            const DirectionalLightComponent* sunLight = scene.dayNightData()._sunLight;
+            if ( sunLight == nullptr )
+            {
+                return {};
+            }
+
+            const Configuration::Rendering& config = context.config().rendering;
+            const bool isMarched = config.shadowMapping.enabled &&
+                                   config.shadowMapping.csm.enabled &&
+                                   sunLight->castsShadows() &&
+                                   sunLight->volumetricScattering() &&
+                                   context.gfx().getRenderer().postFX().getFilterState( FilterType::FILTER_VOLUMETRIC_SCATTERING );
+
+            const FColour3 glowColour = sunLight->getDiffuseColour() * Sun::HazeGlowTint( scene.getCurrentSunDetails().altitude );
+            return VolumetricScattering::ComputeDistantGlow( VolumetricScattering::Sanitise( config.postFX.volumetricScattering ),
+                                                             glowColour * scene.sunIntensity(),
+                                                             isMarched ? std::optional<F32>{ sunLight->volumetricIntensity() } : std::nullopt,
+                                                             scene.state()->renderState().fogSunGlow() );
         }
 
         void AppendPreviewSubtree( SceneGraphNode* sgn, const float3& cameraEye, VisibleNodeList<>& nodesOut )
@@ -927,7 +950,11 @@ namespace Divide
 
         const SceneRenderState& renderState = activeScene->state()->renderState();
         FogDetails fog = renderState.fogDetails();
-        fog._colourSunScatter.rgb = sunColour;
+
+        const VolumetricScattering::DistantGlow hazeGlow = SceneHazeGlow( parent().platformContext(), *activeScene );
+        fog._colourSunScatter.rgb = hazeGlow.radiance;
+        sceneData->hazeGlow( hazeGlow.startDistance, hazeGlow.anisotropy );
+
         fog._colourAndDensity.rgb = FogColourInDarkness( fog._colourAndDensity.rgb, renderState.nightFogColour(), activeScene->getHazeDarkness() );
 
         if ( !platformContext().config().rendering.enableFog )

@@ -241,7 +241,12 @@ void main()
     const vec3 nightFogColour = dvd_fogDetails._colourAndDensity.a > 0.f ? dvd_fogDetails._colourAndDensity.rgb
                                                                          : _waterDistanceFogColour * WATER_NIGHT_FLOOR;
     const vec3 fogColour = mix( nightFogColour, _waterDistanceFogColour, SKY_HAZE_LIGHT( sunDirection.y ) );
-    vec3 outColour = mix(ApplyFog(surfaceColour), fogColour, fogDensity);
+#if defined(NO_FOG)
+    vec3 outColour = mix( surfaceColour, fogColour, fogDensity );
+#else //NO_FOG
+    const Haze haze = getHaze();
+    vec3 outColour = mix( ApplyHaze( surfaceColour, haze ), fogColour + haze.sunGlow, fogDensity );
+#endif //NO_FOG
 
     // Opposing sun and moon reflections share a cosine with opposite signs.
     const float specular = dot(reflect(-sunDirection, normalW), incident);

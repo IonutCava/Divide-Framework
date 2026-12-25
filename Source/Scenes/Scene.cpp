@@ -766,6 +766,7 @@ namespace Divide
 
             SaveSceneFog( pt, state()->renderState().fogDetails() );
             SaveSceneNightFogColour( pt, state()->renderState().nightFogColour() );
+            SaveSceneFogSunGlow( pt, state()->renderState().fogSunGlow() );
 
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("x", state()->renderState().lodThresholds().x);
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("y", state()->renderState().lodThresholds().y);
@@ -869,6 +870,7 @@ namespace Divide
         fogDefaults._colourSunScatter.a = config.rendering.fogScatter;
         state()->renderState().fogDetails( LoadSceneFog( pt, fogDefaults ) );
         state()->renderState().nightFogColour( LoadSceneNightFogColour( pt ) );
+        state()->renderState().fogSunGlow( LoadSceneFogSunGlow( pt ) );
 
         vec4<U16> lodThresholds( config.rendering.lodThresholds );
 
