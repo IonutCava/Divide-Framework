@@ -306,7 +306,7 @@ void main() {
 layout(early_fragment_tests) in;
 #endif //!PRE_PASS && !ALPHA_TEST_PASS
 
-#define NO_REFLECTIONS
+#include "groundLighting.cmn"
 //#define DEBUG_LODS
 
 #define GRASS_LUSH_TINT vec3(0.9f, 1.f, 0.88f)

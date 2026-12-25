@@ -1,0 +1,10 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _GROUND_LIGHTING_CMN_
+#define _GROUND_LIGHTING_CMN_
+
+// Terrain and the grass on it, which must match where the blades meet the ground
+#define NO_REFLECTIONS
+#define SKY_LIGHT_SHARE 0.1f // Low, as world AO cannot see the trees overhead
+
+#endif //_GROUND_LIGHTING_CMN_

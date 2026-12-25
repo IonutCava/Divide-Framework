@@ -1,0 +1,91 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _CLOUDS_CMN_
+#define _CLOUDS_CMN_
+
+//ref: https://github.com/clayjohn/realtime_clouds
+//ref: https://github.com/clayjohn/godot-volumetric-cloud-demo/tree/main
+
+// The shape of the procedural clouds. The sky draws them and the cloud shadow map traces the sun through them, so both
+// read it here. The includer sets CLOUD_TEXTURE( SAMPLER, UV ), dvd_CloudCoverage and the globals below.
+
+#include "utility.cmn"
+
+DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_2 ) uniform sampler3D perlworlnoise;
+DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_3 ) uniform sampler2DArray weathermap;
+DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_4 ) uniform sampler3D worlnoise;
+DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_9 ) uniform sampler2DArray curl;
+
+// Points are relative to the planet's centre, which lies straight below the point the cloud layer is seen from
+float sky_b_radius;      //bottom of cloud layer
+float sky_t_radius;      //top of cloud layer
+vec3 cloudPatternOrigin; //what to add to a point to look it up in the cloud noise (metres). The weather ignores the y.
+
+float GetHeightFractionForPoint( float inPosition )
+{
+    return Saturate( (inPosition - sky_b_radius) / (sky_t_radius - sky_b_radius));
+}
+
+vec4 mixGradients( float cloudType )
+{
+    const vec4 STRATUS_GRADIENT = vec4( 0.02f, 0.05f, 0.09f, 0.11f );
+    const vec4 STRATOCUMULUS_GRADIENT = vec4( 0.02f, 0.2f, 0.48f, 0.625f );
+    const vec4 CUMULUS_GRADIENT = vec4( 0.01f, 0.0625f, 0.78f, 1.0f );
+    float stratus = 1.0f - clamp( cloudType * 2.0f, 0.0, 1.0 );
+    float stratocumulus = 1.0f - abs( cloudType - 0.5f ) * 2.0f;
+    float cumulus = clamp( cloudType - 0.5f, 0.0, 1.0 ) * 2.0f;
+    return STRATUS_GRADIENT * stratus + STRATOCUMULUS_GRADIENT * stratocumulus + CUMULUS_GRADIENT * cumulus;
+}
+
+float densityHeightGradient( float heightFrac, float cloudType )
+{
+    vec4 cloudGradient = mixGradients( cloudType );
+    return smoothstep( cloudGradient.x, cloudGradient.y, heightFrac ) - smoothstep( cloudGradient.z, cloudGradient.w, heightFrac );
+}
+
+float intersectSphere( vec3 pos, vec3 dir, float r )
+{
+    float a = dot( dir, dir );
+    float b = 2.0 * dot( dir, pos );
+    float c = dot( pos, pos ) - (r * r);
+    float d = sqrt( (b * b) - 4.0 * a * c );
+    float p = -b - d;
+    float p2 = -b + d;
+    return max( p, p2 ) / (2.0 * a);
+}
+
+// Weather above a point: cloud type in r, coverage in b
+vec3 cloudWeather( in vec3 pip )
+{
+    return CLOUD_TEXTURE( weathermap, vec3( (pip.xz + cloudPatternOrigin.xz) * 0.00006 + 0.5f, 0 ) ).xyz;
+}
+
+// Returns density at a given point
+// Heavily based on method from Schneider
+float density( vec3 pip, vec3 weather, float mip, in bool fast )
+{
+    const float height_fraction = GetHeightFractionForPoint( length( pip ) );
+    vec3 p = pip + cloudPatternOrigin;
+    vec4 n = textureLod( perlworlnoise, p.xyz * 0.00008, mip - 2.0 );
+    float fbm = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
+    float g = densityHeightGradient( height_fraction, weather.r );
+    float base_cloud = ReMap( n.r, -(1.0 - fbm), 1.0, 0.0, 1.0 );
+    float weather_coverage = dvd_CloudCoverage * weather.b;
+    base_cloud = ReMap( base_cloud * g, 1.0 - (weather_coverage), 1.0, 0.0, 1.0 );
+    base_cloud *= weather_coverage;
+
+    if (!fast )
+    {
+        const vec2 whisp = CLOUD_TEXTURE( curl, vec3( p.xy * 0.0003f, 0 ) ).xy;
+
+        p.xy += whisp * 400.f * (1.f - height_fraction);
+        vec3 hn = textureLod( worlnoise, p * 0.001, mip ).rgb;
+        float hfbm = hn.r * 0.625 + hn.g * 0.25 + hn.b * 0.125;
+        hfbm = mix( hfbm, 1.0 - hfbm, clamp( height_fraction * 4.0, 0.0, 1.0 ) );
+        base_cloud = ReMap( base_cloud, hfbm * 0.4 * height_fraction, 1.0, 0.0, 1.0 );
+    }
+
+    return pow( clamp( base_cloud, 0.0, 1.0 ), (1.0 - height_fraction) * 0.8 + 0.5 );
+}
+
+#endif //_CLOUDS_CMN_

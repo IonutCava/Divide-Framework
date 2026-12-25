@@ -837,7 +837,7 @@ namespace Divide
             target._softness = DirectionalLightComponent::ShadowSoftness( Angle::DEGREES_F{ sourceAngle }, texelsPerMetre );
             // Only the blur writes the caster depths.
             target._softness.w = settings.enableBlurring ? 1.f : 0.f;
-            target._direction = { light->directionCache(), 0.f };
+            target._direction = { light->directionCache(), sources[i]._shadedByClouds ? 1.f : 0.f };
             target._scattering = VolumetricScattering::LightScattering( light->volumetricScattering(), light->getDiffuseColour(),
                                                                         sources[i]._intensity, light->volumetricIntensity() );
             if ( target._scattering.w > 0.f )

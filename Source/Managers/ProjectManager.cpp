@@ -868,6 +868,9 @@ namespace Divide
 
         activeScene->updateSceneState( deltaGameTimeUS );
 
+        // After the update, which moves the clouds and the light
+        sceneData->cloudShadow( dayNightData._skyInstance != nullptr ? dayNightData._skyInstance->cloudShadowDetails( dayNightData._sunLight ) : float4{ VECTOR4_ZERO } );
+
         U8 index = 0u;
 
         const auto& waterBodies = activeSceneState->waterBodies();

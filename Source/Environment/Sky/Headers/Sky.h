@@ -48,6 +48,13 @@ namespace Attorney
 class GFXDevice;
 struct PushConstantsStruct;
 
+namespace GFX
+{
+    class CommandBuffer;
+}
+
+class CloudShadowMap;
+class Light;
 class Texture;
 class Sphere3D;
 class ShaderProgram;
@@ -63,10 +70,18 @@ enum class RebuildCommandsState : U8
     DONE
 };
 
+/// Moves the clouds with the scene wind. Wraps at the distance the cloud textures repeat over, so the offset keeps its
+/// precision in long sessions and a change of wind never makes the clouds jump.
+[[nodiscard]] float2 AdvanceCloudOffset( float2 offset, float2 windDirectionXZ, F32 windSpeed, F32 cloudWindSpeed, F32 deltaSeconds ) noexcept;
+
+/// Moves the cloud noise up through the clouds, which changes their shape without moving them. Wraps like the wind offset.
+[[nodiscard]] F32 AdvanceCloudShape( F32 offset, F32 shapeSpeed, F32 deltaSeconds ) noexcept;
+
 DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
 {
    public:
     explicit Sky( const ResourceDescriptor<Sky>& descriptor );
+    ~Sky() override;
 
     static void OnStartup(PlatformContext& context);
     // Returns the sun position and intensity details for the specified date-time
@@ -96,6 +111,8 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(FColour4, nightSkyColour, DefaultColours::BLACK);
     PROPERTY_R(FColour4, groundColour, DefaultColours::WHITE);
     PROPERTY_R(SamplerDescriptor, skyboxSampler);
+    PROPERTY_R(float2, cloudOffset, VECTOR2_ZERO);
+    PROPERTY_R(F32, cloudShapeOffset, 0.f);
 
     void setAtmosphere(const Atmosphere& atmosphere);
     void enableProceduralClouds(bool val);
@@ -109,6 +126,13 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     void groundColour(FColour4 val);
 
     [[nodiscard]] Handle<Texture> activeSkyBox() const noexcept;
+
+    /// What shaders need to look the cloud shadows up, see dvd_cloudShadow in sceneData.cmn. The clouds shade the given directional
+    /// light, the one the sky controls. Without one there are no shadows.
+    [[nodiscard]] float4 cloudShadowDetails( const Light* light ) const noexcept;
+    /// For every rendered view, before anything is lit: brings the sky's cloud shadow map up to date and binds it. Takes no sky or no light as well.
+    /// sceneTimeUS is the scene's run time.
+    static void PrepareCloudShadows( Sky* sky, const Light* light, U64 sceneTimeUS, GFX::CommandBuffer& bufferInOut );
 
    protected:
     friend class ResourceCache;
@@ -143,6 +167,8 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
 
     friend class Attorney::SkyTestAccess;
     void registerEditorFields( PlatformContext& context );
+    /// Strength left of the cloud shadows with the sun in that direction
+    [[nodiscard]] F32 cloudShadowStrength( const Light* light ) const noexcept;
 
 protected:
     Sun _sun;
@@ -151,6 +177,8 @@ protected:
     Handle<Texture> _curlNoiseTex{ INVALID_HANDLE<Texture> };
     Handle<Texture> _worlNoiseTex{ INVALID_HANDLE<Texture> };
     Handle<Texture> _perlWorlNoiseTex{ INVALID_HANDLE<Texture> };
+    SamplerDescriptor _cloudSampler{};
+    std::unique_ptr<CloudShadowMap> _cloudShadowMap;
     Handle<Sphere3D> _sky{ INVALID_HANDLE<Sphere3D> };
     U32  _diameter{1u};
     bool _atmosphereChanged{true};

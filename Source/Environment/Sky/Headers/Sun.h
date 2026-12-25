@@ -95,6 +95,12 @@ namespace Divide {
         F32 _planetRadius = 6'371'000.f;
         F32 _cloudCoverage = 0.35f;
         F32 _cloudDensity = 0.05f;
+        /// Metres per second for each unit of scene wind speed
+        F32 _cloudWindSpeed = Config::Sky::DEFAULT_CLOUD_WIND_SPEED;
+        /// Metres per second the cloud noise rises through the clouds. 0 keeps their shape.
+        F32 _cloudShapeSpeed = Config::Sky::DEFAULT_CLOUD_SHAPE_SPEED;
+        /// 0 - the clouds cast no shadows, 1 - no sun gets through thick clouds
+        F32 _cloudShadowStrength = Config::Sky::DEFAULT_CLOUD_SHADOW_STRENGTH;
     };
 }  // namespace Divide
 
