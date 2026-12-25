@@ -133,7 +133,7 @@ float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
 
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, CSM_CASTER_DEPTH) uniform sampler2DArray layeredCasterDepths;
 
-// Cutouts skip the check across wide filters: mostly leaves and grass, which layer many costly fragments out in the open.
+// Materials with transparency skip it: mostly foliage, which layers many costly fragments out in the open.
 #if !defined(DISABLE_WORLD_AO) && !defined(HAS_TRANSPARENCY)
 #define CSM_CASTER_CHECK_WIDE
 #endif
