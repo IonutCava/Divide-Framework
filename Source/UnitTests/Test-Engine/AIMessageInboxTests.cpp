@@ -13,7 +13,7 @@ namespace Divide
 
         AI::AIMessage MakeMessage( const U32 producer, const U32 sequence )
         {
-            return AI::AIMessage{ ._content = (producer << 16u) | sequence, ._type = static_cast<AI::AIMessageID>(producer) };
+            return AI::AIMessage{ ._content = (producer << 16u) | sequence, ._type = to_U8( producer ) };
         }
     }
 

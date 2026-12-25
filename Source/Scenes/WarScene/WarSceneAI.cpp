@@ -553,7 +553,8 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
                 "Navigation mesh building in a background thread!");
         }
         _lastNavMeshBuildTime = currentTime;
-        for (vector<AI::WarSceneOrder>& orders : _orders) {
+        for ( vector<AI::WarSceneOrder>& orders : _orders )
+        {
             orders = { AI::WarSceneOrder::CAPTURE_ENEMY_FLAG,
                        AI::WarSceneOrder::SCORE_ENEMY_FLAG,
                        AI::WarSceneOrder::IDLE,
