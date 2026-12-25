@@ -950,6 +950,7 @@ namespace Divide
         // After the update, which moves the clouds and the light
         sceneData->sunIntensity( activeScene->sunIntensity() );
         sceneData->cloudShadow( dayNightData._skyInstance != nullptr ? dayNightData._skyInstance->cloudShadowDetails( dayNightData._sunLight ) : float4{ VECTOR4_ZERO } );
+        sceneData->groundAlbedo( dayNightData._skyInstance != nullptr ? float4{ dayNightData._skyInstance->groundAlbedo() } : float4{ VECTOR4_ZERO } );
 
         U8 index = 0u;
 
