@@ -224,6 +224,8 @@ namespace Divide
 
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
+        /// The part of setActiveScene that brings back the scene's saved state
+        void startActiveScene( Scene& scene );
 
         SwitchSceneTarget _sceneSwitchTarget{};
         SceneLoadState _sceneLoad;

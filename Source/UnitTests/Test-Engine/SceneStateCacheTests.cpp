@@ -281,6 +281,11 @@ namespace Divide
                 return ManagerAccess::SaveNode( _manager, scene.node( path ) );
             }
 
+            void open( TestScene& scene )
+            {
+                ManagerAccess::OpenScene( _manager, scene.scene() );
+            }
+
             void loadNode( TestScene& scene, const NodePath path )
             {
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
@@ -690,7 +695,7 @@ namespace Divide
 
             SECTION( "Both are saved" )
             {
-                REQUIRE( files.save( scene ) );
+                REQUIRE( files.save( scene ) != isOneFile );
             }
 
             SECTION( "Only the other node is saved" )
@@ -701,7 +706,7 @@ namespace Divide
 
             SECTION( "The other node is gone before the end of the save is noticed" )
             {
-                REQUIRE( files.save( scene ) );
+                REQUIRE( files.save( scene ) != isOneFile );
                 scene.remove( last );
                 description._children.pop_back();
             }
@@ -1005,9 +1010,10 @@ namespace Divide
         }
         WithProject( []( PlatformContext& context, Project& project )
         {
-            const NodePath lamp = { 0u };
+            const NodePath lamp      = { 0u };
+            const NodePath otherLamp = { 1u };
             SceneFiles files{ context, project };
-            TestScene scene{ context, project, TestNode{ "ROOT", 0, false, { { "Lamp" } } } };
+            TestScene scene{ context, project, TestNode{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } } };
             REQUIRE( files.save( scene ) );
 
             Editor& editor = context.editor();
@@ -1068,6 +1074,17 @@ namespace Divide
                 } );
                 CHECK( editor.unsavedSceneChanges() );
             }
+
+            SECTION( "Another node with the same file name replaces a move" )
+            {
+                scene.edit( lamp, 5 );
+                CHECK_FALSE( save() );
+                CHECK( editor.unsavedSceneChanges() );
+                CHECK_FALSE( save() );
+                scene.edit( otherLamp, 5 );
+                CHECK( save() );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+            }
         } );
     }
 
@@ -1099,17 +1116,27 @@ namespace Divide
 
             TestScene nextScene{ context, project, description };
             files.loadNode( nextScene, lamp );
-            REQUIRE( LoadSave::loadScene( &nextScene.scene() ) );
-            editor.onChangeScene( &nextScene.scene() );
+            files.open( nextScene );
             CHECK( editor.unsavedSceneChanges() == edited );
+            CHECK( nextScene.state( lamp ) == ( edited ? 5 : 0 ) );
 
             // The active scene is opened again
             editor.registerUndoEntry( UndoEntry<I32>{} );
-            editor.onChangeScene( &nextScene.scene() );
+            files.open( nextScene );
             CHECK( editor.unsavedSceneChanges() );
-
-            editor.onChangeScene( nullptr );
+            nextScene.edit( lamp, 6 );
+            REQUIRE( EditorTestAccess::SaveScene( editor, {}, {} ) );
+            files.waitForSave();
+            REQUIRE_FALSE( editor.unsavedSceneChanges() );
+            files.open( nextScene );
             CHECK_FALSE( editor.unsavedSceneChanges() );
+
+            // The saved edit is older than the scene's files now
+            TestScene lastScene{ context, project, description };
+            files.loadNode( lastScene, lamp );
+            files.open( lastScene );
+            CHECK_FALSE( editor.unsavedSceneChanges() );
+            CHECK( lastScene.state( lamp ) == 6 );
         } );
     }
 }

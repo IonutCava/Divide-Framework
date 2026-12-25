@@ -93,7 +93,7 @@ namespace Divide
             {
                 return false;
             }
-            if ( copyDirectory( source, target, true, false ) == FileError::NONE && XML::writeSnapshot( snapshot, msgCallback ) )
+            if ( copyDirectory( source, target, true, false ) == FileError::NONE && XML::writeSnapshot( snapshot, msgCallback ) == XML::WriteResult::COMPLETE )
             {
                 return true;
             }
@@ -453,28 +453,39 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
+        startActiveScene( *scene );
+
+        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
+        parent().platformContext().gui().onChangeScene( scene );
+    }
+
+    void Project::startActiveScene( Scene& scene )
+    {
         // Capture authored defaults before a game checkpoint can change the live pose.
         PlatformContext& context = parent().platformContext();
+        bool changedInEditor = false;
         if ( context.hasEditor() )
         {
-            context.editor().onChangeScene( scene );
+            changedInEditor = context.editor().onChangeScene( &scene );
         }
         else
         {
-            scene->beginSimulation();
+            scene.beginSimulation();
         }
 
         if ( parent().sceneSaveCacheEnabled() )
         {
-            DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
+            DIVIDE_UNUSED( LoadSave::loadScene( &scene ) );
         }
         else
         {
-            parent().dropSavedTransformEdits( *scene );
+            parent().dropSavedTransformEdits( scene );
         }
 
-        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
-        parent().platformContext().gui().onChangeScene( scene );
+        if ( changedInEditor )
+        {
+            context.editor().onSceneStateRestored( scene );
+        }
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )
@@ -1683,7 +1694,7 @@ namespace Divide
             const string sceneName = activeScene->resourceName().c_str();
             startSaveTask( priority, [snapshot, snapshotted, sceneName, msgCallback]()
             {
-                const bool saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback );
+                const bool saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback ) == XML::WriteResult::COMPLETE;
                 Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_END" ), sceneName );
                 return saved;
             }, finishCallback );
