@@ -2867,7 +2867,7 @@ namespace Divide
         _gizmoSelectionRefresh.request();
     }
 
-    void Editor::onChangeScene( Scene* newScene )
+    bool Editor::onChangeScene( Scene* newScene )
     {
         // Drop scene-owned undo (fog colour, shadow bias/variance) before the old SceneState dies.
         if ( _activeSceneUndoGUID != -1 )
@@ -2875,17 +2875,13 @@ namespace Divide
             _undoManager->removeEntriesForOwner( _activeSceneUndoGUID );
         }
         // Opening the active scene again keeps its nodes and settings
-        if ( newScene == nullptr || newScene->getGUID() != _activeSceneUndoGUID )
+        const bool sceneChanged = newScene == nullptr || newScene->getGUID() != _activeSceneUndoGUID;
+        if ( sceneChanged )
         {
             unsavedSceneChanges( false );
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
-        // The autosave can bring back edits that the scene's files don't have
-        if ( newScene != nullptr && newScene->sceneGraph()->GetECSManager().hasTransformEdits() )
-        {
-            unsavedSceneChanges( true );
-        }
         // Players can be queued and added after the switch, so the copy waits for one in update()
         _syncEditorCamToPlayerCam = newScene != nullptr;
 
@@ -2901,6 +2897,16 @@ namespace Divide
         if ( newScene != nullptr && _simulationState != SimulationState::STOPPED )
         {
             newScene->beginSimulation();
+        }
+        return sceneChanged;
+    }
+
+    void Editor::onSceneStateRestored( const Scene& scene )
+    {
+        // The autosave can bring back edits that the scene's files don't have
+        if ( scene.sceneGraph()->GetECSManager().hasTransformEdits() )
+        {
+            unsavedSceneChanges( true );
         }
     }
 
@@ -3410,9 +3416,13 @@ namespace Divide
                 report( saved ? "Yes" : "Failed", !saved );
             };
             // Saving the default scene does nothing and never reports back
-            if ( !unsavedSceneChanges() || isDefaultScene() || !saveSceneChanges( {}, onSceneSaved ) )
+            if ( !unsavedSceneChanges() || isDefaultScene() )
             {
                 report( "No", false );
+            }
+            else if ( !saveSceneChanges( {}, onSceneSaved ) )
+            {
+                onSceneSaved( false );
             }
         }
     }

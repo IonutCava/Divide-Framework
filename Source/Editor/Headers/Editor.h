@@ -358,7 +358,10 @@ namespace Divide
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
         void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
-        void onChangeScene( Scene* newScene );
+        /// Returns false if the scene was already the active one, which keeps its unsaved changes
+        [[nodiscard]] bool onChangeScene( Scene* newScene );
+        /// Call it after the saved state of a newly opened scene was applied
+        void onSceneStateRestored( const Scene& scene );
         void onNodeReparented( const SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 

@@ -53,6 +53,13 @@ namespace Divide::Attorney
             managerInOut._activeProject->_scenePool.activeScene( scene );
         }
 
+        /// Opens the scene without starting its players, physics, music and GUI
+        static void OpenScene( ProjectManager& managerInOut, Scene& scene )
+        {
+            SetActiveScene( managerInOut, scene );
+            managerInOut._activeProject->startActiveScene( scene );
+        }
+
         [[nodiscard]] static bool SaveNode( ProjectManager& managerInOut, const SceneGraphNode& node )
         {
             return managerInOut.saveNode( &node );
