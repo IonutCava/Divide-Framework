@@ -2684,7 +2684,7 @@ namespace Divide
                 }
                 ImGui::EndDisabled();
                 ImGui::SameLine();
-                ret = ApplyAllButton( id, readOnly, *material, []( const Material& base, Material* instance )
+                ret = applyAllButton( id, readOnly, *material, []( const Material& base, Material* instance )
                 {
                     instance->properties().bumpMethod( base.properties().bumpMethod() );
                 } ) || ret;
@@ -2750,7 +2750,7 @@ namespace Divide
                     }
                     ImGui::EndDisabled();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, [set, enabled]( const Material&, Material* instance )
+                    ret = applyAllButton( id, readOnly, *material, [set, enabled]( const Material&, Material* instance )
                     {
                         ( instance->properties().*set )( enabled );
                     } ) || ret;
