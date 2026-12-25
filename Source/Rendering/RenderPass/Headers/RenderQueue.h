@@ -91,6 +91,14 @@ class RenderQueue final : public KernelComponent {
             return binType != RenderBinType::COUNT && ( _binMask & BinBit( binType ) ) != 0u;
         }
 
+        /// Alpha-tested geometry whose material has no depth pass of its own writes its depth in the colour pass
+        [[nodiscard]] static constexpr bool SkipsPrePass( const RenderStagePass stagePass,
+                                                          const RenderBinType binType,
+                                                          const bool hasAlphaTestedDepthPass ) noexcept
+        {
+            return binType == RenderBinType::ALPHA_TESTED && stagePass._passType == RenderPassType::PRE_PASS && !hasAlphaTestedDepthPass;
+        }
+
         [[nodiscard]] static constexpr bool RequiresMaterialForPreparation( const RenderStagePass stagePass,
                                                                             const RenderBinType binType,
                                                                             const bool drawState ) noexcept
@@ -99,6 +107,11 @@ class RenderQueue final : public KernelComponent {
             if ( stagePass._passType == RenderPassType::MAIN_PASS )
             {
                 return true;
+            }
+
+            if ( binType == RenderBinType::ALPHA_TESTED && HasAlphaTestedDepthPass( stagePass._stage ) && stagePass._passType == RenderPassType::PRE_PASS )
+            {
+                return drawState;
             }
 
             const bool transparencyPass = stagePass._passType == RenderPassType::OIT_PASS ||

@@ -141,7 +141,11 @@ vec2 grassViewLeanTurn(in vec3 rootW, in float cameraDistance) {
 #if defined(GRASS_FLAT_LAYERS)
 // How far a flat card lifts off the ground along its normal, in metres. It grows with the camera distance, where the
 // terrain's tessellation coarsens and could otherwise rise through the card, up to a lift that never shows as floating.
-#define GRASS_FLAT_LIFT(CAMERA_DISTANCE) min(0.02f + 0.002f * (CAMERA_DISTANCE), 0.1f)
+// Each clump adds its own share of the spread, from its position. Overlapping cards on level ground would otherwise lie
+// in one plane, where the empty part of one could replace the other (decision 0065). It is for near views: far away two
+// cards can still reach the same depth, but there a leaf covers about a pixel.
+#define GRASS_FLAT_LIFT_SPREAD 0.008f
+#define GRASS_FLAT_LIFT(CAMERA_DISTANCE, CLUMP_HASH) (min(0.02f + 0.002f * (CAMERA_DISTANCE), 0.1f - GRASS_FLAT_LIFT_SPREAD) + GRASS_FLAT_LIFT_SPREAD * (CLUMP_HASH))
 
 // Lays a flat layer's clump on the ground (decision 0054). Only the mesh's first card draws: as wide as it stands, as
 // long as it stands tall, centred on the root and still. The other cards collapse outside the clip volume. cardSide runs
@@ -157,7 +161,8 @@ void grassFlatCard(in VegetationData data, in float scale, in float cardSide) {
     _groundBlend.z = 0.f;
 
     const float halfLength = 0.5f * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
-    const vec3 offset = vec3(cardSide, 0.f, (2.f * VAR._texCoord.t - 1.f) * halfLength) * scale + vec3(0.f, GRASS_FLAT_LIFT(data.data.w), 0.f);
+    const float lift = GRASS_FLAT_LIFT(data.data.w, _variation.y);
+    const vec3 offset = vec3(cardSide, 0.f, (2.f * VAR._texCoord.t - 1.f) * halfLength) * scale + vec3(0.f, lift, 0.f);
     VAR._vertexW = vec4(QuaternionRotate(data.orientationQuad, offset) + data.positionAndScale.xyz, 1.f);
 
     setClipPlanes();
@@ -300,10 +305,10 @@ void main() {
 
 -- Fragment.Colour
 
-#if !defined(PRE_PASS) && !defined(ALPHA_TEST_PASS)
+#if !defined(PRE_PASS) && (!defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY))
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
-#endif //!PRE_PASS && !ALPHA_TEST_PASS
+#endif //!PRE_PASS && (!ALPHA_TEST_PASS || ALPHA_TEST_DEPTH_READY)
 
 #include "groundLighting.cmn"
 //#define DEBUG_LODS
@@ -315,6 +320,9 @@ layout(early_fragment_tests) in;
 #define GRASS_TRANSMISSION_FORWARD 0.55f
 #define GRASS_TRANSMISSION_FORWARD_POWER 6.f
 
+// The foot of a card stands in for the ground it blends into, so it takes the ground's full contact shadow
+float grassRootFade();
+#define SCREEN_SPACE_SHADOW_SHARE mix(0.25f, 1.f, grassRootFade())
 #define USE_CUSTOM_TEXTURE_OMR
 #include "BRDF.frag"
 #include "output.frag"
@@ -353,7 +361,7 @@ vec3 grassTransmission(in vec3 diffuseColour, in vec3 viewVec, in bool receivesS
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const int shadowIndex = light._options.y;
         // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal
-        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), vec3(0.f), positionDx, positionDy) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? directionalVisibility(light, TanAcosNdL(0.5f), vec3(0.f), positionDx, positionDy) : 1.f;
         shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
         const float forward = pow(Saturate(dot(-viewVec, lightVec)), GRASS_TRANSMISSION_FORWARD_POWER);
         const float transmission = GRASS_TRANSMISSION_DIFFUSE + GRASS_TRANSMISSION_FORWARD * forward;
@@ -378,7 +386,10 @@ void main (void){
     NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 
     vec4 albedo = texture(texDiffuse0, vec3(VAR._texCoord, _layer));
-#if defined(ALPHA_TEST_PASS)
+#if defined(ALPHA_TEST_DEPTH_READY)
+    // Its depth pass already cut the blades out
+    albedo.a = 1.f;
+#elif defined(ALPHA_TEST_PASS)
     // The distance fade thins coverage instead of moving the cutoff, which would shrink the blades.
     albedo.a = alphaTestFade(alphaTestCoverage(albedo.a), _alphaFactor);
     if (albedo.a <= 0.f)
@@ -461,8 +472,12 @@ void main (void){
 
 --Fragment.PrePass
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+#include "alphaTestDepth.frag"
+#else //ALPHA_TEST_DEPTH_PASS
 #define USE_CUSTOM_TEXTURE_OMR
 #include "prePass.frag"
+#endif //ALPHA_TEST_DEPTH_PASS
 #include "texturing.frag"
 
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
@@ -470,8 +485,16 @@ layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 layout(location = ATTRIB_FREE_START + 3) flat in vec3  _groundBlend;
 
+#if !defined(ALPHA_TEST_DEPTH_PASS)
 #include "grassSurface.frag"
+#endif //!ALPHA_TEST_DEPTH_PASS
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+void main() {
+    // The distance fade thins coverage instead of moving the cutoff, which would shrink the blades.
+    writeAlphaTestedDepth(alphaTestFade(alphaTestCoverage(texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a), _alphaFactor));
+}
+#else //ALPHA_TEST_DEPTH_PASS
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
     if (texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a * _alphaFactor < ALPHA_DISCARD_THRESHOLD) {
@@ -481,6 +504,7 @@ void main() {
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
     writeGBuffer(grassNormalWV(VAR._texCoord), getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq));
 }
+#endif //ALPHA_TEST_DEPTH_PASS
 
 --Fragment.Shadow.VSM
 

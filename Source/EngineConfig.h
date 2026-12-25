@@ -808,6 +808,10 @@ namespace Lighting {
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
     constexpr F32 MAX_SHADOW_SOURCE_ANGLE_DEGREES = 10.f;
+    /// A screen-space shadow ray starts in front of its surface if the cosine between the ray and the surface's normal is above
+    /// this. The same limit decides whether a surface is turned towards the sun. More than zero, so that the error in a normal
+    /// rebuilt from depth does not shade grazing surfaces
+    constexpr F32 SCREEN_SPACE_SHADOW_MIN_FACING_COSINE = 0.05f;
 
     /// World AO keeps one top-down depth map per level, each centred on the camera. Finer levels come first
     constexpr U8 WORLD_AO_LEVEL_COUNT = 2u;

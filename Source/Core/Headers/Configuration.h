@@ -305,6 +305,24 @@ struct Configuration final : XML::IXMLSerializable {
                 SSAOSettings FullRes;
                 SSAOSettings HalfRes;
             } ssao;
+            /// Contact shadows from the sun, traced through the depth buffer. Scenes can override strength and reach.
+            struct ScreenSpaceShadows
+            {
+                /// Share of the sun's direct light a full shadow removes. Below 1 because the blades and leaves that cast most of
+                /// these shadows let some light through.
+                F32 strength = 0.6f;
+                /// Longest shadow ray, in metres
+                F32 reach = 0.5f;
+                /// Assumed depth of an occluder, in metres. Thicker finds more shadows and adds halos behind thin geometry.
+                F32 thickness = 0.1f;
+                /// View distance at which the effect has faded out, in metres
+                F32 fadeDistance = 40.f;
+                /// Most depth samples per ray. Every ray starts its samples elsewhere, so more rays need fewer samples each.
+                U8 sampleCount = 8u;
+                /// Rays per pixel. The main quality and cost control: several rays soften a shadow away from its caster.
+                U8 rayCount = 4u;
+                bool enabled = true;
+            } screenSpaceShadows;
         } postFX = {};
         struct ShadowMapping
         {

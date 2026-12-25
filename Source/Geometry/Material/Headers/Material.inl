@@ -82,6 +82,11 @@ inline bool Material::isAlphaTested() const noexcept
     return hasTransparency() && properties().overrides().alphaTested();
 }
 
+inline bool Material::hasAlphaTestedDepthPass( const RenderStage stage ) const noexcept
+{
+    return HasAlphaTestedDepthPass( stage ) && isAlphaTested();
+}
+
 inline bool Material::isReflective() const noexcept
 {
     return properties().metallic() > 0.05f &&

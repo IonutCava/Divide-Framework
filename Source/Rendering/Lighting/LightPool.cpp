@@ -589,6 +589,25 @@ namespace Divide
         return views[usedCount++];
     }
 
+    const Light* LightPool::screenSpaceShadowLight() const
+    {
+        SharedLock<SharedMutex> r_lock( _lightLock );
+        return FindScreenSpaceShadowLight( _lights[to_U32( LightType::DIRECTIONAL )],
+                                           lightTypeEnabled( LightType::DIRECTIONAL ),
+                                           [this]( const Light& light ) { return contribution( light ); } );
+    }
+
+    bool LightPool::screenSpaceShadowDirection( float3& directionToLightOut ) const
+    {
+        const Light* light = screenSpaceShadowLight();
+        if ( light == nullptr )
+        {
+            return false;
+        }
+        directionToLightOut = Normalized( light->directionCache() * -1.f );
+        return true;
+    }
+
     U32 LightPool::LightBufferCapacity( const size_t lightCount ) noexcept
     {
         const U32 required = to_U32( std::min( lightCount, size_t{ Config::Lighting::MAX_ACTIVE_LIGHTS_PER_FRAME } ) );
@@ -608,6 +627,7 @@ namespace Divide
         view._lights.reserve( capacity );
 
         SpotLightComponent* spot = nullptr;
+        const Light* const screenSpaceShadowSource = screenSpaceShadowLight();
 
         lightCount.fill( 0 );
         float3 tempColour;
@@ -651,7 +671,11 @@ namespace Divide
                 temp._options.xyz = { typeIndex, -1,
                                       isSpot ? std::bit_cast<I32>( spot->coneSlantHeight() ) : shadedByClouds };
 
-                if ( isOmni )
+                if ( isDir )
+                {
+                    temp._options.w = light == screenSpaceShadowSource ? 1 : 0;
+                }
+                else if ( isOmni )
                 {
                     const auto& point = static_cast<const PointLightComponent&>(*light);
                     if ( point.rectangle().active() )

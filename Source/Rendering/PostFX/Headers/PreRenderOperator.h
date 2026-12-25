@@ -27,6 +27,7 @@ enum class FilterType : U16 {
     FILTER_SS_ANTIALIASING,
     FILTER_SS_AMBIENT_OCCLUSION,
     FILTER_SS_REFLECTIONS,
+    FILTER_SS_SHADOWS,
     // HDR operators run in enum order: volumetric scattering must precede DoF, motion blur and bloom.
     FILTER_VOLUMETRIC_SCATTERING,
     FILTER_DEPTH_OF_FIELD,
@@ -43,6 +44,8 @@ enum class FilterType : U16 {
 enum class FilterSpace : U8 {
     // HDR Space: operators that work AND MODIFY the HDR screen target (e.g. SSAO, SSR)
     FILTER_SPACE_PRE_PASS = 0,
+    // Operators that feed direct lighting. They run once the depth buffer also holds alpha-tested geometry.
+    FILTER_SPACE_LIGHTING,
     // HDR Space: operators that work on the HDR target (e.g. Bloom, DoF)
     FILTER_SPACE_HDR,
     // LDR Space: operators that work on the post-tonemap target (e.g. Post-AA)
