@@ -384,7 +384,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
 )
 
 set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
-set( ENVIRONMENT_SOURCE Environment/Sky/CloudShadowMap.cpp
+                        Environment/Sky/CloudShadowMap.cpp
                         Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
                         Environment/Terrain/InfinitePlane.cpp
