@@ -8,7 +8,7 @@
 #define _normalW _normalWV
 #define USE_CUSTOM_TEXTURE_OMR
 #define HAS_TBN
-#define NO_REFLECTIONS
+#include "groundLighting.cmn"
 #endif //FRAG_SHADER || TESS_EVAL_SHADER || GEOM_SHADER
 
 #include "nodeBufferedInput.cmn"
