@@ -593,9 +593,9 @@ namespace Divide
             const ResourcePath target = Scene::GetSceneRootFolder( project ) / "Copy";
             REQUIRE( writeFile( source, "scene.luau", "-- script", 9u, FileType::TEXT ) == FileError::NONE );
 
-            const auto isListed = [&project]()
+            const auto isListed = [&project]( const char* name )
             {
-                return std::ranges::any_of( project.getSceneEntries(), []( const SceneEntry& entry ) { return entry._name == "Copy"; } );
+                return std::ranges::any_of( project.getSceneEntries(), [name]( const SceneEntry& entry ) { return entry._name == name; } );
             };
             // Position of the lamp in the files of a scene
             const auto savedLamp = [&]( const ResourcePath& folder )
@@ -608,7 +608,7 @@ namespace Divide
 
             scene.edit( lamp, 6 );
             REQUIRE( files.saveCopy( scene, "Copy" ) );
-            CHECK( isListed() );
+            CHECK( isListed( "Copy" ) );
             CHECK( fileExists( ResourcePath{ target.string() + ".xml" } ) );
             CHECK( fileExists( target / "scene.luau" ) );
             CHECK( savedLamp( target ) == 6 );
@@ -628,6 +628,15 @@ namespace Divide
                 scene.edit( lamp, 7 );
                 CHECK_FALSE( files.saveCopy( scene, "Copy" ) );
                 CHECK( savedLamp( target ) == 6 );
+            }
+
+            SECTION( "A copy stays even if another node with the same file name replaced an edit" )
+            {
+                TestScene twins{ context, project, TestNode{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } } };
+                twins.edit( lamp, 8 );
+                CHECK_FALSE( files.saveCopy( twins, "Twins" ) );
+                CHECK( isListed( "Twins" ) );
+                CHECK( savedLamp( Scene::GetSceneRootFolder( project ) / "Twins" ) == 0 );
             }
         } );
     }
