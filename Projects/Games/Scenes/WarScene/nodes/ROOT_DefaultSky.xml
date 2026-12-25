@@ -12,7 +12,7 @@
     <Mie__Factor>0.003</Mie__Factor>
     <Mie__Eccentricity__Factor>0.800000012</Mie__Eccentricity__Factor>
     <Turbidity__Factor>2</Turbidity__Factor>
-    <Cloud__Coverage>0.14</Cloud__Coverage>
+    <Cloud__Coverage>0.115</Cloud__Coverage>
     <Cloud__Density>0.0500000007</Cloud__Density>
     <Use__Day__Skybox>true</Use__Day__Skybox>
     <Use__Night__Skybox>true</Use__Night__Skybox>
@@ -21,6 +21,8 @@
     <Night__Colour r="0.0500000007" g="0.0599999987" b="0.100000001" a="1" />
     <Moon__Colour r="1" g="1" b="0.800000012" a="1" />
     <Moon__Scale>0.5</Moon__Scale>
+    <Moonlight__Intensity>0.3</Moonlight__Intensity>
+    <Night__Sky__Light>3</Night__Sky__Light>
 </SKY>
 <TRANSFORM>
     <Transform>
