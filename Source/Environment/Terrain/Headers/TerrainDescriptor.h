@@ -55,7 +55,7 @@ struct GrassMapEntry
 /// Grass billboards a terrain descriptor can name. Placement mixes them by the dominant grass map channel.
 constexpr U8 MAX_GRASS_BILLBOARDS = 4u;
 /// Every clutter card adds a layer to each billboard texture array, so the number of cards is capped.
-constexpr U8 MAX_GRASS_CLUTTER_CARDS = 6u;
+constexpr U8 MAX_GRASS_CLUTTER_CARDS = 8u;
 /// Layers of a billboard texture array: the grass billboards first, then the clutter cards.
 constexpr U8 MAX_GRASS_BILLBOARD_LAYERS = MAX_GRASS_BILLBOARDS + MAX_GRASS_CLUTTER_CARDS;
 /// Vectors that hold one value per billboard layer, four layers to a vector

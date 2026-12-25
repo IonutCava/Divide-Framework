@@ -1527,8 +1527,8 @@ namespace Divide
             if ( shaderHeight > height )
             {
                 // Every chunk that plants the species gets here: report the mesh once.
-                static_assert( MAX_VEGETATION_TREE_MESHES <= 16u, "One reported bit per tree species" );
-                const U16 meshBit = to_U16( 1u << meshID );
+                static_assert( MAX_VEGETATION_TREE_MESHES <= 32u, "One reported bit per tree species" );
+                const U32 meshBit = 1u << meshID;
                 if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
                 {
                     Console::errorfn( "Tree mesh {} has no height above its root. Its wind sway and canopy shading use a placeholder height",
@@ -2707,7 +2707,7 @@ namespace Divide
             const bool thinnedByRules = !treeData && descriptor.placementRules.thinsGrass();
             const bool sizedByRules = !treeData && descriptor.placementRules.sizesGrass();
             const bool weighedByRules = !treeData && descriptor.placementRules.weighsGrassSlots();
-            const bool ruledGrass = thinnedByRules || sizedByRules || weighedByRules;
+            const bool ruledGrass = !treeData && descriptor.placementRules.readsGrassSuitability();
             const std::shared_ptr<const GrassSuitability> grassSuitability = ruledGrass ? parent->grassSuitability() : nullptr;
 
             const Terrain& terrain = _chunk->parent();
@@ -2781,6 +2781,7 @@ namespace Divide
                 }
 
                 F32 ruleScale = 1.f;
+                bool growsBlades = true;
                 GrassSlotWeights slotWeights{};
                 if ( ruledGrass )
                 {
@@ -2790,6 +2791,7 @@ namespace Divide
                         continue;
                     }
                     ruleScale = rule._sizeScale;
+                    growsBlades = rule._growsBlades;
                     if ( weighedByRules )
                     {
                         slotWeights = SampleGrassSlotWeights( *grassSuitability, float2{ x_fac, y_fac } );
@@ -2813,6 +2815,10 @@ namespace Divide
                 else
                 {
                     const GrassClump clump = ChooseGrassClump( random, descriptor, pos, index, colour[index], slotWeights );
+                    if ( !growsBlades && !clump._isClutter )
+                    {
+                        continue;
+                    }
                     arrayLayer = clump._layer;
                     scale      = clump._scale * slopeScaleFactor * ruleScale;
                     leanShare  = clump._leanShare;

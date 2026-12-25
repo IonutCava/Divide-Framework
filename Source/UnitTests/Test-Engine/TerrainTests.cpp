@@ -1751,6 +1751,7 @@ namespace Divide
                     REQUIRE( clump._layer < MAX_GRASS_BILLBOARDS );
                     REQUIRE( clump._scale == descriptor.grassScales[clump._layer] );
                     REQUIRE( clump._leanShare == descriptor.grassLeans[clump._layer] );
+                    REQUIRE_FALSE( clump._isClutter );
                     drawn[clump._layer] = true;
                 }
                 // Every channel mixes in every billboard, so the channel's number cannot stand in for the layer
@@ -1765,6 +1766,7 @@ namespace Divide
             const GrassClump clump = ChooseGrassClump( random, descriptor, float2{ 1.f, 3.f }, 0u, 255u );
             CHECK( clump._layer == 4u );
             CHECK( clump._scale == 16.f );
+            CHECK( clump._isClutter );
         }
 
         SECTION( "A flat card follows the ground without leaning and takes the same draws as an upright one" )
