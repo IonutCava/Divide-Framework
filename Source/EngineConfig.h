@@ -794,6 +794,10 @@ namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
 
+    /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
+    /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
+    constexpr F32 SUN_STEP_DEGREES = 0.02f;
+
     /// Sun calendar date used when a scene's `<dayNight><timeOfDay>` omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;
     constexpr U8 DEFAULT_SUN_MONTH = 6u;

@@ -108,6 +108,107 @@ namespace Divide
             }
         }
     }
+
+    namespace
+    {
+        constexpr D64 TICK_SECONDS = 1.0 / 60.0;
+
+        [[nodiscard]] float3 SunDirection( Sun& sun, const SunClock& clock )
+        {
+            std::tm dateTime = clock.dateTime();
+            sun.SetDate( dateTime, clock.secondFraction() );
+            return sun.GetSunPosition();
+        }
+
+        [[nodiscard]] F32 DegreesBetween( const float3& a, const float3& b )
+        {
+            return Angle::to_DEGREES( Angle::RADIANS_F{ 2.f * std::asin( std::min( ( a - b ).length() * 0.5f, 1.f ) ) } ).value;
+        }
+
+        [[nodiscard]] D64 SecondsOfDay( const SunClock& clock )
+        {
+            const std::tm& time = clock.dateTime();
+            return time.tm_hour * 3600.0 + time.tm_min * 60.0 + time.tm_sec + clock.secondFraction();
+        }
+    } // namespace
+
+    TEST_CASE( "The day/night cycle moves the sun in steps too small to see", "[sun]" )
+    {
+        const F32 speed    = GENERATE( 1.f, 24.f, 72.f, -1.f, -72.f );
+        const F32 latitude = GENERATE( 0.f, 51.4545f );
+        CAPTURE( speed, latitude );
+
+        // An equinox, when the sun crosses the sky fastest, and six hours before a midnight
+        SunClock clock;
+        clock.set( SimpleDate{ 20u, 3u }, SimpleTime{ 18u, 0u } );
+        Sun sun;
+        sun.SetLocation( 0.f, latitude );
+
+        const D64 step  = to_D64( speed ) * TICK_SECONDS;
+        const U32 ticks = to_U32( 86400.0 / std::abs( step ) );
+        float3 shown    = SunDirection( sun, clock );
+        F32 largest     = 0.f;
+        U32 moves       = 0u;
+        for ( U32 tick = 0u; tick < ticks; ++tick )
+        {
+            if ( clock.advance( step ) )
+            {
+                const float3 next = SunDirection( sun, clock );
+                largest           = std::max( largest, DegreesBetween( shown, next ) );
+                shown             = next;
+                ++moves;
+            }
+        }
+        // The equation of time makes the sun a little faster than the clock on some days
+        CHECK( largest <= Config::DayNight::SUN_STEP_DEGREES * 1.01f );
+        // A move can come up to one tick early. No more often than that, so slow cycles leave the shadows alone most of the time.
+        const F32 shortest = Config::DayNight::SUN_STEP_DEGREES - to_F32( std::abs( step ) / 240.0 );
+        CHECK( largest > shortest * 0.99f );
+        CHECK( moves <= to_U32( 360.f / shortest * 1.01f ) );
+        // No time gets lost
+        const D64 behind = std::abs( std::remainder( SecondsOfDay( clock ) - 18.0 * 3600.0, 86400.0 ) );
+        CHECK( behind <= Config::DayNight::SUN_STEP_DEGREES * 240.0 * 1.01 );
+        CHECK( clock.dateTime().tm_mday == ( speed > 0.f ? 21 : 19 ) );
+    }
+
+    TEST_CASE( "The sun moves on every tick of a very fast cycle and never without one", "[sun]" )
+    {
+        SunClock clock;
+        clock.set( SimpleDate{ 21u, 6u }, SimpleTime{ 12u, 0u } );
+        for ( U32 tick = 0u; tick < 600u; ++tick )
+        {
+            REQUIRE_FALSE( clock.advance( 0.0 ) );
+        }
+        CHECK( SecondsOfDay( clock ) == 43200.0 );
+
+        for ( U32 tick = 0u; tick < 60u; ++tick )
+        {
+            REQUIRE( clock.advance( 500.0 * TICK_SECONDS ) );
+        }
+        CHECK( SecondsOfDay( clock ) == Catch::Approx( 43700.0 ) );
+
+        // Paused in between two moves
+        REQUIRE_FALSE( clock.advance( TICK_SECONDS ) );
+        CHECK_FALSE( clock.advance( 0.0 ) );
+    }
+
+    TEST_CASE( "The sun follows seconds and their fractions", "[sun]" )
+    {
+        std::tm dateTime = MakeSunDateTime( SimpleDate{ 20u, 3u }, SimpleTime{ 9u, 0u } );
+        Sun sun;
+        sun.SetDate( dateTime );
+        const float3 hour = sun.GetSunPosition();
+
+        dateTime.tm_sec = 5;
+        sun.SetDate( dateTime );
+        const float3 fiveSeconds = sun.GetSunPosition();
+        CHECK( DegreesBetween( hour, fiveSeconds ) == Catch::Approx( 5.0 / 240.0 ).epsilon( 0.02 ) );
+
+        sun.SetDate( dateTime, 5.0 );
+        CHECK( DegreesBetween( hour, sun.GetSunPosition() ) == Catch::Approx( 10.0 / 240.0 ).epsilon( 0.02 ) );
+        sun.SetDate( dateTime, 0.5 );
+        CHECK( DegreesBetween( fiveSeconds, sun.GetSunPosition() ) == Catch::Approx( 0.5 / 240.0 ).epsilon( 0.05 ) );
+    }
 } // namespace Divide
 
 #if defined(IS_MACOS_BUILD)
