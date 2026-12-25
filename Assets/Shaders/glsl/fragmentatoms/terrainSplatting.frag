@@ -186,14 +186,14 @@ vec4 GetTerrainNormalWVAndRoughness() {
 }
 
 #else //MAIN_DISPLAY_PASS && PRE_PASS
-vec4 getUnderwaterAlbedo(in vec2 uv, in float waterDepth) {
+vec4 getUnderwaterAlbedo(in vec2 uv, in float shallowFactor) {
     const float time2 = MSToSeconds(dvd_GameTimeMS) * 0.1f;
     const vec4 uvNormal = vec4(uv + time2.xx, uv + vec2(-time2, time2));
 
-    return vec4(mix(0.5f * (GetCaustics(vec3(uvNormal.xy, 0)).rgb + texture(texSpecular, vec3(uvNormal.zw, 0)).rgb),
-                    GetCaustics(vec3(uv, 1)).rgb,
-                    waterDepth),
-                UNDERWATER_ROUGNESS);
+    const vec3 sand = GetCaustics(vec3(uv, 1)).rgb;
+    const vec3 caustics = GetCaustics(vec3(uvNormal.xy, 0)).rgb + GetCaustics(vec3(uvNormal.zw, 0)).rgb;
+    // The two layers add up to about 0.5 on average, so the bed keeps its brightness
+    return vec4(sand * mix(vec3(1.f), 0.5f + caustics, shallowFactor), UNDERWATER_ROUGNESS);
 }
 
 vec4 BuildTerrainData(out vec3 normalWV) {

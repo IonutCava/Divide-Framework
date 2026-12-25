@@ -33,7 +33,7 @@ bool IsUnderWater(in vec3 vertexW)
 }
 
 // x = blend toward underwater look (0 dry .. 1 submerged)
-// y = shallow factor (1 near surface sand .. 0 deeper caustics)
+// y = shallow factor (1 near the surface .. 0 deep, where caustics no longer reach)
 // defaultShoreWidth is used when a body's extents.w is 0 (legacy / unset).
 vec2 GetWaterDetails(in vec3 vertexW, in float defaultShoreWidth, in float shallowFade)
 {
