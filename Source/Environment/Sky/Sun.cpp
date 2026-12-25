@@ -1,6 +1,9 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/Sun.h"
 
+#define SKY_SATURATE( X ) CLAMPED_01( X )
+#include "../Assets/Shaders/glsl/common/skyTwilight.cmn"
+
 #include <ctime>
 
 namespace Divide {
@@ -293,6 +296,11 @@ F32 Sun::AmbientShare( const Angle::RADIANS_F altitude, const float3& travelDire
     return SQUARED( HeightShare( altitude, travelDirection, Config::DayNight::AMBIENT_FADE_START_DEGREES ) );
 }
 
+F32 Sun::HazeDarkness( const Angle::RADIANS_F altitude ) noexcept
+{
+    return 1.f - SKY_HAZE_LIGHT( std::sin( altitude.value ) );
+}
+
 SimpleTime Sun::GetTimeOfDay() const noexcept
 {
     return SimpleTime
@@ -339,3 +347,5 @@ const SunInfo& Sun::GetDetails() const
 }
 
 } //namespace Divide
+
+#undef SKY_SATURATE

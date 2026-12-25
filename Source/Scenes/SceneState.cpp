@@ -34,6 +34,32 @@ namespace Divide
         fogNode.ensureChild( "fogColour" ).setAttribute( "b", fog._colourAndDensity.b );
     }
 
+    std::optional<FColour3> LoadSceneNightFogColour( const XML::Node& sceneTree )
+    {
+        const XML::Node colour = sceneTree.child( "fog" ).child( "fogNightColour" );
+        if ( !colour.valid() )
+        {
+            return std::nullopt;
+        }
+        return FColour3{ colour.attribute<F32>( "r", 0.f ), colour.attribute<F32>( "g", 0.f ), colour.attribute<F32>( "b", 0.f ) };
+    }
+
+    void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FColour3>& colour )
+    {
+        if ( colour.has_value() )
+        {
+            const XML::Node node = sceneTree.ensureChild( "fog" ).ensureChild( "fogNightColour" );
+            node.setAttribute( "r", colour->r );
+            node.setAttribute( "g", colour->g );
+            node.setAttribute( "b", colour->b );
+        }
+    }
+
+    FColour3 FogColourInDarkness( const FColour3& day, const std::optional<FColour3>& night, const F32 darkness ) noexcept
+    {
+        return night.has_value() ? Lerp( day, *night, darkness ) : day;
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();

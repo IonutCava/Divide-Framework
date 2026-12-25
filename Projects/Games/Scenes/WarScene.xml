@@ -45,6 +45,7 @@
     <fogDensity>0.02</fogDensity>
     <fogScatter>0.06</fogScatter>
     <fogColour r="0.62" g="0.66" b="0.7" />
+    <fogNightColour r="0.024" g="0.0324" b="0.042" />
 </fog>
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165" />
