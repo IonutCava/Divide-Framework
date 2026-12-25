@@ -2233,13 +2233,13 @@ namespace Divide
             if (updateSun)
             {
                 // Normalize first so hour/minute reflect carried seconds (and negative factors).
-                const time_t now = NormalizeSunDateTime( _dayNightData._timeOfDay );
+                NormalizeSunDateTime( _dayNightData._timeOfDay );
                 _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
                 _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );
                 _dayNightData._date._day = to_U8( _dayNightData._timeOfDay.tm_mday );
                 _dayNightData._date._month = to_U8( _dayNightData._timeOfDay.tm_mon + 1 );
 
-                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( localtime( &now ), _dayNightData._location );
+                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &_dayNightData._timeOfDay, _dayNightData._location );
 
                 const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( details.altitude );
                 const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( details.azimuth );
