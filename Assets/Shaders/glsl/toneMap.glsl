@@ -11,6 +11,10 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texGodRays;
 
 layout(location = 0) out vec4 _colourOut;
 
+// The weights the saturation matrix is built with on the CPU (linear sRGB to CIE Y). Keep in step with
+// LUMINANCE_WEIGHTS in ToneMapSettings.cpp.
+#define GRADE_LUMINANCE_WEIGHTS vec3(0.2126729f, 0.7151522f, 0.0721750f)
+
 float Reinhard(float x) {
     return x / (1.0f + x);
 }
@@ -155,43 +159,207 @@ vec3 FitDisplayRange(in vec3 colour, in float luminance)
     return mix(vec3(grey), colour, Saturate((fittedPeak - grey) / max(peak - grey, 0.0001f)));
 }
 
-void main() {
+// A filmic curve applied to each channel instead of to luminance alone, so bright saturated colours lose saturation
+// on their way to white, as they do on film. The input matrix takes linear sRGB to the ACES working primaries and
+// blends the channels slightly, which keeps the hue of a saturated colour steady while one channel after another
+// reaches the shoulder. The output matrix undoes it.
+//
+// ---- Begin code adapted from BakingLab (https://github.com/TheRealMJP/BakingLab, BakingLab/ACES.hlsl) ----
+// The fit and both matrices are Stephen Hill's approximation of the ACES reference rendering and sRGB output
+// transforms. Adapted from HLSL: the matrices are written as row dot products. BakingLab's licence follows.
+//
+// MIT License
+//
+// Copyright (c) 2016 MJP
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in all
+// copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+// SOFTWARE.
+vec3 tonemapACESPerChannel(in vec3 colour)
+{
+    const float ACES_FIT_MAX_INPUT = 1000000.f;
+
+    vec3 working;
+    working.r = dot(vec3(0.59719f, 0.35458f, 0.04823f), colour);
+    working.g = dot(vec3(0.07600f, 0.90834f, 0.01566f), colour);
+    working.b = dot(vec3(0.02840f, 0.13383f, 0.83777f), colour);
+
+    // Not part of BakingLab: both quadratics below square their input, so extreme exposure and grading settings
+    // overflow them to infinity and the fit to NaN. At this bound the fit is within one part in a million of its
+    // limit, so the cap changes nothing visible and smaller inputs are untouched.
+    working = min(working, vec3(ACES_FIT_MAX_INPUT));
+
+    const vec3 numerator = working * (working + 0.0245786f) - 0.000090537f;
+    const vec3 denominator = working * (0.983729f * working + 0.4329510f) + 0.238081f;
+    working = numerator / denominator;
+
+    vec3 display;
+    display.r = dot(vec3( 1.60475f, -0.53108f, -0.07367f), working);
+    display.g = dot(vec3(-0.10208f,  1.10813f, -0.00605f), working);
+    display.b = dot(vec3(-0.00327f, -0.07276f,  1.07602f), working);
+    return Saturate(display);
+}
+// ---- End code adapted from BakingLab ----
+
+float tonemapLuminance(in float luminance)
+{
+    if (mappingFunction == REINHARD)
+    {
+        return Reinhard(luminance);
+    }
+    else if (mappingFunction == REINHARD_MODIFIED)
+    {
+        return Reinhard2(luminance);
+    }
+    else if (mappingFunction == GT)
+    {
+        return Tonemap_Uchimura(luminance);
+    }
+    else if (mappingFunction == ACES)
+    {
+        return Tonemap_ACES(luminance);
+    }
+    else if (mappingFunction == UNREAL_ACES)
+    {
+        return Tonemap_Unreal(luminance);
+    }
+    else if (mappingFunction == AMD_ACES)
+    {
+        return Tonemap_Lottes(luminance);
+    }
+    else if (mappingFunction == GT_DIFF_PARAMETERS)
+    {
+        return Tonemap_Uchimura(luminance, 1.0f, 1.7f, 0.1f, 0.0f, 1.33f, 0.0f);
+    }
+    else if (mappingFunction == UNCHARTED_2)
+    {
+        return Uncharted2(luminance);
+    }
+
+    return luminance;
+}
+
+// Brings a colour with a negative channel back into the gamut without changing its luminance: it is blended towards
+// its own grey just far enough for the lowest channel to reach zero. Clamping the channel instead would add light.
+vec3 fitGamut(in vec3 colour)
+{
+    const float trough = min(colour.r, min(colour.g, colour.b));
+    if (trough >= 0.f)
+    {
+        return colour;
+    }
+
+    const float grey = dot(colour, GRADE_LUMINANCE_WEIGHTS);
+    if (grey <= 0.f)
+    {
+        return vec3(0.f);
+    }
+
+    // The max only absorbs rounding: the blend puts the lowest channel at zero.
+    return max(mix(vec3(grey), colour, grey / (grey - trough)), vec3(0.f));
+}
+
+// Scene-referred grading of an exposed, scene-linear colour, before the tone curve: white balance, exposure offset and
+// saturation (one matrix), then vibrance, then contrast around mid-grey. Working here leaves the highlight roll-off to
+// the curve, so no control can push a colour out of the display range.
+vec3 gradeScene(in vec3 colour)
+{
+    const float MID_GREY = 0.18f;
+
+    // White balance and saturation above one can both leave the gamut.
+    colour = fitGamut(vec3(dot(gradeSceneRow0, colour), dot(gradeSceneRow1, colour), dot(gradeSceneRow2, colour)));
+
+    // Vibrance changes saturation less the more saturated a colour already is. Raising it can leave the gamut too.
+    const float peak = max(colour.r, max(colour.g, colour.b));
+    const float trough = min(colour.r, min(colour.g, colour.b));
+    const float saturation = (peak - trough) / max(peak, 0.0001f);
+    const float grey = dot(colour, GRADE_LUMINANCE_WEIGHTS);
+    colour = fitGamut(mix(vec3(grey), colour, 1.f + gradeVibrance * (1.f - saturation)));
+
+    return MID_GREY * pow(colour / MID_GREY, vec3(gradeContrast));
+}
+
+// Display-referred grading after the tone curve: lift, gamma and gain shape the shadows, midtones and highlights of the
+// image the viewer sees. They work on the sRGB-encoded signal the display receives, and return linear values.
+vec3 gradeDisplay(in vec3 colour)
+{
+    vec3 encoded = ToSRGBAccurate(Saturate(colour));
+    encoded = encoded * gradeGain + gradeLift * (1.f - encoded);
+    encoded = pow(Saturate(encoded), gradeInverseGamma);
+    return ToLinearAccurate(encoded);
+}
+
+void main()
+{
     const vec4 inputColour = texture(texScreen, VAR._texCoord);
 
     vec3 bloomColour = texture(texBloom, VAR._texCoord).rgb;
     vec3 screenColour = mix(inputColour.rgb, bloomColour, vec3(bloomStrength));
     screenColour += texture(texGodRays, VAR._texCoord).rgb * godRaysStrength;
 
-    if (skipToneMapping == 0u && mappingFunction != NONE) {
-        vec3 Yxy = vec3(0.f);
+    if (skipToneMapping == 0u && mappingFunction != NONE)
+    {
+        const bool isPerChannel = mappingFunction == ACES_PER_CHANNEL;
 
-        if (useAdaptiveExposure != 0u) {
+        vec3 Yxy = vec3(0.f);
+        if (hasSceneGrade != 0u || isPerChannel)
+        {
+            float exposure = manualExposureFactor;
+            if (useAdaptiveExposure != 0u)
+            {
+                exposure /= 9.6f * texture(texExposure, VAR._texCoord).r + 0.0001f;
+            }
+
+            screenColour *= exposure;
+            if (hasSceneGrade != 0u)
+            {
+                screenColour = gradeScene(screenColour);
+            }
+            if (!isPerChannel)
+            {
+                Yxy = convertRGB2Yxy(screenColour);
+            }
+        }
+        else if (useAdaptiveExposure != 0u)
+        {
+            // The ungraded luminance path keeps its original operation order, so it stays bit-identical.
             Yxy = convertRGB2Yxy(screenColour);
             const float avgLuminance = texture(texExposure, VAR._texCoord).r;
             Yxy.x = (Yxy.x / (9.6f * avgLuminance + 0.0001f)) * manualExposureFactor;
-        } else {
+        }
+        else
+        {
             Yxy = convertRGB2Yxy(screenColour * manualExposureFactor);
         }
 
-        if (mappingFunction == REINHARD)     {
-            Yxy.x = Reinhard(Yxy.x);
-        } else if (mappingFunction == REINHARD_MODIFIED)     {
-            Yxy.x = Reinhard2(Yxy.x);
-        } else if (mappingFunction == GT)     {
-            Yxy.x = Tonemap_Uchimura(Yxy.x);
-        } else if (mappingFunction == ACES)     {
-            Yxy.x = Tonemap_ACES(Yxy.x);
-        } else if (mappingFunction == UNREAL_ACES)     {
-            Yxy.x = Tonemap_Unreal(Yxy.x);
-        } else if (mappingFunction == AMD_ACES)     {
-            Yxy.x = Tonemap_Lottes(Yxy.x);
-        } else if (mappingFunction == GT_DIFF_PARAMETERS)     {
-            Yxy.x = Tonemap_Uchimura(Yxy.x, 1.0f, 1.7f, 0.1f, 0.0f, 1.33f, 0.0f);
-        } else if (mappingFunction == UNCHARTED_2)     {
-            Yxy.x = Uncharted2(Yxy.x);
+        if (isPerChannel)
+        {
+            screenColour = tonemapACESPerChannel(screenColour);
+        }
+        else
+        {
+            Yxy.x = tonemapLuminance(Yxy.x);
+            screenColour = FitDisplayRange(convertYxy2RGB(Yxy), Yxy.x);
         }
 
-        screenColour = FitDisplayRange(convertYxy2RGB(Yxy), Yxy.x);
+        if (hasDisplayGrade != 0u)
+        {
+            screenColour = gradeDisplay(screenColour);
+        }
     }
 
     //Do not apply gamma correction here as edge-detection in subsequent passes work best in linear space

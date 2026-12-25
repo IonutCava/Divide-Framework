@@ -792,6 +792,7 @@ namespace Divide
                 .setAttribute( "timeFactor",
                                savingDefaults ? _simulationBaseline.sceneDefaults()._dayNightSpeedFactor
                                               : _dayNightData._speedFactor );
+            SaveCloudDrift( pt, _dayNightData._cloudDrift );
         }
 
         sceneGraph()->saveToXML( assetsFile, snapshotOut );
@@ -857,6 +858,7 @@ namespace Divide
         _dayNightData._location._latitude = pt.child("dayNight").child("location").attribute<F32>("latitude", _dayNightData._location._latitude);
         _dayNightData._location._longitude = pt.child("dayNight").child("location").attribute<F32>("longitude", _dayNightData._location._longitude);
         _dayNightData._speedFactor = pt.child("dayNight").child("timeOfDay").attribute("timeFactor", _dayNightData._speedFactor);
+        _dayNightData._cloudDrift = LoadCloudDrift( pt );
         _dayNightData._resetTime = true;
 
         FogDetails fogDefaults{};
@@ -2687,21 +2689,13 @@ namespace Divide
                     _dayNightData._timeAccumulatorHour += addTime;
                 }
 
-                // Real-time cloud drift (independent of the day/night speed factor).
-                // ~0.01 coverage/s => 0.1↔0.9 sweep in about 80 s: visible, not flicker.
-                constexpr F32 cloudDriftPerSecond = 0.01f;
-                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                if ( atmosphere._cloudCoverage > 0.9f && _dayNightData._increaseWeatherScale )
+                // Real-time cloud drift, independent of the day/night speed factor
+                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
                 {
-                    _dayNightData._increaseWeatherScale = false;
+                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
                 }
-                else if ( atmosphere._cloudCoverage < 0.1f && !_dayNightData._increaseWeatherScale )
-                {
-                    _dayNightData._increaseWeatherScale = true;
-                }
-                atmosphere._cloudCoverage += deltaSeconds * (_dayNightData._increaseWeatherScale ? cloudDriftPerSecond : -cloudDriftPerSecond);
-
-                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
             if ( std::abs( _dayNightData._timeAccumulatorSec ) > Time::Seconds<F32>( 1.f ) )

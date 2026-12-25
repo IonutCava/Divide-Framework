@@ -93,16 +93,16 @@ namespace Divide {
 
     struct Atmosphere
     {
-        FColour3 _rayleighColour = { 0.26f, 0.41f, 0.58f };
+        FColour3 _rayleighColour = { 0.07f, 0.17f, 0.45f };
         FColour3 _mieColour = { 0.63f, 0.77f, 0.92f };
         float2 _cloudLayerMinMaxHeight = { 1500.f, 4000.f };
-        F32 _rayleigh = 2.f;
-        F32 _mie = 0.005f;
+        F32 _rayleigh = 1.5f;
+        F32 _mie = 0.003f;
         F32 _mieEccentricity = 0.8f;
-        F32 _turbidity = 10.f;
+        F32 _turbidity = 2.f;
         F32 _sunDiskSize = 1.f;
         F32 _planetRadius = 6'371'000.f;
-        F32 _cloudCoverage = 0.35f;
+        F32 _cloudCoverage = 0.14f;
         F32 _cloudDensity = 0.05f;
         /// Metres per second for each unit of scene wind speed
         F32 _cloudWindSpeed = Config::Sky::DEFAULT_CLOUD_WIND_SPEED;

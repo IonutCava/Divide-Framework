@@ -105,7 +105,7 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(bool, useDaySkybox, true);
     PROPERTY_R(bool, useNightSkybox, true);
     PROPERTY_R(F32,  moonScale, 0.5f);
-    PROPERTY_R(F32,  exposure, 0.1f);
+    PROPERTY_R(F32,  exposure, 0.11f);
     PROPERTY_R(U16,  rayCount, 128u);
     PROPERTY_R(FColour4, moonColour, DefaultColours::WHITE);
     PROPERTY_R(FColour4, nightSkyColour, DefaultColours::BLACK);
