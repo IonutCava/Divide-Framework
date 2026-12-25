@@ -85,6 +85,14 @@ namespace Divide
         return IsShadowPass(stagePass) || stagePass._passType == RenderPassType::PRE_PASS;
     }
    
+    /// Stages in which alpha-tested materials may draw depth first, so that their colour pass shades only what is visible.
+    /// Material::hasAlphaTestedDepthPass decides per material. The rest test and write depth in the colour pass.
+    /// The pass follows the depth pre-pass, whose depth and normals stay opaque only.
+    [[nodiscard]] static constexpr bool HasAlphaTestedDepthPass(const RenderStage stage) noexcept
+    {
+        return stage == RenderStage::DISPLAY;
+    }
+
     [[nodiscard]] static constexpr bool IsZPrePass(const RenderStagePass stagePass) noexcept
     {
         return stagePass._stage == RenderStage::DISPLAY && stagePass._passType == RenderPassType::PRE_PASS;

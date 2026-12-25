@@ -37,6 +37,7 @@
 #include "Scenes/Headers/SceneWind.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
+#include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
 
 namespace Divide {
 
@@ -144,6 +145,7 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(FogDetails, fogDetails);
     PROPERTY_RW(std::optional<FColour3>, nightFogColour);
     PROPERTY_RW(SceneToneMapSettings, toneMapSettings);
+    PROPERTY_RW(SceneScreenSpaceShadowSettings, screenSpaceShadowSettings);
     PROPERTY_RW(I64, singleNodeRenderGUID, -1);
     [[nodiscard]] vec4<U16>& lodThresholds() noexcept { return _lodThresholds; }
     [[nodiscard]] vec4<U16> lodThresholds(RenderStage stage = RenderStage::DISPLAY) const noexcept;

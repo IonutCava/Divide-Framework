@@ -94,6 +94,29 @@ vec3 getTransmittedLight(in PBRMaterial material, in vec3 lightVec, in vec3 V, i
 }
 #endif //ENABLE_VERTEX_TRANSMISSION
 
+// The mask holds what the main view's camera sees. Reflections, blended surfaces and previews keep the cascades alone.
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(NO_SSAO)
+// How much of the mask a surface takes. A shader can define its own share before it includes this.
+#if !defined(SCREEN_SPACE_SHADOW_SHARE)
+#if defined(ALPHA_TEST_DEPTH_READY)
+// Leaves and blades are thin and pass light on, and their crossed cards stand in for more detail than they hold. At full
+// strength the cards would darken each other in hard-edged patches.
+#define SCREEN_SPACE_SHADOW_SHARE 0.25f
+#else //ALPHA_TEST_DEPTH_READY
+#define SCREEN_SPACE_SHADOW_SHARE 1.f
+#endif //ALPHA_TEST_DEPTH_READY
+#endif //!SCREEN_SPACE_SHADOW_SHARE
+#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) ? mix(1.f, SampleScreenTexture(texSSAO).g, SCREEN_SPACE_SHADOW_SHARE) : 1.f)
+#else //MAIN_DISPLAY_PASS...
+#define GetScreenSpaceShadow(LIGHT) 1.f
+#endif //MAIN_DISPLAY_PASS...
+
+// Cascades and contact shadows often see the same occluder, so the darker one wins instead of both adding up
+float directionalVisibility(in Light light, in float tanAcosNdL, in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
+{
+    return min(getShadowMultiplierDirectional(light._options.y, tanAcosNdL, normalWV, positionDx, positionDy), GetScreenSpaceShadow(light));
+}
+
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -103,8 +126,7 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
         const Light light = dvd_LightSource[lightIdx];
 
         const vec3 lightVec = normalize(-light._directionWV.xyz);
-        const int shadowIndex = dvd_LightSource[lightIdx]._options.y;
-        ret *= (shadowIndex >= 0 ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), normalWV, positionDx, positionDy) : 1.f);
+        ret *= (light._options.y >= 0 ? directionalVisibility(light, TanAcosNdL(GetNdotL(normalWV, lightVec)), normalWV, positionDx, positionDy) : 1.f);
         ret *= (IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f);
     }
 
@@ -169,7 +191,7 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
         float shadowMultiplier = shadowIndex >= 0 && receivesShadows
-                               ? getShadowMultiplierDirectional( shadowIndex, TanAcosNdL( ndl ), N, positionDx, positionDy )
+                               ? directionalVisibility( light, TanAcosNdL( ndl ), N, positionDx, positionDy )
                                : 1.f;
         shadowMultiplier *= receivesShadows && IsShadedByClouds( light ) ? getCloudShadow( VAR._vertexW.xyz, lightVec ) : 1.f;
 #if defined( MATERIAL_DEBUG_VIEWS )

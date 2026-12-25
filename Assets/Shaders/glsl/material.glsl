@@ -6,10 +6,10 @@
 #include "depthConvention.cmn"
 // Relief only recedes.
 layout( DEPTH_RECEDING_LAYOUT ) out float gl_FragDepth;
-#elif !defined(ALPHA_TEST_PASS)
+#elif !defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY)
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
-#endif //!ALPHA_TEST_PASS
+#endif //!ALPHA_TEST_PASS || ALPHA_TEST_DEPTH_READY
 
 #include "output.frag"
 #include "BRDF.frag"
@@ -31,7 +31,10 @@ void main (void) {
 #endif
     const vec3 texCoord = vec3( VAR._texCoord, 0 );
 
-#if defined(ALPHA_TEST_PASS)
+#if defined(ALPHA_TEST_DEPTH_READY)
+    // Its depth pass already cut this geometry out
+    vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, 1.f);
+#elif defined(ALPHA_TEST_PASS)
     #if !defined( HAS_TRANSPARENCY )
     vec4 albedo = getAlbedo( data, texCoord );
     #else

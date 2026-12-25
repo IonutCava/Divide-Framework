@@ -54,6 +54,30 @@ namespace Divide
         return 0.05f * frame.ambientScale( light->getGUID() ) * light->getDiffuseColour();
     }
 
+    /// The directional light that is marched and that owns the screen-space shadow mask: the first that lights the scene and
+    /// casts shadows, or nullptr
+    template<typename Lights, typename ContributionOf>
+    [[nodiscard]] auto FindScreenSpaceShadowLight(const Lights& directionalLights, const bool directionalLightsEnabled, ContributionOf&& contributionOf)
+        -> typename Lights::value_type
+    {
+        if (!directionalLightsEnabled)
+        {
+            return nullptr;
+        }
+        for (const auto light : directionalLights)
+        {
+            if (light->enabled() && light->castsShadows() && light->range() > 0.f)
+            {
+                const auto output = contributionOf(*light);
+                if (output._visible && output._intensity > EPSILON_F32)
+                {
+                    return light;
+                }
+            }
+        }
+        return nullptr;
+    }
+
     template<typename Properties, typename Lights>
     [[nodiscard]] bool PatchLightShadowIndices(Properties& properties, const Lights& lights) noexcept
     {

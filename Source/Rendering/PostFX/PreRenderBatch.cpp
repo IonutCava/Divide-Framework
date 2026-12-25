@@ -19,6 +19,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/SSRPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h"
+#include "Rendering/PostFX/CustomOperators/Headers/ScreenSpaceShadowPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
 
@@ -201,6 +202,11 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
                 break;
             case FilterType::FILTER_SS_REFLECTIONS:
                 batch.emplace_back(std::make_unique<SSRPreRenderOperator>(_context, *this, loadTasks));
+                break;
+
+            // Lighting
+            case FilterType::FILTER_SS_SHADOWS:
+                batch.emplace_back(std::make_unique<ScreenSpaceShadowPreRenderOperator>(_context, *this, loadTasks));
                 break;
 
             // HDR
@@ -544,28 +550,8 @@ void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& camera
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
     }
 
-    const RenderTargetHandle prevScreenHandle
-    {
-        _context.renderTargetPool().getRenderTarget(RenderTargetNames::SCREEN_PREV[idx]),
-        RenderTargetNames::SCREEN_PREV[idx]
-    };
-
     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "PostFX: Execute PrePass operators";
-
-    for (auto& op : _operators[to_base(FilterSpace::FILTER_SPACE_PRE_PASS)])
-    {
-        if (filterStack & 1u << to_U32(op->operatorType()))
-        {
-            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = PostFX::FilterName(op->operatorType());
-            {
-                const bool swapTargets = op->execute(idx, cameraSnapshot, prevScreenHandle, getOutput(true), bufferInOut);
-
-                DIVIDE_ASSERT(!swapTargets, "PreRenderBatch::prePass: Swap render target request detected during prePass!");
-            }
-            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
-        }
-    }
-
+    executeOffscreen(FilterSpace::FILTER_SPACE_PRE_PASS, idx, cameraSnapshot, filterStack, bufferInOut);
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
 
     // Always bind these even if we haven't ran the appropriate operators!
@@ -580,9 +566,37 @@ void PreRenderBatch::prePass(const PlayerIndex idx, const CameraSnapshot& camera
     }
     {
         DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::SSAO_SAMPLE, ShaderStageVisibility::FRAGMENT );
-        const bool ssaoEnabled = (filterStack & (1u << to_U32( FilterType::FILTER_SS_AMBIENT_OCCLUSION ))) != 0u;
-        Set( binding._data, ssaoTexture( ssaoEnabled ), ssaoDataAtt->_descriptor._sampler );
-    } 
+        constexpr U32 occlusionFilters = (1u << to_U32( FilterType::FILTER_SS_AMBIENT_OCCLUSION )) | (1u << to_U32( FilterType::FILTER_SS_SHADOWS ));
+        Set( binding._data, ssaoTexture( (filterStack & occlusionFilters) != 0u ), ssaoDataAtt->_descriptor._sampler );
+    }
+}
+
+void PreRenderBatch::executeOffscreen(const FilterSpace space, const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const U32 filterStack, GFX::CommandBuffer& bufferInOut)
+{
+    const RenderTargetHandle prevScreenHandle
+    {
+        _context.renderTargetPool().getRenderTarget(RenderTargetNames::SCREEN_PREV[idx]),
+        RenderTargetNames::SCREEN_PREV[idx]
+    };
+
+    for (auto& op : _operators[to_base(space)])
+    {
+        if (filterStack & 1u << to_U32(op->operatorType()))
+        {
+            GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = PostFX::FilterName(op->operatorType());
+            {
+                const bool swapTargets = op->execute(idx, cameraSnapshot, prevScreenHandle, getOutput(true), bufferInOut);
+
+                DIVIDE_ASSERT(!swapTargets, "PreRenderBatch: an offscreen operator requested a screen target swap!");
+            }
+            GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+        }
+    }
+}
+
+void PreRenderBatch::lightingPass(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const U32 filterStack, GFX::CommandBuffer& bufferInOut)
+{
+    executeOffscreen(FilterSpace::FILTER_SPACE_LIGHTING, idx, cameraSnapshot, filterStack, bufferInOut);
 }
 
 void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut)

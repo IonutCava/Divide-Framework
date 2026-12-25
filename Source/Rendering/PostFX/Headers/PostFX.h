@@ -68,6 +68,8 @@ public:
     ~PostFX() override;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot,GFX::CommandBuffer& bufferInOut);
+    /// Effects that dim direct light. Needs the depth of all lit geometry, alpha-tested included.
+    void lightingPass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
     void apply(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, GFX::CommandBuffer& bufferInOut);
 
     void idle(const Configuration& config, U64 deltaTimeUSGame);

@@ -2418,11 +2418,16 @@ namespace Divide
             {
                 CAPTURE( stage, bin );
                 const bool translucent = bin == RenderBinType::TRANSLUCENT;
-                const bool inPrePass = !translucent && bin != RenderBinType::ALPHA_TESTED;
+                // Alpha-tested geometry joins the depth buffer in its own pass, where the stage has one.
+                const bool inPrePass = !translucent && ( bin != RenderBinType::ALPHA_TESTED || HasAlphaTestedDepthPass( stage ) );
                 // The alpha-tested pass draws main pass packages, so every bin needs its main pass material.
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, true ) == inPrePass );
                 CHECK_FALSE( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, false ) );
+                // Only alpha-tested geometry without a depth pass stays out of it
+                CHECK( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, false ) == ( bin == RenderBinType::ALPHA_TESTED ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, true ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
                 {
                     CHECK( Params::RequiresMaterialForPreparation( { stage, pass }, bin, true ) == translucent );

@@ -2,6 +2,17 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+
+#include "alphaTestDepth.frag"
+
+void main() {
+    const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
+    writeAlphaTestedDepth(alphaTestCoverage(getAlpha(data, vec3(VAR._texCoord, 0)), dvd_AlphaCutoff(data)));
+}
+
+#else //ALPHA_TEST_DEPTH_PASS
+
 #define DECAL_RECEIVER
 #include "prePass.frag"
 #if defined(USE_ALPHA_DISCARD)
@@ -29,6 +40,8 @@ void main() {
 #endif //USE_ALPHA_DISCARD
 #endif //RELIEF_FORWARD_ONLY
 }
+
+#endif //ALPHA_TEST_DEPTH_PASS
 
 -- Fragment.Shadow
 
