@@ -99,6 +99,18 @@ namespace Divide
         CHECK( Sun::LightVisibility( oneDegree, down ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( altitude( 30.f ), grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( oneDegree, grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+
+        CHECK( Sun::AmbientShare( altitude( 30.f ), down ) == 1.f );
+        CHECK( Sun::AmbientShare( altitude( 0.f ), down ) == 0.f );
+        F32 previous = Sun::AmbientShare( altitude( Config::DayNight::AMBIENT_FADE_START_DEGREES ), down );
+        CHECK( previous == Catch::Approx( 1.f ) );
+        for ( F32 degrees = Config::DayNight::AMBIENT_FADE_START_DEGREES - 0.5f; degrees >= 0.f; degrees -= 0.5f )
+        {
+            const F32 share = Sun::AmbientShare( altitude( degrees ), down );
+            CHECK( share < previous );
+            CHECK( previous - share < 0.15f );
+            previous = share;
+        }
     }
 
     TEST_CASE( "A lighting frame modulates only the selected light and never compounds the fade", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
