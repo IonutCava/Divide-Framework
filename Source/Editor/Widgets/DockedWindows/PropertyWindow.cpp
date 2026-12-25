@@ -235,7 +235,6 @@ namespace Divide
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
-            constexpr F32 MIN_CAMERA_SPEED = 0.001f;
             const bool orbits = cam->mode() == Camera::Mode::ORBIT || cam->mode() == Camera::Mode::THIRD_PERSON;
             if ( !orbits )
             {
@@ -243,7 +242,7 @@ namespace Divide
                 EditorComponentField camField = {};
                 camField._name = "Move speed";
                 camField._tooltip = "Metres per second";
-                camField._range = { MIN_CAMERA_SPEED, Config::EditorCamera::MAX_SPEED };
+                camField._range = { std::min( speed, Config::EditorCamera::MIN_SPEED ), Config::EditorCamera::MAX_SPEED };
                 camField._resetValue = Config::EditorCamera::DEFAULT_SPEED;
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
@@ -261,8 +260,8 @@ namespace Divide
                 F32 speed = cam->speedFactor().zoom;
                 EditorComponentField camField = {};
                 camField._name = "Zoom speed";
-                camField._range = { MIN_CAMERA_SPEED, Config::EditorCamera::MAX_SPEED };
-                camField._resetValue = 5.f;
+                camField._range = { std::min( speed, Config::EditorCamera::MIN_SPEED ), Config::EditorCamera::MAX_SPEED };
+                camField._resetValue = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->speedFactor().zoom;
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
@@ -279,7 +278,7 @@ namespace Divide
                 EditorComponentField camField = {};
                 camField._name = "Turn speed";
                 camField._tooltip = "Degrees per second, for the arrow keys and gamepads";
-                camField._range = { MIN_CAMERA_SPEED, 360.f };
+                camField._range = { std::min( speed, 1.f ), 360.f };
                 camField._resetValue = Config::EditorCamera::KEY_TURN_SPEED;
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
