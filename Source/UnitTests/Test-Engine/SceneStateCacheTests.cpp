@@ -779,6 +779,11 @@ namespace Divide
                 files.loadNode( scene, shape );
                 CHECK( quad.edges() == SAVED );
 
+                const XML::Document withoutArea;
+                Quad3DGeometry::SaveEdges( { ._left = 1.f, ._bottom = 0.f, ._right = 1.f, ._top = 2.f }, withoutArea.root() );
+                quad.loadFromXML( withoutArea.root() );
+                CHECK( quad.edges() == SAVED );
+
                 const XML::Document withoutSize;
                 quad.loadFromXML( withoutSize.root() );
                 CHECK( quad.edges() == Quad3DGeometry::Edges{} );

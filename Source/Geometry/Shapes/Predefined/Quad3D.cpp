@@ -246,10 +246,13 @@ namespace Divide
 
     void Quad3D::loadFromXML( const XML::Node& pt )
     {
-        const std::optional<Quad3DGeometry::Edges> saved = Quad3DGeometry::LoadEdges( pt );
-        if ( saved || edges() )
+        if ( const std::optional<Quad3DGeometry::Edges> saved = Quad3DGeometry::LoadEdges( pt ) )
         {
-            edges( saved.value_or( Quad3DGeometry::Edges{} ) );
+            edges( *saved );
+        }
+        else if ( edges() && !Quad3DGeometry::HasEdges( pt ) )
+        {
+            edges( Quad3DGeometry::Edges{} );
         }
 
         Object3D::loadFromXML( pt );
