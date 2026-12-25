@@ -317,6 +317,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/Editor.inl
                            Editor/Headers/EditorCameraControl.h
+                           Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PropertyEditState.h
@@ -932,6 +933,7 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/SceneState.h
                            Scenes/Headers/SelectionPicking.h
                            Scenes/Headers/SelectionPickingCore.h
+                           Scenes/Headers/SimulationBaseline.h
                            Scenes/WarScene/AESOPActions/Headers/WarSceneActions.h
                            Scenes/WarScene/Headers/WarScene.h
                            Scenes/WarScene/Headers/WarSceneAIProcessor.h
@@ -946,6 +948,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
                    Scenes/SelectionPicking.cpp
+                   Scenes/SimulationBaseline.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
                    Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestDecals/TestDecals.cpp
@@ -1064,6 +1067,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
+                        UnitTests/Test-Engine/SimulationBaselineTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SceneStateCacheTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp

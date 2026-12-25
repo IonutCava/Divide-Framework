@@ -278,7 +278,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
 
-                  void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut);
+                  void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
     [[nodiscard]] U8             getLoDLevelInternal(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
 
@@ -538,9 +538,14 @@ class RenderingCompRenderPassExecutor
         renderable->_indirectionData._materialIDX = materialIDX;
     }
 
-    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut)
+    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr)
     {
-        renderable->getCommandBuffer(pkg, uniformSnapshots, bufferInOut);
+        renderable->getCommandBuffer(pkg, uniformSnapshots, bufferInOut, pipelineOverride);
+    }
+
+    [[nodiscard]] static RenderPackage& getDrawPackage(RenderingComponent* renderable, const RenderStagePass& stagePass)
+    {
+        return renderable->getDrawPackage(stagePass);
     }
 
     friend class Divide::RenderPassExecutor;

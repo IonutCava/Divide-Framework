@@ -73,3 +73,12 @@ void main() {
         _normalDataOut = vec4(0.f);
     }
 }
+
+-- Fragment.HighlightFill
+
+layout(location = TARGET_ALBEDO) out vec4 _colourOut;
+
+void main()
+{
+    _colourOut = PushData0[0];
+}
