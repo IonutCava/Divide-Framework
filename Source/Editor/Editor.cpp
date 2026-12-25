@@ -2339,7 +2339,10 @@ namespace Divide
         {
             _frameSceneSeconds -= deltaSeconds;
             const CameraSnapshot& defaults = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->snapshot();
-            _editorCamera->setProjection( defaults._aspectRatio, Angle::DEGREES_F{ Config::EditorCamera::VERTICAL_FOV_DEGREES }, defaults._zPlanes );
+            const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
+            _editorCamera->setProjection( defaults._aspectRatio,
+                                          Angle::DEGREES_F{ Config::EditorCamera::VERTICAL_FOV_DEGREES },
+                                          playerCam != nullptr ? playerCam->snapshot()._zPlanes : defaults._zPlanes );
             frameScene();
         }
 
@@ -2415,6 +2418,11 @@ namespace Divide
         return false;
     }
 
+    void Editor::trackKey( const Input::KeyEvent& key ) noexcept
+    {
+        _cameraControl.onKey( key._key, key._state == Input::InputState::PRESSED );
+    }
+
     bool Editor::routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept
     {
         return _keyRouting.routeWhileClosed( to_U8( key._key ), key._state == Input::InputState::PRESSED );
@@ -2429,7 +2437,7 @@ namespace Divide
         {
             return _keyRouting.route(keyIndex, isPressed, consume);
         };
-        const bool flyKey = _cameraControl.onKey( argInOut._key, isPressed );
+        const bool flyKey = EditorCameraControl::IsFlyKey( argInOut._key );
         if ( !hasFocus() )
         {
             if (!isPressed && _keyRouting.forwardedPress(keyIndex))

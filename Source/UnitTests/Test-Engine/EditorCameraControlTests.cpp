@@ -100,9 +100,12 @@ namespace Divide
             }
         };
 
+        CHECK( EditorCameraControl::IsFlyKey( Input::KeyCode::KC_W ) );
+        CHECK_FALSE( EditorCameraControl::IsFlyKey( Input::KeyCode::KC_F ) );
+        CHECK_FALSE( EditorCameraControl::IsFlyKey( Input::KeyCode::KC_LSHIFT ) );
+
         EditorView view;
-        CHECK( view._control.onKey( Input::KeyCode::KC_W, true ) );
-        CHECK_FALSE( view._control.onKey( Input::KeyCode::KC_F, true ) );
+        view._control.onKey( Input::KeyCode::KC_W, true );
 
         fly( view, 1.f, FRAME_SECONDS );
         CheckClose( view.eye(), VECTOR3_ZERO );
@@ -114,7 +117,7 @@ namespace Divide
         SECTION( "The distance does not depend on the frame rate" )
         {
             EditorView slow;
-            CHECK( slow._control.onKey( Input::KeyCode::KC_W, true ) );
+            slow._control.onKey( Input::KeyCode::KC_W, true );
             slow._control.drag( Drag::LOOK );
             fly( slow, 1.f, 1.f / 20.f );
             CHECK( slow.eye().z == Catch::Approx( view.eye().z ).margin( 0.4f ) );
@@ -123,7 +126,7 @@ namespace Divide
         SECTION( "Shift is faster" )
         {
             const F32 start = view.eye().z;
-            CHECK_FALSE( view._control.onKey( Input::KeyCode::KC_LSHIFT, true ) );
+            view._control.onKey( Input::KeyCode::KC_LSHIFT, true );
             fly( view, 1.f, FRAME_SECONDS );
             CHECK( start - view.eye().z == Catch::Approx( 10.f * Config::EditorCamera::FAST_FACTOR ).margin( 4.f ) );
         }
@@ -219,6 +222,20 @@ namespace Divide
             view._control.frameFromHome( view._camera, BoundingSphere{ centre, 50.f } );
             CHECK( view.forward().y == Catch::Approx( std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ Config::EditorCamera::HOME_PITCH_DEGREES } ) ) ) );
             CheckClose( view.eye() + view.forward() * view._control.pivotDistance(), centre );
+        }
+
+        SECTION( "The far plane moves out for something large, and only then" )
+        {
+            constexpr F32 RADIUS = 50.f;
+            constexpr F32 SCENE_FAR_PLANE = 60.f;
+            view._camera.setProjection( float2{ 0.1f, SCENE_FAR_PLANE } );
+            view._control.frame( view._camera, BoundingSphere{ centre, 1.f } );
+            CHECK( view._camera.snapshot()._zPlanes.max == SCENE_FAR_PLANE );
+
+            view._control.frame( view._camera, BoundingSphere{ centre, RADIUS } );
+            view._camera.updateLookAt();
+            CHECK( view._camera.getFrustum().ContainsSphere( centre, RADIUS * 0.98f ) == FrustumCollision::FRUSTUM_IN );
+            CHECK( view._camera.snapshot()._zPlanes.min == 0.1f );
         }
 
         SECTION( "A node without a size gets some space around it" )

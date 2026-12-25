@@ -348,6 +348,8 @@ namespace Divide
         void close();
         void idle() noexcept;
         void update( U64 deltaTimeUS );
+        /// Gets every key event, also while the editor is closed or locked out of the input
+        void trackKey( const Input::KeyEvent& key ) noexcept;
         /// Key routing only, for key events that arrive while the editor is closed
         [[nodiscard]] bool routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept;
         /// Render any editor specific element that needs to be part of the scene (e.g. Control Gizmo)
@@ -587,8 +589,7 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         EditorKeyRouting _keyRouting{};
-        /// Time left in which the camera follows the bounds of a scene that was just opened
-        F32            _frameSceneSeconds = 0.f;
+        F32            _frameSceneSeconds = 0.f; ///< Time left in which the camera follows the bounds of a scene that was just opened
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };

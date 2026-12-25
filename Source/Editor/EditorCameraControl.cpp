@@ -87,11 +87,15 @@ namespace Divide
         }
     }
 
-    bool EditorCameraControl::onKey( const Input::KeyCode key, const bool pressed ) noexcept
+    bool EditorCameraControl::IsFlyKey( const Input::KeyCode key ) noexcept
+    {
+        return ( ToHeldKey( key ) & ~( SHIFT_KEYS | ALT_KEYS ) ) != 0u;
+    }
+
+    void EditorCameraControl::onKey( const Input::KeyCode key, const bool pressed ) noexcept
     {
         const U16 heldKey = ToHeldKey( key );
         _heldKeys = to_U16( pressed ? _heldKeys | heldKey : _heldKeys & ~heldKey );
-        return ( heldKey & ~( SHIFT_KEYS | ALT_KEYS ) ) != 0u;
     }
 
     void EditorCameraControl::onMouseMoved( const I32 xPixels, const I32 yPixels ) noexcept
@@ -221,6 +225,11 @@ namespace Divide
         _velocity      = VECTOR3_ZERO;
         _pivotDistance = std::max( radius / std::sin( std::min( halfVerticalFoV, halfHorizontalFoV ) ),
                                    radius + camera.snapshot()._zPlanes.min * 2.f );
+        const float2 zPlanes = camera.snapshot()._zPlanes;
+        if ( const F32 farEdge = _pivotDistance + radius; farEdge > zPlanes.max )
+        {
+            camera.setProjection( float2{ zPlanes.min, farEdge } );
+        }
         Place( camera, bounds._sphere.center - forward * _pivotDistance, forward );
     }
 
