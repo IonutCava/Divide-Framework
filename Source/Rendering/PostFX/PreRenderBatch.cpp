@@ -16,6 +16,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h"
+#include "Rendering/PostFX/CustomOperators/Headers/HeatHazePreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSRPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h"
@@ -204,6 +205,9 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
                 break;
 
             // HDR
+            case FilterType::FILTER_HEAT_HAZE:
+                batch.emplace_back(std::make_unique<HeatHazePreRenderOperator>(_context, *this, loadTasks));
+                break;
             case FilterType::FILTER_VOLUMETRIC_SCATTERING:
                 batch.emplace_back(std::make_unique<VolumetricScatterPreRenderOperator>(_context, *this, loadTasks));
                 break;

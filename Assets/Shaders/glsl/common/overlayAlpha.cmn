@@ -1,0 +1,8 @@
+#ifndef _OVERLAY_ALPHA_CMN_
+#define _OVERLAY_ALPHA_CMN_
+
+// Outlines and editor drawing raise the scene colour's alpha above 1, so that effects which bend the picture leave them in place
+#define OVERLAY_ALPHA 2.f
+#define IsOverlay(ALPHA) ((ALPHA) > 1.05f)
+
+#endif //_OVERLAY_ALPHA_CMN_

@@ -223,6 +223,13 @@ namespace Divide
             immediateModeShader.waitForReady( false );
             _imWorldShaderNoTexture = CreateResource( immediateModeShader, loadTasks );
         }
+        {
+            ShaderProgramDescriptor overlayDescriptor = shaderDescriptor;
+            overlayDescriptor._modules.back()._defines.emplace_back( "OVERLAY_PASS" );
+            ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation-Overlay-NoTexture", overlayDescriptor );
+            immediateModeShader.waitForReady( false );
+            _imOverlayShaderNoTexture = CreateResource( immediateModeShader, loadTasks );
+        }
 
 
         {
@@ -246,6 +253,7 @@ namespace Divide
         DestroyResource( _imShaderNoTexture );
         DestroyResource( _imWorldShader );
         DestroyResource( _imWorldShaderNoTexture );
+        DestroyResource( _imOverlayShaderNoTexture );
         DestroyResource( _imWorldOITShader );
         DestroyResource( _imWorldOITShaderNoTexture );
     }
@@ -1476,7 +1484,7 @@ namespace Divide
 
             PipelineDescriptor pipelineDesc;
             pipelineDesc._primitiveTopology = PrimitiveTopology::TRIANGLES;
-            pipelineDesc._shaderProgramHandle = _imShaders->imWorldShaderNoTexture();
+            pipelineDesc._shaderProgramHandle = _imShaders->imOverlayShaderNoTexture();
             pipelineDesc._stateBlock = primitiveStateBlock;
 
             _debugGizmoPipeline = pipelineDesc;

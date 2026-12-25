@@ -188,6 +188,10 @@ namespace Divide {
                 {
                     return ICON_FK_FILE_TEXT;
                 }
+                else if (sgn->HasComponents(ComponentType::HEAT_HAZE))
+                {
+                    return ICON_FK_THERMOMETER_HALF;
+                }
                 else if (sgn->HasComponents(ComponentType::ENVIRONMENT_PROBE))
                 {
                     return ICON_FK_GLOBE;

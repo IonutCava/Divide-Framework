@@ -33,6 +33,7 @@ void main(){
 #include "utility.frag"
 layout(location = TARGET_ALBEDO) out vec4 _colourOut;
 #endif //WORLD_PASS
+#include "overlayAlpha.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDiffuse0;
 
@@ -54,7 +55,9 @@ void main(){
         colourTemp.rgb += _colour.rgb;
     }
 #endif //NO_TEXTURE
-#if defined(WORLD_PASS)
+#if defined(OVERLAY_PASS)
+    _colourOut = vec4(colourTemp.rgb, OVERLAY_ALPHA);
+#elif defined(WORLD_PASS)
     writeScreenColour(colourTemp, vec3( 0.f ), vec3( 0.f ));
 #else //WORLD_PASS
     _colourOut = colourTemp;

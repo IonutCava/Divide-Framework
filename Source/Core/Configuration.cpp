@@ -220,6 +220,7 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.godRays.weight);
     GET_PARAM(rendering.postFX.godRays.exposure);
     GET_PARAM(rendering.postFX.godRays.sampleCount);
+    GET_PARAM(rendering.postFX.heatHaze.enabled);
     GET_PARAM(rendering.postFX.volumetricScattering.enabled);
     GET_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     GET_PARAM(rendering.postFX.volumetricScattering.sampleCount);
@@ -427,6 +428,7 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.godRays.weight);
     PUT_PARAM(rendering.postFX.godRays.exposure);
     PUT_PARAM(rendering.postFX.godRays.sampleCount);
+    PUT_PARAM(rendering.postFX.heatHaze.enabled);
     PUT_PARAM(rendering.postFX.volumetricScattering.enabled);
     PUT_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     PUT_PARAM(rendering.postFX.volumetricScattering.sampleCount);

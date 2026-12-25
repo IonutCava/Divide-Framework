@@ -1,0 +1,23 @@
+# 0073 · Localised refraction
+
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+
+Heat haze is adopted. Refractive glass is planned.
+
+## Context
+
+Hot air and thick glass bend what is seen through them. Rendering the scene again for every such object, or tracing rays through it, costs far more than either effect deserves. The finished picture already holds most of what they need.
+
+## Decision
+
+Bend the picture that is already on screen. Never add a scene pass for it.
+
+- **Haze is a placed volume.** A [component](../../Source/ECS/Components/Headers/HeatHazeComponent.h) puts a box or sphere on any node, so haze can stand over a fire or be carried around. Emitters don't own it.
+- **One full-screen pass draws every visible volume.** It runs only when a volume is in view. It needs no extra render target. Distant volumes fade out before they stop being drawn.
+- **Only the background bends.** The [shader](../../Assets/Shaders/glsl/heatHaze.glsl) never takes colour from in front of a volume, and the first metre of air stays still so that held items do too.
+- **Outlines and editor drawing stay still.** They [mark their pixels](../../Assets/Shaders/glsl/common/overlayAlpha.cmn) with a scene colour alpha above 1. New drawing of that kind should do the same. Blended debug drawing that doesn't mark itself still bends.
+- **Planned: glass uses the same idea.** Imported glTF glass will read a blurred copy of the picture behind it instead of the plain background it shows today. Rays and exact light paths stay out of scope.
+
+## Consequences
+
+Only things on screen can appear in the bent picture, so the effect fades out near the screen edges. Mirrors and probes show no haze. Screen-space reflections reuse the previous picture, so they can show it. Transparent surfaces write no depth, so haze behind one also bends the surface. The pass works on the whole screen even for a small volume, which keeps it simple and its cost predictable.

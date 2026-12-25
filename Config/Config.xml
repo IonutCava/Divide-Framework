@@ -220,6 +220,9 @@
 				<exposure>0.2</exposure>
 				<sampleCount>64</sampleCount>
 			</godRays>
+			<heatHaze>
+				<enabled>true</enabled>
+			</heatHaze>
 			<volumetricScattering>
 				<enabled>true</enabled>
 				<resolutionScale>2</resolutionScale>
