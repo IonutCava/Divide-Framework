@@ -2729,7 +2729,7 @@ namespace Divide
             }
             {
                 using Setter = void ( Material::Properties::* )( bool ) noexcept;
-                const auto reliefOption = [this, material, readOnly, undoOwnerGUID, &ret, &id]( const char* label, bool enabled, Setter set )
+                const auto reliefOption = [this, material, readOnly, undoOwnerGUID, &ret, &id, &applyAllButton]( const char* label, bool enabled, Setter set )
                 {
                     ImGui::PushID( label );
                     ImGui::BeginDisabled( readOnly );

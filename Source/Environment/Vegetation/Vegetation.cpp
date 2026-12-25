@@ -1521,8 +1521,8 @@ namespace Divide
             if ( shaderHeight > height )
             {
                 // Every chunk that plants the species gets here: report the mesh once.
-                static_assert( MAX_VEGETATION_TREE_MESHES <= 8u, "One reported bit per tree species" );
-                const U8 meshBit = to_U8( 1u << meshID );
+                static_assert( MAX_VEGETATION_TREE_MESHES <= 16u, "One reported bit per tree species" );
+                const U16 meshBit = to_U16( 1u << meshID );
                 if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
                 {
                     Console::errorfn( "Tree mesh {} has no height above its root. Its wind sway and canopy shading use a placeholder height",
