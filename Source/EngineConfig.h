@@ -125,6 +125,8 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Extra space for pipelines that other threads add while the cache is being read. AMD drivers return nothing at all when the data does not fit
+    constexpr size_t PIPELINE_CACHE_READ_HEADROOM_BYTES = 4u * 1024u * 1024u;
     /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
     /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
     constexpr bool TRANSFER_QUEUE_UPLOADS = true;
