@@ -45,6 +45,7 @@ namespace Divide {
 
     struct ECSSerializerProxy : ECS::ISystemSerializer {
         virtual ~ECSSerializerProxy() = default;
+        virtual void invalidateComponentCache() noexcept = 0;
 
         virtual bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) = 0;
         virtual bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) = 0;
@@ -61,6 +62,11 @@ namespace Divide {
             DIVIDE_ASSERT(_parent != nullptr);
 
             return _parent->loadCache(sgn, inputBuffer);
+        }
+
+        void invalidateComponentCache() noexcept override
+        {
+            ECS::ComponentMonitor<U>::s_ComponentsGeneration.fetch_add( 1u, std::memory_order_release );
         }
 
         ECSSystem<T, U>* _parent = nullptr;

@@ -462,14 +462,15 @@ namespace Divide
         }
 
 
-        SceneGraphNode* parent = _parentSGN->parent();
-        if ( parent != nullptr && !parent->hasFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED ) )
+        // Imported model hierarchies put transform-only nodes between a mesh and its submeshes: pass over them to the nearest ancestor that renders
+        SceneGraphNode* ancestor = ClaimPostRenderAncestor( _parentSGN->parent(),
+                                                            GFXDevice::FrameCount(),
+                                                            []( const SceneGraphNode& node ) { return node.parent(); },
+                                                            []( SceneGraphNode& node ) -> U64& { return Attorney::SceneGraphNodeComponent::postRenderFrame( &node ); },
+                                                            []( const SceneGraphNode& node ) { return node.HasComponents( ComponentType::RENDERING ); } );
+        if ( ancestor != nullptr )
         {
-            parent->setFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED );
-            if ( parent->HasComponents( ComponentType::RENDERING ) )
-            {
-                parent->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
-            }
+            ancestor->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
         }
     }
 
@@ -1016,13 +1017,32 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut )
+    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* const pipelineOverride )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
-        bufferInOut.add( pkg->pipelineCmd() );
+        GFX::BindPipelineCommand* pipelineCmd = bufferInOut.add( pkg->pipelineCmd() );
+        if ( pipelineOverride != nullptr )
+        {
+            pipelineCmd->_pipeline = pipelineOverride;
+        }
         bufferInOut.add( pkg->descriptorSetCmd() );
-        bufferInOut.add( pkg->pushConstantsCmd() );
+
+        // The command runs after every local player's pass is recorded, and each pass prepares this package again,
+        // so it reads a copy taken now rather than the package's uniforms.
+        GFX::SendPushConstantsCommand pushConstants = pkg->pushConstantsCmd();
+        if ( pushConstants._uniformData != nullptr && pushConstants._uniformData->entries().empty() )
+        {
+            pushConstants._uniformData = nullptr;
+        }
+        else if ( pushConstants._uniformData != nullptr )
+        {
+            uniformSnapshots.record( GFXDevice::FrameCount(), *pushConstants._uniformData, [&pushConstants]( UniformData& snapshot )
+            {
+                pushConstants._uniformData = &snapshot;
+            } );
+        }
+        bufferInOut.add( pushConstants );
 
         GFX::DrawCommand* drawCmd = bufferInOut.add<GFX::DrawCommand>();
 

@@ -189,13 +189,30 @@ namespace XML
         string _fileName;
         string _backupSource;
         string _progressMessage;
+        /// The scene graph node in the file, or -1
+        I64 _nodeGUID{ -1 };
+        /// TransformEdit::FileID of the transform in the file, or 0 without one
+        U64 _transformFileID{ 0u };
         Backup _backup{ Backup::NONE };
+    };
+
+    /// A scene graph node whose file was written, for it or for another node with the same file name
+    struct WrittenNode
+    {
+        I64 _guid{ -1 };
+        /// FileSnapshot::_transformFileID of what the file has now. If several nodes have the same file name, the last write wins
+        U64 _transformFileID{ 0u };
+
+        [[nodiscard]] bool operator==( const WrittenNode& ) const = default;
     };
 
     struct SaveSnapshot
     {
         vector<ResourcePath> _directories;
         vector<FileSnapshot> _files;
+        /// The nodes whose files writeSnapshot has written, sorted by GUID. A skipped file does not count. Outlives the
+        /// snapshot for whoever collected it. Read it only after the write ended
+        std::shared_ptr<vector<WrittenNode>> _writtenNodes = std::make_shared<vector<WrittenNode>>();
     };
 
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each

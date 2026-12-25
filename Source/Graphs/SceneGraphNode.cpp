@@ -17,6 +17,7 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Scenes/Headers/SceneState.h"
+#include "Scenes/Headers/Scene.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Editor/Headers/Editor.h"
@@ -43,7 +44,8 @@ namespace
         return flag == SceneGraphNode::Flags::SELECTED || 
                flag == SceneGraphNode::Flags::HOVERED ||
                flag == SceneGraphNode::Flags::ACTIVE ||
-               flag == SceneGraphNode::Flags::VISIBILITY_LOCKED;
+               flag == SceneGraphNode::Flags::VISIBILITY_LOCKED ||
+               flag == SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE;
     }
 };
 
@@ -239,14 +241,13 @@ SceneGraphNode::~SceneGraphNode()
 
     if ( _sceneGraph != nullptr )
     {
-        Attorney::SceneGraphSGN::onNodeDestroy( _sceneGraph, this );
+        Attorney::SceneGraphSGN::onNodeDestroyed( _sceneGraph, this );
         // Bottom up
         {
             LockGuard<SharedMutex> w_lock( _children._lock );
-            const U32 childCount = _children._count;
-            for ( U32 i = 0u; i < childCount; ++i )
+            for ( SceneGraphNode*& child : _children._data )
             {
-                _sceneGraph->destroySceneGraphNode( _children._data[i] );
+                _sceneGraph->destroySceneGraphNode( child );
             }
             _children._data.clear();
         }
@@ -295,7 +296,73 @@ void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
     }
 }
 
-void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
+void SceneGraphNode::ChildContainer::append( SceneGraphNode* child )
+{
+    _data.insert( _data.begin() + _count, child );
+    ++_count;
+}
+
+void SceneGraphNode::ChildContainer::suspend( SceneGraphNode* child )
+{
+    const auto end = _data.begin() + _count;
+    const auto it  = std::find( _data.begin(), end, child );
+    DIVIDE_ASSERT( it != end );
+    if ( it == end )
+    {
+        return;
+    }
+    child->_removedIndex = to_U32( it - _data.begin() );
+    std::rotate( it, it + 1, end );
+    --_count;
+}
+
+void SceneGraphNode::ChildContainer::erased( size_t index )
+{
+    // Replay pending insertions from newest to oldest, tracking the erased sibling's rank.
+    for ( size_t i = _count; i < _data.size(); ++i )
+    {
+        U32& insertion = _data[i]->_removedIndex;
+        if ( index < insertion )
+        {
+            --insertion;
+        }
+        else
+        {
+            ++index;
+        }
+    }
+}
+
+SceneGraphNode* SceneGraphNode::ChildContainer::authoredAt( size_t index ) const
+{
+    DIVIDE_ASSERT( index < _data.size() );
+    // Undo the insertions in reverse order until the requested rank belongs to a live child.
+    for ( size_t i = _data.size(); i > _count; --i )
+    {
+        SceneGraphNode* child = _data[i - 1u];
+        if ( index == child->_removedIndex )
+        {
+            return child;
+        }
+        if ( index > child->_removedIndex )
+        {
+            --index;
+        }
+    }
+    return _data[index];
+}
+
+void SceneGraphNode::ChildContainer::restore()
+{
+    while ( _count < _data.size() )
+    {
+        const U32 index = std::min( _count, _data[_count]->_removedIndex );
+        std::rotate( _data.begin() + index, _data.begin() + _count, _data.begin() + _count + 1 );
+        ++_count;
+    }
+}
+
+void SceneGraphNode::setParent( SceneGraphNode* parent, const bool defer, const bool rebaseSimulationDefault )
 {
     if (parent == nullptr)
     {
@@ -303,6 +370,7 @@ void SceneGraphNode::setParent(SceneGraphNode* parent, const bool defer)
         return;
     }
     _queuedNewParent = parent->getGUID();
+    _rebaseSimulationDefaultOnParentChange = rebaseSimulationDefault;
     if (!defer)
     {
         setParentInternal();
@@ -319,6 +387,9 @@ void SceneGraphNode::setParentInternal()
     {
         return;
     }
+
+    const bool rebaseSimulationDefault     = _rebaseSimulationDefaultOnParentChange;
+    _rebaseSimulationDefaultOnParentChange = false;
 
     SceneGraphNode* newParent = sceneGraph()->findNode(_queuedNewParent);
     _queuedNewParent = -1;
@@ -337,7 +408,7 @@ void SceneGraphNode::setParentInternal()
             return;
         }
     }
-    if (_parent == newParent)
+    if ( _parent == newParent || simulationRemoved() || newParent->simulationRemoved() )
     {
         return;
     }
@@ -359,6 +430,17 @@ void SceneGraphNode::setParentInternal()
     }
 
     SceneGraphNode* oldParent = _parent;
+    if ( oldParent == nullptr )
+    {
+        _simulationSpawned =
+            newParent->simulationSpawned() || ( !_descriptor._persistOnReset && !generated() &&
+                                                sceneGraph()->parentScene().simulationBaseline().active() );
+    }
+    else if ( !_simulationSpawned && newParent->simulationSpawned() )
+    {
+        Console::warnfn( "Cannot move an authored node under a temporary simulation node" );
+        return;
+    }
     if (oldParent != nullptr && !oldParent->removeChildNode(this, false, false))
     {
         Console::errorfn("Cannot reparent scene node {}: its current parent does not contain it", name().c_str());
@@ -369,8 +451,7 @@ void SceneGraphNode::setParentInternal()
     {// Add ourselves in the new parent's children map
         {
             LockGuard<SharedMutex> w_lock(_parent->_children._lock);
-            _parent->_children._data.push_back(this);
-            _parent->_children._count += 1u;
+            _parent->_children.append( this );
         }
         Attorney::SceneGraphSGN::onNodeAdd(_sceneGraph, this, oldParent != nullptr);
         _parent->invalidateAggregateBounds();
@@ -378,7 +459,8 @@ void SceneGraphNode::setParentInternal()
         _parent->invalidateRelationshipCache();
     }
     {// Carry over new parent's flags and settings
-        constexpr Flags flags[] = { Flags::SELECTED, Flags::HOVERED, Flags::ACTIVE, Flags::VISIBILITY_LOCKED };
+        constexpr Flags flags[] = { Flags::SELECTED, Flags::HOVERED, Flags::ACTIVE, Flags::VISIBILITY_LOCKED,
+                                    Flags::SHADOW_AT_ANY_SIZE };
         for (const Flags flag : flags)
         {
             if (_parent->hasFlag(flag))
@@ -401,11 +483,19 @@ void SceneGraphNode::setParentInternal()
     {
         transform->setTransform(localTransform);
     }
+    if ( rebaseSimulationDefault )
+    {
+        sceneGraph()->parentScene().rebaseReparentedSimulationDefault( *this, oldParent );
+    }
 }
 
 SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
 {
-    sgn->setParent(this);
+    if ( simulationRemoved() || sgn->simulationRemoved() )
+    {
+        return nullptr;
+    }
+    sgn->setParent( this );
 
     if ( sgn->_node->getState() == ResourceState::RES_LOADED)
     {
@@ -471,7 +561,7 @@ bool SceneGraphNode::removeChildNode(const SceneGraphNode* node, const bool recu
     if (deleteNode)
     {
         SharedLock<SharedMutex> r_lock(_children._lock);
-        for (SceneGraphNode* child : _children._data)
+        for ( SceneGraphNode* child : std::span{ _children._data.data(), _children._count } )
         {
             if (child->getGUID() == targetGUID)
             {
@@ -485,12 +575,15 @@ bool SceneGraphNode::removeChildNode(const SceneGraphNode* node, const bool recu
         bool removed = false;
         {
             LockGuard<SharedMutex> w_lock(_children._lock);
-            for (auto it = _children._data.begin(); it != _children._data.end(); ++it)
+            const auto             end = _children._data.begin() + _children._count;
+            for ( auto it = _children._data.begin(); it != end; ++it )
             {
                 if ((*it)->getGUID() == targetGUID)
                 {
-                    _children._data.erase(it);
-                    _children._count = to_U32(_children._data.size());
+                    const size_t index = to_size( it - _children._data.begin() );
+                    _children._data.erase( it );
+                    --_children._count;
+                    _children.erased( index );
                     removed = true;
                     break;
                 }
@@ -510,16 +603,14 @@ bool SceneGraphNode::removeChildNode(const SceneGraphNode* node, const bool recu
         SharedLock<SharedMutex> r_lock(_children._lock);
         for (U32 i = 0u; i < _children._count; ++i)
         {
-            if (_children._data[i]->removeChildNode(node, true, deleteNode))
+            if ( _children._data[i]->removeChildNode( node, true, deleteNode ) )
             {
-                return false;
+                return true;
             }
         }
-
-        return false;
     }
 
-    return true;
+    return false;
 }
 
 void SceneGraphNode::postLoad()
@@ -674,7 +765,7 @@ SceneGraphNode* SceneGraphNode::findChildBySceneNodeName(const U64 nameHash, con
     {
         SharedLock<SharedMutex> r_lock(_children._lock);
 
-        for (SceneGraphNode* child : _children._data)
+        for ( SceneGraphNode* child : std::span{ _children._data.data(), _children._count } )
         {
             const U64 cmpHash = _ID(child->getNode().resourceName().c_str());
             if (cmpHash == nameHash)
@@ -702,7 +793,7 @@ SceneGraphNode* SceneGraphNode::findChildBySceneNodeGUID(const I64 GUID, const b
     if (GUID != -1)
     {
         SharedLock<SharedMutex> r_lock(_children._lock);
-        for (SceneGraphNode* child : _children._data)
+        for ( SceneGraphNode* child : std::span{ _children._data.data(), _children._count } )
         {
             if (child->getNode().getGUID() == GUID)
             {
@@ -729,7 +820,7 @@ SceneGraphNode* SceneGraphNode::findChildByGraphNodeName(const U64 nameHash, con
     {
         SharedLock<SharedMutex> r_lock(_children._lock);
 
-        for (SceneGraphNode* child : _children._data)
+        for ( SceneGraphNode* child : std::span{ _children._data.data(), _children._count } )
         {
             if (child->nameHash() == nameHash)
             {
@@ -756,7 +847,7 @@ SceneGraphNode* SceneGraphNode::findChildByGraphNodeGUID(const I64 GUID, const b
     if (GUID != -1)
     {
         SharedLock<SharedMutex> r_lock(_children._lock);
-        for (SceneGraphNode* child : _children._data)
+        for ( SceneGraphNode* child : std::span{ _children._data.data(), _children._count } )
         {
             if (child->getGUID() == GUID)
             {
@@ -851,14 +942,14 @@ void SceneGraphNode::destroyChild(const I64 guid)
     size_t childIndex = 0u;
     {
         LockGuard<SharedMutex> w_lock(_children._lock);
-        for (size_t i = 0u; i < _children._data.size(); ++i)
+        for ( size_t i = 0u; i < _children._count; ++i )
         {
             if (_children._data[i]->getGUID() == guid)
             {
                 child = _children._data[i];
                 childIndex = i;
                 _children._data.erase(_children._data.begin() + childIndex);
-                _children._count = to_U32(_children._data.size());
+                --_children._count;
                 break;
             }
         }
@@ -875,10 +966,14 @@ void SceneGraphNode::destroyChild(const I64 guid)
     {
         LockGuard<SharedMutex> w_lock(_children._lock);
         _children._data.insert(_children._data.begin() + std::min(childIndex, _children._data.size()), detached);
-        _children._count = to_U32(_children._data.size());
+        ++_children._count;
         return;
     }
 
+    {
+        LockGuard<SharedMutex> lock( _children._lock );
+        _children.erased( childIndex );
+    }
     invalidateAggregateBounds();
     invalidateRelationshipCache();
 }
@@ -908,8 +1003,6 @@ void SceneGraphNode::sceneUpdate(const U64 deltaTimeUS, SceneState& sceneState)
             clearFlag( Flags::LOADING );
         }
     }
-
-    clearFlag(Flags::PARENT_POST_RENDERED);
 }
 
 void SceneGraphNode::processEvents()
@@ -943,6 +1036,14 @@ void SceneGraphNode::processEvents()
                           static_cast<Flags>(evt._flag) == Flags::LOADING )
                 {
                     sceneGraph()->invalidateWorldAO();
+                }
+                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE )
+                {
+                    if ( const BoundsComponent* bounds = get<BoundsComponent>(); bounds != nullptr )
+                    {
+                        const bool isStatic = usageContext() == NodeUsageContext::NODE_STATIC;
+                        sceneGraph()->invalidateShadowBounds( *this, bounds->getBoundingSphere(), isStatic );
+                    }
                 }
                 if (static_cast<Flags>(evt._flag) == Flags::SELECTED)
                 {
@@ -1159,8 +1260,12 @@ namespace
 /// Add a new SceneGraphNode to the current node's child list based on a SceneNode
 SceneGraphNode* SceneGraphNode::addChildNode( const SceneGraphNodeDescriptor& descriptor )
 {
-    // If we did not supply a custom name use the SceneNode's name
+    if ( simulationRemoved() )
+    {
+        return nullptr;
+    }
 
+    // If we did not supply a custom name use the SceneNode's name
     SceneGraphNode* sceneGraphNode = _sceneGraph->createSceneGraphNode( _context, _sceneGraph, descriptor );
     DIVIDE_ASSERT( sceneGraphNode != nullptr && sceneGraphNode->_node->getState() != ResourceState::RES_CREATED );
     return addChildNode( sceneGraphNode );
@@ -1174,7 +1279,7 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-    if (!hasFlag(SceneGraphNode::Flags::ACTIVE))
+    if ( simulationRemoved() || !hasFlag( SceneGraphNode::Flags::ACTIVE ) )
     {
         return FrustumCollision::FRUSTUM_OUT;
     }
@@ -1362,7 +1467,8 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
         return FrustumCollision::FRUSTUM_OUT;
     }
 
-    if (bounds.getExtent().maxComponent() < std::max(params._minExtents.maxComponent(), 0.f))
+    if ( !RenderPassCuller::KeepAnySize( cullFlags, hasFlag( Flags::SHADOW_AT_ANY_SIZE ), hasFlag( Flags::IS_CONTAINER ) ) &&
+         bounds.getExtent().maxComponent() < std::max( params._minExtents.maxComponent(), 0.f ) )
     {
         // Node is too small for the current render pass
         return FrustumCollision::FRUSTUM_OUT;
@@ -1434,8 +1540,13 @@ bool SceneGraphNode::saveCache(ByteBuffer& outputBuffer) const
 {
     outputBuffer << BYTE_BUFFER_VERSION;
 
-    return getNode().saveCache(outputBuffer) &&
-           _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    const size_t block = outputBuffer.beginBlock();
+    const bool nodeSaved = getNode().saveCache(outputBuffer);
+    outputBuffer.endBlock(block);
+
+    // loadCache always reads both parts
+    const bool componentsSaved = _sceneGraph->GetECSManager().saveCache(this, outputBuffer);
+    return nodeSaved && componentsSaved;
 }
 
 bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
@@ -1443,9 +1554,29 @@ bool SceneGraphNode::loadCache(ByteBuffer& inputBuffer)
     auto tempVer = decltype(BYTE_BUFFER_VERSION){0};
     inputBuffer >> tempVer;
 
-    return tempVer == BYTE_BUFFER_VERSION &&
-           getNode().loadCache(inputBuffer) &&
-           _sceneGraph->GetECSManager().loadCache(this, inputBuffer);
+    size_t blockEnd = 0u;
+    if (tempVer != BYTE_BUFFER_VERSION || !inputBuffer.readBlock(blockEnd) || !getNode().loadCache(inputBuffer))
+    {
+        return false;
+    }
+    DIVIDE_UNUSED(inputBuffer.rpos(blockEnd));
+
+    return _sceneGraph->GetECSManager().loadCache(this, inputBuffer);
+}
+
+bool SceneGraphNode::DropSavedTransformEdit( const ECSManager& ecsManager, ByteBuffer& bufferInOut )
+{
+    auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
+    bufferInOut >> version;
+
+    size_t blockEnd = 0u;
+    if ( version != BYTE_BUFFER_VERSION || !bufferInOut.readBlock( blockEnd ) )
+    {
+        return false;
+    }
+    DIVIDE_UNUSED( bufferInOut.rpos( blockEnd ) );
+
+    return ecsManager.dropSavedTransformEdit( bufferInOut );
 }
 
 void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut) const
@@ -1464,6 +1595,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
     file._folder = sceneLocation / Paths::g_nodesSaveLocation;
     file._fileName = (location.fileName() + ".xml").c_str();
     file._progressMessage = Util::StringFormat("Saving node [ {} ] ...", name().c_str()).c_str();
+    file._nodeGUID = getGUID();
     const XML::Node root = file._document.root();
     root.appendChild("static").setValue(usageContext() == NodeUsageContext::NODE_STATIC);
 
@@ -1473,6 +1605,10 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
     {
         Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, root);
     }
+    if (const TransformComponent* transform = get<TransformComponent>())
+    {
+        file._transformFileID = Attorney::TransformComponentSGN::pendingFileID(*transform);
+    }
 
     saveChildSnapshots(sceneLocation, location, snapshotOut);
 }
@@ -1481,10 +1617,13 @@ void SceneGraphNode::saveChildSnapshots(const ResourcePath& sceneLocation, const
 {
     hashMap<U64, U32> generatedOccurrences;
     SharedLock<SharedMutex> r_lock(_children._lock);
-    const U32 childCount = _children._count;
-    for (U32 i = 0u; i < childCount; ++i)
+    for ( size_t i = 0u; i < _children._data.size(); ++i )
     {
-        const SceneGraphNode* child = _children._data[i];
+        const SceneGraphNode* child = _children.authoredAt( i );
+        if ( child->simulationSpawned() )
+        {
+            continue;
+        }
         const bool generated = child->generated();
         const U32 occurrence = generated ? generatedOccurrences[child->nameHash()]++ : 0u;
         const NodeSaveLocation childLocation = location.child(child->name().c_str(), generated, occurrence);
@@ -1492,16 +1631,25 @@ void SceneGraphNode::saveChildSnapshots(const ResourcePath& sceneLocation, const
     }
 }
 
-void SceneGraphNode::loadFromXML(const ResourcePath& sceneLocation)
+bool SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut )
 {
+    transformLoadedOut = false;
+
     const ResourcePath targetFile{ saveFileName() + ".xml" };
     const ResourcePath savePath = sceneLocation / Paths::g_nodesSaveLocation / targetFile;
 
     XML::Document document;
-    if (XML::readXML(savePath, document))
+    if ( !XML::readXML( savePath, document ) )
     {
-        loadFromXML(document.root());
+        return false;
     }
+
+    loadFromXML( document.root() );
+    // Same guard as EditorComponent::loadFromXML: an empty component element loads nothing
+    transformLoadedOut =
+        serialize() && get<TransformComponent>() != nullptr &&
+        document.root().child( TypeUtil::ComponentTypeToString( ComponentType::TRANSFORM ) ).firstChild().valid();
+    return true;
 }
 
 void SceneGraphNode::loadFromXML(const XML::Node& pt)

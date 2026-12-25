@@ -58,27 +58,11 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
         return vec4(radianceOut, albedo.a);
     }
 #endif //MATERIAL_DEBUG_VIEWS
-#if !defined(PRE_PASS)
-    if (SELECTION_FLAG(VAR._SelectionFlag) != SELECTION_FLAG_NONE)
-    {
-        const vec3 selection_colors[4] = vec3[](
-            vec3( 1.00f, 0.00f, 0.00f ), // HOVERED
-            vec3( 0.75f, 0.25f, 0.00f ), // PARENT_HOVERED
-            vec3( 0.00f, 1.00f, 0.00f ), // SELECTED
-            vec3( 0.00f, 0.75f, 0.25f )  // PARENT_SELECTED
-        );
-
-        const float NdotV2 = max(dot(normalWV, viewVec), 0.f);
-        radianceOut = mix( selection_colors[SELECTION_FLAG(VAR._SelectionFlag) - 1u], radianceOut, smoothstep(0.25f, 0.45f, NdotV2));
-    }
-    else
-    {
-        radianceOut += ApplyIBL(material, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
-    }
-#endif //!PRE_PASS
-#else // MAIN_DISPLAY_PASS
-    radianceOut += ApplyIBL(material, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
 #endif //MAIN_DISPLAY_PASS
+
+#if !defined(MAIN_DISPLAY_PASS) || !defined(PRE_PASS)
+    radianceOut += ApplyIBL(material, viewVec, normalWV, NdotV, VAR._vertexW.xyz, dvd_ProbeIndex(materialData), positionDx, positionDy, gradients);
+#endif //!MAIN_DISPLAY_PASS || !PRE_PASS
 
     radianceOut = getLightContribution(material, normalWV, viewVec, dvd_ReceivesShadows(materialData), positionDx, positionDy, radianceOut);
     radianceOut = min(radianceOut, vec3(MAX_LIT_RADIANCE));

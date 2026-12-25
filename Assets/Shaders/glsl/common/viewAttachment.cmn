@@ -3,14 +3,9 @@
 #ifndef _VIEW_ATTACHMENT_CMN_
 #define _VIEW_ATTACHMENT_CMN_
 
-// Marks vertices of a node attached to one player's view, such as a first-person weapon (decision 0055).
-// Shares the per-vertex selection flag output, whose own values stay far below this bit.
-#define VIEW_ATTACHED_FLAG 0x100u
-#define IS_VIEW_ATTACHED(FLAGS) (((FLAGS) & VIEW_ATTACHED_FLAG) != 0u)
-#define SELECTION_FLAG(FLAGS) ((FLAGS) & (VIEW_ATTACHED_FLAG - 1u))
-
-// An attached node sits inside the body of the player holding it. Casters this close to it, in metres towards the light,
-// count as that body and leave it lit. Without this a player's own shadow always covers their weapon.
+// A node attached to one player's view, such as a first-person weapon (decision 0055), sits inside the body of the player
+// holding it. Casters this close to it, in metres towards the light, count as that body and leave it lit.
+// Without this a player's own shadow always covers their weapon.
 #define VIEW_ATTACHED_SHADOW_CLEARANCE 0.6f
 
 #endif // _VIEW_ATTACHMENT_CMN_
