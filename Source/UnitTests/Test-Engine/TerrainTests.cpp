@@ -671,6 +671,48 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Grass billboard lists keep a surface map list only when every billboard names its map", "[terrain][vegetation]" )
+    {
+        TerrainDescriptor descriptor;
+        Init( descriptor, "GrassBillboardLists" );
+        AddVariable( descriptor, "grassBillboard1", "a.png" );
+        AddVariable( descriptor, "grassBillboard3", "c.png" );
+        AddVariable( descriptor, "grassNormal1", "a_n.png" );
+        AddVariable( descriptor, "grassORM1", "a_orm.png" );
+        // An absent billboard's maps are ignored rather than shifting the layers
+        AddVariable( descriptor, "grassNormal2", "b_n.png" );
+
+        SECTION( "Every present billboard names both maps" )
+        {
+            AddVariable( descriptor, "grassNormal3", "c_n.png" );
+            AddVariable( descriptor, "grassORM3", "c_orm.png" );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,c.png" );
+            CHECK( lists._normals == "a_n.png,c_n.png" );
+            CHECK( lists._orm == "a_orm.png,c_orm.png" );
+        }
+
+        SECTION( "A map that one billboard lacks is dropped for every billboard" )
+        {
+            AddVariable( descriptor, "grassNormal3", "c_n.png" );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._albedo == "a.png,c.png" );
+            CHECK( lists._normals == "a_n.png,c_n.png" );
+            CHECK( lists._orm.empty() );
+        }
+
+        SECTION( "Billboards without maps keep only the albedo list" )
+        {
+            TerrainDescriptor plain;
+            Init( plain, "GrassBillboardListsPlain" );
+            AddVariable( plain, "grassBillboard2", "b.png" );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( plain );
+            CHECK( lists._albedo == "b.png" );
+            CHECK( lists._normals.empty() );
+            CHECK( lists._orm.empty() );
+        }
+    }
+
     TEST_CASE( "Vegetation draw readiness and range belong to each chunk", "[vegetation][render_smoke]" )
     {
         std::array<VegetationChunkDrawState, 4> chunks{};

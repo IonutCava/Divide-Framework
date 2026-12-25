@@ -75,6 +75,17 @@ threads changed them.
   `dwarf.x` has different material data and two additional animation sets.
   The mesh geometry and `dwarf.jpg` match.
 
+## Grass card textures
+
+- `Assets/MiscImages/grass_meadow_{dense,tall,short,mixed}.png` are composed from the
+  [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) blade atlas by Rico Cilliers (Poly Haven,
+  [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. Blades were cut out,
+  narrowed, tinted, arranged into 2:1 clumps and darkened towards the root, and their colour was spread
+  into transparent texels.
+- `Assets/MiscImages/grass_meadow_*_normal.png` and `grass_meadow_*_orm.png` place the same blades from that
+  atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
+  lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
+
 ## Terrain ground textures
 
 The `std_*` layers in `Assets/Terrain/climates_{05k,1k,4k}` are made from scans released under CC0

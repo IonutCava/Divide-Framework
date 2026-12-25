@@ -937,29 +937,10 @@ void Terrain::createVegetation( PlatformContext& context )
     vegDetails.grassCameraPush._springFrequency = GetVariableF( _descriptor, "grassCameraPushSpringFrequency" );
     vegDetails.grassCameraPush._springDamping = GetVariableF( _descriptor, "grassCameraPushSpringDamping" );
 
-    string currentImage = GetVariable( _descriptor, "grassBillboard1" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard2" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard3" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
-
-    currentImage = GetVariable( _descriptor, "grassBillboard4" );
-    if ( !currentImage.empty() )
-    {
-        vegDetails.billboardTextureArray += "," + currentImage;
-    }
+    GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
+    vegDetails.billboardTextureArray = MOV( billboards._albedo );
+    vegDetails.billboardNormalArray = MOV( billboards._normals );
+    vegDetails.billboardORMArray = MOV( billboards._orm );
 
     vegDetails.name = resourceName() + "_vegetation";
 
