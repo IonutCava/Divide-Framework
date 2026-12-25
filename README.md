@@ -257,7 +257,6 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **ImGuizmo:** https://github.com/CedricGuillemet/ImGuizmo
 * **imgui_club** (`imgui_memory_editor`): https://github.com/ocornut/imgui_club
 * **imgui-node-editor:** https://github.com/thedmd/imgui-node-editor
-* **imguifilesystem** (including **minizip** by Gilles Vollant): https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguifilesystem
 * **imguistyleserializer:** https://github.com/Flix01/imgui/tree/imgui_with_addons/addons/imguistyleserializer
 * **IconFontCppHeaders:** https://github.com/juliettef/IconFontCppHeaders
 * **CEGUI:** http://cegui.org.uk

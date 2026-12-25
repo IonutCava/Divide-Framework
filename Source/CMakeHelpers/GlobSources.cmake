@@ -593,6 +593,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/DisplayWindow.inl
                              Platform/Headers/EnumFlags.inl
                              Platform/Headers/PlatformDataTypes.h
+                             Platform/Headers/NativeFileDialog.h
                              Platform/Headers/PlatformDefines.h
                              Platform/Headers/PlatformDefinesOS.h
                              Platform/Headers/PlatformDefinesUnix.h
@@ -734,6 +735,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
 
 set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/DisplayWindow.cpp
+                     Platform/NativeFileDialog.cpp
                      Platform/PlatformDataTypes.cpp
                      Platform/PlatformDefines.cpp
                      Platform/PlatformDefinesUnix.cpp

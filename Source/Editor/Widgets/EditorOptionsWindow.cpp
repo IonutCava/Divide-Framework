@@ -15,10 +15,12 @@ namespace Divide {
         constexpr F32 WINDOW_WIDTH = 34.f;
         constexpr F32 LABEL_WIDTH = 8.f;
         constexpr F32 BUTTON_WIDTH = 7.f;
-        constexpr F32 FILE_DIALOG_WIDTH = 45.f;
-        constexpr F32 FILE_DIALOG_HEIGHT = 35.f;
 
-        constexpr const char* WINDOW_NAME = "Editor options";
+#if defined(IS_WINDOWS_BUILD)
+        constexpr std::array PROGRAM_FILTERS = { FileDialogFilter{ "Programs", "exe" }, FileDialogFilter{ "All files", "*" } };
+#else //IS_WINDOWS_BUILD
+        constexpr std::array<FileDialogFilter, 0> PROGRAM_FILTERS{};
+#endif //IS_WINDOWS_BUILD
 
         void SettingLabel( const char* label )
         {
@@ -42,8 +44,7 @@ namespace Divide {
     }
 
     EditorOptionsWindow::EditorOptionsWindow(PlatformContext& context)
-        : PlatformContextComponent(context),
-          _fileOpenDialog(false, true)
+        : PlatformContextComponent(context)
     {
     }
 
@@ -54,7 +55,6 @@ namespace Divide {
     void EditorOptionsWindow::draw(bool& open)
     {
         if (!open) {
-            _openDialog = false;
             _sessionOpen = false;
             return;
         }
@@ -74,59 +74,30 @@ namespace Divide {
             _sessionOpen = true;
         }
 
-        const U32 flags = ImGuiWindowFlags_NoResize |
-                          ImGuiWindowFlags_NoCollapse |
-                          ImGuiWindowFlags_NoDocking |
-                          (_openDialog ? ImGuiWindowFlags_NoBringToFrontOnFocus : ImGuiWindowFlags_None);
+        if ( const ResourcePath textEditor = _textEditorDialog.takeSelection(); !textEditor.empty() )
+        {
+            _externalTextEditorPathDraft = textEditor.string().c_str();
+        }
+        if ( _textEditorDialog.takeFailure() )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "The system's file dialog can't open. Type the path instead", Time::SecondsToMilliseconds<F32>( 5.0f ), true );
+        }
+
+        constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking;
 
         Util::CenterNextWindow( ImGuiCond_Appearing );
         ImGui::SetNextWindowSize( ImVec2( ImGui::GetFontSize() * WINDOW_WIDTH, 0.f ) );
-        if (!ImGui::Begin(WINDOW_NAME, nullptr, flags))
+        if (ImGui::Begin("Editor options", nullptr, flags))
         {
-            ImGui::End();
-            return;
+            ImGui::BeginDisabled( _textEditorDialog.isOpen() );
+            drawAppearance();
+            drawGrid();
+            drawGizmo();
+            drawExternalTools();
+            drawButtons( open );
+            ImGui::EndDisabled();
         }
-
-        drawAppearance();
-        drawGrid();
-        drawGizmo();
-        const bool openDialog = drawExternalTools();
-        drawButtons( open );
         ImGui::End();
-
-        if (openDialog)
-        {
-            ImGuiFs::Dialog::WindowLTRBOffsets.x = 20;
-            ImGuiFs::Dialog::WindowLTRBOffsets.y = 20;
-            _openDialog = true;
-        }
-
-        if (_openDialog)
-        {
-            const ImVec2 centre = ImGui::GetMainViewport()->GetCenter();
-            const ImVec2 size( ImGui::GetFontSize() * FILE_DIALOG_WIDTH, ImGui::GetFontSize() * FILE_DIALOG_HEIGHT );
-            const char* selectedPath = _fileOpenDialog.chooseFileDialog( openDialog,                                                     //dialogTriggerButton
-                                                                         nullptr,                                                        //directory
-                                                                         nullptr,                                                        //fileFilterExtensionString
-                                                                         "Choose text editor",                                           //windowTitle
-                                                                         size,                                                           //windowSize
-                                                                         ImVec2( centre.x - size.x * 0.5f, centre.y - size.y * 0.5f ) ); //windowPos
-            if (selectedPath != nullptr && selectedPath[0] != '\0')
-            {
-                _externalTextEditorPathDraft = selectedPath;
-                _openDialog = false;
-            }
-
-            if (_fileOpenDialog.hasUserJustCancelledDialog())
-            {
-                _openDialog = false;
-            }
-
-            if (!_openDialog)
-            {
-                ImGui::SetWindowFocus(WINDOW_NAME);
-            }
-        }
     }
 
     void EditorOptionsWindow::drawAppearance()
@@ -236,7 +207,7 @@ namespace Divide {
         }
     }
 
-    bool EditorOptionsWindow::drawExternalTools()
+    void EditorOptionsWindow::drawExternalTools()
     {
         ImGui::SeparatorText( "External tools" );
 
@@ -245,20 +216,22 @@ namespace Divide {
         const F32 browseWidth = ImGui::CalcTextSize( "Browse..." ).x + style.FramePadding.x * 2.f;
         ImGui::SetNextItemWidth( -(browseWidth + ImGui::GetFrameHeight() + style.ItemSpacing.x * 2.f) );
 
+        Util::InputTextWithHint( "##TextEditor", _defaultTextEditorLabel.c_str(), _externalTextEditorPathDraft );
         const bool useDefault = _externalTextEditorPathDraft.empty();
-        std::string& text = useDefault ? _defaultTextEditorLabel : _externalTextEditorPathDraft;
-        ImGui::PushStyleColor( ImGuiCol_Text, ImGui::GetStyleColorVec4( useDefault ? ImGuiCol_TextDisabled : ImGuiCol_Text ) );
-        Util::InputText( "##TextEditor", text.data(), text.size() + 1u, ImGuiInputTextFlags_ReadOnly );
-        ImGui::PopStyleColor();
-        ImGui::SetItemTooltip( "Opens shaders and other source files: %s", text.c_str() );
+        ImGui::SetItemTooltip( "Opens shaders and other source files: %s", ( useDefault ? _defaultTextEditorLabel : _externalTextEditorPathDraft ).c_str() );
 
         ImGui::SameLine();
-        const bool browse = ImGui::Button( "Browse..." );
+        if ( ImGui::Button( "Browse..." ) )
+        {
+            _textEditorDialog.open( _context.mainWindow().getRawWindow(),         //parent
+                                    "Choose text editor",                         //title
+                                    ResourcePath{ _externalTextEditorPathDraft }, //startLocation
+                                    PROGRAM_FILTERS );                            //filters
+        }
         if ( ResetButton( "TextEditor", useDefault ) )
         {
             _externalTextEditorPathDraft.clear();
         }
-        return browse;
     }
 
     void EditorOptionsWindow::drawButtons( bool& open )
@@ -281,7 +254,7 @@ namespace Divide {
         }
 
         ImGui::SameLine( ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - ImGui::GetStyle().ItemSpacing.x - buttonSize.x * 2.f );
-        if ( Util::CancelButton( "Cancel", buttonSize ) || (!_openDialog && ImGui::Shortcut( ImGuiKey_Escape )) )
+        if ( Util::CancelButton( "Cancel", buttonSize ) || (!_textEditorDialog.isOpen() && ImGui::Shortcut( ImGuiKey_Escape )) )
         {
             open = false;
             Attorney::EditorOptionsWindow::setTheme( editor, _initialTheme );
@@ -292,7 +265,7 @@ namespace Divide {
         }
 
         ImGui::SameLine();
-        const bool enterPressed = !_openDialog && !ImGui::GetIO().NavVisible && (ImGui::Shortcut( ImGuiKey_Enter ) || ImGui::Shortcut( ImGuiKey_KeypadEnter ));
+        const bool enterPressed = !_textEditorDialog.isOpen() && !ImGui::GetIO().NavVisible && (ImGui::Shortcut( ImGuiKey_Enter ) || ImGui::Shortcut( ImGuiKey_KeypadEnter ));
         const bool save = Util::ConfirmButton( ICON_FK_FLOPPY_O " Save", buttonSize ) || enterPressed;
         ImGui::SetItemDefaultFocus();
         if ( save )

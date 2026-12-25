@@ -41,7 +41,6 @@
 #include "Geometry/Material/Headers/MaterialEnums.h"
 
 #include <imgui_internal.h>
-#include <ImGuiMisc/imguifilesystem/imguifilesystem.h>
 #include <IconsForkAwesome.h>
 #include <ECS/SystemManager.h>
 
@@ -154,8 +153,6 @@ namespace Divide
     MenuBar::MenuBar( PlatformContext& context, const bool mainMenu )
         : PlatformContextComponent( context )
         , _isMainMenu( mainMenu )
-        , _sceneOpenDialog( true, true )
-        , _sceneSaveDialog( true )
     {
     }
 
