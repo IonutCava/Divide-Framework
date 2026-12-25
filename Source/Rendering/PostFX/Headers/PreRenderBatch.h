@@ -82,6 +82,8 @@ class PreRenderBatch {
     void update(U64 deltaTimeUS) noexcept;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
+    /// Refreshes getLinearDepthRT() from the screen depth. The pre-pass result lacks alpha-tested geometry.
+    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
     void execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut);
     void reshape(U16 width, U16 height);
 

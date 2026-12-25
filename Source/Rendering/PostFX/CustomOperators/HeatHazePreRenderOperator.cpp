@@ -88,6 +88,8 @@ bool HeatHazePreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, 
         counters.peakVolumes.store(to_U32(volumeCount), std::memory_order_relaxed);
     }
 
+    _parent.lineariseDepth(cameraSnapshot, bufferInOut);
+
     RTAttachment* screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
     RTAttachment* linearDepthAtt = _parent.getLinearDepthRT()._rt->getAttachment(RTAttachmentType::COLOUR);
 

@@ -104,7 +104,7 @@ namespace Divide
             descriptor._stateBlock._cullMode = CullMode::NONE;
             descriptor._stateBlock._depthTestEnabled = true;
             descriptor._stateBlock._depthWriteEnabled = false;
-            descriptor._shaderProgramHandle = gfx.imShaders()->imShaderNoTexture();
+            descriptor._shaderProgramHandle = gfx.imShaders()->imOverlayShaderNoTexture();
             _primitive->setPipelineDescriptor(descriptor);
         }
 

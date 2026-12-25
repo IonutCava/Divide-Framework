@@ -130,7 +130,7 @@ namespace Divide
 
         PipelineDescriptor pipeDesc;
         pipeDesc._stateBlock._depthTestEnabled = false;
-        pipeDesc._shaderProgramHandle = _context.gfx().imShaders()->imShaderNoTexture();
+        pipeDesc._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
         _linesPrimitive->setPipelineDescriptor( pipeDesc );
     }
 

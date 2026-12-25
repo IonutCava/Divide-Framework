@@ -106,7 +106,7 @@ void main()
     const float time = float(dvd_GameTimeMS) * 0.001f;
 
     vec2 shift = vec2(0.f);
-    float nearestEntry = sceneDistance;
+    float farthestEntry = 0.f;
 
     const int volumeCount = int(viewParams.x);
     for (int i = 0; i < volumeCount; ++i)
@@ -144,7 +144,10 @@ void main()
         const float weight = smoothstep(0.f, params.w, depthInside) * behind * params.x / middle;
 
         shift += Ripples(rippleLocal * halfExtents * params.z, time * params.y * params.z) * weight;
-        nearestEntry = min(nearestEntry, entry);
+        if (weight > 0.f)
+        {
+            farthestEntry = max(farthestEntry, entry);
+        }
     }
 
     const vec2 edge = min(uv, 1.f - uv) / SCREEN_EDGE_FADE;
@@ -156,7 +159,7 @@ void main()
 
     const vec2 shiftedUV = uv + clamp(shift, vec2(-MAX_SCREEN_SHIFT), vec2(MAX_SCREEN_SHIFT));
     const vec4 shiftedColour = textureLod(texScreen, shiftedUV, 0.f);
-    if (!IsOverlay(shiftedColour.a) && SceneDistance(shiftedUV) > nearestEntry)
+    if (!IsOverlay(shiftedColour.a) && SceneDistance(shiftedUV) > farthestEntry)
     {
         _colourOut.rgb = shiftedColour.rgb;
     }
