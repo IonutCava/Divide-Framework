@@ -179,7 +179,6 @@ void main() {
     }
 
     const NodeTransformData nodeData = fetchInputData();
-    VAR._SelectionFlag = dvd_SelectionFlag(nodeData);
     // World-space patches, so the colour does not repeat with the placement pattern of each chunk
     const vec2 rootXZ = data.positionAndScale.xz;
     const float patches = 0.65f * valueNoise(rootXZ / GRASS_PATCH_SIZE_LARGE) + 0.35f * valueNoise(rootXZ / GRASS_PATCH_SIZE_SMALL);
@@ -354,7 +353,8 @@ vec3 grassTransmission(in vec3 diffuseColour, in vec3 viewVec, in bool receivesS
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const int shadowIndex = light._options.y;
         // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), positionDx, positionDy) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), vec3(0.f), positionDx, positionDy) : 1.f;
+        shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
         const float forward = pow(Saturate(dot(-viewVec, lightVec)), GRASS_TRANSMISSION_FORWARD_POWER);
         const float transmission = GRASS_TRANSMISSION_DIFFUSE + GRASS_TRANSMISSION_FORWARD * forward;
         transmitted += light._colour.rgb * (transmission * shadowMultiplier);

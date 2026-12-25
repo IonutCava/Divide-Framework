@@ -365,6 +365,29 @@ namespace Divide
         CHECK(RenderClockSeconds(1000ull * 3600ull * 1'000'000ull + 500'000u) == Catch::Approx(RenderClockSeconds(1000ull * 3600ull * 1'000'000ull) + 0.5f).margin(0.0005f));
     }
 
+    TEST_CASE( "Terrain heights are read where the drawn surface has them", "[terrain]" )
+    {
+        // A linearly filtered texture gives sample i at the centre of texel i
+        constexpr U32 sampleCount = 8u;
+        for ( U32 i = 0u; i < sampleCount; ++i )
+        {
+            const TerrainHeightSample sample = TerrainHeightSampleAt( (to_F32( i ) + 0.5f) / sampleCount, sampleCount );
+            REQUIRE( sample._first + 1u < sampleCount );
+            CHECK( to_F32( sample._first ) + sample._blend == Catch::Approx( to_F32( i ) ).margin( 1.e-5f ) );
+        }
+        // Halfway between two centres both count the same
+        const TerrainHeightSample between = TerrainHeightSampleAt( 4.f / sampleCount, sampleCount );
+        CHECK( between._first == 3u );
+        CHECK( between._blend == Catch::Approx( 0.5f ) );
+        // Past the outer centres the edge's height holds
+        const TerrainHeightSample start = TerrainHeightSampleAt( 0.f, sampleCount );
+        CHECK( start._first == 0u );
+        CHECK( start._blend == 0.f );
+        const TerrainHeightSample end = TerrainHeightSampleAt( 1.f, sampleCount );
+        CHECK( end._first == sampleCount - 2u );
+        CHECK( end._blend == 1.f );
+    }
+
     TEST_CASE("Grass camera push settings round-trip and reject invalid values", "[vegetation][serialization]")
     {
         GrassCameraPushSettings settings{};
@@ -828,6 +851,51 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShorelineWidth" ) == Catch::Approx( 1.25f ) );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterShallowFade" ) == Catch::Approx( 12.0f ) );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
+    }
+
+    TEST_CASE( "Every blend map channel reads the texture slice of its own ground material", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TerrainDescriptor descriptor{};
+        descriptor._textureLayers = 2u;
+
+        SECTION( "Repeated materials share a slice and empty channels are hidden" )
+        {
+            AddVariable( descriptor, "green0_mat", "grass" );
+            AddVariable( descriptor, "alpha0_mat", "mud" );
+            AddVariable( descriptor, "red1_mat", "grass" );
+            AddVariable( descriptor, "green1_mat", "cliffs" );
+
+            CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "mud", "cliffs" } );
+            const string lookup = BuildTerrainChannelLookup( descriptor );
+            CHECK( lookup.contains( "if ( layer / 4u == 0u ) return ( 0x01000000u " ) );
+            CHECK( lookup.contains( "if ( layer / 4u == 1u ) return ( 0x00000200u " ) );
+            CHECK( lookup.contains( "if ( blendMap == 0 ) return vec4( 0, 1, 0, 1 )" ) );
+            CHECK( lookup.contains( "if ( blendMap == 1 ) return vec4( 1, 1, 0, 0 )" ) );
+        }
+
+        SECTION( "Without any material there is nothing to sample" )
+        {
+            CHECK( TerrainSliceMaterials( descriptor ).empty() );
+            CHECK_FALSE( BuildTerrainChannelLookup( descriptor ).contains( "vec4( 1" ) );
+        }
+
+        SECTION( "Many blend maps can all use different materials" )
+        {
+            descriptor._textureLayers = 10u;
+            for ( const char* const channel : { "red", "green", "blue", "alpha" } )
+            {
+                for ( U8 blendMap = 0u; blendMap < 10u; ++blendMap )
+                {
+                    AddVariable( descriptor, Util::StringFormat( "{}{}_mat", channel, blendMap ), Util::StringFormat( "{}{}", channel, blendMap ) );
+                }
+            }
+
+            const string lookup = BuildTerrainChannelLookup( descriptor );
+            CHECK( lookup.contains( "if ( layer / 4u == 0u ) return ( 0x03020100u " ) );
+            CHECK( lookup.contains( "if ( layer / 4u == 9u ) return ( 0x27262524u " ) );
+            CHECK( lookup.contains( "if ( blendMap == 9 ) return vec4( 1, 1, 1, 1 )" ) );
+        }
     }
 
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )

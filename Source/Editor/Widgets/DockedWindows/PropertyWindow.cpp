@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/FieldEditStarts.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -70,7 +71,54 @@ namespace Divide
         {
             float3 _scale;
             TransformComponent::ScalingMode _mode{ TransformComponent::ScalingMode::UNIFORM };
+
+            bool operator==( const ScaleUndoState& other ) const noexcept = default;
         };
+
+        template <typename T> struct TransformUndoState
+        {
+            TransformValues _defaults;
+            T               _value;
+            U32             _simulationRun{ 0u };
+        };
+
+        template <typename T>
+        [[nodiscard]] bool SameTransformUndo( const TransformUndoState<T>& lhs,
+                                              const TransformUndoState<T>& rhs ) noexcept
+        {
+            return lhs._defaults == rhs._defaults && lhs._value == rhs._value;
+        }
+
+        struct TransformEditStart
+        {
+            TransformValues                 _values;
+            TransformValues                 _defaults;
+            U32                             _simulationRun{ 0u };
+            TransformComponent::ScalingMode _scalingMode{ TransformComponent::ScalingMode::UNIFORM };
+        };
+        FieldEditStarts<TransformEditStart> g_transformEditStarts;
+
+        template <typename T, typename Pred>
+        void RegisterTransformUndo( Editor&                      editor,
+                                    const char*                  name,
+                                    const TransformUndoState<T>& oldVal,
+                                    const TransformUndoState<T>& newVal,
+                                    const I64                    ownerGUID,
+                                    Pred&&                       dataSetter )
+        {
+            UndoEntry<TransformUndoState<T>> undo = {};
+            undo._type                            = PushConstantType::COUNT;
+            undo._name                            = name;
+            undo._oldVal                          = oldVal;
+            undo._newVal                          = newVal;
+            undo._dataSetter                      = FWD( dataSetter );
+            undo._ownerGUID                       = ownerGUID;
+            if ( SameTransformUndo( oldVal, newVal ) )
+            {
+                return;
+            }
+            editor.registerUndoEntry( undo );
+        }
 
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
         {
@@ -100,7 +148,7 @@ namespace Divide
         }
 
         template<typename Pred>
-        bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
+        [[nodiscard]] bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
         {
             bool applied = false;
             ImGui::SameLine( ImGui::GetContentRegionAvail().x - 40 );
@@ -1279,62 +1327,121 @@ namespace Divide
 
         Util::PushNarrowLabelWidth();
         bool ret = false;
-        const bool transformReadOnly = readOnly || transform->editorLockPosition();
-        const bool rotationReadOnly = readOnly || transform->editorLockRotation();
-        const bool scaleReadOnly = readOnly || transform->editorLockScale();
+        // Transforms are simulated values while playing
+        const bool                playing           = !_parent.simulationPaused();
+        const bool                transformReadOnly = readOnly || playing || transform->editorLockPosition();
+        const bool                rotationReadOnly  = readOnly || playing || transform->editorLockRotation();
+        const bool                scaleReadOnly     = readOnly || playing || transform->editorLockScale();
+        const ImGuiInputTextFlags positionFlags =
+            transformReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        const ImGuiInputTextFlags rotationFlags =
+            rotationReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        const ImGuiInputTextFlags scaleFlags = scaleReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
 
-        const TransformValues transformValues = transform->getLocalValues();
+        const TransformValues transformValues =
+            Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform );
         float3 pos = transformValues._translation;
         vec3<Angle::DEGREES_F> rot = Angle::to_DEGREES( transformValues._orientation.getEuler() );
         float3 scale = transformValues._scale;
 
-        const vec3<Angle::DEGREES_F> oldRot = rot;
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, transformReadOnly ).wasChanged )
+        const SceneGraphNode& node = *transform->parentSGN();
+        const I64             undoOwnerGUID = transform->editorComponent().getGUID();
+        const TransformValues defaultsBefore =
+            Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node );
+        const auto commitEdit = [this, &node]( const U32 parts ) -> TransformValues
+        {
+            Attorney::EditorPropertyWindow::OnNodeTransformEdited( _parent, node, parts );
+            return Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node );
+        };
+
+        const TransformComponent::ScalingMode scalingMode = transform->scalingMode();
+        const U32  run       = Attorney::EditorPropertyWindow::SimulationRun( _parent );
+        const auto editStart = [playing, run, &transformValues, &defaultsBefore, scalingMode, undoOwnerGUID](
+                                   const Util::DrawReturnValue& result ) -> const TransformEditStart*
+        {
+            // An edit can still be held when Play starts
+            if ( playing )
+            {
+                g_transformEditStarts.clear();
+                return nullptr;
+            }
+
+            return g_transformEditStarts.update( { transformValues, defaultsBefore, run, scalingMode },
+                                                 undoOwnerGUID,
+                                                 result.activatedItem,
+                                                 result.wasDeactivatedAfterEdit ? result.deactivatedItem : 0u,
+                                                 result.wasReset );
+        };
+
+        const Util::DrawReturnValue positionResult =
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags );
+        if ( positionResult.wasChanged )
         {
             ret = true;
-            RegisterUndo<float3, false>( _parent,
-                                            PushConstantType::VEC3,
-                                            transformValues._translation,
-                                            pos,
-                                            "Transform position",
-                                            [transform]( const float3& val )
-                                            {
-                                                transform->setPosition( val );
-                                            } );
             transform->setPosition( pos );
+            commitEdit( to_base( TransformType::TRANSLATION ) );
         }
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationReadOnly ).wasChanged )
+        if ( const TransformEditStart* start = editStart( positionResult ) )
+        {
+            const TransformUndoState<float3> before{ start->_defaults, start->_values._translation, start->_simulationRun };
+            const TransformUndoState<float3> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), pos, run };
+            RegisterTransformUndo<float3>( _parent,                                                   //editor
+                                           "Transform position",                                      //name
+                                           before,                                                    //oldVal
+                                           after,                                                     //newVal
+                                           undoOwnerGUID,                                             //ownerGUID
+                                           [this, transform]( const TransformUndoState<float3>& val ) //dataSetter
+                                           {
+                                               const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                         Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                               transform->setPosition( fromDefaults ? val._defaults._translation : val._value );
+                                               Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::TRANSLATION ), val._defaults );
+                                           } );
+        }
+
+        const Util::DrawReturnValue rotationResult =
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationFlags );
+        if ( rotationResult.wasChanged )
         {
             ret = true;
-            RegisterUndo<vec3<Angle::DEGREES_F>, false>( _parent,
-                                                         PushConstantType::VEC3,
-                                                         oldRot,
-                                                         rot,
-                                                         "Transform rotation",
-                                                         [transform]( const vec3<Angle::DEGREES_F>& val )
-                                                         {
-                                                             transform->setRotationEuler( val );
-                                                         } );
             transform->setRotationEuler( rot );
+            commitEdit( to_base( TransformType::ROTATION ) );
         }
-        TransformComponent::ScalingMode scalingMode = transform->scalingMode();
+        if ( const TransformEditStart* start = editStart( rotationResult ) )
+        {
+            const TransformUndoState<vec3<Angle::DEGREES_F>> before{ start->_defaults, Angle::to_DEGREES( start->_values._orientation.getEuler() ), start->_simulationRun };
+            const TransformUndoState<vec3<Angle::DEGREES_F>> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), rot, run };
+            RegisterTransformUndo<vec3<Angle::DEGREES_F>>( _parent,                                                                   //editor
+                                                           "Transform rotation",                                                      //name
+                                                           before,                                                                    //oldVal
+                                                           after,                                                                     //newVal
+                                                           undoOwnerGUID,                                                             //ownerGUID
+                                                           [this, transform]( const TransformUndoState<vec3<Angle::DEGREES_F>>& val ) //dataSetter
+                                                           {
+                                                               const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                         Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                               transform->setRotationEuler( fromDefaults ? Angle::to_DEGREES( val._defaults._orientation.getEuler() ) : val._value );
+                                                               Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ROTATION ), val._defaults );
+                                                           } );
+        }
+
         bool nonUniformScalingEnabled = scalingMode != TransformComponent::ScalingMode::UNIFORM;
 
-        bool scaleChanged = false;
+        Util::DrawReturnValue scaleResult;
         if ( nonUniformScalingEnabled )
         {
-            scaleChanged = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged;
+            scaleResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f );
         }
         else
         {
-            if ( Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged )
+            scaleResult = Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f );
+            if ( scaleResult.wasChanged )
             {
-                scaleChanged = true;
                 scale.z = scale.y = scale.x;
             }
         }
 
-        if ( scaleChanged )
+        if ( scaleResult.wasChanged )
         {
             ret = true;
             // Scale is tricky as it may invalidate everything if it's set wrong!
@@ -1343,22 +1450,32 @@ namespace Divide
                 scale[i] = std::max( EPSILON_F32, scale[i] );
             }
             transform->setScale( scale );
+            commitEdit( to_base( TransformType::SCALE ) );
+        }
+        if ( const TransformEditStart* start = editStart( scaleResult ) )
+        {
             // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
             // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
-            RegisterUndo<ScaleUndoState, false>( _parent,
-                                                 PushConstantType::COUNT,
-                                                 ScaleUndoState{ transformValues._scale, scalingMode },
-                                                 ScaleUndoState{ scale, transform->scalingMode() },
-                                                 "Transform scale",
-                                                 [transform]( const ScaleUndoState& val )
-                                                 {
-                                                     // Non-uniform mode stores every axis as captured
-                                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
-                                                     transform->setScale( val._scale );
-                                                     transform->scalingMode( val._mode );
-                                                 } );
+            const TransformUndoState<ScaleUndoState> before{ start->_defaults, ScaleUndoState{ start->_values._scale, start->_scalingMode }, start->_simulationRun };
+            const TransformUndoState<ScaleUndoState> after{ Attorney::EditorPropertyWindow::SimulationDefaultTransform( _parent, node ), ScaleUndoState{ Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform )._scale, transform->scalingMode() }, run };
+            RegisterTransformUndo<ScaleUndoState>( _parent,                                                           //editor
+                                                   "Transform scale",                                                 //name
+                                                   before,                                                            //oldVal
+                                                   after,                                                             //newVal
+                                                   undoOwnerGUID,                                                     //ownerGUID
+                                                   [this, transform]( const TransformUndoState<ScaleUndoState>& val ) //dataSetter
+                                                   {
+                                                       const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                 Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                       // Non-uniform mode stores every axis as captured
+                                                       transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+                                                       transform->setScale( fromDefaults ? val._defaults._scale : val._value._scale );
+                                                       transform->scalingMode( val._value._mode );
+                                                       Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ), val._defaults );
+                                                   } );
         }
 
+        ImGui::BeginDisabled( scaleReadOnly );
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
@@ -1367,6 +1484,7 @@ namespace Divide
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
             undo._name = "Non-uniform scaling";
+            undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( scalingMode );
             undo._newVal = to_U32( newMode );
             undo._dataSetter = [transform]( const U32& mode )
@@ -1384,6 +1502,9 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( rotationReadOnly );
         const TransformComponent::RotationMode rotationMode = transform->rotationMode();
         bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
@@ -1392,6 +1513,7 @@ namespace Divide
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
             undo._name = "Parent-relative rotations";
+            undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( rotationMode );
             undo._newVal = to_U32( newMode );
             undo._dataSetter = [transform]( const U32& mode )
@@ -1409,22 +1531,30 @@ namespace Divide
             skipAutoTooltip(true);
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( transformReadOnly || rotationReadOnly || scaleReadOnly );
         if ( ImGui::Button( ICON_FK_UNDO" RESET", ImVec2( 90.f, 20 ) ) )
         {
             transform->reset();
-            const TransformValues newTransformValues = transform->getLocalValues();
-            RegisterUndo<TransformValues, false>( _parent,
-                                                  PushConstantType::COUNT,
-                                                  transformValues,
-                                                  newTransformValues,
-                                                  "Transform Reset",
-                                                  [transform]( const TransformValues& oldVal ) noexcept
-                                                  {
-                                                      transform->setTransform(oldVal);
-                                                  } );
-
+            const TransformValues defaultsAfter = commitEdit( to_base( TransformType::ALL ) );
+            const TransformUndoState<TransformValues> before{ defaultsBefore, transformValues, run };
+            const TransformUndoState<TransformValues> after{ defaultsAfter, Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform ), run };
+            RegisterTransformUndo<TransformValues>( _parent,                                                            //editor
+                                                    "Transform Reset",                                                  //name
+                                                    before,                                                             //oldVal
+                                                    after,                                                              //newVal
+                                                    undoOwnerGUID,                                                      //ownerGUID
+                                                    [this, transform]( const TransformUndoState<TransformValues>& val ) //dataSetter
+                                                    {
+                                                        const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                  Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                        transform->setTransform( fromDefaults ? val._defaults : val._value );
+                                                        Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ALL ), val._defaults );
+                                                    } );
             ret = true;
         }
+        ImGui::EndDisabled();
         Util::PopNarrowLabelWidth();
         return ret;
     }
@@ -1442,6 +1572,12 @@ namespace Divide
         }
 
         bool ret = false;
+        const auto applyAllButton = [&ret]( I32& idInOut, const bool disabled, const Material& source, auto&& predicate )
+        {
+            const bool applied = ApplyAllButton( idInOut, disabled, source, FWD( predicate ) );
+            ret = applied || ret;
+            return applied;
+        };
         static RenderStagePass currentStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         {
             const char* crtStageName = TypeUtil::RenderStageToString( currentStagePass._stage );
@@ -2063,7 +2199,7 @@ namespace Divide
             }
             I32 id = 0;
 
-            ApplyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().shadingMode( baseMaterial.properties().shadingMode() );
                             } );
@@ -2099,7 +2235,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Combined with the albedo texture by its texture operation" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().baseColour( baseMaterial.properties().baseColour() );
                                                          } );
@@ -2265,7 +2401,7 @@ namespace Divide
                                                  skipAutoTooltip( true );
                                              }
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().emissive( baseMaterial.properties().emissive() );
                                                          } );
@@ -2304,7 +2440,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Control managed by application (e.g. is overriden by a texture)" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().ambient( baseMaterial.properties().ambient() );
                                                          } );
@@ -2344,7 +2480,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().specGloss( baseMaterial.properties().specGloss() );
                                     } );
@@ -2377,7 +2513,7 @@ namespace Divide
                                              {
                                                  ImGui::SetTooltip( specularReplaced ? "Replaced by the specular texture" : "Combined with the specular texture by its texture operation" );
                                              }
-                                             ApplyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                             applyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                              {
                                                                  matInstance->properties().specular( baseMaterial.properties().specular() );
                                                              } );
@@ -2421,7 +2557,7 @@ namespace Divide
                     ImGui::PopItemWidth();
 
                     ImGui::SameLine();
-                    ApplyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().metallic( baseMaterial.properties().metallic() );
                                     } );
@@ -2459,7 +2595,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().roughness( baseMaterial.properties().roughness() );
                                     } );
@@ -2504,7 +2640,7 @@ namespace Divide
                 ImGui::PopItemWidth();
 
                 ImGui::SameLine();
-                ApplyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
                                 } );
@@ -2541,7 +2677,7 @@ namespace Divide
                 ret = processBasicField( tempField ) || ret;
                 ImGui::PopItemWidth();
                 ImGui::SameLine();
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().parallaxFactor( baseMaterial.properties().parallaxFactor() );
                                 } );
@@ -2574,7 +2710,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
                                           {
                                               set( *matInstance, get( baseMaterial ) );
                                           } ) || ret;
@@ -2631,7 +2767,7 @@ namespace Divide
                     }
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                           {
                                               MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
                                               specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
@@ -2692,7 +2828,7 @@ namespace Divide
                         }
                         ImGui::EndCombo();
                     }
-                    ApplyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->setTextureOperation( targetTex, baseMaterial.getTextureInfo( targetTex )._operation );
                                     } );
@@ -2758,7 +2894,7 @@ namespace Divide
                 material->properties().doubleSided( doubleSided );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
@@ -2814,7 +2950,7 @@ namespace Divide
                     material->properties().decalLayerMask( to_U8( newDecalMask ) );
                     ret = true;
                 }
-                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                      {
                                          // An inherited mask stays inherited, so each instance keeps following its own skinning mode
                                          if ( baseMaterial.properties().decalLayerMaskAuthored() )
@@ -2840,7 +2976,7 @@ namespace Divide
                 material->properties().ignoreTexDiffuseAlpha( ignoreTexAlpha );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().ignoreTexDiffuseAlpha( baseMaterial.properties().overrides().ignoreTexDiffuseAlpha() );
                             } );
@@ -2872,7 +3008,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
+            applyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
                                                       fromContent = material->properties().overrides().alphaModeFromContent()]( const Material&, Material* matInstance )
                             {
                                 // Read before writing: the selected material is one of the instances and alphaTested() ends content mode
@@ -2909,7 +3045,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Widen roughness where the surface curves quickly across a pixel, so small highlights do not flicker.\nIt also softens mirror-like surfaces: use it for thin, small or distant shiny geometry." );
             }
-            if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                  {
                                      matInstance->properties().specularAntiAliasing( baseMaterial.properties().specularAntiAliasing() );
                                  } ) )
@@ -2951,7 +3087,7 @@ namespace Divide
                     }
                     ImGui::EndCombo();
                 }
-                ApplyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
+                applyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
                 {
                     matInstance->properties().reflectorType(baseMaterial.properties().reflectorType());
                 });
@@ -2991,7 +3127,7 @@ namespace Divide
                     ImGui::EndCombo();
                 }
 
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                 {
                     matInstance->properties().refractorType( baseMaterial.properties().refractorType() );
                 });

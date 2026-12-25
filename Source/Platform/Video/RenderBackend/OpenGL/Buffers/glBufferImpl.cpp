@@ -81,7 +81,6 @@ namespace Divide
         if ( !Runtime::isMainThread() && _lockManager != nullptr )
         {
             auto sync = LockManager::CreateSyncObject( RenderAPI::OpenGL, LockManager::DEFAULT_SYNC_FLAG_SSBO );
-            gl46core::glFlush();
             DIVIDE_EXPECTED_CALL( lockRange( { 0u, _params._dataSize }, sync ) );
         }
 
@@ -91,8 +90,7 @@ namespace Divide
 
     glBufferImpl::~glBufferImpl()
     {
-        DIVIDE_EXPECTED_CALL( waitForLockedRange({0u, _memoryBlock._size}) );
-
+        // No wait: the allocator keeps the memory until the GPU is done with the frame.
         _context.getPerformanceMetrics()._bufferVRAMUsage -= _memoryBlock._size;
         _allocator->deallocate( _memoryBlock );
 
@@ -114,7 +112,7 @@ namespace Divide
 
         if ( !waitForLockedRange({offsetInBytes, rangeInBytes} ) ) [[unlikely]]
         {
-            Console::errorfn( LOCALE_STR( "ERROR_BUFFER_LOCK_MANAGER_WAIT" ) );
+            // The lock manager reported it
             return {};
         }
 
@@ -124,7 +122,8 @@ namespace Divide
             ._buffer = this,
         };
 
-        if ( _params._updateFrequency != BufferUpdateFrequency::ONCE) [[likely]]
+        // Buffers created as ONCE have no fences: new data may only go to memory that the GPU does not use yet.
+        if ( data != nullptr || _params._updateFrequency != BufferUpdateFrequency::ONCE ) [[likely]]
         {
             LockGuard<Mutex> w_lock(_dataLock);
         
@@ -157,7 +156,7 @@ namespace Divide
 
         if ( !waitForLockedRange( {offsetInBytes, rangeInBytes} ) ) [[unlikely]]
         {
-            Console::errorfn( LOCALE_STR( "ERROR_BUFFER_LOCK_MANAGER_WAIT" ) );
+            // The lock manager reported it
             return;
         }
 
@@ -173,7 +172,7 @@ namespace Divide
             {
                 GLUtil::createAndAllocateBuffer(_copyBufferTarget,
                                                 Util::StringFormat("COPY_BUFFER_{}", _memoryBlock._bufferHandle).c_str(),
-                                                gl46core::GL_DYNAMIC_STORAGE_BIT,
+                                                gl46core::GL_MAP_READ_BIT,
                                                 rangeInBytes,
                                                 {nullptr, 0u},
                                                 false);

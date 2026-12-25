@@ -47,6 +47,7 @@ layout(location = ATTRIB_FREE_START + 2) in flat vec2 _windUV;
 #endif //PRE_PASS
 
 #include "bumpMapping.frag"
+#include "skyTwilight.cmn"
 #include "waterComposite.cmn"
 #include "valueNoise.cmn"
 
@@ -228,18 +229,10 @@ void main()
         }
     }
 #endif //MATERIAL_DEBUG_VIEWS
-    if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
-    {
-        const vec3 selectionColours[4] = vec3[](
-            vec3(1.f, 0.f, 0.f), vec3(0.75f, 0.25f, 0.f),
-            vec3(0.f, 1.f, 0.f), vec3(0.f, 0.75f, 0.25f)
-        );
-        surfaceColour = mix(selectionColours[VAR._SelectionFlag - 1u], surfaceColour, smoothstep(0.25f, 0.45f, NdotV));
-    }
 #endif
 
     const vec3 sunDirection = -GetSunFWDDirection();
-    const float nightWeight = WATER_NIGHT_WEIGHT(sunDirection.y);
+    const float nightWeight = SKY_NIGHT_WEIGHT( sunDirection.y );
     const float daylight = WATER_DAYLIGHT(nightWeight);
     const float moonlight = WATER_MOONLIGHT(nightWeight);
 

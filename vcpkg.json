@@ -19,6 +19,7 @@
     "expat",
     "pugixml",
     "recastnavigation",
+    "lz4",
     "vulkan",
     "vulkan-memory-allocator",
     "vk-bootstrap",

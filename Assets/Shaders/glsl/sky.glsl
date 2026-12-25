@@ -37,6 +37,7 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
 #define NO_POST_FX
 
 #include "sceneData.cmn"
+#include "skyTwilight.cmn"
 #include "utility.frag"
 #include "output.frag"
 
@@ -372,9 +373,10 @@ vec3 drawMoon( in vec3 sky, in vec3 rayDirection )
 vec3 nightColour(in vec3 rayDirection, in float lerpValue)
 {
     vec3 skyColour = dvd_NightSkyColour;
-    if ( dvd_UseNightSkybox && lerpValue > 0.25f)
+    const float pictureWeight = SKY_NIGHT_PICTURE_WEIGHT( lerpValue );
+    if ( dvd_UseNightSkybox && pictureWeight > 0.f )
     {
-        const vec3 sky = texture(texSky, vec4(rayDirection, 1.f)).rgb;
+        const vec3 sky = texture(texSky, vec4(rayDirection, 1.f)).rgb * pictureWeight;
         skyColour = (skyColour + sky) - (skyColour * sky);
     }
 
@@ -391,9 +393,10 @@ vec3 dayColour(in vec3 rayDirection, in float lerpValue)
 {
     const vec3 colour = atmosphere(rayDirection);
 
-    if ( dvd_UseDaySkybox && lerpValue < 0.2f )
+    const float pictureWeight = SKY_DAY_PICTURE_WEIGHT( lerpValue );
+    if ( dvd_UseDaySkybox && pictureWeight > 0.f )
     {
-        const vec3 sky = texture(texSky, vec4(rayDirection, 0.f)).rgb;
+        const vec3 sky = texture(texSky, vec4(rayDirection, 0.f)).rgb * pictureWeight;
 
         return mix((colour + sky) - (colour * sky),
                    colour,
@@ -471,7 +474,7 @@ void main()
     sunDirection = -GetSunFWDDirection();
 
     // Guess work based on what "looks right"
-    const float lerpValue = Saturate(2.95f * (-sunDirection.y + 0.15f));
+    const float lerpValue = SKY_NIGHT_WEIGHT( sunDirection.y );
     const vec3 rayDirection = normalize(VAR._vertexW.xyz - dvd_CameraPosition);
 
 #if defined(MAIN_DISPLAY_PASS)

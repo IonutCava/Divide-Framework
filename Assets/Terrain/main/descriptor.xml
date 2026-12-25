@@ -33,7 +33,7 @@ buildings and road surfaces.
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
 	<tileFactor material="0" channel="2" s="2" t="2" dryness="0.1" brightness="0.7"/>
 	<tileFactor material="0" channel="3" s="1.5" t="1.5" dryness="0" brightness="0"/>
-	<tileFactor material="1" channel="0" s="1" t="1" dryness="0.1"/>
+	<tileFactor material="1" channel="0" s="2" t="2" dryness="0.1"/>
 	<tileFactor material="1" channel="1" s="1.5" t="1.5" dryness="0.1" brightness="0.7"/>
 	<tileFactor material="1" channel="2" s="1" t="1" dryness="0.1"/>
 </alphaMaps>

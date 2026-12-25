@@ -51,12 +51,14 @@ namespace Divide {
     /// hour and minute. Out-of-range fields clamp to the nearest valid value. Never depends on the wall clock.
     [[nodiscard]] std::tm MakeSunDateTime( SimpleDate date, SimpleTime time ) noexcept;
 
-    /// Normalizes carried fields (e.g. seconds added by the day/night cycle) in local time, then wraps the result back
+    /// Normalizes carried fields (e.g. seconds added by the day/night cycle), then wraps the result back
     /// into Config::DayNight::SUN_YEAR, so a cycle that crosses the year boundary never leaves the sun year.
-    time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept;
+    void NormalizeSunDateTime( std::tm& dateTime ) noexcept;
 
     struct SunPosition
     {
+        /// Hours the clocks at a longitude are ahead of UTC, without summer time and national borders
+        [[nodiscard]] static D64 UTCOffsetHours( Angle::DEGREES_F longitude ) noexcept;
         [[nodiscard]] static SunInfo CalculateSunPosition(const struct tm &dateTime, Angle::DEGREES_F latitude, Angle::DEGREES_F longitude);
     };
 
@@ -64,7 +66,7 @@ namespace Divide {
     {
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         void SetLocation(Angle::DEGREES_F longitude, Angle::DEGREES_F latitude) noexcept;
-        void SetDate(struct tm &dateTime) noexcept;
+        void SetDate(const struct tm &dateTime) noexcept;
         SimpleTime GetTimeOfDay() const noexcept;
         SimpleLocation GetGeographicLocation() const noexcept;
 

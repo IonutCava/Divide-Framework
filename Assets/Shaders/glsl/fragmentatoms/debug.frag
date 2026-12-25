@@ -196,7 +196,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
                 if (shadowIndex > -1)
                 {
                     const vec3 lightVec = normalize(-dvd_LightSource[lightIdx]._directionWV.xyz);
-                    directionalShadowVisibility(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy, penumbraFraction);
+                    directionalShadowVisibility(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), normalWV, positionDx, positionDy, penumbraFraction);
                     break;
                 }
             }
