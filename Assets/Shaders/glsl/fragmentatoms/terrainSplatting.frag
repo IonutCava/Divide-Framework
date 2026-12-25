@@ -138,7 +138,7 @@ vec4 getBlendedAlbedo() {
         // Albedo & Roughness
         for (int j = 0; j < 4; ++j) {
             const uint offset = Mad(i, 4u, j);
-            albedo += SampleTextureNoTile(texDiffuse0, vec3(uv * CURRENT_TILE_FACTORS[offset], offset)) * blendAmnt[j];
+            albedo += SampleTextureNoTile(texDiffuse0, vec3(uv * CURRENT_TILE_FACTORS[offset], TerrainSlice( offset ))) * blendAmnt[j];
             totalWeight += blendAmnt[j];
         }
     }
@@ -163,7 +163,7 @@ void BuildBlendedSurface(out vec4 albedo, out vec3 normal) {
 
         for (int j = 0; j < 4; ++j) {
             const uint offset = Mad(i, 4u, j);
-            const vec3 crtUV = vec3(uv * CURRENT_TILE_FACTORS[offset], offset);
+            const vec3 crtUV = vec3(uv * CURRENT_TILE_FACTORS[offset], TerrainSlice( offset ));
             const vec4 albedoAndRoughness = SampleTextureNoTile(texDiffuse0, crtUV);
             albedo += albedoAndRoughness * blendAmnt[j];
             normal += SampleNormalTextureNoTile(texNormalMap, crtUV).rgb * blendAmnt[j];

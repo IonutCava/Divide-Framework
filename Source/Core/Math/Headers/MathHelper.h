@@ -293,6 +293,7 @@ namespace Angle {
     using RADIANS_D = RADIANS<D64>;
     using DEGREES_D = DEGREES<D64>;
 
+    /// The aspect ratio (width / height) scales the tangent of half the angle, not the angle
     template <typename T> [[nodiscard]] constexpr DEGREES<T> to_VerticalFoV(DEGREES<T> horizontalFoV, D64 aspectRatio) noexcept;
     template <typename T> [[nodiscard]] constexpr DEGREES<T> to_HorizontalFoV(DEGREES<T> verticalFoV, D64 aspectRatio) noexcept;
 

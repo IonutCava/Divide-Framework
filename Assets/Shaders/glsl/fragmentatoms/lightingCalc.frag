@@ -100,7 +100,7 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const int shadowIndex = dvd_LightSource[lightIdx]._options.y;
-        ret *= (shadowIndex >= 0 ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy) : 1.f);
+        ret *= (shadowIndex >= 0 ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), normalWV, positionDx, positionDy) : 1.f);
         ret *= (IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f);
     }
 
@@ -155,7 +155,7 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), positionDx, positionDy) : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), N, positionDx, positionDy) : 1.f;
         shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
 #if defined(ENABLE_VERTEX_TRANSMISSION)

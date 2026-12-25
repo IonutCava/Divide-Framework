@@ -93,7 +93,6 @@ namespace Divide {
         {
             DestroyResource( icon.second );
         }
-        DestroyResource(_previewTexture);
     }
 
     void ContentExplorerWindow::init()
@@ -316,7 +315,6 @@ namespace Divide {
                     
                         if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(tex)->resourceName(), imageButtonIndex++).c_str(), to_TexID(tex), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
                         {
-                            DestroyResource( _previewTexture );
                             _previewTexture = tex;
                             previewTexture = true;
                         }
@@ -332,14 +330,31 @@ namespace Divide {
                         const ImVec4 bgColour(modifierPressed ? 1.f : 0.f, 0.f, 0.f, modifierPressed ? 1.f : 0.f);
                         if (ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1)))
                         {
-                            const Handle<Mesh> spawnMesh = getModelForPath(_selectedDir->_path, file._path.string());
-                            if ( spawnMesh == INVALID_HANDLE<Mesh>)
+                            if ( _parent.simulationState() == SimulationState::PLAYING )
                             {
-                                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't load specified mesh!", Time::SecondsToMilliseconds<F32>(3), true);
+                                Attorney::EditorGeneralWidget::showStatusMessage(
+                                    _parent,
+                                    "Pause or stop the simulation to spawn meshes",
+                                    Time::SecondsToMilliseconds<F32>( 3 ),
+                                    true );
                             }
                             else
                             {
-                                if (!Attorney::EditorGeneralWidget::modalModelSpawn(_parent, spawnMesh, !imguiContext.IO.KeyShift, VECTOR3_UNIT, VECTOR3_ZERO))
+                                const Handle<Mesh> spawnMesh =
+                                    getModelForPath( _selectedDir->_path, file._path.string() );
+                                if ( spawnMesh == INVALID_HANDLE<Mesh> )
+                                {
+                                    Attorney::EditorGeneralWidget::showStatusMessage(
+                                        _parent,
+                                        "ERROR: Couldn't load specified mesh!",
+                                        Time::SecondsToMilliseconds<F32>( 3 ),
+                                        true );
+                                }
+                                else if ( !Attorney::EditorGeneralWidget::modalModelSpawn( _parent,
+                                                                                           spawnMesh,
+                                                                                           !imguiContext.IO.KeyShift,
+                                                                                           VECTOR3_UNIT,
+                                                                                           VECTOR3_ZERO ) )
                                 {
                                     Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't spoawn specified mesh!", Time::SecondsToMilliseconds<F32>(3), true);
                                 }

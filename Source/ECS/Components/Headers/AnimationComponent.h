@@ -49,6 +49,24 @@ namespace Attorney
     class AnimationSystemTestAccess;
 }
 
+/// The baked pose a node was last drawn with. Motion vectors measure the pose change from here, not from the clip's neighbouring frame.
+class DrawnPoseHistory
+{
+   public:
+    /// Records the pose drawn in this render frame and returns the animation frame drawn in the previous one.
+    /// Every local player's view in the same render frame gets the same answer.
+    /// Returns the current frame, so no pose change, if the node was not drawn then or drew another clip, whose frames live in a different buffer.
+    [[nodiscard]] U32 advance( U32 clip, U32 frame, U64 renderFrame ) noexcept;
+
+   private:
+    static constexpr U64 NEVER_DRAWN = U64_MAX;
+
+    U64 _renderFrame   = NEVER_DRAWN;
+    U32 _clip          = 0u;
+    U32 _frame         = 0u;
+    U32 _previousFrame = 0u;
+};
+
 BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     friend class Attorney::AnimationSystemTestAccess;
    public:
@@ -77,6 +95,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// The baked frame skinning and skeleton lines draw. Pausing holds it; selecting a clip restarts it at 0.
     [[nodiscard]] U32 renderedFrameIndex() const noexcept { return to_U32(std::max(_frameIndex._curr, 0)); }
 
+    /// The baked frame drawn in the previous render frame. Call it when the node is prepared for drawing, never from two threads at once.
+    [[nodiscard]] U32 advanceDrawnPose( const U64 renderFrame ) noexcept { return _drawnPose.advance( animationIndex(), renderedFrameIndex(), renderFrame ); }
+
     [[nodiscard]] I32 frameCount() const { return frameCount( animationIndex() ); }
 
     [[nodiscard]] AnimEvaluator& getCurrentAnimation() const { return getAnimationByIndex(animationIndex()); }
@@ -102,17 +123,21 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
    protected:
     AnimEvaluator::FrameIndex _frameIndex = {};
     U32 _lastObservedFrameIndex = 0u;
+    DrawnPoseHistory _drawnPose = {};
     /// Current animation timestamp for the current SGN
     D64 _currentTimeStamp = -1.0;
     /// Parent time stamp (e.g. Mesh). 
     /// Should be identical for all nodes of the same level with the same parent
     PROPERTY_R(D64, parentTimeStamp, 0.);
 
+    U32 _simulationStartAnimationIndex = U32_MAX;
+
     bool _playAnimations = true;
     bool _frameTicked = false;
 
     bool _animationStateChanged = false;
     bool _resyncAllSiblings = false;
+    bool _animationChangeIsLocal = false; ///< Set by a simulation reset, which handles every sibling itself
 
     static bool s_globalAnimationState;
 END_COMPONENT(Animation)

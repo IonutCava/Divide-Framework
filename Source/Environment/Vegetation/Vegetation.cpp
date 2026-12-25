@@ -22,6 +22,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/RenderPackage.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -44,10 +45,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 8u;
+        constexpr U16 GRASS_CACHE_VERSION = 12u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 10u;
+        constexpr U16 TREE_CACHE_VERSION = 14u;
         /// Steps from root to tip in which grass.glsl traces a bent blade (GRASS_CARD_SEGMENTS)
         constexpr U8 g_grassCardSegments = 6u;
         /// Quads from root to tip of each grass card. Their corners lie on the traced blade, so fewer of them cut its curve
@@ -78,6 +79,13 @@ namespace Divide
         {
             // The arc is centred a third of the bow off the plane, so its middle and its ends move opposite ways
             return curve._bow * (2.f / 3.f - side * side) + curve._wave * std::sin( M_PI_f * side );
+        }
+
+        /// Per-frame copies of the cull constants that recorded cull dispatches read. Shared by every vegetation node.
+        [[nodiscard]] UniformDataSnapshots& CullConstantSnapshots()
+        {
+            static UniformDataSnapshots s_snapshots{ 64u };
+            return s_snapshots;
         }
 
         U8 TreeLoDCounterGroup()
@@ -1774,6 +1782,11 @@ namespace Divide
                 // mat4 'a * b' composes as b·a, so name the order: the cull shader expects P·V, as GFXDevice::occlusionCull passes it
                 uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
                                mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix ) );
+                // The dispatch runs after every local player's pass is recorded, and each pass prepares this package again
+                CullConstantSnapshots().record( GFXDevice::FrameCount(), *uniforms, [&cullConstantsCmd]( UniformData& snapshot )
+                {
+                    cullConstantsCmd._uniformData = &snapshot;
+                } );
 
                 // Cull in every pass that can still draw the instances, even at zero distance: the dispatch then writes
                 // an empty visible count that replaces the previous results. Grass never draws into shadow maps and
@@ -1974,7 +1987,8 @@ namespace Divide
     void Vegetation::buildDrawCommands( SceneGraphNode* sgn, GenericDrawCommandContainer& cmdsOut )
     {
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
-        if ( instance == nullptr || !instance->_drawState.hasInstances() )
+        // Trees draw through their own nodes. A terrain without grass has no grass buffer to bind.
+        if ( instance == nullptr || instance->_drawState._grassInstanceCount == 0u )
         {
             return;
         }

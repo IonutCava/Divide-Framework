@@ -157,19 +157,28 @@ namespace Divide
         return position;
     }
 
-    F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds, const U8 cascade ) noexcept
+    const Config::Lighting::CSMCasterSizeBand& ShadowMap::CascadeCasterSizeBand( const std::span<const F32> splitEnds,
+                                                                                 const U8 cascade ) noexcept
     {
         const F32 cascadeStartDistance = cascade > 0u && cascade <= splitEnds.size() ? splitEnds[cascade - 1u] : 0.f;
-        F32 minExtent = 0.f;
+        const Config::Lighting::CSMCasterSizeBand* reached = &Config::Lighting::CSM_CASTER_SIZE_BANDS[0];
         for ( const Config::Lighting::CSMCasterSizeBand& band : Config::Lighting::CSM_CASTER_SIZE_BANDS )
         {
             if ( cascadeStartDistance < band._fromDistance )
             {
                 break;
             }
-            minExtent = band._minExtent;
+            reached = &band;
         }
-        return minExtent;
+        return *reached;
+    }
+
+    F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds,
+                                           const U8 cascade,
+                                           const bool shadowAtAnySize ) noexcept
+    {
+        const Config::Lighting::CSMCasterSizeBand& band = CascadeCasterSizeBand( splitEnds, cascade );
+        return shadowAtAnySize && band._drawsMarkedCasters ? 0.f : band._minExtent;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,

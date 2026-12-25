@@ -142,6 +142,23 @@ namespace Divide
                                              vec3<U16>( to_U16( dimensions.x / slices ), dimensions.y, to_U16( slices ) ), 1u, 4u );
         }
 
+        [[nodiscard]] Handle<Texture> CreateNoiseVolume( PlatformContext& context,
+                                                         const ResourceDescriptor<Texture>& descriptor,
+                                                         const std::string_view fileName,
+                                                         const I32 slices )
+        {
+            bool wasInCache = false;
+            const Handle<Texture> volume = CreateResource( descriptor, wasInCache );
+            // The sky of the scene on screen can still be using it
+            if ( !wasInCache )
+            {
+                ImageTools::ImageData imageData = {};
+                DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, fileName, slices, imageData ) );
+                Get( volume )->createWithData( imageData, {} );
+            }
+            return volume;
+        }
+
         void GenerateWorleyNoise( const char* fileName, const I32 width, const I32 height, const I32 slices )
         {
             Byte* worlNoiseArray = new Byte[slices * width * height * 4];
@@ -329,11 +346,6 @@ bool Sky::load( PlatformContext& context )
     }
 
     std::atomic_uint loadTasks = 0u;
-    ImageTools::ImageData imgDataPerl = {};
-    DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, perlWorlTexName, perlinWorleySlices, imgDataPerl ) );
-
-    ImageTools::ImageData imgDataWorl = {};
-    DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, worlTexName, worleySlices, imgDataWorl ) );
 
     _skyboxSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
     _skyboxSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
@@ -360,13 +372,11 @@ bool Sky::load( PlatformContext& context )
 
         ResourceDescriptor<Texture> perlWorlDescriptor( "perlWorl", textureDescriptor );
         perlWorlDescriptor.waitForReady( true );
-        _perlWorlNoiseTex = CreateResource( perlWorlDescriptor );
-        Get( _perlWorlNoiseTex )->createWithData( imgDataPerl, {});
+        _perlWorlNoiseTex = CreateNoiseVolume( context, perlWorlDescriptor, perlWorlTexName, perlinWorleySlices );
 
         ResourceDescriptor<Texture> worlDescriptor( "worlNoise", textureDescriptor );
         worlDescriptor.waitForReady( true );
-        _worlNoiseTex = CreateResource( worlDescriptor );
-        Get(_worlNoiseTex)->createWithData( imgDataWorl, {});
+        _worlNoiseTex = CreateNoiseVolume( context, worlDescriptor, worlTexName, worleySlices );
 
         textureDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
 
@@ -558,7 +568,7 @@ void Sky::postLoad( SceneGraphNode* sgn )
 
     SceneGraphNodeDescriptor skyNodeDescriptor;
     skyNodeDescriptor._serialize = false;
-    skyNodeDescriptor._nodeHandle = FromHandle(_sky);
+    skyNodeDescriptor._nodeHandle = FromSharedHandle( _sky );
     skyNodeDescriptor._name = sgn->name() + "_geometry";
     skyNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
     skyNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |

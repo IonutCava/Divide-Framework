@@ -216,6 +216,7 @@ namespace XML
 
         bool saveCache(ByteBuffer& outputBuffer) const;
         bool loadCache(ByteBuffer& inputBuffer);
+        static void SkipSaved(ByteBuffer& inputBuffer);
 
         void saveFieldToXML(const EditorComponentField& field, const XML::Node& pt) const;
         void loadFieldFromXML(EditorComponentField& field, const XML::Node& pt);
@@ -261,6 +262,11 @@ namespace XML
             static bool loadCache( EditorComponent& comp, ByteBuffer& inputBuffer )
             {
                 return comp.loadCache(inputBuffer);
+            }
+
+            static void SkipSaved( ByteBuffer& inputBuffer )
+            {
+                EditorComponent::SkipSaved( inputBuffer );
             }
 
             friend class Divide::SceneNode;
