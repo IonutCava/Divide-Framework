@@ -233,6 +233,7 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 /// Reads the relief attributes of a `<tileFactor>` element. Its depth is a share of the layer's own tile, so it follows the tile factors.
 [[nodiscard]] TerrainLayerRelief ReadTerrainLayerRelief( const XML::Node& layerData, float2 tileFactors, std::string_view descriptorPath );
 
+[[nodiscard]] string TerrainChannelMaterial( const TerrainDescriptor& descriptor, U8 blendMap, U8 channel );
 /// The ground material of every texture array slice, each listed once
 [[nodiscard]] vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor );
 /// GLSL: the slice of every blend map channel, and weights that hide the channels without a material

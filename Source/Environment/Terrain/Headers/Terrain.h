@@ -270,7 +270,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void bakeGroundColourMap( PlatformContext& context,
                                TerrainMapImages& maps,
                                std::span<const string> blendMaps,
-                               std::span<const ResourcePath> albedoLayers );
+                               std::span<const string> channelMaterials );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
