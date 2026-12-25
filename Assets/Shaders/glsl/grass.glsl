@@ -100,7 +100,7 @@ void main() {
 layout(early_fragment_tests) in;
 #endif //!PRE_PASS && !ALPHA_TEST_PASS
 
-#define NO_REFLECTIONS
+#include "groundLighting.cmn"
 //#define DEBUG_LODS
 
 #include "BRDF.frag"

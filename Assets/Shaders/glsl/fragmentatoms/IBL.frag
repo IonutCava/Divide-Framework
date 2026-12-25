@@ -170,6 +170,21 @@ vec3 getIBLAmbient( in PBRMaterial material, in vec3 positionW )
 // Unlit: FLAT takes no indirect light, whether or not probes, world AO or IBL apply.
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) vec3(0.f)
 
+#elif defined(SKY_LIGHT_SHARE)
+
+// For surfaces that face up. Foliage cards do so from both sides, so a normal flipped for a back face turns up again.
+vec3 getSharedSkyLight( in PBRMaterial material, in vec3 normalWV, in vec3 positionW )
+{
+    const vec3  normalW       = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
+    const vec3  upNormalW     = normalW.y < 0.f ? -normalW : normalW;
+    const vec3  skyIrradiance = textureLod( texEnvIrradiance, vec4( upNormalW, float( SKY_LIGHT_LAYER_IDX ) ), 0.f ).rgb;
+    const float skyShare      = SKY_LIGHT_SHARE * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
+    const vec3  irradiance    = mix( getFlatAmbient( positionW ), skyIrradiance, skyShare );
+    return irradiance * material._diffuseColour * getIndirectOcclusion( material );
+}
+
+#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getSharedSkyLight( M, N, P )
+
 #elif !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
 vec4 getReflectionLookup(in float roughness, in vec3 viewDirectionWV, in vec3 normalWV, in vec3 positionW, in uint probeID)
 {
