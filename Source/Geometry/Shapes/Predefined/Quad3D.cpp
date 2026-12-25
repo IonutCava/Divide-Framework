@@ -98,7 +98,36 @@ namespace Divide
             setMaterialTemplate( matTemp, vb->generateAttributeMap() );
         }
 
+        if ( edges().has_value() )
+        {
+            registerEditorFields( context );
+        }
         return Object3D::load(context);
+    }
+
+    void Quad3D::registerEditorFields( PlatformContext& context )
+    {
+        registerEditorComponent( context );
+
+        EditorComponentField sizeField = {};
+        sizeField._name       = "Size";
+        sizeField._tooltip    = "Width and height in metres, before the node's scale";
+        sizeField._type       = EditorComponentFieldType::PUSH_TYPE;
+        sizeField._basicType  = PushConstantType::VEC2;
+        sizeField._range      = { Quad3DGeometry::MIN_SIDE_LENGTH, Quad3DGeometry::MAX_SIDE_LENGTH };
+        sizeField._serialise  = false; // The edges are saved
+        sizeField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData )
+        {
+            *static_cast<float2*>( dataOut ) = Quad3DGeometry::Size( edges().value_or( Quad3DGeometry::Edges{} ) );
+        };
+        sizeField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
+        {
+            if ( const std::optional<Quad3DGeometry::Edges> current = edges() )
+            {
+                edges( Quad3DGeometry::Resize( *current, *static_cast<const float2*>( data ) ) );
+            }
+        };
+        _editorComponent->registerField( MOV( sizeField ) );
     }
 
     float3 Quad3D::getCorner( const CornerLocation corner )
@@ -176,6 +205,53 @@ namespace Divide
         geometryBuffer()->modifyPositionValue( 3, rect.z, rect.y, 0 );
 
         recomputeBounds();
+    }
+
+    std::optional<Quad3DGeometry::Edges> Quad3D::edges() const
+    {
+        const VertexBuffer& vertices = *_geometryBuffer;
+        for ( U32 i = 0u; i < 4u; ++i )
+        {
+            if ( !IS_ZERO( vertices.getPosition( i ).z ) )
+            {
+                return std::nullopt;
+            }
+        }
+
+        const float3& topLeft     = vertices.getPosition( 0u );
+        const float3& bottomRight = vertices.getPosition( 3u );
+        return Quad3DGeometry::Edges
+        {
+            ._left   = topLeft.x,
+            ._bottom = bottomRight.y,
+            ._right  = bottomRight.x,
+            ._top    = topLeft.y
+        };
+    }
+
+    void Quad3D::edges( const Quad3DGeometry::Edges& edges )
+    {
+        setDimensions( { edges._left, edges._bottom, edges._right, edges._top } );
+    }
+
+    void Quad3D::saveToXML( const XML::Node& pt ) const
+    {
+        if ( const std::optional<Quad3DGeometry::Edges> current = edges() )
+        {
+            Quad3DGeometry::SaveEdges( *current, pt );
+        }
+
+        Object3D::saveToXML( pt );
+    }
+
+    void Quad3D::loadFromXML( const XML::Node& pt )
+    {
+        if ( const std::optional<Quad3DGeometry::Edges> saved = Quad3DGeometry::LoadEdges( pt ) )
+        {
+            edges( *saved );
+        }
+
+        Object3D::loadFromXML( pt );
     }
 
     void Quad3D::recomputeBounds()
