@@ -601,10 +601,10 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().toggleTransparency(false);
 
     const TerrainDescriptor::LayerData& layerTileData = _descriptor._layerDataEntries;
-    TerrainDescriptor::LayerReliefs layerReliefs = _descriptor._layerReliefs;
-    const TerrainCoverLayer& coverLayer = _descriptor._coverLayer;
+    TerrainDescriptor::LayerReliefs layerReliefs      = _descriptor._layerReliefs;
+    const TerrainCoverLayer& coverLayer               = _descriptor._coverLayer;
     // The cover layer follows the painted ones in every array
-    const bool hasCover = !coverLayer._material.empty();
+    const bool hasCover       = !coverLayer._material.empty();
     const U8 shaderLayerCount = layerCount + ( hasCover ? 1u : 0u );
     if ( hasCover )
     {
@@ -942,10 +942,6 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
             return;
         }
         materialAverages.push_back( TerrainLayerAverage( pixels ) );
-        if ( material == _descriptor._coverLayer._material )
-        {
-            _coverColour = materialAverages.back();
-        }
     }
 
     vector<FColour4> layerAverages( channelMaterials.size() );
@@ -960,8 +956,24 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         }
     }
 
-    constexpr U16 mapSize = Config::Terrain::GROUND_COLOUR_MAP_SIZE;
-    vector<U8> texels( to_size( mapSize ) * mapSize * 4u );
+    const TerrainCoverLayer& cover = _descriptor._coverLayer;
+    const auto coverMaterial       = std::ranges::find( materials, cover._material );
+    const bool hasCover            = coverMaterial != materials.end();
+    vector<FColour4> coveredAverages;
+    if ( hasCover )
+    {
+        const FColour4& coverAverage = materialAverages[to_size( coverMaterial - materials.begin() )];
+        coveredAverages.resize( layerAverages.size() );
+        for ( size_t i = 0u; i < layerAverages.size(); ++i )
+        {
+            coveredAverages[i] = Lerp( layerAverages[i], coverAverage, cover._layerShares[i / 4u][i % 4u] );
+        }
+    }
+
+    constexpr U16 mapSize      = Config::Terrain::GROUND_COLOUR_MAP_SIZE;
+    constexpr size_t sliceSize = to_size( mapSize ) * mapSize * 4u;
+    const U16 sliceCount       = hasCover ? 2u : 1u;
+    vector<U8> texels( sliceSize * sliceCount );
     vector<FColour4> blendWeights( blendImages.size() );
     for ( U16 y = 0u; y < mapSize; ++y )
     {
@@ -976,14 +988,20 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
                 }
             }
 
+            const size_t offset  = ( to_size( y ) * mapSize + x ) * 4u;
             const UColour4 texel = TerrainGroundColourTexel( blendWeights, layerAverages );
-            std::memcpy( &texels[(to_size( y ) * mapSize + x) * 4u], texel._v, 4u );
+            std::memcpy( &texels[offset], texel._v, 4u );
+            if ( hasCover )
+            {
+                const UColour4 coveredTexel = TerrainGroundColourTexel( blendWeights, coveredAverages );
+                std::memcpy( &texels[sliceSize + offset], coveredTexel._v, 4u );
+            }
         }
     }
 
     TextureDescriptor mapDescriptor{};
     mapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    mapDescriptor._layerCount = 1u;
+    mapDescriptor._layerCount = sliceCount;
     mapDescriptor._mipMappingState = MipMappingState::OFF;
     mapDescriptor._textureOptions._alphaChannelTransparency = false; //roughness
     mapDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
@@ -1091,7 +1109,6 @@ void Terrain::addSkyOpennessDefines( Material& material ) const
         const auto define = [&material]( const string& text ) { material.addShaderDefine( ShaderType::FRAGMENT, text ); };
         define( Util::StringFormat( "GROUND_COVER_OPENNESS vec2({:.4f}, {:.4f})", cover._openness.x, cover._openness.y ) );
         define( Util::StringFormat( "GROUND_COVER_VARIATION vec2({:.4f}, {:.4f})", cover._variation.x, cover._variation.y ) );
-        define( Util::StringFormat( "GROUND_COVER_COLOUR vec4({:.4f}, {:.4f}, {:.4f}, {:.4f})", _coverColour.r, _coverColour.g, _coverColour.b, _coverColour.a ) );
     }
 }
 

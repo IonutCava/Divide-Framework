@@ -73,7 +73,12 @@ string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor )
         for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
         {
             const float4& shares = descriptor._coverLayer._layerShares[blendMap];
-            coverShares.append( Util::StringFormat( "    if ( blendMap == {} ) return vec4( {:.3f}, {:.3f}, {:.3f}, {:.3f} );\n", blendMap, shares.x, shares.y, shares.z, shares.w ) );
+            coverShares.append( Util::StringFormat( "    if ( blendMap == {} ) return vec4( {:.3f}, {:.3f}, {:.3f}, {:.3f} );\n", //format
+                                                    blendMap,                                                                 //blendMap
+                                                    shares.x,                                                                 //red
+                                                    shares.y,                                                                 //green
+                                                    shares.z,                                                                 //blue
+                                                    shares.w ) );                                                             //alpha
         }
     }
 

@@ -13,11 +13,11 @@
 #define GROUND_COVER_RAGGEDNESS 0.1f
 
 // 0 on painted ground, 1 where the cover layer has replaced it. The noise frays the edge.
-float groundCover(in vec3 positionW)
+float groundCover( in vec3 positionW )
 {
-    const float noise = valueNoise(positionW.xz * 0.35f) + valueNoise(positionW.xz * 1.3f) - 1.f;
-    const float openness = SKY_LIGHT_OPENNESS(positionW) + GROUND_COVER_RAGGEDNESS * noise;
-    return 1.f - smoothstep(GROUND_COVER_OPENNESS.y, GROUND_COVER_OPENNESS.x, openness);
+    const float noise    = valueNoise( positionW.xz * 0.35f ) + valueNoise( positionW.xz * 1.3f ) - 1.f;
+    const float openness = SKY_LIGHT_OPENNESS( positionW ) + GROUND_COVER_RAGGEDNESS * noise;
+    return 1.f - smoothstep( GROUND_COVER_OPENNESS.y, GROUND_COVER_OPENNESS.x, openness );
 }
 #endif //GROUND_COVER_OPENNESS && SKY_OPENNESS_UV
 
