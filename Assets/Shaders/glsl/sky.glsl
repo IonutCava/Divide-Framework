@@ -198,8 +198,8 @@ vec3 atmosphere( in vec3 eye_dir, in vec3 sunDir, out vec3 clearSky )
     float sundisk = smoothstep( sunAngularDiameterCos, sunAngularDiameterCos2, cos_theta );
     // The disk sets behind the horizon
     sundisk *= mix( 1.f, smoothstep( -0.001f, 0.001f, eye_dir.y ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
-    // The day and night cycle keeps the light white by day, turns it orange as the sun sets and then gives it the
-    // moon's colour. SKY_CLOUD_AFTERGLOW_TINT reddens the last sunlight already, so that light stays white.
+    // The scene's light has the moon's colour once the sun has set. SKY_CLOUD_AFTERGLOW_TINT reddens the last sunlight
+    // already, so that light stays white.
     const vec3 diskColour = mix( dvd_sunColour.xyz, vec3( 1.f ), SKY_SUNSET_WEIGHT( sunDirection.y ) );
     vec3 L0 = (sun_energy * 1900.f * extinction) * sundisk * diskColour;
 
@@ -227,6 +227,11 @@ const vec3 RANDOM_VECTORS[6] =
     vec3( -0.16852403f,  0.14748697f,  0.97460106f )
 };
 
+// Brightness of clouds under a moon as strong as the sun, on the scale of the analytic sky
+#define MOONLIT_CLOUDS 3.f
+// The moon lights the clouds in full once the sun is 8 degrees below the horizon
+#define FULL_MOONLIGHT_HEIGHT -0.139f
+
 vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
 {
     float T = 1.0;
@@ -236,7 +241,9 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
     vec3 p = pos + hash( pos * 10.0 ) * ss;
     const float t_dist = sky_t_radius - sky_b_radius;
     float lss = (t_dist / 36.0);
-    vec3 ldir = sunDirection;
+    // The moon stands opposite the sun and lights the clouds after the sun has left them
+    const bool isNight = sunDirection.y <= SKY_CLOUD_DUSK_HEIGHT;
+    vec3 ldir = isNight ? -sunDirection : sunDirection;
     vec3 L = vec3( 0.0 );
     int count = 0;
     float t = 1.0;
@@ -249,8 +256,14 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
     const vec3 litSun = normalize( vec3( sunDirection.x, SKY_LIT_SUN_HEIGHT( sunDirection.y ), sunDirection.z ) );
     const vec3 sunsetTint = vec3( 1.f, vec2( SKY_CLOUD_AFTERGLOW_TINT( sunDirection.y ) ) );
     vec3 atmosphere_ground = atmosphere( normalize( vec3( 1.f, -1.f, 0.f ) ), sunDirection );
-    vec3 atmosphere_sun = atmosphere( litSun, litSun ) * ss * 0.1f * SKY_CLOUD_AFTERGLOW( sunDirection.y ) * sunsetTint;
+    // The moon's light grows from nothing once the sun has left the clouds
+    const float moonShare = 1.f - smoothstep( FULL_MOONLIGHT_HEIGHT, SKY_CLOUD_DUSK_HEIGHT, sunDirection.y );
+    vec3 atmosphere_sun = isNight ? dvd_sunColour.rgb * (dvd_sunIntensity * MOONLIT_CLOUDS * moonShare)
+                                  : atmosphere( litSun, litSun ) * SKY_CLOUD_AFTERGLOW( sunDirection.y ) * sunsetTint;
+    atmosphere_sun *= ss * 0.1f;
     vec3 atmosphere_ambient = atmosphere( normalize( vec3( 1.f, 1.f, 0.f ) ), sunDirection );
+    const vec3 sky_ambient = sunDirection.y <= 0.f ? dvd_NightSkyColour * -sunDirection.y
+                                                   : mix( atmosphere_ambient, vec3( 1.f ), 0.4f ) * sunDirection.y;
 
     for ( int i = 0; i < depth; i++ )
     {
@@ -290,9 +303,7 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
             float beers2 = exp( -dvd_CloudDensity * cd * lss * 0.25 ) * 0.7;
             float beers_total = max( beers, beers2 );
 
-            vec3 ambient = mix( atmosphere_ground, vec3( 1.f ), smoothstep( 0.f, 1.f, height_fraction ) ) *
-                           mix( atmosphere_ambient, vec3( 1.f ), 0.4f ) *
-                           dvd_CloudDensity * max( 0.f, sunDirection.y );
+            vec3 ambient = mix( atmosphere_ground, vec3( 1.f ), smoothstep( 0.f, 1.f, height_fraction ) ) * dvd_CloudDensity * sky_ambient;
             alpha += (1.0 - dt) * (1.0 - alpha);
             L += (ambient + beers_total * atmosphere_sun * phase * alpha) * T * t;
         }
@@ -503,8 +514,8 @@ vec3 atmosphereColour(in vec3 rayDirection, in float lerpValue)
     return getSkyColour( rayDirection, lerpValue );
 }
 
-// Ground lit by the sun and by the clear sky above it. Constant over the capture.
-vec3 groundColour(in float lerpValue)
+// Ground lit by the sun or the moon and by the clear sky above it. Constant over the capture.
+vec3 groundColour(in float lerpValue, in float skyStrength)
 {
     const int SKY_SAMPLES = 16;
 
@@ -523,7 +534,8 @@ vec3 groundColour(in float lerpValue)
         }
     }
 
-    return SKY_GROUND_RADIANCE(dvd_GroundAlbedo, dvd_sunColour.rgb * dvd_sunIntensity, sunDirection.y, sky / float(SKY_SAMPLES));
+    // The moon stands opposite the sun and takes over its light, colour and intensity at night
+    return SKY_GROUND_RADIANCE(dvd_GroundAlbedo, dvd_sunColour.rgb * dvd_sunIntensity, abs(sunDirection.y), sky * (skyStrength / float(SKY_SAMPLES)));
 }
 
 #if defined(MAIN_DISPLAY_PASS)
@@ -582,9 +594,14 @@ void main()
 
 #else //MAIN_DISPLAY_PASS
     vec3 ret = atmosphereColour(rayDirection, lerpValue);
-    if (dvd_IsSkyLightCapture && rayDirection.y < 0.f)
+    if (dvd_IsSkyLightCapture)
     {
-        ret = mix(ret, groundColour(lerpValue), SKY_GROUND_WEIGHT(rayDirection.y));
+        const float nightStrength = mix(1.f, dvd_NightSkyLight, lerpValue);
+        ret *= nightStrength;
+        if (rayDirection.y < 0.f)
+        {
+            ret = mix(ret, groundColour(lerpValue, nightStrength), SKY_GROUND_WEIGHT(rayDirection.y));
+        }
     }
 #endif //MAIN_DISPLAY_PASS
 

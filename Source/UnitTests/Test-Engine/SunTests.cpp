@@ -140,6 +140,20 @@ namespace Divide
         CHECK( capturesBetween( -40.f, -60.f ) <= 7u );
     }
 
+    TEST_CASE( "The sky light follows edits of the light at once", "[sun][sky]" )
+    {
+        const float3 noon = WORLD_Y_AXIS;
+        const FColour3 white{ 1.f, 1.f, 1.f };
+        const SkyLightSource captured{ ._toSun = noon, ._light = white * 0.3f };
+
+        CHECK( SkyLightOutdated( SkyLightSource{}, captured ) );
+        CHECK_FALSE( SkyLightOutdated( captured, captured ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = noon, ._light = white * 0.31f } ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = noon, ._light = FColour3{ 0.3f, 0.3f, 0.2f } } ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = noon, ._light = white * 0.f } ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = -noon, ._light = captured._light } ) );
+    }
+
     TEST_CASE( "Sun declination matches the solstices and the March equinox", "[sun][determinism]" )
     {
         const SimpleTime noon{ 12u, 0u };

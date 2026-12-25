@@ -958,6 +958,10 @@ namespace DayNight {
 
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+    /// Moonlight reaches full strength this high. It is faint, so a slow rise hides the change of direction at the horizon.
+    constexpr F32 MOON_FADE_END_DEGREES = 10.f;
+    /// Full moonlight as a share of the sun light's intensity. Real moonlight is about 400000 times weaker, which no display can show.
+    constexpr F32 DEFAULT_MOONLIGHT_INTENSITY = 0.08f;
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below

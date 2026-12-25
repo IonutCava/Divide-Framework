@@ -74,6 +74,12 @@ namespace Divide
             UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@g", 0.4f );
             UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@b", 0.3f );
             UnitTests::PutXML( input.root(), "SKY.Ground__Albedo@a", 1.f );
+            UnitTests::PutXML( input.root(), "SKY.Moonlight__Intensity", 0.3f );
+            UnitTests::PutXML( input.root(), "SKY.Moonlight__Colour@r", 0.2f );
+            UnitTests::PutXML( input.root(), "SKY.Moonlight__Colour@g", 0.4f );
+            UnitTests::PutXML( input.root(), "SKY.Moonlight__Colour@b", 0.6f );
+            UnitTests::PutXML( input.root(), "SKY.Moonlight__Colour@a", 1.f );
+            UnitTests::PutXML( input.root(), "SKY.Night__Sky__Light", 2.5f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@x", 1000.f );
             UnitTests::PutXML( input.root(), "SKY.Cloud__height__range____m__@y", 2300.f );
             return input;
@@ -93,6 +99,11 @@ namespace Divide
             CHECK( sky.groundAlbedo().r == Catch::Approx( 0.5f ) );
             CHECK( sky.groundAlbedo().g == Catch::Approx( 0.4f ) );
             CHECK( sky.groundAlbedo().b == Catch::Approx( 0.3f ) );
+            CHECK( sky.moonlightIntensity() == Catch::Approx( 0.3f ) );
+            CHECK( sky.moonlightColour().r == Catch::Approx( 0.2f ) );
+            CHECK( sky.moonlightColour().g == Catch::Approx( 0.4f ) );
+            CHECK( sky.moonlightColour().b == Catch::Approx( 0.6f ) );
+            CHECK( sky.nightSkyLight() == Catch::Approx( 2.5f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.min == Catch::Approx( 1000.f ) );
             CHECK( sky.atmosphere()._cloudLayerMinMaxHeight.max == Catch::Approx( 2300.f ) );
         }

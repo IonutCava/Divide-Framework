@@ -495,7 +495,8 @@ bool Sky::load( PlatformContext& context )
         shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyColour PushData0[0].xyz" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_RaySteps PushData0[0].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_MoonColour PushData0[1].xyz" );
-        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale PushData0[1].w" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_MoonScale (dvd_IsSkyLightCapture ? 0.f : PushData0[1].w)" );
+        shaderDescriptor._globalDefines.emplace_back( "dvd_NightSkyLight PushData0[1].w" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseDaySkybox ((int(PushData0[2].x) & 1) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_IsSkyLightCapture ((int(PushData0[2].x) & 4) != 0)" );
         shaderDescriptor._globalDefines.emplace_back( "dvd_UseNightSkybox ((int(PushData0[2].x) & 2) != 0)" );
@@ -555,8 +556,9 @@ void Sky::setSkyShaderData( const RenderStagePass renderStagePass, PushConstants
     }
 
     constantsInOut.data[0]._vec[0].set( nightSkyColour().rgb, to_F32( targetRayCount ) );
-    constantsInOut.data[0]._vec[1].set( moonColour().rgb, moonScale() );
     const bool skyLight = SceneEnvironmentProbePool::IsSkyLightCapture( renderStagePass );
+    // The moon's disc is the directional light's share, so the sky light leaves it out and uses its slot
+    constantsInOut.data[0]._vec[1].set( moonColour().rgb, skyLight ? nightSkyLight() : moonScale() );
     const F32 skyFlags = (useDaySkybox() ? 1.f : 0.f) + (useNightSkybox() ? 2.f : 0.f) +
                          (skyLight ? 4.f : 0.f) + (enableProceduralClouds() ? 8.f : 0.f);
     constantsInOut.data[0]._vec[2].set( skyFlags, _cloudOffset.x, _atmosphere._cloudLayerMinMaxHeight.min, _atmosphere._cloudLayerMinMaxHeight.max );
@@ -625,7 +627,7 @@ void Sky::registerEditorFields( PlatformContext& context )
                                            {
                                                rebuildDrawCommands( true );
                                            }
-                                           else if ( field == "Update Sky Light" || field == "Ground Albedo" )
+                                           else if ( field == "Update Sky Light" || field == "Ground Albedo" || field == "Night Sky Light" )
                                            {
                                                SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
                                            }
@@ -862,6 +864,17 @@ void Sky::registerEditorFields( PlatformContext& context )
         groundAlbedoField._basicType = PushConstantType::FCOLOUR4;
         _editorComponent->registerField( MOV( groundAlbedoField ) );
 
+        EditorComponentField nightSkyLightField = {};
+        nightSkyLightField._name = "Night Sky Light";
+        nightSkyLightField._tooltip = "How strongly the night sky lights the scene. 1 is what the visible sky gives; more shows shapes in the shade without changing the sky itself.";
+        nightSkyLightField._data = &_nightSkyLight;
+        nightSkyLightField._type = EditorComponentFieldType::SLIDER_TYPE;
+        nightSkyLightField._resetValue = 1.f;
+        nightSkyLightField._readOnly = false;
+        nightSkyLightField._range = { 0.f, 20.f };
+        nightSkyLightField._basicType = PushConstantType::FLOAT;
+        _editorComponent->registerField( MOV( nightSkyLightField ) );
+
         EditorComponentField nightColourField = {};
         nightColourField._name = "Night Colour";
         nightColourField._data = &_nightSkyColour;
@@ -887,6 +900,26 @@ void Sky::registerEditorFields( PlatformContext& context )
         moonScaleField._range = { 0.001f, 0.99f };
         moonScaleField._basicType = PushConstantType::FLOAT;
         _editorComponent->registerField( MOV( moonScaleField ) );
+
+        EditorComponentField moonlightIntensityField = {};
+        moonlightIntensityField._name = "Moonlight Intensity";
+        moonlightIntensityField._tooltip = "How strongly the full moon lights the scene, as a share of the sun light's intensity. 0 turns moonlight and its shadows off.";
+        moonlightIntensityField._data = &_moonlightIntensity;
+        moonlightIntensityField._type = EditorComponentFieldType::SLIDER_TYPE;
+        moonlightIntensityField._resetValue = Config::DayNight::DEFAULT_MOONLIGHT_INTENSITY;
+        moonlightIntensityField._readOnly = false;
+        moonlightIntensityField._range = { 0.f, 1.f };
+        moonlightIntensityField._basicType = PushConstantType::FLOAT;
+        _editorComponent->registerField( MOV( moonlightIntensityField ) );
+
+        EditorComponentField moonlightColourField = {};
+        moonlightColourField._name = "Moonlight Colour";
+        moonlightColourField._tooltip = "Tint of the light the moon casts on the scene. Multiplied by the Moon Colour.";
+        moonlightColourField._data = &_moonlightColour;
+        moonlightColourField._type = EditorComponentFieldType::PUSH_TYPE;
+        moonlightColourField._readOnly = false;
+        moonlightColourField._basicType = PushConstantType::FCOLOUR4;
+        _editorComponent->registerField( MOV( moonlightColourField ) );
     }
     {
         EditorComponentField separatorField = {};
@@ -1091,6 +1124,17 @@ void Sky::useNightSkybox( const bool val )
 {
     _useNightSkybox = val;
     _atmosphereChanged = true;
+}
+
+void Sky::moonlightIntensity( const F32 val )
+{
+    _moonlightIntensity = std::max( val, 0.f );
+}
+
+void Sky::nightSkyLight( const F32 val )
+{
+    _nightSkyLight = std::max( val, 0.f );
+    SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
 }
 
 void Sky::moonScale( const F32 val )

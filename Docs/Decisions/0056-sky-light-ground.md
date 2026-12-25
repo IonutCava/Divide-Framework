@@ -12,7 +12,7 @@ Everything outside a local reflection probe takes its indirect light and its ref
 
 The sky light shows flat ground below the horizon. The [sky shader](../../Assets/Shaders/glsl/sky.glsl) draws it only into the sky light's own capture, so the visible sky, planar reflections and local probes do not change. The scene's [ground albedo](../../Source/Environment/Sky/Headers/Sky.h) reflects the sun and the sky above it with the [formula](../../Assets/Shaders/glsl/common/skyGround.cmn) that a rough material follows under the same lights.
 
-The sun's intensity is resolved through the lighting snapshot of [0028](0028-scene-lighting.md), which this record does not change. The lights and the ground read the same value, so both fade together at sunset. A change of intensity captures the sky light again.
+The sun's intensity is resolved through the lighting snapshot of [0028](0028-scene-lighting.md), which this record does not change. The lights and the ground read the same value, so both fade together at sunset. The sky light is captured again whenever the sun has moved far enough or the light is edited.
 
 The albedo is one authored value for the whole scene, separate from the tint of the visible sky below the horizon. The default is a dark mix of soil and grass, with a reflectance of about 0.13. A scene on snow, sand or concrete should set its own.
 

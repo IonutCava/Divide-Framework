@@ -126,17 +126,13 @@ class SceneShaderData
         }
     }
 
-    /// Returns true if the intensity changed
-    bool sunIntensity(const F32 intensity) noexcept
+    void sunIntensity(const F32 intensity) noexcept
     {
-        if (COMPARE(_sceneBufferData._sunDetails.x, intensity))
+        if (!COMPARE(_sceneBufferData._sunDetails.x, intensity))
         {
-            return false;
+            _sceneBufferData._sunDetails.x = intensity;
+            _sceneDataDirty = true;
         }
-
-        _sceneBufferData._sunDetails.x = intensity;
-        _sceneDataDirty = true;
-        return true;
     }
 
     void fogDetails(const FogDetails& details) noexcept
