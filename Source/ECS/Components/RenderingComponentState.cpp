@@ -138,12 +138,7 @@ bool RenderingComponent::worldAOContributor() const
 }
 
 void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bool recursive) {
-    // Children can differ from this node, for example when they were added after it changed
-    if (recursive)
-    {
-        ForEachChildRenderable(*_parentSGN, [option, state](RenderingComponent& child) { child.toggleRenderOption(option, state, true); });
-    }
-
+    // Before the children: a node that another thread adds meanwhile copies the new value
     if (renderOptionEnabled(option) != state)
     {
         const bool previouslyCastShadows = renderOptionEnabled(RenderOptions::CAST_SHADOWS);
@@ -161,6 +156,12 @@ void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bo
         }
 
         onRenderOptionChanged(option, state);
+    }
+
+    // Children can differ from this node, for example when they were added after it changed
+    if (recursive)
+    {
+        ForEachChildRenderable(*_parentSGN, [option, state](RenderingComponent& child) { child.toggleRenderOption(option, state, true); });
     }
 }
 
@@ -188,7 +189,12 @@ void RenderingComponent::copyParentRenderOptions()
         const RenderingComponent* source = parent->get<RenderingComponent>();
         for ( const RenderOptions option : { RenderOptions::IS_VISIBLE, RenderOptions::CAST_SHADOWS } )
         {
-            toggleRenderOption( option, source->renderOptionEnabled( option ), false );
+            // Again if another thread changed the parent in between
+            do
+            {
+                toggleRenderOption( option, source->renderOptionEnabled( option ), false );
+            }
+            while ( renderOptionEnabled( option ) != source->renderOptionEnabled( option ) );
         }
     }
 }

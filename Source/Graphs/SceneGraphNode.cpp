@@ -516,7 +516,7 @@ SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
 bool SceneGraphNode::savedWithScene() const noexcept
 {
     const SceneGraphNode* node = this;
-    while ( node != nullptr && node->serialize() )
+    while ( node != nullptr && node->serialize() && !node->simulationSpawned() )
     {
         node = node->parent();
     }

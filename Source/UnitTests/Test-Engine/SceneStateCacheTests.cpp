@@ -478,11 +478,45 @@ namespace Divide
                 CHECK( states() == States{ false, false, true, true, false } );
             }
 
+            SECTION( "Loading a file without the switch" )
+            {
+                XML::Document file;
+                nodes[0]->toggleRenderOption( option, false, false );
+                nodes[0]->saveToXML( file.root() );
+                const XML::Node component = file.root().firstChild();
+                REQUIRE( component.removeChild( component.child( Util::MakeXMLSafe( name ) ) ) );
+                nodes[0]->loadFromXML( file.root() );
+                CHECK( states() == States{ false, false, true, true, true } );
+            }
+
+            SECTION( "The node itself changes before the nodes below it" )
+            {
+                std::thread edit;
+                {
+                    // The edit cannot reach the children while this is held
+                    LockGuard<SharedMutex> lock( model->getChildren()._lock );
+                    edit = std::thread( [node = nodes[0], option]() { node->toggleRenderOption( option, false ); } );
+                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+                    while ( nodes[0]->renderOptionEnabled( option ) && std::chrono::steady_clock::now() < deadline )
+                    {
+                        std::this_thread::yield();
+                    }
+                    CHECK_FALSE( nodes[0]->renderOptionEnabled( option ) );
+                }
+                edit.join();
+                CHECK( states() == ALL_OFF );
+            }
+
             SECTION( "Nodes added later" )
             {
                 nodes[0]->toggleRenderOption( option, false, false );
                 CHECK( addNode( *bone, "Shoe", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
                 CHECK_FALSE( addNode( *grass, "Tree", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
+
+                scene.simulationBaseline().begin( 1u );
+                SceneGraphNode* spawned = addNode( *bone, "Spawned", true );
+                REQUIRE( spawned->simulationSpawned() );
+                CHECK_FALSE( spawned->get<RenderingComponent>()->renderOptionEnabled( option ) );
             }
         } );
     }
