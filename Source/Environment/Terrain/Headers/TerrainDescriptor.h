@@ -134,16 +134,12 @@ struct TerrainLayerRelief
 /// once something sets the terrain's sky openness (Terrain::skyOpenness).
 struct TerrainCoverLayer
 {
-    /// No layer when empty
-    string _material;
+    std::array<float4, 8> _layerShares = create_array<8>( float4{ 1.f, 1.f, 1.f, 1.f } ); ///< How much each blend map channel's layer gives way
+    string _material; ///< No layer when empty
     TerrainLayerRelief _relief{};
-    /// Per blend map, how much of each of its four channels' layers gives way, in [0, 1]
-    std::array<float4, 8> _layerShares = create_array<8>( float4{ 1.f, 1.f, 1.f, 1.f } );
     float2 _tileFactors{ 1.f, 1.f };
-    /// Share of the open sky's light at which the layer starts to show, and at which it has taken over
-    float2 _openness{ 0.9f, 0.65f };
-    /// Shares of the ground variation's dryness and brightness the layer takes
-    float2 _variation{ 1.f, 1.f };
+    float2 _openness{ 0.9f, 0.65f }; ///< Shares of the open sky's light at which the layer starts to show and has taken over
+    float2 _variation{ 1.f, 1.f };   ///< Shares of the ground variation's dryness and brightness it takes
 };
 
 template<>
