@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<model>glTF-Sample-Assets/Models/CesiumMan/glTF-Draco/CesiumMan.gltf</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="6.5" y="0" z="-4"/>
+        <orientation x="-90" y="0" z="90"/>
+        <scale x="1.6" y="1.6" z="1.6"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>
+<SELECTION>
+    <Highlight__Channel>5</Highlight__Channel>
+</SELECTION>
