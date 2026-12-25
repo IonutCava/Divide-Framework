@@ -1051,8 +1051,8 @@ void SceneGraphNode::processEvents()
                             state = evt._dataPair._first == 1u;
                         }
 
-                        const bool recursive = evt._dataPair._second == 1u;
-                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, recursive);
+                        // A recursive selection sends every node below this one its own event
+                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, false);
                     }
                 }
             } break;
@@ -1583,6 +1583,7 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
     if (const TransformComponent* transform = get<TransformComponent>())
     {
         file._transformFileID = Attorney::TransformComponentSGN::pendingFileID(*transform);
+        file._transformEdited = Attorney::TransformComponentSGN::edited(*transform);
     }
 
     saveChildSnapshots(sceneLocation, location, snapshotOut);

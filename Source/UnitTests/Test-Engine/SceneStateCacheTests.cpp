@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Editor/Headers/Editor.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
@@ -17,6 +18,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
@@ -24,8 +26,21 @@
 
 namespace Divide
 {
+    namespace Attorney
+    {
+        class EditorTestAccess
+        {
+          public:
+            [[nodiscard]] static bool SaveScene( Editor& editorInOut, const DELEGATE<void, std::string_view>& onMessage, const DELEGATE<void, bool>& onFinished )
+            {
+                return editorInOut.saveSceneChanges( onMessage, onFinished );
+            }
+        };
+    }
+
     namespace
     {
+        using Attorney::EditorTestAccess;
         using Attorney::TransformComponentTestAccess;
 
         /// Position of a child at each level, from the root down
@@ -243,7 +258,7 @@ namespace Divide
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
                 REQUIRE( _manager.saveActiveScene( toCache, true, {}, [&written]( const bool result ) { written = result; } ) );
-                ManagerAccess::WaitForSave( _manager );
+                waitForSave();
                 return written;
             }
 
@@ -266,7 +281,7 @@ namespace Divide
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
                 const bool started = _manager.saveActiveScene( true, false, {}, [&written]( const bool result ) { written = result; } );
-                ManagerAccess::WaitForSave( _manager );
+                waitForSave();
                 return started && written;
             }
 
@@ -274,6 +289,11 @@ namespace Divide
             {
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
                 return ManagerAccess::SaveNode( _manager, scene.node( path ) );
+            }
+
+            void open( TestScene& scene )
+            {
+                ManagerAccess::OpenScene( _manager, scene.scene() );
             }
 
             void loadNode( TestScene& scene, const NodePath path, const NodeLoadResult expected = NodeLoadResult::COMPLETE )
@@ -289,7 +309,12 @@ namespace Divide
                 ManagerAccess::SaveQueuedState( _manager );
             }
 
-            void waitForSave() { ManagerAccess::WaitForSave( _manager ); }
+            /// Also runs the callback of the save
+            void waitForSave()
+            {
+                ManagerAccess::WaitForSave( _manager );
+                _pool.waitForAllTasks( true );
+            }
 
             /// Opens the editor on the scene while an autosave of its state waits behind another task
             void openEditorDuringSave( TestScene& scene )
@@ -625,7 +650,7 @@ namespace Divide
 
             SECTION( "Both are saved" )
             {
-                REQUIRE( files.save( scene ) );
+                REQUIRE( files.save( scene ) != isOneFile );
             }
 
             SECTION( "Only the other node is saved" )
@@ -636,7 +661,7 @@ namespace Divide
 
             SECTION( "The other node is gone before the end of the save is noticed" )
             {
-                REQUIRE( files.save( scene ) );
+                REQUIRE( files.save( scene ) != isOneFile );
                 scene.remove( last );
                 description._children.pop_back();
             }
@@ -1013,5 +1038,143 @@ namespace Divide
             CHECK( SceneStateCache::OpenFile( file, version ) == SceneStateCache::OpenResult::OTHER_VERSION );
             CHECK( version == 1u );
         }
+    }
+
+    TEST_CASE( "A scene has unsaved changes until a save that holds them succeeds", "[editor][scene_save]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp      = { 0u };
+            const NodePath otherLamp = { 1u };
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, TestNode{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } } };
+            REQUIRE( files.save( scene ) );
+
+            Editor& editor = context.editor();
+            const auto edit = [&editor]( const bool editsScene )
+            {
+                UndoEntry<I32> entry{};
+                entry._dataSetter = []( const I32& ) {};
+                entry._editsScene = editsScene;
+                editor.registerUndoEntry( entry );
+            };
+            const auto save = [&editor, &files]( const DELEGATE<void>& whileWriting = {} )
+            {
+                std::atomic_bool blocked{ whileWriting != nullptr };
+                bool             saved = false;
+                REQUIRE( EditorTestAccess::SaveScene( editor,
+                                                      [&blocked]( std::string_view ) { blocked.wait( true ); },
+                                                      [&saved]( const bool result ) { saved = Runtime::isMainThread() && result; } ) );
+                if ( whileWriting )
+                {
+                    whileWriting();
+                    blocked.store( false );
+                    blocked.notify_all();
+                }
+                files.waitForSave();
+                return saved;
+            };
+
+            edit( false );
+            REQUIRE( editor.Undo() );
+            CHECK_FALSE( editor.unsavedSceneChanges() );
+            edit( true );
+            REQUIRE( editor.unsavedSceneChanges() );
+
+            SECTION( "Undo and redo change the saved scene" )
+            {
+                CHECK( save() );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+                REQUIRE( editor.Undo() );
+                CHECK( editor.unsavedSceneChanges() );
+                CHECK( save() );
+                REQUIRE( editor.Redo() );
+                CHECK( editor.unsavedSceneChanges() );
+            }
+
+            SECTION( "An edit made while the files are written is not in them" )
+            {
+                CHECK( save( [&edit]() { edit( true ); } ) );
+                CHECK( editor.unsavedSceneChanges() );
+                CHECK( save() );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+            }
+
+            SECTION( "A file cannot be written" )
+            {
+                files.whileBlocked( scene, lamp, [&save]()
+                {
+                    CHECK_FALSE( save() );
+                } );
+                CHECK( editor.unsavedSceneChanges() );
+            }
+
+            SECTION( "Another node with the same file name replaces a move" )
+            {
+                scene.edit( lamp, 5 );
+                CHECK_FALSE( save() );
+                CHECK( editor.unsavedSceneChanges() );
+                CHECK_FALSE( save() );
+                scene.edit( otherLamp, 5 );
+                CHECK( save() );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+            }
+        } );
+    }
+
+    TEST_CASE( "A scene opens with unsaved changes only if its saved state has an edit", "[editor][scene_save]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" } } };
+            const bool     edited = GENERATE( false, true );
+            CAPTURE( edited );
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            if ( edited )
+            {
+                scene.edit( lamp, 5 );
+            }
+            REQUIRE( files.save( scene, true ) );
+
+            Editor& editor = context.editor();
+            editor.registerUndoEntry( UndoEntry<I32>{} );
+            REQUIRE( editor.unsavedSceneChanges() );
+
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, lamp );
+            files.open( nextScene );
+            CHECK( editor.unsavedSceneChanges() == edited );
+            CHECK( nextScene.state( lamp ) == ( edited ? 5 : 0 ) );
+
+            // The active scene is opened again
+            editor.registerUndoEntry( UndoEntry<I32>{} );
+            files.open( nextScene );
+            CHECK( editor.unsavedSceneChanges() );
+            nextScene.edit( lamp, 6 );
+            REQUIRE( EditorTestAccess::SaveScene( editor, {}, {} ) );
+            files.waitForSave();
+            REQUIRE_FALSE( editor.unsavedSceneChanges() );
+            files.open( nextScene );
+            CHECK_FALSE( editor.unsavedSceneChanges() );
+
+            // The saved edit is older than the scene's files now
+            TestScene lastScene{ context, project, description };
+            files.loadNode( lastScene, lamp );
+            files.open( lastScene );
+            CHECK_FALSE( editor.unsavedSceneChanges() );
+            CHECK( lastScene.state( lamp ) == 6 );
+        } );
     }
 }

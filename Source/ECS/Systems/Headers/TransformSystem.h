@@ -63,6 +63,8 @@ namespace Divide {
 
         /// See TransformEdit::onFileWriteEnd and XML::SaveSnapshot::_writtenNodes
         void onSceneFileWriteEnd(std::span<const XML::WrittenNode> writtenNodes);
+        /// See TransformEdit::edited
+        [[nodiscard]] bool hasEdits();
 
 
        protected:
