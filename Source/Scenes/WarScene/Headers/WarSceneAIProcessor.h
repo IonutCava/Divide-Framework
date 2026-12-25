@@ -142,25 +142,14 @@ class LocalWorkingMemory {
     ToggleStateFact _isFlagRetriever;
 };
 
-class WarSceneOrder final : public Order {
-   public:
-    enum class WarOrder : U8 {
-        IDLE = 0,
-        CAPTURE_ENEMY_FLAG = 1,
-        SCORE_ENEMY_FLAG = 2,
-        KILL_ENEMY = 3,
-        PROTECT_FLAG_CARRIER = 4,
-        RECOVER_FLAG = 5,
-        COUNT
-    };
-
-    WarSceneOrder(const WarOrder order) : Order(to_U32(order))
-    {
-    }
-
-
-    void lock() override { Order::lock(); }
-    void unlock() override { Order::unlock(); }
+enum class WarSceneOrder : U8 {
+    IDLE = 0,
+    CAPTURE_ENEMY_FLAG = 1,
+    SCORE_ENEMY_FLAG = 2,
+    KILL_ENEMY = 3,
+    PROTECT_FLAG_CARRIER = 4,
+    RECOVER_FLAG = 5,
+    COUNT
 };
 
 struct GOAPPackage {
@@ -186,7 +175,7 @@ class WarSceneAIProcessor final : public AIProcessor {
            HEAVY = 2,
            COUNT
        };
-    WarSceneAIProcessor(AIType type, AIManager& parentManager);
+    WarSceneAIProcessor(AIType type, AIManager& parentManager, const vector<WarSceneOrder>& orders);
     ~WarSceneAIProcessor() override;
 
     void registerGOAPPackage(const GOAPPackage& package);
@@ -194,7 +183,7 @@ class WarSceneAIProcessor final : public AIProcessor {
     bool processData(U64 deltaTimeUS) override;
     bool processInput(U64 deltaTimeUS) override;
     bool update(U64 deltaTimeUS, NPC* unitRef = nullptr) override;
-    void processMessage(AIEntity& sender, AIMsg msg, const std::any& msg_content) override;
+    void processMessage(AIEntity& sender, AIMessageID msg, const std::any& msg_content) override;
     void postUpdate() override;
 
     /// Flags must be parented to the scene root when registered
@@ -267,6 +256,7 @@ class WarSceneAIProcessor final : public AIProcessor {
     bool nearEnemyFlag() const;
 
   private:
+    const vector<WarSceneOrder>& _orders; ///< Owned by the scene, shared by the team
     AIType _type;
     U64 _deltaTime = 0ULL;
     U8 _visualSensorUpdateCounter = 0;

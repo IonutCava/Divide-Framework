@@ -44,7 +44,7 @@ class SkinnedSubMesh;
 namespace AI {
     class AITeam;
     class AIEntity;
-    class WarSceneOrder;
+    enum class WarSceneOrder : U8;
 };
 
 BEGIN_SCENE(WarScene)
@@ -95,6 +95,7 @@ BEGIN_SCENE(WarScene)
     std::shared_ptr<std::atomic_bool> _navMeshBuildInProgress = std::make_shared<std::atomic_bool>(false);
     /// NPC's are the actual game entities
     vector<SceneGraphNode*> _armyNPCs[2];
+    vector<AI::WarSceneOrder> _orders[2];
     IMPrimitive* _targetLines = nullptr;
     SceneGraphNode* _flag[2]{nullptr, nullptr};
     SceneGraphNode* _particleEmitter = nullptr;

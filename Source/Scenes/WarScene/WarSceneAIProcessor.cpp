@@ -33,8 +33,9 @@ NO_DESTROY DELEGATE<void, U8, const string&> WarSceneAIProcessor::_messageCallba
 NO_DESTROY vector<WarSceneAIProcessor*> WarSceneAIProcessor::s_processors;
 std::array<bool, 2> WarSceneAIProcessor::s_flagMovedThisTick{ false, false };
 
-WarSceneAIProcessor::WarSceneAIProcessor(const AIType type, AIManager& parentManager)
+WarSceneAIProcessor::WarSceneAIProcessor(const AIType type, AIManager& parentManager, const vector<WarSceneOrder>& orders)
     : AIProcessor(parentManager),
+      _orders(orders),
       _type(type)
 {
     _actionState.fill(false);
@@ -201,7 +202,7 @@ void WarSceneAIProcessor::initInternal() {
                   "current AI entity!");
 
     AITeam* currentTeam = _entity->getTeam();
-    AITeam* enemyTeam = _parentManager.getTeamByID(currentTeam->getEnemyTeamID(0));
+    AITeam* enemyTeam = _parentManager.getTeamByID(1 - currentTeam->teamID());
     const AITeam::TeamMap& teamAgents = currentTeam->getTeamMembers();
     const AITeam::TeamMap& enemyMembers = enemyTeam->getTeamMembers();
 
@@ -275,16 +276,16 @@ void WarSceneAIProcessor::applyDeath()
         g_flagContainer,
         _globalWorkingMemory._flags[1].value()->getGUID());
 
-    AITeam* enemyTeam = _parentManager.getTeamByID(currentTeam->getEnemyTeamID(0));
+    AITeam* enemyTeam = _parentManager.getTeamByID(1 - ownTeamID);
     const AITeam::TeamMap& teamAgents = currentTeam->getTeamMembers();
     const AITeam::TeamMap& enemyMembers = enemyTeam->getTeamMembers();
 
     for (const AITeam::TeamMap::value_type& member : teamAgents) {
-        _entity->sendMessage(*member.second, AIMsg::HAVE_DIED, hadFlag);
+        _entity->sendMessage(*member.second, to_base(AIMsg::HAVE_DIED), hadFlag);
     }
 
     for (const AITeam::TeamMap::value_type& enemy : enemyMembers) {
-        _entity->sendMessage(*enemy.second, AIMsg::HAVE_DIED, hadFlag);
+        _entity->sendMessage(*enemy.second, to_base(AIMsg::HAVE_DIED), hadFlag);
     }
 
     currentTeam->removeTeamMember(_entity);
@@ -312,7 +313,7 @@ void WarSceneAIProcessor::beginPlan(const GOAPGoal& currentGoal) {
         _localWorkingMemory._isFlagRetriever.value(false);
     }
     
-    if (static_cast<WarSceneOrder::WarOrder>(currentGoal.id()) == WarSceneOrder::WarOrder::RECOVER_FLAG)
+    if (static_cast<WarSceneOrder>(currentGoal.id()) == WarSceneOrder::RECOVER_FLAG)
     {
         _localWorkingMemory._isFlagRetriever.value(true);
         ++_pendingRetrieverDelta;
@@ -335,8 +336,7 @@ namespace
 }
 
 void WarSceneAIProcessor::requestOrders() {
-    const AITeam::OrderList& orders = _entity->getTeam()->requestOrders();
-    std::array<U8, to_base(WarSceneOrder::WarOrder::COUNT)> priority = { 0 };
+    std::array<U8, to_base(WarSceneOrder::COUNT)> priority = { 0 };
 
     resetActiveGoals();
     printWorkingMemory();
@@ -348,19 +348,17 @@ void WarSceneAIProcessor::requestOrders() {
     const bool atHome = atHomeBase();
     const bool nearEnemyF = nearEnemyFlag();
 
-    for (const AITeam::OrderPtr& order : orders) {
-        const WarSceneOrder::WarOrder orderID = static_cast<WarSceneOrder::WarOrder>(order->getID());
-
+    for (const WarSceneOrder order : _orders) {
         PriorityLevel priorityLevel = PriorityLevel::IGNORE_PRIORITY;
-        switch (orderID)
+        switch (order)
         {
-            case WarSceneOrder::WarOrder::CAPTURE_ENEMY_FLAG: {
+            case WarSceneOrder::CAPTURE_ENEMY_FLAG: {
                 if (_globalWorkingMemory._flagCarriers[ownTeamID].value() == nullptr) {
                     priorityLevel = PriorityLevel::MAX_PRIORITY;
                 }
             } break;
 
-            case WarSceneOrder::WarOrder::SCORE_ENEMY_FLAG: {
+            case WarSceneOrder::SCORE_ENEMY_FLAG: {
                 if (_localWorkingMemory._hasEnemyFlag.value() == true &&
                     _globalWorkingMemory._flagsAtBase[ownTeamID].value() == true) {
                     DIVIDE_ASSERT(_globalWorkingMemory._flagCarriers[ownTeamID].value()->getGUID() == _entity->getGUID());
@@ -368,7 +366,7 @@ void WarSceneAIProcessor::requestOrders() {
                 }
             } break;
 
-            case WarSceneOrder::WarOrder::IDLE: {
+            case WarSceneOrder::IDLE: {
                 priorityLevel = PriorityLevel::LOW_PRIORITY;
                 // If we have the enemy flag and the enemy has our flag,
                 // we MUST wait for someone else to retrieve it
@@ -380,7 +378,7 @@ void WarSceneAIProcessor::requestOrders() {
                 }
             } break;
 
-            case WarSceneOrder::WarOrder::KILL_ENEMY: {
+            case WarSceneOrder::KILL_ENEMY: {
                 if (_localWorkingMemory._currentTarget.value() != nullptr) {
                     priorityLevel = PriorityLevel::VERY_HIGH_PRIORITY;
                 }
@@ -389,7 +387,7 @@ void WarSceneAIProcessor::requestOrders() {
                 }
             } break;
 
-            case WarSceneOrder::WarOrder::PROTECT_FLAG_CARRIER: {
+            case WarSceneOrder::PROTECT_FLAG_CARRIER: {
                 if (_globalWorkingMemory._flagCarriers[ownTeamID].value() != nullptr &&
                     _localWorkingMemory._hasEnemyFlag.value() == false &&
                     !nearEnemyF) {
@@ -397,7 +395,7 @@ void WarSceneAIProcessor::requestOrders() {
                 }
             } break;
 
-            case WarSceneOrder::WarOrder::RECOVER_FLAG: {
+            case WarSceneOrder::RECOVER_FLAG: {
                 if (_globalWorkingMemory._flagCarriers[enemyTeamID].value() != nullptr &&
                     _globalWorkingMemory._flagRetrieverCount[ownTeamID].value() < 2) {
                     if (_localWorkingMemory._hasEnemyFlag.value() == false) {
@@ -407,12 +405,12 @@ void WarSceneAIProcessor::requestOrders() {
                     }
                 }
             } break;
-            case WarSceneOrder::WarOrder::COUNT:
+            case WarSceneOrder::COUNT:
                 break;
             default:
                 DIVIDE_UNEXPECTED_CALL();
         }
-        priority[order->getID()] = to_U8(priorityLevel);
+        priority[to_base(order)] = to_U8(priorityLevel);
     }
 
     for (GOAPGoal& goal : goalList()) {
@@ -560,7 +558,7 @@ bool WarSceneAIProcessor::postAction(ActionType type,
         case ActionType::RECOVER_FLAG: {
             PRINT("Recover flag action over");
             for (const AITeam::TeamMap::value_type& member : currentTeam->getTeamMembers()) {
-                _entity->sendMessage(*member.second, AIMsg::RETURNED_FLAG, _entity);
+                _entity->sendMessage(*member.second, to_base(AIMsg::RETURNED_FLAG), _entity);
             }
             _messageCallback(1, _entity->name());
         } break;
@@ -657,10 +655,10 @@ bool WarSceneAIProcessor::checkCurrentActionComplete(const GOAPAction& planStep)
 }
 
 void WarSceneAIProcessor::processMessage(AIEntity& sender,
-                                         const AIMsg msg,
+                                         const AIMessageID msg,
                                          const std::any& msg_content) {
     SceneGraphNode* senderNode(sender.getUnitRef()->getBoundNode());
-    switch (msg) {
+    switch (static_cast<AIMsg>(msg)) {
         case AIMsg::RETURNED_FLAG:
         case AIMsg::HAVE_FLAG: {
             invalidateCurrentPlan();
@@ -733,7 +731,7 @@ void WarSceneAIProcessor::postUpdate()
         NPC* targetNPC = _pendingDamageTarget->getUnitRef();
         const I32 HP = targetNPC->getAttribute(to_base(UnitAttributes::HEALTH_POINTS));
         targetNPC->setAttribute(to_base(UnitAttributes::HEALTH_POINTS), std::max(HP - _pendingDamage, 0));
-        _entity->sendMessage(*_pendingDamageTarget, AIMsg::ATTACK, 0);
+        _entity->sendMessage(*_pendingDamageTarget, to_base(AIMsg::ATTACK), 0);
         _pendingDamageTarget = nullptr;
         _pendingDamage = 0;
     }
@@ -799,12 +797,12 @@ void WarSceneAIProcessor::captureEnemyFlag()
     _globalWorkingMemory._flagCarriers[ownTeamID].value(_entity);
 
     for (const AITeam::TeamMap::value_type& member : currentTeam->getTeamMembers()) {
-        _entity->sendMessage(*member.second, AIMsg::HAVE_FLAG, _entity);
+        _entity->sendMessage(*member.second, to_base(AIMsg::HAVE_FLAG), _entity);
     }
 
-    const AITeam* const enemyTeam = _parentManager.getTeamByID(currentTeam->getEnemyTeamID(0));
+    const AITeam* const enemyTeam = _parentManager.getTeamByID(enemyTeamID);
     for (const AITeam::TeamMap::value_type& enemy : enemyTeam->getTeamMembers()) {
-        _entity->sendMessage(*enemy.second, AIMsg::ENEMY_HAS_FLAG, _entity);
+        _entity->sendMessage(*enemy.second, to_base(AIMsg::ENEMY_HAS_FLAG), _entity);
     }
     _messageCallback(0, _entity->name());
 }
@@ -821,7 +819,7 @@ void WarSceneAIProcessor::scoreEnemyFlag()
     s_flagMovedThisTick[enemyTeamID] = true;
 
     for (const AITeam::TeamMap::value_type& member : currentTeam->getTeamMembers()) {
-        _entity->sendMessage(*member.second, AIMsg::HAVE_SCORED, _entity);
+        _entity->sendMessage(*member.second, to_base(AIMsg::HAVE_SCORED), _entity);
     }
 
     _scoreCallback(to_U8(ownTeamID), _entity->name());
@@ -846,15 +844,15 @@ void WarSceneAIProcessor::returnOwnFlag()
     _globalWorkingMemory._flagsAtBase[teamID].value(true);
     s_flagMovedThisTick[teamID] = true;
 
-    const AITeam* const enemyTeam = _parentManager.getTeamByID(currentTeam->getEnemyTeamID(0));
+    const AITeam* const enemyTeam = _parentManager.getTeamByID(1 - teamID);
     for (const AITeam::TeamMap::value_type& member : currentTeam->getTeamMembers())
     {
-        _entity->sendMessage(*member.second, AIMsg::RETURNED_FLAG, teamID);
+        _entity->sendMessage(*member.second, to_base(AIMsg::RETURNED_FLAG), teamID);
     }
 
     for (const AITeam::TeamMap::value_type& enemy : enemyTeam->getTeamMembers())
     {
-        _entity->sendMessage(*enemy.second, AIMsg::RETURNED_FLAG, teamID);
+        _entity->sendMessage(*enemy.second, to_base(AIMsg::RETURNED_FLAG), teamID);
     }
 
     _messageCallback(1, _entity->name());
@@ -878,7 +876,7 @@ bool WarSceneAIProcessor::nearEnemyFlag() const
 void WarSceneAIProcessor::updatePositions()
 {
     AITeam* currentTeam = _entity->getTeam();
-    AITeam* enemyTeam = _parentManager.getTeamByID(currentTeam->getEnemyTeamID(0));
+    AITeam* enemyTeam = _parentManager.getTeamByID(1 - currentTeam->teamID());
 
     const bool atHome = atHomeBase();
     U32 teamID = currentTeam->teamID();

@@ -213,23 +213,4 @@ bool AITeam::removeTeamMember(AIEntity* entity) {
     return true;
 }
 
-bool AITeam::addEnemyTeam(const U32 enemyTeamID) {
-    if (findEnemyTeamEntry(enemyTeamID) == std::end(_enemyTeams)) {
-        LockGuard<SharedMutex> w_lock(_updateMutex);
-        _enemyTeams.push_back(enemyTeamID);
-        return true;
-    }
-    return false;
-}
-
-bool AITeam::removeEnemyTeam(const U32 enemyTeamID) {
-    const vector<U32>::iterator it = findEnemyTeamEntry(enemyTeamID);
-    if (it != end(_enemyTeams)) {
-        LockGuard<SharedMutex> w_lock(_updateMutex);
-        _enemyTeams.erase(it);
-        return true;
-    }
-    return false;
-}
-
 } // namespace Divide::AI
