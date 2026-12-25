@@ -130,12 +130,33 @@ namespace Divide
         struct SaveSceneParams
         {
             moodycamel::ConcurrentQueue<string> _messages; // Filled by the save task
-            SceneEntry _targetScene = {};
             string _saveMessage = "";
             U32 _saveElementCount = 0u;
             U32 _saveProgress = 0u;
             bool _closePopup = false;
         } g_saveSceneParams;
+
+        [[nodiscard]] const char* SceneCopyNameBlockedReason( const Project& project, const std::string_view name )
+        {
+            if ( name.empty() )
+            {
+                return "Scenes must be named!\n";
+            }
+            if ( name.find_first_of( "<>:\"/\\|?*" ) != std::string_view::npos || name.ends_with( '.' ) || name.ends_with( ' ' ) )
+            {
+                return "A scene name can't contain any of < > : \" / \\ | ? * or end with a dot or a space!\n";
+            }
+            if ( Util::CompareIgnoreCase( name, Config::DEFAULT_SCENE_NAME ) || Util::CompareIgnoreCase( name, "DefaultScene" ) )
+            {
+                return "This scene name is reserved! Try a different name.\n";
+            }
+            const ResourcePath target = Scene::GetSceneRootFolder( project ) / name;
+            if ( pathExists( target ) || fileExists( ResourcePath{ target.string() + ".xml" } ) )
+            {
+                return "A scene with this name already exists! Try a different name.\n";
+            }
+            return nullptr;
+        }
 
         const char* EdgeMethodName( const PreRenderBatch::EdgeDetectionMethod method ) noexcept
         {
@@ -321,19 +342,15 @@ namespace Divide
                         ImGui::CloseCurrentPopup();
                         _saveSceneAsPopup = false;
 
-                        SceneEntry newScene;
-                        newScene._name = buf;
-
-                        if ( newScene._name.empty() )
+                        if ( const char* reason = SceneCopyNameBlockedReason( *_context.kernel().projectManager()->activeProject(), buf ) )
                         {
-                            _errorMsg.append( "Scenes must be named!. \n" );
+                            _errorMsg.append( reason );
                         }
-                        else if ( !Util::CompareIgnoreCase( newScene._name.c_str(), Config::DEFAULT_SCENE_NAME ) )
+                        else
                         {
-                            _errorMsg.append( "Can't overwrite the default scene!. \n" );
+                            const SceneEntry copy{ ._name = buf };
+                            saveAndDrawModalPopup( &copy );
                         }
-
-                        saveAndDrawModalPopup( newScene );
                     }
 
                     ImGui::EndPopup();
@@ -608,9 +625,8 @@ namespace Divide
         }
     }
 
-    void MenuBar::saveAndDrawModalPopup( const SceneEntry& targetScene )
+    void MenuBar::saveAndDrawModalPopup( const SceneEntry* copy )
     {
-        g_saveSceneParams._targetScene = targetScene;
         g_saveSceneParams._saveMessage.clear();
         g_saveSceneParams._closePopup = false;
         g_saveSceneParams._saveProgress = 0u;
@@ -627,7 +643,8 @@ namespace Divide
             g_saveSceneParams._closePopup = true;
         };
 
-        _savePopup = Attorney::EditorGeneralWidget::saveSceneChanges( _context.editor(), messageCbk, closeDialog );
+        _savePopup = copy != nullptr ? _context.kernel().projectManager()->saveActiveSceneCopy( *copy, messageCbk, closeDialog )
+                                     : Attorney::EditorGeneralWidget::saveSceneChanges( _context.editor(), messageCbk, closeDialog );
         if ( _savePopup )
         {
             Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), s_messages[0], Time::SecondsToMilliseconds<F32>( 6 ), false );
@@ -1335,7 +1352,7 @@ namespace Divide
             {
                 if ( hasUnsavedElements && !isDefaultScene )
                 {
-                    saveAndDrawModalPopup( _context.kernel().projectManager()->activeProject()->getActiveScene()->entry() );
+                    saveAndDrawModalPopup();
                 }
                 _newScenePopup = true;
             }
@@ -1370,13 +1387,13 @@ namespace Divide
 
             if ( ImGui::MenuItem( modifierPressed ? (ICON_FK_FLOPPY_O" Save Scene (Forced)") : (ICON_FK_FLOPPY_O" Save Scene"), "", false, hasUnsavedElements || isDefaultScene || modifierPressed ) )
             {
-                if ( isDefaultScene && !modifierPressed )
+                if ( isDefaultScene )
                 {
                     _saveSceneAsPopup = true;
                 }
                 else
                 {
-                    saveAndDrawModalPopup( _context.kernel().projectManager()->activeProject()->getActiveScene()->entry() );
+                    saveAndDrawModalPopup();
                 }
             }
             if ( modifierPressed )
@@ -1384,7 +1401,7 @@ namespace Divide
                 Util::AddUnderLine();
             }
 
-            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As", "", false, !isDefaultScene ) )
+            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As" ) )
             {
                 _saveSceneAsPopup = true;
             }
@@ -1497,7 +1514,7 @@ namespace Divide
                     {
                         if ( hasUnsavedElements )
                         {
-                            saveAndDrawModalPopup( _context.kernel().projectManager()->activeProject()->getActiveScene()->entry() );
+                            saveAndDrawModalPopup();
                         }
                         Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), Util::StringFormat( "Exported game for [ {} ]!", platform ), Time::SecondsToMilliseconds<F32>( 3.0f ), false );
                         break;

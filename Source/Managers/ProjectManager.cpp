@@ -84,6 +84,26 @@ namespace Divide
                 AppendPreviewSubtree( children._data[i], cameraEye, nodesOut );
             }
         }
+
+        /// Scripts and other files that a save doesn't write come from the source folder. Never replaces a scene
+        [[nodiscard]] bool WriteSceneCopy( const ResourcePath& source, const ResourcePath& target, const XML::SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback )
+        {
+            const ResourcePath targetFile{ target.string() + ".xml" };
+            if ( pathExists( target ) || fileExists( targetFile ) )
+            {
+                return false;
+            }
+            if ( copyDirectory( source, target, true, false ) == FileError::NONE && XML::writeSnapshot( snapshot, msgCallback ) )
+            {
+                return true;
+            }
+
+            const FileError folderError = removeDirectory( target );
+            const FileError fileError = deleteFile( targetFile );
+            DIVIDE_UNUSED( folderError );
+            DIVIDE_UNUSED( fileError );
+            return false;
+        }
     }
 
     bool operator==( const SceneEntry& lhs, const SceneEntry& rhs ) noexcept
@@ -1528,9 +1548,9 @@ namespace Divide
         return ReplaceCurrentSave( path, copyFile( path, g_bakSaveFile, path, g_tempSaveFile, true ) == FileError::NONE );
     }
 
-    bool LoadSave::snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut )
+    bool LoadSave::snapshotSceneXML( const Scene* activeScene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut )
     {
-        return Attorney::SceneLoadSave::saveXML( activeScene, snapshotOut );
+        return Attorney::SceneLoadSave::saveXML( activeScene, sceneName, snapshotOut );
     }
 
     bool ProjectManager::saveActiveScene( bool toCache, const bool deferred, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
@@ -1562,52 +1582,88 @@ namespace Divide
             pool.wait( *_saveTask );
         }
 
-        struct SaveResult
-        {
-            DELEGATE<void, bool> _finishCallback;
-            bool                 _saved = false;
-        };
-        auto result = std::make_shared<SaveResult>();
-        result->_finishCallback = finishCallback;
-
         // Serialize here, on the calling thread; the task only writes the files.
+        const TaskPriority priority = deferred ? TaskPriority::HIGH : TaskPriority::REALTIME;
         if ( toCache )
         {
             auto saveData = std::make_shared<ByteBuffer>();
             const bool serialized = LoadSave::serializeSceneCache( activeScene, *saveData );
             const ResourcePath path = Scene::GetSceneDataPath( *activeScene, Paths::g_saveLocation );
-            _saveTask = CreateTask( nullptr,
-                                   [saveData, serialized, path, result]( const Task& /*parentTask*/ )
+            startSaveTask( priority, [saveData, serialized, path]()
             {
-                result->_saved = serialized && LoadSave::writeSceneCache( path, *saveData );
-            });
+                return serialized && LoadSave::writeSceneCache( path, *saveData );
+            }, finishCallback );
         }
         else
         {
             auto snapshot = std::make_shared<XML::SaveSnapshot>();
-            const bool snapshotted = LoadSave::snapshotSceneXML( activeScene, *snapshot );
+            const bool snapshotted = LoadSave::snapshotSceneXML( activeScene, activeScene->resourceName(), *snapshot );
             const string sceneName = activeScene->resourceName().c_str();
-            _saveTask = CreateTask( nullptr,
-                                   [snapshot, snapshotted, sceneName, msgCallback, result]( const Task& /*parentTask*/ )
+            startSaveTask( priority, [snapshot, snapshotted, sceneName, msgCallback]()
             {
-                result->_saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback );
+                const bool saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback );
                 Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_END" ), sceneName );
-            });
+                return saved;
+            }, finishCallback );
             // Edits in the last saved state belong to the files as they were before this save
             _autoSaveQueued = true;
         }
 
+        return true;
+    }
+
+    bool ProjectManager::saveActiveSceneCopy( const SceneEntry& copy, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( !parent().userDataEnabled() )
+        {
+            return false;
+        }
+
+        waitForSaveTask();
+
+        const Scene* activeScene = activeProject()->getActiveScene();
+        const ResourcePath source = Scene::GetSceneFullPath( *activeScene );
+        const ResourcePath target = Scene::GetSceneRootFolder( *activeProject() ) / copy._name;
+        auto snapshot = std::make_shared<XML::SaveSnapshot>();
+        const bool snapshotted = LoadSave::snapshotSceneXML( activeScene, copy._name, *snapshot );
+        startSaveTask( TaskPriority::HIGH, [snapshot, snapshotted, source, target, msgCallback]()
+        {
+            return snapshotted && WriteSceneCopy( source, target, *snapshot, msgCallback );
+        },
+        [this, copy, projectName = activeProject()->id()._name, finishCallback]( const bool saved )
+        {
+            if ( saved && activeProject() != nullptr && activeProject()->id()._name == projectName )
+            {
+                activeProject()->addSceneEntry( copy );
+            }
+            if ( finishCallback )
+            {
+                finishCallback( saved );
+            }
+        } );
+
+        return true;
+    }
+
+    void ProjectManager::startSaveTask( const TaskPriority priority, DELEGATE<bool>&& write, const DELEGATE<void, bool>& finishCallback )
+    {
+        auto saved = std::make_shared<bool>( false );
+        _saveTask = CreateTask( nullptr, [saved, write = MOV( write )]( const Task& /*parentTask*/ )
+        {
+            *saved = write();
+        } );
+
         TaskPool::Completion onFinished{};
         if ( finishCallback )
         {
-            onFinished = [result]()
+            onFinished = [saved, finishCallback]()
             {
-                result->_finishCallback( result->_saved );
+                finishCallback( *saved );
             };
         }
-        pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME, MOV( onFinished ) );
-
-        return true;
+        parent().platformContext().taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *_saveTask, priority, MOV( onFinished ) );
     }
 
     bool ProjectManager::networkUpdate( [[maybe_unused]] const U64 frameCount )

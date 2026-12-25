@@ -53,7 +53,7 @@ namespace Divide
         public:
         static bool loadScene( Scene* activeScene );
         // Reads live scene state, so call it on the main thread outside the scene update.
-        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut );
+        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut );
         // Reads live scene state, so call it on the main thread outside the scene update. Leaves dataOut empty when
         // the scene has saving disabled.
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
@@ -194,6 +194,7 @@ namespace Divide
         void drainSceneLoad();
 
         [[nodiscard]] inline const SceneEntries& getSceneEntries() const noexcept { return _sceneEntries; }
+        void addSceneEntry( const SceneEntry& scene ) { _sceneEntries.push_back( scene ); }
         [[nodiscard]] inline const ProjectStartupSceneConfig& startupSceneConfig() const noexcept { return _startupSceneConfig; }
 
         [[nodiscard]] inline ProjectManager& parent() noexcept { return _parentManager; }
@@ -300,6 +301,8 @@ namespace Divide
 
         /// msgCallback runs on the thread that writes the files, finishCallback on the main thread
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
+        /// Writes the open scene with its unsaved edits as a new scene of the project. The open scene stays open and unsaved
+        [[nodiscard]] bool saveActiveSceneCopy( const SceneEntry& copy, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
 
         [[nodiscard]] AI::Navigation::DivideRecast* recast() const noexcept
         {
@@ -379,6 +382,7 @@ namespace Divide
     private:
         /// Null while the startup scene is still loading or no project is active. Event listeners reachable from the SDL pump must use this.
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
+        void startSaveTask( TaskPriority priority, DELEGATE<bool>&& write, const DELEGATE<void, bool>& finishCallback );
 
     private:
         bool _init = false;
