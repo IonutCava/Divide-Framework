@@ -42,7 +42,6 @@ void main() {
     }
 
     const NodeTransformData nodeData = fetchInputData();
-    VAR._SelectionFlag = dvd_SelectionFlag(nodeData);
     _instanceID = GRASS_METADATA_TINT(uint(data.data.y));
     float scale = data.positionAndScale.w * Saturate(data.data.z);
 

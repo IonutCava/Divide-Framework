@@ -384,16 +384,7 @@ namespace Divide
             rebuildDrawCommands( true );
         }
 
-        const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-        SharedLock<SharedMutex> r_lock( children._lock );
-        const U32 childCount = children._count;
-        for ( U32 i = 0u; i < childCount; ++i )
-        {
-            if ( children._data[i]->HasComponents( ComponentType::RENDERING ) )
-            {
-                children._data[i]->get<RenderingComponent>()->rebuildMaterial();
-            }
-        }
+        ForEachChildRenderable( *_parentSGN, []( RenderingComponent& child ) { child.rebuildMaterial(); } );
     }
 
     void RenderingComponent::setIndexBufferElementOffset(const size_t indexOffset) noexcept
@@ -1025,11 +1016,15 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut )
+    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* const pipelineOverride )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
-        bufferInOut.add( pkg->pipelineCmd() );
+        GFX::BindPipelineCommand* pipelineCmd = bufferInOut.add( pkg->pipelineCmd() );
+        if ( pipelineOverride != nullptr )
+        {
+            pipelineCmd->_pipeline = pipelineOverride;
+        }
         bufferInOut.add( pkg->descriptorSetCmd() );
 
         // The command runs after every local player's pass is recorded, and each pass prepares this package again,
