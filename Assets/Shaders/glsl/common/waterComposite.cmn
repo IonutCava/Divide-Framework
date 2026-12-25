@@ -8,6 +8,16 @@
 #define WATER_FRESNEL(COS_THETA) (WATER_FRESNEL_F0 + (1.f - WATER_FRESNEL_F0) * WATER_POWER5(1.f - (COS_THETA)))
 #define WATER_WAVE_OFFSET(WAVE_NORMAL, SURFACE_NORMAL, NOISE_FACTOR) \
     (((WAVE_NORMAL) - (SURFACE_NORMAL)) * (NOISE_FACTOR))
+#ifndef WATER_MIN
+#define WATER_MIN(A, B) min((A), (B))
+#endif
+#define WATER_WAVE_RELIEF 0.032f // Height range of the two summed wave layers, as a fraction of a texture tile
+#define WATER_WAVE_MAX_SHIFT 0.16f // Longest horizontal march through the waves, in texture tiles
+// The relief to march, in texture tiles: less near the horizon, where the march is longest, and near the surface, so that it starts in front of the eye
+#define WATER_WAVE_DEPTH(HEIGHT_SCALE, FACING, EYE_HEIGHT) \
+    WATER_MIN(WATER_WAVE_RELIEF * (HEIGHT_SCALE), WATER_MIN(WATER_WAVE_MAX_SHIFT * (FACING), (EYE_HEIGHT)))
+// Flattens the waves as a pixel, measured in texture tiles, grows to the size of a crest
+#define WATER_WAVE_FADE(PIXEL_SIZE) (1.f - WATER_SMOOTHSTEP(0.01f, 0.04f, (PIXEL_SIZE)))
 #define WATER_COMPOSITE(REFRACTION, REFLECTION, FRESNEL) \
     ((REFRACTION) * (1.f - (FRESNEL)) + (REFLECTION) * (FRESNEL))
 
