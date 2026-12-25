@@ -1,0 +1,186 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "Rico Cilliers (Poly Haven), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "Rico Cilliers (Poly Haven)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://polyhaven.com/a/dry_branches_medium_01",
+   "changes": "Branch a of the set, simplified, scaled to a 2.6 m limb and laid on the ground."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "fallen_branch_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "fallen_branch_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "dry_branches",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "dry_branches_baseColor.jpg"
+  },
+  {
+   "uri": "dry_branches_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "dry_branches_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 694,
+   "type": "VEC3",
+   "min": [
+    -0.3879103660583496,
+    -0.03999999910593033,
+    -1.2999999523162842
+   ],
+   "max": [
+    0.3879103660583496,
+    0.5163007378578186,
+    1.2999999523162842
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 694,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 694,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 694,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 2700,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 8328,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 8328,
+   "byteLength": 8328,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 16656,
+   "byteLength": 11104,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 27760,
+   "byteLength": 5552,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 33312,
+   "byteLength": 5400,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 38712,
+   "uri": "fallen_branch_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}
