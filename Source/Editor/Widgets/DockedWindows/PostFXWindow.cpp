@@ -153,10 +153,10 @@ namespace
         ImGui::EndDisabled();
 
         ImGui::SeparatorText( "Colour grading overrides" );
-        const auto overrideValue = [&beginOverride]( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
+        const auto overrideValue = []( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
         {
             ImGui::PushID( label );
-            beginOverride( label, field, fallback );
+            BeginSceneOverride( label, field, fallback );
             F32 value = field.value_or( fallback );
             if ( ClampedSlider( "##value", value, min, max ) )
             {
@@ -165,10 +165,10 @@ namespace
             ImGui::EndDisabled();
             ImGui::PopID();
         };
-        const auto overrideColour = [&beginOverride]( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
+        const auto overrideColour = []( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
         {
             ImGui::PushID( label );
-            beginOverride( label, field, fallback );
+            BeginSceneOverride( label, field, fallback );
             float3 value = field.value_or( fallback );
             if ( ClampedSlider( "##value", value, min, max ) )
             {

@@ -566,7 +566,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.
     std::atomic_bool _appliedWindAnimation{ true };
     /// One bit per tree species whose mesh has already been reported as having no height above its root.
-    std::atomic<U8> _flatTreeMeshesReported{ 0u };
+    std::atomic<U16> _flatTreeMeshesReported{ 0u };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
     GrassLayerBends _grassLayerBend{};
