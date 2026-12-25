@@ -2,6 +2,7 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/RenderPassExecutor.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Core/Memory/Headers/AllocationTracker.h"
 #include "Headers/RenderQueue.h"
 
@@ -2063,6 +2064,10 @@ namespace Divide
         {
             _lightDataBinding = Attorney::ProjectManagerRenderPass::prepareLightData( _parent.parent().projectManager().get(), params._stagePass, camSnapshot, memCmdInOut );
         }
+        else
+        {
+            _lightDataBinding = {};
+        }
         doCustomPass( playerIdx, camSnapshot, camera->getFrustum(), params, _lightDataBinding, bufferInOut, memCmdInOut, false );
     }
 
@@ -2147,7 +2152,12 @@ namespace Divide
         else
         {
             const Memory::ScopedAllocationTag visibilityTag{ Memory::AllocationPhase::VISIBILITY };
-            Attorney::ProjectManagerRenderPass::findNode( _parent.parent().projectManager().get(), camSnapshot._eye, params._singleNodeRenderGUID, params._singleNodeIncludeSky, _visibleNodesCache );
+            Attorney::ProjectManagerRenderPass::FindNode( _parent.parent().projectManager().get(), //mgr
+                                                          camSnapshot._eye,                        //cameraEye
+                                                          params._singleNodeRenderGUID,            //nodeGUID
+                                                          params._singleNodeRoot,                  //detachedRoot
+                                                          params._singleNodeIncludeSky,            //includeSky
+                                                          _visibleNodesCache );                    //nodesOut
         }
 
         const bool drawTranslucents = (params._drawMask & to_U8( 1 << to_base( RenderPassParams::Flags::DRAW_TRANSLUCENT_NODES))) && _stage != RenderStage::SHADOW;
@@ -2257,7 +2267,15 @@ namespace Divide
 #   pragma endregion
 
 #   pragma region LIGHT_PASS
-        _context.getRenderer().prepareLighting( _stage, { 0, 0, target->getWidth(), target->getHeight() }, camSnapshot, _lightDataBinding, bufferInOut, independentView );
+        if ( FeaturesForStage( _stage )._sceneLighting )
+        {
+            _context.getRenderer().prepareLighting( _stage,                                            //stage
+                                                    { 0, 0, target->getWidth(), target->getHeight() }, //viewport
+                                                    camSnapshot,                                       //cameraSnapshot
+                                                    _lightDataBinding,                                 //lightData
+                                                    bufferInOut,                                       //bufferInOut
+                                                    independentView );                                 //independentView
+        }
 #   pragma endregion
 
 #   pragma region MAIN_PASS

@@ -802,6 +802,17 @@ namespace Import
         return success;
     }
 
+    ResourceDescriptor<SubMesh> Import::SubMeshDescriptor( const SubMeshData& data,
+                                                           const U64 ownerHash,
+                                                           const U8 boneCount )
+    {
+        ResourceDescriptor<SubMesh> descriptor( data.name().c_str() );
+        // Submeshes hold a pointer to their owner's geometry. Keep the entire owner hash in the cache key.
+        descriptor.ID( to_U32( ownerHash >> 32u ) );
+        descriptor.data( { boneCount, data._index, to_U32( ownerHash & U32_MAX ) } );
+        return descriptor;
+    }
+
     bool MeshImporter::loadAnimations( PlatformContext& context, SceneAnimator& animator, Import::ImportData& data )
     {
         if ( !data._animationCache.bufferEmpty() )
@@ -956,18 +967,10 @@ namespace Import
                                                                             ? SkinningMode::DUAL_QUAT
                                                                             : SkinningMode::MATRIX;
             
-            ResourceDescriptor<SubMesh> subMeshDescriptor( subMeshData.name().c_str() );
-            // Submesh names repeat between models: the model file makes the resource unique.
-            subMeshDescriptor.assetLocation( mesh->assetLocation() );
-            subMeshDescriptor.assetName( mesh->assetName() );
-            subMeshDescriptor.data(
-            { 
-                boneCount,
-                subMeshData._index, 
-                0u
-            });
-
-            Handle<SubMesh> tempSubMeshHandle = CreateResource(subMeshDescriptor );
+            const auto descriptor = Import::SubMeshDescriptor( subMeshData,
+                                                               mesh->descriptorHash(),
+                                                               to_U8( boneCount ) );
+            Handle<SubMesh> tempSubMeshHandle = CreateResource( descriptor );
 
             SubMesh* tempSubMesh = Get(tempSubMeshHandle);
             // it may already be loaded

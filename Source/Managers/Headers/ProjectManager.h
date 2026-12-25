@@ -274,7 +274,11 @@ namespace Divide
         void               onSelectionPruned( Scene& scene, PlayerIndex idx );
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
-        void findNode( const float3& cameraEye, const I64 nodeGUID, bool includeSky, VisibleNodeList<>& nodesOut );
+        void findNode( const float3& cameraEye,
+                       I64 nodeGUID,
+                       SceneGraphNode* detachedRoot,
+                       bool includeSky,
+                       VisibleNodeList<>& nodesOut );
         /// init default culling values like max cull distance and other scene related states
         void initDefaultCullValues( RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept;
         void getSortedReflectiveNodes( const Camera* camera, bool inView, VisibleNodeList<>& nodesOut ) const;
@@ -620,9 +624,18 @@ namespace Divide
                 mgr->cullSceneGraph( cullParams, cullFlags, nodesOut );
             }
 
-            static void findNode( Divide::ProjectManager* mgr, const float3& cameraEye, const I64 nodeGUID, const bool includeSky, VisibleNodeList<>& nodesOut )
+            static void FindNode( Divide::ProjectManager* const mgr,
+                                  const float3& cameraEye,
+                                  const I64 nodeGUID,
+                                  SceneGraphNode* const detachedRoot,
+                                  const bool includeSky,
+                                  VisibleNodeList<>& nodesOut )
             {
-                mgr->findNode( cameraEye, nodeGUID, includeSky, nodesOut );
+                mgr->findNode( cameraEye,
+                               nodeGUID,
+                               detachedRoot,
+                               includeSky,
+                               nodesOut );
             }
 
             static void initDefaultCullValues( Divide::ProjectManager* mgr, const RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept

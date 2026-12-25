@@ -873,6 +873,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
+                              Rendering/RenderPass/Headers/PassFeatures.h
                               Rendering/RenderPass/Headers/RenderPass.h
                               Rendering/RenderPass/Headers/RenderPassCuller.h
                               Rendering/RenderPass/Headers/RenderPassExecutor.h

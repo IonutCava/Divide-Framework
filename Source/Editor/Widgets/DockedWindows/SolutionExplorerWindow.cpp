@@ -230,11 +230,6 @@ namespace Divide {
                                         // | ImGuiTreeNodeFlags_OpenOnDoubleClick;
             const bool wasSelected = secondaryView ? _tempParentGUID == sgn->getGUID() : sgn->hasFlag(SceneGraphNode::Flags::SELECTED);
 
-        if (sgn->hasFlag(SceneGraphNode::Flags::SELECTED))
-        {
-            Attorney::EditorGeneralWidget::setPreviewNode(_parent, sgn);
-        }
-
         if (open) {
             node_flags |= ImGuiTreeNodeFlags_DefaultOpen;
         }
@@ -362,7 +357,6 @@ namespace Divide {
             return;
         }
 
-        Attorney::EditorGeneralWidget::setPreviewNode(_parent, nullptr);
         drawHierarchy(projectManager, activeScene, sceneValid);
 
         drawRemoveNodeDialog();

@@ -195,6 +195,49 @@ namespace Divide
         std::array<bool, 256> _forwarded{};
     };
 
+    class PreviewMouseRouting
+    {
+    public:
+        [[nodiscard]] bool route( Input::MouseButton button,
+                                  bool pressed,
+                                  bool overPreview,
+                                  bool locked      = false,
+                                  U32  deviceIndex = 0u ) noexcept;
+
+        [[nodiscard]] bool owns( Input::MouseButton button, U32 deviceIndex = 0u ) const noexcept;
+
+        [[nodiscard]] bool ownsAnyDevice( Input::MouseButton button ) const noexcept;
+
+        [[nodiscard]] bool ownsMotion( U32 deviceIndex ) const noexcept;
+
+        [[nodiscard]] bool anyOwned() const noexcept;
+
+        void cancel() noexcept;
+
+    private:
+        struct DeviceState
+        {
+            U32 _deviceIndex{ 0u };
+            U8 _owned{ 0u };
+            U8 _cancelled{ 0u };
+            bool _active{ false };
+        };
+
+        [[nodiscard]] DeviceState* findDevice( U32 deviceIndex ) noexcept;
+
+        [[nodiscard]] const DeviceState* findDevice( U32 deviceIndex ) const noexcept;
+
+        [[nodiscard]] DeviceState* allocateDevice( U32 deviceIndex ) noexcept;
+
+        [[nodiscard]] static constexpr U8 Bit( const Input::MouseButton button ) noexcept
+        {
+            static_assert( to_base( Input::MouseButton::COUNT ) <= 8u, "One bit per mouse button in a U8" );
+            return to_base( button ) < to_base( Input::MouseButton::COUNT ) ? to_U8( 1u << to_base( button ) ) : U8{ 0u };
+        }
+
+        std::array<DeviceState, 8> _devices{};
+    };
+
     namespace Attorney
     {
         class EditorGizmo;
@@ -330,9 +373,7 @@ namespace Divide
         struct FocusedWindowState
         {
             bool _focusedScenePreview{ false };
-            bool _focusedNodePreview{ false };
             bool _hoveredScenePreview{ false };
-            bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
             ImVec2 _scaledMousePos{ 0.f, 0.f };
         };
@@ -355,8 +396,9 @@ namespace Divide
         void toggle( bool state );
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
-        void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
+        void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes );
         void onChangeScene( Scene* newScene );
+        void onUnloadActiveScene();
         void onNodeReparented( const SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
@@ -399,6 +441,8 @@ namespace Divide
         [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
         [[nodiscard]] bool onMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
+        [[nodiscard]] bool routeIsolatedMouseButton( const Input::MouseButtonEvent& event, bool locked );
+        void releaseIsolatedMouseButtons();
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
@@ -447,6 +491,7 @@ namespace Divide
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
+        [[nodiscard]] bool isOverNodePreview( ImVec2 globalMousePos, const DisplayWindow* source ) const;
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
@@ -462,6 +507,7 @@ namespace Divide
         void renderModelSpawnModal();
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
+        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept;
         PROPERTY_R_IW( bool, running, false );
         PROPERTY_R_IW( bool, unsavedSceneChanges, false );
         PROPERTY_R_IW( FocusedWindowState, windowFocusState );
@@ -474,7 +520,6 @@ namespace Divide
         PROPERTY_R( F32, infiniteGridAxisWidth, 2.f );
         PROPERTY_R( F32, infiniteGridScale, 1.f );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
-        /// Draw the scene's sky behind the previewed node. When off, nodePreviewBGColour fills the background instead.
         PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
@@ -523,7 +568,8 @@ namespace Divide
         void initBasicImGUIState(ImGuiIO& io, ImGuiPlatformIO& platform_io, bool enableViewportSupport, string& clipboardStringBuffer) noexcept;
 
     protected:
-        SceneGraphNode* _previewNode{ nullptr };
+        I64 _framedPreviewGUID{ -1 };
+        bool _previewLayoutInitialized{ false };
 
     private:
         Time::ProfileTimer& _editorUpdateTimer;
@@ -572,6 +618,7 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         EditorKeyRouting _keyRouting{};
+        PreviewMouseRouting _previewMouse{};
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
@@ -686,19 +733,9 @@ namespace Divide
                 return editor._activeSceneUndoGUID;
             }
 
-            static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewBGColour;
-            }
-
             [[nodiscard]] static const Camera* effectiveSceneViewCamera( const Editor& editor ) noexcept
             {
                 return editor.effectiveSceneViewCamera();
-            }
-
-            static bool& nodePreviewRenderSky( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewRenderSky;
             }
 
             friend class Divide::SceneViewWindow;

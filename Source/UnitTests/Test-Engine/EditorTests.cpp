@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Core/Headers/Application.h"
@@ -12,8 +13,10 @@
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
-#include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
+#include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
+#include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
 #include <charconv>
@@ -21,6 +24,26 @@
 
 namespace Divide
 {
+    TEST_CASE( "Node Preview excludes scene lighting inputs without changing other stages",
+               "[editor][render]" )
+    {
+        const PassFeatures preview = FeaturesForStage( RenderStage::NODE_PREVIEW );
+        CHECK_FALSE( preview._sceneLighting );
+        for ( const std::string_view define : { "NODE_PREVIEW_STUDIO", "NO_FOG", "NO_DECALS", "NO_SSAO",
+                                               "NO_SSR", "DISABLE_WORLD_AO", "DISABLE_SHADOW_MAPPING" } )
+        {
+            CAPTURE( define );
+            CHECK( std::ranges::find( preview._materialDefines,
+                                      define ) != preview._materialDefines.end() );
+        }
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::SHADOW } )
+        {
+            CAPTURE( stage );
+            CHECK( FeaturesForStage( stage )._sceneLighting );
+            CHECK( FeaturesForStage( stage )._materialDefines.empty() );
+        }
+    }
+
     TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();
@@ -663,6 +686,83 @@ namespace Divide
         CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
     }
 
+    TEST_CASE( "Node Preview isolates every button from scene bindings, including during a drag lock", "[editor][input][selection]" )
+    {
+        const bool locked = GENERATE( false, true );
+        for ( U8 i = 0u; i < to_base( Input::MouseButton::COUNT ); ++i )
+        {
+            const Input::MouseButton button = static_cast<Input::MouseButton>( i );
+            CAPTURE( i, locked );
+            PreviewMouseRouting routing;
+
+            CHECK( routing.route( button, true, true, locked ) );
+            CHECK( routing.owns( button ) == !locked );
+            CHECK( routing.route( button, false, false, !locked ) );
+            CHECK_FALSE( routing.anyOwned() );
+
+            CHECK_FALSE( routing.route( button, true, false, locked ) );
+            CHECK_FALSE( routing.route( button, false, true, locked ) );
+        }
+    }
+
+    TEST_CASE( "Node Preview drag-out and focus loss cannot turn a button release into a scene click", "[editor][input][selection]" )
+    {
+        using enum Input::MouseButton;
+        PreviewMouseRouting routing;
+        REQUIRE( routing.route( MB_Right, true, true ) );
+        CHECK( routing.route( MB_Left, true, false ) );
+        CHECK_FALSE( routing.owns( MB_Left ) );
+        CHECK( routing.route( MB_Left, false, false ) );
+        CHECK( routing.owns( MB_Right ) );
+        routing.cancel();
+        CHECK_FALSE( routing.anyOwned() );
+        CHECK( routing.route( MB_Right, false, false ) );
+
+        REQUIRE( routing.route( MB_Left, true, true ) );
+        routing.cancel();
+        CHECK_FALSE( routing.route( MB_Left, true, false ) );
+        CHECK_FALSE( routing.route( MB_Left, false, false ) );
+    }
+
+    TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )
+    {
+        Camera camera{ "preview-input-camera-test", Camera::Mode::ORBIT };
+        camera.setProjection( 60.f, 1.f, float2{ 0.1f, 1000.f } );
+        camera.lookAt( float3{ 2.f, 3.f, 8.f }, VECTOR3_ZERO, WORLD_Y_AXIS );
+        const float3 centre{ -7.f, 4.f, 2.f };
+        NodePreviewWindow::UpdateCamera( camera, centre, 2.f, true );
+        const F32    radius  = camera.curRadius();
+        const float3 forward = camera.viewMatrix().getForwardDirection();
+
+        const auto checkOrbit = [&camera, &centre, radius]( const F32 xRel, const F32 yRel )
+        {
+            CAPTURE( xRel, yRel );
+            NodePreviewWindow::OrbitCamera( camera, xRel, yRel );
+            // The rotation must be applied before the eye is placed, or the subject drifts off-centre
+            NodePreviewWindow::UpdateCamera( camera, centre, 2.f, false );
+            const float4 target = camera.viewMatrix() * float4{ centre.x, centre.y, centre.z, 1.f };
+            CHECK( std::abs( target.x ) < 0.001f );
+            CHECK( std::abs( target.y ) < 0.001f );
+            CHECK( target.z == Catch::Approx( -radius ).margin( 0.001f ) );
+            CHECK( camera.curRadius() == radius );
+        };
+
+        checkOrbit( 24.f, 0.f );
+        const float3 afterYaw = camera.viewMatrix().getForwardDirection();
+        CHECK( afterYaw != forward );
+        checkOrbit( 0.f, 12.f );
+        CHECK( camera.viewMatrix().getForwardDirection() != afterYaw );
+        const F32 before = camera.curRadius();
+        NodePreviewWindow::ZoomCamera( camera, 1 );
+        CHECK( camera.curRadius() < before );
+        NodePreviewWindow::ZoomCamera( camera, -3 );
+        CHECK( camera.curRadius() > before );
+        NodePreviewWindow::ZoomCamera( camera, 10000 );
+        CHECK( camera.curRadius() == camera.minRadius() );
+        NodePreviewWindow::ZoomCamera( camera, -10000 );
+        CHECK( camera.curRadius() == camera.maxRadius() );
+    }
+
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
     {
         EditorKeyRouting routing;
@@ -684,6 +784,38 @@ namespace Divide
         CHECK( routing.forwardedPress(key) );
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
+    }
+
+    TEST_CASE( "Node Preview mouse routing keys ownership by input device", "[editor][input][selection]" )
+    {
+        using enum Input::MouseButton;
+        PreviewMouseRouting routing;
+        constexpr U32 DEVICE_A = 0u;
+        constexpr U32 DEVICE_B = 1u;
+
+        REQUIRE( routing.route( MB_Left, true, true, false, DEVICE_A ) );
+        CHECK( routing.owns( MB_Left, DEVICE_A ) );
+        CHECK_FALSE( routing.owns( MB_Left, DEVICE_B ) );
+        CHECK( routing.ownsAnyDevice( MB_Left ) );
+
+        CHECK_FALSE( routing.route( MB_Left, true, false, false, DEVICE_B ) );
+        CHECK_FALSE( routing.route( MB_Left, false, false, false, DEVICE_B ) );
+        CHECK( routing.owns( MB_Left, DEVICE_A ) );
+
+        REQUIRE( routing.route( MB_Right, true, true, false, DEVICE_B ) );
+        CHECK( routing.owns( MB_Right, DEVICE_B ) );
+        CHECK( routing.ownsMotion( DEVICE_B ) );
+        CHECK_FALSE( routing.ownsMotion( 42u ) );
+        REQUIRE( routing.route( MB_Right, true, true, false, DEVICE_A ) );
+        REQUIRE( routing.route( MB_Right, false, false, false, DEVICE_A ) );
+        CHECK( routing.ownsAnyDevice( MB_Right ) );
+        CHECK_FALSE( routing.owns( MB_Right, DEVICE_A ) );
+        CHECK( routing.ownsAnyDevice( MB_Right ) );
+
+        routing.cancel();
+        CHECK_FALSE( routing.anyOwned() );
+        CHECK( routing.route( MB_Left, false, false, false, DEVICE_A ) );
+        CHECK( routing.route( MB_Right, false, false, false, DEVICE_B ) );
     }
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )

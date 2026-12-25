@@ -3,6 +3,12 @@
 #ifndef _IMAGE_BASED_LIGHTING_FRAG_
 #define _IMAGE_BASED_LIGHTING_FRAG_
 
+#if defined(NODE_PREVIEW_STUDIO)
+#undef NO_REFLECTIONS
+#undef NO_IBL
+#undef NO_ENV_MAPPING
+#endif
+
 #if defined(NO_POST_FX)
 #if !defined(NO_SSAO)
 #define NO_SSAO
@@ -29,6 +35,7 @@
 #include "shadowMapping.frag"
 #include "iblComposition.cmn"
 
+#if !defined(NODE_PREVIEW_STUDIO)
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, ENV_PREFILTERED) uniform samplerCubeArray texEnvPrefiltered;
@@ -47,6 +54,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, PROBE_DATA, std140) uniform dvd_ProbeB
 {
     ProbeData dvd_Probes[GLOBAL_PROBE_COUNT];
 };
+#endif
 
 struct IBLGradients
 {
@@ -86,6 +94,7 @@ vec3 GetSpecularDominantDir(in vec3 normal, in vec3 reflection, in float roughne
     return mix(normal, reflection, lerpFactor);
 }
 
+#if !defined(NODE_PREVIEW_STUDIO)
 vec3 GetCubeReflectionDirection(in vec3 viewDirectionWV, in vec3 normalWV, in vec3 positionW, in uint probeID, in float roughness)
 {
     const vec3 reflectionWV = reflect(-viewDirectionWV, normalWV);
@@ -110,6 +119,7 @@ vec3 GetCubeReflectionDirection(in vec3 viewDirectionWV, in vec3 normalWV, in ve
 
     return normalize(mat3(dvd_InverseViewMatrix) * reflectionWV);
 }
+#endif
 
 // SSR rays belong to the opaque depth/normal surface, not overlapping transparent or alpha-tested fragments.
 #if defined(NO_SSR) || defined(NO_IBL) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
@@ -149,10 +159,12 @@ float getIndirectOcclusion(in PBRMaterial material)
 }
 
 // Flat stand-in for bounced light where no probe data applies. It must not be added on top of probe lighting.
+#if !defined(NODE_PREVIEW_STUDIO)
 vec3 getIBLAmbient(in PBRMaterial material)
 {
     return dvd_AmbientColour.rgb * material._diffuseColour * getIndirectOcclusion(material);
 }
+#endif
 
 #if defined(SHADING_MODE_FLAT)
 
@@ -160,19 +172,66 @@ vec3 getIBLAmbient(in PBRMaterial material)
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) vec3(0.f)
 
 #elif !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
+#if !defined(NODE_PREVIEW_STUDIO)
 vec4 getReflectionLookup(in float roughness, in vec3 viewDirectionWV, in vec3 normalWV, in vec3 positionW, in uint probeID)
 {
     return vec4(GetCubeReflectionDirection(viewDirectionWV, normalWV, positionW, probeID, roughness), float(probeID));
 }
+#endif
 
+#if defined(NODE_PREVIEW_STUDIO)
+vec3 studioSoftBox( in vec2 uv, in vec2 centre, in vec2 halfSize, in float blur, in vec3 colour )
+{
+    const vec2  edge          = abs( uv - centre ) - halfSize;
+    const float distanceToBox = length( max( edge, vec2( 0.f ) ) ) + min( max( edge.x, edge.y ), 0.f );
+    return colour * ( 1.f - smoothstep( -blur, blur, distanceToBox ) );
+}
+
+vec3 studioEnvironment( in vec3 direction, in float roughness )
+{
+    const vec3  d        = normalize( direction );
+    const vec2  uv       = vec2( atan( d.x, d.z ) / ( 2.f * M_PI ) + 0.5f, asin( clamp( d.y, -1.f, 1.f ) ) / M_PI + 0.5f );
+    const float blur     = 0.012f + roughness * 0.16f;
+    vec3        radiance = mix( vec3( 0.075f, 0.09f, 0.12f ), vec3( 0.42f, 0.49f, 0.60f ), smoothstep( -0.35f, 0.72f, d.y ) );
+    radiance += studioSoftBox( uv, vec2( 0.35f, 0.67f ), vec2( 0.16f, 0.055f ), blur, vec3( 4.0f, 3.65f, 3.15f ) );
+    radiance += studioSoftBox( uv, vec2( 0.76f, 0.52f ), vec2( 0.075f, 0.19f ), blur, vec3( 2.1f, 2.65f, 3.5f ) );
+    radiance += studioSoftBox( uv, vec2( 0.08f, 0.43f ), vec2( 0.035f, 0.12f ), blur, vec3( 1.5f, 1.65f, 1.9f ) );
+    return radiance;
+}
+#endif
+
+#if !defined(NODE_PREVIEW_STUDIO)
 // Only the sky light is hidden by overhead geometry. Local probes capture their own surroundings.
 float getSkyVisibility(in uint probeID, in vec4 positionDx, in vec4 positionDy)
 {
     return probeID == SKY_LIGHT_LAYER_IDX ? getWorldAO(positionDx, positionDy) : 1.f;
 }
+#endif
 
 #if defined(SHADING_MODE_PBR)
 
+#if defined(NODE_PREVIEW_STUDIO)
+vec3 ApplyIBL( in PBRMaterial material,
+               in vec3 viewDirectionWV,
+               in vec3 normalWV,
+               in float NdotV,
+               in vec3 positionW,
+               in uint probeID,
+               in vec4 positionDx,
+               in vec4 positionDy,
+               in IBLGradients gradients )
+{
+    const float occlusion           = getIndirectOcclusion( material );
+    const vec3  normalW             = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
+    const vec3  reflectionDirection = normalize( mat3( dvd_InverseViewMatrix ) * GetSpecularDominantDir( normalWV, reflect( -viewDirectionWV, normalWV ), material._roughness ) );
+    const vec3  irradiance          = mix( vec3( 0.12f, 0.13f, 0.15f ), vec3( 0.42f, 0.46f, 0.52f ), Saturate( normalW.y * 0.5f + 0.5f ) );
+    const vec3  reflectedRadiance   = studioEnvironment( reflectionDirection, material._roughness );
+    const vec3  fresnel             = computeFresnelSchlickRoughness( NdotV, material._F0, material._F90, material._roughness );
+    const vec3  diffuse             = material._diffuseColour * irradiance;
+    const vec3  specular            = reflectedRadiance * fresnel;
+    return ( diffuse + specular ) * occlusion;
+}
+#else
 vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV, in float NdotV, in vec3 positionW,
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
@@ -201,12 +260,20 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const vec3 fresnel = computeFresnelSchlickRoughness(NdotV, material._F0, material._F90, material._roughness);
     return combineIBL(material._diffuseColour, material._F0, material._F90, fresnel, envBRDF, irradiance, reflectedRadiance, occlusion);
 }
+#endif
 
 #else //SHADING_MODE_PBR
 
 vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV, in float NdotV, in vec3 positionW,
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
+#if defined(NODE_PREVIEW_STUDIO)
+    const vec3 normalW             = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
+    const vec3 reflectionDirection = normalize( mat3( dvd_InverseViewMatrix ) * reflect( -viewDirectionWV, normalWV ) );
+    const vec3 irradiance          = mix( vec3( 0.12f, 0.13f, 0.15f ), vec3( 0.42f, 0.46f, 0.52f ), Saturate( normalW.y * 0.5f + 0.5f ) );
+    const vec3 specular            = studioEnvironment( reflectionDirection, material._roughness ) * material._F0;
+    return ( material._diffuseColour * irradiance + specular ) * getIndirectOcclusion( material );
+#else
     const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
     vec3 irradiance = dvd_AmbientColour.rgb;
     if (skyVisibility > 0.f)
@@ -217,6 +284,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     }
 
     return irradiance * material._diffuseColour * getIndirectOcclusion(material);
+#endif //NODE_PREVIEW_STUDIO
 }
 
 #endif //SHADING_MODE_PBR

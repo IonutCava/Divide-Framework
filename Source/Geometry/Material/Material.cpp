@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Material.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
 
@@ -1240,6 +1241,11 @@ namespace Divide
             {
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
             }
+        }
+        for ( const char* define : FeaturesForStage( renderStagePass._stage )._materialDefines )
+        {
+            shaderDescriptor._globalDefines.emplace_back( define,
+                                                          true );
         }
         if ( renderStagePass._passType == RenderPassType::OIT_PASS )
         {
