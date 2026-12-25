@@ -79,4 +79,19 @@ namespace Divide
             }
         }
     }
+
+    void CharacterControllerSystem::onSimulationReset()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+
+        refreshComponentCache();
+        for ( CharacterControllerComponent* comp : _componentCache )
+        {
+            if ( PhysicsCharacter* character = CharacterControllerComponent::Attorney::character( *comp ) )
+            {
+                character->resetSimulationState();
+            }
+            CharacterControllerComponent::Attorney::ResetPublishedState( *comp );
+        }
+    }
 }

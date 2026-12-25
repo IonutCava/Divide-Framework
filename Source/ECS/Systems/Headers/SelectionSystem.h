@@ -48,8 +48,6 @@ namespace Divide
         SelectionSystem( ECS::ECSEngine& parentEngine, PlatformContext& context );
         virtual ~SelectionSystem() override;
 
-        void Update( F32 dt ) override;
-
         bool saveCache( const SceneGraphNode* sgn, ByteBuffer& outputBuffer ) override;
         bool loadCache( SceneGraphNode* sgn, ByteBuffer& inputBuffer ) override;
     };
