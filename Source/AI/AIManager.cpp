@@ -65,6 +65,7 @@ void AIManager::destroy()
     {
         LockGuard<Mutex> w_lock(_updateMutex);
         _aiTeams.clear();
+        _incompleteNavMeshes = 0u;
     }
 
     NavMeshMap navMeshes;
@@ -99,7 +100,7 @@ void AIManager::update(const U64 deltaTimeUS) {
             /// Lock the entities during update() adding or deleting entities is
             /// suspended until this returns
             LockGuard<Mutex> r_lock(_updateMutex);
-            if (!_aiTeams.empty() && !_pauseUpdate && !_rebuildGate) {
+            if (!_aiTeams.empty() && !_pauseUpdate && !_rebuildGate && _incompleteNavMeshes == 0u) {
                 _updating = true;
                 _updatingThread.store(std::this_thread::get_id(), std::memory_order_release);
                 if (_sceneCallback) {
@@ -265,11 +266,16 @@ void AIManager::navMeshReady(const AIEntity::PresetAgentRadius radius)
     {
         team.second->addCrowd(radius, navMesh);
     }
+    if (navMesh->isComplete())
+    {
+        clearIncompleteNavMesh(radius);
+    }
 }
 
 bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::unique_ptr<Navigation::NavigationMesh>&& candidate)
 {
-    if (candidate == nullptr || !candidate->isReady())
+    // Crowds only attach to a complete mesh, so an incomplete candidate would leave every team without one.
+    if (candidate == nullptr || !candidate->isComplete())
     {
         return false;
     }
@@ -335,6 +341,7 @@ bool AIManager::replaceNavMesh(const AIEntity::PresetAgentRadius radius, std::un
         {
             team.second->addCrowd(radius, navMesh);
         }
+        clearIncompleteNavMesh(radius);
     }
 
     // Destroy displaced meshes after crowds stopped referencing them and all locks were released.
@@ -484,6 +491,7 @@ bool AIManager::destroyNavMesh(const AIEntity::PresetAgentRadius radius)
         {
             team.second->removeCrowd(radius);
         }
+        clearIncompleteNavMesh(radius);
 
         LockGuard<SharedMutex> navMeshLock(_navMeshMutex);
         const NavMeshMap::iterator pendingIt = _pendingCandidates.find(radius);
@@ -721,16 +729,36 @@ void AIManager::runRegionRebuild(const AIEntity::PresetAgentRadius radius,
         success = navMesh->rebuildRegion(root, bounds, *snapshot);
     }
 
-    if (!_rebuildCancel)
     {
-        // A failed tile commit can still leave the navmesh partially updated, so refresh crowds unless cancelled.
         LockGuard<Mutex> updateLock(_updateMutex);
-        for (AITeamMap::value_type& team : _aiTeams)
+        // Read once: a cancel that lands after this read finds the crowds already refreshed.
+        if (_rebuildCancel)
         {
-            team.second->removeCrowd(radius);
-            if (navMesh != nullptr && navMesh->isReady())
+            // The cancel may have arrived too late to stop the edit, so the mesh may have changed under crowds that
+            // were not refreshed. AI stays suspended until the canceller removes or replaces those crowds.
+            _incompleteNavMeshes |= RadiusBit(radius);
+        }
+        else
+        {
+            // A failed edit may have changed some tiles or published a new mesh, so refresh crowds.
+            // Crowds stay detached from a mesh a failed tile commit left incomplete, until a later edit or build replaces it.
+            for (AITeamMap::value_type& team : _aiTeams)
             {
-                team.second->addCrowd(radius, navMesh);
+                team.second->removeCrowd(radius);
+                if (navMesh != nullptr && navMesh->isComplete())
+                {
+                    team.second->addCrowd(radius, navMesh);
+                }
+            }
+
+            // Agents without a crowd cannot take destinations, so AI waits for a repair instead of acting on them
+            if (navMesh != nullptr && navMesh->isReady() && !navMesh->isComplete())
+            {
+                _incompleteNavMeshes |= RadiusBit(radius);
+            }
+            else
+            {
+                clearIncompleteNavMesh(radius);
             }
         }
     }
