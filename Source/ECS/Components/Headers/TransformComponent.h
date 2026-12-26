@@ -327,13 +327,14 @@ namespace Attorney
         {
             return comp.pendingLocalValues();
         }
-        /// An edit is relative to the parent, like the values
-        static void onReparented( TransformComponent& comp, const TransformValues& values )
+        /// Null without an edit
+        [[nodiscard]] static const TransformValues* EditedValues( const TransformComponent& comp ) noexcept
         {
-            if ( comp._edit.edited() )
-            {
-                comp._edit.onEdited( values, to_U32( TransformType::ALL ) );
-            }
+            return comp._edit.editedValues();
+        }
+        static void OnEdited( TransformComponent& compInOut, const TransformValues& values )
+        {
+            compInOut._edit.onEdited( values, to_U32( TransformType::ALL ) );
         }
         friend class Divide::Scene;
     };

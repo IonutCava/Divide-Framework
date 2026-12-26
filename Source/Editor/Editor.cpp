@@ -1174,7 +1174,9 @@ namespace Divide
     TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
     {
         const Scene* scene = activeSceneOrNull();
-        return scene != nullptr ? scene->simulationDefaultTransform( node ) : Attorney::TransformComponentEditor::pendingLocalValues( *node.get<TransformComponent>() );
+        return scene != nullptr
+                   ? scene->simulationDefaultTransform( node )
+                   : Attorney::TransformComponentEditor::pendingLocalValues( *node.get<TransformComponent>() );
     }
 
     U32 Editor::simulationRun() const noexcept

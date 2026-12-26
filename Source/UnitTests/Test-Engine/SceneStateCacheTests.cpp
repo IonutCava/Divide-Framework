@@ -1376,4 +1376,57 @@ namespace Divide
             CHECK( TransformComponentTestAccess::PendingLocalValues( *nextNode.get<TransformComponent>() ) == expected );
         } );
     }
+
+    TEST_CASE( "A new parent leaves an edited node in its place in the saved state", "[editor][scene_save][transform_edit]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            files.open( scene );
+
+            Editor& editor = context.editor();
+            SceneGraphNode& node = scene.node( lamp );
+            SECTION( "The game has not started" )
+            {
+                node.get<TransformComponent>()->setPosition( 7.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformEdited( editor, node, TransformType::TRANSLATION );
+                REQUIRE_FALSE( scene.scene().simulationBaseline().active() );
+            }
+
+            SECTION( "The edit came from the last game save, and the game is paused" )
+            {
+                TestScene lastScene{ context, project, description };
+                REQUIRE( files.save( lastScene ) );
+                lastScene.edit( lamp, 7 );
+                const ByteBuffer lastState = lastScene.save();
+
+                files.open( scene );
+                editor.setSimulationState( SimulationState::PLAYING );
+                editor.setSimulationState( SimulationState::PAUSED );
+                REQUIRE( scene.scene().simulationBaseline().active() );
+                scene.load( lastState );
+                REQUIRE( scene.state( lamp ) == 7 );
+            }
+
+            SceneGraphNode& parent = scene.node( crate );
+            parent.get<TransformComponent>()->setPosition( 3.f, 0.f, 0.f );
+            EditorTestAccess::OnTransformEdited( editor, parent, TransformType::TRANSLATION );
+            node.setParent( &parent, false, true );
+
+            const ByteBuffer state = scene.save();
+            TestScene nextScene{ context, project, { "ROOT", 0, false, { { "Crate", 0, false, { { "Lamp" } } } } } };
+            nextScene.load( state );
+            CHECK( nextScene.state( { 0u, 0u } ) == 4 );
+        } );
+    }
 }

@@ -50,6 +50,8 @@ namespace Divide
         static bool DropSaved( ByteBuffer& bufferInOut );
 
         [[nodiscard]] bool edited() const noexcept { return _editedValues != nullptr; }
+        /// Null without an edit
+        [[nodiscard]] const TransformValues* editedValues() const noexcept { return _editedValues.get(); }
 
       private:
         /// The transform in the scene file, or 0 if the file has none for this node or could not be read

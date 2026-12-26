@@ -361,7 +361,7 @@ namespace Divide
         }
 
         TransformComponent* transform = node.get<TransformComponent>();
-        if ( !_simulationBaseline.active() || transform == nullptr )
+        if ( transform == nullptr )
         {
             return;
         }
@@ -371,20 +371,25 @@ namespace Divide
         const bool      hasOldParent = authoredWorldTransform( oldParent, oldParentWorld );
         const bool      hasNewParent = authoredWorldTransform( node.parent(), newParentWorld );
 
-        TransformValues local{};
-        if ( TryReparentTransform( simulationDefaultTransform( node ),
-                                   hasOldParent ? &oldParentWorld : nullptr,
-                                   hasNewParent ? &newParentWorld : nullptr,
-                                   transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
-                                   local ) )
+        const auto underNewParent = [transform, hasOldParent, hasNewParent, &oldParentWorld, &newParentWorld]( const TransformValues& local )
         {
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ), local );
-        }
-        else
+            TransformValues ret{};
+            const bool keepsPlace = TryReparentTransform( local,
+                                                          hasOldParent ? &oldParentWorld : nullptr,
+                                                          hasNewParent ? &newParentWorld : nullptr,
+                                                          transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                                          ret );
+            return keepsPlace ? ret : Attorney::TransformComponentScene::PendingLocalValues( *transform );
+        };
+
+        if ( _simulationBaseline.active() )
         {
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ) );
+            rebaseSimulationDefault( node, to_base( TransformType::ALL ), underNewParent( simulationDefaultTransform( node ) ) );
         }
-        Attorney::TransformComponentScene::onReparented( *transform, simulationDefaultTransform( node ) );
+        if ( const TransformValues* editedValues = Attorney::TransformComponentScene::EditedValues( *transform ) )
+        {
+            Attorney::TransformComponentScene::OnEdited( *transform, underNewParent( *editedValues ) );
+        }
     }
 
     void Scene::rebaseSimulationSceneDefault( const SceneDefaultsField field )
