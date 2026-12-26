@@ -178,7 +178,9 @@ target_link_libraries(${APP_LIB_DIVIDE} PUBLIC NRI
                                         PRIVATE ${EXTERNAL_LIBS})
 
 if( WINDOWS_OS_BUILD )
-    target_link_libraries(${APP_LIB_DIVIDE} PUBLIC Shcore.lib Winmm.lib Dbghelp.lib)
+    target_link_libraries(${APP_LIB_DIVIDE} PUBLIC Shcore.lib Shlwapi.lib Winmm.lib Dbghelp.lib)
+elseif( MAC_OS_BUILD )
+    target_link_libraries(${APP_LIB_DIVIDE} PUBLIC "-framework CoreFoundation" "-framework CoreServices")
 endif()
 
 target_compile_options(${APP_LIB_DIVIDE} PUBLIC ${DIVIDE_COMPILE_OPTIONS}

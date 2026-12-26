@@ -208,7 +208,6 @@ namespace Divide
                                       ImGuiCustom::g_ImAllocatorFreeFunc,
                                       &ImGuiCustom::g_ImAllocatorUserData );
 #endif //ENABLE_MIMALLOC
-        ImGuiFs::Dialog::ExtraWindowFlags |= ImGuiWindowFlags_NoSavedSettings;
 
         _menuBar = std::make_unique<MenuBar>( context, true );
         _statusBar = std::make_unique<StatusBar>( context );
@@ -813,6 +812,7 @@ namespace Divide
         gizmoContext->Viewports[0]->PlatformHandle = _mainWindow;
 
         _gizmo = std::make_unique<Gizmo>( *this, gizmoContext, 0.3f );
+        _gizmo->thickness( _gizmoThickness );
 
         SDL_SetHint( SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1" );
 
@@ -1687,6 +1687,15 @@ namespace Divide
         _gridSettingsDirty = true;
     }
 
+    void Editor::gizmoThickness( const F32 value ) noexcept
+    {
+        _gizmoThickness = std::clamp( value, Config::Editor::GIZMO_MIN_THICKNESS, Config::Editor::GIZMO_MAX_THICKNESS );
+        if ( _gizmo != nullptr )
+        {
+            _gizmo->thickness( _gizmoThickness );
+        }
+    }
+
     bool Editor::isNodeInView( const SceneGraphNode& node ) const noexcept
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
@@ -2554,8 +2563,8 @@ namespace Divide
                 ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
                 if ( !ctx->IO.WantSetMousePos )
                 {
-                    ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x,
-                                              _windowFocusState._scaledMousePos.y );
+                    ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x / _gizmoThickness,
+                                              _windowFocusState._scaledMousePos.y / _gizmoThickness );
                 }
             }
         }
@@ -3598,6 +3607,7 @@ namespace Divide
         settings.putAttribute( "grid", "enabled_node", infiniteGridEnabledNode() );
         settings.putAttribute( "grid", "axisWidth", infiniteGridAxisWidth() );
         settings.putAttribute( "grid", "scale", infiniteGridScale() );
+        settings.putAttribute( "gizmo", "thickness", gizmoThickness() );
         settings.putAttribute( "nodeBGColour", "r", nodePreviewBGColour().r );
         settings.putAttribute( "nodeBGColour", "g", nodePreviewBGColour().g );
         settings.putAttribute( "nodeBGColour", "b", nodePreviewBGColour().b );
@@ -3642,6 +3652,7 @@ namespace Divide
             infiniteGridEnabledNode( grid.attribute( "enabled_node", infiniteGridEnabledNode() ) );
             infiniteGridAxisWidth( grid.attribute( "axisWidth", infiniteGridAxisWidth() ) );
             infiniteGridScale( grid.attribute( "scale", infiniteGridScale() ) );
+            gizmoThickness( editor.child( "gizmo" ).attribute( "thickness", gizmoThickness() ) );
             const XML::Node colour = editor.child( "nodeBGColour" );
             _nodePreviewBGColour.set( colour.attribute( "r", nodePreviewBGColour().r ),
                                       colour.attribute( "g", nodePreviewBGColour().g ),

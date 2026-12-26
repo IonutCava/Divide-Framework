@@ -4,6 +4,7 @@
 #include "Headers/Utils.h"
 
 #include <imgui_internal.h>
+#include <imgui_stdlib.h>
 
 namespace Divide
 {
@@ -955,6 +956,12 @@ namespace Divide
                                      userData ); //user_data
         }
 
+        bool InputTextWithHint( const char* label, const char* hint, std::string& text, const ImGuiInputTextFlags flags )
+        {
+            const ScopedCentredText centred( label, text.empty() ? hint : text.c_str(), ImGui::CalcItemWidth() );
+            return ImGui::InputTextWithHint( label, hint, &text, flags );
+        }
+
         bool InputScalar( const char* label,
                           const ImGuiDataType dataType,
                           void* data,
@@ -1163,14 +1170,14 @@ namespace Divide
             return changed;
         }
 
-        void CenterNextWindow()
+        void CenterNextWindow( const ImGuiCond condition )
         {
             const ImGuiViewport* main_viewport = ImGui::GetMainViewport();
             const ImVec2 workPos = main_viewport->WorkPos;
             const ImVec2 workSize = main_viewport->WorkSize;
             const ImVec2 targetPos = workPos + ImVec2( workSize.x * 0.5f, workSize.y * 0.5f );
 
-            ImGui::SetNextWindowPos( targetPos, ImGuiCond_Always, ImVec2( 0.5f, 0.5f ) );
+            ImGui::SetNextWindowPos( targetPos, condition, ImVec2( 0.5f, 0.5f ) );
         }
 
         void OpenCenteredPopup( const char* name, const ImGuiPopupFlags popup_flags )

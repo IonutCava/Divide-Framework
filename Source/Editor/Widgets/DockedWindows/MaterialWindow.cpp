@@ -1179,11 +1179,7 @@ namespace Divide
                 if ( ImGui::Button( "Open source file" ) )
                 {
                     const ResourcePath& textEditor = Attorney::EditorGeneralWidget::externalTextEditorPath( _parent );
-                    if ( textEditor.empty() )
-                    {
-                        showStatus( "Choose a text editor in File > Editor options first.", true );
-                    }
-                    else if ( openFile( textEditor.string(), Paths::Shaders::GLSL::g_GLSLShaderLoc, module._sourceFile.c_str() ) != FileError::NONE )
+                    if ( openFile( textEditor.string(), Paths::Shaders::GLSL::g_GLSLShaderLoc, module._sourceFile.c_str() ) != FileError::NONE )
                     {
                         showStatus( "Couldn't open the source file.", true );
                     }
