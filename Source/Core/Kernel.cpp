@@ -3,6 +3,7 @@
 #include "Headers/Kernel.h"
 #include "Headers/Configuration.h"
 #include "Headers/PlatformContext.h"
+#include "Headers/RenderResolution.h"
 #include "Headers/RenderSmokeTest.h"
 #include "Headers/StartupLaunch.h"
 #include "Headers/ThreadPoolSizing.h"
@@ -1481,7 +1482,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     // Add our needed app-wide render passes. RenderPassManager is responsible for deleting these!
     // Shadow maps only need to be submitted first: stages record in parallel with SHADOW and LightPool patches shadow indices afterwards.
-    // DISPLAY/NODE_PREVIEW still wait for reflection/refraction recording, which assigns the reflector/refractor textures they sample.
+    // DISPLAY/NODE_PREVIEW only wait until REFLECTION/REFRACTION have assigned the reflector/refractor textures they sample.
+    // The reflection and refraction views themselves record in parallel with them.
     _renderPassManager->setRenderPass(RenderStage::SHADOW,       {   });
     _renderPassManager->setRenderPass(RenderStage::REFLECTION,   { RenderStage::SHADOW });
     _renderPassManager->setRenderPass(RenderStage::REFRACTION,   { RenderStage::SHADOW });
@@ -1789,8 +1791,37 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
     return false;
 }
 
+void Kernel::convertMousePosition( Input::MouseEvent& eventInOut ) const noexcept
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        if ( _platformContext.editor().processInput() )
+        {
+            return;
+        }
+    }
+
+    const DisplayWindow& window = _platformContext.mainWindow();
+    if ( eventInOut._sourceWindow != &window )
+    {
+        return;
+    }
+
+    const int2 position{ eventInOut.state().X.abs, eventInOut.state().Y.abs };
+    const int2 converted = WindowToRenderPosition( position,                                        //position
+                                                   window.getDimensions(),                          //window
+                                                   window.getDrawableSize(),                        //drawable
+                                                   _platformContext.gfx().renderingResolution() );  //render
+    Input::Attorney::MouseEventConsumer::setAbsolutePosition( eventInOut, converted );
+}
+
 bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 {
+    if ( !argInOut._wheelEvent )
+    {
+        convertMousePosition( argInOut );
+    }
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
@@ -1813,6 +1844,8 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 
 bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
+    convertMousePosition( argInOut );
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )

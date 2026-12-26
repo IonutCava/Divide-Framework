@@ -43,10 +43,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 10u;
+        constexpr U16 GRASS_CACHE_VERSION = 11u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 12u;
+        constexpr U16 TREE_CACHE_VERSION = 13u;
 
         /// Per-frame copies of the cull constants that recorded cull dispatches read. Shared by every vegetation node.
         [[nodiscard]] UniformDataSnapshots& CullConstantSnapshots()
@@ -311,6 +311,7 @@ namespace Divide
         windAnimationField._type = EditorComponentFieldType::SWITCH_TYPE;
         windAnimationField._basicType = PushConstantType::BOOL;
         windAnimationField._readOnly = false;
+        windAnimationField._serialise = false;
         _editorComponent->registerField( MOV( windAnimationField ) );
 
         EditorComponentField cameraPushField = {};
@@ -740,11 +741,13 @@ namespace Divide
     void Vegetation::saveSettingsToXML( const XML::Node& pt ) const
     {
         _cameraPush.saveToXML( pt );
+        pt.ensureChild( "vegetation" ).ensureChild( "windAnimation" ).setValue( _windAnimation );
     }
 
     void Vegetation::loadSettingsFromXML( const XML::Node& pt )
     {
         _cameraPush.loadFromXML( pt );
+        _windAnimation = pt.child( "vegetation" ).child( "windAnimation" ).value( _windAnimation );
     }
 
     void Vegetation::postLoad( SceneGraphNode* sgn )
