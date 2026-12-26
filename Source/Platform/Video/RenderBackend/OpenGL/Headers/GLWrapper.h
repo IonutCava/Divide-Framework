@@ -149,6 +149,9 @@ public:
     [[nodiscard]] static GLUtil::GLMemory::GLMemoryType GetMemoryTypeForUsage( gl46core::GLenum usage) noexcept;
     [[nodiscard]] static GLUtil::GLMemory::DeviceAllocator& GetMemoryAllocator(GLUtil::GLMemory::GLMemoryType memoryType) noexcept;
 
+    /// Stalls until the GPU catches up, to release retired memory. Returns false if no fence completed or on worker threads.
+    [[nodiscard]] static bool WaitForEndFrameFences();
+
     static void AddDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PushDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PopDebugMessage( const Configuration& config );
@@ -282,6 +285,8 @@ private:
     vector<PendingBufferReadback> _pendingBufferReadbacks;
 
 private:
+
+    static void CompleteEndFrameFence();
 
     static SharedMutex s_samplerMapLock;
     static SamplerObjectMap s_samplerMap;
