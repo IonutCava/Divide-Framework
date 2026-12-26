@@ -7,7 +7,11 @@
 #include "Environment/Water/Headers/Water.h"
 #include "Scenes/Headers/SceneState.h"
 
+#define SKY_SATURATE(X) WaterTestSaturate((X))
+#include "../../../Assets/Shaders/glsl/common/skyTwilight.cmn"
+
 #define WATER_SATURATE(X) WaterTestSaturate((X))
+#define WATER_MIN(A, B) std::min((A), (B))
 #define WATER_SMOOTHSTEP(LO, HI, X) WaterTestSmoothStep((LO), (HI), (X))
 #include "../../../Assets/Shaders/glsl/common/waterComposite.cmn"
 
@@ -112,18 +116,18 @@ namespace Divide
 
     TEST_CASE( "Water fog and highlights dim continuously from daylight to moonlight", "[water][render_smoke]" )
     {
-        const F32 noon = WATER_NIGHT_WEIGHT( 1.f );
+        const F32 noon = SKY_NIGHT_WEIGHT( 1.f );
         CHECK( WATER_DAYLIGHT( noon ) == 1.f );
         CHECK( WATER_MOONLIGHT( noon ) == 0.f );
 
-        const F32 midnight = WATER_NIGHT_WEIGHT( -1.f );
+        const F32 midnight = SKY_NIGHT_WEIGHT( -1.f );
         CHECK( WATER_DAYLIGHT( midnight ) == 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) > 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) < 0.1f );
 
         // The sky already blends towards day before sunrise. A fully fogged
         // horizon must stay as dark as the rest of the night until sunrise.
-        REQUIRE( WATER_DAYLIGHT( WATER_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
+        REQUIRE( WATER_DAYLIGHT( SKY_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
         CHECK( WATER_FOG_LIGHT( -0.08f ) == WATER_FOG_LIGHT( -1.f ) );
         CHECK( WATER_FOG_LIGHT( 0.f ) == WATER_MOONLIGHT( midnight ) );
         CHECK( WATER_FOG_LIGHT( 0.01f ) > WATER_FOG_LIGHT( 0.f ) );
@@ -155,6 +159,29 @@ namespace Divide
         const float2 waveOffset = WATER_WAVE_OFFSET( waveNormal, surfaceNormal, strength );
         CHECK( waveOffset.x == Catch::Approx( 0.08f ) );
         CHECK( waveOffset.y == Catch::Approx( -0.04f ) );
+    }
+
+    TEST_CASE( "Water wave relief flattens towards the horizon and near the surface", "[water][render_smoke]" )
+    {
+        constexpr F32 scale = 0.5f;
+        constexpr F32 highEye = 1.f;
+        CHECK( WATER_WAVE_DEPTH( 0.f, 1.f, highEye ) == 0.f );
+        CHECK( WATER_WAVE_DEPTH( scale, 1.f, highEye ) == Catch::Approx( WATER_WAVE_RELIEF * scale ) );
+        CHECK( WATER_WAVE_DEPTH( scale, 1.f, 0.f ) == 0.f );
+        CHECK( WATER_WAVE_DEPTH( scale, 0.f, highEye ) == 0.f );
+
+        for ( const F32 facing : { 0.01f, 0.05f, 0.1f, 0.5f, 1.f } )
+        {
+            const F32 depth = WATER_WAVE_DEPTH( scale, facing, highEye );
+            CHECK( depth / facing <= WATER_WAVE_MAX_SHIFT * 1.0001f );
+        }
+
+        CHECK( WATER_WAVE_FADE( 0.f ) == 1.f );
+        CHECK( WATER_WAVE_FADE( 1.f ) == 0.f );
+
+        // The march starts half its depth above the flat surface
+        constexpr F32 lowEye = 0.001f;
+        CHECK( 0.5f * WATER_WAVE_DEPTH( scale, 1.f, lowEye ) < lowEye );
     }
 
     TEST_CASE( "Water foam is solid at a contact and gone once the water is foam-width deep", "[water][render_smoke]" )
@@ -270,7 +297,7 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Shoreline__width" ) == Catch::Approx( 1.5f ) );
     }
 
-    TEST_CASE( "Water foam settings serialize", "[water][scene_loading][render_smoke]" )
+    TEST_CASE( "Water foam and wave settings serialize", "[water][scene_loading][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
         Application app;
@@ -282,14 +309,17 @@ namespace Divide
         XML::Document input;
         UnitTests::PutXML( input.root(), "WATER.Foam__width", 1.25f );
         UnitTests::PutXML( input.root(), "WATER.Foam__intensity", 0.f );
+        UnitTests::PutXML( input.root(), "WATER.Wave__height", 1.5f );
         water.loadFromXML( input.root() );
         CHECK( water.foamWidth() == Catch::Approx( 1.25f ) );
         CHECK( water.foamIntensity() == 0.f );
+        CHECK( water.waveHeightScale() == Catch::Approx( 1.5f ) );
 
         XML::Document saved;
         water.saveToXML( saved.root() );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Foam__width" ) == Catch::Approx( 1.25f ) );
         CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Foam__intensity" ) == 0.f );
+        CHECK( UnitTests::GetXML<F32>( saved.root(), "WATER.Wave__height" ) == Catch::Approx( 1.5f ) );
     }
 
     TEST_CASE( "Water fog distances remain ordered after loading and editing", "[water][scene_loading][render_smoke]" )
@@ -366,6 +396,20 @@ namespace Divide
 
         // A wider shore moves the mid-band.
         CHECK( AccumulateUnderwater( { water }, 0.75f, 1.5f ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
+    }
+
+    TEST_CASE( "Caustics stay under the waterline", "[water][render_smoke]" )
+    {
+        const auto reach = []( const F32 y ) noexcept { return UNDERWATER_CAUSTICS_REACH( 2.f, -3.f, y, UNDERWATER_SHORELINE_WIDTH ); };
+
+        // The wet shoreline band above the surface gets none
+        CHECK( reach( 2.f ) == 0.f );
+        CHECK( reach( 2.f + UNDERWATER_SHORELINE_WIDTH * 0.25f ) == 0.f );
+
+        CHECK( reach( 2.f - UNDERWATER_CAUSTICS_FADE_IN * 0.5f ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( reach( 2.f - UNDERWATER_CAUSTICS_FADE_IN ) == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( reach( -3.f ) == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( reach( -3.f - UNDERWATER_SHORELINE_WIDTH ) == Catch::Approx( 0.f ).margin( 0.001f ) );
     }
 
     TEST_CASE( "Underwater blend fades out below the water bottom without a seam", "[water][render_smoke]" )

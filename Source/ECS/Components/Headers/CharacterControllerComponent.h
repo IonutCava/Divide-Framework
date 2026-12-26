@@ -9,6 +9,7 @@
 namespace Divide
 {
 class CharacterControllerSystem;
+class SceneGraph;
 
 /// Moves its node by collision sweeps. The engine moves and collides; game code owns movement policy and writes velocity()
 /// from the fixed simulation step.
@@ -53,6 +54,15 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
                 comp._submergedFraction = submergedFraction;
                 comp._groundState = groundState;
             }
+            static void ResetPublishedState( CharacterControllerComponent& comp ) noexcept
+            {
+                publishState( comp,                         //comp
+                              VECTOR3_ZERO,                 //velocity
+                              CharacterGroundState::IN_AIR, //groundState
+                              VECTOR3_ZERO,                 //groundNormal
+                              VECTOR3_ZERO,                 //groundVelocity
+                              0.f );                        //submergedFraction
+            }
             static void publishShapeChangeRejected(CharacterControllerComponent& comp, const bool rejected) noexcept
             {
                 comp._shapeChangeRejected = rejected;
@@ -74,6 +84,7 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
             {
                 comp._character.reset(character);
             }
+            friend class Divide::SceneGraph;
             friend class Divide::PhysicsCharacter;
             friend class Divide::CharacterControllerSystem;
         };
