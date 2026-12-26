@@ -134,6 +134,38 @@ namespace Divide
         }
     }
 
+    namespace EditorShortcuts
+    {
+        enum class HistoryAction : U8
+        {
+            NONE = 0,
+            UNDO,
+            REDO
+        };
+
+        /// Ctrl+Z and Ctrl+Y act on the editor's history while it edits, whichever panel or viewport has keyboard focus.
+        /// Reads the key event's own modifiers: ImGui's Ctrl state is stale while the scene view owns the keyboard.
+        [[nodiscard]] constexpr HistoryAction HistoryShortcut( const Input::KeyCode key, const U16 modMask, const bool pressed, const bool editing ) noexcept
+        {
+            constexpr U16 ctrlMask = to_U16( to_base( Input::KeyModifier::LCTRL ) | to_base( Input::KeyModifier::RCTRL ) );
+            // Windows reports AltGr as left Ctrl plus right Alt; AltGr chords type characters, so they are not Ctrl
+            constexpr U16 altGrMask = to_base( Input::KeyModifier::RALT );
+            if ( !pressed || !editing || (modMask & ctrlMask) == 0u || (modMask & altGrMask) != 0u )
+            {
+                return HistoryAction::NONE;
+            }
+            if ( key == Input::KeyCode::KC_Z )
+            {
+                return HistoryAction::UNDO;
+            }
+            if ( key == Input::KeyCode::KC_Y )
+            {
+                return HistoryAction::REDO;
+            }
+            return HistoryAction::NONE;
+        }
+    }
+
     class EditorKeyRouting
     {
     public:
