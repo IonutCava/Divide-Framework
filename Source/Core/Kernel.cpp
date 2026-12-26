@@ -712,6 +712,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         return true;
     }
 
+    // Update windows and get input events before the simulation ticks, so this frame's ticks see this frame's input
+    SDLEventManager::pollEvents();
+
     const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
     bool editorStepPresent = false;
     // Frame-local so freezeRendering (which skips the reset below) cannot reuse last frame's tick count for camera tracks
@@ -822,9 +825,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
     // A single step drains the accumulator, so alpha would show the pre-step pose.
     GFXDevice::FrameInterpolationFactor( editorStepPresent || fixedCaptureStep ? 1.f : _timingData.alpha() );
-    
-    // Update windows and get input events
-    SDLEventManager::pollEvents();
 
     _platformContext.gui().update( evt._time._game._deltaTimeUS );
 
@@ -1482,7 +1482,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     // Add our needed app-wide render passes. RenderPassManager is responsible for deleting these!
     // Shadow maps only need to be submitted first: stages record in parallel with SHADOW and LightPool patches shadow indices afterwards.
-    // DISPLAY/NODE_PREVIEW still wait for reflection/refraction recording, which assigns the reflector/refractor textures they sample.
+    // DISPLAY/NODE_PREVIEW only wait until REFLECTION/REFRACTION have assigned the reflector/refractor textures they sample.
+    // The reflection and refraction views themselves record in parallel with them.
     _renderPassManager->setRenderPass(RenderStage::SHADOW,       {   });
     _renderPassManager->setRenderPass(RenderStage::REFLECTION,   { RenderStage::SHADOW });
     _renderPassManager->setRenderPass(RenderStage::REFRACTION,   { RenderStage::SHADOW });

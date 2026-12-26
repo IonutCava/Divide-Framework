@@ -71,7 +71,7 @@ void SceneGraphNode::AddComponents(const U32 componentMask, const bool allowDupl
 
 void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
 {
-    Hacks._editorComponents.emplace_back(&comp->editorComponent());
+    Hacks._components.emplace_back(comp);
 
     _componentMask |= to_U32(comp->type());
     if (_sceneGraph != nullptr)
@@ -114,15 +114,7 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
         return;
     }
 
-    const I64 targetGUID = comp->editorComponent().getGUID();
-
-    Hacks._editorComponents.erase(std::remove_if(std::begin(Hacks._editorComponents),
-                                                 std::end(Hacks._editorComponents),
-                                                 [targetGUID](EditorComponent* editorComp) noexcept -> bool
-                                                 {
-                                                     return editorComp->getGUID() == targetGUID;
-                                                 }),
-                                  std::end(Hacks._editorComponents));
+    dvd_erase_if(Hacks._components, [comp](const SGNComponent* it) noexcept { return it == comp; });
 
     _componentMask &= ~to_U32(comp->type());
     if (_sceneGraph != nullptr)
@@ -356,7 +348,7 @@ void SceneGraphNode::ChildContainer::restore()
 {
     while ( _count < _data.size() )
     {
-        const U32 index = std::min( _count, _data[_count]->_removedIndex );
+        const U32 index = std::min( _count.load(), _data[_count]->_removedIndex );
         std::rotate( _data.begin() + index, _data.begin() + _count, _data.begin() + _count + 1 );
         ++_count;
     }
@@ -1590,9 +1582,9 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
 
     getNode().saveToXML(root);
 
-    for (const EditorComponent* editorComponent : Hacks._editorComponents)
+    for (const SGNComponent* component : Hacks._components)
     {
-        Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, root);
+        component->saveToXML(root);
     }
     if (const TransformComponent* transform = get<TransformComponent>())
     {
@@ -1689,9 +1681,9 @@ void SceneGraphNode::loadFromXML(const XML::Node& pt)
         AddComponents(componentsToLoad, false);
     }
 
-    for (EditorComponent* editorComponent : Hacks._editorComponents)
+    for (SGNComponent* component : Hacks._components)
     {
-        Attorney::EditorComponentSceneGraphNode::loadFromXML(*editorComponent, pt);
+        component->loadFromXML(pt);
     }
 
     changeUsageContext(pt.child("static").value(false) ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC);
@@ -1758,7 +1750,10 @@ void SceneGraphNode::SendEvent(ECS::CustomEvent&& event)
     if (_sceneGraph != nullptr)
     {
         _events.push(MOV(event));
-        Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        if (_events.requestDrain())
+        {
+            Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        }
     }
 }
 
