@@ -845,6 +845,8 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Decals/Headers/DecalStore.h
                               Rendering/Decals/Headers/DecalTypes.h
                               Rendering/GlobalIllumination/Headers/LightingVolume.h
+                              Rendering/GlobalIllumination/Headers/VolumeGeometry.h
+                              Rendering/GlobalIllumination/Headers/VolumeSchedule.h
                               Rendering/Lighting/Headers/Light.h
                               Rendering/Lighting/Headers/Light.inl
                               Rendering/Lighting/Headers/LightingFrame.h
@@ -889,6 +891,8 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Decals/DecalPool.cpp
                       Rendering/Decals/DecalStore.cpp
                       Rendering/GlobalIllumination/LightingVolume.cpp
+                      Rendering/GlobalIllumination/VolumeGeometry.cpp
+                      Rendering/GlobalIllumination/VolumeSchedule.cpp
                       Rendering/Lighting/Light.cpp
                       Rendering/Lighting/LightPool.cpp
                       Rendering/Lighting/ShadowMapping/CascadedShadowMapsGenerator.cpp
@@ -1027,6 +1031,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/DecalTests.cpp
                         UnitTests/Test-Engine/LightingVolumeTests.cpp
+                        UnitTests/Test-Engine/VolumeGITests.cpp
                         UnitTests/Test-Engine/DepthConventionTests.cpp
                         UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp

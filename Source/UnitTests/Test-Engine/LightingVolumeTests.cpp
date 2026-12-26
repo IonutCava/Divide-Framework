@@ -65,10 +65,15 @@ TEST_CASE( "Lighting volume settings reject values a box cannot use", "[lighting
     const LightingVolumeSettings defaults{};
     CHECK_FALSE( settings.size( { 0.f, 1.f, 1.f } ) );
     CHECK_FALSE( settings.size( { 1.f, 1.f, std::numeric_limits<F32>::infinity() } ) );
+    CHECK_FALSE( settings.probeSpacing( std::numeric_limits<F32>::quiet_NaN() ) );
     CHECK( settings == defaults );
 
     CHECK( settings.size( { 0.001f, 5.f, 1e6f } ) );
     CHECK( settings.size() == float3( MIN_SIZE, 5.f, MAX_SIZE ) );
+    CHECK( settings.probeSpacing( 0.f ) );
+    CHECK( settings.probeSpacing() == MIN_PROBE_SPACING );
+    CHECK( settings.edgeFade( -1.f ) );
+    CHECK( settings.edgeFade() == 0.f );
 }
 
 TEST_CASE( "A lighting volume's box follows its node's transform", "[lighting-volume]" )
@@ -95,5 +100,32 @@ TEST_CASE( "A lighting volume's box follows its node's transform", "[lighting-vo
         CAPTURE( corner );
         CHECK_THAT( ( actual - expected ).length(), Catch::Matchers::WithinAbs( 0.f, 1e-4f ) );
     }
+}
+
+TEST_CASE( "A lighting volume's probes surround the box and its fade", "[lighting-volume]" )
+{
+    const F32 spacing = GENERATE( 0.25f, 0.6f, 1.f, 1.5f, 8.f );
+    const F32 fade = GENERATE( 0.f, 2.f, 20.f );
+    const float3 size = GENERATE( float3( 0.5f, 0.5f, 0.5f ), float3( 46.f, 23.f, 24.f ), float3( 300.f, 40.f, 10.f ), float3( 1000.f, 1000.f, 1000.f ) );
+    CAPTURE( spacing, fade, size.x, size.y, size.z );
+
+    const LightingVolumeLayout layout = LightingVolumeLayout::Create( size, spacing, fade );
+    CHECK( layout._spacing >= spacing );
+    CHECK( layout.probeCount() > 0u );
+    CHECK( layout.probeCount() <= Config::LightingVolumes::MAX_PROBES_PER_VOLUME );
+    for ( U8 i = 0u; i < 3u; ++i )
+    {
+        CHECK( layout._cells[i] % 4 == 0 );
+        const F32 outermostProbe = ( layout._cells[i] * 0.5f - 0.5f ) * layout._spacing;
+        CHECK( outermostProbe >= size[i] * 0.5f + fade - 0.001f * layout._spacing );
+    }
+}
+
+TEST_CASE( "A lighting volume keeps the authored spacing while its probes fit", "[lighting-volume]" )
+{
+    const LightingVolumeLayout atrium = LightingVolumeLayout::Create( { 46.f, 23.f, 24.f }, 1.5f, 2.f );
+    CHECK( atrium._cells == int3( 36, 20, 20 ) );
+    CHECK( atrium._spacing == 1.5f );
+    CHECK( LightingVolumeLayout::Create( { 46.f, 23.f, 24.f }, 0.5f, 2.f )._spacing > 0.5f );
 }
 }

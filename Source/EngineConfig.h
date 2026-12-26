@@ -320,9 +320,23 @@ namespace Decals
 
 namespace LightingVolumes
 {
+    /// A larger box gets wider probe spacing instead
+    constexpr U32 MAX_PROBES_PER_VOLUME = 16384u;
     /// Bounds of each axis of an authored box in metres, before the node's scale
     constexpr F32 MIN_SIZE = 0.5f;
     constexpr F32 MAX_SIZE = 1000.f;
+    constexpr F32 MAX_EDGE_FADE = 20.f;
+    constexpr F32 MIN_PROBE_SPACING = 0.25f;
+    constexpr F32 MAX_PROBE_SPACING = 8.f;
+    /// Metres a probe sees along each axis. Shaders repeat it as GI_REACH.
+    constexpr F32 PROBE_REACH = 64.f;
+    /// Triangles that stand in for the scene around one volume. A capture stores their index in 16 bits.
+    constexpr U32 TRIANGLES_PER_VOLUME = 28'000u;
+    constexpr U32 MAX_TRIANGLES_PER_VOLUME = 32'704u;
+    /// Small lights kept per volume. Every probe update visits all of them
+    constexpr U32 MAX_EMITTERS_PER_VOLUME = 256u;
+    /// Directions a probe looks in along each edge of a cube face
+    constexpr U32 CAPTURE_WIDTH = 14u;
 } // namespace LightingVolumes
 
 namespace Navigation
