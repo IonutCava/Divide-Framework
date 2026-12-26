@@ -31,6 +31,9 @@ namespace
     constexpr U8  GROUP_Y_THREADS = 16u;
     constexpr U32 HISTOGRAM_BIN_COUNT = 256u;
     static_assert(GROUP_X_THREADS * GROUP_Y_THREADS == HISTOGRAM_BIN_COUNT);
+
+    constexpr std::array g_edgeDetectionMethodNames{ "Depth", "Luma", "Colour" };
+    static_assert(g_edgeDetectionMethodNames.size() == to_base(PreRenderBatch::EdgeDetectionMethod::COUNT));
 };
 
 PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
@@ -361,7 +364,17 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
     _histogramBuffer = _context.newShaderBuffer(bufferDescriptor);
 
     WAIT_FOR_CONDITION(loadTasks.load() == 0);
-    DIVIDE_ASSERT(operatorsReady()); // The previous loadTasks atomic should account for all threaded loads. If not, fix it.
+    for (const OperatorBatch& batch : _operators)
+    {
+        for (const auto& op : batch)
+        {
+            if (!op->ready())
+            {
+                Console::errorfn(LOCALE_STR("ERROR_POST_FX_OPERATOR_FAILED"), PostFX::FilterName(op->operatorType()));
+                _failedFilters |= 1u << to_U32(op->operatorType());
+            }
+        }
+    }
 
     PipelineDescriptor pipelineDescriptor{};
     pipelineDescriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
@@ -381,6 +394,11 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
 
     for (U8 i = 0u; i < to_U8(EdgeDetectionMethod::COUNT); ++i)
     {
+        if (ResourceCache::Inspect(_edgeDetection[i])._state != ResourceState::RES_LOADED)
+        {
+            Console::errorfn(LOCALE_STR("ERROR_POST_FX_EDGE_DETECTION_FAILED"), g_edgeDetectionMethodNames[i]);
+            continue;
+        }
         pipelineDescriptor._shaderProgramHandle = _edgeDetection[i];
         _edgeDetectionPipelines[i] = _context.newPipeline(pipelineDescriptor);
     }
@@ -427,22 +445,6 @@ Handle<Texture> PreRenderBatch::ssaoTexture(const bool enabled) const noexcept
     return enabled
         ? _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR )->texture()
         : _disabledSSAO;
-}
-
-bool PreRenderBatch::operatorsReady() const noexcept
-{
-    for (const OperatorBatch& batch : _operators)
-    {
-        for (const auto& op : batch)
-        {
-            if (!op->ready())
-            {
-                return false;
-            }
-        }
-    }
-
-    return true;
 }
 
 PreRenderOperator* PreRenderBatch::getOperator(const FilterType type) const
@@ -846,12 +848,16 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
         renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
-        GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _edgeDetectionPipelines[to_base(edgeDetectionMethod())];
+        const Pipeline* pipeline = _edgeDetectionPipelines[to_base(edgeDetectionMethod())];
+        if (pipeline != nullptr) // Without one the cleared target means no edges
+        {
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = pipeline;
 
-        PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        pushData.data[0]._vec[0].x = edgeDetectionThreshold();
+            PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+            pushData.data[0]._vec[0].x = edgeDetectionThreshold();
 
-        GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
+            GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
+        }
 
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);

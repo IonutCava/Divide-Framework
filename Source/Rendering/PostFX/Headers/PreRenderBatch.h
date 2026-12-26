@@ -109,6 +109,7 @@ class PreRenderBatch {
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
     PROPERTY_RW(EdgeDetectionMethod, edgeDetectionMethod, EdgeDetectionMethod::Luma);
     PROPERTY_R(SamplerDescriptor, lumaSampler);
+    PROPERTY_R(U32, failedFilters, 0u); ///< Mask of the filters that failed to load and stay off
 
    private:
 
@@ -147,7 +148,6 @@ class PreRenderBatch {
         return FilterSpace::COUNT;
     }
 
-    [[nodiscard]] bool operatorsReady() const noexcept;
 
     [[nodiscard]] RenderTargetHandle getTarget(bool hdr, bool swapped) const noexcept;
 
