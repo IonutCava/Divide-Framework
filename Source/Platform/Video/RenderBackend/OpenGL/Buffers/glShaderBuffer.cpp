@@ -17,15 +17,6 @@ namespace Divide
     glShaderBuffer::glShaderBuffer( GFXDevice& context, const ShaderBufferDescriptor& descriptor )
         : ShaderBuffer( context, descriptor )
     {
-        const size_t targetElementSize = Util::GetAlignmentCorrected( _params._elementSize, _alignmentRequirement );
-        if ( targetElementSize > _params._elementSize )
-        {
-            DIVIDE_GPU_ASSERT( (_params._elementSize * _params._elementCount) % _alignmentRequirement == 0u, "ERROR: glShaderBuffer - element size and count combo is less than the minimum alignment requirement for current hardware! Pad the element size and or count a bit" );
-        }
-        else
-        {
-            DIVIDE_GPU_ASSERT( _params._elementSize == targetElementSize, "ERROR: glShaderBuffer - element size is less than the minimum alignment requirement for current hardware! Pad the element size a bit" );
-        }
         _alignedBufferSize = _params._elementCount * _params._elementSize;
         _alignedBufferSize = static_cast<ptrdiff_t>(realign_offset( _alignedBufferSize, _alignmentRequirement ));
 

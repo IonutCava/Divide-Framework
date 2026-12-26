@@ -606,6 +606,32 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Default integer field formats print and parse the full 64-bit range", "[editor]" )
+    {
+        const auto checkRoundTrip = []( const ImGuiDataType dataType, const auto value, const bool hex, const char* expected )
+        {
+            const char* format = Util::GetFormat( dataType, "", hex );
+            const string text = Util::FormatFieldValue( dataType, &value, format );
+            CHECK( text == expected );
+
+            std::remove_const_t<decltype( value )> parsed{};
+            ImGui::DataTypeApplyFromText( text.c_str(), dataType, &parsed, format );
+            CHECK( parsed == value );
+        };
+
+        checkRoundTrip( ImGuiDataType_U64, U64_MAX, false, "18446744073709551615" );
+        checkRoundTrip( ImGuiDataType_U64, U64{ 1u } << 32u, false, "4294967296" );
+        checkRoundTrip( ImGuiDataType_U64, U64{ 1u } << 32u, true, "0000000100000000" );
+        checkRoundTrip( ImGuiDataType_S64, std::numeric_limits<I64>::lowest(), false, "-9223372036854775808" );
+        checkRoundTrip( ImGuiDataType_S64, I64{ 1 } << 32, true, "0000000100000000" );
+        checkRoundTrip( ImGuiDataType_S64, I64{ -1 }, true, "FFFFFFFFFFFFFFFF" );
+        checkRoundTrip( ImGuiDataType_S32, I32{ -1 }, true, "FFFFFFFF" );
+        checkRoundTrip( ImGuiDataType_U32, U32_MAX, false, "4294967295" );
+        checkRoundTrip( ImGuiDataType_S32, std::numeric_limits<I32>::lowest(), false, "-2147483648" );
+
+        CHECK( std::string_view{ Util::GetFormat( ImGuiDataType_U64, "%.2e", false ) } == "%.2e" );
+    }
+
     TEST_CASE( "Field edits on tiny floats count as changes for the setter and undo history", "[editor]" )
     {
         CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 5e-8f ) );
@@ -684,6 +710,28 @@ namespace Divide
         CHECK( routing.forwardedPress(key) );
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
+    }
+
+    TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
+    {
+        using EditorShortcuts::HistoryAction;
+        using EditorShortcuts::HistoryShortcut;
+        constexpr U16 leftCtrl = to_base( Input::KeyModifier::LCTRL );
+        constexpr U16 rightCtrl = to_base( Input::KeyModifier::RCTRL );
+        constexpr U16 shift = to_base( Input::KeyModifier::LSHIFT );
+
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, true, true ) == HistoryAction::UNDO );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, true ) == HistoryAction::REDO );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, to_U16( leftCtrl | shift ), true, true ) == HistoryAction::UNDO );
+
+        // Releases, plain letters, other Ctrl chords, AltGr and play mode leave the key to its normal owner
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, false, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, 0u, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, shift, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_X, leftCtrl, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, true, false ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, false ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, to_U16( leftCtrl | to_base( Input::KeyModifier::RALT ) ), true, true ) == HistoryAction::NONE );
     }
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )

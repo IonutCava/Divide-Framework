@@ -315,6 +315,25 @@ namespace Divide
             return VK_API::GetStateTracker()._activeRenderTargetID == SCREEN_TARGET_ID;
         }
 
+        /// Offscreen targets use an unflipped viewport (see setViewportInternal), which mirrors triangles in framebuffer space, so winding must be inverted to match OpenGL.
+        /// A mirrored view reverses winding again.
+        [[nodiscard]] FORCE_INLINE bool IsFrontFaceInverted() noexcept
+        {
+            return !IsSwapChainTargetActive() != VK_API::GetStateTracker()._frontFaceFlipped;
+        }
+
+        /// Re-applies the bound state's front face after the target type or the view's mirroring changed
+        void RefreshBoundFrontFace( const VkCommandBuffer cmdBuffer ) noexcept
+        {
+            auto& activeState = VK_API::GetStateTracker()._activeWindow->_activeState;
+            const bool invertFrontFace = IsFrontFaceInverted();
+            if ( activeState._isSet && activeState._frontFaceInverted != invertFrontFace )
+            {
+                vkCmdSetFrontFace( cmdBuffer, (activeState._block._frontFaceCCW != invertFrontFace) ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE );
+                activeState._frontFaceInverted = invertFrontFace;
+            }
+        }
+
         [[nodiscard]] VkShaderStageFlags GetFlagsForStageVisibility( const BaseType<ShaderStageVisibility> mask ) noexcept
         {
             VkShaderStageFlags ret = 0u;
@@ -1110,6 +1129,7 @@ namespace Divide
         _drawIndirectBufferOffset = 0u;
         _pipelineStageMask = VK_FLAGS_NONE;
         _pushConstantsValid = false;
+        _frontFaceFlipped = false;
         _pipelineRenderInfo = {};
         ResetBoundDescriptorState();
         _pipelineRenderInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
@@ -3404,8 +3424,7 @@ namespace Divide
             ret = true;
         }
 
-        // Offscreen targets use an unflipped viewport (see setViewportInternal), which mirrors triangles in framebuffer space, so winding must be inverted to match OpenGL
-        const bool invertFrontFace = !IsSwapChainTargetActive();
+        const bool invertFrontFace = IsFrontFaceInverted();
         if ( !activeState._isSet ||
              activeState._block._frontFaceCCW != currentState._frontFaceCCW ||
              activeState._frontFaceInverted != invertFrontFace )
@@ -4343,13 +4362,7 @@ namespace Divide
                     _context.setScissor( renderArea );
 
                     // A pipeline bound before this pass may have set its front face for the other target type
-                    auto& activeState = stateTracker._activeWindow->_activeState;
-                    const bool invertFrontFace = !IsSwapChainTargetActive();
-                    if ( activeState._isSet && activeState._frontFaceInverted != invertFrontFace )
-                    {
-                        vkCmdSetFrontFace( cmdBuffer, (activeState._block._frontFaceCCW != invertFrontFace) ? VK_FRONT_FACE_COUNTER_CLOCKWISE : VK_FRONT_FACE_CLOCKWISE );
-                        activeState._frontFaceInverted = invertFrontFace;
-                    }
+                    RefreshBoundFrontFace( cmdBuffer );
 
                     VK_PROFILE( vkCmdBeginRendering, cmdBuffer, &renderingInfo);
                 }
@@ -4901,18 +4914,47 @@ namespace Divide
 
                     if ( transitionType != vkTexture::TransitionType::COUNT )
                     {
-                        const VkImageSubresourceRange subResourceRange = vkTexture::GetViewSubresourceRange(
-                            TargetType( it._targetView ), it._targetView._subRange, vkTexture::GetAspectFlags( vkTex->descriptor() ) );
-
-                        vkTexture::TransitionTexture(
-                            transitionType,
-                            subResourceRange,
+                        const TextureType viewType = TargetType( it._targetView );
+                        VkImageSubresourceRange range = vkTexture::GetViewSubresourceRange(
+                            viewType, it._targetView._subRange, vkTexture::GetAspectFlags( vkTex->descriptor() ) );
+                        const vkTexture::NamedVKImage image
+                        {
+                            ._image          = vkTex->image()->_image,
+                            ._name           = vkTex->resourceName().c_str(),
+                            ._isResolveImage = HasUsageFlagSet( vkTex->descriptor(), ImageUsage::RT_RESOLVE_TARGET )
+                        };
+                        const auto recordBarrier = [cmdBuffer, transitionType, &image, &imageBarriers, &imageBarrierCount](
+                                                       const VkImageSubresourceRange& barrierRange )
+                        {
+                            if ( imageBarrierCount == imageBarriers.size() )
                             {
-                                ._image = vkTex->image()->_image,
-                                ._name = vkTex->resourceName().c_str(),
-                                ._isResolveImage = HasUsageFlagSet(vkTex->descriptor(), ImageUsage::RT_RESOLVE_TARGET)
-                            },
-                            imageBarriers[imageBarrierCount++] );
+                                VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+                                dependencyInfo.imageMemoryBarrierCount = imageBarrierCount;
+                                dependencyInfo.pImageMemoryBarriers   = imageBarriers.data();
+                                VK_PROFILE( vkCmdPipelineBarrier2, cmdBuffer, &dependencyInfo );
+                                imageBarrierCount = 0u;
+                            }
+                            vkTexture::TransitionTexture( transitionType, barrierRange, image, imageBarriers[imageBarrierCount++] );
+                        };
+
+                        if ( Is3DTexture( viewType ) )
+                        {
+                            const U32 levelCount = range.levelCount == VK_REMAINING_MIP_LEVELS
+                                ? vkTex->mipCount() - range.baseMipLevel
+                                : range.levelCount;
+                            if ( vkTex->usesDepthSliceBarriers() && ( range.baseMipLevel != 0u || levelCount == 1u ) )
+                            {
+                                for ( U32 mip = range.baseMipLevel; mip < range.baseMipLevel + levelCount; ++mip )
+                                {
+                                    recordBarrier( vkTexture::MipBarrierRange( range, mip, true, vkTex->depth() ) );
+                                }
+                                continue;
+                            }
+                            // Every slice with maintenance9, the only layer without it
+                            range.baseArrayLayer = 0u;
+                            range.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+                        }
+                        recordBarrier( range );
                     }
                 }
 
@@ -5047,6 +5089,22 @@ namespace Divide
     bool VK_API::setScissorInternal( const Rect<I32>& newScissor ) noexcept
     {
         return setScissorInternal( newScissor, GetCurrentCommandBuffer() );
+    }
+
+    void VK_API::setFrontFaceFlipped( const bool flipped ) noexcept
+    {
+        VKStateTracker& stateTracker = GetStateTracker();
+        if ( stateTracker._frontFaceFlipped == flipped )
+        {
+            return;
+        }
+
+        stateTracker._frontFaceFlipped = flipped;
+        // Without a bound state, the next pipeline bind sets the front face
+        if ( stateTracker._activeWindow != nullptr )
+        {
+            RefreshBoundFrontFace( GetCurrentCommandBuffer() );
+        }
     }
 
     bool VK_API::setScissorInternal( const Rect<I32>& newScissor, VkCommandBuffer cmdBuffer ) noexcept
