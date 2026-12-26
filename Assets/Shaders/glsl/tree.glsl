@@ -9,6 +9,7 @@
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
 #include "vegetationCanopy.cmn"
+#include "valueNoise.cmn"
 
 VegetationData TreeData(in uint instanceID) {
     return treeData[dvd_InstanceDataOffset + instanceID];
@@ -36,9 +37,38 @@ vec2 treeWindSway(in vec3 vertex, in vec3 rootW, in float treeHeight) {
 float treeCanopyVisibility(in vec3 vertex, in float cullRadius, in float treeHeight)
 {
     const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
-    return TREE_CANOPY_VISIBILITY(TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(vertex.y / treeHeight)));
+    const float heightRatio = vertex.y / treeHeight;
+    const float coreDistance = TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(heightRatio));
+#if defined(TREE_CANOPY_LEAVES)
+    return TREE_CANOPY_VISIBILITY(coreDistance);
+#else //TREE_CANOPY_LEAVES
+    return TREE_WOOD_VISIBILITY(heightRatio, coreDistance);
+#endif //TREE_CANOPY_LEAVES
 }
 #endif //ENABLE_VERTEX_OCCLUSION
+
+#if defined(ENABLE_VERTEX_TINT)
+#define TREE_LEAF_TINT_DEEP vec3(0.78f, 0.93f, 0.84f)
+#define TREE_LEAF_TINT_FRESH vec3(1.24f, 1.08f, 0.68f)
+#define TREE_LEAF_TINT_LIMB_SHARE 0.3f
+#define TREE_LEAF_BRIGHTNESS vec2(0.85f, 1.1f)
+#define TREE_BARK_BRIGHTNESS vec2(0.86f, 1.12f)
+
+// One colour per tree. The limbs of a crown differ a little too.
+vec3 treeTint(in vec3 vertex, in vec3 rootW, in float treeHeight)
+{
+    const float seed   = hashCell(ivec2(floor(rootW.xz * 4.f)));
+    const float bright = fract(seed * 29.f);
+#if defined(TREE_CANOPY_LEAVES)
+    const float hue  = fract(seed * 13.f);
+    const float limb = 0.5f + 0.5f * sin(dot(vertex / treeHeight, vec3(9.f, 6.f, 7.f)) + 2.f * M_PI * seed);
+    return mix(TREE_LEAF_TINT_DEEP, TREE_LEAF_TINT_FRESH, mix(hue, limb, TREE_LEAF_TINT_LIMB_SHARE)) *
+           mix(TREE_LEAF_BRIGHTNESS.x, TREE_LEAF_BRIGHTNESS.y, bright);
+#else //TREE_CANOPY_LEAVES
+    return vec3(mix(TREE_BARK_BRIGHTNESS.x, TREE_BARK_BRIGHTNESS.y, bright));
+#endif //TREE_CANOPY_LEAVES
+}
+#endif //ENABLE_VERTEX_TINT
 
 #if defined(ENABLE_VERTEX_TRANSMISSION)
 // vertex is upright and relative to the root, in the mesh units of the recorded cull radius and height.
@@ -108,6 +138,9 @@ void main(void){
     // Taken where the leaf grows: before the scale that hides a culled instance and before the wind carries it off.
     VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
 #endif //ENABLE_VERTEX_OCCLUSION
+#if defined(ENABLE_VERTEX_TINT)
+    VAR._vertexTint = treeTint(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w);
+#endif //ENABLE_VERTEX_TINT
 #if defined(ENABLE_VERTEX_TRANSMISSION)
     VAR._vertexTransmission = treeLeafTransmission(dvd_Vertex.xyz, data.data.y, data.data.w);
 #endif //ENABLE_VERTEX_TRANSMISSION
