@@ -225,6 +225,8 @@ namespace Divide
     {
         close();
         g_windowManager = nullptr;
+        Time::ProfileTimer::removeTimer( _editorUpdateTimer );
+        Time::ProfileTimer::removeTimer( _editorRenderTimer );
     }
 
     void Editor::idle() noexcept
@@ -1136,6 +1138,11 @@ namespace Divide
             return;
         }
 
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform );
+        }
+
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
@@ -1150,6 +1157,11 @@ namespace Divide
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
+        }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform );
         }
 
         Scene* scene = activeSceneOrNull();
@@ -1247,7 +1259,14 @@ namespace Divide
         {
             sMgr->dropSavedTransformEdits( *activeScene );
             _context.kernel().applyMainWindowChrome( true );
+            // The editor ignores the mouse while a player looks around with it
+            activeScene->unlockAllCameraLook();
             _stepQueue = 0;
+            if ( _context.kernel().paused() )
+            {
+                _context.kernel().paused( false );
+                setSimulationPaused( true );
+            }
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
             activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
@@ -1768,7 +1787,8 @@ namespace Divide
             {
                 const ImGuiViewport* viewport = ctx->PlatformIO.Viewports[n];
                 const DisplayWindow* window = static_cast<DisplayWindow*>(viewport->PlatformHandle);
-                if ( window != nullptr && window->isHovered() && !(viewport->Flags & ImGuiViewportFlags_NoInputs) )
+                // For a window being dragged, ImGui looks for the one behind it, but only if it is told about the dragged one
+                if ( window != nullptr && window->isHovered() )
                 {
                     ctx->IO.AddMouseViewportEvent( viewport->ID );
                     found = true;
@@ -2241,8 +2261,24 @@ namespace Divide
         {
             return _keyRouting.route(keyIndex, isPressed, consume);
         };
+        // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y
+        const auto applyHistoryShortcut = [&]()
+        {
+            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
+            {
+                case EditorShortcuts::HistoryAction::UNDO: return Undo();
+                case EditorShortcuts::HistoryAction::REDO: return Redo();
+                case EditorShortcuts::HistoryAction::NONE: break;
+            }
+            return false;
+        };
         if ( !hasFocus() )
         {
+            // Undo and redo follow the editor while it edits, even when the scene view has keyboard focus
+            if ( applyHistoryShortcut() )
+            {
+                return routeKey(true);
+            }
             if (!isPressed && _keyRouting.forwardedPress(keyIndex))
             {
                 ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
@@ -2278,27 +2314,7 @@ namespace Divide
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        bool ret = false;
-        if ( isPressed && editing )
-        {
-            if (io.KeyCtrl)
-            {
-                if (argInOut._key == Input::KeyCode::KC_Z)
-                {
-                    if (Undo())
-                    {
-                        ret = true;
-                    }
-                }
-                else if (argInOut._key == Input::KeyCode::KC_Y)
-                {
-                    if (Redo())
-                    {
-                        ret = true;
-                    }
-                }
-            }
-        }
+        const bool ret = applyHistoryShortcut();
 
         if ( argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL )
         {
