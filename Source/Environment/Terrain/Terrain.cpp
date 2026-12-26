@@ -619,10 +619,11 @@ bool Terrain::load( PlatformContext& context )
     });
     
     terrainMaterial->computeRenderStateCBK([]([[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut ) {
-        const bool isReflectionPass = stagePass._stage == RenderStage::REFLECTION;
+        const bool isCubeReflectionPass = stagePass._stage == RenderStage::REFLECTION &&
+                                          stagePass._variant == static_cast<RenderStagePass::VariantType>( ReflectorType::CUBE );
 
         blockInOut._tessControlPoints = 4;
-        blockInOut._cullMode = isReflectionPass ? CullMode::FRONT : CullMode::BACK;
+        blockInOut._cullMode = isCubeReflectionPass ? CullMode::FRONT : CullMode::BACK;
         blockInOut._zFunc = IsDepthPass(stagePass) ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL;
     });
 

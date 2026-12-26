@@ -899,6 +899,12 @@ namespace Divide
         return winOffset + winSpace;
     }
 
+    bool Camera::IsMirroredView( const mat4<F32>& viewMatrix ) noexcept
+    {
+        // mat4::det() is the determinant of the rotation and scale part
+        return viewMatrix.det() < 0.f;
+    }
+
     mat4<F32> Camera::LookAt( const float3& eye, const float3& target, const float3& up ) noexcept
     {
         const float3 zAxis( Normalized( eye - target ) );

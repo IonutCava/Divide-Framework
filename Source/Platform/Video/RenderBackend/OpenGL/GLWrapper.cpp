@@ -2503,6 +2503,12 @@ namespace Divide
         return s_stateTracker.setScissor( scissor );
     }
 
+    void GL_API::setFrontFaceFlipped( const bool flipped )
+    {
+        auto ret = s_stateTracker.setFrontFaceFlipped( flipped );
+        DIVIDE_UNUSED( ret );
+    }
+
     ShaderResult GL_API::BindPipeline(GFXDevice& context, const Pipeline& pipeline )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );

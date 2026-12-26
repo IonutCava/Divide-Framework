@@ -41,6 +41,12 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL();
         }
 
+        /// A mirrored view reverses on-screen winding, so it swaps the block's front face
+        [[nodiscard]] FORCE_INLINE gl46core::GLenum GLFrontFace( const bool frontFaceCCW, const bool flipped ) noexcept
+        {
+            return frontFaceCCW != flipped ? gl46core::GL_CCW : gl46core::GL_CW;
+        }
+
     }; //namespace 
 
     void GLStateTracker::onFrameEnd()
@@ -51,6 +57,7 @@ namespace Divide
     void GLStateTracker::setDefaultState()
     {
         _activeState = {};
+        _frontFaceFlipped = false;
         // Zero is not a valid patch size; force the first pipeline to set GL_PATCH_VERTICES.
         _activeState._tessControlPoints = 0u;
         _attributeHash = 0u;
@@ -899,6 +906,18 @@ namespace Divide
         return false;
     }
 
+    bool GLStateTracker::setFrontFaceFlipped( const bool flipped )
+    {
+        if ( _frontFaceFlipped != flipped )
+        {
+            _frontFaceFlipped = flipped;
+            gl46core::glFrontFace( GLFrontFace( _activeState._frontFaceCCW, flipped ) );
+            return true;
+        }
+
+        return false;
+    }
+
     bool GLStateTracker::setScissor( const Rect<I32>& rect )
     {
         if ( rect != _activeScissor )
@@ -1023,7 +1042,7 @@ namespace Divide
         {
             gl46core::glCullFace( GLUtil::glCullModeTable[to_U32( state._cullMode )] );
         }
-        gl46core::glFrontFace( state._frontFaceCCW ? gl46core::GL_CCW : gl46core::GL_CW );
+        gl46core::glFrontFace( GLFrontFace( state._frontFaceCCW, _frontFaceFlipped ) );
         gl46core::glPolygonMode( gl46core::GL_FRONT_AND_BACK, GLUtil::glFillModeTable[to_U32( state._fillMode )] );
         gl46core::glDepthMask( state._depthWriteEnabled ? gl46core::GL_TRUE : gl46core::GL_FALSE );
         gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( ToDeviceDepthCompare( state._zFunc ) )] );
@@ -1106,7 +1125,7 @@ namespace Divide
 
         if ( _activeState._frontFaceCCW != newBlock._frontFaceCCW )
         {
-            gl46core::glFrontFace( newBlock._frontFaceCCW ? gl46core::GL_CCW : gl46core::GL_CW );
+            gl46core::glFrontFace( GLFrontFace( newBlock._frontFaceCCW, _frontFaceFlipped ) );
             ret = true;
         }
 

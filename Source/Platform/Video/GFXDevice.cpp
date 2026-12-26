@@ -2536,6 +2536,9 @@ namespace Divide
             viewDirty = true;
         }
 
+        // Set for every camera, not only a changed view: the Vulkan backend resets it at the end of each frame
+        _api->setFrontFaceFlipped( Camera::IsMirroredView( cameraSnapshot._viewMatrix ) );
+
         if ( projectionDirty || viewDirty )
         {
             mat4<F32>::Multiply(data.dvd_ProjectionMatrix, data.dvd_ViewMatrix, data.dvd_ViewProjectionMatrix);

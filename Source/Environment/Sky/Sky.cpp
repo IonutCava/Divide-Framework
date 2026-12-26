@@ -428,10 +428,10 @@ bool Sky::load( PlatformContext& context )
     skyMatPtr->properties().shadingMode( ShadingMode::PBR_MR );
     skyMatPtr->properties().roughness( 0.01f );
     skyMatPtr->setPipelineLayout( PrimitiveTopology::TRIANGLE_STRIP, attributes);
-    skyMatPtr->computeRenderStateCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut)
+    skyMatPtr->computeRenderStateCBK( []( [[maybe_unused]] Material* material, [[maybe_unused]] const RenderStagePass stagePass, RenderStateBlock& blockInOut)
     {
-        const bool planarReflection = stagePass._stage == RenderStage::REFLECTION && stagePass._variant == static_cast<RenderStagePass::VariantType>(ReflectorType::PLANAR);
-        blockInOut._cullMode = planarReflection ? CullMode::BACK : CullMode::FRONT;
+        // The camera sits inside the sky dome
+        blockInOut._cullMode = CullMode::FRONT;
         // The sky sits just in front of the far plane and writes depth only in its pre-pass, so its colour pass only needs
         // nothing nearer at the pixel. With EQUAL, part of the sky in Vulkan probe captures failed the test against its own
         // pre-pass depth and showed the probe clear colour. Why the depths differ there is not known.
