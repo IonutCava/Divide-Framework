@@ -27,8 +27,7 @@ namespace Divide
             void drag( const Drag drag, const I32 xPixels, const I32 yPixels )
             {
                 _control.drag( drag );
-                _control.onMouseMoved( xPixels, yPixels );
-                _control.update( _camera, FRAME_SECONDS, VIEW_HEIGHT );
+                _control.onMouseMoved( _camera, xPixels, yPixels, VIEW_HEIGHT );
                 _control.drag( Drag::NONE );
             }
 
@@ -90,23 +89,37 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "A drag that starts and ends between two updates still moves the editor camera", "[editor][camera]" )
+    TEST_CASE( "The editor camera handles all input between two updates in order", "[editor][camera]" )
     {
-        EditorView expected;
-        expected.drag( Drag::PAN, 40, 0 );
-        expected.drag( Drag::LOOK, 25, 0 );
-
         EditorView view;
-        view._control.drag( Drag::PAN );
-        view._control.onMouseMoved( 40, 0 );
-        view._control.drag( Drag::LOOK );
-        view._control.onMouseMoved( 25, 0 );
-        view._control.drag( Drag::NONE );
-        view._control.update( view._camera, FRAME_SECONDS, VIEW_HEIGHT );
 
-        CHECK( view.eye().x < 0.f );
-        CheckClose( view.eye(), expected.eye() );
-        CheckClose( view.forward(), expected.forward() );
+        SECTION( "Panning after a turn follows the new right direction" )
+        {
+            view.drag( Drag::LOOK, to_I32( std::round( 90.f / Config::EditorCamera::DEGREES_PER_PIXEL ) ), 0 );
+            const float3 right = view._camera.viewMatrix().getRightDirection();
+            CHECK( right.z > 0.99f );
+            view.drag( Drag::PAN, 40, 0 );
+            CHECK( view.eye().length() > 0.1f );
+            CheckClose( Normalized( view.eye() ), right * -1.f );
+        }
+
+        SECTION( "Panning before a turn follows the old one" )
+        {
+            view.drag( Drag::PAN, 40, 0 );
+            const float3 eye = view.eye();
+            CHECK( eye.x < -0.1f );
+            view.drag( Drag::LOOK, 300, 0 );
+            CheckClose( view.eye(), eye );
+        }
+
+        SECTION( "Showing something after a pan puts it in the centre" )
+        {
+            const float3 centre{ 40.f, 3.f, 12.f };
+            view.drag( Drag::PAN, 100, 0 );
+            view._control.frame( view._camera, BoundingSphere{ centre, 5.f } );
+            view._control.update( view._camera, FRAME_SECONDS );
+            CheckClose( view.eye() + view.forward() * view._control.pivotDistance(), centre );
+        }
     }
 
     TEST_CASE( "The editor camera flies only while it looks around", "[editor][camera]" )
@@ -115,7 +128,7 @@ namespace Divide
         {
             for ( I32 i = 0; i < to_I32( std::round( seconds / frameSeconds ) ); ++i )
             {
-                view._control.update( view._camera, frameSeconds, VIEW_HEIGHT );
+                view._control.update( view._camera, frameSeconds );
             }
         };
 

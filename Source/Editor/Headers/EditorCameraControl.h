@@ -35,12 +35,13 @@ namespace Divide
 
         /// Needs every key event, or a released key counts as held
         void onKey( Input::KeyCode key, bool pressed ) noexcept;
-        void onMouseMoved( I32 xPixels, I32 yPixels ) noexcept;
+        /// Moves the camera at once, so a drag, a key press and the wheel act in the order they came
+        void onMouseMoved( Camera& camera, I32 xPixels, I32 yPixels, F32 viewHeightPixels );
         /// Changes the speed during a look drag and moves the camera towards or away from what it looks at otherwise
         void onWheel( Camera& camera, I32 ticks );
         void adjustSpeed( Camera& camera, I32 steps ) noexcept;
 
-        void update( Camera& camera, F32 deltaSeconds, F32 viewHeightPixels );
+        void update( Camera& camera, F32 deltaSeconds );
 
         /// Moves the camera so that it shows the whole sphere, without turning it. Moves the far plane out if it would cut the sphere.
         void frame( Camera& camera, const BoundingSphere& bounds );
@@ -57,7 +58,6 @@ namespace Divide
       private:
         void frame( Camera& camera, const BoundingSphere& bounds, const float3& forward );
 
-        std::array<int2, to_base( Drag::COUNT )> _movedPixels{}; ///< Since the last update, by the drag it belongs to
         float3 _velocity{ VECTOR3_ZERO };
         F32 _speedShownSeconds{ 0.f };
         U16 _heldKeys{ 0u };

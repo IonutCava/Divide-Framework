@@ -2437,7 +2437,7 @@ namespace Divide
             frameScene();
         }
 
-        _cameraControl.update( *_editorCamera, deltaSeconds, to_F32( scenePreviewRect( false ).w ) );
+        _cameraControl.update( *_editorCamera, deltaSeconds );
     }
 
     void Editor::frameSelection()
@@ -2789,7 +2789,7 @@ namespace Divide
         {
             if ( _cameraControl.drag() != EditorCameraControl::Drag::NONE )
             {
-                _cameraControl.onMouseMoved( argInOut.state().X.rel, argInOut.state().Y.rel );
+                _cameraControl.onMouseMoved( *_editorCamera, argInOut.state().X.rel, argInOut.state().Y.rel, to_F32( scenePreviewRect( false ).w ) );
                 return true;
             }
 
