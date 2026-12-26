@@ -1958,7 +1958,11 @@ namespace Divide
         CHECK( ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_RENDER_STATE ) ) == 0u );
 
         // An alpha-tested material writes its own depth. The edit must not hold on to the depth state it was made with.
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
         material.properties().alphaTested( true );
+        const U32 updateResult = material.update( 0u );
+        DIVIDE_UNUSED( updateResult );
+        REQUIRE( material.isAlphaTested() );
         material.clearRenderStates();
         const RenderStateBlock& alphaTested = material.getOrCreateRenderStateBlock( colourPass );
         CHECK( alphaTested._fillMode == FillMode::WIREFRAME );
