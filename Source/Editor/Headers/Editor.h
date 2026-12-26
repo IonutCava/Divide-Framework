@@ -336,7 +336,7 @@ namespace Divide
             bool _hoveredScenePreview{ false };
             bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
-            ImVec2 _scaledMousePos{ 0.f, 0.f };
+            ImVec2 _scaledMousePos{ 0.f, 0.f }; ///< In the display size of the gizmo
         };
 
     public:
@@ -457,7 +457,6 @@ namespace Divide
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
-        [[nodiscard]] static ImGuiViewport* FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window );
 
         [[nodiscard]] U32 saveItemCount() const noexcept;
 

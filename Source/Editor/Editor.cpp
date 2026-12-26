@@ -2362,57 +2362,8 @@ namespace Divide
         return routeKey(wantsKeyboard() || ret);
     }
 
-    ImGuiViewport* Editor::FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window )
-    {
-        if ( window != nullptr )
-        {
-            for ( I32 i = 0; i != context->Viewports.Size; i++ )
-            {
-                const DisplayWindow* it = static_cast<DisplayWindow*>(context->Viewports[i]->PlatformHandleRaw);
-
-                if ( it != nullptr && it->getGUID() == window->getGUID() )
-                {
-                    return context->Viewports[i];
-                }
-            }
-        }
-
-        return nullptr;
-    }
-
     void Editor::updateFocusState( const ImVec2 mousePos )
     {
-        DisplayWindow* focusedWindow = g_windowManager->getFocusedWindow();
-        if ( focusedWindow == nullptr )
-        {
-            focusedWindow = g_windowManager->mainWindow();
-            DIVIDE_ASSERT( focusedWindow != nullptr );
-        }
-
-        Rect<I32> viewportSize( -1 );
-
-        ImGuiViewport* viewport = FindViewportByPlatformHandle( _imguiContexts[to_base( ImGuiContextType::Editor )], focusedWindow );
-        if ( viewport == nullptr )
-        {
-            viewportSize = 
-            {
-                0u,
-                0u,
-                focusedWindow->getDrawableSize().x,
-                focusedWindow->getDrawableSize().y
-            };
-        }
-        else
-        {
-            viewportSize =
-            {
-                viewport->Pos.x,
-                viewport->Pos.y,
-                viewport->Size.x,
-                viewport->Size.y
-            };
-        }
-
         const SceneViewWindow* sceneView = static_cast<SceneViewWindow*>(_dockedWindows[to_base( WindowType::SceneView )].get());
         _windowFocusState._hoveredScenePreview = sceneView->hovered() && HasArea( sceneView->sceneRect( true ) ) &&
                                                  sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
@@ -2426,10 +2377,11 @@ namespace Divide
         const Rect<I32> previewRect = scenePreviewRect( true );
         if ( HasArea( previewRect ) )
         {
-            const float2 tempMousePos         = COORD_REMAP( int2( mousePos.x, mousePos.y ),
-                                                             previewRect,
-                                                             Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
-            _windowFocusState._scaledMousePos = ImVec2( tempMousePos.x, tempMousePos.y );
+            const ImVec2 gizmoSize            = _imguiContexts[to_base( ImGuiContextType::Gizmo )]->IO.DisplaySize;
+            const float2 scaledMousePos       = COORD_REMAP( float2( mousePos.x, mousePos.y ),
+                                                             Rect<F32>( previewRect ),
+                                                             Rect<F32>( 0.f, 0.f, gizmoSize.x, gizmoSize.y ) );
+            _windowFocusState._scaledMousePos = ImVec2( scaledMousePos.x, scaledMousePos.y );
         }
     }
 
@@ -2558,8 +2510,8 @@ namespace Divide
                 ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
                 if ( !ctx->IO.WantSetMousePos )
                 {
-                    ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x / _gizmoThickness,
-                                              _windowFocusState._scaledMousePos.y / _gizmoThickness );
+                    ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x,
+                                              _windowFocusState._scaledMousePos.y );
                 }
             }
         }
