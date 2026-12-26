@@ -4,7 +4,7 @@
 <musicPlaylist>musicPlaylist.xml</musicPlaylist>
 <vegetation>
     <grassVisibility>150</grassVisibility>
-    <treeVisibility>500</treeVisibility>
+    <treeVisibility>800</treeVisibility>
 </vegetation>
 <wind>
     <windDirX>1</windDirX>

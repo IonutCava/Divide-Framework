@@ -333,10 +333,10 @@ struct Configuration final : XML::IXMLSerializable {
             {
                 F32 splitLambda = 0.97f;
                 // Viewer-relative distance cap (world units) for vegetation trees casting CSM shadows. 0 = use scene tree visibility.
-                F32 treeShadowDistance = 140.f;
+                F32 treeShadowDistance = 300.f;
                 U8  splitCount = 4u;
                 // 0-based highest CSM cascade index that renders vegetation trees (e.g. 1 = cascades 0 and 1; skips far cascades).
-                U8  treeShadowMaxCascade = 2u;
+                U8  treeShadowMaxCascade = 3u;
                 // 0-based highest CSM cascade index where tree shadows sway in the wind. Those cascades re-render every frame
                 // while the wind blows; farther ones keep the rest pose and stay cached.
                 U8  treeWindMaxCascade = 1u;
