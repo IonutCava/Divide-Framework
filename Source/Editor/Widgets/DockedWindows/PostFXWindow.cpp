@@ -715,7 +715,7 @@ namespace
                 exposureRefreshFrameCount = g_exposureRefreshFrameCount;
             }
 
-            ImGui::Text("Current exposure value: %5.2f", exposure);
+            ImGui::Text("Average scene luminance: %5.3f", exposure);
             I32 id = 32132131;
             if (PreviewTextureButton(id, batch.luminanceTex(), false))
             {
