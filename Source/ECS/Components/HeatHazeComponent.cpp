@@ -147,7 +147,7 @@ namespace Divide
             EditorComponentField field = {};
             field._name       = name;
             field._tooltip    = tooltip;
-            field._type       = EditorComponentFieldType::SWITCH_TYPE;
+            field._type       = EditorComponentFieldType::PUSH_TYPE;
             field._basicType  = PushConstantType::BOOL;
             field._serialise  = serialise;
             field._dataGetter = [getter]( void* dataOut, [[maybe_unused]] void* user_data ) { *static_cast<bool*>( dataOut ) = getter(); };

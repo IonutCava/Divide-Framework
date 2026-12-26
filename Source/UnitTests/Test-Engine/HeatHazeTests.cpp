@@ -90,6 +90,21 @@ TEST_CASE( "Heat haze fields round-trip through scene XML", "[heat_haze][seriali
     CHECK( settings.edgeSoftness() == 0.5f );
 }
 
+TEST_CASE( "A heat haze that is switched off stays off after a save and load", "[heat_haze][serialization]" )
+{
+    platformInitRunListener::PlatformInit();
+    Application app;
+    PlatformContext context{ app };
+    HeatHazeComponent haze{ nullptr, context };
+
+    XML::Document tree;
+    haze.enabled( false );
+    haze.saveToXML( tree.root() );
+    haze.enabled( true );
+    haze.loadFromXML( tree.root() );
+    CHECK_FALSE( haze.enabled() );
+}
+
 TEST_CASE( "Heat haze settings keep volumes drawable", "[heat_haze]" )
 {
     HeatHazeSettings settings{};
