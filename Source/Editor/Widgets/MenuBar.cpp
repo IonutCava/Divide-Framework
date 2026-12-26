@@ -142,22 +142,19 @@ namespace Divide
             {
                 return "Scenes must be named";
             }
-            if ( name.find_first_of( "<>:\"/\\|?*" ) != std::string_view::npos || name.ends_with( '.' ) || name.ends_with( ' ' ) )
-            {
-                return "A scene name can't contain any of < > : \" / \\ | ? * or end with a dot or a space";
-            }
             const auto sameName = [name]( const Str<256>& other ) { return Util::CompareIgnoreCase( name, other.c_str() ); };
             const vector<Str<256>> codedScenes = project.scenePool().customCodeScenes( false );
-            if ( Util::CompareIgnoreCase( name, Config::DEFAULT_SCENE_NAME ) || std::ranges::any_of( codedScenes, sameName ) )
+            if ( sameName( Config::DEFAULT_SCENE_NAME ) || sameName( Config::DELETED_FOLDER_NAME ) || std::ranges::any_of( codedScenes, sameName ) )
             {
                 return "This name is reserved. Try a different one";
             }
-            const ResourcePath target = Scene::GetSceneRootFolder( project ) / name;
-            if ( std::ranges::any_of( project.getSceneEntries(), sameName, &SceneEntry::_name ) ||
-                 pathExists( target ) ||
-                 fileExists( ResourcePath{ target.string() + ".xml" } ) )
+            if ( !Project::IsValidSceneName( name ) )
             {
-                return "A scene with this name already exists";
+                return "The name is too long, contains any of < > : \" / \\ | ? * or ends with a dot or a space";
+            }
+            if ( project.isSceneNameTaken( name ) )
+            {
+                return "The project's Scenes folder already has a file or folder with this name";
             }
             return nullptr;
         }
@@ -176,7 +173,7 @@ namespace Divide
                      return entry._scriptEnabled && entry._name == name;
                  } ) )
             {
-                return "The copy's scripts won't run until you add its name to \"sceneScripts\" in the project's config.xml and restart the editor.";
+                return "The copy's scripts only run if \"sceneScripts\" in the project's config.xml lists its name. Restart the editor after adding it.";
             }
             return nullptr;
         }
@@ -330,7 +327,10 @@ namespace Divide
                         }
                         else if ( !Util::CompareIgnoreCase( newScene._name.c_str(), Config::DEFAULT_SCENE_NAME ) )
                         {
-                            DIVIDE_EXPECTED_CALL( Attorney::EditorGeneralWidget::switchScene( _context.editor(), newScene, true ) );
+                            if ( !Attorney::EditorGeneralWidget::switchScene( _context.editor(), newScene, true ) )
+                            {
+                                _errorMsg.append( "Failed to create the scene! Check the logs for errors! \n" );
+                            }
                         }
                         else
                         {

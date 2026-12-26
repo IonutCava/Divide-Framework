@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "Editor/Headers/Editor.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
@@ -23,6 +24,7 @@
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
@@ -262,11 +264,11 @@ namespace Divide
                 return written;
             }
 
-            [[nodiscard]] bool saveCopy( TestScene& scene, const char* name )
+            [[nodiscard]] bool saveCopy( TestScene& scene, const char* name, const DELEGATE<void, std::string_view>& onMessage = {} )
             {
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
-                REQUIRE( _manager.saveActiveSceneCopy( SceneEntry{ ._name = name }, {}, [&written]( const bool result ) { written = result; } ) );
+                REQUIRE( _manager.saveActiveSceneCopy( SceneEntry{ ._name = name }, onMessage, [&written]( const bool result ) { written = result; } ) );
                 waitForSave();
                 return written;
             }
@@ -405,6 +407,127 @@ namespace Divide
             };
             return TestNode{ "ROOT", state( 1 ), false, { robot( "Robot1", 10 ), robot( "Robot2", 20 ), { "Lamp", state( 30 ) } } };
         }
+    }
+
+    TEST_CASE( "A render switch changes the nodes below it, but its undo and its file keep their own values", "[scene_graph][editor][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+
+            Scene scene{ context, project, SceneEntry{ ._name = "RenderSwitchTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const bool renders, const bool saved = true )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._serialize     = saved;
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | (renders ? to_base( ComponentType::RENDERING ) : 0u);
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* model = addNode( *graph.getRoot(), "Model", true );
+            SceneGraphNode* body  = addNode( *model, "Body", true );
+            SceneGraphNode* bone  = addNode( *model, "Bone", false );
+            SceneGraphNode* grass = addNode( *model, "Grass", false, false );
+            const std::array<RenderingComponent*, 5> nodes
+            {
+                model->get<RenderingComponent>(),
+                body->get<RenderingComponent>(),
+                addNode( *body, "Hand", true )->get<RenderingComponent>(),
+                addNode( *bone, "Sleeve", true )->get<RenderingComponent>(),
+                addNode( *grass, "Chunk", true )->get<RenderingComponent>()
+            };
+
+            const auto [name, option] = GENERATE( table<const char*, RenderOptions>( { { "Visible", RenderOptions::IS_VISIBLE },
+                                                                                       { "Casts Shadows", RenderOptions::CAST_SHADOWS } } ) );
+            CAPTURE( name );
+            using States = std::array<bool, 5>;
+            const auto states = [&nodes, option]()
+            {
+                States ret{};
+                std::ranges::transform( nodes, ret.begin(), [option]( const RenderingComponent* node ) { return node->renderOptionEnabled( option ); } );
+                return ret;
+            };
+            constexpr States BODY_OFF{ true, false, true, true, true };
+            constexpr States ALL_OFF{};
+            nodes[1]->toggleRenderOption( option, false, false );
+            REQUIRE( states() == BODY_OFF );
+
+            vector<EditorComponentField>& fields = nodes[0]->editorComponent().fields();
+            const auto field = std::ranges::find_if( fields, [name]( const EditorComponentField& it ) { return it._name == name; } );
+            REQUIRE( field != fields.end() );
+
+            SECTION( "Undo and redo" )
+            {
+                constexpr bool OLD_VALUE = true;
+                constexpr bool NEW_VALUE = false;
+                const EditorComponentField::UndoSetter undoSetter = field->_undoDataSetterFactory( &OLD_VALUE, &NEW_VALUE );
+                field->set<bool>( NEW_VALUE );
+                CHECK( states() == ALL_OFF );
+                undoSetter( &OLD_VALUE );
+                CHECK( states() == BODY_OFF );
+                undoSetter( &NEW_VALUE );
+                CHECK( states() == ALL_OFF );
+            }
+
+            SECTION( "Loading" )
+            {
+                XML::Document file;
+                nodes[0]->toggleRenderOption( option, false, false );
+                nodes[0]->saveToXML( file.root() );
+                nodes[0]->toggleRenderOption( option, true, false );
+                nodes[0]->loadFromXML( file.root() );
+                CHECK( states() == States{ false, false, true, true, false } );
+            }
+
+            SECTION( "Loading a file without the switch" )
+            {
+                XML::Document file;
+                nodes[0]->toggleRenderOption( option, false, false );
+                nodes[0]->saveToXML( file.root() );
+                const XML::Node component = file.root().firstChild();
+                REQUIRE( component.removeChild( component.child( Util::MakeXMLSafe( name ) ) ) );
+                nodes[0]->loadFromXML( file.root() );
+                CHECK( states() == States{ false, false, true, true, true } );
+            }
+
+            SECTION( "The node itself changes before the nodes below it" )
+            {
+                std::thread edit;
+                {
+                    // The edit cannot reach the children while this is held
+                    LockGuard<SharedMutex> lock( model->getChildren()._lock );
+                    edit = std::thread( [node = nodes[0], option]() { node->toggleRenderOption( option, false ); } );
+                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+                    while ( nodes[0]->renderOptionEnabled( option ) && std::chrono::steady_clock::now() < deadline )
+                    {
+                        std::this_thread::yield();
+                    }
+                    CHECK_FALSE( nodes[0]->renderOptionEnabled( option ) );
+                }
+                edit.join();
+                CHECK( states() == ALL_OFF );
+            }
+
+            SECTION( "Nodes added later" )
+            {
+                nodes[0]->toggleRenderOption( option, false, false );
+                CHECK( addNode( *bone, "Shoe", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
+                CHECK_FALSE( addNode( *grass, "Tree", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
+
+                scene.simulationBaseline().begin( 1u );
+                SceneGraphNode* spawned = addNode( *bone, "Spawned", true );
+                REQUIRE( spawned->simulationSpawned() );
+                CHECK_FALSE( spawned->get<RenderingComponent>()->renderOptionEnabled( option ) );
+            }
+        } );
     }
 
     TEST_CASE( "The saved state of a scene graph returns to the nodes it came from", "[scene_graph][serialisation]" )
@@ -625,10 +748,21 @@ namespace Divide
                 return reader.state( lamp );
             };
 
+            const ResourcePath targetFile{ target.string() + ".xml" };
             scene.edit( lamp, 6 );
-            REQUIRE( files.saveCopy( scene, "Copy" ) );
+            U32 messageCount = 0u;
+            U32 unfinishedCount = 0u;
+            REQUIRE( files.saveCopy( scene, "Copy", [&]( const std::string_view )
+            {
+                ++messageCount;
+                unfinishedCount += fileIsEmpty( targetFile ) ? 1u : 0u;
+            } ) );
+            // The scene's own file is written last
+            CHECK( messageCount > 1u );
+            CHECK( unfinishedCount == messageCount );
             CHECK( isListed( "Copy" ) );
-            CHECK( fileExists( ResourcePath{ target.string() + ".xml" } ) );
+            CHECK( fileExists( targetFile ) );
+            CHECK_FALSE( fileIsEmpty( targetFile ) );
             CHECK( fileExists( target / "scene.luau" ) );
             CHECK( savedLamp( target ) == 6 );
             CHECK( savedLamp( source ) == 5 );
@@ -647,6 +781,33 @@ namespace Divide
                 scene.edit( lamp, 7 );
                 CHECK_FALSE( files.saveCopy( scene, "Copy" ) );
                 CHECK( savedLamp( target ) == 6 );
+                CHECK_FALSE( files.saveCopy( scene, "copy" ) );
+                CHECK( savedLamp( target ) == 6 );
+            }
+
+            SECTION( "A copy that can't be written leaves nothing behind" )
+            {
+                // A folder in the place of a file
+                REQUIRE( deleteFile( source, "assets.xml" ) == FileError::NONE );
+                REQUIRE( createDirectory( source / "assets.xml" ) == FileError::NONE );
+                CHECK_FALSE( files.saveCopy( scene, "Broken" ) );
+                CHECK_FALSE( isListed( "Broken" ) );
+                CHECK_FALSE( project.isSceneNameTaken( "Broken" ) );
+            }
+
+            SECTION( "The project's config decides about the scripts of a copy" )
+            {
+                constexpr std::string_view CONFIG = "<config><sceneScripts><scene>Scripted</scene></sceneScripts></config>";
+                REQUIRE( writeFile( Scene::GetSceneRootFolder( project ) / "..", Config::PROJECT_CONFIG_FILE_NAME, CONFIG.data(), CONFIG.size(), FileType::TEXT ) == FileError::NONE );
+                for ( const char* name : { "Scripted", "Plain" } )
+                {
+                    REQUIRE( files.saveCopy( scene, name ) );
+                }
+                for ( const SceneEntry& entry : project.getSceneEntries() )
+                {
+                    INFO( "scene: " << entry._name.c_str() );
+                    CHECK( entry._scriptEnabled == ( entry._name == "Scripted" ) );
+                }
             }
 
             SECTION( "A copy stays even if another node with the same file name replaced an edit" )
