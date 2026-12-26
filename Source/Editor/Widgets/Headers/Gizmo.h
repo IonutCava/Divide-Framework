@@ -47,6 +47,7 @@ namespace Divide {
     class DisplayWindow;
     class SceneGraphNode;
     struct SizeChangeParams;
+    struct GizmoUndoState;
 
     namespace GFX
     {
@@ -56,6 +57,7 @@ namespace Divide {
 
     namespace Attorney {
         class GizmoEditor;
+        class GizmoTestAccess;
     }
     struct TransformSettings {
         ImGuizmo::OPERATION currentGizmoOperation = ImGuizmo::TRANSLATE;
@@ -91,6 +93,7 @@ namespace Divide {
 
     class Gizmo {
         friend class Attorney::GizmoEditor;
+        friend class Attorney::GizmoTestAccess;
 
     public:
         explicit Gizmo(Editor& parent, ImGuiContext* targetContext, F32 clipSpaceSize);
@@ -115,10 +118,16 @@ namespace Divide {
     protected:
         void update(U64 deltaTimeUS);
         void render(const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
+        /// Runs one ImGuizmo frame and applies its result to the selection. Needs the gizmo's ImGui context to be current
+        void manipulateSelection(const Camera& camera);
+        /// Captures what undoing the drag that starts now must restore
+        void beginManipulation();
+        /// Queues the finished drag's undo entry. Returns false if no drag changed anything
+        bool finishManipulation() noexcept;
         void renderSingleSelection();
         void renderMultipleSelections();
         void updateSelections();
-        void updateSelections(const vector<SceneGraphNode*>& nodes);
+        void                                   updateSelections( std::span<SceneGraphNode* const> nodes );
         void setTransformSettings(const TransformSettings& settings) noexcept;
         [[nodiscard]] const TransformSettings& getTransformSettings() const noexcept;
         void onSceneFocus(bool state) noexcept;
@@ -136,15 +145,18 @@ namespace Divide {
             TransformValues _initialValues;
         };
         void applyTransforms(const SelectedNode& node, const float3& position, const vec3<Angle::DEGREES_F>& euler, const float3& scale);
+        void applyUndoState( const GizmoUndoState& data, U32 changedParts ) const;
 
     private:
+        static constexpr U8 MAX_SELECTED_NODES = 12u;
         Editor& _parent;
         bool _enabled = false;
         bool _wasUsed = false;
         bool _shouldRegisterUndo = false;
-        vector<SelectedNode> _selectedNodes;
+        fixed_vector<SelectedNode, MAX_SELECTED_NODES, false> _selectedNodes;
         ImGuiContext* _imguiContext = nullptr;
         TransformSettings _transformSettings;
+        DELEGATE_STD<SceneGraphNode*, I64> _findNode; ///< Undo entries hold GUIDs because their nodes may be gone
 
         mat4<F32> _workMatrix;
         mat4<F32> _gridMatrix;
@@ -164,7 +176,7 @@ namespace Divide {
                 gizmo->render(camera, targetViewport, bufferInOut, memCmdInOut);
             }
 
-            static void updateSelections(Gizmo* gizmo, const vector<SceneGraphNode*>& nodes)
+            static void updateSelections( Gizmo* gizmo, const std::span<SceneGraphNode* const> nodes )
             {
                 gizmo->updateSelections(nodes);
             }
