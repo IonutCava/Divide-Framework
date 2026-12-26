@@ -130,11 +130,14 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// Should be identical for all nodes of the same level with the same parent
     PROPERTY_R(D64, parentTimeStamp, 0.);
 
+    U32 _simulationStartAnimationIndex = U32_MAX;
+
     bool _playAnimations = true;
     bool _frameTicked = false;
 
     bool _animationStateChanged = false;
     bool _resyncAllSiblings = false;
+    bool _animationChangeIsLocal = false; ///< Set by a simulation reset, which handles every sibling itself
 
     static bool s_globalAnimationState;
 END_COMPONENT(Animation)
