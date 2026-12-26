@@ -54,6 +54,9 @@ public:
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
 
+    /// Publish initialization writes only if the entire scene body evaluates successfully.
+    [[nodiscard]] bool evaluateBody( Script& script );
+
     [[nodiscard]] I32 findNode( std::string_view name );
     [[nodiscard]] vec3<F32> getPosition( I32 handle );
     void setPosition( I32 handle, vec3<F32> position );
@@ -93,6 +96,22 @@ private:
     [[nodiscard]] RectangleEmitter* activeRectangle( I32 handle );
 
 private:
+    struct InitialValues
+    {
+        I32 _handle{ -1 };
+        std::optional<float3> _position;
+        std::optional<float3> _rotation;
+        std::optional<float3> _scale;
+        std::optional<float3> _emissive;
+        std::optional<float3> _colour;
+        std::optional<F32> _intensity;
+        std::optional<F32> _range;
+        std::optional<F32> _radiance;
+    };
+
+    using InitialWrites = fixed_vector<InitialValues, 32, true>;
+    [[nodiscard]] InitialValues& initialValues( I32 handle );
+    InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
     SceneGraph* _sceneGraph{ nullptr };
 };
