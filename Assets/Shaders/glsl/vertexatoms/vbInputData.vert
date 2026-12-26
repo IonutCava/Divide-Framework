@@ -85,7 +85,6 @@ NodeTransformData fetchInputData()
 vec4 computeData(in NodeTransformData data)
 {
     VAR._LoDLevel  = dvd_LoDLevel(data);
-    VAR._SelectionFlag = dvd_SelectionFlag(data);
     VAR._vertexW   = Transform(dvd_Vertex, data._transform);
     VAR._vertexWV  = dvd_ViewMatrix * VAR._vertexW;
 
