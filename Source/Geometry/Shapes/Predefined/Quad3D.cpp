@@ -250,6 +250,10 @@ namespace Divide
         {
             edges( *saved );
         }
+        else if ( edges() && !Quad3DGeometry::HasEdges( pt ) )
+        {
+            edges( Quad3DGeometry::Edges{} );
+        }
 
         Object3D::loadFromXML( pt );
     }

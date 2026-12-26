@@ -244,6 +244,11 @@ namespace Divide {
     {
         if (const XML::Node component = pt.child(_name.c_str()); component.firstChild().valid())
         {
+            _loading = true;
+            SCOPE_EXIT
+            {
+                _loading = false;
+            };
             for (EditorComponentField& field : _fields)
             {
                 if (!field._serialise)
@@ -892,8 +897,11 @@ namespace Divide {
         {
             case PushConstantType::BOOL:
             {
-                bool val = entry.value(field.get<bool>());
-                field.set<bool>(val);
+                // Setting the current value again could still change child nodes
+                if (const std::optional<bool> val = entry.tryValue<bool>(); val)
+                {
+                    field.set<bool>(*val);
+                }
             } break;
             case PushConstantType::INT:
             {

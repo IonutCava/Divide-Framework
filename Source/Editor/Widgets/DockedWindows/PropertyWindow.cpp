@@ -147,11 +147,18 @@ namespace Divide
             }
         }
 
+        /// Works from the start of the next line and from anywhere in the current one
+        void SameLineFromRight( const F32 distance )
+        {
+            const F32 rowWidth = ImGui::GetCursorPosX() - ImGui::GetCursorStartPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::SameLine( rowWidth - distance );
+        }
+
         template<typename Pred>
-        bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
+        [[nodiscard]] bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
         {
             bool applied = false;
-            ImGui::SameLine( ImGui::GetContentRegionAvail().x - 40 );
+            SameLineFromRight( 40.f );
             ImGui::PushID( 4321234 + id++ );
             if ( readOnly )
             {
@@ -177,7 +184,7 @@ namespace Divide
         bool PreviewTextureButton( I32& id, const Handle<Texture> tex, const bool readOnly )
         {
             bool ret = false;
-            ImGui::SameLine( ImGui::GetContentRegionAvail().x - 15 );
+            SameLineFromRight( 15.f );
             ImGui::PushID( 4321234 + id++ );
             if ( readOnly )
             {
@@ -853,10 +860,10 @@ namespace Divide
                         sceneChanged = true;
                     }
 
-                    vector<EditorComponent*>& editorComp = Attorney::SceneGraphNodeEditor::editorComponents( sgnNode );
-                    for ( EditorComponent* comp : editorComp )
+                    for ( SGNComponent* nodeComponent : Attorney::SceneGraphNodeEditor::components( sgnNode ) )
                     {
-                        if ( lockedGUID != comp->getGUID() && printComponent( sgnNode, comp, xOffset, smallButtonWidth ) )
+                        EditorComponent& comp = nodeComponent->editorComponent();
+                        if ( lockedGUID != comp.getGUID() && printComponent( sgnNode, &comp, xOffset, smallButtonWidth ) )
                         {
                             sceneChanged = true;
                         }
@@ -1038,7 +1045,7 @@ namespace Divide
                 std::array<char, 256> value{};
                 eastl::copy_n(previous.begin(), eastl::min(previous.size(), value.size() - 1u), value.begin());
                 ImGui::BeginDisabled(field._readOnly);
-                if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
+                if (Util::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
                 {
                     field.set(Str<256>{value.data()});
                     const Str<256> current = field.get<Str<256>>();
@@ -1075,7 +1082,7 @@ namespace Divide
                     ImGui::PushID( field._name.c_str() );
 
                     const U32 crtMode = field.get<U32>();
-                    ret = ImGui::BeginCombo( "", field.getDisplayName( crtMode ) );
+                    ret = Util::BeginCombo( "", field.getDisplayName( crtMode ) );
                     if ( ret )
                     {
                         for ( U32 n = entryStart; n < entryCount; ++n )
@@ -1572,11 +1579,17 @@ namespace Divide
         }
 
         bool ret = false;
+        const auto applyAllButton = [&ret]( I32& idInOut, const bool disabled, const Material& source, auto&& predicate )
+        {
+            const bool applied = ApplyAllButton( idInOut, disabled, source, FWD( predicate ) );
+            ret = applied || ret;
+            return applied;
+        };
         static RenderStagePass currentStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         {
             const char* crtStageName = TypeUtil::RenderStageToString( currentStagePass._stage );
             const char* crtPassName = TypeUtil::RenderPassTypeToString( currentStagePass._passType );
-            if ( ImGui::BeginCombo( "Stage", crtStageName, ImGuiComboFlags_PopupAlignLeft ) )
+            if ( Util::BeginCombo( "Stage", crtStageName, ImGuiComboFlags_PopupAlignLeft ) )
             {
                 for ( U8 n = 0; n < to_U8( RenderStage::COUNT ); ++n )
                 {
@@ -1594,7 +1607,7 @@ namespace Divide
                 }
                 ImGui::EndCombo();
             }
-            if ( ImGui::BeginCombo( "PassType", crtPassName, ImGuiComboFlags_PopupAlignLeft ) )
+            if ( Util::BeginCombo( "PassType", crtPassName, ImGuiComboFlags_PopupAlignLeft ) )
             {
                 for ( U8 n = 0; n < to_U8( RenderPassType::COUNT ); ++n )
                 {
@@ -1615,14 +1628,14 @@ namespace Divide
 
             {
                 constexpr U8 min = 0u, max = to_U8( RenderStagePass::VariantType::COUNT ) - 1u;
-                ImGui::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
+                Util::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
             {
-                constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT );
-                ImGui::SliderScalar( "Pass", ImGuiDataType_U16, &currentStagePass._pass, &min, &max );
+                constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT ) - 1u;
+                Util::SliderScalar( "Pass", ImGuiDataType_U8, &currentStagePass._pass, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
 
-            ImGui::InputScalar( "Index", ImGuiDataType_U16, &currentStagePass._index, nullptr, nullptr, (hex ? "%08X" : nullptr), (hex ? ImGuiInputTextFlags_CharsHexadecimal : 0u) );
+            Util::InputScalar( "Index", ImGuiDataType_U16, &currentStagePass._index, nullptr, nullptr, (hex ? "%08X" : nullptr), (hex ? ImGuiInputTextFlags_CharsHexadecimal : 0u) );
         }
 
         RenderStateBlock stateBlock{};
@@ -1822,7 +1835,7 @@ namespace Divide
 
                 static UndoEntry<I32> cullUndo = {};
                 const char* crtMode = TypeUtil::CullModeToString( cMode );
-                if ( ImGui::BeginCombo( "Cull Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Cull Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( CullMode::COUNT ); ++n )
                     {
@@ -1855,7 +1868,7 @@ namespace Divide
                 static UndoEntry<I32> fillUndo = {};
                 FillMode fMode = stateBlock._fillMode;
                 const char* crtMode = TypeUtil::FillModeToString( fMode );
-                if ( ImGui::BeginCombo( "Fill Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Fill Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( FillMode::COUNT ); ++n )
                     {
@@ -1887,7 +1900,7 @@ namespace Divide
 
             U32 stencilReadMask = stateBlock._stencilMask;
             U32 stencilWriteMask = stateBlock._stencilWriteMask;
-            if ( ImGui::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilMask, stencilReadMask, "Stencil mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilMask ), undoOwnerGUID );
@@ -1896,7 +1909,7 @@ namespace Divide
                 changed = true;
             }
 
-            if ( ImGui::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilWriteMask, stencilWriteMask, "Stencil write mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilWriteMask ), undoOwnerGUID );
@@ -1907,7 +1920,7 @@ namespace Divide
             {
                 static UndoEntry<I32> depthUndo = {};
                 const char* crtMode = TypeUtil::ComparisonFunctionToString( stateBlock._zFunc );
-                if ( ImGui::BeginCombo( "Depth function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Depth function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ComparisonFunction::COUNT ); ++n )
                     {
@@ -1944,7 +1957,7 @@ namespace Divide
             StencilOperation sPassOp = stateBlock._stencilPassOp;
             ComparisonFunction sFunc = stateBlock._stencilFunc;
 
-            if ( ImGui::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilRef, stencilRef, "Stencil reference mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilRef ), undoOwnerGUID );
@@ -1954,7 +1967,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sFailOp );
-                if ( ImGui::BeginCombo( "Stencil fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -1985,7 +1998,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sZFailOp );
-                if ( ImGui::BeginCombo( "Stencil depth fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil depth fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -2016,7 +2029,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sPassOp );
-                if ( ImGui::BeginCombo( "Stencil pass op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil pass op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -2048,7 +2061,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::ComparisonFunctionToString( sFunc );
-                if ( ImGui::BeginCombo( "Stencil function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ComparisonFunction::COUNT ); ++n )
                     {
@@ -2159,7 +2172,7 @@ namespace Divide
             {
                 static UndoEntry<I32> modeUndo = {};
                 ImGui::PushItemWidth( 250 );
-                if ( ImGui::BeginCombo( "[Shading Mode]", crtModeName, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "[Shading Mode]", crtModeName, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ShadingMode::COUNT ); ++n )
                     {
@@ -2193,7 +2206,7 @@ namespace Divide
             }
             I32 id = 0;
 
-            ApplyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().shadingMode( baseMaterial.properties().shadingMode() );
                             } );
@@ -2229,7 +2242,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Combined with the albedo texture by its texture operation" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().baseColour( baseMaterial.properties().baseColour() );
                                                          } );
@@ -2395,7 +2408,7 @@ namespace Divide
                                                  skipAutoTooltip( true );
                                              }
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().emissive( baseMaterial.properties().emissive() );
                                                          } );
@@ -2434,7 +2447,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Control managed by application (e.g. is overriden by a texture)" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().ambient( baseMaterial.properties().ambient() );
                                                          } );
@@ -2474,7 +2487,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().specGloss( baseMaterial.properties().specGloss() );
                                     } );
@@ -2507,7 +2520,7 @@ namespace Divide
                                              {
                                                  ImGui::SetTooltip( specularReplaced ? "Replaced by the specular texture" : "Combined with the specular texture by its texture operation" );
                                              }
-                                             ApplyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                             applyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                              {
                                                                  matInstance->properties().specular( baseMaterial.properties().specular() );
                                                              } );
@@ -2551,7 +2564,7 @@ namespace Divide
                     ImGui::PopItemWidth();
 
                     ImGui::SameLine();
-                    ApplyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().metallic( baseMaterial.properties().metallic() );
                                     } );
@@ -2589,7 +2602,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().roughness( baseMaterial.properties().roughness() );
                                     } );
@@ -2630,7 +2643,7 @@ namespace Divide
                 ImGui::PopItemWidth();
 
                 ImGui::SameLine();
-                ApplyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
                                 } );
@@ -2663,7 +2676,7 @@ namespace Divide
                 ret = processBasicField( tempField ) || ret;
                 ImGui::PopItemWidth();
                 ImGui::SameLine();
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().parallaxFactor( baseMaterial.properties().parallaxFactor() );
                                 } );
@@ -2696,7 +2709,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
                                           {
                                               set( *matInstance, get( baseMaterial ) );
                                           } ) || ret;
@@ -2753,7 +2766,7 @@ namespace Divide
                     }
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                           {
                                               MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
                                               specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
@@ -2785,7 +2798,7 @@ namespace Divide
                     }
                     const TextureOperation crtOp = material->getTextureInfo( targetTex )._operation;
                     ImGui::Text( names[i] );
-                    if ( ImGui::BeginCombo( "", TypeUtil::TextureOperationToString( crtOp ), ImGuiComboFlags_PopupAlignLeft ) )
+                    if ( Util::BeginCombo( "", TypeUtil::TextureOperationToString( crtOp ), ImGuiComboFlags_PopupAlignLeft ) )
                     {
                         for ( U8 n = 0; n < to_U8( TextureOperation::COUNT ); ++n )
                         {
@@ -2814,7 +2827,7 @@ namespace Divide
                         }
                         ImGui::EndCombo();
                     }
-                    ApplyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->setTextureOperation( targetTex, baseMaterial.getTextureInfo( targetTex )._operation );
                                     } );
@@ -2880,7 +2893,7 @@ namespace Divide
                 material->properties().doubleSided( doubleSided );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
@@ -2936,7 +2949,7 @@ namespace Divide
                     material->properties().decalLayerMask( to_U8( newDecalMask ) );
                     ret = true;
                 }
-                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                      {
                                          // An inherited mask stays inherited, so each instance keeps following its own skinning mode
                                          if ( baseMaterial.properties().decalLayerMaskAuthored() )
@@ -2962,7 +2975,7 @@ namespace Divide
                 material->properties().ignoreTexDiffuseAlpha( ignoreTexAlpha );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().ignoreTexDiffuseAlpha( baseMaterial.properties().overrides().ignoreTexDiffuseAlpha() );
                             } );
@@ -2994,7 +3007,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
+            applyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
                                                       fromContent = material->properties().overrides().alphaModeFromContent()]( const Material&, Material* matInstance )
                             {
                                 // Read before writing: the selected material is one of the instances and alphaTested() ends content mode
@@ -3031,7 +3044,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Widen roughness where the surface curves quickly across a pixel, so small highlights do not flicker.\nIt also softens mirror-like surfaces: use it for thin, small or distant shiny geometry." );
             }
-            if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                  {
                                      matInstance->properties().specularAntiAliasing( baseMaterial.properties().specularAntiAliasing() );
                                  } ) )
@@ -3042,7 +3055,7 @@ namespace Divide
             {
                 static UndoEntry<I32> reflectUndo = {};
                 const char* crtMode = TypeUtil::ReflectorTypeToString(reflectorType);
-                if (ImGui::BeginCombo("Reflection Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
+                if (Util::BeginCombo("Reflection Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
                 {
                     for (U8 n = 0; n < to_U8(ReflectorType::COUNT); ++n)
                     {
@@ -3073,7 +3086,7 @@ namespace Divide
                     }
                     ImGui::EndCombo();
                 }
-                ApplyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
+                applyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
                 {
                     matInstance->properties().reflectorType(baseMaterial.properties().reflectorType());
                 });
@@ -3081,7 +3094,7 @@ namespace Divide
             {
                 static UndoEntry<I32> refractUndo = {};
                 const char* crtMode = TypeUtil::RefractorTypeToString(refractorType);
-                if (ImGui::BeginCombo("Refraction Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
+                if (Util::BeginCombo("Refraction Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
                 {
                     for (U8 n = 0; n < to_U8(RefractorType::COUNT); ++n)
                     {
@@ -3113,7 +3126,7 @@ namespace Divide
                     ImGui::EndCombo();
                 }
 
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                 {
                     matInstance->properties().refractorType( baseMaterial.properties().refractorType() );
                 });
