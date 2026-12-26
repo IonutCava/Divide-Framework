@@ -20,6 +20,11 @@ namespace Divide
             return true;
         }
 
+        bool AssignClamped( F32& target, const F32 value, const F32 min, const F32 max ) noexcept
+        {
+            return std::isfinite( value ) && Assign( target, CLAMPED( value, min, max ) );
+        }
+
         template<typename T>
         using Getter = T ( LightingVolumeSettings::* )() const noexcept;
 
@@ -71,6 +76,26 @@ namespace Divide
         return Assign( _size, clamped );
     }
 
+    bool LightingVolumeSettings::edgeFade( const F32 value ) noexcept
+    {
+        return AssignClamped( _edgeFade, value, 0.f, Config::LightingVolumes::MAX_EDGE_FADE );
+    }
+
+    bool LightingVolumeSettings::probeSpacing( const F32 value ) noexcept
+    {
+        return AssignClamped( _probeSpacing, value, Config::LightingVolumes::MIN_PROBE_SPACING, Config::LightingVolumes::MAX_PROBE_SPACING );
+    }
+
+    bool LightingVolumeSettings::minimumLight( const F32 value ) noexcept
+    {
+        return AssignClamped( _minimumLight, value, 0.f, 1.f );
+    }
+
+    bool LightingVolumeSettings::globalIllumination( const bool state ) noexcept
+    {
+        return Assign( _globalIllumination, state );
+    }
+
     bool LightingVolumeSettings::reflections( const bool state ) noexcept
     {
         return Assign( _reflections, state );
@@ -104,5 +129,50 @@ namespace Divide
         addSwitch( "Reflections",
                    "Reflect the inside of the box instead of the sky",
                    &LightingVolumeSettings::reflections, &LightingVolumeSettings::reflections );
+    }
+
+    LightingVolumeLayout LightingVolumeLayout::Create( const float3& size, const F32 spacing, const F32 edgeFade ) noexcept
+    {
+        using namespace Config::LightingVolumes;
+
+        // A broken node scale must not reach the loop, which would never end
+        constexpr F32 MAX_EXTENT = 1'000'000.f; // Metres
+        const auto bounded = []( const F32 value, const F32 min ) { return std::isfinite( value ) ? CLAMPED( value, min, MAX_EXTENT ) : MAX_EXTENT; };
+        const float3 extent{ bounded( size.x, 0.f ), bounded( size.y, 0.f ), bounded( size.z, 0.f ) };
+        const F32 fade = bounded( edgeFade, 0.f );
+
+        LightingVolumeLayout layout{ ._spacing = bounded( spacing, MIN_PROBE_SPACING ) };
+        while ( true )
+        {
+            // The light also needs probes on both sides of the places where it fades out
+            const F32 margin = fade / layout._spacing + 0.5f;
+            F32 count = 1.f;
+            float3 cells{};
+            for ( U8 i = 0u; i < 3u; ++i )
+            {
+                cells[i] = std::ceil( std::ceil( extent[i] * 0.5f / layout._spacing + margin ) * 0.5f ) * 4.f;
+                count *= cells[i];
+            }
+            if ( count <= to_F32( MAX_PROBES_PER_VOLUME ) )
+            {
+                layout._cells = { to_I32( cells.x ), to_I32( cells.y ), to_I32( cells.z ) };
+                return layout;
+            }
+            layout._spacing *= std::max( 1.02f, std::cbrt( count / to_F32( MAX_PROBES_PER_VOLUME ) ) * 0.98f );
+        }
+    }
+
+    F32 CaptureLobeWeight( const U32 width ) noexcept
+    {
+        F32 sum = 0.f;
+        for ( U32 i = 0u; i < width * width; ++i )
+        {
+            const F32 u = ( to_F32( i % width ) + 0.5f ) * 2.f / to_F32( width ) - 1.f;
+            const F32 v = ( to_F32( i / width ) + 0.5f ) * 2.f / to_F32( width ) - 1.f;
+            const F32 inverse = 1.f / ( 1.f + u * u + v * v );
+            // One whole face along the axis and the near halves of the four faces around it
+            sum += inverse * inverse * ( 1.f + std::abs( u ) + std::abs( v ) );
+        }
+        return sum;
     }
 } // namespace Divide
