@@ -736,7 +736,7 @@ namespace Divide
         }
         else if ( _applicable == 0u )
         {
-            ImGui::Text( "The other %d objects already have the same settings.", to_I32( _recipients.size() ) );
+            ImGui::TextUnformatted( "All objects that started with this material have the same settings." );
         }
         else
         {
@@ -762,7 +762,7 @@ namespace Divide
 
         if ( !_recipients.empty() )
         {
-            const string title = Util::StringFormat( "{} objects###objects", _recipients.size() );
+            const string title = Util::StringFormat( "Other objects: {}###objects", _recipients.size() );
             if ( ImGui::TreeNode( title.c_str() ) )
             {
                 const F32 rows = std::min( to_F32( _recipients.size() ), 8.f );
