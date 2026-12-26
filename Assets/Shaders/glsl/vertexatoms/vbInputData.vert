@@ -56,6 +56,14 @@ NodeTransformData fetchInputData()
     // Depth passes read it too: its alpha cuts and blends like the material's
     VAR._vertexColour = inColourData;
 #endif //USE_VERTEX_COLOUR
+#if defined(ENABLE_VERTEX_OCCLUSION)
+    // Unoccluded until the vertex shader that owns the mesh says otherwise
+    VAR._vertexOcclusion = 1.f;
+#endif //ENABLE_VERTEX_OCCLUSION
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+    // Passes no light until the vertex shader that owns the mesh says otherwise
+    VAR._vertexTransmission = 0.f;
+#endif //ENABLE_VERTEX_TRANSMISSION
 
 #if defined(USE_GPU_SKINNING)
 

@@ -8,6 +8,7 @@
 #include "vegetationData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "vegetationCanopy.cmn"
 
 VegetationData TreeData(in uint instanceID) {
     return treeData[dvd_InstanceDataOffset + instanceID];
@@ -30,6 +31,55 @@ vec2 treeWindSway(in vec3 vertex, in vec3 rootW, in float treeHeight) {
 }
 #endif //!VEGETATION_WIND_DISABLED
 
+#if defined(ENABLE_VERTEX_OCCLUSION)
+// vertex is upright and relative to the root, in the mesh units of the recorded cull radius and height.
+float treeCanopyVisibility(in vec3 vertex, in float cullRadius, in float treeHeight)
+{
+    const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    return TREE_CANOPY_VISIBILITY(TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(vertex.y / treeHeight)));
+}
+#endif //ENABLE_VERTEX_OCCLUSION
+
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+// vertex is upright and relative to the root, in the mesh units of the recorded cull radius and height.
+float treeLeafTransmission(in vec3 vertex, in float cullRadius, in float treeHeight)
+{
+    const float axisRatio = length(vertex.xz) / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    return TREE_LEAF_TRANSMISSION(TREE_CANOPY_CORE_DISTANCE(axisRatio, TREE_CANOPY_RISE(vertex.y / treeHeight)));
+}
+#endif //ENABLE_VERTEX_TRANSMISSION
+
+#if defined(TREE_CANOPY_LEAVES) && !defined(SHADOW_PASS)
+// Turns the leaf's normal towards the canopy's direction. vertex is upright and relative to the root, in mesh units.
+void bendNormalToCanopy(in vec3 vertex, in float cullRadius, in float treeHeight)
+{
+    const vec2 axisOffset = vertex.xz / TREE_CANOPY_RADIUS(cullRadius, treeHeight);
+    const float heightRatio = vertex.y / treeHeight;
+    const vec2 outward = TREE_CANOPY_DIRECTION_OUT(axisOffset);
+    const vec3 direction = vec3(outward.x, TREE_CANOPY_DIRECTION_UP(heightRatio), outward.y);
+    const float ownShare = TREE_CANOPY_NORMAL_OWN_SHARE(TREE_CANOPY_CORE_DISTANCE(length(axisOffset), TREE_CANOPY_RISE(heightRatio)));
+    // The direction has no length at one point on the trunk axis, where the lift cancels the drop under the core. That
+    // point is in the core, so the own normal stands in.
+    const vec3 canopyWV = mat3(dvd_ViewMatrix) * (direction / max(length(direction), 1e-4f));
+    // The card's own normal counts on the canopy's side, so the two cannot cancel. The canopy's direction stands in if
+    // they ever do.
+    const vec3 ownWV = TREE_CANOPY_NORMAL_TURNS(dot(VAR._normalWV, canopyWV), ownShare) ? -VAR._normalWV : VAR._normalWV;
+    const vec3 blendedWV = mix(canopyWV, ownWV, ownShare);
+    const vec3 normalWV = dot(blendedWV, blendedWV) > 1e-6f ? normalize(blendedWV) : canopyWV;
+#if defined(COMPUTE_TBN)
+    // The tangent frame follows the normal, so normal maps keep adding their detail around it
+    const float handedness = dot(cross(VAR._tbnWV[2], VAR._tbnWV[0]), VAR._tbnWV[1]) < 0.f ? -1.f : 1.f;
+    vec3 tangentWV = VAR._tbnWV[0] - dot(VAR._tbnWV[0], normalWV) * normalWV;
+    if (dot(tangentWV, tangentWV) < 1e-12f) {
+        tangentWV = cross(VAR._tbnWV[1], normalWV);
+    }
+    tangentWV = normalize(tangentWV);
+    VAR._tbnWV = mat3(tangentWV, cross(normalWV, tangentWV) * handedness, normalWV);
+#endif //COMPUTE_TBN
+    VAR._normalWV = normalWV;
+}
+#endif //TREE_CANOPY_LEAVES && !SHADOW_PASS
+
 void main(void){
 
     const NodeTransformData nodeData = fetchInputData();
@@ -50,7 +100,18 @@ void main(void){
 #endif
 
 
-    dvd_Vertex.xyz = rotate_vertex_position(dvd_Vertex.xyz * scale, data.orientationQuad);
+    dvd_Vertex.xyz = rotate_vertex_position(dvd_Vertex.xyz, data.orientationQuad);
+#if defined(TREE_CANOPY_LEAVES) && !defined(SHADOW_PASS)
+    const vec3 canopyVertex = dvd_Vertex.xyz;
+#endif //TREE_CANOPY_LEAVES && !SHADOW_PASS
+#if defined(ENABLE_VERTEX_OCCLUSION)
+    // Taken where the leaf grows: before the scale that hides a culled instance and before the wind carries it off.
+    VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
+#endif //ENABLE_VERTEX_OCCLUSION
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+    VAR._vertexTransmission = treeLeafTransmission(dvd_Vertex.xyz, data.data.y, data.data.w);
+#endif //ENABLE_VERTEX_TRANSMISSION
+    dvd_Vertex.xyz *= scale;
 #if !defined(VEGETATION_WIND_DISABLED)
     if (TREE_WIND_ENABLED(data.data.x) && TREE_WIND_ANIMATED(swayBand, dvd_Vertex.y)) {
         dvd_Vertex.xz += treeWindSway(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w * scale);
@@ -63,6 +124,9 @@ void main(void){
 
 #if !defined(SHADOW_PASS)
     computeLightVectors(data.orientationQuad, vec3(scale));
+#if defined(TREE_CANOPY_LEAVES)
+    bendNormalToCanopy(canopyVertex, data.data.y, data.data.w);
+#endif //TREE_CANOPY_LEAVES
     setClipPlanes();
 #endif
 
