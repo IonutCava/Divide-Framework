@@ -233,6 +233,15 @@ void Material::Properties::baseColour(const FColour4& colour) noexcept
     _transparencyUpdated = true;
 }
 
+void Material::Properties::alphaCutoff( const F32 cutoff ) noexcept
+{
+    if ( _alphaCutoff != cutoff )
+    {
+        _alphaCutoff         = cutoff;
+        _transparencyUpdated = true;
+    }
+}
+
 void Material::Properties::transmission(const F32 factor) noexcept
 {
     const F32 clamped = CLAMPED_01(factor);
@@ -329,7 +338,7 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("normalScale").setValue(normalScale());
 
-    node.ensureChild("occlusion").setValue(occlusion());
+    node.ensureChild( "occlusion" ).setValue( occlusion() );
 
     node.ensureChild("occlusionStrength").setValue(occlusionStrength());
 
@@ -437,7 +446,7 @@ void Material::Properties::loadFromXML(const XML::Node& node)
 
     normalScale(node.child("normalScale").value<F32>(normalScale()));
 
-    occlusion(node.child("occlusion").value<F32>(occlusion()));
+    occlusion( node.child( "occlusion" ).value<F32>( occlusion() ) );
 
     occlusionStrength(node.child("occlusionStrength").value<F32>(occlusionStrength()));
 

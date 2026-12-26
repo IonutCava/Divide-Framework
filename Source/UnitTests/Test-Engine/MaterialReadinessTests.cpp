@@ -40,6 +40,12 @@ namespace Divide
         CHECK(material.coverageRevision() > revision);
         revision = material.coverageRevision();
 
+        material.properties().alphaCutoff( 0.25f );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.coverageRevision() > revision );
+        revision = material.coverageRevision();
+
         material.properties().doubleSided(true);
         ret = material.update(0u);
         DIVIDE_UNUSED(ret);
