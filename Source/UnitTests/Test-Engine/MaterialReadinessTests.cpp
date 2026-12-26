@@ -594,6 +594,7 @@ namespace Divide
         Material& material = *Get( handle );
         material.ignoreXMLData( true );
         material.setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+        material.properties().shadingMode( ShadingMode::PBR_MR );
         material.properties().baseColour( FColour4{ 1.f, 1.f, 1.f, Config::ALPHA_DISCARD_THRESHOLD * 0.5f } );
         auto ret = material.update( 0u );
         DIVIDE_UNUSED( ret );
