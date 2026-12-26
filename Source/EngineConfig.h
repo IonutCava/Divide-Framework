@@ -285,6 +285,11 @@ namespace Particles
     constexpr U32 MAX_EMITTER_NAME_PROBES = 4096u;
     /// Largest authored soft-particle fade distance, in world units
     constexpr F32 MAX_SOFT_DISTANCE = 100.f;
+    /// Longest authored exposure of a velocity streak, in seconds
+    constexpr F32 MAX_VELOCITY_SHUTTER = 0.1f;
+    /// Largest authored emission and local light gain. A brighter opaque layer can overflow FP16 at the maximum OIT weight.
+    /// Matches MAX_PARTICLE_GAIN in particles.glsl
+    constexpr F32 MAX_GAIN = 128.f;
 } // namespace Particles
 
 namespace Decals

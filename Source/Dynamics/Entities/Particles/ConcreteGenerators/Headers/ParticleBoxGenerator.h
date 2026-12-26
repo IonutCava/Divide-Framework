@@ -56,9 +56,15 @@ struct ParticleBoxGenerator final : ParticleGenerator {
         _posMax.set(_pos + _halfExtent);
     }
 
+    /// Snaps spawn points to a grid around the centre. 0 leaves an axis continuous.
+    void spacing(const float3& spacing) noexcept {
+        _spacing.set(spacing);
+    }
+
 private:
     float3 _pos = VECTOR3_ZERO;
     float3 _halfExtent = VECTOR3_ZERO;
+    float3 _spacing = VECTOR3_ZERO;
     float3 _posMin = VECTOR3_ZERO;
     float3 _posMax = VECTOR3_ZERO;
 };

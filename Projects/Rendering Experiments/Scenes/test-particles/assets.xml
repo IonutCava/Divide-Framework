@@ -12,5 +12,8 @@
         </node>
         <node name="TexturedOverlap" type="PARTICLE_EMITTER" />
         <node name="PlainOverlap" type="PARTICLE_EMITTER" />
+        <node name="Canopy" type="BOX_3D" />
+        <node name="RainLight" type="TRANSFORM" />
+        <node name="RainStreaks" type="PARTICLE_EMITTER" />
     </node>
 </entities>

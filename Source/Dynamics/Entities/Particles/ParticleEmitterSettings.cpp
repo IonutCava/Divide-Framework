@@ -55,6 +55,12 @@ namespace
         visit("floorHeight", "Floor height", s._floorHeight);
         visit("restitution", "Restitution", s._restitution);
         visit("softDistance", "Soft fade distance (0 = off)", s._softDistance);
+        visit("spawnSpacing", "Box spawn spacing (0 = continuous)", s._spawnSpacing);
+        visit("velocityShutter", "Velocity streak exposure (s, 0 = off)", s._velocityShutter);
+        visit("nearFade", "Near camera fade range (0 = off)", s._nearFade);
+        visit("skyMask", "Hide under cover", s._skyMask);
+        visit("emissionGain", "Emission gain", s._emissionGain);
+        visit("localLightGain", "Point and spot light gain", s._localLightGain);
         visit("texture", "Texture", s._texture);
     }
 
@@ -137,12 +143,17 @@ bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) no
            settings._rate >= 0.f && settings._rate <= Config::Particles::MAX_AUTHORED_RATE && settings._shape <= 1u &&
            settings._velocityMode <= 2u && settings._collision <= 1u &&
            settings._halfExtent.x >= 0.f && settings._halfExtent.y >= 0.f && settings._halfExtent.z >= 0.f &&
+           settings._spawnSpacing.x >= 0.f && settings._spawnSpacing.y >= 0.f && settings._spawnSpacing.z >= 0.f &&
            settings._radius.x >= 0.f && settings._radius.y >= 0.f &&
            settings._velocityMin.x <= settings._velocityMax.x && settings._velocityMin.y <= settings._velocityMax.y &&
            settings._velocityMin.z <= settings._velocityMax.z && validRange(settings._speed, false) &&
            validRange(settings._lifetime, true) && validRange(settings._size, true) &&
            validColour(settings._colourStart) && validColour(settings._colourEnd) &&
            settings._restitution >= 0.f && settings._restitution <= 1.f &&
+           settings._velocityShutter >= 0.f && settings._velocityShutter <= Config::Particles::MAX_VELOCITY_SHUTTER &&
+           settings._emissionGain >= 0.f && settings._emissionGain <= Config::Particles::MAX_GAIN &&
+           settings._localLightGain >= 0.f && settings._localLightGain <= Config::Particles::MAX_GAIN &&
+           validRange(settings._nearFade, false) &&
            settings._softDistance >= 0.f && settings._softDistance <= Config::Particles::MAX_SOFT_DISTANCE;
 }
 
@@ -360,6 +371,11 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         previous._floorHeight = candidate._floorHeight;
         previous._restitution = candidate._restitution;
         previous._softDistance = candidate._softDistance;
+        previous._velocityShutter = candidate._velocityShutter;
+        previous._nearFade = candidate._nearFade;
+        previous._skyMask = candidate._skyMask;
+        previous._emissionGain = candidate._emissionGain;
+        previous._localLightGain = candidate._localLightGain;
         if (previous == candidate)
         {
             _sources.front()->updateEmitRate(candidate._rate);
@@ -392,6 +408,7 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         auto shape = std::make_shared<ParticleBoxGenerator>();
         shape->pos(candidate._position);
         shape->halfExtent(candidate._halfExtent);
+        shape->spacing(candidate._spawnSpacing);
         source->addGenerator(shape);
     }
     else

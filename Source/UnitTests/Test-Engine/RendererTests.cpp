@@ -1689,6 +1689,12 @@ namespace Divide
                 emitter.packInstances(data, axis, count);
                 return emitter._packedInstances.data();
             }
+
+            static void SetStreaks(ParticleEmitter& emitter, const F32 shutter, const F32 velocityRange)
+            {
+                emitter._appliedSettings._velocityShutter = shutter;
+                emitter._velocityRange = velocityRange;
+            }
         };
     }
 
@@ -1733,6 +1739,33 @@ namespace Divide
         CHECK_FALSE(forward._uploaded);
         CHECK_FALSE(shared._uploaded);
         CHECK(emitter.uploadOverflowCount() == 1u);
+    }
+
+    TEST_CASE("Particle streaks pack velocity over its live range and age into the colour bytes", "[renderer][particles]")
+    {
+        platformInitRunListener::PlatformInit();
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_streak_packing" } };
+        ParticleData particles(2u, to_U32(ParticleDataProperties::PROPERTIES_POS) | to_U32(ParticleDataProperties::PROPERTIES_VEL) |
+                                   to_U32(ParticleDataProperties::PROPERTIES_COLOR));
+        particles._colour[0] = particles._colour[1] = FColour4{0.2f, 0.4f, 0.6f, 0.8f};
+        particles._velocity[0].set(20.f, -10.f, 0.f, 0.f);
+        particles._velocity[1].set(-20.f, 0.f, 5.f, 0.f);
+        particles._misc[0].y = 0.f;
+        particles._misc[1].y = 1.f;
+        using Access = Attorney::ParticleEmitterTestAccess;
+
+        Access::SetStreaks(emitter, 0.02f, 20.f);
+        const auto* streaks = Access::Pack(emitter, particles, nullptr, 2u);
+        CHECK(streaks[0]._colour == UColour4{255u, 64u, 128u, 0u});
+        CHECK(streaks[1]._colour == UColour4{1u, 128u, 160u, 255u});
+
+        // Particles at rest must stay at rest instead of dividing by zero
+        particles._velocity[0].set(0.f, 0.f, 0.f, 0.f);
+        Access::SetStreaks(emitter, 0.02f, 0.f);
+        CHECK(Access::Pack(emitter, particles, nullptr, 1u)[0]._colour == UColour4{128u, 128u, 128u, 0u});
+
+        Access::SetStreaks(emitter, 0.f, 20.f);
+        CHECK(Access::Pack(emitter, particles, nullptr, 1u)[0]._colour == Util::ToByteColour(particles._colour[0]));
     }
 
     TEST_CASE("Forward particles sort the live prefix by view depth and preserve colour and size", "[renderer][particles]")
