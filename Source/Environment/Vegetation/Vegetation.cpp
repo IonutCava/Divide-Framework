@@ -920,6 +920,16 @@ namespace Divide
         _appliedWindAnimation.store( windAnimation, std::memory_order_relaxed );
     }
 
+    U8 VegetationDecalLayerMask( const bool isTransparent, const std::optional<U8> authoredMask ) noexcept
+    {
+        if ( isTransparent )
+        {
+            // Wind-animated leaf cards would swim through world-space decal boxes
+            return 0u;
+        }
+        return authoredMask.value_or( Config::Decals::VEGETATION_LAYER_MASK );
+    }
+
     Handle<Material> Vegetation::treeMaterialFor( const Handle<Material> source )
     {
         LockGuard<Mutex> w_lock( _treeMaterialLock );
@@ -949,9 +959,6 @@ namespace Divide
         material->baseShaderData( shaderData );
         material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
-        // Wind-animated leaf cards would swim through world-space decal boxes
-        material->addShaderDefine( "NO_DECALS" );
-        material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );
@@ -960,8 +967,14 @@ namespace Divide
         material->properties().isStatic( false );
         // Leaf cards are cutouts: they must occlude each other through the depth buffer, which blended OIT cannot do.
         material->properties().alphaTested( true );
-        const U32 updateResult = material->update( 0u );
+        const U32 updateResult = material->update( 0u ); // settles hasTransparency()
         DIVIDE_UNUSED( updateResult );
+        auto& properties = material->properties();
+        const auto authoredLayers = properties.decalLayerMaskAuthored() ? std::optional<U8>{ properties.decalLayerMask() } : std::nullopt;
+        const U8 decalLayers = VegetationDecalLayerMask( material->hasTransparency(), authoredLayers );
+        properties.decalLayerMask( decalLayers );
+        const bool decalsChanged = material->setShaderDefine( ShaderType::COUNT, "NO_DECALS", decalLayers == 0u );
+        DIVIDE_UNUSED( decalsChanged );
         _treeMaterials.emplace_back( source, variant );
         return MOV(variant);
     }

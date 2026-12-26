@@ -9,6 +9,7 @@
 #include "ECS/Components/Headers/DecalComponent.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
@@ -1030,6 +1031,17 @@ TEST_CASE( "Material decal masks default per skinning mode until set explicitly"
     properties.decalLayerMask( 0x5u );
     properties.skinningMode( SkinningMode::MATRIX );
     CHECK( properties.decalLayerMask() == 0x5u );
+}
+
+TEST_CASE( "Decals reach solid vegetation only if their definition asks for it", "[decals]" )
+{
+    CHECK( VegetationDecalLayerMask( false, std::nullopt ) == Config::Decals::VEGETATION_LAYER_MASK );
+    CHECK( VegetationDecalLayerMask( false, U8{ 5u } ) == 5u );
+    CHECK( VegetationDecalLayerMask( false, U8{ 0u } ) == 0u );
+    CHECK( VegetationDecalLayerMask( true, std::nullopt ) == 0u );
+    CHECK( VegetationDecalLayerMask( true, U8{ 5u } ) == 0u );
+    CHECK( ( DefinitionAsset{}._definition._projectsOntoMask & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
+    CHECK( ( Material::Properties{}.decalLayerMask() & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
 }
 
 TEST_CASE( "Material XML keeps inherited decal masks inherited", "[decals]" )
