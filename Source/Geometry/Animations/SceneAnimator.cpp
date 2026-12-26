@@ -204,6 +204,11 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
     return _skeletonDepthCache > 0;
 }
 
+const mat4<F32>& SceneAnimator::rootBindTransform() const noexcept
+{
+    return _bindLocalTransforms.empty() ? MAT4_IDENTITY : _bindLocalTransforms.front();
+}
+
 void SceneAnimator::buildFlatAnimationData()
 {
     _flatSkeleton.clear();

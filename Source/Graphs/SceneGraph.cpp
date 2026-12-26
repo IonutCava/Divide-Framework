@@ -1061,7 +1061,7 @@ namespace Divide
         NOP();
     }
 
-    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node, const bool inPlace )
+    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node )
     {
         if ( node )
         {
@@ -1081,14 +1081,7 @@ namespace Divide
             // The components go before the node's destructor runs
             onNodeDestroy( node );
 
-            if ( inPlace )
-            {
-                GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
-            }
-            else
-            {
-                GetEntityManager()->DestroyEntity( node->GetEntityID() );
-            }
+            GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
             node = nullptr;
         }
     }
@@ -1396,11 +1389,9 @@ namespace Divide
         }
     };
 
-    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
+    void SceneGraph::saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {
         finishSceneFileWrite();
-
-        const ResourcePath sceneLocation = Scene::GetSceneFullPath(parentScene());
 
         {
             XML::FileSnapshot& file = snapshotOut._files.emplace_back();
@@ -1415,7 +1406,8 @@ namespace Divide
         }
 
         Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
-        _writtenNodes = snapshotOut._writtenNodes;
+        const bool isOwnLocation = sceneLocation == Scene::GetSceneFullPath( parentScene() );
+        _writtenNodes = isOwnLocation ? snapshotOut._writtenNodes : std::make_shared<const vector<XML::WrittenNode>>();
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )

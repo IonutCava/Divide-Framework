@@ -161,6 +161,7 @@ namespace Divide
 
     LightPool::~LightPool()
     {
+        Time::ProfileTimer::removeTimer( _shadowPassTimer );
         ShadowMap::reset();
 
         LockGuard<SharedMutex> w_lock( _lightLock );
@@ -491,7 +492,7 @@ namespace Divide
             ._height = _lightingFrame._staticHeightRange,
             ._renderMask = renderMask
         };
-        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
+        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( playerPass, worldAOKey, bufferInOut, memCmdInOut );
         passManager.finishViewBatch( RenderStage::SHADOW, memCmdInOut );
         ShadowMap::finishShadowMaps();
         for ( size_t i = 0u; i < refreshCount; ++i )
@@ -511,7 +512,7 @@ namespace Divide
 
         _shadowBufferDirty = true;
 
-        ShadowMap::bindShadowMaps( bufferInOut );
+        ShadowMap::bindShadowMaps( playerPass, bufferInOut );
     }
 
     void LightPool::debugLight( Light* light )
