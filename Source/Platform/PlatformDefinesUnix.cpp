@@ -296,7 +296,7 @@ namespace Divide
             if (fgets(desktopFile.data(), to_I32(desktopFile.size()), output) != nullptr)
             {
                 name = desktopFile.data();
-                name = name.substr(0u, name.find(".desktop"));
+                name = name.substr(0u, std::min(name.find(".desktop"), name.find('\n')));
             }
             pclose(output);
         }

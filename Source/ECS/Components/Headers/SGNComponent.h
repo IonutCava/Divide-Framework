@@ -92,7 +92,9 @@ class SGNComponent : protected PlatformContextComponent,
 
         virtual bool saveCache(ByteBuffer& outputBuffer) const;
         virtual bool loadCache(ByteBuffer& inputBuffer);
+        static void SkipSavedHeader(ByteBuffer& inputBuffer);
 
+        [[nodiscard]] bool simulationRemoved() const noexcept;
         [[nodiscard]] U64 uniqueID() const;
 
         [[nodiscard]] virtual bool enabled() const;
@@ -133,4 +135,3 @@ using BaseComponentType = SGNComponent::Registrar<T, C>;
 
 }  // namespace Divide
 #endif //DVD_SGN_COMPONENT_H_
-

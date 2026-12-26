@@ -516,7 +516,15 @@ namespace Divide
                 mat->properties().metallic( 0.5f );
                 g_nodeDescriptor._nodeHandle = handle;
 
-                activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
+                g_nodeDescriptor._persistOnReset = true;
+                const SceneGraphNode* primitiveNode =
+                    activeScene->sceneGraph()->getRoot()->addChildNode( g_nodeDescriptor );
+                if ( primitiveNode != nullptr )
+                {
+                    Attorney::EditorGeneralWidget::OnNodeTransformEdited( _context.editor(),
+                                                                          *primitiveNode,
+                                                                          to_base( TransformType::ALL ) );
+                }
                 Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
 
                 _newPrimitiveType = SceneNodeType::COUNT;
@@ -565,19 +573,19 @@ namespace Divide
                         }
                         ImGui::SetItemDefaultFocus();
                         ImGui::SameLine();
-                        if ( g_nodeDescriptor._name.empty() )
+                        const bool simulationPlaying = _context.editor().simulationState() == SimulationState::PLAYING;
+                        ImGui::BeginDisabled( g_nodeDescriptor._name.empty() || simulationPlaying );
+                        const bool confirmed = Util::ConfirmButton( "Create", ImVec2( 120, 0 ) );
+                        ImGui::EndDisabled();
+                        if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                         {
-                            ImGui::BeginDisabled();
+                            ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
                         }
-                        if ( Util::ConfirmButton( "Create", ImVec2( 120, 0 ) ) )
+                        if ( confirmed )
                         {
                             createPrimitive();
                             ImGui::CloseCurrentPopup();
                             _newPrimitiveType = SceneNodeType::COUNT;
-                        }
-                        if ( g_nodeDescriptor._name.empty() )
-                        {
-                            ImGui::EndDisabled();
                         }
 
                         std::memset( buf, 0, 64 * sizeof( char ) );
@@ -1199,6 +1207,7 @@ namespace Divide
                     static UndoEntry<I32> undo = {};
                     undo._type = PushConstantType::INT;
                     undo._name = "Theme Selection";
+                    undo._editsScene = false;
                     undo._oldVal = selection;
                     undo._newVal = theme._selection;
                     undo._dataSetter = [this]( const I32& data )
@@ -1526,7 +1535,8 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Edit" ) )
         {
-            if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, _context.editor().UndoStackSize() > 0 ) )
+            const bool editing = _context.editor().simulationPaused();
+            if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Undo() )
                 {
@@ -1534,7 +1544,7 @@ namespace Divide
                 }
             }
 
-            if ( ImGui::MenuItem( "Redo", "CTRL+Y", false, _context.editor().RedoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Redo", "CTRL+Y", false, editing && _context.editor().RedoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Redo() )
                 {
@@ -1576,7 +1586,8 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Object" ) )
         {
-            if ( ImGui::BeginMenu( "New Primitive" ) )
+            const bool canCreate = _context.editor().simulationState() != SimulationState::PLAYING;
+            if ( ImGui::BeginMenu( "New Primitive", canCreate ) )
             {
                 if ( ImGui::MenuItem( "Sphere" ) )
                 {
@@ -1607,7 +1618,7 @@ namespace Divide
                 }
                 ImGui::EndMenu();
             }
-            if ( ImGui::BeginMenu( "Debug Objects" ) )
+            if ( ImGui::BeginMenu( "Debug Objects", canCreate ) )
             {
                 if ( ImGui::MenuItem( "Sponza" ) )
                 {

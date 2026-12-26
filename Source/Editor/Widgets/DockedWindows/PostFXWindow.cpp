@@ -501,7 +501,7 @@ namespace
                 dirty = true;
             }
             float2& focalPosition = params.focalPoint;
-            if (ImGui::SliderFloat2("Focal Position", focalPosition._v, 0.0f, 1.0f))
+            if (Util::SliderFloat2("Focal Position", focalPosition._v, 0.0f, 1.0f))
             {
                 dirty = true;
             }
