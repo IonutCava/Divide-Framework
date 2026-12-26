@@ -885,7 +885,7 @@ exit $LASTEXITCODE
                                 'Source\Core\RenderSmokeTest.cpp',
                                 'Source\UnitTests\Test-Engine\RenderSmokeTests.cpp',
                                 'Tools\Diagnostics\VulkanRecoveryProbe.cpp', 'Tools\Smoke\FrameworkSmokeTest.ps1',
-                                'Config\Config.xml', 'Config\KeyBindings.xml', 'Config\Editor\Editor.xml', 'Config\Editor\ImGui.ini'))
+                                'Config\Config.xml', 'Config\KeyBindings.xml', 'Config\Editor\Editor.xml'))
         {
             $source = Join-Path $script:Repo $relative
             if ([IO.File]::Exists($source))
