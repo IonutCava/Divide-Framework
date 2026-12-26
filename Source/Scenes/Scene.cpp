@@ -3383,6 +3383,11 @@ namespace Divide
         return _dayNightData._skyInstance != nullptr ? Sun::Darkness( getCurrentSunDetails().altitude ) : 0.f;
     }
 
+    F32 Scene::getDusk() const noexcept
+    {
+        return _dayNightData._sunLight != nullptr ? Sun::Dusk( getCurrentSunDetails().altitude, _dayNightData._sunLight->directionCache() ) : 0.f;
+    }
+
     F32 Scene::getHazeDarkness() const noexcept
     {
         return _dayNightData._skyInstance != nullptr ? Sun::HazeDarkness( getCurrentSunDetails().altitude ) : 0.f;

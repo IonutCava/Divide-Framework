@@ -239,6 +239,30 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Dusk lasts while neither the sun nor the moon gives its full ambient light", "[sun][sky]" )
+    {
+        // The light travels away from the sun by day and from the moon, opposite the sun, by night
+        const auto duskAt = []( const F32 degrees )
+        {
+            const Angle::RADIANS_F altitude = Angle::to_RADIANS( Angle::DEGREES_F{ degrees } );
+            const F32 height = std::abs( std::sin( altitude.value ) );
+            return Sun::Dusk( altitude, float3{ std::sqrt( 1.f - height * height ), -height, 0.f } );
+        };
+
+        CHECK( duskAt( 0.f ) == Catch::Approx( 1.f ) );
+        for ( const F32 degrees : { 10.f, 45.f, -10.f, -45.f } )
+        {
+            CHECK( duskAt( degrees ) == Catch::Approx( 0.f ).margin( 0.0001f ) );
+        }
+
+        for ( I32 degrees = 1; degrees < 10; ++degrees )
+        {
+            CAPTURE( degrees );
+            CHECK( duskAt( to_F32( degrees ) ) < duskAt( to_F32( degrees - 1 ) ) );
+            CHECK( duskAt( to_F32( -degrees ) ) < duskAt( to_F32( 1 - degrees ) ) );
+        }
+    }
+
     TEST_CASE( "The haze turns dark before the sun sets", "[sun][sky]" )
     {
         const auto darkness = []( const F32 degrees )

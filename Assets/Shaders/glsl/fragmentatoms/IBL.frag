@@ -199,7 +199,7 @@ vec3 getSharedSkyLight( in PBRMaterial material, in vec3 normalWV, in vec3 posit
     const vec3  normalW       = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
     const vec3  upNormalW     = normalW.y < 0.f ? -normalW : normalW;
     const vec3  skyIrradiance = textureLod( texEnvIrradiance, vec4( upNormalW, float( SKY_LIGHT_LAYER_IDX ) ), 0.f ).rgb;
-    const float skyShare      = SKY_LIGHT_SHARE * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
+    const float skyShare      = mix( SKY_LIGHT_SHARE, DUSK_SKY_LIGHT_SHARE, dvd_dusk ) * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
     const float groundLight   = getGroundLight( positionW );
     const vec3  lostLight     = getGroundRadianceLostToClouds( groundLight ) * GROUND_SHARE_OF_IRRADIANCE( upNormalW.y );
     const vec3  skyLight      = max( skyIrradiance - lostLight, vec3( 0.f ) );

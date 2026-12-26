@@ -102,6 +102,9 @@ namespace Divide {
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         /// The same for the moon, which stands opposite the sun. At most one of the two is above zero.
         [[nodiscard]] static F32 MoonlightVisibility(Angle::RADIANS_F sunAltitude, const float3& travelDirection) noexcept;
+        /// 1 at the horizon, where neither the sun nor the moon gives light. 0 at 10 degrees above, where the ambient light is full, and
+        /// at 10 degrees below, where the moon is, whether or not the scene has moonlight.
+        [[nodiscard]] static F32 Dusk(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         /// 0 while the sun stands higher than about 9 degrees, 1 once it is about 11 degrees below the horizon.
         /// The same blend turns the sky from day to night, so whatever follows it matches the sky.
         [[nodiscard]] static F32 Darkness(Angle::RADIANS_F altitude) noexcept;

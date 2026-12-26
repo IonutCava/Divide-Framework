@@ -6,6 +6,7 @@
 // Terrain and the grass on it, which must match where the blades meet the ground
 #define NO_REFLECTIONS
 #define SKY_LIGHT_SHARE 0.1f // Low, as world AO cannot see the trees overhead
+#define DUSK_SKY_LIGHT_SHARE 0.5f // Fills in for the flat ambient light, which has faded by then
 
 #include "skyOpenness.cmn"
 
