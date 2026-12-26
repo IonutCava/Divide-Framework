@@ -416,6 +416,7 @@ namespace Divide
         cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
+        cloneMat->_renderStateEdits = srcMat->_renderStateEdits;
         cloneMat->_topology = srcMat->_topology;
         cloneMat->_shaderAttributes = srcMat->_shaderAttributes;
         cloneMat->_shaderAttributesHash = srcMat->_shaderAttributesHash;
@@ -496,6 +497,11 @@ namespace Divide
         {
             ret |= to_base( MaterialUpdateResult::NEW_CULL );
             properties()._cullUpdated = false;
+        }
+        if ( _renderStatesUpdated )
+        {
+            ret |= to_base( MaterialUpdateResult::NEW_RENDER_STATE );
+            _renderStatesUpdated = false;
         }
         if ( properties()._extensionsUpdated )
         {
@@ -1685,22 +1691,32 @@ namespace Divide
     void Material::setRenderStateBlock( const RenderStateBlock& renderStateBlock, const RenderStage stage, const RenderPassType pass, const RenderStagePass::VariantType variant )
     {
         _coverageRevision.fetch_add(1u, std::memory_order_relaxed);
+        _renderStatesUpdated = true;
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
         {
             for ( U8 p = 0u; p < to_U8( RenderPassType::COUNT ); ++p )
             {
                 const RenderStage crtStage = static_cast<RenderStage>(s);
                 const RenderPassType crtPass = static_cast<RenderPassType>(p);
-                if ( (stage == RenderStage::COUNT || stage == crtStage) && (pass == RenderPassType::COUNT || pass == crtPass) )
+                if ( (stage != RenderStage::COUNT && stage != crtStage) || (pass != RenderPassType::COUNT && pass != crtPass) )
                 {
-                    if ( variant == RenderStagePass::VariantType::COUNT )
+                    continue;
+                }
+                for ( U8 v = 0u; v < to_U8( RenderStagePass::VariantType::COUNT ); ++v )
+                {
+                    const RenderStagePass::VariantType crtVariant = static_cast<RenderStagePass::VariantType>(v);
+                    if ( variant != RenderStagePass::VariantType::COUNT && variant != crtVariant )
                     {
-                        _defaultRenderStates[s][p].fill( { renderStateBlock, true} );
+                        continue;
                     }
-                    else
+
+                    const RenderStagePass stagePass{ ._stage = crtStage, ._passType = crtPass, ._variant = crtVariant };
+                    erase_if( _renderStateEdits, [stagePass]( const RenderStateEdit& edit ) noexcept { return edit._stagePass == stagePass; } );
+                    if ( const U32 fields = ChangedFields( renderStateBlock, computeRenderState( stagePass ) ); fields != 0u )
                     {
-                        _defaultRenderStates[s][p][to_base( variant )] = { renderStateBlock, true};
+                        _renderStateEdits.push_back( { renderStateBlock, fields, stagePass } );
                     }
+                    _defaultRenderStates[s][p][v] = { renderStateBlock, true };
                 }
             }
         }
@@ -1802,63 +1818,77 @@ namespace Divide
         _descriptorSetShadow._bindingCount = 0u;
     }
 
+    RenderStateBlock Material::computeRenderState( const RenderStagePass renderStagePass )
+    {
+        RenderStateBlock ret{};
+        ret._cullMode = properties().doubleSided() ? CullMode::NONE : CullMode::BACK;
+        ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = true;
+
+        if ( IsDepthPass( renderStagePass ) ) // DEPTH, Z-PREPASS, SHADOW
+        {
+            ret._zFunc = ComparisonFunction::LEQUAL;
+            ret._depthWriteEnabled = true;
+
+            if ( IsShadowPass( renderStagePass ) ) //SHADOW
+            {
+                ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
+            }
+            else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
+            {
+                NOP();
+            }
+            else //DEPTH
+            {
+                ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
+            }
+        }
+        else if( renderStagePass._passType == RenderPassType::MAIN_PASS )
+        {
+            if ( isAlphaTested() )
+            {
+                // Alpha-tested geometry skips the depth pre-pass, so it writes its own depth.
+                // Like blended transparency, it is drawn without back-face culling.
+                ret._zFunc = ComparisonFunction::LEQUAL;
+                ret._depthWriteEnabled = true;
+                ret._cullMode = CullMode::NONE;
+            }
+            else
+            {
+                ret._zFunc = ComparisonFunction::EQUAL;
+                ret._depthWriteEnabled = false;
+            }
+        }
+        else //OIT/TRANSPARENT
+        {
+            DIVIDE_ASSERT( renderStagePass._passType == RenderPassType::OIT_PASS ||
+                           renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS );
+            ret._zFunc = ComparisonFunction::LEQUAL;
+            ret._depthWriteEnabled = false;
+            ret._cullMode = CullMode::NONE;
+        }
+        if ( _computeRenderStateCBK )
+        {
+            _computeRenderStateCBK( this, renderStagePass, ret );
+        }
+        return ret;
+    }
+
     const RenderStateBlock& Material::getOrCreateRenderStateBlock( const RenderStagePass renderStagePass )
     {
         auto&[ret, isSet] = _defaultRenderStates[to_base( renderStagePass._stage )][to_base( renderStagePass._passType )][to_base( renderStagePass._variant )];
         // If we haven't defined a state for this variant, use the default one
         if ( !isSet )
         {
-            // Defaults
-            ret._cullMode = properties().doubleSided() ? CullMode::NONE : CullMode::BACK;
-            ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = true;
-
-            if ( IsDepthPass( renderStagePass ) ) // DEPTH, Z-PREPASS, SHADOW
+            ret = computeRenderState( renderStagePass );
+            for ( const RenderStateEdit& edit : _renderStateEdits )
             {
-                ret._zFunc = ComparisonFunction::LEQUAL;
-                ret._depthWriteEnabled = true;
-
-                if ( IsShadowPass( renderStagePass ) ) //SHADOW
+                if ( edit._stagePass._stage == renderStagePass._stage &&
+                     edit._stagePass._passType == renderStagePass._passType &&
+                     edit._stagePass._variant == renderStagePass._variant )
                 {
-                    ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
-                }
-                else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
-                {
-                    NOP();
-                }
-                else //DEPTH
-                {
-                    ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
+                    CopyFields( edit._block, edit._fields, ret );
                 }
             }
-            else if( renderStagePass._passType == RenderPassType::MAIN_PASS )
-            {
-                if ( isAlphaTested() )
-                {
-                    // Alpha-tested geometry skips the depth pre-pass, so it writes its own depth.
-                    // Like blended transparency, it is drawn without back-face culling.
-                    ret._zFunc = ComparisonFunction::LEQUAL;
-                    ret._depthWriteEnabled = true;
-                    ret._cullMode = CullMode::NONE;
-                }
-                else
-                {
-                    ret._zFunc = ComparisonFunction::EQUAL;
-                    ret._depthWriteEnabled = false;
-                }
-            }
-            else //OIT/TRANSPARENT
-            {
-                DIVIDE_ASSERT( renderStagePass._passType == RenderPassType::OIT_PASS ||
-                               renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS );
-                ret._zFunc = ComparisonFunction::LEQUAL;
-                ret._depthWriteEnabled = false;
-                ret._cullMode = CullMode::NONE;
-            }
-            if ( _computeRenderStateCBK )
-            {
-                _computeRenderStateCBK( this, renderStagePass, ret );
-            }
-
             isSet = true;
         }
 
@@ -2334,71 +2364,37 @@ namespace Divide
 
     void Material::saveRenderStatesToXML( const XML::Node& node ) const
     {
-        hashMap<size_t, U32> previousHashValues;
-
-        U32 blockIndex = 0u;
-
-        const XML::Node stateNode = node.ensureChild( "RenderStates" );
-        const XML::Node blockNode = node.ensureChild( "RenderStateIndex" );
-
-        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        for ( const RenderStateEdit& edit : _renderStateEdits )
         {
-            for ( U8 p = 0u; p < to_U8( RenderPassType::COUNT ); ++p )
-            {
-                for ( U8 v = 0u; v < to_U8( RenderStagePass::VariantType::COUNT ); ++v )
-                {
-                    auto& entry = _defaultRenderStates[s][p][v];
-                    if ( !entry._isSet )
-                    {
-                        continue;
-                    }
-
-                    auto& block = entry._block;
-                    const size_t stateHash = GetHash(block);
-                    if ( previousHashValues.find( stateHash ) == std::cend( previousHashValues ) )
-                    {
-                        const XML::Node state = stateNode.appendChild( "State" );
-                        state.setAttribute( "index", blockIndex );
-                        SaveToXML( block, state );
-                        previousHashValues[stateHash] = blockIndex++;
-                    }
-
-                    const XML::Node stagePass = blockNode.appendChild( "PerStagePass" );
-                    stagePass.setAttribute( "index", previousHashValues[stateHash] );
-                    stagePass.setAttribute( "stage", s );
-                    stagePass.setAttribute( "pass", p );
-                    stagePass.setAttribute( "variant", v );
-                }
-            }
+            const XML::Node editNode = node.ensureChild( "RenderStateEdits" ).appendChild( "Edit" );
+            editNode.setAttribute( "stage", TypeUtil::RenderStageToString( edit._stagePass._stage ) );
+            editNode.setAttribute( "pass", TypeUtil::RenderPassTypeToString( edit._stagePass._passType ) );
+            editNode.setAttribute( "variant", to_U8( edit._stagePass._variant ) );
+            SaveToXML( edit._block, editNode, edit._fields );
         }
     }
 
     void Material::loadRenderStatesFromXML( const XML::Node& node )
     {
-        hashMap<U32, RenderStateBlock> previousBlocks;
-
-        const XML::Node stateNode = node.child( "RenderStates" );
-        for ( const XML::Node data : node.child( "RenderStateIndex" ).children( "PerStagePass" ) )
+        _renderStateEdits.clear();
+        // Older files hold every state the material had computed instead, under "RenderStates". Those are not edits.
+        for ( const XML::Node editNode : node.child( "RenderStateEdits" ).children( "Edit" ) )
         {
-            const U32 b = data.attribute<U32>( "index", U32_MAX );                                    DIVIDE_ASSERT( b != U32_MAX );
-            const U8  s = data.attribute<U8>( "stage", to_U8( RenderStage::COUNT ) );                  DIVIDE_ASSERT( s != to_U8( RenderStage::COUNT ) );
-            const U8  p = data.attribute<U8>( "pass", to_U8( RenderPassType::COUNT ) );               DIVIDE_ASSERT( p != to_U8( RenderPassType::COUNT ) );
-            const U8  v = data.attribute<U8>( "variant", to_U8( RenderStagePass::VariantType::COUNT ) ); DIVIDE_ASSERT( v != to_U8( RenderStagePass::VariantType::COUNT ) );
-
-            const auto& it = previousBlocks.find( b );
-            if ( it != cend( previousBlocks ) )
+            RenderStateEdit edit{};
+            edit._stagePass._stage = TypeUtil::StringToRenderStage( string{ editNode.attribute( "stage" ).value_or( "" ) }.c_str() );
+            edit._stagePass._passType = TypeUtil::StringToRenderPassType( string{ editNode.attribute( "pass" ).value_or( "" ) }.c_str() );
+            const U8 variant = editNode.attribute<U8>( "variant", to_U8( RenderStagePass::VariantType::COUNT ) );
+            edit._stagePass._variant = static_cast<RenderStagePass::VariantType>(variant);
+            edit._fields = LoadFromXML( editNode, edit._block );
+            if ( edit._stagePass._stage != RenderStage::COUNT &&
+                 edit._stagePass._passType != RenderPassType::COUNT &&
+                 variant < to_U8( RenderStagePass::VariantType::COUNT ) )
             {
-                _defaultRenderStates[s][p][v] = { it->second, true };
-            }
-            else
-            {
-                RenderStateBlock block{};
-                LoadFromXML( FindIndexed( stateNode, "State", b ), block );
-
-                _defaultRenderStates[s][p][v] = { block, true };
-                previousBlocks[b] = block;
+                _renderStateEdits.push_back( edit );
             }
         }
+        clearRenderStates();
+        _renderStatesUpdated = true;
     }
 
     void Material::saveTextureDataToXML( const XML::Node& node ) const

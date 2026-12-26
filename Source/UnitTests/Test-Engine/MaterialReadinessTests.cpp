@@ -1943,35 +1943,89 @@ namespace Divide
         CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
     }
 
-    TEST_CASE( "Material render states round-trip through indexed State elements", "[materials][xml]" )
+    TEST_CASE( "A render state set by hand survives shader changes while the material computes the rest", "[materials][render_state]" )
     {
+        constexpr RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-edit-test" } };
+        const RenderStateBlock computed = material.getOrCreateRenderStateBlock( colourPass );
+        REQUIRE( computed._zFunc == ComparisonFunction::EQUAL );
+
+        RenderStateBlock edited = computed;
+        edited._fillMode = FillMode::WIREFRAME;
+        material.setRenderStateBlock( edited, colourPass._stage, colourPass._passType, colourPass._variant );
+        CHECK( material.getOrCreateRenderStateBlock( colourPass ) == edited );
+        CHECK( ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_RENDER_STATE ) ) != 0u );
+        CHECK( ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_RENDER_STATE ) ) == 0u );
+
+        // An alpha-tested material writes its own depth. The edit must not hold on to the depth state it was made with.
+        material.properties().alphaTested( true );
+        material.clearRenderStates();
+        const RenderStateBlock& alphaTested = material.getOrCreateRenderStateBlock( colourPass );
+        CHECK( alphaTested._fillMode == FillMode::WIREFRAME );
+        CHECK( alphaTested._zFunc == ComparisonFunction::LEQUAL );
+        CHECK( alphaTested._depthWriteEnabled );
+        CHECK( material.getOrCreateRenderStateBlock( { RenderStage::SHADOW, RenderPassType::MAIN_PASS } )._fillMode == FillMode::SOLID );
+
+        // Undo sets the computed value again, which leaves nothing to keep
+        RenderStateBlock undone = alphaTested;
+        undone._fillMode = FillMode::SOLID;
+        material.setRenderStateBlock( undone, colourPass._stage, colourPass._passType, colourPass._variant );
+        XML::Document saved;
+        material.saveToXML( saved.root().appendChild( "Material" ) );
+        CHECK_FALSE( saved.root().child( "Material" ).child( "RenderStateEdits" ).valid() );
+    }
+
+    TEST_CASE( "Only render states set by hand are saved", "[materials][render_state][xml]" )
+    {
+        constexpr RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        constexpr RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS };
         Material material{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
-        RenderStateBlock opaque{};
-        opaque._zBias = 1.5f;
-        RenderStateBlock masked{};
-        masked._zBias = -2.f;
-        masked._colourWrite.b[1] = U8_ZERO;
-        material.setRenderStateBlock( opaque, RenderStage::DISPLAY, RenderPassType::MAIN_PASS );
-        material.setRenderStateBlock( masked, RenderStage::SHADOW, RenderPassType::MAIN_PASS );
-        material.setRenderStateBlock( opaque, RenderStage::REFLECTION, RenderPassType::MAIN_PASS );
+        RenderStateBlock colour = material.getOrCreateRenderStateBlock( colourPass );
+        colour._zBias = 1.5f;
+        RenderStateBlock shadow = material.getOrCreateRenderStateBlock( shadowPass );
+        shadow._cullMode = CullMode::FRONT;
+        shadow._colourWrite.b[1] = U8_ZERO;
+        material.setRenderStateBlock( colour, colourPass._stage, colourPass._passType );
+        material.setRenderStateBlock( shadow, shadowPass._stage, shadowPass._passType, shadowPass._variant );
 
         XML::Document saved;
         const XML::Node savedMaterial = saved.root().appendChild( "Material" );
         material.saveToXML( savedMaterial );
+        const XML::Node firstEdit = savedMaterial.child( "RenderStateEdits" ).firstChild();
+        CHECK( firstEdit.child( "zBias" ).value( 0.f ) == 1.5f );
+        CHECK_FALSE( firstEdit.child( "zFunc" ).valid() );
 
-        vector<U32> stateIndices;
-        for ( const XML::Node state : savedMaterial.child( "RenderStates" ).children( "State" ) )
-        {
-            stateIndices.push_back( state.attribute<U32>( "index", U32_MAX ) );
-        }
-        CHECK( stateIndices == vector<U32>{ 0u, 1u } );
-
-        Material loaded{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
+        Material loaded{ ResourceDescriptor<Material>{ "render-state-xml-load-test" } };
         loaded.loadFromXML( savedMaterial );
+        CHECK( loaded.getOrCreateRenderStateBlock( colourPass ) == colour );
+        CHECK( loaded.getOrCreateRenderStateBlock( shadowPass ) == shadow );
 
         XML::Document resaved;
         loaded.saveToXML( resaved.root().appendChild( "Material" ) );
         CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
+
+        // Restoring a state without edits drops the ones made since
+        XML::Document unedited;
+        const XML::Node uneditedMaterial = unedited.root().appendChild( "Material" );
+        Material{ ResourceDescriptor<Material>{ "render-state-xml-plain-test" } }.saveToXML( uneditedMaterial );
+        loaded.restoreFromXML( uneditedMaterial );
+        CHECK( loaded.getOrCreateRenderStateBlock( colourPass )._zBias == 0.f );
+    }
+
+    TEST_CASE( "States that older scenes saved for every pass do not count as set by hand", "[materials][render_state][xml]" )
+    {
+        XML::Document old;
+        REQUIRE( old.parse( "<Material><version>1</version>"
+                            "<RenderStates><State index=\"0\"><cullMode>FRONT</cullMode><zFunc>ALWAYS</zFunc></State></RenderStates>"
+                            "<RenderStateIndex><PerStagePass index=\"0\" stage=\"0\" pass=\"1\" variant=\"0\"/></RenderStateIndex>"
+                            "<RenderStateEdits><Edit stage=\"UNKNOWN\" pass=\"MAIN_PASS\" variant=\"0\"><cullMode>FRONT</cullMode></Edit>"
+                            "<Edit stage=\"DISPLAY\" pass=\"MAIN_PASS\" variant=\"0\"><cullMode>SIDEWAYS</cullMode></Edit></RenderStateEdits>"
+                            "</Material>", XML::Whitespace::KEEP, "older material" ) );
+        Material material{ ResourceDescriptor<Material>{ "render-state-older-xml-test" } };
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const RenderStateBlock computed = material.getOrCreateRenderStateBlock( colourPass );
+        material.loadFromXML( old.root().child( "Material" ) );
+        CHECK( material.getOrCreateRenderStateBlock( colourPass ) == computed );
     }
 
     TEST_CASE( "Alpha-to-coverage is limited to multisampled targets of alpha-tested passes", "[materials][alpha_test]" )
