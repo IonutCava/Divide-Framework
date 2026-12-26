@@ -186,7 +186,7 @@ vec3 getSharedSkyLight( in PBRMaterial material, in vec3 normalWV, in vec3 posit
     const vec3  skyIrradiance = textureLod( texEnvIrradiance, vec4( upNormalW, float( SKY_LIGHT_LAYER_IDX ) ), 0.f ).rgb;
     const float skyShare      = SKY_LIGHT_SHARE * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
     const vec3  irradiance    = mix( getFlatAmbient( positionW ), skyIrradiance, skyShare );
-    return irradiance * material._diffuseColour * getIndirectOcclusion( material );
+    return irradiance * material._diffuseColour * getIndirectOcclusion( material ) * SKY_LIGHT_OPENNESS( positionW );
 }
 
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getSharedSkyLight( M, N, P )

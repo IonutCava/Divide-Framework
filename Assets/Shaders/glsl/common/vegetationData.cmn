@@ -19,6 +19,8 @@ struct VegetationData {
     vec4 orientationQuad;
     // x - grass layer/tree species (source) or tree wind flag (draw), y - grass LoD/tree cull radius,
     // z - tree water test height (source)/visibility/fade, w - grass camera distance (draw)/tree height
+    // Undergrowth: the fraction of x is the shade of the crowns overhead. Rocks and logs hold minus the height of the
+    // ground in w.
     vec4 data;
 };
 

@@ -313,6 +313,8 @@ struct VegetationPlacementRules
     [[nodiscard]] VegetationPlacementRules withoutUndergrowth() const;
     /// The layer the rules give a tree mesh, counted from zero. A mesh without a rule is a tree.
     [[nodiscard]] TreeLayer layer( U32 mesh ) const noexcept;
+    /// Metres the mesh sinks into the ground at its scale
+    [[nodiscard]] F32 sink( U32 mesh ) const noexcept;
     /// The crown radius the rules give a tree mesh, counted from zero, or zero for undergrowth and a mesh without one
     [[nodiscard]] F32 crownRadius( U32 mesh ) const noexcept;
 

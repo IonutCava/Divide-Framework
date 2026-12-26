@@ -558,6 +558,8 @@ namespace Divide
 
         CHECK( TREE_WIND_ENABLED( 1.f ) );
         CHECK_FALSE( TREE_WIND_ENABLED( 0.f ) );
+        CHECK( TREE_WIND_ENABLED( 1.99f ) ); // The fraction holds the shade of the crowns overhead
+        CHECK_FALSE( TREE_WIND_ENABLED( 0.99f ) );
     }
 
     TEST_CASE("Every cascade that draws swaying trees is refreshed each frame, and no other", "[vegetation][wind][shadow]")
@@ -950,6 +952,32 @@ namespace Divide
             CHECK( lookup.contains( "if ( layer / 4u == 1u ) return ( 0x00000200u " ) );
             CHECK( lookup.contains( "if ( blendMap == 0 ) return vec4( 0, 1, 0, 1 )" ) );
             CHECK( lookup.contains( "if ( blendMap == 1 ) return vec4( 1, 1, 0, 0 )" ) );
+        }
+
+        SECTION( "The cover layer follows the painted layers and takes the share each one gives" )
+        {
+            AddVariable( descriptor, "red0_mat", "grass" );
+            AddVariable( descriptor, "blue1_mat", "cliffs" );
+            CHECK_FALSE( BuildTerrainChannelLookup( descriptor ).contains( "layer / 4u == 2u" ) );
+
+            XML::Document alphaMaps;
+            REQUIRE( alphaMaps.parse( "<alphaMaps><tileFactor material='1' channel='2' cover='0.25'/>"
+                                      "<coverLayer s='3' t='0.5' startOpenness='0.5' fullOpenness='0.8' dryness='0.5' brightness='0.25'>leaves</coverLayer></alphaMaps>",
+                                      XML::Whitespace::TRIM, "cover layer" ) );
+            descriptor._coverLayer = ReadTerrainCoverLayer( alphaMaps.root().child( "alphaMaps" ), "test" );
+            CHECK( descriptor._coverLayer._tileFactors == float2{ 3.f, 1.f } );
+            CHECK( descriptor._coverLayer._openness.y < descriptor._coverLayer._openness.x );
+            CHECK( descriptor._coverLayer._variation == float2{ 0.5f, 0.25f } );
+
+            CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "cliffs", "leaves" } );
+            const string lookup = BuildTerrainChannelLookup( descriptor );
+            CHECK( lookup.contains( "if ( layer / 4u == 2u ) return 2u;" ) );
+            CHECK( lookup.contains( "if ( blendMap == 1 ) return vec4( 1.000, 1.000, 0.250, 1.000 )" ) );
+
+            // A cover layer that is painted too shares its slice
+            descriptor._coverLayer._material = "cliffs";
+            CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "cliffs" } );
+            CHECK( BuildTerrainChannelLookup( descriptor ).contains( "if ( layer / 4u == 2u ) return 1u;" ) );
         }
 
         SECTION( "Without any material there is nothing to sample" )

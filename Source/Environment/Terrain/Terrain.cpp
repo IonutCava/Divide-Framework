@@ -601,13 +601,29 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->properties().toggleTransparency(false);
 
     const TerrainDescriptor::LayerData& layerTileData = _descriptor._layerDataEntries;
-    string tileFactorStr = BuildTerrainTileFactorArrayHeader( layerCount );
+    TerrainDescriptor::LayerReliefs layerReliefs      = _descriptor._layerReliefs;
+    const TerrainCoverLayer& coverLayer               = _descriptor._coverLayer;
+    // The cover layer follows the painted ones in every array
+    const bool hasCover       = !coverLayer._material.empty();
+    const U8 shaderLayerCount = layerCount + ( hasCover ? 1u : 0u );
+    if ( hasCover )
+    {
+        layerReliefs[layerCount].fill( coverLayer._relief );
+    }
+    string tileFactorStr = BuildTerrainTileFactorArrayHeader( shaderLayerCount );
     for (U8 i = 0u; i < layerCount; ++i) {
         const TerrainDescriptor::LayerDataEntry& entry = layerTileData[i];
         for (U8 j = 0u; j < 4u; ++j) {
             const float2 factors = entry[j];
             tileFactorStr.append("        ");
             tileFactorStr.append(Util::StringFormat("vec2({:3.2f}, {:3.2f}),\n", factors.s, factors.t));
+        }
+    }
+    if ( hasCover )
+    {
+        for ( U8 j = 0u; j < 4u; ++j )
+        {
+            tileFactorStr.append( Util::StringFormat( "        vec2({:3.2f}, {:3.2f}),\n", coverLayer._tileFactors.s, coverLayer._tileFactors.t ) );
         }
     }
     tileFactorStr.pop_back();
@@ -678,7 +694,7 @@ bool Terrain::load( PlatformContext& context )
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
     if ( useHeight )
     {
-        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefArray( _descriptor._layerReliefs, layerCount ), false );
+        terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainLayerReliefArray( layerReliefs, shaderLayerCount ), false );
     }
     terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
 
@@ -940,8 +956,24 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         }
     }
 
-    constexpr U16 mapSize = Config::Terrain::GROUND_COLOUR_MAP_SIZE;
-    vector<U8> texels( to_size( mapSize ) * mapSize * 4u );
+    const TerrainCoverLayer& cover = _descriptor._coverLayer;
+    const auto coverMaterial       = std::ranges::find( materials, cover._material );
+    const bool hasCover            = coverMaterial != materials.end();
+    vector<FColour4> coveredAverages;
+    if ( hasCover )
+    {
+        const FColour4& coverAverage = materialAverages[to_size( coverMaterial - materials.begin() )];
+        coveredAverages.resize( layerAverages.size() );
+        for ( size_t i = 0u; i < layerAverages.size(); ++i )
+        {
+            coveredAverages[i] = Lerp( layerAverages[i], coverAverage, cover._layerShares[i / 4u][i % 4u] );
+        }
+    }
+
+    constexpr U16 mapSize      = Config::Terrain::GROUND_COLOUR_MAP_SIZE;
+    constexpr size_t sliceSize = to_size( mapSize ) * mapSize * 4u;
+    const U16 sliceCount       = hasCover ? 2u : 1u;
+    vector<U8> texels( sliceSize * sliceCount );
     vector<FColour4> blendWeights( blendImages.size() );
     for ( U16 y = 0u; y < mapSize; ++y )
     {
@@ -956,14 +988,20 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
                 }
             }
 
+            const size_t offset  = ( to_size( y ) * mapSize + x ) * 4u;
             const UColour4 texel = TerrainGroundColourTexel( blendWeights, layerAverages );
-            std::memcpy( &texels[(to_size( y ) * mapSize + x) * 4u], texel._v, 4u );
+            std::memcpy( &texels[offset], texel._v, 4u );
+            if ( hasCover )
+            {
+                const UColour4 coveredTexel = TerrainGroundColourTexel( blendWeights, coveredAverages );
+                std::memcpy( &texels[sliceSize + offset], coveredTexel._v, 4u );
+            }
         }
     }
 
     TextureDescriptor mapDescriptor{};
     mapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    mapDescriptor._layerCount = 1u;
+    mapDescriptor._layerCount = sliceCount;
     mapDescriptor._mipMappingState = MipMappingState::OFF;
     mapDescriptor._textureOptions._alphaChannelTransparency = false; //roughness
     mapDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
@@ -979,6 +1017,54 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
     }
 }
 
+SamplerDescriptor TerrainFieldSampler() noexcept
+{
+    SamplerDescriptor sampler = {};
+    sampler._wrapU           = TextureWrap::CLAMP_TO_EDGE;
+    sampler._wrapV           = TextureWrap::CLAMP_TO_EDGE;
+    sampler._wrapW           = TextureWrap::CLAMP_TO_EDGE;
+    sampler._mipSampling     = TextureMipSampling::NONE;
+    sampler._anisotropyLevel = 0u;
+    return sampler;
+}
+
+namespace
+{
+    /// One byte per texel, laid over the terrain. Returns an invalid handle when the texture cannot be filled.
+    [[nodiscard]] Handle<Texture> CreateFieldTexture( const std::string_view name,
+                                                      const std::span<const U8> texels,
+                                                      const U16 size )
+    {
+        TextureDescriptor descriptor{};
+        descriptor._texType                                  = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._layerCount                               = 1u;
+        descriptor._baseFormat                               = GFXImageFormat::RED;
+        descriptor._mipMappingState                          = MipMappingState::OFF;
+        descriptor._textureOptions._alphaChannelTransparency = false;
+        descriptor._textureOptions._outputFormat             = ImageTools::ImageOutputFormat::UNCOMPRESSED;
+
+        ResourceDescriptor<Texture> resource( name, descriptor );
+        resource.waitForReady( true );
+        Handle<Texture> texture = CreateResource( resource );
+        if ( texture == INVALID_HANDLE<Texture> )
+        {
+            return texture;
+        }
+
+        // Tightly packed single bytes: rows need no padding
+        PixelAlignment alignment{};
+        alignment._alignment = 1u;
+
+        const vec3<U16> dimensions{ size, size, 1u };
+        if ( Get( texture )->createWithData( std::as_bytes( texels ), dimensions, alignment ) == ImageUsage::UNDEFINED )
+        {
+            DestroyResource( texture );
+            return INVALID_HANDLE<Texture>;
+        }
+        return texture;
+    }
+}
+
 bool Terrain::coverageTint( const TerrainCoverageTint& tint )
 {
     Material* material = Get( _materialTemplate );
@@ -987,36 +1073,14 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
         return false;
     }
 
-    TextureDescriptor maskDescriptor{};
-    maskDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
-    maskDescriptor._layerCount = 1u;
-    maskDescriptor._baseFormat = GFXImageFormat::RED;
-    maskDescriptor._mipMappingState = MipMappingState::OFF;
-    maskDescriptor._textureOptions._alphaChannelTransparency = false;
-    maskDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
-
-    ResourceDescriptor<Texture> maskResource( "Terrain Coverage Tint_" + resourceName(), maskDescriptor );
-    maskResource.waitForReady( true );
-    Handle<Texture> mask = CreateResource( maskResource );
+    Handle<Texture> mask = CreateFieldTexture( "Terrain Coverage Tint_" + resourceName(), tint._coverage, tint._size );
     if ( mask == INVALID_HANDLE<Texture> )
     {
         return false;
     }
 
-    // Tightly packed single bytes: rows need no padding
-    PixelAlignment alignment{};
-    alignment._alignment = 1u;
-
-    SamplerDescriptor maskSampler = {};
-    maskSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
-    maskSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
-    maskSampler._wrapW = TextureWrap::CLAMP_TO_EDGE;
-    maskSampler._mipSampling = TextureMipSampling::NONE;
-    maskSampler._anisotropyLevel = 0u;
-
     // The material takes over the mask. Its shaders reserve the occlusion slot for themselves (NO_OCCLUSION_TEX).
-    if ( Get( mask )->createWithData( std::as_bytes( tint._coverage ), vec3<U16>{ tint._size, tint._size, 1u }, alignment ) == ImageUsage::UNDEFINED ||
-         !material->setTexture( TextureSlot::OCCLUSION, mask, maskSampler, TextureOperation::NONE ) )
+    if ( !material->setTexture( TextureSlot::OCCLUSION, mask, TerrainFieldSampler(), TextureOperation::NONE ) )
     {
         DestroyResource( mask );
         return false;
@@ -1027,6 +1091,50 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
     material->addShaderDefine( ShaderType::FRAGMENT, "HAS_COVERAGE_TINT" );
     _coverageTint.set( tint._colour, std::clamp( tint._strength, 0.f, 1.f ) );
     return true;
+}
+
+void Terrain::addSkyOpennessDefines( Material& material ) const
+{
+    const BoundingBox& bounds = getBounds();
+    material.addShaderDefine( ShaderType::FRAGMENT,
+                              Util::StringFormat( "SKY_OPENNESS_UV vec4({:.6f}, {:.6f}, {:.9f}, {:.9f})",
+                                                  bounds._min.x,
+                                                  bounds._min.z,
+                                                  1.f / ( bounds._max.x - bounds._min.x ),
+                                                  1.f / ( bounds._max.z - bounds._min.z ) ) );
+
+    const TerrainCoverLayer& cover = _descriptor._coverLayer;
+    if ( !cover._material.empty() )
+    {
+        const auto define = [&material]( const string& text ) { material.addShaderDefine( ShaderType::FRAGMENT, text ); };
+        define( Util::StringFormat( "GROUND_COVER_OPENNESS vec2({:.4f}, {:.4f})", cover._openness.x, cover._openness.y ) );
+        define( Util::StringFormat( "GROUND_COVER_VARIATION vec2({:.4f}, {:.4f})", cover._variation.x, cover._variation.y ) );
+    }
+}
+
+Handle<Texture> Terrain::skyOpenness( const std::span<const U8> openness, const U16 size, const char* label )
+{
+    Material* material = Get( _materialTemplate );
+    if ( material == nullptr || size == 0u || openness.size() != to_size( size ) * size )
+    {
+        return INVALID_HANDLE<Texture>;
+    }
+
+    Handle<Texture> map = CreateFieldTexture( "Terrain Sky Openness_" + resourceName(), openness, size );
+    if ( map == INVALID_HANDLE<Texture> )
+    {
+        return map;
+    }
+
+    if ( !material->setTexture( TextureSlot::ROUGHNESS, map, TerrainFieldSampler(), TextureOperation::NONE, true ) )
+    {
+        DestroyResource( map );
+        return INVALID_HANDLE<Texture>;
+    }
+
+    material->setTextureLabel( TextureSlot::ROUGHNESS, label );
+    addSkyOpennessDefines( *material );
+    return map;
 }
 
 void Terrain::coverageTintFade( const F32 startDistance, const F32 endDistance ) noexcept
@@ -1284,6 +1392,7 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
     {
         vegetationPtr->releasePlacementFields();
         vegetationPtr->takeCensus();
+        vegetationPtr->shadeGround();
         vegetationPtr->allocateGrassBuffers( context );
     }
 

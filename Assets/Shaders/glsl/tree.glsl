@@ -109,14 +109,20 @@ float treeCanopyVisibility(in vec3 vertex, in float cullRadius, in float treeHei
 #define TREE_LEAF_TINT_LIMB_SHARE 0.3f
 #define TREE_LEAF_BRIGHTNESS vec2(0.85f, 1.1f)
 #define TREE_BARK_BRIGHTNESS vec2(0.86f, 1.12f)
+#define SOLID_TINT_COOL vec3(0.93f, 1.f, 1.05f)
+#define SOLID_TINT_WARM vec3(1.14f, 1.f, 0.82f)
+#define SOLID_BRIGHTNESS vec2(0.65f, 1.18f)
 
-// One colour per tree. The limbs of a crown differ a little too.
-vec3 treeTint(in vec3 vertex, in vec3 rootW, in float treeHeight)
+// One colour per plant or rock. The limbs of a crown differ a little too.
+vec3 instanceTint(in vec3 vertex, in vec3 rootW, in float treeHeight, in bool isSolid)
 {
     const float seed   = hashCell(ivec2(floor(rootW.xz * 4.f)));
+    const float hue    = fract(seed * 13.f);
     const float bright = fract(seed * 29.f);
+    if (isSolid) {
+        return mix(SOLID_TINT_COOL, SOLID_TINT_WARM, hue) * mix(SOLID_BRIGHTNESS.x, SOLID_BRIGHTNESS.y, bright);
+    }
 #if defined(TREE_CANOPY_LEAVES)
-    const float hue  = fract(seed * 13.f);
     const float limb = 0.5f + 0.5f * sin(dot(vertex / treeHeight, vec3(9.f, 6.f, 7.f)) + 2.f * M_PI * seed);
     return mix(TREE_LEAF_TINT_DEEP, TREE_LEAF_TINT_FRESH, mix(hue, limb, TREE_LEAF_TINT_LIMB_SHARE)) *
            mix(TREE_LEAF_BRIGHTNESS.x, TREE_LEAF_BRIGHTNESS.y, bright);
@@ -176,6 +182,7 @@ void main(void){
     float scale = data.positionAndScale.w;
     const bool isCulled = data.data.z < 0.f;
     const uint swayBand = isCulled ? 3u : uint(data.data.z);
+    const bool isSolid = data.data.w <= 0.f; // Rocks and fallen wood
 
 #if defined(HAS_CULLING_OUT)
     gl_CullDistance[0] = isCulled ? -0.01f : 0.01f;
@@ -192,13 +199,20 @@ void main(void){
 #endif //TREE_CANOPY_LEAVES && !SHADOW_PASS
 #if defined(ENABLE_VERTEX_OCCLUSION)
     // Taken where the leaf grows: before the scale that hides a culled instance and before the wind carries it off.
-    VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
+    if (isSolid) {
+        // Solids are modelled upright
+        const vec3 up = rotate_vertex_position(vec3(0.f, 1.f, 0.f), data.orientationQuad);
+        VAR._vertexOcclusion = GROUND_CONTACT_OPENNESS((dot(dvd_Vertex.xyz, up) + data.data.w) * scale);
+    } else {
+        VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
+    }
+    VAR._vertexOcclusion *= CANOPY_SHADE_OPENNESS(fract(data.data.x));
 #endif //ENABLE_VERTEX_OCCLUSION
 #if defined(ENABLE_VERTEX_TINT)
-    VAR._vertexTint = treeTint(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w);
+    VAR._vertexTint = instanceTint(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w, isSolid);
 #endif //ENABLE_VERTEX_TINT
 #if defined(ENABLE_VERTEX_TRANSMISSION)
-    VAR._vertexTransmission = treeLeafTransmission(dvd_Vertex.xyz, data.data.y, data.data.w);
+    VAR._vertexTransmission = isSolid ? 0.f : treeLeafTransmission(dvd_Vertex.xyz, data.data.y, data.data.w);
 #endif //ENABLE_VERTEX_TRANSMISSION
     dvd_Vertex.xyz *= scale;
 #if !defined(VEGETATION_WIND_DISABLED)
@@ -214,7 +228,9 @@ void main(void){
 #if !defined(SHADOW_PASS)
     computeLightVectors(data.orientationQuad, vec3(scale));
 #if defined(TREE_CANOPY_LEAVES)
-    bendNormalToCanopy(canopyVertex, data.data.y, data.data.w);
+    if (!isSolid) {
+        bendNormalToCanopy(canopyVertex, data.data.y, data.data.w);
+    }
 #endif //TREE_CANOPY_LEAVES
     setClipPlanes();
 #endif

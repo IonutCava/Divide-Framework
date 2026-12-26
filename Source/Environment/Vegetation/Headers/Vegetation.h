@@ -84,6 +84,8 @@ struct VegetationData
     // x - grass layer/tree species (source) or tree wind flag (draw),
     // y - grass chunk ID (source) or packed LoD/tint (draw)/tree cull radius,
     // z - tree water test height (source)/visibility/fade, w - grass camera distance (draw)/tree height
+    // Undergrowth: the fraction of x is the shade of the crowns overhead. Rocks and logs hold minus the height of the
+    // ground in w.
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
 
@@ -475,6 +477,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// Counts what the chunks placed, cell by cell over the terrain. Call once every chunk's trees and grass are
     /// placed and before any chunk's node loads, which releases the placed instances.
     void takeCensus();
+    /// Hands the shade of the placed trees' crowns to the terrain, the grass and the undergrowth
+    void shadeGround();
     /// Where the terrain's vegetation stands as takeCensus counted it, or null before that
     [[nodiscard]] std::shared_ptr<const VegetationCensus> census();
     /// Creates the grass buffers at the size of the clumps the chunks placed. Call once every chunk's grass is

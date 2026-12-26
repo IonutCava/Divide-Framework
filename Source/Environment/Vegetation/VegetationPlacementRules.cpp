@@ -573,6 +573,12 @@ namespace Divide
         return TreeLayer::TREES;
     }
 
+    F32 VegetationPlacementRules::sink( const U32 mesh ) const noexcept
+    {
+        const auto rule = std::ranges::find( _trees, to_U8( mesh ), &TreePlacementRule::_mesh );
+        return rule != std::end( _trees ) ? rule->_sink : 0.f;
+    }
+
     F32 VegetationPlacementRules::crownRadius( const U32 mesh ) const noexcept
     {
         for ( const TreePlacementRule& rule : _trees )

@@ -2041,6 +2041,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
         const auto features = GENERATE( "#define TERRAIN_POM\n", "#define TERRAIN_HEIGHT_BLEND\n",
                                         "#define TERRAIN_POM\n#define TERRAIN_HEIGHT_BLEND\n" );
+        const bool covered = GENERATE( false, true );
         constexpr char HOST[] = R"(
             #define _NODE_BUFFERED_INPUT_CMN_
             #define dvd_ParallaxQuality 2
@@ -2051,9 +2052,12 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #endif
             #define TERRAIN_FINE_RADIUS 6.000000000e+00
             #define MAX_TEXTURE_LAYERS 2
-            const vec2 CURRENT_TILE_FACTORS[8] = vec2[8](
+            const vec2 CURRENT_TILE_FACTORS[12] = vec2[12](
                 vec2( 1.f ), vec2( 2.f ), vec2( 1.f ), vec2( 0.5f ),
-                vec2( 1.f ), vec2( 1.f ), vec2( 2.f, 1.f ), vec2( 1.f ) );
+                vec2( 1.f ), vec2( 1.f ), vec2( 2.f, 1.f ), vec2( 1.f ),
+                vec2( 3.f ), vec2( 3.f ), vec2( 3.f ), vec2( 3.f ) );
+            layout( binding = PER_DRAW_TEX_2 ) uniform sampler2DArray texRoughness;
+            layout( location = 2 ) in Data { vec4 _vertexW; } VAR;
             layout( binding = PER_DRAW_TEX_1 ) uniform sampler2DArray texOpacityMap;
             layout( binding = PER_DRAW_TEX_5 ) uniform sampler2DArray texMetalness;
             #include "texturing.frag"
@@ -2082,21 +2086,29 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         terrain._textureLayers = 2u;
         AddVariable( terrain, "red0_mat", "grass" );
         AddVariable( terrain, "alpha1_mat", "mud" );
+        if ( covered )
+        {
+            terrain._coverLayer._material = "leaves";
+        }
 
         for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
         {
             for ( const bool mirrored : { false, true } )
             {
-                CAPTURE( api, mirrored, features );
+                CAPTURE( api, mirrored, features, covered );
                 string source;
-                for ( const PerDrawSlot slot : { PerDrawSlot::TEX_1, PerDrawSlot::TEX_5 } )
+                for ( const PerDrawSlot slot : { PerDrawSlot::TEX_1, PerDrawSlot::TEX_2, PerDrawSlot::TEX_5 } )
                 {
                     source += Util::StringFormat( "#define PER_DRAW_{} {}\n",
                                                   Names::perDrawSlot[to_base( slot )],
                                                   to_U32( to_base( slot ) ) );
                 }
                 source += features;
-                source += BuildTerrainLayerReliefArray( TerrainDescriptor::LayerReliefs{}, 2u );
+                if ( covered )
+                {
+                    source += "#define SKY_OPENNESS_UV vec4( 0.f, 0.f, 1.f, 1.f )\n#define GROUND_COVER_OPENNESS vec2( 0.9f, 0.7f )\n";
+                }
+                source += BuildTerrainLayerReliefArray( TerrainDescriptor::LayerReliefs{}, 3u );
                 source += BuildTerrainChannelLookup( terrain );
                 source += HOST;
                 eastl::vector_set<U64> atoms;

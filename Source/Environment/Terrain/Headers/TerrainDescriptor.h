@@ -130,6 +130,18 @@ struct TerrainLayerRelief
     bool operator==( const TerrainLayerRelief& ) const = default;
 };
 
+/// Ground that replaces the painted layers where little sky light arrives, such as leaves and soil under trees. It appears
+/// once something sets the terrain's sky openness (Terrain::skyOpenness).
+struct TerrainCoverLayer
+{
+    std::array<float4, 8> _layerShares = create_array<8>( float4{ 1.f, 1.f, 1.f, 1.f } ); ///< How much each blend map channel's layer gives way
+    string _material; ///< No layer when empty
+    TerrainLayerRelief _relief{};
+    float2 _tileFactors{ 1.f, 1.f };
+    float2 _openness{ 0.9f, 0.65f }; ///< Shares of the open sky's light at which the layer starts to show and has taken over
+    float2 _variation{ 1.f, 1.f };   ///< Shares of the ground variation's dryness and brightness it takes
+};
+
 template<>
 struct PropertyDescriptor<Terrain>
 {
@@ -149,6 +161,7 @@ struct PropertyDescriptor<Terrain>
     GrassWindSettings    _grassWind{};
     TreeWindSettings     _treeWind{};
     LayerReliefs         _layerReliefs{};
+    TerrainCoverLayer    _coverLayer{};
     LayerData            _layerDataEntries{};
     GroundVariationSettings _groundVariation{};
     /// The sheen of grassBillboard1 to grassBillboard4, whether or not the descriptor names them
@@ -229,6 +242,8 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
 /// The shader array with the depth, bottom and top of every channel in the first layerCount materials.
 [[nodiscard]] string BuildTerrainLayerReliefArray( const TerrainDescriptor::LayerReliefs& reliefs, U8 layerCount );
+/// Reads the `<coverLayer>` element of `<alphaMaps>` and the `cover` shares of its `<tileFactor>` elements
+[[nodiscard]] TerrainCoverLayer ReadTerrainCoverLayer( const XML::Node& alphaMaps, std::string_view descriptorPath );
 
 /// Reads the relief attributes of a `<tileFactor>` element. Its depth is a share of the layer's own tile, so it follows the tile factors.
 [[nodiscard]] TerrainLayerRelief ReadTerrainLayerRelief( const XML::Node& layerData, float2 tileFactors, std::string_view descriptorPath );
