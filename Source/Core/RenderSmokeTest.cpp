@@ -2285,7 +2285,7 @@ namespace Divide::RenderSmokeTest
             std::fprintf( stderr, "Render smoke test could not finish its result record.\n" );
             return false;
         }
-        return success;
+        return success || outcome == RunOutcome::USER_CLOSED;
     }
 
     std::FILE* BeginFailure( const char* kind ) noexcept

@@ -571,8 +571,8 @@ namespace Divide::RenderSmokeTest
     void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
     void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
     void RecordAppStop( bool normalStop ) noexcept;
-    /// The user confirmed quitting from the editor. A run that then stops cleanly before its target reports user_closed.
     void RecordUserQuit() noexcept;
+    /// Whether the process may exit with code 0: after a success or a clean user stop
     [[nodiscard]] bool Complete( bool engineClean ) noexcept;
 
     [[nodiscard]] std::FILE* BeginFailure( const char* kind ) noexcept;
