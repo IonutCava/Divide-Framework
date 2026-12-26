@@ -120,7 +120,9 @@ class SceneRenderState : public SceneComponent {
         RENDER_WIREFRAME = toBit(7),
         SELECTION_GIZMO = toBit(8),
         ALL_GIZMOS = toBit(9),
-        COUNT = 9
+        /// Show/hide the shapes that physics uses
+        RENDER_COLLIDERS = toBit(10),
+        COUNT = 10
     };
 
     explicit SceneRenderState(Scene& parentScene) noexcept;
@@ -278,6 +280,7 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
     PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
+    PROPERTY_RW(bool, physicsPlayToolsEnabled, false); ///< Editor builds only
 
 protected:
     SceneRenderState _renderState;

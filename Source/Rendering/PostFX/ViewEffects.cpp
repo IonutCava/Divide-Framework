@@ -62,4 +62,10 @@ namespace Divide
         return { (view._colour * visibleView + window._colour * windowStrength) / strength, strength };
     }
 
+    bool RunsDepthOfFieldBehindSplash( const bool isOn, const U64 frame, const U32 quietFrames ) noexcept
+    {
+        constexpr U32 ALTERNATING_FRAMES = 2u;
+        return frame % 2u == 0u || (isOn && quietFrames >= ALTERNATING_FRAMES);
+    }
+
 } //namespace Divide

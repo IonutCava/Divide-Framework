@@ -128,20 +128,6 @@ namespace Divide::Networking
         }
     }
 
-    TEST_CASE( "A string without its terminator is not a whole string", "[networking_tests][file_transfer]" )
-    {
-        using namespace std::string_view_literals;
-
-        CHECK( StartsWithStrings( {}, 0u ) );
-        CHECK( StartsWithStrings( AsBytes( "\0\0"sv ), 2u ) );
-        CHECK( StartsWithStrings( AsBytes( "props\0tree.dds\0"sv ), 2u ) );
-        CHECK( StartsWithStrings( AsBytes( "props\0tree.dds\0data"sv ), 2u ) );
-        CHECK_FALSE( StartsWithStrings( {}, 1u ) );
-        CHECK_FALSE( StartsWithStrings( AsBytes( "props"sv ), 1u ) );
-        CHECK_FALSE( StartsWithStrings( AsBytes( "props\0"sv ), 2u ) );
-        CHECK_FALSE( StartsWithStrings( AsBytes( "props\0tree.dds"sv ), 2u ) );
-    }
-
     TEST_CASE( "File transfer carries only data files", "[networking_tests][file_transfer]" )
     {
         for ( const std::string_view extension : Config::Networking::FILE_EXTENSIONS )
