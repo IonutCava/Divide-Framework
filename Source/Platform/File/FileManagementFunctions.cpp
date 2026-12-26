@@ -273,6 +273,11 @@ FileError writeNewFile(const ResourcePath& filePath, const std::string_view file
     return FileError::NONE;
 }
 
+bool isPlainFileName( const std::string_view name ) noexcept
+{
+    return !name.empty() && name != "." && name != ".." && name.find_first_of( "/\\:" ) == std::string_view::npos;
+}
+
 string stripQuotes( const std::string_view input)
 {
 
@@ -499,6 +504,21 @@ bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs)
     std::error_code ec;
     const bool ret = std::filesystem::equivalent(lhs.fileSystemPath(), rhs.fileSystemPath(), ec);
     return !ec && ret;
+}
+
+U64 filePathKey( const std::string_view filePath ) noexcept
+{
+#if defined(IS_WINDOWS_BUILD) || defined(IS_MACOS_BUILD)
+    U64 key = _ID( std::string_view{} );
+    for ( const char character : filePath )
+    {
+        const char folded = character >= 'A' && character <= 'Z' ? static_cast<char>( character - 'A' + 'a' ) : character;
+        key = _ID( std::string_view{ &folded, 1u }, key );
+    }
+    return key;
+#else //IS_WINDOWS_BUILD || IS_MACOS_BUILD
+    return _ID( filePath );
+#endif //IS_WINDOWS_BUILD || IS_MACOS_BUILD
 }
 
 FileError fileLastWriteTime(const ResourcePath& filePathAndName, I64& timeOutSec)

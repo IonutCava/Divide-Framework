@@ -159,7 +159,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Reset to {}", Util::StringFormat(format, resetValue).c_str());
+        ImGui::SetTooltip( "Reset to %s", FormatFieldValue( data_type, &resetValue, format ).c_str() );
     }
 
     ImGui::SameLine();
@@ -168,11 +168,11 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     const U32 item = ImGui::GetID(fieldName.c_str());
     if constexpr(isSlider)
     {
-        ret = ImGui::DragScalar( fieldName.c_str(), data_type, &value, 0.1f, &minValue, &maxValue, format, readOnly ? ImGuiSliderFlags_NoInput : 0u ) || ret;
+        ret = Util::DragScalar( fieldName.c_str(), data_type, &value, 0.1f, &minValue, &maxValue, format, readOnly ? ImGuiSliderFlags_NoInput : 0u ) || ret;
     }
     else
     {
-        ret = ImGui::InputScalar( fieldName.c_str(), data_type, &value, step_ptr, step_fast_ptr, format, flags) || ret;
+        ret = Util::InputScalar( fieldName.c_str(), data_type, &value, step_ptr, step_fast_ptr, format, flags) || ret;
     }
 
     const bool wasActivated = ImGui::IsItemActivated();
@@ -187,7 +187,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(format, value);
+        ImGui::SetTooltip("%s", FormatFieldValue(data_type, &value, format).c_str());
     }
 
     if (readOnly)
@@ -461,7 +461,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
 
     if (Util::IsPushedTooltip() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(Util::PushedToolTip());
+        ImGui::SetTooltip("%s", Util::PushedToolTip());
     }
     const T cStep = static_cast<T>(stepIn * 100);
     const void* step = IS_ZERO(stepIn) ? nullptr : (void*)&stepIn;
@@ -484,7 +484,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
     {
         const string rowName = Util::StringFormat("##{}_{}", label, row);
         const U32 item = ImGui::GetID(rowName.c_str());
-        ret = ImGui::InputScalarN(rowName.c_str(), data_type, (void*)mat._vec[row]._v, num_rows, step, step_fast, parsedFormat, flags) || ret;
+        ret = Util::InputScalarN(rowName.c_str(), data_type, (void*)mat._vec[row]._v, num_rows, step, step_fast, parsedFormat, flags) || ret;
         if (ImGui::IsItemActivated()) edit.activatedItem = item;
         if (ImGui::IsItemDeactivated()) edit.deactivatedItem = item;
         edit.wasDeactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit() || edit.wasDeactivatedAfterEdit;
@@ -526,7 +526,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
             }
         }
 
-        ImGui::SetTooltip((matrixText + tooltip).c_str());
+        ImGui::SetTooltip("%s", (matrixText + tooltip).c_str());
         if (copyToClipboard)
         {
             SetClipboardText(matrixText.c_str());

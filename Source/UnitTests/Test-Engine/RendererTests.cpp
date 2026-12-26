@@ -9,6 +9,7 @@
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
+#include "ECS/Components/Headers/SelectionComponent.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glStateTracker.h"
@@ -99,6 +100,18 @@ namespace Divide
         CHECK( Sun::LightVisibility( oneDegree, down ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( altitude( 30.f ), grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( oneDegree, grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+
+        CHECK( Sun::AmbientShare( altitude( 30.f ), down ) == 1.f );
+        CHECK( Sun::AmbientShare( altitude( 0.f ), down ) == 0.f );
+        F32 previous = Sun::AmbientShare( altitude( Config::DayNight::AMBIENT_FADE_START_DEGREES ), down );
+        CHECK( previous == Catch::Approx( 1.f ) );
+        for ( F32 degrees = Config::DayNight::AMBIENT_FADE_START_DEGREES - 0.5f; degrees >= 0.f; degrees -= 0.5f )
+        {
+            const F32 share = Sun::AmbientShare( altitude( degrees ), down );
+            CHECK( share < previous );
+            CHECK( previous - share < 0.15f );
+            previous = share;
+        }
     }
 
     TEST_CASE( "A lighting frame modulates only the selected light and never compounds the fade", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
@@ -1087,6 +1100,42 @@ namespace Divide
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
     }
 
+    TEST_CASE( "Render settings reach submeshes below transform-only nodes", "[renderer][scene_graph]" )
+    {
+        struct Node
+        {
+            vector<Node*> _children;
+            I32 _visits = 0;
+            bool _renders = false;
+        };
+
+        Node nested{ ._renders = true };
+        Node submesh{ ._children = { &nested }, ._renders = true };
+        Node bone{ ._children = { &submesh } };
+        Node armature{ ._children = { &bone } };
+        Node direct{ ._renders = true };
+        const Node mesh{ ._children = { &armature, &direct }, ._renders = true };
+
+        VisitNearestDescendants( mesh,
+                                 []( const Node& parent, const auto& visitChild )
+                                 {
+                                     for ( Node* child : parent._children )
+                                     {
+                                         visitChild( *child );
+                                     }
+                                 },
+                                 []( Node& child )
+                                 {
+                                     child._visits += child._renders ? 1 : 0;
+                                     return child._renders;
+                                 } );
+
+        CHECK( submesh._visits == 1 );
+        CHECK( direct._visits == 1 );
+        // The submesh passes the setting on itself, so the walk must not reach past it
+        CHECK( nested._visits == 0 );
+    }
+
     TEST_CASE( "Submesh siblings post-render their mesh once every frame", "[renderer][scene_graph]" )
     {
         struct Node
@@ -1640,6 +1689,11 @@ namespace Divide
         class ParticleEmitterTestAccess
         {
         public:
+            static void SetSimulationData( ParticleEmitter& emitter, const std::shared_ptr<ParticleData>& data )
+            {
+                emitter._particles = data;
+            }
+
             static auto& Upload(ParticleEmitter& emitter, const U64 frame, const float3* forwardAxis = nullptr)
             {
                 return emitter.getUpload(frame, forwardAxis);
@@ -1653,6 +1707,36 @@ namespace Divide
                 return emitter._packedInstances.data();
             }
         };
+    }
+
+    TEST_CASE( "Only ready emitters accept bursts and disabling cancels pending requests", "[particles]" )
+    {
+        platformInitRunListener::PlatformInit();
+        using Access = Attorney::ParticleEmitterTestAccess;
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_burst" } };
+        emitter.enableEmitter( true );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto data = std::make_shared<ParticleData>( 4u, to_U32( ParticleDataProperties::PROPERTIES_POS ) );
+        Access::SetSimulationData( emitter, data );
+        SCOPE_EXIT
+        {
+            Access::SetSimulationData( emitter, nullptr );
+        };
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto source = std::make_shared<ParticleSource>();
+        emitter.addSource( source );
+        CHECK_FALSE( emitter.queueBurst( 0u ) );
+        REQUIRE( emitter.queueBurst( 2u ) );
+        CHECK( emitter.getAliveParticleCount() == 0u );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
+
+        REQUIRE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( false );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( true );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
     }
 
     TEST_CASE("Particle uploads share OIT views and retain forward order through frame retirement", "[renderer][particles]")
@@ -2466,6 +2550,106 @@ namespace Divide
         CHECK( composite._stencilMask == Config::Stencil::OIT_COVERAGE_BIT );
         CHECK( composite._stencilWriteMask == 0u );
         CHECK( composite._stencilPassOp == StencilOperation::KEEP );
+    }
+
+    TEST_CASE( "Highlight outlines surround marked nodes in any draw order", "[renderer][highlight][stencil]" )
+    {
+        const auto draw = []( const RenderStateBlock& state, U32& stencil )
+        {
+            REQUIRE( state._stencilEnabled );
+            const U32 ref = state._stencilRef & state._stencilMask;
+            const U32 current = stencil & state._stencilMask;
+            const bool pass = state._stencilFunc == ComparisonFunction::GREATER ? ref > current
+                            : state._stencilFunc == ComparisonFunction::GEQUAL  ? ref >= current
+                                                                                : ref == current;
+            if ( pass && state._stencilPassOp == StencilOperation::REPLACE )
+            {
+                stencil = (stencil & ~state._stencilWriteMask) | (state._stencilRef & state._stencilWriteMask);
+            }
+            return pass;
+        };
+        const auto filled = [&draw]( U32 stencil )
+        {
+            U8 result = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+            for ( U8 channel = 1u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+            {
+                RenderStateBlock fill{};
+                RenderPassExecutor::ConfigureHighlightFill( fill, channel );
+                if ( draw( fill, stencil ) )
+                {
+                    CHECK( result == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+                    result = channel;
+                }
+            }
+            return result;
+        };
+
+        for ( const U32 initial : { 0x00u, 0x05u, 0x80u, 0x8Fu } )
+        {
+            CHECK( filled( initial ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+            for ( U8 low = 1u; low < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++low )
+            {
+                for ( U8 high = low; high < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++high )
+                {
+                    std::array<RenderStateBlock, 2> marks{};
+                    std::array<RenderStateBlock, 2> outlines{};
+                    RenderPassExecutor::ConfigureHighlightMark( marks[0], low );
+                    RenderPassExecutor::ConfigureHighlightMark( marks[1], high );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[0], low );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[1], high );
+
+                    for ( const size_t first : { 0u, 1u } )
+                    {
+                        const size_t second = 1u - first;
+
+                        U32 inside = initial;
+                        draw( marks[first], inside );
+                        draw( marks[second], inside );
+                        draw( outlines[first], inside );
+                        draw( outlines[second], inside );
+                        CHECK( filled( inside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 edges = initial;
+                        draw( outlines[first], edges );
+                        draw( outlines[second], edges );
+                        CHECK( filled( edges ) == high );
+
+                        U32 higherInside = initial;
+                        draw( marks[1], higherInside );
+                        draw( outlines[first], higherInside );
+                        draw( outlines[second], higherInside );
+                        CHECK( filled( higherInside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 interleaved = initial;
+                        draw( marks[first], interleaved );
+                        draw( outlines[first], interleaved );
+                        draw( marks[second], interleaved );
+                        draw( outlines[second], interleaved );
+                        CHECK( filled( interleaved ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 lateMark = initial;
+                        draw( outlines[first], lateMark );
+                        draw( marks[second], lateMark );
+                        CHECK( filled( lateMark ) == ((first == 1u && high > low) ? high : Config::Stencil::NO_HIGHLIGHT_CHANNEL) );
+
+                        for ( const U32 result : { inside, edges, higherInside, interleaved, lateMark } )
+                        {
+                            CHECK( (result & Config::Stencil::GAME_BITS_MASK) == (initial & Config::Stencil::GAME_BITS_MASK) );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Selection outranks hover and hover outranks team outlines", "[renderer][highlight]" )
+    {
+        constexpr U8 TEAM = Config::Stencil::TEAM_HIGHLIGHT_CHANNEL_COUNT;
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, Config::Stencil::NO_HIGHLIGHT_CHANNEL ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, TEAM ) == TEAM );
+        CHECK( SelectionComponent::PickHighlightChannel( false, true, TEAM ) == Config::Stencil::HOVER_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( true, true, TEAM ) == Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL );
     }
 
     TEST_CASE( "Vulkan MSAA state defaults to per-pixel shading", "[render_smoke][pipeline][msaa]" )
@@ -4278,6 +4462,59 @@ namespace Divide
         CHECK( ordinary.pushConstantsCmd()._fastData.dataFlags() == PushConstantsStruct::DataFlags::NONE );
     }
 
+    TEST_CASE( "Render packages keep their node index after their recorded draws are merged", "[renderer][indirection][uniforms]" )
+    {
+        constexpr U64 INDEX_BINDING = _ID( "INDIRECT_DATA_IDX" );
+        const auto storedIndex = []( const RenderPackage& package )
+        {
+            for ( const UniformData::Entry& entry : package.pushConstantsCmd()._uniformData->entries() )
+            {
+                if ( entry._bindingHash == INDEX_BINDING && entry._type != PushConstantType::COUNT )
+                {
+                    U32 stored = U32_MAX;
+                    std::memcpy( &stored, package.pushConstantsCmd()._uniformData->data( entry._range._startOffset ), sizeof( stored ) );
+                    return stored;
+                }
+            }
+            return U32_MAX;
+        };
+
+        UniformDataSnapshots snapshots{ 2u };
+        std::array<RenderPackage, 2u> packages;
+        std::array<GFX::SendPushConstantsCommand, 2u> recorded{};
+        for ( U32 frame = 1u; frame <= 3u; ++frame )
+        {
+            CAPTURE( frame );
+            for ( U32 i = 0u; i < 2u; ++i )
+            {
+                // The second node moves to another slot in the last frame
+                const U32 nodeIndex = i == 0u ? 37u : frame < 3u ? 41u : 5u;
+                SetNodeIndirectionIndex( packages[i], true, nodeIndex );
+                CHECK( packages[i].nodeIndirectionIndex() == nodeIndex );
+                CHECK( storedIndex( packages[i] ) == nodeIndex );
+
+                recorded[i] = RecordPushConstants( packages[i], snapshots, frame );
+            }
+
+            // Merging empties the uniforms of the second command
+            REQUIRE( GFX::Merge( &recorded[0], &recorded[1] ) );
+            CHECK( recorded[1]._uniformData->entries().empty() );
+            CHECK( packages[1].pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) );
+        }
+
+        // A node that starts to carry its index in the instance data drops the uniform, and gets it back afterwards
+        SetNodeIndirectionIndex( packages[0], false, 37u );
+        CHECK_FALSE( packages[0].pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) );
+        CHECK( packages[0].nodeIndirectionIndex() == NodeIndirectionData::INVALID_IDX );
+        SetNodeIndirectionIndex( packages[0], true, 37u );
+        CHECK( storedIndex( packages[0] ) == 37u );
+
+        // Clearing a package keeps its uniforms, so the index stays known
+        Clear( packages[0] );
+        SetNodeIndirectionIndex( packages[0], true, 37u );
+        CHECK( storedIndex( packages[0] ) == 37u );
+    }
+
     TEST_CASE( "Buffer metrics support concurrent allocation accounting and snapshots", "[renderer][threading][metrics]" )
     {
         PerformanceMetrics metrics;
@@ -4382,6 +4619,18 @@ namespace Divide
                                                 { 0u, 2u }, range ) );
         CHECK_FALSE( Texture::GetViewLayerRange( TextureType::TEXTURE_2D_ARRAY, TextureType::TEXTURE_2D_ARRAY, 8u,
                                                 { 0u, 0u }, range ) );
+    }
+
+    TEST_CASE( "Only a request for every layer covers a whole texture", "[renderer][texture]" )
+    {
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, ALL_LAYERS } ) );
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, 8u } ) );
+        CHECK( Texture::CoversAllLayers( 1u, { 0u, 1u } ) );
+        // The first layer alone must leave the rest of the array untouched.
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 7u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 3u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 1u, ALL_LAYERS } ) );
     }
 
     TEST_CASE( "RenderTarget attachment descriptors stay clean across resize and MSAA transitions", "[render_smoke][render_target]" )
@@ -5893,6 +6142,40 @@ namespace Divide
             CHECK( noError == (debug ? 0 : 1) );
             CHECK( ((flags & SDL_GL_CONTEXT_DEBUG_FLAG) != 0) == debug );
         }
+    }
+
+    TEST_CASE( "Debug views are only listed while available", "[render_smoke][debug_views]" )
+    {
+        const auto listed = []( const DebugViewRegistry& registry )
+        {
+            vector<std::tuple<string, I16, I16, bool>> names;
+            registry.getNames( names );
+            return names;
+        };
+
+        DebugViewRegistry registry;
+        bool playing = false;
+
+        const DebugView_ptr conditional = std::make_shared<DebugView>();
+        conditional->_name = "conditional";
+        conditional->_availability = [&playing]() { return playing; };
+        registry.add( conditional );
+        conditional->_enabled = true;
+
+        const DebugView_ptr always = std::make_shared<DebugView>();
+        always->_name = "always";
+        registry.add( always );
+
+        REQUIRE( listed( registry ).size() == 1u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "always" );
+
+        playing = true;
+        REQUIRE( listed( registry ).size() == 2u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "conditional" );
+        CHECK( std::get<3>( listed( registry ).front() ) );
+
+        playing = false;
+        CHECK( listed( registry ).size() == 1u );
     }
 
     TEST_CASE( "Removed debug views retain queued uniform data until frame flush", "[render_smoke][debug_views]" )
