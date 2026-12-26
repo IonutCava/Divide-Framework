@@ -371,6 +371,8 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
+    constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
 
 namespace Animation
@@ -803,8 +805,15 @@ namespace Audio {
 } // namespace Audio
 
 namespace DayNight {
+    constexpr F32 AMBIENT_FADE_START_DEGREES = 10.f; ///< Below this altitude of the sun the flat ambient light fades
+
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
+    constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
+    constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below
+    constexpr F32 SKY_LIGHT_LOW_SUN_MIN_DEGREES = -12.f;
+    constexpr F32 SKY_LIGHT_LOW_SUN_MAX_DEGREES = 10.f;
 
     /// Sun calendar date used when a scene's `<dayNight><timeOfDay>` omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;

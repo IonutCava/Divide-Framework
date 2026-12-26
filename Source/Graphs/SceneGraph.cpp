@@ -321,7 +321,7 @@ namespace Divide
         if ( bComp != nullptr && IsShadowCaster( node ) )
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-            pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, false );
+            pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC );
         }
     }
 
@@ -337,10 +337,18 @@ namespace Divide
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+            // Taken even if nothing casts a shadow, so a node that starts to cast one later does not report an old place
+            const std::optional<BoundingSphere> previousVolume = bComp->_previousBounds.take();
             if ( IsShadowCaster(node) )
             {
-                LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-                pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
+                // Only the event drain gets here, at most once per node, and it made room for every node
+                _movedShadowCasters.add(
+                {
+                    ._volume           = bComp->getBoundingSphere(),
+                    ._previousVolume   = previousVolume,
+                    ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
+                    ._poseInterpolates = poseInterpolates
+                } );
             }
 
             // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
@@ -962,6 +970,7 @@ namespace Divide
             {
                 _updateStats._eventNodes.fetch_add( to_U32( _processingNodeEvents.size() ), std::memory_order_relaxed );
             }
+            _movedShadowCasters.beginFill( _processingNodeEvents.size() );
             Parallel_For
             ( 
                 threadPool,
@@ -984,6 +993,8 @@ namespace Divide
                     }
                 }
             );
+
+            Attorney::SceneGraph::getLightPool( &parentScene() )->onVolumesMoved( _movedShadowCasters.casters() );
 
             _processingNodeEvents.clear();
             if ( measureStats ) [[unlikely]]
@@ -1061,7 +1072,7 @@ namespace Divide
         NOP();
     }
 
-    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node, const bool inPlace )
+    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node )
     {
         if ( node )
         {
@@ -1081,14 +1092,7 @@ namespace Divide
             // The components go before the node's destructor runs
             onNodeDestroy( node );
 
-            if ( inPlace )
-            {
-                GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
-            }
-            else
-            {
-                GetEntityManager()->DestroyEntity( node->GetEntityID() );
-            }
+            GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
             node = nullptr;
         }
     }

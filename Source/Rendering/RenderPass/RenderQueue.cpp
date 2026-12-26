@@ -168,7 +168,7 @@ namespace Divide
         {
             if ( params.includes( static_cast<RenderBinType>( i ) ) )
             {
-                _renderBins[i].populateRenderQueue( params._stagePass, queueInOut );
+                _renderBins[i].populateRenderQueue( queueInOut );
             }
         }
     }
