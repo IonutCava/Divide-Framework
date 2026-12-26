@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "ambientCG, CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "ambientCG",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://ambientcg.com/a/Foliage001, https://ambientcg.com/a/Foliage002",
+   "changes": "Scanned blades straightened and packed with the seed heads into one atlas, darkened by a fifth in linear light; a small stand of 48 reeds placed by script."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "reed_stand_02",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "reed_stand_02",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "reeds",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.12
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "reeds_baseColor.png"
+  },
+  {
+   "uri": "reeds_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "reeds_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2472,
+   "type": "VEC3",
+   "min": [
+    -1.3186757564544678,
+    -0.550000011920929,
+    -0.9017634987831116
+   ],
+   "max": [
+    1.0377962589263916,
+    1.7769616842269897,
+    0.9360637664794922
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2472,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2472,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2472,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 5520,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 29664,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 29664,
+   "byteLength": 29664,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 59328,
+   "byteLength": 39552,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 98880,
+   "byteLength": 19776,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 118656,
+   "byteLength": 11040,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 129696,
+   "uri": "reed_stand_02.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

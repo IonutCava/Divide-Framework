@@ -529,6 +529,33 @@ namespace Divide
             CHECK( share( 0u ) == 1.f );
         }
 
+        SECTION( "Only a mesh whose rule reaches deeper than the water stands in it" )
+        {
+            rules[1]._waterDepth = 0.5f;
+            const auto growsUnder = [&]( const F32 waterDepth )
+            {
+                std::array<size_t, 2> grown{};
+                for ( I32 cell = 0; cell < 10000; ++cell )
+                {
+                    const std::optional<TreeGrowth> growth = GrowUndergrowth( rules,                                                     // rules
+                                                                              suitability,                                               // suitability
+                                                                              densities,                                                 // densities
+                                                                              TreeLatticeCandidate( SEED, cell % 100, cell / 100, 4.f ), // candidate
+                                                                              float2{ 0.5f, 0.5f },                                      // uv
+                                                                              waterDepth );                                              // waterDepth
+                    if ( growth )
+                    {
+                        ++grown[growth->_mesh];
+                    }
+                }
+                return std::array<bool, 2>{ grown[0] > 0u, grown[1] > 0u };
+            };
+            CHECK( growsUnder( -0.1f ) == std::array<bool, 2>{ true, true } );
+            CHECK( growsUnder( 0.f ) == std::array<bool, 2>{ false, true } );
+            CHECK( growsUnder( 0.4f ) == std::array<bool, 2>{ false, true } );
+            CHECK( growsUnder( 0.5f ) == std::array<bool, 2>{ false, false } );
+        }
+
         SECTION( "Sizes cover the rule's range and never leave it" )
         {
             F32 smallest = F32_MAX;
@@ -713,12 +740,12 @@ namespace Divide
             CHECK( rules._trees[1]._sizeMax == Config::Vegetation::TREE_MAX_SIZE );
         }
 
-        SECTION( "Undergrowth has a layout, an align and a sink of its own and shades nothing" )
+        SECTION( "Undergrowth has a layout, an align, a sink and a water depth of its own and shades nothing" )
         {
             const VegetationPlacementRules rules = readRules( R"(<vegetation><placement>
     <undergrowth cellSize="5" spacing="0.8"/>
-    <treeRule mesh="1" align="1" sink="1"/>
-    <treeRule mesh="2" layer="undergrowth" crownRadius="2" align="0.6" sink="0.3"/>
+    <treeRule mesh="1" align="1" sink="1" waterDepth="1"/>
+    <treeRule mesh="2" layer="undergrowth" crownRadius="2" align="0.6" sink="0.3" waterDepth="0.4"/>
     <treeRule mesh="3" layer="rocks"/>
     <grass><density field="canopy" zeroAbove="0.5"/></grass>
 </placement></vegetation>)" );
@@ -729,9 +756,11 @@ namespace Divide
             // Trees stand upright on the ground
             CHECK( rules._trees[0]._align == 0.f );
             CHECK( rules._trees[0]._sink == 0.f );
+            CHECK( rules._trees[0]._waterDepth == 0.f );
             CHECK( rules.layer( 1u ) == TreeLayer::UNDERGROWTH );
             CHECK( rules._trees[1]._align == 0.6f );
             CHECK( rules._trees[1]._sink == 0.3f );
+            CHECK( rules._trees[1]._waterDepth == 0.4f );
             // An unknown layer and a mesh without a rule are trees
             CHECK( rules.layer( 2u ) == TreeLayer::TREES );
             CHECK( rules.layer( 7u ) == TreeLayer::TREES );
@@ -790,6 +819,7 @@ namespace Divide
         CHECK( renames( []( VegetationPlacementRules& rules ) { rules._undergrowthLayout._spacing = 0.3f; } ) );
         CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[1]._align = 0.5f; } ) );
         CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[1]._sink = 0.5f; } ) );
+        CHECK( renames( []( VegetationPlacementRules& rules ) { rules._trees[1]._waterDepth = 0.5f; } ) );
         base._trees.pop_back();
         // Only wetness reads how far the water wets the ground
         CHECK_FALSE( renames( []( VegetationPlacementRules& rules ) { rules._fields._waterReach = 9.f; } ) );
@@ -826,6 +856,15 @@ namespace Divide
             base._forest._habitatPush = 5.f;
             CHECK( base.grassFollowsTrees() );
             CHECK( grassFollows() );
+        }
+
+        SECTION( "Tall grass that alone answers to the forest's edge follows the tree rules as well" )
+        {
+            base._forest._habitatPush = 5.f;
+            CHECK_FALSE( base.grassFollowsTrees() );
+            base._grass._blades.push_back( PlacementResponse{ ._zeroAbove = 20.f, ._field = PlacementField::EDGE } );
+            CHECK( (base.grassFields() & PlacementFieldBit( PlacementField::EDGE )) != 0u );
+            CHECK( base.grassFollowsTrees() );
         }
     }
 

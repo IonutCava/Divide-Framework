@@ -93,11 +93,13 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     stands of its own: oaks hold the forest's heart, maples prefer damp ground and birches stand in groves by the edge.
     The grass thins on steep ground, on rock, at the waterline and under crowns, and stays full size on gentle slopes. Each
     grassRule says where the Nth billboard or clutter card below does well: tall and mixed grass in the open, flowers in
-    clearings, weeds along the forest's edge, and the last two cards, the understory and the litter, under the trees.
+    clearings, weeds along the forest's edge, and the last four cards, the ferns, the litter, the sorrel and the moss, under
+    the trees. blades thins the grass billboards alone, so tall grass gives way under crowns and the cards stay.
     A treeRule on layer="undergrowth" is for what lies or grows between the trees. undergrowth sets its own lattice, and a
     mesh's density is then the share of those cells it takes on its best ground, all of them when absent. It reads neither
     the tree map nor the forest's thinning, only its habitat, and keeps clear of the trunks. crownRadius is its footprint,
-    align (0 to 1) turns it towards the ground's normal and sink lowers it by metres at its full size.
+    align (0 to 1) turns it towards the ground's normal and sink lowers it by metres at its full size. waterDepth lets a mesh
+    stand in water up to that many metres deep, as reeds do. Without it a mesh keeps to dry ground.
     -->
     <placement smoothing="12">
         <water level="0" reach="40" rise="6"/>
@@ -187,11 +189,75 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
             <habitat field="height" zeroBelow="0.4" fullFrom="1.5"/>
             <habitat field="rock" fullTo="0.3" zeroAbove="0.7"/>
         </treeRule>
+        <!-- Shade shrubs in loose groups with room to walk between them: elder and laurel inside the forest, hawthorn towards
+             its light. Nettles stand in damp hollows near the edge. -->
+        <treeRule mesh="14" layer="undergrowth" crownRadius="1.3" clump="0.22" clumpSize="24" sizeMin="0.55" sizeMax="1.15">
+            <habitat field="forest" zeroBelow="0.3" fullFrom="0.7"/>
+            <habitat field="slope" fullTo="13" zeroAbove="24"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2"/>
+        </treeRule>
+        <treeRule mesh="15" layer="undergrowth" crownRadius="1.6" clump="0.22" clumpSize="28" sizeMin="0.5" sizeMax="1.15">
+            <habitat field="edge" zeroBelow="-4" fullFrom="3" fullTo="25" zeroAbove="60"/>
+            <habitat field="slope" fullTo="13" zeroAbove="24"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2"/>
+        </treeRule>
+        <treeRule mesh="16" layer="undergrowth" crownRadius="1.1" clump="0.25" clumpSize="30" sizeMin="0.5" sizeMax="1.2">
+            <habitat field="edge" zeroBelow="2" fullFrom="12"/>
+            <habitat field="slope" fullTo="13" zeroAbove="24"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2"/>
+        </treeRule>
+        <treeRule mesh="17" layer="undergrowth" crownRadius="0.6" clump="0.4" clumpSize="16" sizeMin="0.6" sizeMax="1.15">
+            <habitat field="edge" zeroBelow="-12" fullFrom="-4" fullTo="14" zeroAbove="30"/>
+            <habitat field="wetness" zeroBelow="0.1" fullFrom="0.4"/>
+            <habitat field="slope" fullTo="13" zeroAbove="24"/>
+            <habitat field="height" zeroBelow="0.4" fullFrom="1"/>
+        </treeRule>
+        <!-- Dead wood is rare: stumps on level ground, a bare log and broken limbs -->
+        <treeRule mesh="18" layer="undergrowth" crownRadius="1" align="0.8" sink="0.07" sizeMin="0.7" sizeMax="1.2">
+            <habitat field="edge" zeroBelow="8" fullFrom="20"/>
+            <habitat field="slope" fullTo="8" zeroAbove="14"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2"/>
+        </treeRule>
+        <treeRule mesh="19" layer="undergrowth" crownRadius="0.8" align="0.8" sink="0.08" sizeMin="0.7" sizeMax="1.2">
+            <habitat field="edge" zeroBelow="8" fullFrom="20"/>
+            <habitat field="slope" fullTo="8" zeroAbove="14"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2"/>
+        </treeRule>
+        <treeRule mesh="20" layer="undergrowth" crownRadius="1.8" align="1" sink="0.04" sizeMin="0.7" sizeMax="1.2">
+            <habitat field="forest" zeroBelow="0.3" fullFrom="0.7"/>
+            <habitat field="slope" fullTo="8" zeroAbove="14"/>
+            <habitat field="height" zeroBelow="0.5" fullFrom="1.5"/>
+        </treeRule>
+        <treeRule mesh="21" layer="undergrowth" crownRadius="1.4" align="1" sink="0.04" sizeMin="0.55" sizeMax="1.15">
+            <habitat field="forest" zeroBelow="0.3" fullFrom="0.7"/>
+            <habitat field="slope" fullTo="12" zeroAbove="20"/>
+            <habitat field="height" zeroBelow="0.5" fullFrom="1.5"/>
+        </treeRule>
+        <!-- Lake shores: groups of reeds with bare shore between them, in the shallows and on the wet edge, tallest where the
+             water is deepest, and a little sedge along the water line -->
+        <treeRule mesh="22" layer="undergrowth" crownRadius="1.4" clump="1" clumpSize="24" sizeMin="0.7" sizeMax="1.15" waterDepth="0.45">
+            <habitat field="height" zeroBelow="-0.5" fullFrom="-0.38" fullTo="-0.2" zeroAbove="0.05"/>
+            <habitat field="slope" fullTo="7" zeroAbove="10"/>
+            <habitat field="water" fullTo="0" zeroAbove="4.5"/>
+            <size field="height" fullTo="-0.3" zeroAbove="0.1"/>
+        </treeRule>
+        <treeRule mesh="23" layer="undergrowth" crownRadius="0.9" clump="1" clumpSize="14" sizeMin="0.65" sizeMax="1.15" waterDepth="0.35">
+            <habitat field="height" zeroBelow="-0.4" fullFrom="-0.25" fullTo="-0.1" zeroAbove="0.08"/>
+            <habitat field="slope" fullTo="5" zeroAbove="8"/>
+            <habitat field="water" fullTo="0" zeroAbove="4.5"/>
+            <size field="height" fullTo="-0.2" zeroAbove="0.1"/>
+        </treeRule>
+        <treeRule mesh="24" layer="undergrowth" crownRadius="1" align="0.7" clump="0.9" clumpSize="18" sizeMin="0.6" sizeMax="1.2" waterDepth="0.05">
+            <habitat field="height" zeroBelow="-0.1" fullFrom="0" fullTo="0.05" zeroAbove="0.18"/>
+            <habitat field="slope" fullTo="5" zeroAbove="8"/>
+            <habitat field="water" fullTo="1" zeroAbove="5.5"/>
+        </treeRule>
         <grass sizeMin="0.55">
             <density field="slope" fullTo="26" zeroAbove="44"/>
             <density field="height" zeroBelow="0.2" fullFrom="1"/>
-            <density field="canopy" fullTo="0.1" zeroAbove="0.9" weight="0.7"/>
+            <density field="canopy" fullTo="0.1" zeroAbove="0.9" weight="0.4"/>
             <density field="rock" fullTo="0.35" zeroAbove="0.9"/>
+            <blades field="canopy" fullTo="0.1" zeroAbove="0.7" weight="0.92"/>
             <size field="slope" fullTo="16" zeroAbove="42"/>
             <size field="rock" fullTo="0.15" zeroAbove="0.8"/>
             <size field="canopy" fullTo="0.15" zeroAbove="0.9" weight="0.5"/>
@@ -207,6 +273,14 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
         </grassRule>
         <grassRule clutter="5"><habitat field="canopy" zeroBelow="0.2" fullFrom="0.45"/></grassRule>
         <grassRule clutter="6"><habitat field="canopy" zeroBelow="0.25" fullFrom="0.55"/></grassRule>
+        <grassRule clutter="7">
+            <habitat field="canopy" zeroBelow="0.15" fullFrom="0.4"/>
+            <habitat field="slope" fullTo="18" zeroAbove="30"/>
+        </grassRule>
+        <grassRule clutter="8">
+            <habitat field="canopy" zeroBelow="0.2" fullFrom="0.45"/>
+            <habitat field="hollow" zeroBelow="-0.12" fullFrom="0.02" weight="0.6"/>
+        </grassRule>
     </placement>
     <!--
     How the grass answers the scene's wind and its gusts (scene XML <wind>). The length of the scene's wind direction is
@@ -229,15 +303,18 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     <grassBillboard2 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="1" heightScale="0.6" normal="grass_knee_tall_normal.png" orm="grass_knee_tall_orm.png">grass_knee_tall.png</grassBillboard2>
     <grassBillboard3 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.75" heightScale="0.667" normal="grass_knee_short_normal.png" orm="grass_knee_short_orm.png">grass_knee_short.png</grassBillboard3>
     <grassBillboard4 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.9" heightScale="0.611" normal="grass_knee_mixed_normal.png" orm="grass_knee_mixed_orm.png">grass_knee_mixed.png</grassBillboard4>
-    <!-- Sparse clutter cards (up to 6). Each stands in for a share of the grass clumps, so clutter adds no instances. With a patchSize (metres) the card gathers in patches and its share applies at their heart. bend scales the wind sway and the view lean (1 = like grass). The shares add up to one: the placement rules above keep the first four to open ground and the forest's edge and the last two to the ground under the trees. -->
+    <!-- Sparse clutter cards (up to 8). Each stands in for a share of the grass clumps, so clutter adds no instances. With a patchSize (metres) the card gathers in patches and its share applies at their heart. bend scales the wind sway and the view lean (1 = like grass). The placement rules above keep the first four to open ground and the forest's edge and the last four to the ground under the trees, so the shares may add up to more than one. Where cards meet and pass one together, the later card gives way. -->
     <grassClutter share="0.13" patchSize="12" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_yellow_normal.png" orm="meadow_clutter_yellow_orm.png">meadow_clutter_yellow.png</grassClutter>
     <grassClutter share="0.13" patchSize="14" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_pale_normal.png" orm="meadow_clutter_pale_orm.png">meadow_clutter_pale.png</grassClutter>
     <grassClutter share="0.16" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
     <grassClutter sheen="0.15" sheenRoughness="0.7" sheenTint="0.5" share="0.18" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
     <!-- Forest floor: knee-high ferns with moss at their feet, and leaf litter lying flat
          on the ground: fallen leaves, sticks, moss and dead bracken seen from above. -->
-    <grassClutter share="0.16" scale="1.5" heightScale="0.6" bend="0.35" normal="forest_floor_fern_normal.png" orm="forest_floor_fern_orm.png">forest_floor_fern.png</grassClutter>
-    <grassClutter flat="true" share="0.24" scale="1.45" heightScale="1" normal="forest_floor_litter_normal.png" orm="forest_floor_litter_orm.png">forest_floor_litter.png</grassClutter>
+    <grassClutter share="0.06" scale="1.5" heightScale="0.6" bend="0.35" normal="forest_floor_fern_normal.png" orm="forest_floor_fern_orm.png">forest_floor_fern.png</grassClutter>
+    <grassClutter flat="true" share="0.08" scale="1.45" heightScale="1" normal="forest_floor_litter_normal.png" orm="forest_floor_litter_orm.png">forest_floor_litter.png</grassClutter>
+    <!-- Shade plants in patches: wood sorrel, and moss cushions lying flat -->
+    <grassClutter share="0.33" patchSize="8" scale="0.7" heightScale="0.45" bend="0.25" normal="forest_floor_sorrel_normal.png" orm="forest_floor_sorrel_orm.png">forest_floor_sorrel.png</grassClutter>
+    <grassClutter flat="true" share="0.26" patchSize="4.5" scale="0.95" heightScale="1" normal="forest_floor_moss_normal.png" orm="forest_floor_moss_orm.png">forest_floor_moss.png</grassClutter>
     <!-- Trees may stand where this map paints grass or cliffs, its red, green and blue layers. Its alpha is the paving,
          which the exclusion above keeps clear. Ground painted only by the layers of alpha_maps_Alpha2.png, such as sand,
          pebbles and grey cliffs, grows none. How many trees stand, and how large, is up to the rules. -->
@@ -262,4 +339,17 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     <treeMesh11 scale="0.95" density="0.07" drawDistance="160">Trees/Maple/maple_sapling_01.gltf</treeMesh11>
     <treeMesh12 scale="0.85" density="0.05" drawDistance="160">Trees/Oak/oak_young_01.gltf</treeMesh12>
     <treeMesh13 scale="0.95" density="0.26" drawDistance="160">Trees/Oak/oak_bush_01.gltf</treeMesh13>
+    <!-- The forest's middle layer: shrubs, nettles, stumps and dead wood -->
+    <treeMesh14 scale="1.1" density="0.09" drawDistance="130">Undergrowth/Shrub/elder_shrub_01.gltf</treeMesh14>
+    <treeMesh15 scale="1.3" density="0.07" drawDistance="140">Undergrowth/Shrub/hawthorn_shrub_01.gltf</treeMesh15>
+    <treeMesh16 scale="1.1" density="0.06" drawDistance="130">Undergrowth/Shrub/laurel_shrub_01.gltf</treeMesh16>
+    <treeMesh17 scale="1.1" density="0.12" drawDistance="50">Undergrowth/Shrub/nettle_clump_01.gltf</treeMesh17>
+    <treeMesh18 scale="1.3" density="0.035" drawDistance="90" wind="false">Undergrowth/Wood/tree_stump_mossy_01.gltf</treeMesh18>
+    <treeMesh19 scale="1.4" density="0.02" drawDistance="90" wind="false">Undergrowth/Wood/tree_stump_01.gltf</treeMesh19>
+    <treeMesh20 scale="1.15" density="0.02" drawDistance="110" wind="false">Undergrowth/Wood/fallen_log_02.gltf</treeMesh20>
+    <treeMesh21 scale="1" density="0.035" drawDistance="60" wind="false">Undergrowth/Wood/fallen_branch_01.gltf</treeMesh21>
+    <!-- Reeds and sedge of the lake shores -->
+    <treeMesh22 scale="1" density="0.6" drawDistance="220">Undergrowth/Shore/reed_stand_01.gltf</treeMesh22>
+    <treeMesh23 scale="1" density="0.4" drawDistance="160">Undergrowth/Shore/reed_stand_02.gltf</treeMesh23>
+    <treeMesh24 scale="1" density="0.8" drawDistance="90">Undergrowth/Shore/sedge_tufts_01.gltf</treeMesh24>
 </vegetation>

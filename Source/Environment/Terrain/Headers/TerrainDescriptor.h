@@ -55,7 +55,7 @@ struct GrassMapEntry
 /// Grass billboards a terrain descriptor can name. Placement mixes them by the dominant grass map channel.
 constexpr U8 MAX_GRASS_BILLBOARDS = 4u;
 /// Every clutter card adds a layer to each billboard texture array, so the number of cards is capped.
-constexpr U8 MAX_GRASS_CLUTTER_CARDS = 6u;
+constexpr U8 MAX_GRASS_CLUTTER_CARDS = 8u;
 /// Layers of a billboard texture array: the grass billboards first, then the clutter cards.
 constexpr U8 MAX_GRASS_BILLBOARD_LAYERS = MAX_GRASS_BILLBOARDS + MAX_GRASS_CLUTTER_CARDS;
 /// Vectors that hold one value per billboard layer, four layers to a vector
@@ -84,7 +84,7 @@ struct GrassClutterEntry
     string _normal;
     string _orm;
     GrassLayerSheen _sheen{};
-    /// Fraction of the grass placements this card takes, in [0, 1]
+    /// Fraction of the grass placements this card takes, in [0, 1]. Where cards meet and pass one together, later ones give way.
     F32 _share{ 0.f };
     F32 _scale{ 1.f };
     /// How much of the wind sway and the view lean the card follows, in [0, 1]. Stiff plants use less than grass.
@@ -191,7 +191,7 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 [[nodiscard]] GrassLayerSheen ReadGrassLayerSheen( const XML::Node& layerNode, std::string_view terrainDescriptorName );
 /// Reads every `<grassClutter share=".." scale=".." bend=".." patchSize=".." flat=".." normal=".." orm="..">file</grassClutter>`
 /// child of the `<vegetation>` node, in order, with its sheen. Out-of-range tuning is clamped, a flat that is neither true
-/// nor false keeps the card upright, and shares that sum to more than one are scaled down together. Fails on a card
+/// nor false keeps the card upright, and shares may sum to more than one. Fails on a card
 /// without an image and on more than MAX_GRASS_CLUTTER_CARDS cards.
 [[nodiscard]] bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);

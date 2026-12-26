@@ -128,7 +128,7 @@ darkened and layered into seven clusters. The stems beside them are generated.
 
 ## WarScene rocks and fallen wood
 
-The models in `Assets/Models/Undergrowth/` are made from three Poly Haven models, all
+The rocks and `fallen_log_01` in `Assets/Models/Undergrowth/` are made from three Poly Haven models, all
 [CC0](https://polyhaven.com/license):
 
 | Models | Source | Authors |
@@ -140,6 +140,27 @@ The models in `Assets/Models/Undergrowth/` are made from three Poly Haven models
 The meshes are simplified to between 700 and 1,800 triangles and stand on the ground. The stones are three rocks of the
 set scaled down and grouped, and the branches are scaled up and laid around the trunk. The textures are the sources' 1k
 maps with OpenGL normals. The rocks ship no occlusion map, so theirs is full.
+
+## Forest shrubs, dead wood and lake reeds
+
+These models in `Assets/Models/Undergrowth/` are all [CC0](https://creativecommons.org/publicdomain/zero/1.0/):
+
+| Models | Source | Authors |
+|---|---|---|
+| `elder_shrub_01`, `hawthorn_shrub_01`, `laurel_shrub_01` | [Bushes](https://opengameart.org/content/bushes) | Yughues (Nobiax) |
+| `nettle_clump_01` | [Nettle Plant](https://polyhaven.com/a/nettle_plant) | Rob Tuytel, Rico Cilliers |
+| `tree_stump_mossy_01` | [Treestump - Photogrammetry](https://opengameart.org/content/treestump-photogrammetry) | TinyWorlds |
+| `tree_stump_01` | [Tree Stump 01](https://polyhaven.com/a/tree_stump_01) | Rob Tuytel |
+| `fallen_log_02` | [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk) | Rob Tuytel |
+| `fallen_branch_01` | [Dry Branches Medium 01](https://polyhaven.com/a/dry_branches_medium_01) | Rico Cilliers |
+| `reed_stand_01`, `reed_stand_02`, `sedge_tufts_01` | [Foliage 001](https://ambientcg.com/a/Foliage001), [Foliage 002](https://ambientcg.com/a/Foliage002) | ambientCG |
+
+The shrubs are scaled to metres and named by their look. Their roughness is made from the specular maps, and the
+laurel's flowers are removed. The nettles, stump, log and branch are simplified, the soil round `tree_stump_01` is cut
+down, `fallen_log_02` is lightened, and `tree_stump_mossy_01` is scaled, darkened and desaturated. The leaves of the
+shrubs and nettles are recoloured in linear light, by one factor per channel, to the brightness of the ferns and oak
+leaves around them. The reeds and sedge share one atlas of straightened, darkened blades and seed heads, which a script
+arranges into plants and stands.
 
 ## Grass card textures
 
@@ -189,6 +210,10 @@ maps with OpenGL normals. The rocks ship no occlusion map, so theirs is full.
   | `litter` | [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | Rob Tuytel, Rico Cilliers | Dead leaf |
   | `litter` | [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) | Amal Kumar | Yellowed leaves, browned |
   | `fern` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green blades |
+- `Assets/MiscImages/forest_floor_{sorrel,moss}.png` and their `_normal.png` and `_orm.png` maps are composed the same
+  way from [Shrub Sorrel 01](https://polyhaven.com/a/shrub_sorrel_01) by Rico Cilliers and [Moss
+  01](https://polyhaven.com/a/moss_01) by Rob Tuytel, both [CC0](https://polyhaven.com/license), with the stalks drawn
+  in. The moss lies flat, is recoloured towards the green of the ferns and is broken into ragged pieces by noise.
 
 ## Greybox terrain textures
 

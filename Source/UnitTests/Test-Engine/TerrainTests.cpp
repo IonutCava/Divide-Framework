@@ -1242,15 +1242,15 @@ namespace Divide
             CHECK_FALSE( clutter[3]._liesFlat );
         }
 
-        SECTION( "Shares that add up to more than every placement are scaled down together" )
+        SECTION( "Cards keep their shares when those add up to more than every placement, because rules can keep the cards apart" )
         {
             XML::Document node;
             addClutter( node.root(), "a.png" ).setAttribute( "share", 0.9f );
             addClutter( node.root(), "b.png" ).setAttribute( "share", 0.3f );
             REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
             REQUIRE( clutter.size() == 2u );
-            CHECK( clutter[0]._share == Catch::Approx( 0.75f ) );
-            CHECK( clutter[1]._share == Catch::Approx( 0.25f ) );
+            CHECK( clutter[0]._share == Catch::Approx( 0.9f ) );
+            CHECK( clutter[1]._share == Catch::Approx( 0.3f ) );
         }
     }
 
@@ -1468,6 +1468,14 @@ namespace Divide
             CHECK( GrassClutterPick( shares, 0.31f ) == shares.size() );
             CHECK( GrassClutterPick( shares, 0.999f ) == shares.size() );
             CHECK( GrassClutterPick( {}, 0.f ) == 0u );
+        }
+
+        SECTION( "Later cards give way where the shares pass one" )
+        {
+            const std::array<F32, 3u> crowded{ 0.7f, 0.6f, 0.5f };
+            CHECK( GrassClutterPick( crowded, 0.69f ) == 0u );
+            CHECK( GrassClutterPick( crowded, 0.71f ) == 1u );
+            CHECK( GrassClutterPick( crowded, 0.999f ) == 1u );
         }
 
         SECTION( "A card without a share or with a negative one is never picked" )
@@ -1751,6 +1759,7 @@ namespace Divide
                     REQUIRE( clump._layer < MAX_GRASS_BILLBOARDS );
                     REQUIRE( clump._scale == descriptor.grassScales[clump._layer] );
                     REQUIRE( clump._leanShare == descriptor.grassLeans[clump._layer] );
+                    REQUIRE_FALSE( clump._isClutter );
                     drawn[clump._layer] = true;
                 }
                 // Every channel mixes in every billboard, so the channel's number cannot stand in for the layer
@@ -1765,6 +1774,7 @@ namespace Divide
             const GrassClump clump = ChooseGrassClump( random, descriptor, float2{ 1.f, 3.f }, 0u, 255u );
             CHECK( clump._layer == 4u );
             CHECK( clump._scale == 16.f );
+            CHECK( clump._isClutter );
         }
 
         SECTION( "A flat card follows the ground without leaning and takes the same draws as an upright one" )

@@ -18,7 +18,8 @@ node. A terrain without the element places vegetation as before and keeps its ca
 **Authority.** Three inputs decide what grows at a point, in this order:
 
 1. Exclusion maps are absolute. Nothing grows where one is set, and no rule, hint or noise can override it. Ground
-   below the declared water level counts as excluded. An exclusion source is an image and a channel mask, so an
+   below the declared water level counts as excluded, except for undergrowth whose rule says how deep it can stand, such
+   as reeds. An exclusion source is an image and a channel mask, so an
    authored mask and a terrain blend layer use the same element. Tree trunks keep clear of excluded ground; crowns
    may overhang it.
 2. Environment suitability, computed from rules.
@@ -51,7 +52,8 @@ are rules, and so is the habitat of each grass billboard and clutter card, which
 point. Each fixed slope rule holds until the terrain lists a response in its place: density responses replace
 the fixed slope limit and size responses replace the fixed slope shrink. Grass rules only remove or resize what the
 painted maps and the terrain's density setting place, so a denser meadow comes from that setting and the rules
-decide where it thins.
+decide where it thins. A terrain can thin its grass billboards alone, so tall grass gives way under crowns while the
+clutter cards that stand for the forest floor keep their number.
 
 Rules are read leniently. A name nothing reads, a repeated element or a response without a bound is logged and
 ignored, so a typing mistake leaves a default or a fixed rule in place and never changes placement silently.

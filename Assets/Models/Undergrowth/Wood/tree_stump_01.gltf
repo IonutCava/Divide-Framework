@@ -1,0 +1,186 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "Rob Tuytel (Poly Haven), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "Rob Tuytel (Poly Haven)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://polyhaven.com/a/tree_stump_01",
+   "changes": "Simplified from 41,046 triangles, the outer rim of the soil mound cut off, moved so most of the rim lies just under the ground."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "tree_stump_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "tree_stump_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "tree_stump_01",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "tree_stump_01_baseColor.jpg"
+  },
+  {
+   "uri": "tree_stump_01_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "tree_stump_01_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2111,
+   "type": "VEC3",
+   "min": [
+    -0.5563161373138428,
+    -0.15266288816928864,
+    -0.5538046956062317
+   ],
+   "max": [
+    0.5585593581199646,
+    0.3274441659450531,
+    0.5589814782142639
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2111,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2111,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2111,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 8997,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 25332,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25332,
+   "byteLength": 25332,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 50664,
+   "byteLength": 33776,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 84440,
+   "byteLength": 16888,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 101328,
+   "byteLength": 17994,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 119322,
+   "uri": "tree_stump_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

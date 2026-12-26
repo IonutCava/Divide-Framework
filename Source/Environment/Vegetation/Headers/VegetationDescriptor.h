@@ -43,10 +43,11 @@ class Terrain;
 class Vegetation;
 
 /// Tree meshes one terrain can grow
-constexpr size_t MAX_VEGETATION_TREE_MESHES = 16u;
+constexpr size_t MAX_VEGETATION_TREE_MESHES = 24u;
 /// Vectors the tree culling shader reads the meshes' ranges from, four meshes to a vector
 constexpr size_t TREE_RANGE_VECTORS = ( MAX_VEGETATION_TREE_MESHES + 3u ) / 4u;
 static_assert( MAX_VEGETATION_TREE_MESHES <= MAX_PLACEMENT_TREE_RULES, "Every tree mesh can have a placement rule" );
+static_assert( MAX_GRASS_BILLBOARD_LAYERS <= MAX_PLACEMENT_GRASS_SLOT_RULES, "Every grass billboard and clutter card can have a placement rule" );
 
 struct GrassMapLayer
 {

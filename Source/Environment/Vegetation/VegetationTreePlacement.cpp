@@ -86,7 +86,8 @@ std::optional<TreeGrowth> GrowUndergrowth( const TreePlacementRules& rules,
                                            const TreeSuitability& suitability,
                                            const std::span<const F32> densities,
                                            const TreeCandidate& candidate,
-                                           const float2 uv ) noexcept
+                                           const float2 uv,
+                                           const F32 waterDepth ) noexcept
 {
     DIVIDE_ASSERT( suitability.size() == rules.size() && densities.size() >= rules.size(), "Every tree mesh needs its rule, its maps and its density" );
 
@@ -94,7 +95,7 @@ std::optional<TreeGrowth> GrowUndergrowth( const TreePlacementRules& rules,
     F32 share = 0.f;
     for ( size_t mesh = 0u; mesh < rules.size(); ++mesh )
     {
-        if ( densities[mesh] <= 0.f )
+        if ( densities[mesh] <= 0.f || waterDepth >= rules[mesh]._waterDepth )
         {
             continue;
         }
