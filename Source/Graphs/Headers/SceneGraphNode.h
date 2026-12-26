@@ -166,7 +166,9 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
-            U32 _count{ 0u }; ///< Live children. Removed authored ones follow them in _data until Stop
+            /// Live children. Removed authored ones follow them in _data until Stop.
+            /// Changes under the lock, but a caller that only asks whether there are any children can read it without
+            std::atomic<U32> _count{ 0u };
 
             void append( SceneGraphNode* child );
             void suspend( SceneGraphNode* child );
