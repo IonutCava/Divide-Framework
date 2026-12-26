@@ -3,6 +3,7 @@
 #include "Headers/Kernel.h"
 #include "Headers/Configuration.h"
 #include "Headers/PlatformContext.h"
+#include "Headers/RenderResolution.h"
 #include "Headers/RenderSmokeTest.h"
 #include "Headers/StartupLaunch.h"
 #include "Headers/ThreadPoolSizing.h"
@@ -120,6 +121,26 @@ Kernel::Kernel(const EngineCommandLine& commandLine, Application& parentApp)
 Kernel::~Kernel()
 {
     DIVIDE_ASSERT(projectManager() == nullptr && renderPassManager() == nullptr, "Kernel destructor: not all resources have been released properly!");
+
+    for (Time::ProfileTimer* timer : _renderTimer)
+    {
+        Time::ProfileTimer::removeTimer(*timer);
+    }
+
+    for (Time::ProfileTimer* timer : { &_appLoopTimerMain,
+                                       &_appLoopTimerInternal,
+                                       &_frameTimer,
+                                       &_appIdleTimer,
+                                       &_appScenePass,
+                                       &_sceneUpdateTimer,
+                                       &_sceneUpdateLoopTimer,
+                                       &_cameraMgrTimer,
+                                       &_flushToScreenTimer,
+                                       &_preRenderTimer,
+                                       &_postRenderTimer })
+    {
+        Time::ProfileTimer::removeTimer(*timer);
+    }
 }
 
 void Kernel::startSplashScreen()
@@ -269,19 +290,40 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
         g_printTimer = g_printTimerBase;
     }
 
-    if constexpr(Config::Build::ENABLE_EDITOR) 
-    {
-        const bool freezeLoopTime = _platformContext.editor().inEditMode() && _platformContext.editor().stepQueue() == 0u;
-        _timingData.freezeGameTime(freezeLoopTime);
-        _platformContext.app().mainLoopPaused(freezeLoopTime);
-
-    }
+    applyPause();
 
     if ( ( _splashPresenting.load( std::memory_order_acquire ) && !_splashScenePresented ) ||
          RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
     {
         _timingData.freezeGameTime( true );
     }
+}
+
+void Kernel::applyPause() noexcept
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        const Editor& editor = _platformContext.editor();
+        const bool freezeLoopTime = _paused || ( editor.inEditMode() && editor.stepQueue() == 0u );
+        _timingData.freezeGameTime( freezeLoopTime );
+        _platformContext.app().mainLoopPaused( freezeLoopTime );
+    }
+}
+
+void Kernel::togglePause()
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        Editor& editor = _platformContext.editor();
+        if ( editor.running() )
+        {
+            Attorney::EditorKernel::simulationPaused( editor, !editor.simulationPaused() );
+            return;
+        }
+    }
+
+    _paused = !_paused;
+    _timingData.freezeGameTime( _paused );
 }
 
 void Kernel::updateLoopTiming()
@@ -332,8 +374,10 @@ void Kernel::onLoop()
             // exiting the rendering loop will return us to the last control point
             _platformContext.app().mainLoopActive(false);
 
-            if ( userDataEnabled() )
+            if ( projectManager()->sceneSaveCacheEnabled() )
             {
+                // An earlier autosave may be queued behind conversions that take minutes
+                ImageTools::DDSCache::CancelWrites();
                 DIVIDE_EXPECTED_CALL( projectManager()->saveActiveScene( true, false ) );
             }
 
@@ -668,6 +712,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         return true;
     }
 
+    // Update windows and get input events before the simulation ticks, so this frame's ticks see this frame's input
+    SDLEventManager::pollEvents();
+
     const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
     bool editorStepPresent = false;
     // Frame-local so freezeRendering (which skips the reset below) cannot reuse last frame's tick count for camera tracks
@@ -699,6 +746,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     _timingData.accumulator( FIXED_UPDATE_RATE_US );
                     editorStepPresent = true;
+                    Attorney::EditorKernel::OnSimulationStepTicked( _platformContext.editor() );
                 }
             }
 
@@ -777,9 +825,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
     // A single step drains the accumulator, so alpha would show the pre-step pose.
     GFXDevice::FrameInterpolationFactor( editorStepPresent || fixedCaptureStep ? 1.f : _timingData.alpha() );
-    
-    // Update windows and get input events
-    SDLEventManager::pollEvents();
 
     _platformContext.gui().update( evt._time._game._deltaTimeUS );
 
@@ -966,10 +1011,10 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
-    for (U32 i = playerCount; i < to_U32(_renderTimer.size()); ++i)
+    while (_renderTimer.size() > playerCount)
     {
-        Time::ProfileTimer::removeTimer(*_renderTimer[i]);
-        _renderTimer.erase(begin(_renderTimer) + i);
+        Time::ProfileTimer::removeTimer(*_renderTimer.back());
+        _renderTimer.pop_back();
     }
 
     if ( playerCount > 0u && RenderSmokeTest::Enabled() ) [[unlikely]]
@@ -1184,6 +1229,20 @@ void Kernel::onSplashPresented() noexcept
     }
 }
 
+bool Attorney::KernelGFXDevice::AcceptIncompleteFrame( Kernel& kernel )
+{
+    Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
+    if ( revealGate.waived() )
+    {
+        return true;
+    }
+
+    revealGate.reopen();
+    kernel._splashScenePresentationPending = false;
+    kernel.renderSplash( kernel._platformContext.mainWindow().getDrawableSize() );
+    return false;
+}
+
 void Kernel::onSplashScenePresented() noexcept
 {
     _splashScenePresented = true;
@@ -1305,6 +1364,11 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             config.rendering.MSAASamples = msaaSamples;
         }
+        if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u && !Runtime::limitLogicalCores( logicalCores ) )
+        {
+            Console::errorfn( "The render smoke test could not limit itself to {} CPU threads.", logicalCores );
+            return ErrorCode::RENDER_SMOKE_TEST_FAILED;
+        }
     }
 
 #if DVD_ALLOCATION_TRACKING
@@ -1318,7 +1382,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     const U32 totalWorkerCount = config.runtime.maxWorkerThreads > 0
         ? to_U32( config.runtime.maxWorkerThreads )
-        : std::thread::hardware_concurrency();
+        : Runtime::logicalCoreCount();
     const I16 requestedAssetWorkers = config.runtime.assetLoaderThreads;
     const U32 assetWorkerCount = requestedAssetWorkers > 0 ? to_U32( requestedAssetWorkers ) : 0u;
     // Debug builds keep the runtime count during loads: the Debug CRT heap serialises the extra workers and loads get slower
@@ -1344,7 +1408,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_NETWORK_INTERFACE" ) ) ;
 
-    ErrorCode initError = _platformContext.networking().init(config.serverAddress);
+    ErrorCode initError = _platformContext.networking().init(config.serverAddress, config.allowRemoteConnections);
 
     if (initError != ErrorCode::NO_ERR)
     {
@@ -1418,7 +1482,8 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     // Add our needed app-wide render passes. RenderPassManager is responsible for deleting these!
     // Shadow maps only need to be submitted first: stages record in parallel with SHADOW and LightPool patches shadow indices afterwards.
-    // DISPLAY/NODE_PREVIEW still wait for reflection/refraction recording, which assigns the reflector/refractor textures they sample.
+    // DISPLAY/NODE_PREVIEW only wait until REFLECTION/REFRACTION have assigned the reflector/refractor textures they sample.
+    // The reflection and refraction views themselves record in parallel with them.
     _renderPassManager->setRenderPass(RenderStage::SHADOW,       {   });
     _renderPassManager->setRenderPass(RenderStage::REFLECTION,   { RenderStage::SHADOW });
     _renderPassManager->setRenderPass(RenderStage::REFRACTION,   { RenderStage::SHADOW });
@@ -1505,6 +1570,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_FRAMEWORK_GAME" ), targetProject._name.c_str() );
 
+    Attorney::ProjectManagerKernel::SetOpenEditorAtStartup( _projectManager.get(), _openEditorAtStartup );
     initError = Attorney::ProjectManagerKernel::loadStartupProject( _projectManager.get(), targetProject, startup._scene );
 
     if ( initError == ErrorCode::NO_ERR )
@@ -1725,8 +1791,37 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
     return false;
 }
 
+void Kernel::convertMousePosition( Input::MouseEvent& eventInOut ) const noexcept
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        if ( _platformContext.editor().processInput() )
+        {
+            return;
+        }
+    }
+
+    const DisplayWindow& window = _platformContext.mainWindow();
+    if ( eventInOut._sourceWindow != &window )
+    {
+        return;
+    }
+
+    const int2 position{ eventInOut.state().X.abs, eventInOut.state().Y.abs };
+    const int2 converted = WindowToRenderPosition( position,                                        //position
+                                                   window.getDimensions(),                          //window
+                                                   window.getDrawableSize(),                        //drawable
+                                                   _platformContext.gfx().renderingResolution() );  //render
+    Input::Attorney::MouseEventConsumer::setAbsolutePosition( eventInOut, converted );
+}
+
 bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 {
+    if ( !argInOut._wheelEvent )
+    {
+        convertMousePosition( argInOut );
+    }
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
@@ -1749,6 +1844,8 @@ bool Kernel::onMouseMovedInternal( Input::MouseMoveEvent& argInOut )
 
 bool Kernel::onMouseButtonInternal( Input::MouseButtonEvent& argInOut )
 {
+    convertMousePosition( argInOut );
+
     for (auto& inputConsumer : _inputConsumers)
     {
         if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )

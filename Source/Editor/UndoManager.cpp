@@ -57,6 +57,7 @@ bool UndoManager::apply(const std::shared_ptr<IUndoEntry>& entry) {
     if (entry != nullptr) {
         entry->apply();
         _lastActionName = entry->_name;
+        _lastActionEditsScene = entry->_editsScene;
         return true;
     }
     return false;

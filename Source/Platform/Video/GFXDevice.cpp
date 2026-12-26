@@ -39,6 +39,7 @@
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
@@ -282,7 +283,7 @@ namespace Divide
 
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::DEPTH,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
-        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TRANSMITTANCE,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS_MS,         DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSR_SAMPLE,               DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSAO_SAMPLE,              DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TREE_DATA,                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
@@ -1433,6 +1434,7 @@ namespace Divide
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "display.glsl";
             fragModule._defines.emplace_back( "convertToSRGB uint(PushData0[0].x)" );
+            fragModule._defines.emplace_back( "isUserInterface uint(PushData0[0].y)" );
 
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.push_back( vertModule );
@@ -1451,7 +1453,8 @@ namespace Divide
 
                 BlendingSettings& blendState = pipelineDescriptor._blendStates._settings[0];
                 blendState.enabled( true );
-                blendState.blendSrc( BlendProperty::SRC_ALPHA );
+                // For render targets that start out transparent: blending into one leaves its colour multiplied by its alpha
+                blendState.blendSrc( BlendProperty::ONE );
                 blendState.blendDest( BlendProperty::INV_SRC_ALPHA );
                 blendState.blendOp( BlendOperation::ADD );
                 _drawFSTexturePipelineBlendCmd._pipeline = newPipeline( pipelineDescriptor );
@@ -1650,7 +1653,29 @@ namespace Divide
         }
     }
 
-    bool GFXDevice::flushWindow( DisplayWindow& window )
+    void GFXDevice::noteIncompleteFrame() noexcept
+    {
+        _incompleteFrame = true;
+        if ( Warmup::GetRevealGate().armed() )
+        {
+            Warmup::GetRevealGate().noteUnsettled();
+        }
+    }
+
+    void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
+    {
+        noteIncompleteFrame();
+        if ( _passBindFailure != nullptr )
+        {
+            _passBindFailure->store( true, std::memory_order_relaxed );
+        }
+        if ( failure != nullptr )
+        {
+            failure->store( true, std::memory_order_relaxed );
+        }
+    }
+
+    bool GFXDevice::executeQueuedCommandBuffers( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -1670,7 +1695,8 @@ namespace Divide
                 const bool isMainWindow = window.getGUID() == context().mainWindow().getGUID();
                 const bool timePasses = isMainWindow && queryPerformanceStats();
                 GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
-                if ( timePasses )
+                // A second batch before presentation appends to the same timestamp sequence.
+                if ( timePasses && passNames._frameNumber != FrameCount() )
                 {
                     U64 resolvedFrame = U64_MAX;
                     const U32 timestampCount = _api->readPassTimestamps( _gpuPassTimestampScratch, resolvedFrame );
@@ -1681,9 +1707,6 @@ namespace Divide
                                                   { resolvedNames._names.data(), resolvedNames._count },
                                                   _gpuPassTimings );
                     }
-                }
-                if ( isMainWindow )
-                {
                     passNames._frameNumber = FrameCount();
                     passNames._count = 0u;
                 }
@@ -1720,16 +1743,27 @@ namespace Divide
                     flushCommandBufferInternal( entry._buffer );
                 }
 
-                if ( timePasses && passNames._count > 0u )
-                {
-                    _api->writePassTimestamp( passNames._count );
-                }
                 _gpuScopeNames = nullptr;
                 _gpuScopeTimingActive = false;
             }
             ResetCommandBufferQueue(queue);
         }
-        return canFlush && _api->flushWindow( window );
+        return canFlush;
+    }
+
+    bool GFXDevice::flushWindow( DisplayWindow& window )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        const bool executed = executeQueuedCommandBuffers( window );
+        if ( executed && window.getGUID() == context().mainWindow().getGUID() && queryPerformanceStats() )
+        {
+            GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
+            if ( passNames._count > 0u )
+            {
+                _api->writePassTimestamp( passNames._count );
+            }
+        }
+        return executed && _api->flushWindow( window );
     }
 
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
@@ -1833,6 +1867,7 @@ namespace Divide
         bool splashScenePresented = false;
         bool presentSucceeded = false;
         lastFramePresented( false );
+        _incompleteFrame = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
             const Memory::ScopedAllocationTag presentTag{ Memory::AllocationPhase::PRESENTATION };
@@ -1864,6 +1899,17 @@ namespace Divide
 
                 GFX::EnqueueCommand<GFX::EndRenderPassCommand>( *buffer );
                 flushCommandBuffer( MOV(bufferHandle) );
+            }
+
+            // Include the final blit in the selected frame. A failed bind queues the splash over it,
+            // unless the reveal wait was waived.
+            if ( splashScenePresented )
+            {
+                const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
+                if ( executed && _incompleteFrame )
+                {
+                    splashScenePresented = Attorney::KernelGFXDevice::AcceptIncompleteFrame( context().kernel() );
+                }
             }
 
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
@@ -2492,6 +2538,9 @@ namespace Divide
             viewDirty = true;
         }
 
+        // Set for every camera, not only a changed view: the Vulkan backend resets it at the end of each frame
+        _api->setFrontFaceFlipped( Camera::IsMirroredView( cameraSnapshot._viewMatrix ) );
+
         if ( projectionDirty || viewDirty )
         {
             mat4<F32>::Multiply(data.dvd_ProjectionMatrix, data.dvd_ViewMatrix, data.dvd_ViewProjectionMatrix);
@@ -2551,7 +2600,6 @@ namespace Divide
         {
             mat4<F32>::Multiply( frameData._previousProjectionMatrix, frameData._previousViewMatrix, frameData._previousViewProjectionMatrix );
         }
-        prevViewProjectionMatrix( frameData._previousViewProjectionMatrix );
     }
 
     bool GFXDevice::setViewport( const Rect<I32>& viewport )
@@ -2753,6 +2801,12 @@ namespace Divide
 
             switch ( cmd->type() )
             {
+                case GFX::CommandType::BEGIN_RENDER_PASS:
+                    _passBindFailure = cmd->As<GFX::BeginRenderPassCommand>()->_descriptor._bindFailure;
+                    break;
+                case GFX::CommandType::END_RENDER_PASS:
+                    _passBindFailure = nullptr;
+                    break;
                 case GFX::CommandType::READ_BUFFER_DATA:
                 {
                     PROFILE_SCOPE( "READ_BUFFER_DATA", Profiler::Category::Graphics );
@@ -2859,6 +2913,12 @@ namespace Divide
 
                     renderFromCamera( _cameraSnapshots.top() );
                     _cameraSnapshots.pop();
+                } break;
+                case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
+                {
+                    PROFILE_SCOPE( "SET_PREVIOUS_VIEW_PROJECTION", Profiler::Category::Graphics );
+
+                    prevViewProjectionMatrix( cmd->As<GFX::SetPreviousViewProjectionCommand>()->_viewProjectionMatrix );
                 } break;
                 case GFX::CommandType::SET_CLIP_PLANES:
                 {
@@ -3186,11 +3246,11 @@ namespace Divide
 #pragma endregion
 
 #pragma region Drawing functions
-    void GFXDevice::drawTextureInViewport( const ImageView& texture, const SamplerDescriptor sampler, const Rect<I32>& viewport, const bool convertToSrgb, const bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut )
+    void GFXDevice::drawTextureInViewport( const ImageView& texture, const SamplerDescriptor sampler, const Rect<I32>& viewport, const bool convertToSrgb, const bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut )
     {
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Draw Texture In Viewport";
         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
-        GFX::EnqueueCommand( bufferInOut, drawToDepthOnly ? _drawFSDepthPipelineCmd : drawBlend ? _drawFSTexturePipelineBlendCmd : _drawFSTexturePipelineCmd );
+        GFX::EnqueueCommand( bufferInOut, drawToDepthOnly ? _drawFSDepthPipelineCmd : isUserInterface ? _drawFSTexturePipelineBlendCmd : _drawFSTexturePipelineCmd );
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
         DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
@@ -3200,7 +3260,9 @@ namespace Divide
 
         if ( !drawToDepthOnly )
         {
-            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0].x = convertToSrgb ? 1.f : 0.f;
+            auto& settings = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0];
+            settings.x = convertToSrgb ? 1.f : 0.f;
+            settings.y = isUserInterface ? 1.f : 0.f;
         }
 
         GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
@@ -3343,18 +3405,6 @@ namespace Divide
             lumaSampler._mipSampling = TextureMipSampling::NONE;
             lumaSampler._anisotropyLevel = 0u;
 
-            DebugView_ptr Luminance = std::make_shared<DebugView>();
-            Luminance->_shader = _renderTargetDraw;
-            Luminance->_texture = getRenderer().postFX().getFilterBatch().luminanceTex();
-            Luminance->_sampler = lumaSampler;
-            Luminance->_name = "Luminance";
-            Luminance->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
-            Luminance->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-            Luminance->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-            Luminance->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
-            Luminance->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
-            Luminance->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
-
             const RenderTargetHandle& edgeRTHandle = getRenderer().postFX().getFilterBatch().edgesRT();
 
             DebugView_ptr Edges = std::make_shared<DebugView>();
@@ -3377,7 +3427,22 @@ namespace Divide
             addDebugView( BloomPreview );
             addDebugView( AlphaAccumulationHigh );
             addDebugView( AlphaRevealageHigh );
-            addDebugView( Luminance );
+            for ( PlayerIndex player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+            {
+                DebugView_ptr Luminance = std::make_shared<DebugView>();
+                Luminance->_shader = _renderTargetDraw;
+                Luminance->_texture = getRenderer().postFX().getFilterBatch().luminanceTex( player );
+                Luminance->_sampler = lumaSampler;
+                Luminance->_name = Util::StringFormat( "Luminance (player {})", player + 1u );
+                Luminance->_availability = [this, player]() { return getRenderer().postFX().getFilterBatch().viewActive( player ); };
+                Luminance->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
+                Luminance->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
+                Luminance->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
+                Luminance->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
+                Luminance->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
+                Luminance->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+                addDebugView( Luminance );
+            }
             addDebugView( Edges );
         }
     }
@@ -3396,7 +3461,7 @@ namespace Divide
         I32 viewCount = to_I32( views.size() );
         for ( const auto& view : views )
         {
-            if ( !view->_enabled )
+            if ( !view->_enabled || !view->available() )
             {
                 --viewCount;
             }
@@ -3431,7 +3496,7 @@ namespace Divide
         const I32 mipTimer = to_I32( std::ceil( Time::App::ElapsedMilliseconds() / 750.0f ) );
         for ( U16 i = 0; i < to_U16( views.size() ); ++i )
         {
-            if ( !views[i]->_enabled )
+            if ( !views[i]->_enabled || !views[i]->available() )
             {
                 continue;
             }
@@ -3580,7 +3645,10 @@ namespace Divide
         namesOut.clear();
         for ( const auto& view : _active )
         {
-            namesOut.emplace_back( view->_name, view->_groupID, view->_sortIndex, view->_enabled.load( std::memory_order_relaxed ) );
+            if ( view->available() )
+            {
+                namesOut.emplace_back( view->_name, view->_groupID, view->_sortIndex, view->_enabled.load( std::memory_order_relaxed ) );
+            }
         }
     }
 

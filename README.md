@@ -4,7 +4,7 @@
 [![macOS arm64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-arm64.yml?branch=master&label=macOS%20arm64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
 [![macOS x64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-x86_64.yml?branch=master&label=macOS%20x64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
-# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Sponsor](https://img.shields.io/github/sponsors/IonutCava?label=Sponsor&logo=githubsponsors)](https://github.com/sponsors/IonutCava)
 
 Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
 
@@ -38,7 +38,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 
 | Neon Alley · Real-time lighting *(showcase)* | Canopy · Forest flyover |
 | :---: | :---: |
-| ![Neon Alley power failure](https://divide-studio.co.uk/images/divide_framework/showcase-neon-circuit.gif) | ![Canopy flyover](https://divide-studio.co.uk/images/divide_framework/showcase-canopy-flight.gif) |
+| ![Neon Alley power failure](https://divide-studio.co.uk/images/divide_framework/showcase-neon-circuit-v2b.gif) | ![Canopy flyover](https://divide-studio.co.uk/images/divide_framework/showcase-canopy-flight.gif) |
 | **Jolt rigid bodies & per-object motion blur** | **Clustered normal-mapped decals** |
 | ![Rigid bodies with per-object motion blur](https://divide-studio.co.uk/images/divide_framework/loop-physics-blur.gif) | ![Normal-mapped decals](https://divide-studio.co.uk/images/divide_framework/loop-decals-normals.gif) |
 | **Emissive materials, bloom & SSR** | **Editor · Node preview** |
@@ -48,9 +48,9 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 
 | Neon Alley · Real-time lighting *(showcase)* | Canopy · Terrain & instanced vegetation |
 | :---: | :---: |
-| ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
+| ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley-v2b.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
 | **Rectangular area light & contact-hardening shadows** | **Global illumination · Sealed room** *(experimental)* |
-| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room.webp) |
+| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room-v2.webp) |
 | **glTF 2.0 PBR ("A Beautiful Game")** | **TestPBR · Metallic & roughness chart** |
 | ![glTF PBR camera orbit](https://divide-studio.co.uk/images/divide_framework/showcase-camera-orbit.webp) | ![TestPBR materials](https://divide-studio.co.uk/images/divide_framework/showcase-testpbr.webp) |
 | **God rays · Sponza** | **Volumetric lighting · Sponza** |
@@ -58,7 +58,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 | **Night sky & detailed moonlight** | **GPU-tessellated terrain wireframe** |
 | ![Moonlight](https://divide-studio.co.uk/images/divide_framework/showcase-moonlight.webp) | ![Terrain tessellated triangles](https://divide-studio.co.uk/images/divide_framework/showcase-triangles.webp) |
 | **Recast/Detour navigation mesh & pathfinding** | **Parallax occlusion mapping** |
-| ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/005_parallax_occlusion_mapping.png) |
+| ![Navigation mesh and route](https://divide-studio.co.uk/images/divide_framework/showcase-navigation.webp) | ![Parallax occlusion mapping](https://divide-studio.co.uk/images/divide_framework/showcase-parallax.webp) |
 | **Editor · Divide Dark theme & docking** | **Editor · Divide Light theme** |
 | ![Editor dark theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-dark.webp) | ![Editor light theme](https://divide-studio.co.uk/images/divide_framework/showcase-editor-light.webp) |
 
@@ -81,7 +81,7 @@ See the [component map](Docs/Architecture/index.md) for source locations, the [g
 * **Particles & animation:** particle emitters/generators and flat-skeleton skeletal animation with sampled clips and joint bounds
 
 ### Simulation, Physics, Scripting, AI & Audio
-* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools (grab, drag, poke, spawn, grenades)
+* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools for scenes that opt in (grab, drag, poke, spawn, grenades)
 * **Scripting (Luau):** project-authorised fixed-step scene scripts, keyframed camera tracks/animators, and PostFX fade bindings
 * **AI & navigation:** Recast/Detour navigation meshes, tiled navmesh caching, crowd simulation, and a GOAP planner
 * **Audio & networking:** spatialized audio via SDL3_mixer (FLAC, Vorbis, FluidSynth) and OpenAL Soft backends; client/server networking over Boost.Asio
@@ -247,6 +247,7 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **Jolt Physics:** https://github.com/jrouwe/JoltPhysics
 * **Luau:** https://luau.org
 * **Recast & Detour (RecastNavigation):** https://github.com/recastnavigation/recastnavigation
+* **LZ4** (navigation tile cache compression): https://github.com/lz4/lz4
 * **cppGOAP** (Prylis Inc.): https://github.com/cpowell/cppGOAP
 * **CurlNoise:** https://github.com/rajabala/CurlNoise
 * **Tileable Volume Noise:** https://github.com/sebh/TileableVolumeNoise

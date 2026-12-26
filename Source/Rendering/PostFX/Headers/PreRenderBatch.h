@@ -92,19 +92,24 @@ class PreRenderBatch {
 
     [[nodiscard]] RenderTargetHandle screenRT() const noexcept;
     [[nodiscard]] RenderTargetHandle edgesRT() const noexcept;
-    [[nodiscard]] Handle<Texture> luminanceTex() const noexcept;
+    /// Whether this player's view was drawn this frame or the last one
+    [[nodiscard]] bool viewActive(PlayerIndex idx) const noexcept;
+    /// The player's adapted luminance: a single texel
+    [[nodiscard]] Handle<Texture> luminanceTex(PlayerIndex idx) const noexcept;
     [[nodiscard]] Handle<Texture> ssrTexture(bool enabled) const noexcept;
     /// When SSAO is off its result target is never written, so lighting reads a white (unoccluded) texel instead
     [[nodiscard]] Handle<Texture> ssaoTexture(bool enabled) const noexcept;
 
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
 
-    [[nodiscard]] F32 adaptiveExposureValue() const noexcept;
+    /// The last value read back from `luminanceTex(idx)`. Every call asks for a new one.
+    [[nodiscard]] F32 adaptiveExposureValue(PlayerIndex idx) const noexcept;
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
 
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
     PROPERTY_RW(EdgeDetectionMethod, edgeDetectionMethod, EdgeDetectionMethod::Luma);
     PROPERTY_R(SamplerDescriptor, lumaSampler);
+    PROPERTY_R(U32, failedFilters, 0u); ///< Mask of the filters that failed to load and stay off
 
    private:
 
@@ -143,7 +148,6 @@ class PreRenderBatch {
         return FilterSpace::COUNT;
     }
 
-    [[nodiscard]] bool operatorsReady() const noexcept;
 
     [[nodiscard]] RenderTargetHandle getTarget(bool hdr, bool swapped) const noexcept;
 
@@ -157,7 +161,8 @@ class PreRenderBatch {
 
     ScreenTargets _screenRTs{};
     ShaderBuffer_uptr _histogramBuffer{ nullptr };
-    Handle<Texture> _currentLuminance{ INVALID_HANDLE<Texture> };
+    /// Adapted scene luminance, one texel per local player. It adapts over time, so views must not share it.
+    std::array<Handle<Texture>, Config::MAX_LOCAL_PLAYER_COUNT> _currentLuminance = create_array<Config::MAX_LOCAL_PLAYER_COUNT, Handle<Texture>>( INVALID_HANDLE<Texture> );
     Handle<Texture> _disabledSSR{ INVALID_HANDLE<Texture> };
     Handle<Texture> _disabledSSAO{ INVALID_HANDLE<Texture> };
     Handle<ShaderProgram> _toneMap{ INVALID_HANDLE<ShaderProgram> };
@@ -169,11 +174,13 @@ class PreRenderBatch {
     Pipeline* _pipelineLumCalcAverage{ nullptr };
     Pipeline* _pipelineToneMap{ nullptr };
     U64 _lastDeltaTimeUS{ 0u };
+    /// The frame that last measured each player's luminance
+    std::array<U64, Config::MAX_LOCAL_PLAYER_COUNT> _luminanceFrame = create_array<Config::MAX_LOCAL_PLAYER_COUNT, U64>( U64_MAX );
 
     RenderTargetHandle _sceneEdges{};
     RenderTargetHandle _linearDepthRT{};
-    F32 _adaptiveExposureValue{1.f};
-    mutable bool _adaptiveExposureValueNeedsUpdate{false};
+    std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValue = create_array<Config::MAX_LOCAL_PLAYER_COUNT, F32>( 1.f );
+    mutable std::array<bool, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValueNeedsUpdate{};
 };
 
 }  // namespace Divide
