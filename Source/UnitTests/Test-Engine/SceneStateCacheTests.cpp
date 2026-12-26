@@ -39,6 +39,11 @@ namespace Divide
             {
                 return editorInOut.saveSceneChanges( onMessage, onFinished );
             }
+
+            [[nodiscard]] static bool SaveSceneCopy( Editor& editorInOut, const char* name, const bool openCopy, const DELEGATE<void, SceneCopyResult>& onFinished )
+            {
+                return editorInOut.saveSceneCopy( SceneEntry{ ._name = name }, openCopy, {}, onFinished );
+            }
         };
     }
 
@@ -1446,6 +1451,36 @@ namespace Divide
             // The spot light puts the angles of a file in order
             CHECK( light.coneCutoffAngle().value == 20.f );
             CHECK( light.outerConeCutoffAngle().value == 40.f );
+        } );
+    }
+
+    TEST_CASE( "A copy of a scene opens unless the scene was edited after the copy began", "[editor][scene_save]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const bool openCopy = GENERATE( false, true );
+            const bool edited   = GENERATE( false, true );
+            CAPTURE( openCopy, edited );
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, { "ROOT", 0, false, { { "Lamp" } } } };
+            REQUIRE( files.save( scene ) );
+            files.open( scene );
+
+            Editor& editor = context.editor();
+            SceneCopyResult result = SceneCopyResult::COUNT;
+            REQUIRE( EditorTestAccess::SaveSceneCopy( editor, "Copy", openCopy, [&result]( const SceneCopyResult copyResult ) { result = copyResult; } ) );
+            if ( edited )
+            {
+                editor.registerUndoEntry( UndoEntry<I32>{} );
+            }
+            files.waitForSave();
+            CHECK( result == ( openCopy && edited ? SceneCopyResult::OUTDATED : SceneCopyResult::SAVED ) );
+            CHECK( project.sceneSwitchPending() == ( openCopy && !edited ) );
         } );
     }
 

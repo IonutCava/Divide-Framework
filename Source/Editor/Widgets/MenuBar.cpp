@@ -124,7 +124,8 @@ namespace Divide
         const string s_messages[] = {
             "Please wait while saving current scene! App may appear frozen or stuttery for up to 30 seconds ...",
             "Saved scene succesfully",
-            "Failed to save all changes. See the log for details"
+            "Failed to save all changes. See the log for details",
+            "The copy doesn't have your newest edits, so this scene stays open"
         };
 
         struct SaveSceneParams
@@ -483,7 +484,8 @@ namespace Divide
                     constexpr U32 maxSize = 40u;
                     const U32 ident = MAP( g_saveSceneParams._saveProgress, 0u, g_saveSceneParams._saveElementCount, 0u, maxSize - 5u /*overestimate a bit*/ );
 
-                    ImGui::Text( "Saving Scene!\n\n%s", g_saveSceneParams._saveMessage.c_str() );
+                    const bool openingCopy = _context.kernel().projectManager()->activeProject()->sceneSwitchPending();
+                    ImGui::Text( "%s\n\n%s", openingCopy ? "Opening the copy" : "Saving Scene!", g_saveSceneParams._saveMessage.c_str() );
                     ImGui::Separator();
 
                     string progress;
@@ -494,7 +496,7 @@ namespace Divide
                     ImGui::Text( "[%s]", progress.c_str() );
                     ImGui::Separator();
 
-                    if ( g_saveSceneParams._closePopup )
+                    if ( g_saveSceneParams._closePopup && !openingCopy )
                     {
                         _savePopup = false;
                         ImGui::CloseCurrentPopup();
@@ -689,18 +691,28 @@ namespace Divide
             g_saveSceneParams._messages.enqueue( string{ msg } );
         };
 
-        const SceneEntry sceneToOpen = copy != nullptr && _openSceneCopy ? *copy : SceneEntry{};
-        const auto closeDialog = [this, sceneToOpen]( const bool success )
+        const auto showResult = [this]( const string& message, const bool success )
         {
-            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), s_messages[success ? 1 : 2], Time::SecondsToMilliseconds<F32>( 6 ), !success );
+            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), message, Time::SecondsToMilliseconds<F32>( 6 ), !success );
             g_saveSceneParams._closePopup = true;
-            if ( success && !sceneToOpen._name.empty() )
+        };
+        const auto closeDialog = [showResult]( const bool success )
+        {
+            showResult( s_messages[success ? 1 : 2], success );
+        };
+        const auto closeCopyDialog = [showResult, closeDialog]( const SceneCopyResult result )
+        {
+            if ( result == SceneCopyResult::OUTDATED )
             {
-                Attorney::EditorGeneralWidget::switchScene( _context.editor(), sceneToOpen, false );
+                showResult( s_messages[3], false );
+            }
+            else
+            {
+                closeDialog( result == SceneCopyResult::SAVED );
             }
         };
 
-        _savePopup = copy != nullptr ? _context.kernel().projectManager()->saveActiveSceneCopy( *copy, messageCbk, closeDialog )
+        _savePopup = copy != nullptr ? Attorney::EditorGeneralWidget::saveSceneCopy( _context.editor(), *copy, _openSceneCopy, messageCbk, closeCopyDialog )
                                      : Attorney::EditorGeneralWidget::saveSceneChanges( _context.editor(), messageCbk, closeDialog );
         if ( _savePopup )
         {

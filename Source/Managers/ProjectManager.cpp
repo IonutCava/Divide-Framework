@@ -107,8 +107,18 @@ namespace Divide
         /// Fails for an empty content, as an empty file doesn't count as a scene
         [[nodiscard]] bool WriteSceneFile( const ResourcePath& scenesPath, const std::string_view fileName, const std::string_view content )
         {
-            const std::array<std::span<const Byte>, 1> parts{ std::as_bytes( std::span{ content } ) };
-            return writeFileReplacing( scenesPath, fileName, parts ) == FileError::NONE;
+            const string temporaryFile = string{ fileName } + ".tmp";
+            if ( writeNewFile( scenesPath, temporaryFile, std::as_bytes( std::span{ content } ) ) != FileError::NONE )
+            {
+                return false;
+            }
+            if ( moveFile( scenesPath, temporaryFile, scenesPath, fileName ) == FileError::NONE )
+            {
+                return true;
+            }
+            const FileError removeError = deleteFile( scenesPath, temporaryFile );
+            DIVIDE_UNUSED( removeError );
+            return false;
         }
 
         /// Copies the folder of another scene. The scene's own file is claimed empty first and filled last, as an empty one
@@ -197,7 +207,10 @@ namespace Divide
         {
             const string templateFile = string{ Config::DEFAULT_SCENE_NAME } + ".xml";
             string content;
+            U64 templateSize = 0u;
             return readFile( templatePath, templateFile, FileType::BINARY, content ) == FileError::NONE &&
+                   fileSize( templatePath / templateFile, templateSize ) == FileError::NONE &&
+                   content.size() == templateSize &&
                    WriteSceneFile( scenePath, name + ".xml", content );
         };
         return CreateSceneFiles( templatePath / Config::DEFAULT_SCENE_NAME, scenePath, name, copySceneFile );

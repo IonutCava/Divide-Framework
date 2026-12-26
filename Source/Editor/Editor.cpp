@@ -2261,10 +2261,11 @@ namespace Divide
         {
             return _keyRouting.route(keyIndex, isPressed, consume);
         };
-        // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y
+        // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y. Dialogs may count on the scene staying as it is
         const auto applyHistoryShortcut = [&]()
         {
-            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
+            const bool popupOpen = !_imguiContexts[to_base( ImGuiContextType::Editor )]->OpenPopupStack.empty();
+            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() && !popupOpen ) )
             {
                 case EditorShortcuts::HistoryAction::UNDO: return Undo();
                 case EditorShortcuts::HistoryAction::REDO: return Redo();
@@ -2822,6 +2823,23 @@ namespace Divide
         }
         _context.config().save();
         return true;
+    }
+
+    bool Editor::saveSceneCopy( const SceneEntry& copy, const bool openCopy, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, SceneCopyResult>& finishCallback )
+    {
+        // Opening the copy drops edits made while its files are written
+        const auto onFinished = [this, copy, openCopy, finishCallback, edits = _sceneEdits, sceneGUID = _activeSceneUndoGUID]( const bool saved )
+        {
+            const bool outdated = edits != _sceneEdits || sceneGUID != _activeSceneUndoGUID;
+            const SceneCopyResult savedResult = openCopy && outdated ? SceneCopyResult::OUTDATED : SceneCopyResult::SAVED;
+            finishCallback( saved ? savedResult : SceneCopyResult::FAILED );
+            if ( saved && openCopy && !outdated )
+            {
+                const bool switching = switchScene( copy );
+                DIVIDE_UNUSED( switching );
+            }
+        };
+        return _context.kernel().projectManager()->saveActiveSceneCopy( copy, msgCallback, onFinished );
     }
 
     bool Editor::openProject(const ProjectID& projectID)
