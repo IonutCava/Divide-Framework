@@ -134,7 +134,8 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
                                         const ImVec4 buttonColourHovered,
                                         const ImVec4 buttonColourActive,
                                         ImGuiInputTextFlags flags,
-                                        const char* format)
+                                        const char* format,
+                                        const bool boldLabel)
 {
     bool ret = false;
 
@@ -150,7 +151,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
         ImGui::BeginDisabled();
     }
 
-    PushButtonStyle(true, buttonColour, buttonColourHovered, buttonColourActive);
+    PushButtonStyle(boldLabel, buttonColour, buttonColourHovered, buttonColourActive);
     const bool wasReset = ImGui::Button(label, buttonSize);
     if (wasReset) {
         value = resetValue;
@@ -159,7 +160,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Reset to {}", Util::StringFormat(format, resetValue).c_str());
+        ImGui::SetTooltip("Reset to %s", FormatScalar(data_type, &resetValue, format)._text);
     }
 
     ImGui::SameLine();
@@ -216,7 +217,20 @@ inline DrawReturnValue DrawVec(ImGuiDataType data_type,
     BeginPropertyTable(N, label);
     for (size_t i = 0; i < N; ++i)
     {
-        const DrawReturnValue temp = DrawVecComponent<T, isSlider>(data_type, compLabels[i], values[i], resetValue, minValue, maxValue, step, stepFast, Colours[i % 3], ColoursHovered[i % 3], Colours[i % 3], flags, format);
+        const DrawReturnValue temp = DrawVecComponent<T, isSlider>(data_type,                                                                         //data_type
+                                                                   N == 1 ? ICON_FK_UNDO : compLabels[i],                                             //label
+                                                                   values[i],                                                                         //value
+                                                                   resetValue,                                                                        //resetValue
+                                                                   minValue,                                                                          //minValue
+                                                                   maxValue,                                                                          //maxValue
+                                                                   step,                                                                              //step
+                                                                   stepFast,                                                                          //stepFast
+                                                                   N == 1 ? ImGui::GetStyleColorVec4(ImGuiCol_Button) : Colours[i % 3],               //buttonColour
+                                                                   N == 1 ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered) : ColoursHovered[i % 3], //buttonColourHovered
+                                                                   N == 1 ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive) : Colours[i % 3],         //buttonColourActive
+                                                                   flags,                                                                             //flags
+                                                                   format,                                                                            //format
+                                                                   N != 1);                                                                           //boldLabel
         result.wasChanged = temp.wasChanged || result.wasChanged;
         result.wasDeactivated = temp.wasDeactivated || result.wasDeactivated;
         result.wasDeactivatedAfterEdit = temp.wasDeactivatedAfterEdit || result.wasDeactivatedAfterEdit;
@@ -456,13 +470,16 @@ inline bool inputOrSlider(Editor& parent, const char* label, const F32 stepIn, c
 template<typename T, size_t num_rows>
 inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, const ImGuiDataType data_type, EditorComponentField& field, const ImGuiInputTextFlags flags, const char* format)
 {
-    ImGui::Separator();
-    ImGui::Text("[ %s ]", label);
-
+    const bool open = ImGui::TreeNode(label);
     if (Util::IsPushedTooltip() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
         ImGui::SetTooltip(Util::PushedToolTip());
     }
+    if (!open)
+    {
+        return false;
+    }
+
     const T cStep = static_cast<T>(stepIn * 100);
     const void* step = IS_ZERO(stepIn) ? nullptr : (void*)&stepIn;
     const void* step_fast = step == nullptr ? nullptr : (void*)&cStep;
@@ -513,7 +530,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
                     matrixText.append(" ");
                 }
 
-                matrixText.append(Util::StringFormat(parsedFormat, row[j]));
+                matrixText.append(FormatScalar(data_type, &row[j], parsedFormat)._text);
                 if (j < num_rows - 1)
                 {
                     matrixText.append("  ");
@@ -566,7 +583,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
         field.set<>(mat);
     }
 
-    ImGui::Separator();
+    ImGui::TreePop();
 
     return ret;
 }

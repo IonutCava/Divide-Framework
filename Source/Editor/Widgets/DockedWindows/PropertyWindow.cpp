@@ -130,6 +130,19 @@ namespace Divide
             return false;
         }
 
+        void SetZPlanes( Camera& camera, const float2 zPlanes )
+        {
+            const CameraSnapshot& snapshot = camera.snapshot();
+            if ( snapshot._isOrthoCamera )
+            {
+                camera.setProjection( camera.orthoRect(), zPlanes );
+            }
+            else
+            {
+                camera.setProjection( snapshot._aspectRatio, snapshot._fov, zPlanes );
+            }
+        }
+
         template<typename Pred>
         void ApplyToMaterials( const Material& baseMaterial, Material* instanceRoot, Pred&& predicate )
         {
@@ -324,9 +337,11 @@ namespace Divide
                 camField._data = fwd._v;
                 sceneChanged = processField( camField ) || sceneChanged;
             }
+            const Camera* defaultCamera = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
             {
                 F32 aspect = cam->snapshot()._aspectRatio;
                 EditorComponentField camField = {};
+                camField._resetValue = defaultCamera->snapshot()._aspectRatio;
                 camField._name = "Aspect";
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
@@ -343,6 +358,7 @@ namespace Divide
                 F32 horizontalFoV = cam->getHorizontalFoV();
                 EditorComponentField camField = {};
                 camField._name = "FoV (horizontal)";
+                camField._resetValue = defaultCamera->getHorizontalFoV();
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
@@ -355,24 +371,29 @@ namespace Divide
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
+                const float2 defaultZPlanes = defaultCamera->snapshot()._zPlanes;
                 float2 zPlanes = cam->snapshot()._zPlanes;
                 EditorComponentField camField = {};
-                camField._name = "zPlanes";
-                camField._basicType = PushConstantType::VEC2;
+                camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
-                camField._data = zPlanes._v;
                 camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<float2>( []( Camera& live, const float2& value )
+
+                camField._name = "Near plane";
+                camField._data = &zPlanes.min;
+                camField._resetValue = defaultZPlanes.min;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    if ( live.snapshot()._isOrthoCamera )
-                    {
-                        live.setProjection( live.orthoRect(), value );
-                    }
-                    else
-                    {
-                        live.setProjection( live.snapshot()._aspectRatio, live.snapshot()._fov, value );
-                    }
+                    SetZPlanes( live, { value, live.snapshot()._zPlanes.max } );
+                } );
+                sceneChanged = processField( camField ) || sceneChanged;
+
+                camField._name = "Far plane";
+                camField._data = &zPlanes.max;
+                camField._resetValue = defaultZPlanes.max;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                {
+                    SetZPlanes( live, { live.snapshot()._zPlanes.min, value } );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -556,7 +577,16 @@ namespace Divide
         }
         else
         {
-            if ( ImGui::CollapsingHeader( fieldName, ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ((fieldWasOpen || fieldAlwaysOpen) ? ImGuiTreeNodeFlags_DefaultOpen : 0u) ) )
+            const bool open = ImGui::CollapsingHeader( fieldName, ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ( fieldWasOpen || fieldAlwaysOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0u ) );
+            if ( ImGui::BeginPopupContextItem() )
+            {
+                if ( ImGui::MenuItem( ICON_FK_SEARCH" Inspect memory" ) )
+                {
+                    Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( comp, sizeof( EditorComponent ) ) );
+                }
+                ImGui::EndPopup();
+            }
+            if ( open )
             {
                 if ( !fieldWasOpen )
                 {
@@ -571,14 +601,9 @@ namespace Divide
                 }
 
                 ImGui::NewLine();
-                ImGui::SameLine( xOffset );
-                if ( ImGui::Button( ICON_FK_SEARCH" INSPECT", ImVec2( smallButtonWidth, 20 ) ) )
-                {
-                    Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( comp, sizeof( EditorComponent ) ) );
-                }
                 if ( !isLockedField && comp->componentType() != ComponentType::COUNT && !IsRequiredComponentType( sgnNode, comp->componentType() ) )
                 {
-                    ImGui::SameLine();
+                    ImGui::SameLine( xOffset );
                     if ( ImGui::Button( ICON_FK_MINUS" REMOVE", ImVec2( smallButtonWidth, 20 ) ) )
                     {
                         Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( nullptr, 0 ) );
@@ -784,7 +809,7 @@ namespace Divide
         skipAutoTooltip( false );
 
         bool sceneChanged = false;
-        F32 xOffset = ImGui::GetWindowSize().x * 0.5f - (smallButtonWidth * 2);
+        const F32 xOffset = std::max( (ImGui::GetWindowSize().x - smallButtonWidth) * 0.5f, 0.f );
         I64 lockedGUID = -1;
         if ( _lockedComponent._editorComp != nullptr )
         {
@@ -822,6 +847,11 @@ namespace Divide
                             sgnNode->clearFlag( SceneGraphNode::Flags::ACTIVE );
                         }
                         sceneChanged = true;
+                    }
+                    if ( ImGui::IsItemHovered() )
+                    {
+                        ImGui::SetTooltip( "Shows or hides this node and its children" );
+                        skipAutoTooltip( true );
                     }
 
                     ImGui::SameLine( ImGui::GetWindowSize().x - 80.f );
@@ -907,16 +937,15 @@ namespace Divide
                 return missing;
             };
 
-            xOffset = ImGui::GetWindowSize().x - buttonWidth - 20.0f;
+            constexpr const char* addLabel = ICON_FK_PLUS" Add component";
             ImGui::NewLine();
             ImGui::Separator();
             ImGui::NewLine();
-            ImGui::SameLine( xOffset );
-            if ( ImGui::Button( ICON_FK_PLUS" ADD NEW", ImVec2( buttonWidth, 25 ) ) )
+            ImGui::SameLine( ImGui::GetWindowSize().x - ImGui::CalcTextSize( addLabel ).x - ImGui::GetStyle().FramePadding.x * 2.f - 20.f );
+            if ( ImGui::Button( addLabel ) )
             {
-                Util::OpenCenteredPopup( "COMP_SELECTION_GROUP" );
+                ImGui::OpenPopup( "COMP_SELECTION_GROUP" );
             }
-            static ComponentType selectedType = ComponentType::COUNT;
 
             if ( ImGui::BeginPopup( "COMP_SELECTION_GROUP" ) )
             {
@@ -929,39 +958,11 @@ namespace Divide
                         continue;
                     }
 
-                    if ( ImGui::Selectable( TypeUtil::ComponentTypeToString( type ) ) )
-                    {
-                        selectedType = type;
-                    }
-                }
-                ImGui::EndPopup();
-            }
-            if ( selectedType != ComponentType::COUNT )
-            {
-                Util::OpenCenteredPopup( "Add new component" );
-            }
-
-            if ( ImGui::BeginPopupModal( "Add new component", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
-            {
-                ImGui::Text( "Add new %s component?", TypeUtil::ComponentTypeToString( selectedType ) );
-                ImGui::Separator();
-
-                if ( Util::ConfirmButton( "OK", ImVec2( 120, 0 ) ) )
-                {
-                    if ( Attorney::EditorGeneralWidget::addComponent( _context.editor(), crtSelections, selectedType ) )
+                    if ( ImGui::Selectable( TypeUtil::ComponentTypeToString( type ) ) &&
+                         Attorney::EditorGeneralWidget::addComponent( _context.editor(), crtSelections, type ) )
                     {
                         sceneChanged = true;
                     }
-                    selectedType = ComponentType::COUNT;
-                    ImGui::CloseCurrentPopup();
-                }
-
-                ImGui::SetItemDefaultFocus();
-                ImGui::SameLine();
-                if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
-                {
-                    selectedType = ComponentType::COUNT;
-                    ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
             }
