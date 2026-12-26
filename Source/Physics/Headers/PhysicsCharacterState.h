@@ -23,12 +23,9 @@ enum class CharacterStepMode : U8
 struct PhysicsCharacterContacts
 {
     std::array<Byte, Config::Physics::CHARACTER_STATE_CONTACT_BYTES> _bytes{};
-    /// The physics world that wrote the bytes: a random number, so another process never shares it
-    U64 _worldID = 0u;
-    /// How the backend arranged the bytes
-    U64 _layout = 0u;
-    /// Over the used bytes
-    U64 _checksum = 0u;
+    U64 _worldID = 0u; // of the physics world that wrote the bytes; random, so another process never shares it
+    U64 _layout = 0u; // how the backend arranged the bytes
+    U64 _checksum = 0u; // over the used bytes
     U32 _byteCount = 0u;
 };
 
@@ -39,15 +36,11 @@ struct PhysicsCharacterState
     /// Without them, or when they are damaged or from another physics world, a restore searches for the contacts again. The next
     /// step may then differ slightly against steep ground.
     PhysicsCharacterContacts _contacts{};
-    /// World position of the feet
-    float3 _position = VECTOR3_ZERO;
-    /// See CharacterControllerComponent::velocity
+    float3 _position = VECTOR3_ZERO; // of the feet, in world space
     float3 _velocity = VECTOR3_ZERO;
     float3 _groundNormal = VECTOR3_ZERO;
-    /// See CharacterControllerComponent::settings
     PhysicsCharacterSettings _settings{};
-    /// See CharacterControllerComponent::appliedSettings. Its shape differs from _settings while a resize is blocked.
-    PhysicsCharacterSettings _appliedSettings{};
+    PhysicsCharacterSettings _appliedSettings{}; // its shape differs from _settings while a resize is blocked
     CharacterGroundState _groundState = CharacterGroundState::IN_AIR;
 
     /// Whether it carries contacts. Restoring it in the physics world that saved it then continues exactly as the character

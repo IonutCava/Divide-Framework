@@ -33,6 +33,8 @@ public:
     [[nodiscard]] virtual bool restoreState(const PhysicsCharacterState& state) = 0;
     /// Whether it was created with a body that ray queries and other bodies can hit
     [[nodiscard]] virtual bool hasInnerBody() const noexcept = 0;
+    /// Puts the character on its node's pending pose, at rest
+    virtual void resetSimulationState() = 0;
 
     [[nodiscard]] CharacterControllerComponent& getParent() const noexcept { return _parent; }
     [[nodiscard]] bool isSteppedOnDemand() const noexcept;
