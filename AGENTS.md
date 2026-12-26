@@ -52,6 +52,7 @@ Read the matching guide before starting a task below, even if your agent's skill
 - Use LF line endings in every text file except `.bat` and `.cmd`; [.gitattributes](.gitattributes) enforces this. End files with a newline.
 - Reserve `DIVIDE_ASSERT` for programming errors. Use fatal unexpected-call macros only for unrecoverable paths. For broken content, log once, show an obvious placeholder and keep running. Remove temporary validation.
 - Require compatible licensing and attribution for external code and assets.
+- When a task needs an asset (model, texture, sound, music, animation, font), search for a free, human-made one with a compatible licence first. Generate one only when the search finds nothing suitable. Procedural content is exempt: geometry primitives, noise for images or sound, LUTs and similar patterns.
 
 ## Subsystem boundaries
 

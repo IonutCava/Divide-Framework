@@ -6,12 +6,51 @@
 
 namespace Divide::Networking
 {
-    Server::Server(const U16 port, const ListenScope scope)
-        : _asioAcceptor(_asioContext,
-                        boost::asio::ip::tcp::endpoint(scope == ListenScope::ALL_INTERFACES ? boost::asio::ip::address_v4::any()
-                                                                                            : boost::asio::ip::address_v4::loopback(),
-                                                       port))
+    namespace
     {
+        /// Fails if another program already listens on the port
+        [[nodiscard]] boost::system::error_code Listen(boost::asio::ip::tcp::acceptor& acceptor, const boost::asio::ip::tcp::endpoint& endpoint)
+        {
+            boost::system::error_code error;
+            if (acceptor.open(endpoint.protocol(), error))
+            {
+                return error;
+            }
+
+#if defined(IS_WINDOWS_BUILD)
+            // Address reuse on Windows would let two programs listen on the same port, each getting some of the clients
+            const BOOL exclusive = TRUE;
+            if (::setsockopt(acceptor.native_handle(), SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<const char*>(&exclusive), sizeof(exclusive)) != 0)
+            {
+                return { ::WSAGetLastError(), boost::system::system_category() };
+            }
+#else //IS_WINDOWS_BUILD
+            // Elsewhere it only skips the wait for closed connections, so a server can restart at once
+            // Known limit of macOS: it also lets a loopback server and an all-interfaces server of two programs share a port.
+            // Clients on the same machine then reach the loopback one.
+            if (acceptor.set_option(boost::asio::ip::tcp::acceptor::reuse_address(true), error))
+            {
+                return error;
+            }
+#endif //IS_WINDOWS_BUILD
+
+            if (!acceptor.bind(endpoint, error))
+            {
+                acceptor.listen(boost::asio::socket_base::max_listen_connections, error);
+            }
+            return error;
+        }
+    }
+
+    Server::Server(const U16 port, const ListenScope scope)
+        : _asioAcceptor(_asioContext)
+    {
+        const boost::asio::ip::address_v4 address = scope == ListenScope::ALL_INTERFACES ? boost::asio::ip::address_v4::any()
+                                                                                         : boost::asio::ip::address_v4::loopback();
+        if (const boost::system::error_code error = Listen(_asioAcceptor, { address, port }))
+        {
+            _startError = error.message();
+        }
     }
 
     Server::~Server()
@@ -22,6 +61,11 @@ namespace Divide::Networking
 
     bool Server::start()
     {
+        if (!_startError.empty())
+        {
+            return false;
+        }
+
         try
         {
             // Issue a task to the asio context - This is important
@@ -44,7 +88,7 @@ namespace Divide::Networking
         catch (std::exception& e)
         {
             // Something prohibited the server from listening
-            Console::errorfn(LOCALE_STR("SERVER_EXCEPTION"), e.what());
+            _startError = e.what();
             return false;
         }
 
@@ -56,16 +100,17 @@ namespace Divide::Networking
     {
         _shutdownTimedOut.store(false, std::memory_order_release);
 
-        if (_threadContext.joinable())
+        const bool wasRunning = _threadContext.joinable();
+        if (wasRunning)
         {
             const auto deadline = std::chrono::steady_clock::now() + _disconnectTimeout;
             boost::asio::post(_asioContext, [this]()
             {
                 boost::system::error_code ignored;
                 _asioAcceptor.close(ignored);
-                for (const Connection_ptr& connection : _deqConnections)
+                for (const std::weak_ptr<Connection>& entry : _openConnections)
                 {
-                    if (connection)
+                    if (const Connection_ptr connection = entry.lock())
                     {
                         connection->disconnect();
                     }
@@ -85,8 +130,10 @@ namespace Divide::Networking
             }
             if (completed)
             {
-                for (const Connection_ptr& connection : _deqConnections)
+                // The acceptor is closed, so the context thread no longer changes the list
+                for (const std::weak_ptr<Connection>& entry : _openConnections)
                 {
+                    const Connection_ptr connection = entry.lock();
                     if (connection && !connection->waitUntilClosed(deadline))
                     {
                         completed = false;
@@ -111,20 +158,24 @@ namespace Divide::Networking
         boost::system::error_code ignored;
         _asioAcceptor.close(ignored);
 
-        for (Connection_ptr& connection : _deqConnections)
+        for (const std::weak_ptr<Connection>& entry : _openConnections)
         {
-            if (connection)
+            if (const Connection_ptr connection = entry.lock())
             {
                 connection->closeNow();
             }
         }
 
         _messagesIn.clear();
+        _acceptedConnections.clear();
         _fileRequests.clear();
         _openConnections.clear();
         _deqConnections.clear();
 
-        Console::printfn(LOCALE_STR("SERVER_STOPPED"));
+        if (wasRunning)
+        {
+            Console::printfn(LOCALE_STR("SERVER_STOPPED"));
+        }
     }
 
     // ASYNC - Instruct asio to wait for connection
@@ -178,22 +229,26 @@ namespace Divide::Networking
         eastl::erase_if(_openConnections, [](const std::weak_ptr<Connection>& entry)
         {
             const Connection_ptr connection = entry.lock();
-            return connection == nullptr || !connection->isConnected();
+            return connection == nullptr || !connection->isSocketOpen();
         });
 
+        // Peers that join and leave while nothing updates the server must not pile up either
+        const bool isFull = _openConnections.size() >= Config::Networking::MAX_SERVER_CONNECTIONS ||
+                            _acceptedConnections.count() >= Config::Networking::MAX_SERVER_CONNECTIONS;
+
         // Give the user server a chance to deny connection
-        if (_openConnections.size() < Config::Networking::MAX_SERVER_CONNECTIONS && onClientConnect(newconn))
+        if (!isFull && onClientConnect(newconn))
         {
             _openConnections.push_back(newconn);
 
-            // Connection allowed, so add to container of new connections
-            _deqConnections.push_back(MOV(newconn));
-
-            // And very important! Issue a task to the connection's
+            // Very important! Issue a task to the connection's
             // asio context to sit and wait for bytes to arrive!
-            _deqConnections.back()->connectToClient(_IDCounter++);
+            newconn->connectToClient(_IDCounter++);
+            Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_ACCEPTED"), newconn->id());
 
-            Console::printfn(LOCALE_STR("SERVER_NEW_CONNECTION_ACCEPTED"), _deqConnections.back()->id());
+            // The next update adds it to the container of connections. Its packets are read
+            // on this thread, so they reach the message queue after this
+            _acceptedConnections.push_back(MOV(newconn));
         }
         else
         {
@@ -209,62 +264,57 @@ namespace Divide::Networking
         {
             client->send(msg);
         }
-        else
-        {
-            // If we can't communicate with client then we may as 
-            // well remove the client - let the server know, it may
-            // be tracking it somehow
-            onClientDisconnect(client);
-
-            _deqConnections.erase(std::remove(_deqConnections.begin(), _deqConnections.end(), client), _deqConnections.end());
-        }
     }
 
     void Server::messageAllClients(const NetworkPacket& msg, Connection_ptr ignoreClient)
     {
-        bool invalidClientExists = false;
-
-        for (auto& client : _deqConnections)
+        for (const Connection_ptr& client : _deqConnections)
         {
-            if (client && client->isConnected())
+            if (client != ignoreClient && client->isConnected())
             {
-                if (client != ignoreClient)
-                {
-                    client->send(msg);
-                }
-            }
-            else
-            {
-                // The client couldn't be contacted, so assume it has
-                // disconnected.
-                onClientDisconnect(client);
-                client.reset();
-
-                // Set this flag to then remove dead clients from container
-                invalidClientExists = true;
+                client->send(msg);
             }
         }
+    }
 
-        // Remove dead clients, all in one go - this way, we dont invalidate the
-        // container as we iterated through it.
-        if (invalidClientExists)
+    void Server::addAcceptedConnections()
+    {
+        const size_t acceptedCount = _acceptedConnections.count();
+        for (size_t i = 0u; i < acceptedCount; ++i)
         {
-            _deqConnections.erase( std::remove(_deqConnections.begin(), _deqConnections.end(), nullptr), _deqConnections.end());
+            _deqConnections.push_back(_acceptedConnections.pop_front());
+        }
+    }
+
+    void Server::removeClosedConnections()
+    {
+        for (size_t i = 0u; i < _deqConnections.size();)
+        {
+            // What a client sent before it left is still handled first. No packet follows once the socket is closed, so ask that first
+            if (_deqConnections[i]->isSocketOpen() || _deqConnections[i]->hasWaitingPackets())
+            {
+                ++i;
+                continue;
+            }
+
+            // Removed first, so that the callback may message the clients that remain
+            const Connection_ptr client = MOV(_deqConnections[i]);
+            _deqConnections.erase(_deqConnections.begin() + i);
+            onClientDisconnect(client);
         }
     }
 
     // Force server to respond to incoming messages
-    void Server::update(const size_t nMaxMessages, const bool bWait)
+    void Server::update(const size_t nMaxMessages)
     {
-        if (bWait && _fileRequests.empty())
-        {
-            _messagesIn.wait();
-        }
-
         // Process as many messages as you can up to the value
         // specified. Later ones wait for the next update, so a client
         // that keeps sending cannot hold this one up
         const size_t messageCount = std::min(nMaxMessages, _messagesIn.count());
+
+        // After counting, so that every client whose message is handled below is in the list
+        addAcceptedConnections();
+
         for (size_t i = 0u; i < messageCount; ++i)
         {
             auto msg = _messagesIn.pop_front();
@@ -273,6 +323,8 @@ namespace Divide::Networking
             receiveMessage(msg._remote, msg._msg);
             msg._remote->onPacketHandled(msg._msg);
         }
+
+        removeClosedConnections();
 
         answerFileRequest();
     }

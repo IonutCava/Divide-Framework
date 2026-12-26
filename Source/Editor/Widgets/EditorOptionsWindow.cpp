@@ -158,6 +158,7 @@ namespace Divide {
                 UndoEntry<I32> entry = {};
                 entry._type = PushConstantType::INT;
                 entry._name = name;
+                entry._editsScene = false;
                 entry._oldVal = oldValue;
                 entry._newVal = newValue;
                 entry._dataSetter = [this, theme](const I32& value)

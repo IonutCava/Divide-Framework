@@ -23,6 +23,8 @@ public:
     virtual void syncSettings() = 0;
     /// Before every physics tick: teleports the character when something other than the controller moved its node
     virtual void syncPoseFromSceneNode() = 0;
+    /// Puts the character on its node's pending pose, at rest
+    virtual void resetSimulationState() = 0;
 
     [[nodiscard]] CharacterControllerComponent& getParent() const noexcept { return _parent; }
 

@@ -10,6 +10,11 @@
 namespace Divide {
     constexpr U16 BYTE_BUFFER_VERSION = 1u;
 
+    bool SGNComponent::simulationRemoved() const noexcept
+    {
+        return _parentSGN != nullptr && _parentSGN->simulationRemoved();
+    }
+
     SGNComponent::SGNComponent([[maybe_unused]] Key key, const ComponentType type, SceneGraphNode* parentSGN, PlatformContext& context)
         : PlatformContextComponent(context)
         , _parentSGN(parentSGN)
@@ -44,6 +49,13 @@ namespace Divide {
         }
 
         return Attorney::EditorComponentSceneGraphNode::loadCache(_editorComponent, inputBuffer);
+    }
+
+    void SGNComponent::SkipSavedHeader(ByteBuffer& inputBuffer)
+    {
+        inputBuffer.readSkip<decltype(BYTE_BUFFER_VERSION)>();
+        inputBuffer.readSkip<U64>();
+        Attorney::EditorComponentSceneGraphNode::SkipSaved(inputBuffer);
     }
 
     void SGNComponent::saveToXML(const XML::Node& pt) const

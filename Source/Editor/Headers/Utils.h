@@ -261,13 +261,19 @@ namespace Util {
                      F32 max,
                      const char* format = "%.3f",
                      ImGuiSliderFlags flags = 0);
+    bool SliderFloat2(const char* label,
+                      F32 values[2],
+                      F32 min,
+                      F32 max,
+                      const char* format = "%.3f",
+                      ImGuiSliderFlags flags = 0);
     bool SliderInt(const char* label,
                    I32* value,
                    I32 min,
                    I32 max,
                    const char* format = "%d",
                    ImGuiSliderFlags flags = 0);
-    bool DrawTextFilter(ImGuiTextFilter& filter, const char* label, F32 width);
+    bool DrawTextFilter(ImGuiTextFilter& filter, const char* label, F32 width = 0.f);
     bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags flags = 0);
     bool Combo(const char* label, I32* selection, const char* const items[], I32 itemCount);
 

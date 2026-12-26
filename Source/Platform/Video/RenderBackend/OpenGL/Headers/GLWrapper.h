@@ -88,6 +88,7 @@ public:
 
 public:
     GL_API(GFXDevice& context);
+    ~GL_API() override;
 
 private:
     /// Try and create a valid OpenGL context taking in account the specified command line arguments

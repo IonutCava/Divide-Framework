@@ -371,6 +371,20 @@ namespace Divide
         CHECK( AccumulateUnderwater( { water }, 0.75f, 1.5f ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
     }
 
+    TEST_CASE( "Caustics stay under the waterline", "[water][render_smoke]" )
+    {
+        const auto reach = []( const F32 y ) noexcept { return UNDERWATER_CAUSTICS_REACH( 2.f, -3.f, y, UNDERWATER_SHORELINE_WIDTH ); };
+
+        // The wet shoreline band above the surface gets none
+        CHECK( reach( 2.f ) == 0.f );
+        CHECK( reach( 2.f + UNDERWATER_SHORELINE_WIDTH * 0.25f ) == 0.f );
+
+        CHECK( reach( 2.f - UNDERWATER_CAUSTICS_FADE_IN * 0.5f ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( reach( 2.f - UNDERWATER_CAUSTICS_FADE_IN ) == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( reach( -3.f ) == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( reach( -3.f - UNDERWATER_SHORELINE_WIDTH ) == Catch::Approx( 0.f ).margin( 0.001f ) );
+    }
+
     TEST_CASE( "Underwater blend fades out below the water bottom without a seam", "[water][render_smoke]" )
     {
         // Default WaterPlane dimensions give a 1 m deep body.

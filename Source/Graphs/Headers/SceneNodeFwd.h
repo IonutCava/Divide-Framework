@@ -101,6 +101,13 @@ namespace Divide {
                type == SceneNodeType::TYPE_SUBMESH;
     }
 
+    enum class NodeLoadResult : U8
+    {
+        FAILED = 0,
+        COMPONENTS_ONLY, ///< The file belongs to another type of node or another model
+        COMPLETE
+    };
+
     [[nodiscard]] FORCE_INLINE constexpr bool Is3DObject( const SceneNodeType type ) noexcept
     {
         return IsPrimitive(type) ||
