@@ -9,7 +9,9 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/SpotLightComponent.h"
 #include "Editor/Headers/Editor.h"
+#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
@@ -262,6 +264,15 @@ namespace Divide
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
                 REQUIRE( _manager.saveActiveScene( toCache, true, {}, [&written]( const bool result ) { written = result; } ) );
+                waitForSave();
+                return written;
+            }
+
+            [[nodiscard]] bool saveCopy( TestScene& scene, const char* name, const DELEGATE<void, std::string_view>& onMessage = {} )
+            {
+                bool written = false;
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                REQUIRE( _manager.saveActiveSceneCopy( SceneEntry{ ._name = name }, onMessage, [&written]( const bool result ) { written = result; } ) );
                 waitForSave();
                 return written;
             }
@@ -523,7 +534,8 @@ namespace Divide
             };
 
             const auto [name, option] = GENERATE( table<const char*, RenderOptions>( { { "Visible", RenderOptions::IS_VISIBLE },
-                                                                                       { "Casts Shadows", RenderOptions::CAST_SHADOWS } } ) );
+                                                                                       { "Casts Shadows", RenderOptions::CAST_SHADOWS },
+                                                                                       { "Receives Shadows", RenderOptions::RECEIVE_SHADOWS } } ) );
             CAPTURE( name );
             using States = std::array<bool, 5>;
             const auto states = [&nodes, option]()
@@ -792,6 +804,108 @@ namespace Divide
                 REQUIRE( scene.state( lamp ) == 6 );
                 scene.edit( lamp, 7 );
                 checkNextSession( 7, 0 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A copy of a scene takes the unsaved edits and leaves the open scene alone", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            scene.edit( lamp, 5 );
+            REQUIRE( files.save( scene ) );
+
+            const ResourcePath source = Scene::GetSceneFullPath( scene.scene() );
+            const ResourcePath target = Scene::GetSceneRootFolder( project ) / "Copy";
+            REQUIRE( writeFile( source, "scene.luau", "-- script", 9u, FileType::TEXT ) == FileError::NONE );
+
+            const auto isListed = [&project]( const char* name )
+            {
+                return std::ranges::any_of( project.getSceneEntries(), [name]( const SceneEntry& entry ) { return entry._name == name; } );
+            };
+            // Position of the lamp in the files of a scene
+            const auto savedLamp = [&]( const ResourcePath& folder )
+            {
+                TestScene reader{ context, project, description };
+                bool transformLoaded = false;
+                REQUIRE( reader.node( lamp ).loadFromXML( folder, transformLoaded ) == NodeLoadResult::COMPLETE );
+                return reader.state( lamp );
+            };
+
+            const ResourcePath targetFile{ target.string() + ".xml" };
+            scene.edit( lamp, 6 );
+            U32 messageCount = 0u;
+            U32 unfinishedCount = 0u;
+            REQUIRE( files.saveCopy( scene, "Copy", [&]( const std::string_view )
+            {
+                ++messageCount;
+                unfinishedCount += fileIsEmpty( targetFile ) ? 1u : 0u;
+            } ) );
+            // The scene's own file is written last
+            CHECK( messageCount > 1u );
+            CHECK( unfinishedCount == messageCount );
+            CHECK( isListed( "Copy" ) );
+            CHECK( fileExists( targetFile ) );
+            CHECK_FALSE( fileIsEmpty( targetFile ) );
+            CHECK( fileExists( target / "scene.luau" ) );
+            CHECK( savedLamp( target ) == 6 );
+            CHECK( savedLamp( source ) == 5 );
+
+            SECTION( "The open scene still knows that its file misses the edit" )
+            {
+                const ByteBuffer state = scene.save();
+                TestScene nextScene{ context, project, description };
+                files.loadNode( nextScene, lamp );
+                nextScene.load( state );
+                CHECK( nextScene.state( lamp ) == 6 );
+            }
+
+            SECTION( "A scene that exists is not replaced" )
+            {
+                scene.edit( lamp, 7 );
+                CHECK_FALSE( files.saveCopy( scene, "Copy" ) );
+                CHECK( savedLamp( target ) == 6 );
+                CHECK_FALSE( files.saveCopy( scene, "copy" ) );
+                CHECK( savedLamp( target ) == 6 );
+            }
+
+            SECTION( "A copy that can't be written leaves nothing behind" )
+            {
+                // A folder in the place of a file
+                REQUIRE( deleteFile( source, "assets.xml" ) == FileError::NONE );
+                REQUIRE( createDirectory( source / "assets.xml" ) == FileError::NONE );
+                CHECK_FALSE( files.saveCopy( scene, "Broken" ) );
+                CHECK_FALSE( isListed( "Broken" ) );
+                CHECK_FALSE( project.isSceneNameTaken( "Broken" ) );
+            }
+
+            SECTION( "The project's config decides about the scripts of a copy" )
+            {
+                constexpr std::string_view CONFIG = "<config><sceneScripts><scene>Scripted</scene></sceneScripts></config>";
+                REQUIRE( writeFile( Scene::GetSceneRootFolder( project ) / "..", Config::PROJECT_CONFIG_FILE_NAME, CONFIG.data(), CONFIG.size(), FileType::TEXT ) == FileError::NONE );
+                for ( const char* name : { "Scripted", "Plain" } )
+                {
+                    REQUIRE( files.saveCopy( scene, name ) );
+                }
+                for ( const SceneEntry& entry : project.getSceneEntries() )
+                {
+                    INFO( "scene: " << entry._name.c_str() );
+                    CHECK( entry._scriptEnabled == ( entry._name == "Scripted" ) );
+                }
+            }
+
+            SECTION( "A copy stays even if another node with the same file name replaced an edit" )
+            {
+                TestScene twins{ context, project, TestNode{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } } };
+                twins.edit( lamp, 8 );
+                CHECK_FALSE( files.saveCopy( twins, "Twins" ) );
+                CHECK( isListed( "Twins" ) );
+                CHECK( savedLamp( Scene::GetSceneRootFolder( project ) / "Twins" ) == 0 );
             }
         } );
     }
@@ -1249,6 +1363,61 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "The rendering switches of a node with a material survive a save and load", "[scene_graph][editor][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            Scene scene{ context, project, SceneEntry{ ._name = "MaterialSwitchTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            Handle<Material> material = CreateResource( ResourceDescriptor<Material>{ "MaterialSwitchTest" } );
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( material );
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Body";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Body" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::RENDERING );
+            RenderingComponent& node = *graph.getRoot()->addChildNode( descriptor )->get<RenderingComponent>();
+
+            node.toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, false );
+            node.instantiateMaterial( material );
+            CHECK_FALSE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+            CHECK_FALSE( Get( node.getMaterialInstance() )->properties().receivesShadows() );
+
+            node.occlusionCull( false );
+            node.lockLoD( RenderStage::DISPLAY, 1u );
+            XML::Document file;
+            node.saveToXML( file.root() );
+
+            const auto reset = [&node]()
+            {
+                node.toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, true );
+                node.occlusionCull( true );
+                node.unlockLoD();
+            };
+            reset();
+            REQUIRE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+            node.loadFromXML( file.root() );
+            CHECK_FALSE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+            CHECK_FALSE( node.occlusionCull() );
+            CHECK( node.lodLocked( RenderStage::DISPLAY ) );
+
+            // Older files hold the shadow choice only in the material
+            reset();
+            const XML::Node component = file.root().firstChild();
+            REQUIRE( component.removeChild( component.child( Util::MakeXMLSafe( "Receives Shadows" ) ) ) );
+            node.loadFromXML( file.root() );
+            CHECK_FALSE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+        } );
+    }
+
     TEST_CASE( "A scene has unsaved changes until a save that holds them succeeds", "[editor][scene_save]" )
     {
         if constexpr ( !Config::Build::ENABLE_EDITOR )
@@ -1332,6 +1501,37 @@ namespace Divide
                 CHECK( save() );
                 CHECK_FALSE( editor.unsavedSceneChanges() );
             }
+        } );
+    }
+
+    TEST_CASE( "A node loads its components through their own load step", "[scene_graph][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "ComponentLoadTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Lamp";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Lamp" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::SPOT_LIGHT );
+            SceneGraphNode& lamp = *graph.getRoot()->addChildNode( descriptor );
+            const SpotLightComponent& light = *lamp.get<SpotLightComponent>();
+
+            XML::Document file;
+            const XML::Node saved = file.root().appendChild( TypeUtil::ComponentTypeToString( ComponentType::SPOT_LIGHT ) );
+            saved.appendChild( Util::MakeXMLSafe( "Cutoff Angle" ) ).setValue( 40.f );
+            saved.appendChild( Util::MakeXMLSafe( "Outer Cutoff Angle" ) ).setValue( 20.f );
+            lamp.loadFromXML( file.root() );
+
+            // The spot light puts the angles of a file in order
+            CHECK( light.coneCutoffAngle().value == 20.f );
+            CHECK( light.outerConeCutoffAngle().value == 40.f );
         } );
     }
 
