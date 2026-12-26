@@ -437,18 +437,17 @@ void main()
     const float d0 = texture(texDepthMap, VAR._texCoord).r;
     const bool viewAttached = IsViewAttached(d0, projectionMatrix);
     bool sameSpace = true;
-    int best_depth_idx = 0;
-    float min_dist = 2.f;
+    float nearestAO = 1.f; // Unoccluded when no sample lies in the pixel's space
+    float min_dist = 1.f;
     for (int i = 0; i < 4; ++i)
     {
-        // Depths differ by less than 1, so a sample from the pixel's own space always wins
         const bool matches = IsViewAttached(d[i], projectionMatrix) == viewAttached;
-        const float dist = abs(d0 - d[i]) + (matches ? 0.f : 1.f);
+        const float dist = abs(d0 - d[i]);
         sameSpace = sameSpace && matches;
-        if (min_dist > dist)
+        if (matches && min_dist > dist)
         {
             min_dist = dist;
-            best_depth_idx = i;
+            nearestAO = ao[i];
         }
     }
 
@@ -459,5 +458,5 @@ void main()
     float min_dot = min(dot01, min(dot02, dot03));
     float s = sameSpace ? step(0.997f, min_dot) : 0.f;
 
-    _ssaoOut = mix(ao[best_depth_idx], texture(texSSAOLinear, halfUV).r, s);
+    _ssaoOut = mix(nearestAO, texture(texSSAOLinear, halfUV).r, s);
 }

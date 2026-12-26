@@ -1456,7 +1456,6 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
         return FrustumCollision::FRUSTUM_IN;
     }
 
-    // The bounds are in view space; stateCullNode() picks the view
     if ( const RenderingComponent* rendering = get<RenderingComponent>(); rendering != nullptr && rendering->viewAttachment().attached() )
     {
         return FrustumCollision::FRUSTUM_IN;

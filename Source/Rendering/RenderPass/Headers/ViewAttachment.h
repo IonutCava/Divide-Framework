@@ -44,14 +44,10 @@ namespace Divide
     {
         static constexpr PlayerIndex NO_PLAYER = U8_MAX;
 
-        /// A pose in the view, applied on top of the node's transform. Animate a held object with it rather than with the
-        /// transform: it takes effect in the next rendered frame and touches no bounds, shadows or spatial data.
-        quatf _poseOrientation{};
+        quatf _poseOrientation{};         // In the view, on top of the node's transform; touches no bounds or shadows
         float3 _poseTranslation{ 0.f };
-        /// Shrinks the node about the eye. The image stays the same, but the node stays clear of nearby geometry.
-        F32 _scale = 0.25f;
-        /// The node's own vertical field of view in degrees, or 0 for the view's
-        F32 _verticalFoV = 0.f;
+        F32 _scale = 0.25f;               // Shrinks the node about the eye, which keeps it clear of nearby geometry
+        F32 _verticalFoV = 0.f;           // In degrees, or 0 for the view's
         PlayerIndex _player = NO_PLAYER;
 
         [[nodiscard]] bool attached() const noexcept { return _player != NO_PLAYER; }

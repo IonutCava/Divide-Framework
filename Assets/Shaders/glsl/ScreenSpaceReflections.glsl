@@ -321,7 +321,6 @@ void main() {
         dvd_MaterialDebugFlag == DEBUG_SSR_BLEND)
     {
         const float depth = textureLod(texDepth, VAR._texCoord, 0.f).r;
-        // View-attached nodes, such as a first-person weapon, reflect the environment probes only
         if (!IS_SKY_DEPTH(depth) && !IsViewAttached(depth, projectionMatrix)) {
             const vec3 dataIn = textureLod(texNormal, VAR._texCoord, 0.f).rgb;
             const float roughness = dataIn.b;
