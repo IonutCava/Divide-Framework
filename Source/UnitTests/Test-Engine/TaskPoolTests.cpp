@@ -632,11 +632,11 @@ namespace Divide
             }
             group.wait();
         }
-        // A worker parks between tasks, so one that was already dequeuing when the limit dropped may run one task
+        // Even a worker that was asleep when the limit dropped leaves these tasks to the others
         for ( U32 worker = 1u; worker < threadCount; ++worker )
         {
             INFO( "worker=" << worker );
-            CHECK( std::ranges::count( ranOn, workerIds[worker] ) <= 1 );
+            CHECK( std::ranges::count( ranOn, workerIds[worker] ) == 0 );
         }
         for ( const std::thread::id& id : ranOn )
         {
@@ -694,6 +694,121 @@ namespace Divide
         pool.activeWorkerLimit( 1u );
         pool.shutdown();
         CHECK( pool.threads().empty() );
+    }
+
+    TEST_CASE( "Sleeping workers wake for work of any priority", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        using Clock = std::chrono::steady_clock;
+
+        TaskPool pool{ "Wake up" };
+        REQUIRE( pool.init( 2u ) );
+
+        for ( const TaskPriority priority : { TaskPriority::HIGH, TaskPriority::DONT_CARE, TaskPriority::DONT_CARE_NO_IDLE } )
+        {
+            INFO( "priority=" << to_base( priority ) );
+            std::array<Clock::duration, 15u> delays{};
+            for ( Clock::duration& delay : delays )
+            {
+                // Long enough for both workers to stop spinning and sleep
+                std::this_thread::sleep_for( std::chrono::milliseconds( 5 ) );
+
+                std::atomic_bool finished{ false };
+                const Clock::time_point submitted = Clock::now();
+                pool.enqueue( *CreateTask( [&delay, &finished, submitted]( const Task& )
+                {
+                    delay = Clock::now() - submitted;
+                    finished.store( true );
+                } ), priority );
+                while ( !finished.load() )
+                {
+                    std::this_thread::yield();
+                }
+            }
+
+            // Each task must wake a worker, not wait for its sleep to run out
+            std::ranges::sort( delays );
+            CHECK( delays[delays.size() / 2u] < std::chrono::milliseconds( Config::TASK_WORKER_IDLE_WAIT_MS ) / 4 );
+        }
+
+        pool.shutdown();
+    }
+
+    TEST_CASE( "Idle checks of an empty pool return without waiting", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "Idle checks" };
+        REQUIRE( pool.init( 1u ) );
+
+        constexpr U32 checkCount = 64u;
+        const auto start = std::chrono::steady_clock::now();
+        for ( U32 i = 0u; i < checkCount; ++i )
+        {
+            CHECK_FALSE( pool.threadWaiting() );
+        }
+        CHECK( std::chrono::steady_clock::now() - start < std::chrono::milliseconds( Config::TASK_WORKER_IDLE_WAIT_MS ) );
+
+        pool.shutdown();
+    }
+
+    TEST_CASE( "A restarted pool runs exactly the work it is given", "[threading]" )
+    {
+        platformInitRunListener::PlatformInit();
+        TaskPool pool{ "Restart" };
+        const U32 totalStates = pool.freeParallelForStateCount();
+
+        for ( const size_t threadCount : { 4u, 1u, 3u } )
+        {
+            INFO( "threads=" << threadCount );
+            REQUIRE( pool.init( threadCount ) );
+            // The last shutdown left finished helpers queued, and each keeps its state referenced until it is taken.
+            // A signal left without a task would make this look for that task forever.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+            while ( pool.threadWaiting() || ( pool.freeParallelForStateCount() != totalStates && std::chrono::steady_clock::now() < deadline ) )
+            {
+                std::this_thread::yield();
+            }
+            CHECK( pool.freeParallelForStateCount() == totalStates );
+
+            // Hold every worker so the helpers stay queued after their Parallel_For returns
+            std::atomic_size_t held{ 0u };
+            std::atomic_bool release{ false };
+            for ( size_t i = 0u; i < threadCount; ++i )
+            {
+                pool.enqueue( *CreateTask( [&held, &release]( const Task& )
+                {
+                    held.fetch_add( 1u );
+                    while ( !release.load() )
+                    {
+                        std::this_thread::yield();
+                    }
+                } ), TaskPriority::DONT_CARE_NO_IDLE );
+            }
+            while ( held.load() < threadCount )
+            {
+                std::this_thread::yield();
+            }
+
+            std::atomic_uint visits{ 0u };
+            ParallelForDescriptor descriptor{};
+            descriptor._iterCount = 64u;
+            descriptor._partitionSize = 8u;
+            descriptor._priority = TaskPriority::DONT_CARE_NO_IDLE;
+            constexpr U32 loopCount = 64u;
+            for ( U32 i = 0u; i < loopCount; ++i )
+            {
+                Parallel_For( pool, descriptor, [&visits]( const U32 start, const U32 end )
+                {
+                    visits.fetch_add( end - start );
+                } );
+            }
+            CHECK( visits.load() == descriptor._iterCount * loopCount );
+
+            // Leave one worker running, so most helpers are still queued when the pool stops
+            pool.activeWorkerLimit( 1u );
+            release.store( true );
+            pool.shutdown();
+        }
     }
 
     TEST_CASE( "Asset-loader worker configuration round trips", "[threading][configuration]" )
