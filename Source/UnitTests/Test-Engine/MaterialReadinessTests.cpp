@@ -1975,6 +1975,27 @@ namespace Divide
         CHECK_FALSE( saved.root().child( "Material" ).child( "RenderStateEdits" ).valid() );
     }
 
+    TEST_CASE( "A render state set by hand outlives a time when the material computes the same value", "[materials][render_state]" )
+    {
+        constexpr RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-same-value-test" } };
+        RenderStateBlock state = material.getOrCreateRenderStateBlock( colourPass );
+        REQUIRE( state._cullMode == CullMode::BACK );
+        state._cullMode = CullMode::NONE;
+        material.setRenderStateBlock( state, colourPass._stage, colourPass._passType, colourPass._variant );
+
+        material.properties().doubleSided( true );
+        material.clearRenderStates();
+        state = material.getOrCreateRenderStateBlock( colourPass );
+        state._fillMode = FillMode::WIREFRAME;
+        material.setRenderStateBlock( state, colourPass._stage, colourPass._passType, colourPass._variant );
+
+        material.properties().doubleSided( false );
+        material.clearRenderStates();
+        CHECK( material.getOrCreateRenderStateBlock( colourPass )._cullMode == CullMode::NONE );
+        CHECK( material.getOrCreateRenderStateBlock( colourPass )._fillMode == FillMode::WIREFRAME );
+    }
+
     TEST_CASE( "Only render states set by hand are saved", "[materials][render_state][xml]" )
     {
         constexpr RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };

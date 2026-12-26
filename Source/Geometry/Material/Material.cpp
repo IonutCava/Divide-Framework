@@ -1711,8 +1711,16 @@ namespace Divide
                     }
 
                     const RenderStagePass stagePass{ ._stage = crtStage, ._passType = crtPass, ._variant = crtVariant };
-                    erase_if( _renderStateEdits, [stagePass]( const RenderStateEdit& edit ) noexcept { return edit._stagePass == stagePass; } );
-                    if ( const U32 fields = ChangedFields( renderStateBlock, computeRenderState( stagePass ) ); fields != 0u )
+                    const U32 changed = ChangedFields( renderStateBlock, getOrCreateRenderStateBlock( stagePass ) );
+                    U32 fields = changed & ChangedFields( renderStateBlock, computeRenderState( stagePass ) );
+                    erase_if( _renderStateEdits, [stagePass, changed, &fields]( const RenderStateEdit& edit ) noexcept
+                    {
+                        const bool samePass = edit._stagePass == stagePass;
+                        // An earlier edit stays even while the computed state happens to have the same value
+                        fields |= samePass ? edit._fields & ~changed : 0u;
+                        return samePass;
+                    } );
+                    if ( fields != 0u )
                     {
                         _renderStateEdits.push_back( { renderStateBlock, fields, stagePass } );
                     }
@@ -2388,7 +2396,8 @@ namespace Divide
             edit._fields = LoadFromXML( editNode, edit._block );
             if ( edit._stagePass._stage != RenderStage::COUNT &&
                  edit._stagePass._passType != RenderPassType::COUNT &&
-                 variant < to_U8( RenderStagePass::VariantType::COUNT ) )
+                 variant < to_U8( RenderStagePass::VariantType::COUNT ) &&
+                 edit._fields != 0u )
             {
                 _renderStateEdits.push_back( edit );
             }

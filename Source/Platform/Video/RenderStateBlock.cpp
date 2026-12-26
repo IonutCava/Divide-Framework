@@ -153,11 +153,30 @@ namespace
     }
 
     template<XML::ScalarValue T>
-    void WriteField( const XML::Node& node, const T value ) { node.setValue( value ); }
-    void WriteField( const XML::Node& node, const ComparisonFunction value ) { node.setText( TypeUtil::ComparisonFunctionToString( value ) ); }
-    void WriteField( const XML::Node& node, const StencilOperation value ) { node.setText( TypeUtil::StencilOperationToString( value ) ); }
-    void WriteField( const XML::Node& node, const CullMode value ) { node.setText( TypeUtil::CullModeToString( value ) ); }
-    void WriteField( const XML::Node& node, const FillMode value ) { node.setText( TypeUtil::FillModeToString( value ) ); }
+    void WriteField( const XML::Node& node, const T value )
+    {
+        node.setValue( value );
+    }
+
+    void WriteField( const XML::Node& node, const ComparisonFunction value )
+    {
+        node.setText( TypeUtil::ComparisonFunctionToString( value ) );
+    }
+
+    void WriteField( const XML::Node& node, const StencilOperation value )
+    {
+        node.setText( TypeUtil::StencilOperationToString( value ) );
+    }
+
+    void WriteField( const XML::Node& node, const CullMode value )
+    {
+        node.setText( TypeUtil::CullModeToString( value ) );
+    }
+
+    void WriteField( const XML::Node& node, const FillMode value )
+    {
+        node.setText( TypeUtil::FillModeToString( value ) );
+    }
 
     /// Keeps the old value when the file holds an unknown name
     template<typename T>
@@ -188,15 +207,31 @@ namespace
         return value.has_value();
     }
 
-    [[nodiscard]] bool ReadField( const XML::Node& node, ComparisonFunction& valueInOut ) { return AssignKnown( TypeUtil::StringToComparisonFunction( string{ node.text() }.c_str() ), valueInOut ); }
-    [[nodiscard]] bool ReadField( const XML::Node& node, StencilOperation& valueInOut ) { return AssignKnown( TypeUtil::StringToStencilOperation( string{ node.text() }.c_str() ), valueInOut ); }
-    [[nodiscard]] bool ReadField( const XML::Node& node, CullMode& valueInOut ) { return AssignKnown( TypeUtil::StringToCullMode( string{ node.text() }.c_str() ), valueInOut ); }
-    [[nodiscard]] bool ReadField( const XML::Node& node, FillMode& valueInOut ) { return AssignKnown( TypeUtil::StringToFillMode( string{ node.text() }.c_str() ), valueInOut ); }
+    [[nodiscard]] bool ReadField( const XML::Node& node, ComparisonFunction& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToComparisonFunction( string{ node.text() }.c_str() ), valueInOut );
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, StencilOperation& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToStencilOperation( string{ node.text() }.c_str() ), valueInOut );
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, CullMode& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToCullMode( string{ node.text() }.c_str() ), valueInOut );
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, FillMode& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToFillMode( string{ node.text() }.c_str() ), valueInOut );
+    }
 }
 
 U32 ChangedFields( const RenderStateBlock& lhs, const RenderStateBlock& rhs ) noexcept
 {
-    U32 ret = 0u, bit = 1u;
+    U32 ret = 0u;
+    U32 bit = 1u;
     ForEachField( [&lhs, &rhs, &ret, &bit]( const char*, const auto field )
     {
         ret |= lhs.*field == rhs.*field ? 0u : bit;
@@ -233,7 +268,8 @@ void SaveToXML( const RenderStateBlock& block, const XML::Node& node, const U32 
 
 U32 LoadFromXML( const XML::Node& node, RenderStateBlock& blockInOut )
 {
-    U32 ret = 0u, bit = 1u;
+    U32 ret = 0u;
+    U32 bit = 1u;
     ForEachField( [&node, &blockInOut, &ret, &bit]( const char* name, const auto field )
     {
         const XML::Node child = node.child( name );
