@@ -21,6 +21,20 @@ namespace Divide
         template<typename Getter, typename Setter>
         Access( Getter, Setter ) -> Access<Getter, Setter>;
 
+        [[nodiscard]] auto DielectricSpecularAccess( const auto field )
+        {
+            return Access
+            {
+                [field]( const Properties& p ) { return p.dielectricSpecular().*field; },
+                [field]( Properties& p, const auto& value )
+                {
+                    MaterialExtensions::DielectricSpecular specular = p.dielectricSpecular();
+                    specular.*field = value;
+                    p.dielectricSpecular( specular );
+                }
+            };
+        }
+
         template<typename Function>
         void ForEachSetting( Function&& function )
         {
@@ -32,7 +46,6 @@ namespace Divide
             function( AMBIENT,                 []( auto& p, const auto&... value ) { return p.ambient( value... ); } );
             function( SPECULAR,                []( auto& p, const auto&... value ) { return p.specular( value... ); } );
             function( SPECULAR_GLOSSINESS,     []( auto& p, const auto&... value ) { return p.specGloss( value... ); } );
-            function( DIELECTRIC_SPECULAR,     []( auto& p, const auto&... value ) { return p.dielectricSpecular( value... ); } );
             function( METALLIC,                []( auto& p, const auto&... value ) { return p.metallic( value... ); } );
             function( ROUGHNESS,               []( auto& p, const auto&... value ) { return p.roughness( value... ); } );
             function( OCCLUSION,               []( auto& p, const auto&... value ) { return p.occlusion( value... ); } );
@@ -49,6 +62,9 @@ namespace Divide
             function( REFLECTOR_TYPE,          []( auto& p, const auto&... value ) { return p.reflectorType( value... ); } );
             function( REFRACTOR_TYPE,          []( auto& p, const auto&... value ) { return p.refractorType( value... ); } );
 
+            function( SPECULAR_FACTOR, DielectricSpecularAccess( &MaterialExtensions::DielectricSpecular::_factor ) );
+            function( IOR,             DielectricSpecularAccess( &MaterialExtensions::DielectricSpecular::_ior ) );
+            function( SPECULAR_TINT,   DielectricSpecularAccess( &MaterialExtensions::DielectricSpecular::_colour ) );
             function( TRANSPARENCY, Access{
                 []( const Properties& p ) { return p.overrides().transparencyEnabled(); },
                 []( Properties& p, const bool value ) { p.toggleTransparency( value ); } } );
