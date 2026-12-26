@@ -119,7 +119,9 @@ class SceneRenderState : public SceneComponent {
         RENDER_WIREFRAME = toBit(7),
         SELECTION_GIZMO = toBit(8),
         ALL_GIZMOS = toBit(9),
-        COUNT = 9
+        /// Show/hide the shapes that physics uses
+        RENDER_COLLIDERS = toBit(10),
+        COUNT = 10
     };
 
     explicit SceneRenderState(Scene& parentScene) noexcept;
@@ -164,6 +166,24 @@ struct MoveDirectionRequest
     U8 _speedPercentage = 0u; ///< 0...255 maps to 0...100%
     MoveDirection _direction = MoveDirection::NONE;
 };
+
+/// The request for an analogue axis. Movement starts outside the dead zone, and an axis at either end is full speed.
+[[nodiscard]] constexpr MoveDirectionRequest AxisMoveRequest( const I16 value, const I16 deadZone, const MoveDirection positiveDirection ) noexcept
+{
+    // The lowest value has no positive counterpart, so measure in 32 bits
+    const I32 magnitude = std::min<I32>( value < 0 ? -static_cast<I32>(value) : value, I16_MAX );
+    if ( magnitude <= deadZone )
+    {
+        return { ._speedPercentage = 255u, ._direction = MoveDirection::NONE };
+    }
+
+    const bool positive = (value > 0) == (positiveDirection == MoveDirection::POSITIVE);
+    return
+    {
+        ._speedPercentage = static_cast<U8>(magnitude * 255 / I16_MAX),
+        ._direction = positive ? MoveDirection::POSITIVE : MoveDirection::NEGATIVE
+    };
+}
 
 struct MovementStack
 {
@@ -257,6 +277,7 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
     PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
+    PROPERTY_RW(bool, physicsPlayToolsEnabled, false); ///< Editor builds only
 
 protected:
     SceneRenderState _renderState;

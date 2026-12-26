@@ -74,10 +74,40 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     return name;
 }
 
+TerrainHeightSample TerrainHeightSampleAt( const F32 coordinate, const U32 sampleCount ) noexcept
+{
+    DIVIDE_ASSERT( sampleCount > 1u );
+    const F32 position = std::clamp( coordinate * to_F32( sampleCount ) - 0.5f, 0.f, to_F32( sampleCount - 1u ) );
+    const U32 first    = std::min( to_U32( position ), sampleCount - 2u );
+    return TerrainHeightSample{ ._first = first, ._blend = position - to_F32( first ) };
+}
+
 U32 TerrainDecodedRawSampleIndex( const U32 width, const U32 height, const U32 terrainWidth, const U32 terrainHeight, const bool flipHeight ) noexcept
 {
     const U32 coordY = flipHeight ? (terrainHeight - 1u - height) : height;
     return to_U32( TER_COORD( width, coordY, terrainWidth ) );
+}
+
+void TerrainComputeNormalRows( const std::span<VertexBuffer::Vertex> vertices,
+                               const U32 terrainWidth,
+                               const U32 terrainHeight,
+                               const U32 firstRow,
+                               const U32 lastRow ) noexcept
+{
+    constexpr U32 reach = TERRAIN_NORMAL_SAMPLE_REACH;
+    const U32 rowEnd = std::min( lastRow, terrainHeight > reach ? terrainHeight - reach : 0u );
+    for ( U32 j = std::max( firstRow, reach ); j < rowEnd; ++j )
+    {
+        for ( U32 i = reach; i + reach < terrainWidth; ++i )
+        {
+            const float3 vU = vertices[TER_COORD( i + reach, j, terrainWidth )]._position - vertices[TER_COORD( i - reach, j, terrainWidth )]._position;
+            const float3 vV = vertices[TER_COORD( i, j + reach, terrainWidth )]._position - vertices[TER_COORD( i, j - reach, terrainWidth )]._position;
+
+            VertexBuffer::Vertex& vert = vertices[TER_COORD( i, j, terrainWidth )];
+            vert._normal  = Util::PACK_VEC3( Normalized( Cross( vV, vU ) ) );
+            vert._tangent = Util::PACK_VEC3( Normalized( -vU ) );
+        }
+    }
 }
 
 TerrainRawSampleLoad ReadTerrainRawSamples( std::istream& stream, const I64 expectedBytes )
@@ -134,7 +164,7 @@ TerrainCollisionRawUpdate LoadTerrainCollisionRaw( std::istream* const openedStr
 
 namespace
 {
-    constexpr U16 BYTE_BUFFER_VERSION = 3u;
+    constexpr U16 BYTE_BUFFER_VERSION = 4u;
 
     ResourcePath ClimatesLocation( U8 textureQuality )
     {
@@ -145,27 +175,10 @@ namespace
                  : Paths::g_climatesLowResLocation);
     }
 
-    std::pair<U8, bool> FindOrInsert( const U8 textureQuality, vector<ResourcePath>& container, const ResourcePath& texture, string materialName )
+    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const string& texture )
     {
-
-        if ( !fileExists( (ClimatesLocation( textureQuality ) / materialName / texture) ) )
-        {
-            materialName = "std_default";
-        }
-
-        const ResourcePath item = ResourcePath{ materialName } / texture;
-
-        const auto* const it = eastl::find( eastl::cbegin( container ),
-                                            eastl::cend( container ),
-                                            item );
-
-        if ( it != eastl::cend( container ) )
-        {
-            return std::make_pair( to_U8( eastl::distance( eastl::cbegin( container ), it ) ), false );
-        }
-
-        container.push_back( item );
-        return std::make_pair( to_U8( container.size() - 1 ), true );
+        const bool exists = fileExists( ClimatesLocation( textureQuality ) / materialName / texture );
+        return ResourcePath{ exists ? materialName : "std_default" } / texture;
     }
 
     vector<U16> CreateTileQuadListIB()
@@ -253,16 +266,8 @@ bool Terrain::load( PlatformContext& context )
 
     //temp data
     string layerOffsetStr;
-    string currentMaterial;
 
     U8 layerCount = _descriptor._textureLayers;
-
-    const vector<std::pair<string, TerrainTextureChannel>> channels = {
-        {"red", TerrainTextureChannel::TEXTURE_RED_CHANNEL},
-        {"green", TerrainTextureChannel::TEXTURE_GREEN_CHANNEL},
-        {"blue", TerrainTextureChannel::TEXTURE_BLUE_CHANNEL},
-        {"alpha", TerrainTextureChannel::TEXTURE_ALPHA_CHANNEL}
-    };
 
     vector<ResourcePath> textures[to_base( TextureUsageType::COUNT)] = {};
     vector<string> splatTextures = {};
@@ -277,19 +282,12 @@ bool Terrain::load( PlatformContext& context )
         splatTextures.push_back(GetVariable( _descriptor, "blendMap" + layerOffsetStr));
     }
 
-    for (U8 i = 0u; i < layerCount; ++i) {
-        layerOffsetStr = Util::to_string(i);
-        for (const auto& [channelName, channel] : channels) {
-            currentMaterial = GetVariable( _descriptor, channelName + layerOffsetStr + "_mat");
-            if (currentMaterial.empty()) {
-                continue;
-            }
-
-            for (U8 k = 0u; k < to_base( TextureUsageType::COUNT); ++k)
-            {
-                const string textureName = Util::StringFormat( "{}.{}", textureNames[k], k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg" );
-                FindOrInsert(textureQuality, textures[k], ResourcePath{ textureName }, currentMaterial);
-            }
+    for ( const string& material : TerrainSliceMaterials( _descriptor ) )
+    {
+        for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
+        {
+            const char* const extension = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
+            textures[k].push_back( LayerTexture( textureQuality, material, Util::StringFormat( "{}.{}", textureNames[k], extension ) ) );
         }
     }
 
@@ -482,14 +480,9 @@ bool Terrain::load( PlatformContext& context )
 
     const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
-    Handle<Texture> albedoTileHandle = terrainMaterial->getTexture(TextureSlot::UNIT0);
-    ResourcePtr<Texture> albedoTile = Get(albedoTileHandle);
-
-    WAIT_FOR_CONDITION(albedoTile->getState() == ResourceState::RES_LOADED);
-    const U16 tileMapSize = albedoTile->width();
 
     terrainMaterial->addShaderDefine("ENABLE_TBN");
-    terrainMaterial->addShaderDefine("TEXTURE_TILE_SIZE " + Util::to_string(tileMapSize));
+    terrainMaterial->addShaderDefine("TEXTURE_TILE_SIZE " + Util::to_string(Config::Terrain::TEXTURE_TILE_REPEATS));
     terrainMaterial->addShaderDefine("TERRAIN_HEIGHT_OFFSET " + Util::to_string(altitudeRange.x));
     terrainMaterial->addShaderDefine("WORLD_SCALE_X " + Util::to_string(WorldScale.width));
     terrainMaterial->addShaderDefine("WORLD_SCALE_Y " + Util::to_string(altitudeRange.y - altitudeRange.x));
@@ -504,6 +497,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine("REDUCE_TEXTURE_TILE_ARTIFACT");
     }
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
+    terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
 
     if (!terrainMaterial->properties().receivesShadows())
     {
@@ -642,10 +636,11 @@ bool Terrain::load( PlatformContext& context )
     });
     
     terrainMaterial->computeRenderStateCBK([]([[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut ) {
-        const bool isReflectionPass = stagePass._stage == RenderStage::REFLECTION;
+        const bool isCubeReflectionPass = stagePass._stage == RenderStage::REFLECTION &&
+                                          stagePass._variant == static_cast<RenderStagePass::VariantType>( ReflectorType::CUBE );
 
         blockInOut._tessControlPoints = 4;
-        blockInOut._cullMode = isReflectionPass ? CullMode::FRONT : CullMode::BACK;
+        blockInOut._cullMode = isCubeReflectionPass ? CullMode::FRONT : CullMode::BACK;
         blockInOut._zFunc = IsDepthPass(stagePass) ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL;
     });
 
@@ -822,33 +817,10 @@ bool Terrain::loadResources( PlatformContext& context )
             }
         });
 
-        constexpr U32 offset = 2;
-        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [&](const U32 start, const U32 end)
+        constexpr U32 offset = TERRAIN_NORMAL_SAMPLE_REACH;
+        Parallel_For(context.taskPool(TaskPoolType::HIGH_PRIORITY), descriptor, [this, terrainWidth, terrainHeight](const U32 start, const U32 end)
         {
-            for ( U32 j = start; j > offset && j < end && j < terrainHeight - offset; ++j )
-            {
-                for ( U32 i = offset; i < terrainWidth - offset; ++i )
-                {
-                    float3 vU, vV, vUV;
-
-                    vU.set( _physicsVerts[TER_COORD( i + offset, j + 0, terrainWidth )]._position -
-                            _physicsVerts[TER_COORD( i - offset, j + 0, terrainWidth )]._position );
-                    vV.set( _physicsVerts[TER_COORD( i + 0, j + offset, terrainWidth )]._position -
-                            _physicsVerts[TER_COORD( i + 0, j - offset, terrainWidth )]._position );
-
-                    vUV.cross( vV, vU );
-                    vUV.normalize();
-                    vU = -vU;
-                    vU.normalize();
-
-                    {
-                        const I32 idx = TER_COORD( i, j, terrainWidth );
-                        VertexBuffer::Vertex& vert = _physicsVerts[idx];
-                        vert._normal = Util::PACK_VEC3( vUV );
-                        vert._tangent = Util::PACK_VEC3( vU );
-                    }
-                }
-            }
+            TerrainComputeNormalRows( _physicsVerts, terrainWidth, terrainHeight, start, end );
         });
 
         for ( U32 j = 0u; j < offset; ++j )
@@ -992,17 +964,14 @@ void Terrain::createVegetation( PlatformContext& context )
 
     const auto treeMap = GetVariable( _descriptor, "treeMap" );
 
-    ImageTools::ImportOptions options{};
-    options._alphaChannelTransparency = false;
-    options._isNormalMap = false;
     for ( const GrassMapEntry& grassMap : _descriptor._grassMaps )
     {
         GrassMapLayer& layer = vegDetails.grassMaps.emplace_back();
         layer._image = std::make_shared<ImageTools::ImageData>();
         layer._channelMask = grassMap._channelMask;
-        DIVIDE_EXPECTED_CALL( layer._image->loadFromFile( context, false, 0, 0, terrainLocation, grassMap._file.c_str(), options ) );
+        DIVIDE_EXPECTED_CALL( layer._image->loadDataMap( context, terrainLocation, grassMap._file ) );
     }
-    DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadFromFile( context, false, 0, 0, terrainLocation, treeMap, options ) );
+    DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadDataMap( context, terrainLocation, treeMap ) );
 
     {
         LockGuard<Mutex> lock( _vegetationLock );
@@ -1209,6 +1178,7 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
     SceneGraphNodeDescriptor vegetationParentNode;
     vegetationParentNode._serialize = false;
+    vegetationParentNode._persistOnReset = true;
     vegetationParentNode._name = "Vegetation";
     vegetationParentNode._usageContext = NodeUsageContext::NODE_STATIC;
     vegetationParentNode._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
@@ -1219,6 +1189,7 @@ void Terrain::postLoad(SceneGraphNode* sgn)
 
     SceneGraphNodeDescriptor vegetationNodeDescriptor;
     vegetationNodeDescriptor._serialize = false;
+    vegetationNodeDescriptor._persistOnReset = true;
     vegetationNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
     vegetationNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
                                               to_base( ComponentType::BOUNDS ) |
@@ -1502,17 +1473,10 @@ Terrain::Vert Terrain::getSmoothVert(const F32 x_clampf, const F32 z_clampf) con
     const float3& bbMin = _boundingBox._min;
     const float3& bbMax = _boundingBox._max;
 
-    const float2 posF(x_clampf * dim.width,    z_clampf * dim.height);
-          int2 posI(to_I32(posF.width),      to_I32(posF.height));
-    const float2 posD(posF.width - posI.width, posF.height - posI.height);
-
-    if (posI.width >= to_I32(dim.width) - 1) {
-        posI.width = dim.width - 2;
-    }
-
-    if (posI.height >= to_I32(dim.height) - 1) {
-        posI.height = dim.height - 2;
-    }
+    const auto [column, columnBlend] = TerrainHeightSampleAt( x_clampf, dim.width );
+    const auto [row, rowBlend]       = TerrainHeightSampleAt( z_clampf, dim.height );
+    const int2 posI( to_I32( column ), to_I32( row ) );
+    const float2 posD( columnBlend, rowBlend );
 
     DIVIDE_ASSERT(posI.width  >= 0 && posI.width  < to_I32(dim.width)  - 1 &&
            posI.height >= 0 && posI.height < to_I32(dim.height) - 1);
