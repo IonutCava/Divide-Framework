@@ -65,7 +65,6 @@ class SceneEnvironmentProbePool;
 class EnvironmentProbeComponent;
 
 struct RenderBinItem;
-struct Configuration;
 
 enum class NodeUsageContext : U8;
 
@@ -260,8 +259,9 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] inline const NodeDrawCommands& drawCommands() const noexcept { return _drawCommands; }
 
-    inline void setReflectionCallback(const RenderCallback& cbk) { _reflectionCallback = cbk; }
-    inline void setRefractionCallback(const RenderCallback& cbk) { _refractionCallback = cbk; }
+    /// An empty callback stops the node from drawing that view
+    void setReflectionCallback(const RenderCallback& cbk);
+    void setRefractionCallback(const RenderCallback& cbk);
 
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;
@@ -278,7 +278,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void drawSkeleton();
     
     PROPERTY_R(bool, showAxis, false);
-    PROPERTY_R(bool, receiveShadows, false);
     PROPERTY_RW(bool, primitiveRestartRequired, false);
     PROPERTY_RW(bool, occlusionCull, true);
     PROPERTY_RW(F32, dataFlag, 1.0f);
@@ -347,7 +346,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
    protected:
     GFXDevice& _gfxContext;
-    const Configuration& _config;
     const SceneNodeType _nodeType;
 
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
