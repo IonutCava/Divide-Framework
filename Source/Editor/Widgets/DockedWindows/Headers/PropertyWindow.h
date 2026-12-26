@@ -44,6 +44,7 @@ class Texture;
 class Material;
 class SceneGraphNode;
 class TransformComponent;
+class EnvironmentProbeComponent;
 
 struct Selections;
 struct EditorComponentField;
@@ -65,6 +66,7 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
         [[nodiscard]] bool drawCamera( Camera* cam);
 
         [[nodiscard]] const Selections& selections() const;
+        void drawLightProbeInfo(const EnvironmentProbeComponent& volume) const;
         [[nodiscard]] SceneGraphNode* node(I64 guid) const;
 
         //return true if the field has been modified

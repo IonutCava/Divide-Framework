@@ -23,6 +23,8 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/GlobalIllumination/Headers/VolumeGI.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
@@ -33,7 +35,9 @@
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
+#include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Systems/Headers/ECSManager.h"
 
 #include "ECS/Systems/Headers/AnimationSystem.h"
@@ -656,6 +660,11 @@ namespace Divide
             {
                 spawnDebugObject( _debugObject, modifierPressed );
                 _debugObject = DebugObject::COUNT;
+            }
+            if ( _newLightingVolume )
+            {
+                createLightingVolume();
+                _newLightingVolume = false;
             }
         }
 
@@ -1678,6 +1687,14 @@ namespace Divide
                 }
                 ImGui::EndMenu();
             }
+            if ( ImGui::MenuItem( "New Lighting Volume", nullptr, false, canCreate ) )
+            {
+                _newLightingVolume = true;
+            }
+            if ( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "A box with its own indirect light. Fits the selected objects, if there are any." );
+            }
             if ( ImGui::BeginMenu( "Debug Objects", canCreate ) )
             {
                 if ( ImGui::MenuItem( "Sponza" ) )
@@ -1860,6 +1877,22 @@ namespace Divide
                         pool.toggleLightType( type, state );
                     }
                 }
+                ImGui::EndMenu();
+            }
+
+            if ( ImGui::BeginMenu( "Global Illumination" ) )
+            {
+                VolumeGI& volumeGI = _context.gfx().getRenderer().volumeGI();
+                const auto viewEntry = [&volumeGI]( const char* name, const VolumeGI::DebugView view )
+                {
+                    if ( ImGui::MenuItem( name, "", volumeGI.debugView() == view, volumeGI.probeBuffer() != nullptr ) )
+                    {
+                        volumeGI.debugView( view );
+                    }
+                };
+                viewEntry( "Normal View", VolumeGI::DebugView::NONE );
+                viewEntry( "What the Probes See", VolumeGI::DebugView::WORLD );
+                viewEntry( "Light in the Probes", VolumeGI::DebugView::PROBES );
                 ImGui::EndMenu();
             }
 
@@ -2173,6 +2206,59 @@ namespace Divide
             ImGui::Text( "Copyright(c) 2009 Ionut Cava" );
             ImGui::EndMenu();
         }
+    }
+
+    void MenuBar::createLightingVolume() const
+    {
+        constexpr F32 MARGIN = 0.5f; // Metres
+        constexpr F32 SPAWN_DISTANCE = 10.f; // Metres
+
+        ProjectManager& projectManager = *_context.kernel().projectManager();
+        Scene& scene = *projectManager.activeProject()->getActiveScene();
+        SceneGraph& graph = *scene.sceneGraph();
+
+        BoundingBox bounds{};
+        bounds.reset();
+        bool fitsSelection = false;
+        const Selections& selections = scene.getCurrentSelection();
+        for ( U8 i = 0u; i < selections._selectionCount; ++i )
+        {
+            const SceneGraphNode* node = graph.findNode( selections._selections[i] );
+            const BoundsComponent* nodeBounds = node != nullptr ? node->get<BoundsComponent>() : nullptr;
+            if ( nodeBounds != nullptr && !node->HasComponents( ComponentType::ENVIRONMENT_PROBE ) )
+            {
+                bounds.add( nodeBounds->getBoundingBox() );
+                fitsSelection = true;
+            }
+        }
+
+        SceneGraphNodeDescriptor descriptor;
+        for ( U32 i = 1u; descriptor._name.empty() || graph.findNode( Str<128>( descriptor._name.c_str() ) ) != nullptr; ++i )
+        {
+            Util::StringFormatTo( descriptor._name, "Lighting Volume {}", i );
+        }
+        descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ descriptor._name } ) );
+        descriptor._usageContext = NodeUsageContext::NODE_STATIC;
+        descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::ENVIRONMENT_PROBE );
+        SceneGraphNode* node = graph.getRoot()->addChildNode( descriptor );
+        node->get<BoundsComponent>()->collisionsEnabled( false );
+
+        if ( fitsSelection )
+        {
+            node->get<TransformComponent>()->setPosition( bounds.getCenter() );
+            node->get<EnvironmentProbeComponent>()->size( bounds.getExtent() + float3( 2.f * MARGIN ) );
+        }
+        else
+        {
+            const CameraSnapshot& camera = Attorney::EditorMenuBar::editorCamera( _context.editor() ).snapshot();
+            node->get<TransformComponent>()->setPosition( camera._eye + camera._orientation * WORLD_Z_NEG_AXIS * SPAWN_DISTANCE );
+        }
+
+        if ( projectManager.resetSelection( 0u, false ) )
+        {
+            projectManager.setSelected( 0u, { node }, false );
+        }
+        Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
     }
 
     void MenuBar::spawnDebugObject( const DebugObject object, const bool modifierPressed ) const

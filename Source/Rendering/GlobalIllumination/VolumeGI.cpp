@@ -138,6 +138,31 @@ namespace Divide
                                      ( 1u << to_base( PerPassSlot::VISIBLE_INSTANCE_COUNTS ) ),
                                      _updatePipeline );
 
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            for ( size_t i = 0u; i < _debugShaders.size(); ++i )
+            {
+                const bool world = i == 0u;
+                ShaderProgramDescriptor program{};
+                program._globalDefines.emplace_back( world ? "GI_DEBUG_WORLD" : "GI_DEBUG_PROBES" );
+                for ( const ShaderType type : { ShaderType::VERTEX, ShaderType::FRAGMENT } )
+                {
+                    ShaderModuleDescriptor shaderModule{};
+                    shaderModule._moduleType = type;
+                    shaderModule._sourceFile = "giDebug.glsl";
+                    program._modules.push_back( shaderModule );
+                }
+                _debugShaders[i] = load( world ? "giDebugWorld" : "giDebugProbes", program );
+
+                PipelineDescriptor pipeline{};
+                pipeline._shaderProgramHandle = _debugShaders[i];
+                pipeline._primitiveTopology = PrimitiveTopology::TRIANGLES;
+                pipeline._stateBlock._cullMode = CullMode::NONE;
+                pipeline._perPassBindingMask = world ? 0u : probesMask;
+                _debugPipelines[i]._pipeline = _context.gfx().newPipeline( pipeline );
+            }
+        }
+
         ShaderBufferDescriptor feedback{};
         feedback._name = "GI feedback";
         feedback._usageType = BufferUsageType::UNBOUND_BUFFER;
@@ -161,6 +186,10 @@ namespace Divide
             {
                 volume._job->_cancelled.store( true, std::memory_order_relaxed );
             }
+        }
+        for ( Handle<ShaderProgram>& shader : _debugShaders )
+        {
+            DestroyResource( shader );
         }
         DestroyResource( _updateShader );
         DestroyResource( _skyShader );
@@ -186,6 +215,24 @@ namespace Divide
     VolumeGI::Volume* VolumeGI::findVolume( const I64 guid ) noexcept
     {
         return const_cast<Volume*>( std::as_const( *this ).findVolume( guid ) );
+    }
+
+    VolumeGI::VolumeState VolumeGI::volumeState( const I64 guid ) const noexcept
+    {
+        if ( _quality == GIQuality::OFF )
+        {
+            return VolumeState::OFF;
+        }
+        const Volume* volume = findVolume( guid );
+        if ( volume == nullptr )
+        {
+            return VolumeState::TOO_FAR;
+        }
+        if ( !volume->ready() )
+        {
+            return VolumeState::LOADING;
+        }
+        return volume->_captured && volume->_weight == 1.f ? VolumeState::READY : VolumeState::SETTLING;
     }
 
     void VolumeGI::update( const SceneEnvironmentProbePool& probes, const SceneGraph& graph, const float3& eye )
@@ -790,5 +837,67 @@ namespace Divide
             volume->_captured = true;
             Console::printfn( "Lighting volume: {} probes ready after {} updates", volume->probeCount(), past._step );
         }
+    }
+
+    void VolumeGI::drawDebugView( const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut )
+    {
+        if ( _debugView == DebugView::NONE || _recordCount == 0u )
+        {
+            return;
+        }
+        const bool world = _debugView == DebugView::WORLD;
+
+        GFX::BeginRenderPassCommand pass{};
+        pass._name = "GI Debug";
+        pass._target = RenderTargetNames::SCREEN;
+        pass._descriptor._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = true;
+        pass._descriptor._keepMSAADataAfterResolve = true;
+        if ( world )
+        {
+            pass._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
+            pass._clearDescriptor[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
+        }
+        GFX::EnqueueCommand( bufferInOut, pass );
+        GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = cameraSnapshot;
+        GFX::EnqueueCommand( bufferInOut, _debugPipelines[world ? 0u : 1u] );
+        {
+            auto bind = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+            bind->_usage = DescriptorSetUsage::PER_PASS;
+            Set( AddBinding( *bind, PerPassSlot::GI_PROBES, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE )._data, _probeBuffer.get() );
+        }
+        for ( const Volume& volume : _volumes )
+        {
+            const U32 vertexCount = world ? volume._triangles * 3u : volume.probeCount() * 6u;
+            if ( !volume.ready() || vertexCount == 0u )
+            {
+                continue;
+            }
+            const auto record = std::ranges::find( _records.begin(), _records.begin() + _recordCount, to_I32( volume._firstElement ), []( const LightingVolumeRecord& r ) { return r._cells.w; } );
+            if ( record == _records.begin() + _recordCount )
+            {
+                continue;
+            }
+            if ( world )
+            {
+                auto bind = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+                bind->_usage = DescriptorSetUsage::PER_DRAW;
+                Set( AddBinding( *bind, PerDrawSlot::SSBO_0, ShaderStageVisibility::VERTEX )._data, volume._field.get() );
+            }
+            PushConstantsStruct& constants = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+            constants.data[0]._vec[0] = record->_centre;
+            constants.data[0]._vec[1] = record->_axisX;
+            constants.data[0]._vec[2] = record->_axisY;
+            constants.data[0]._vec[3] = record->_axisZ;
+            for ( U8 i = 0u; i < 4u; ++i )
+            {
+                constants.data[1]._vec[0][i] = std::bit_cast<F32>( record->_cells[i] );
+                constants.data[1]._vec[1][i] = std::bit_cast<F32>( record->_offsets[i] );
+            }
+            constants.data[1]._vec[2].set( _context.config().rendering.postFX.toneMap.manualExposureFactor, 0.f, 0.f, 0.f );
+
+            GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back()._cmd.vertexCount = vertexCount;
+        }
+        GFX::EnqueueCommand<GFX::PopCameraCommand>( bufferInOut );
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
     }
 } // namespace Divide

@@ -958,6 +958,11 @@ namespace Divide
                 return editor.openProject( projectID );
             }
 
+            [[nodiscard]] static const Camera& editorCamera( const Editor& editor ) noexcept
+            {
+                return *editor.editorCamera();
+            }
+
             friend class Divide::MenuBar;
         };
 

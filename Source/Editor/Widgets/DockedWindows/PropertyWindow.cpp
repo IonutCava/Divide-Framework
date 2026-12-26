@@ -23,6 +23,8 @@
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/GlobalIllumination/Headers/VolumeGI.h"
+#include "Rendering/Headers/Renderer.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
@@ -634,12 +636,12 @@ namespace Divide
                     ImGui::Spacing();
                 }
                 const U32 componentMask = sgnNode->componentMask();
-                if ( componentMask & to_base(ComponentType::ENVIRONMENT_PROBE ) )
+                if ( comp->componentType() == ComponentType::ENVIRONMENT_PROBE )
                 {
                     const EnvironmentProbeComponent* probe = sgnNode->get<EnvironmentProbeComponent>();
-                    if ( probe != nullptr )
+                    if ( probe != nullptr && probe->settings().globalIllumination() )
                     {
-                       ImGui::Text("Probe ID: %d", probe->getGUID());
+                        drawLightProbeInfo( *probe );
                     }
                 }
                 Light* light = nullptr;
@@ -994,6 +996,30 @@ namespace Divide
     {
         Scene* activeScene = context().kernel().projectManager()->activeProject()->getActiveScene();
         return activeScene->getCurrentSelection();
+    }
+
+    void PropertyWindow::drawLightProbeInfo( const EnvironmentProbeComponent& volume ) const
+    {
+        const LightingVolumeSettings& settings = volume.settings();
+        const LightingVolumeLayout layout = LightingVolumeLayout::Create( volume.box().halfExtents() * 2.f, settings.probeSpacing(), settings.edgeFade() );
+        const U32 probes = layout.probeCount();
+        ImGui::Text( "Light probes: %u (%d x %d x %d)", probes, layout._cells.x, layout._cells.y, layout._cells.z );
+        ImGui::Text( "Video memory: %.1f MB", to_F32( LightingVolumeBlock::Elements( probes ) * sizeof( uint4 ) ) / ( 1024.f * 1024.f ) );
+        if ( layout._spacing > settings.probeSpacing() )
+        {
+            ImGui::TextWrapped( "The box is too large for this spacing, so the probes are %.2f m apart.", layout._spacing );
+        }
+
+        constexpr std::array<const char*, to_base( VolumeGI::VolumeState::COUNT )> states
+        {
+            "Global illumination is off in the graphics settings",
+            "Not lit: nearer volumes use all of the probe memory",
+            "Reading the scene",
+            "Gathering light",
+            "Ready"
+        };
+        const bool active = volume.enabled() && volume.parentSGN()->hasFlag( SceneGraphNode::Flags::ACTIVE );
+        ImGui::TextWrapped( "Status: %s", active ? states[to_base( _context.gfx().getRenderer().volumeGI().volumeState( volume.getGUID() ) )] : "Not lit: the node is switched off" );
     }
 
     SceneGraphNode* PropertyWindow::node( const I64 guid ) const
