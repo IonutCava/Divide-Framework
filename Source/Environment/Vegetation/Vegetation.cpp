@@ -2527,12 +2527,12 @@ namespace Divide
             {
                 return std::nullopt;
             }
-            return GrowUndergrowth( fields->_treeRules,                                                    // rules
-                                    fields->_trees,                                                        // suitability
-                                    undergrowthDensities,                                                  // densities
-                                    candidate,                                                             // candidate
-                                    uv,                                                                    // uv
-                                    rules.waterDepth( terrain.getVert( uv.x, uv.y, true )._position.y ) ); // waterDepth
+            return GrowUndergrowth( fields->_treeRules,                                                    //rules
+                                    fields->_trees,                                                        //suitability
+                                    undergrowthDensities,                                                  //densities
+                                    candidate,                                                             //candidate
+                                    uv,                                                                    //uv
+                                    rules.waterDepth( terrain.getVert( uv.x, uv.y, true )._position.y ) ); //waterDepth
         };
 
         const float4 chunk = _chunk->getOffsetAndSize();

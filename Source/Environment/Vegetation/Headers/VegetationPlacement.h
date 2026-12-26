@@ -360,8 +360,7 @@ struct GrassRuleResult
     F32 _sizeScale = 1.f;
     /// Whether the point keeps its clump
     bool _grows = true;
-    /// Whether a clump drawn as a grass billboard stays. A clutter card stays either way.
-    bool _growsBlades = true;
+    bool _growsBlades = true; ///< Whether a clump drawn as a grass billboard stays. A clutter card stays either way.
 };
 
 /// Applies a terrain's grass rules to one point of a chunk's placement pattern, standing at uv over the terrain.
