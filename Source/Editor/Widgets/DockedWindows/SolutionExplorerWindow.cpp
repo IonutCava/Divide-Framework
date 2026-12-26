@@ -120,7 +120,7 @@ namespace Divide {
             const bool isSubMesh = node.type() == SceneNodeType::TYPE_SUBMESH;
             const bool isRoot = sgn->parent() == nullptr;
 
-            ImGui::Text(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
+            ImGui::TextUnformatted(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
             ImGui::Separator();
             // Reset restores local transforms, not parents, so a reparent made while playing could not be undone by Stop
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;

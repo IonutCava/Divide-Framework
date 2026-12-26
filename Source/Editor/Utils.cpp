@@ -289,16 +289,16 @@ namespace Divide
             ImGui::Columns( 2 );
             ImGui::SetColumnWidth( 0, g_isNarrowLabelWidthPushed ? LabelColumnWidthNarrow : LabelColumnWidth );
             ImGui::PushFont( boldFont, 0.f );
-            ImGui::Text( label );
+            ImGui::TextUnformatted( label );
             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
                 if ( Util::IsPushedTooltip() )
                 {
-                    ImGui::SetTooltip( Util::PushedToolTip() );
+                    ImGui::SetTooltip( "%s", Util::PushedToolTip() );
                 }
                 else
                 {
-                    ImGui::SetTooltip( label );
+                    ImGui::SetTooltip( "%s", label );
                 }
             }
 
@@ -792,14 +792,17 @@ namespace Divide
         {
             if ( input == nullptr || strlen( input ) == 0 )
             {
-                const auto unsignedType = [dataType]()
+                switch ( dataType )
                 {
-                    return dataType == ImGuiDataType_U8 || dataType == ImGuiDataType_U16 || dataType == ImGuiDataType_U32 || dataType == ImGuiDataType_U64;
-                };
-
-                return dataType == ImGuiDataType_Float ? "%.3f"
-                    : dataType == ImGuiDataType_Double ? "%.6f"
-                    : hex ? "%08X" : (unsignedType() ? "%u" : "%d");
+                    case ImGuiDataType_Float:  return "%.3f";
+                    case ImGuiDataType_Double: return "%.6f";
+                    case ImGuiDataType_S64:    return hex ? "%016llX" : "%lld";
+                    case ImGuiDataType_U64:    return hex ? "%016llX" : "%llu";
+                    case ImGuiDataType_U8:
+                    case ImGuiDataType_U16:
+                    case ImGuiDataType_U32:    return hex ? "%08X" : "%u";
+                    default:                   return hex ? "%08X" : "%d";
+                }
             }
 
             return input;
@@ -939,6 +942,11 @@ namespace Divide
                 ImGui::EndGroup();
                 return changed;
             }
+        }
+
+        string FormatFieldValue( const ImGuiDataType dataType, const void* value, const char* format )
+        {
+            return FormatScalar( dataType, value, format ).data();
         }
 
         bool InputText( const char* label,
