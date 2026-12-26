@@ -4,6 +4,7 @@
 #define _UTILITY_FRAG_
 
 #include "nodeDataInput.cmn"
+#include "unpackNormal.cmn"
 
 #define overlay(X, Y) (((X) < 0.5f) ? (2.f * (X) * (Y)) : (1.f - 2.f * (1.f - (X)) * (1.f - (Y))))
 
@@ -75,17 +76,6 @@ vec2 packNormal(in vec3 n) {
     n.xy = (n.z >= 0.f) ? n.xy : (1.f - abs(n.yx)) * signNotZero;
     n.xy = 0.5f * n.xy + 0.5f;
     return n.xy;
-}
-
-vec3 unpackNormal(in vec2 enc) {
-    vec2 f = 2.f * enc - 1.f;
-
-    // https://twitter.com/Stubbesaurus/status/937994790553227264
-    vec3 n = vec3(f, 1.f - abs(f.x) - abs(f.y));
-    const float t = max(-n.z, 0.f);
-    n.x += (n.x >= 0.f ? -t : t);
-    n.y += (n.y >= 0.f ? -t : t);
-    return normalize(n);
 }
 
 #endif //_UTILITY_FRAG_

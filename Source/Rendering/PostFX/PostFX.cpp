@@ -4,6 +4,7 @@
 #include "Headers/PreRenderOperator.h"
 #include "CustomOperators/Headers/DoFPreRenderOperator.h"
 #include "CustomOperators/Headers/PostAAPreRenderOperator.h"
+#include "CustomOperators/Headers/SSAOState.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
@@ -25,6 +26,20 @@
 
 namespace Divide
 {
+
+    TextureDescriptor PostFX::SSAOResultDescriptor( const DeviceInformation& device )
+    {
+        TextureDescriptor descriptor{};
+        descriptor._dataType        = GFXDataFormat::FLOAT_16;
+        descriptor._baseFormat      = GFXImageFormat::RED;
+        descriptor._packing         = GFXImagePacking::UNNORMALIZED;
+        descriptor._mipMappingState = MipMappingState::OFF;
+        if ( SSAO::SupportsCompute( device ) )
+        {
+            AddImageUsageFlag( descriptor, ImageUsage::SHADER_WRITE );
+        }
+        return descriptor;
+    }
 
     const char* PostFX::FilterName( const FilterType filter ) noexcept
     {

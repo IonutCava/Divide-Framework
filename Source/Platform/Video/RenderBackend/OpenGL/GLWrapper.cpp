@@ -577,6 +577,19 @@ namespace Divide
         deviceInformation._maxWorkgroupInvocations = GLUtil::getGLValue( gl46core::GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS );
         deviceInformation._maxComputeSharedMemoryBytes = GLUtil::getGLValue( gl46core::GL_MAX_COMPUTE_SHARED_MEMORY_SIZE );
 
+        const auto supportsStorageTarget = []( const gl46core::GLenum format )
+        {
+            gl46core::GLint support = 0;
+            gl46core::glGetInternalformativ( gl46core::GL_TEXTURE_2D,
+                                             format,
+                                             gl46core::GL_SHADER_IMAGE_STORE,
+                                             1,
+                                             &support );
+            return support != 0;
+        };
+        deviceInformation._supportsR16FStorageTarget    = supportsStorageTarget( gl46core::GL_R16F );
+        deviceInformation._supportsRGBA32FStorageTarget = supportsStorageTarget( gl46core::GL_RGBA32F );
+
         Console::printfn( LOCALE_STR( "MAX_COMPUTE_WORK_GROUP_INFO" ) ,
                           deviceInformation._maxWorkgroupCount[0], deviceInformation._maxWorkgroupCount[1], deviceInformation._maxWorkgroupCount[2],
                           deviceInformation._maxWorkgroupSize[0], deviceInformation._maxWorkgroupSize[1], deviceInformation._maxWorkgroupSize[2],

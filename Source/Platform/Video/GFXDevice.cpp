@@ -935,21 +935,20 @@ namespace Divide
             RenderTargetNames::GOD_RAYS_RESULT = _rtPool->allocateRT( godRaysDesc )._targetID;
         }
         {
-            TextureDescriptor ssaoDescriptor{};
-            ssaoDescriptor._dataType = GFXDataFormat::FLOAT_16;
-            ssaoDescriptor._baseFormat = GFXImageFormat::RED;
-            ssaoDescriptor._packing = GFXImagePacking::UNNORMALIZED;
-            ssaoDescriptor._mipMappingState = MipMappingState::OFF;
-
-            RenderTargetDescriptor ssaoDesc = {};
-            ssaoDesc._attachments = 
+            TextureDescriptor ssaoDescriptor = PostFX::SSAOResultDescriptor( s_deviceInformation );
+            RenderTargetDescriptor ssaoDesc{};
+            ssaoDesc._attachments =
             {
-                InternalRTAttachmentDescriptor{ ssaoDescriptor, defaultSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0}
+                InternalRTAttachmentDescriptor
+                {
+                    ssaoDescriptor, defaultSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0
+                }
             };
 
-            ssaoDesc._name = "SSAO Result";
-            ssaoDesc._resolution = renderResolution;
+            ssaoDesc._name        = "SSAO Result";
+            ssaoDesc._resolution  = renderResolution;
             ssaoDesc._msaaSamples = 0u;
+
             RenderTargetNames::SSAO_RESULT = _rtPool->allocateRT( ssaoDesc )._targetID;
         }
         {

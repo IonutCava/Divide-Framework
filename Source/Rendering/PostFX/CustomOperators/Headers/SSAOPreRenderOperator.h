@@ -81,7 +81,10 @@ class SSAOPreRenderOperator final : public PreRenderOperator {
 
     [[nodiscard]] bool ready() const noexcept override;
 
-   private:
+private:
+    [[nodiscard]] bool executeCompute( const CameraSnapshot& cameraSnapshot,
+                                       UniformData& generateConstantsInOut,
+                                       GFX::CommandBuffer& bufferInOut );
     [[nodiscard]] UniformData& generationConstants() noexcept { return _ssaoGenerateConstants[_genHalfRes ? 1u : 0u]; }
 
     std::array<UniformData, 2> _ssaoGenerateConstants;
@@ -102,6 +105,23 @@ class SSAOPreRenderOperator final : public PreRenderOperator {
     Pipeline* _blurHorizontalPipeline = nullptr;
     Pipeline* _blurVerticalPipeline = nullptr;
     Pipeline* _passThroughPipeline = nullptr;
+
+    Handle<ShaderProgram> _csGenerateShader        = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _csGenerateHalfResShader = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _csDownsampleShader      = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _csUpsampleShader        = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _csBlurShader            = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _csCopyShader            = INVALID_HANDLE<ShaderProgram>;
+
+    Pipeline* _csGeneratePipeline        = nullptr;
+    Pipeline* _csGenerateHalfResPipeline = nullptr;
+    Pipeline* _csDownsamplePipeline      = nullptr;
+    Pipeline* _csUpsamplePipeline        = nullptr;
+    Pipeline* _csBlurPipeline            = nullptr;
+    Pipeline* _csCopyPipeline            = nullptr;
+
+    bool _useCompute        = false;
+    I32  _computeBlurRadius = 0;
 
     Handle<Texture> _noiseTexture = INVALID_HANDLE<Texture>;
     SamplerDescriptor _noiseSampler{};

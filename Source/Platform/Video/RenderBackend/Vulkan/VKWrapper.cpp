@@ -2293,6 +2293,30 @@ namespace Divide
 
         deviceInformation._maxWorkgroupInvocations = deviceProperties.limits.maxComputeWorkGroupInvocations;
         deviceInformation._maxComputeSharedMemoryBytes = deviceProperties.limits.maxComputeSharedMemorySize;
+
+        // shaderStorageImageExtendedFormats guarantees a set of formats. Query just the ones we use.
+        const auto supportsStorageTarget = [physicalDevice]( const VkFormat format )
+        {
+            VkFormatProperties formatProperties{};
+            vkGetPhysicalDeviceFormatProperties( physicalDevice, format, &formatProperties );
+            if ( ( formatProperties.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT ) == 0u )
+            {
+                return false;
+            }
+
+            VkPhysicalDeviceImageFormatInfo2 info{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2 };
+            info.format = format;
+            info.type   = VK_IMAGE_TYPE_2D;
+            info.tiling = VK_IMAGE_TILING_OPTIMAL;
+            info.usage  = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                          VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+            info.flags  = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+            VkImageFormatProperties2 imageProperties{ .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2 };
+            return vkGetPhysicalDeviceImageFormatProperties2( physicalDevice, &info, &imageProperties ) == VK_SUCCESS;
+        };
+        deviceInformation._supportsR16FStorageTarget    = supportsStorageTarget( VK_FORMAT_R16_SFLOAT );
+        deviceInformation._supportsRGBA32FStorageTarget = supportsStorageTarget( VK_FORMAT_R32G32B32A32_SFLOAT );
+
         Console::printfn( LOCALE_STR( "MAX_COMPUTE_WORK_GROUP_INFO" ),
                           deviceInformation._maxWorkgroupCount[0], deviceInformation._maxWorkgroupCount[1], deviceInformation._maxWorkgroupCount[2],
                           deviceInformation._maxWorkgroupSize[0],  deviceInformation._maxWorkgroupSize[1], deviceInformation._maxWorkgroupSize[2],

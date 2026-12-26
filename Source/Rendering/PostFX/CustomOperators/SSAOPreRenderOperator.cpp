@@ -3,47 +3,49 @@
 #include "Headers/SSAOPreRenderOperator.h"
 #include "Headers/SSAOState.h"
 
-#include "Core/Resources/Headers/ResourceCache.h"
-#include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "Geometry/Material/Headers/MaterialEnums.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Platform/Video/Headers/DescriptorSetsFwd.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
+#include "Platform/Video/Headers/RenderAPIWrapper.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
-#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 
+#include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/PostFX/Headers/PreRenderBatch.h"
 
-namespace Divide {
+namespace Divide
+{
 
 namespace
 {
     constexpr U8 SSAO_NOISE_SIZE = 4;
-    constexpr U8 SSAO_BLUR_SIZE = SSAO_NOISE_SIZE / 2;
+    constexpr U8 SSAO_BLUR_SIZE  = SSAO_NOISE_SIZE / 2;
     constexpr U8 MAX_KERNEL_SIZE = 64;
     constexpr U8 MIN_KERNEL_SIZE = 8;
-    vector<float4> g_kernels;
 
-    [[nodiscard]] const vector<float4>& ComputeKernel(const U8 sampleCount)
+    void GenerateSampleKernel( UniformData& uniformsInOut, const U8 sampleCount )
     {
-        g_kernels.resize(sampleCount);
-        for (U16 i = 0; i < sampleCount; ++i)
+        std::array<float4, MAX_KERNEL_SIZE> samples{};
+        for ( U16 i = 0u; i < sampleCount; ++i )
         {
-            float3& k = g_kernels[i].xyz;
+            float3& k = samples[i].xyz;
             // Kernel hemisphere points to positive Z-Axis.
-            k.set(
-                Random(-1.f, 1.f),
-                Random(-1.f, 1.f),
-                Random( 0.f, 1.f)
-            );
+            k.set( Random( -1.f, 1.f ),
+                   Random( -1.f, 1.f ),
+                   Random( 0.f, 1.f ) );
             // Normalize, so included in the hemisphere.
             k.normalize();
             // Create a scale value between [0;1].
-            k *= LerpFast(0.1f, 1.0f, SQUARED(to_F32(i) / to_F32(sampleCount))); 
+            k *= LerpFast( 0.1f, 1.0f, SQUARED( to_F32( i ) / to_F32( sampleCount ) ) );
         }
 
-        return g_kernels;
+        SSAO::UploadSampleKernel( uniformsInOut, { samples.data(), sampleCount } );
     }
 }
 
@@ -73,11 +75,13 @@ SSAOPreRenderOperator::SSAOPreRenderOperator(GFXDevice& context, PreRenderBatch&
     _fadeStart[0] = config.FullRes.FadeDistance;
     _fadeStart[1] = config.HalfRes.FadeDistance;
 
-    std::array<float4, SQUARED(SSAO_NOISE_SIZE)> noiseData;
+    const DeviceInformation& device = GFXDevice::GetDeviceInformation();
+    _useCompute = SSAO::SupportsCompute( device );
 
-    for (float4& noise : noiseData)
+    std::array<float4, SQUARED( SSAO_NOISE_SIZE )> noiseData{};
+    for ( float4& noise : noiseData )
     {
-        noise.set(Random(-1.f, 1.f), Random(-1.f, 1.f), 0.f, 1.f);
+        noise.set( Random( -1.f, 1.f ), Random( -1.f, 1.f ), 0.f, 1.f );
         noise.normalize();
     }
 
@@ -110,13 +114,9 @@ SSAOPreRenderOperator::SSAOPreRenderOperator(GFXDevice& context, PreRenderBatch&
     const vec2<U16> resolution = parent.screenRT()._rt->getResolution();
     const vec2<U16> halfResolution = SSAO::HalfResolution( resolution );
     {
-        TextureDescriptor outputDescriptor{};
-        outputDescriptor._dataType = GFXDataFormat::FLOAT_16;
-        outputDescriptor._baseFormat = GFXImageFormat::RED;
-        outputDescriptor._packing = GFXImagePacking::UNNORMALIZED;
-        outputDescriptor._mipMappingState = MipMappingState::OFF;
-        RenderTargetDescriptor desc = {};
-        desc._attachments = 
+        TextureDescriptor outputDescriptor = PostFX::SSAOResultDescriptor( device );
+        RenderTargetDescriptor desc{};
+        desc._attachments =
         {
             InternalRTAttachmentDescriptor{ outputDescriptor, nearestSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0},
         };
@@ -136,10 +136,14 @@ SSAOPreRenderOperator::SSAOPreRenderOperator(GFXDevice& context, PreRenderBatch&
     }
     {
         TextureDescriptor outputDescriptor{};
-        outputDescriptor._dataType = GFXDataFormat::FLOAT_32;
-        outputDescriptor._baseFormat = GFXImageFormat::RGBA;
-        outputDescriptor._packing = GFXImagePacking::UNNORMALIZED;
+        outputDescriptor._dataType        = GFXDataFormat::FLOAT_32;
+        outputDescriptor._baseFormat      = GFXImageFormat::RGBA;
+        outputDescriptor._packing         = GFXImagePacking::UNNORMALIZED;
         outputDescriptor._mipMappingState = MipMappingState::OFF;
+        if ( _useCompute )
+        {
+            AddImageUsageFlag( outputDescriptor, ImageUsage::SHADER_WRITE );
+        }
 
         RenderTargetDescriptor desc = {};
         desc._attachments = 
@@ -247,8 +251,72 @@ SSAOPreRenderOperator::SSAOPreRenderOperator(GFXDevice& context, PreRenderBatch&
         _ssaoUpSampleShader = CreateResource(ssaoUpSample, taskCounter);
     }
 
+    if ( _useCompute )
+    {
+        for ( UniformData& constants : _ssaoGenerateConstants )
+        {
+            constants.set( _ID( "ssaoDebugView" ), PushConstantType::INT, to_I32( to_base( MaterialDebugFlag::COUNT ) ) );
+        }
+
+        const auto makeCompute = [&taskCounter]( const char* const name,
+                                                 const char* const variant,
+                                                 const std::initializer_list<string> defines )
+        {
+            ShaderModuleDescriptor compModule{};
+            compModule._moduleType = ShaderType::COMPUTE;
+            compModule._sourceFile = "SSAOCompute.glsl";
+            compModule._variant    = variant;
+            compModule._defines.emplace_back( Util::StringFormat( "SSAO_CS_GROUP_SIZE {}", Config::SSAO::GROUP_SIZE ) );
+            compModule._defines.emplace_back( Util::StringFormat( "SSAO_BLUR_TILE {}", Config::SSAO::BLUR_TILE ) );
+            compModule._defines.emplace_back( Util::StringFormat( "SSAO_DEBUG_NONE {}", to_base( MaterialDebugFlag::COUNT ) ) );
+            compModule._defines.emplace_back( Util::StringFormat( "SSAO_DEBUG_SSAO {}", to_base( MaterialDebugFlag::SSAO ) ) );
+            for ( const string& define : defines )
+            {
+                compModule._defines.emplace_back( define );
+            }
+            ShaderProgramDescriptor shaderDescriptor{};
+            shaderDescriptor._modules.push_back( compModule );
+            ResourceDescriptor<ShaderProgram> descriptor( name, shaderDescriptor );
+            descriptor.waitForReady( false );
+            return CreateResource( descriptor, taskCounter );
+        };
+
+        const string fullSamples = Util::StringFormat( "SSAO_SAMPLE_COUNT {}", _kernelSampleCount[0] );
+        const string halfSamples = Util::StringFormat( "SSAO_SAMPLE_COUNT {}", _kernelSampleCount[1] );
+
+        _csGenerateShader        = makeCompute( "SSAOCompute.Generate", "Generate", { fullSamples } );
+        _csGenerateHalfResShader = makeCompute( "SSAOCompute.GenerateHalfRes", "Generate", { halfSamples, "COMPUTE_HALF_RES" } );
+        _csDownsampleShader      = makeCompute( "SSAOCompute.Downsample", "Downsample", {} );
+        _csUpsampleShader        = makeCompute( "SSAOCompute.Upsample", "Upsample", {} );
+        _csCopyShader            = makeCompute( "SSAOCompute.Copy", "Copy", {} );
+
+        const auto makePipeline = [this]( const Handle<ShaderProgram> shader )
+        {
+            PipelineDescriptor computeDesc{};
+            computeDesc._primitiveTopology   = PrimitiveTopology::COMPUTE;
+            computeDesc._stateBlock          = _context.getNoDepthTestBlock();
+            computeDesc._shaderProgramHandle = shader;
+            return _context.newPipeline( computeDesc );
+        };
+
+        _csGeneratePipeline        = makePipeline( _csGenerateShader );
+        _csGenerateHalfResPipeline = makePipeline( _csGenerateHalfResShader );
+        _csDownsamplePipeline      = makePipeline( _csDownsampleShader );
+        _csUpsamplePipeline        = makePipeline( _csUpsampleShader );
+        _csCopyPipeline            = makePipeline( _csCopyShader );
+
+        if ( SSAO::SupportsBlurTile( device, blurKernelSize() ) )
+        {
+            _computeBlurRadius = blurKernelSize();
+            const string blurRadius = Util::StringFormat( "SSAO_BLUR_RADIUS {}", _computeBlurRadius );
+
+            _csBlurShader   = makeCompute( "SSAOCompute.Blur", "Blur", { blurRadius } );
+            _csBlurPipeline = makePipeline( _csBlurShader );
+        }
+    }
+
     UniformData& generateConstants = generationConstants();
-    SSAO::UploadSampleKernel( generateConstants, ComputeKernel(sampleCount()) );
+    GenerateSampleKernel( generateConstants, sampleCount() );
     generateConstants.set(_ID("SSAO_RADIUS"), PushConstantType::FLOAT, radius());
     generateConstants.set(_ID("SSAO_INTENSITY"), PushConstantType::FLOAT, power());
     generateConstants.set(_ID("SSAO_BIAS"), PushConstantType::FLOAT, bias());
@@ -311,6 +379,30 @@ SSAOPreRenderOperator::~SSAOPreRenderOperator()
     DestroyResource(_ssaoDownSampleShader);
     DestroyResource(_ssaoUpSampleShader);
     DestroyResource(_noiseTexture);
+    DestroyResource( _csGenerateShader );
+    DestroyResource( _csGenerateHalfResShader );
+    DestroyResource( _csDownsampleShader );
+    DestroyResource( _csUpsampleShader );
+    DestroyResource( _csBlurShader );
+    DestroyResource( _csCopyShader );
+}
+
+bool SSAO::SupportsCompute( const DeviceInformation& device ) noexcept
+{
+    return device._supportsR16FStorageTarget && device._supportsRGBA32FStorageTarget &&
+           SupportsComputeWorkgroup( device, Config::SSAO::GROUP_SIZE, Config::SSAO::GROUP_SIZE, 1u );
+}
+
+bool SSAO::SupportsBlurTile( const DeviceInformation& device, const I32 radius ) noexcept
+{
+    if ( radius <= 0 || !SupportsComputeWorkgroup( device, Config::SSAO::BLUR_TILE, Config::SSAO::BLUR_TILE, 1u ) )
+    {
+        return false;
+    }
+
+    // Five square planes (depth, normal XYZ, AO) plus one horizontal intermediate.
+    const size_t side = Config::SSAO::BLUR_TILE + 2u * to_size( radius );
+    return side <= device._maxComputeSharedMemoryBytes / sizeof( F32 ) / ( 5u * side + Config::SSAO::BLUR_TILE );
 }
 
 bool SSAOPreRenderOperator::ready() const noexcept
@@ -323,6 +415,27 @@ bool SSAOPreRenderOperator::ready() const noexcept
         _ssaoPassThroughShader     != INVALID_HANDLE<ShaderProgram> && Get(_ssaoPassThroughShader)->getState()     == ResourceState::RES_LOADED &&
         _ssaoUpSampleShader        != INVALID_HANDLE<ShaderProgram> && Get(_ssaoUpSampleShader)->getState()        == ResourceState::RES_LOADED)
     {
+        if ( _useCompute )
+        {
+            if ( _computeBlurRadius > 0 &&
+                 ResourceCache::Inspect( _csBlurShader )._state != ResourceState::RES_LOADED )
+            {
+                return false;
+            }
+
+            const std::array shaders
+            {
+                _csGenerateShader, _csGenerateHalfResShader, _csDownsampleShader,
+                _csUpsampleShader, _csCopyShader
+            };
+            for ( const Handle<ShaderProgram> shader : shaders )
+            {
+                if ( ResourceCache::Inspect( shader )._state != ResourceState::RES_LOADED )
+                {
+                    return false;
+                }
+            }
+        }
         return PreRenderOperator::ready();
     }
 
@@ -356,7 +469,7 @@ void SSAOPreRenderOperator::genHalfRes(const bool state)
 
         UniformData& generateConstants = generationConstants();
         generateConstants.set(_ID("SSAO_NOISE_SCALE"), PushConstantType::VEC2, float2(width, height) / SSAO_NOISE_SIZE);
-        SSAO::UploadSampleKernel( generateConstants, ComputeKernel(sampleCount()) );
+        GenerateSampleKernel( generateConstants, sampleCount() );
         generateConstants.set(_ID("SSAO_RADIUS"), PushConstantType::FLOAT, radius());
         generateConstants.set(_ID("SSAO_INTENSITY"), PushConstantType::FLOAT, power());
         generateConstants.set(_ID("SSAO_BIAS"), PushConstantType::FLOAT, bias());
@@ -548,6 +661,12 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
         uniforms.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
         generateConstants = &uniforms;
     } );
+
+    // The blur radius fixes the shared tile at startup. Other radii use the fragment path.
+    if ( _useCompute && ( !blurResults() || blurKernelSize() <= 0 || blurKernelSize() == _computeBlurRadius ) )
+    {
+        return executeCompute( cameraSnapshot, *generateConstants, bufferInOut );
+    }
 
     const auto& depthAtt   = _parent.screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
     const RTAttachment* normalsAtt = _context.displayNormalsAttachment();
@@ -780,6 +899,197 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
     }
 
     // No need to swap targets
+    return false;
+}
+
+namespace
+{
+    void ToWrite( GFX::CommandBuffer& bufferInOut, const ImageView& view )
+    {
+        GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back( TextureLayoutChange
+        {
+            ._targetView   = view,
+            ._sourceLayout = ImageUsage::SHADER_READ,
+            ._targetLayout = ImageUsage::SHADER_WRITE
+        } );
+    }
+
+    void ToRead( GFX::CommandBuffer& bufferInOut, const ImageView& view )
+    {
+        GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back( TextureLayoutChange
+        {
+            ._targetView   = view,
+            ._sourceLayout = ImageUsage::SHADER_WRITE,
+            ._targetLayout = ImageUsage::SHADER_READ
+        } );
+    }
+
+    void Dispatch( GFX::CommandBuffer& bufferInOut, const U16 width, const U16 height, const U32 groupSize )
+    {
+        GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize =
+        {
+            ( width + groupSize - 1u ) / groupSize,
+            ( height + groupSize - 1u ) / groupSize,
+            1u
+        };
+    }
+}
+
+bool SSAOPreRenderOperator::executeCompute( const CameraSnapshot& cameraSnapshot,
+                                            UniformData& generateConstantsInOut,
+                                            GFX::CommandBuffer& bufferInOut )
+{
+    generateConstantsInOut.set( _ID( "ssaoDebugView" ), PushConstantType::INT, to_I32( to_base( _context.materialDebugFlag() ) ) );
+
+    const RTAttachment* const depthAtt   = _parent.screenRT()._rt->getAttachment( RTAttachmentType::DEPTH );
+    const RTAttachment* const normalsAtt = _context.displayNormalsAttachment();
+    const RTAttachment* const ssaoAtt    = _ssaoOutput._rt->getAttachment( RTAttachmentType::COLOUR );
+    const RTAttachment* const resultAtt  = _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )
+                                                  ->getAttachment( RTAttachmentType::COLOUR );
+
+    const ImageView ssaoView   = Get( ssaoAtt->texture() )->getView();
+    const ImageView resultView = Get( resultAtt->texture() )->getView();
+    const U16       width      = _ssaoOutput._rt->getWidth();
+    const U16       height     = _ssaoOutput._rt->getHeight();
+
+    const auto bindSampled = []( GFX::BindShaderResourcesCommand& cmdInOut,
+                                 const PerDrawSlot slot,
+                                 const Handle<Texture> texture,
+                                 const SamplerDescriptor& sampler )
+    {
+        Set( AddBinding( cmdInOut, slot, ShaderStageVisibility::COMPUTE )._data, texture, sampler );
+    };
+    const auto bindOutput = []( GFX::BindShaderResourcesCommand& cmdInOut, const ImageView& view )
+    {
+        DescriptorSetBinding& binding = AddBinding( cmdInOut, PerDrawSlot::IMAGE_0, ShaderStageVisibility::COMPUTE );
+        Set( binding._data, view, ImageUsage::SHADER_WRITE );
+    };
+    const auto pushGenerate = [&bufferInOut, &generateConstantsInOut, &cameraSnapshot]()
+    {
+        GFX::SendPushConstantsCommand* const push = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
+        push->_uniformData      = &generateConstantsInOut;
+        push->_fastData.data[0] = cameraSnapshot._projectionMatrix;
+        push->_fastData.data[1] = cameraSnapshot._invProjectionMatrix;
+    };
+
+    if ( genHalfRes() )
+    {
+        const RTAttachment* const halfDepthAtt  = _halfDepthAndNormals._rt->getAttachment( RTAttachmentType::COLOUR );
+        const RTAttachment* const halfAOAtt     = _ssaoHalfResOutput._rt->getAttachment( RTAttachmentType::COLOUR );
+        const ImageView           halfDepthView = Get( halfDepthAtt->texture() )->getView();
+        const ImageView           halfAOView    = Get( halfAOAtt->texture() )->getView();
+        const U16                 halfWidth     = Get( halfDepthAtt->texture() )->width();
+        const U16                 halfHeight    = Get( halfDepthAtt->texture() )->height();
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "SSAO CS Downsample";
+        {
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _csDownsamplePipeline;
+            ToWrite( bufferInOut, halfDepthView );
+            auto* const cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+            cmd->_usage = DescriptorSetUsage::PER_DRAW;
+            bindSampled( *cmd, PerDrawSlot::TEX_1, depthAtt->texture(), depthAtt->_descriptor._sampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_2, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
+            bindOutput( *cmd, halfDepthView );
+            Dispatch( bufferInOut, halfWidth, halfHeight, Config::SSAO::GROUP_SIZE );
+            ToRead( bufferInOut, halfDepthView );
+        }
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "SSAO CS Generate";
+        {
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _csGenerateHalfResPipeline;
+            pushGenerate();
+            ToWrite( bufferInOut, halfAOView );
+            auto* const cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+            cmd->_usage = DescriptorSetUsage::PER_DRAW;
+            bindSampled( *cmd, PerDrawSlot::TEX_0, _noiseTexture, _noiseSampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_1, halfDepthAtt->texture(), halfDepthAtt->_descriptor._sampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_2, depthAtt->texture(), depthAtt->_descriptor._sampler );
+            bindOutput( *cmd, halfAOView );
+            Dispatch( bufferInOut, halfWidth, halfHeight, Config::SSAO::GROUP_SIZE );
+            ToRead( bufferInOut, halfAOView );
+        }
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "SSAO CS Upsample";
+        {
+            SamplerDescriptor linearSampler = {};
+            linearSampler._wrapU           = TextureWrap::CLAMP_TO_EDGE;
+            linearSampler._wrapV           = TextureWrap::CLAMP_TO_EDGE;
+            linearSampler._wrapW           = TextureWrap::CLAMP_TO_EDGE;
+            linearSampler._mipSampling     = TextureMipSampling::NONE;
+            linearSampler._anisotropyLevel = 0u;
+
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _csUpsamplePipeline;
+            ToWrite( bufferInOut, ssaoView );
+            auto* const cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+            cmd->_usage = DescriptorSetUsage::PER_DRAW;
+            bindSampled( *cmd, PerDrawSlot::TEX_0, halfAOAtt->texture(), linearSampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_1, depthAtt->texture(), depthAtt->_descriptor._sampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_2, halfDepthAtt->texture(), halfDepthAtt->_descriptor._sampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_3, halfAOAtt->texture(), halfAOAtt->_descriptor._sampler );
+            bindOutput( *cmd, ssaoView );
+            Dispatch( bufferInOut, width, height, Config::SSAO::GROUP_SIZE );
+            ToRead( bufferInOut, ssaoView );
+        }
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+    else
+    {
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "SSAO CS Generate";
+        {
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _csGeneratePipeline;
+            pushGenerate();
+            ToWrite( bufferInOut, ssaoView );
+            auto* const cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+            cmd->_usage = DescriptorSetUsage::PER_DRAW;
+            bindSampled( *cmd, PerDrawSlot::TEX_0, _noiseTexture, _noiseSampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_1, depthAtt->texture(), depthAtt->_descriptor._sampler );
+            bindSampled( *cmd, PerDrawSlot::TEX_2, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
+            bindOutput( *cmd, ssaoView );
+            Dispatch( bufferInOut, width, height, Config::SSAO::GROUP_SIZE );
+            ToRead( bufferInOut, ssaoView );
+        }
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
+    if ( blurResults() && blurKernelSize() > 0 )
+    {
+        UniformData* blurConstants = nullptr;
+        _viewUniforms.record( GFXDevice::FrameCount(), _ssaoBlurConstants, [&cameraSnapshot, &blurConstants]( UniformData& uniformsInOut )
+        {
+            uniformsInOut.set( _ID( "_zPlanes" ), PushConstantType::VEC2, cameraSnapshot._zPlanes );
+            blurConstants = &uniformsInOut;
+        } );
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "SSAO CS Blur";
+        GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _csBlurPipeline;
+        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_uniformData = blurConstants;
+        ToWrite( bufferInOut, resultView );
+        auto* const cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+        cmd->_usage = DescriptorSetUsage::PER_DRAW;
+        bindSampled( *cmd, PerDrawSlot::TEX_0, ssaoAtt->texture(), ssaoAtt->_descriptor._sampler );
+        bindSampled( *cmd, PerDrawSlot::TEX_1, depthAtt->texture(), depthAtt->_descriptor._sampler );
+        bindSampled( *cmd, PerDrawSlot::TEX_2, normalsAtt->texture(), normalsAtt->_descriptor._sampler );
+        bindOutput( *cmd, resultView );
+        Dispatch( bufferInOut, width, height, Config::SSAO::BLUR_TILE );
+        ToRead( bufferInOut, resultView );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+    else
+    {
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "SSAO CS Copy";
+        GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _csCopyPipeline;
+        ToWrite( bufferInOut, resultView );
+        auto* const cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
+        cmd->_usage = DescriptorSetUsage::PER_DRAW;
+        bindSampled( *cmd, PerDrawSlot::TEX_0, ssaoAtt->texture(), ssaoAtt->_descriptor._sampler );
+        bindOutput( *cmd, resultView );
+        Dispatch( bufferInOut, width, height, Config::SSAO::GROUP_SIZE );
+        ToRead( bufferInOut, resultView );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
     return false;
 }
 }

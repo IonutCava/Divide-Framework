@@ -157,6 +157,12 @@ namespace OpenGL
     constexpr size_t RETIRED_BLOCK_RESERVE = 256u;
 } // namespace OpenGL
 
+namespace SSAO
+{
+    constexpr U32 GROUP_SIZE = 8u;
+    constexpr U32 BLUR_TILE  = 16u;
+} // namespace SSAO
+
 namespace Shaders
 {
     /// Shader cache variant folders kept per build type and backend: the one in use plus the most recently used others

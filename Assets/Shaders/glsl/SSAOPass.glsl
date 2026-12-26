@@ -311,38 +311,13 @@ void main() {
 
 --Fragment.SSAODownsample
 
+#include "ssaoDownsample.cmn"
 #include "ssaoResampling.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormal;
 
 layout(location = 0) out vec4 _outColour;
-
-int representativeDepthIndex(in vec4 samples) {
-    const float center = dot(samples, vec4(0.25f));
-    int rejected = 0;
-    float maxDistance = abs(samples[0] - center);
-    for (int i = 1; i < 4; ++i) {
-        const float distance = abs(samples[i] - center);
-        if (distance > maxDistance) {
-            maxDistance = distance;
-            rejected = i;
-        }
-    }
-
-    const float retainedCenter = (samples.x + samples.y + samples.z + samples.w - samples[rejected]) / 3.0f;
-    int best = rejected == 0 ? 1 : 0;
-    float minDistance = abs(samples[best] - retainedCenter);
-    for (int i = 0; i < 4; ++i) {
-        const float distance = abs(samples[i] - retainedCenter);
-        if (i != rejected && distance < minDistance) {
-            minDistance = distance;
-            best = i;
-        }
-    }
-    return best;
-}
-
 
 void main()
 {
