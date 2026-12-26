@@ -125,6 +125,8 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Extra space for pipelines that other threads add while the cache is being read. AMD drivers return nothing at all when the data does not fit
+    constexpr size_t PIPELINE_CACHE_READ_HEADROOM_BYTES = 4u * 1024u * 1024u;
     /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
     /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
     constexpr bool TRANSFER_QUEUE_UPLOADS = true;
@@ -176,6 +178,10 @@ namespace Physics
     constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
+    /// Smallest scratch memory for a physics step; larger capacities raise it
+    constexpr U32 MIN_STEP_SCRATCH_MIB = 10u;
+    /// Added on top of what the configured capacities need, for joints, characters and queued body pairs
+    constexpr U32 STEP_SCRATCH_HEADROOM_MIB = 4u;
 
     /// Per-scene simulation settings (scene XML `<physics>`); the Kernel fixed tick is not affected
     constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;
@@ -318,6 +324,8 @@ namespace Navigation
     constexpr U32 PARALLEL_GEOMETRY_VERTEX_THRESHOLD = 32u * 1024u;
     /// Vertices or triangles processed per task when capturing geometry in parallel
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
+    /// LZ4 HC level for baked tile cache layers. Decoding speed does not depend on it; higher levels bake slower and store less
+    constexpr I32 TILE_CACHE_LZ4HC_LEVEL = 9;
 } // namespace Navigation
 
 namespace TextureCache
@@ -636,12 +644,21 @@ namespace Stencil {
     /// Bits 4-6 hold the highlight channel: 0 = none, 1-7 = channel.
     constexpr U8 HIGHLIGHT_CHANNEL_SHIFT = 4u;
     constexpr U8 HIGHLIGHT_CHANNEL_MASK = 0x70u;
-    /// Bit 7 marks samples covered by the OIT pass.
+    /// Bit 7 marks samples covered by the OIT pass, and outline samples once a highlight channel is set.
     constexpr U8 OIT_COVERAGE_BIT = 0x80u;
+
+    constexpr U8 NO_HIGHLIGHT_CHANNEL = 0u;
+    constexpr U8 TEAM_HIGHLIGHT_CHANNEL_COUNT = 5u; // channels 1-5, set by game projects
+    constexpr U8 HOVER_HIGHLIGHT_CHANNEL = 6u;
+    constexpr U8 SELECTION_HIGHLIGHT_CHANNEL = 7u;
+    constexpr U8 HIGHLIGHT_CHANNEL_COUNT = SELECTION_HIGHLIGHT_CHANNEL + 1u;
+
+    constexpr U8 HIGHLIGHT_OUTLINE_WIDTH = 2u; // pixels
 
     static_assert((GAME_BITS_MASK & HIGHLIGHT_CHANNEL_MASK) == 0u && (GAME_BITS_MASK & OIT_COVERAGE_BIT) == 0u && (HIGHLIGHT_CHANNEL_MASK & OIT_COVERAGE_BIT) == 0u);
     static_assert((GAME_BITS_MASK | HIGHLIGHT_CHANNEL_MASK | OIT_COVERAGE_BIT) == 0xFFu);
-    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u);
+    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == SELECTION_HIGHLIGHT_CHANNEL);
+    static_assert(TEAM_HIGHLIGHT_CHANNEL_COUNT < HOVER_HIGHLIGHT_CHANNEL);
 } // namespace Stencil
 
 namespace Lighting {
@@ -764,6 +781,8 @@ namespace Networking {
     constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
     /// A server refuses further connections until one closes
     constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
+    /// How long a peer may take to finish a graceful disconnect before its connection is closed anyway
+    constexpr U32 GRACEFUL_CLOSE_TIMEOUT_MS = 10'000u;
 } // namespace Networking
 
 namespace Scripting {

@@ -38,23 +38,28 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
 BEGIN_COMPONENT(Selection, ComponentType::SELECTION)
     public:
-       enum class SelectionType : U8
-       {
-           NONE = 0,
-           HOVERED,
-           PARENT_HOVERED,
-           SELECTED,
-           PARENT_SELECTED,
-           COUNT
-       };
-    public:
         SelectionComponent(SceneGraphNode* parentSGN, PlatformContext& context);
+        ~SelectionComponent() override;
 
-        PROPERTY_R_IW( SelectionType, selectionType, SelectionType::NONE);
+        void highlightChannel(U8 channel) noexcept;
+        [[nodiscard]] U8 highlightChannel() const noexcept { return _highlightChannel; }
+
+        [[nodiscard]] static U8 ActiveHighlightChannel(const SceneGraphNode& node);
+        [[nodiscard]] static constexpr U8 PickHighlightChannel(const bool selected, const bool hovered, const U8 gameChannel) noexcept
+        {
+            return selected ? Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL
+                 : hovered  ? Config::Stencil::HOVER_HIGHLIGHT_CHANNEL
+                            : gameChannel;
+        }
 
         PROPERTY_R_IW( bool, hoverHighlightEnabled, true);
         PROPERTY_R_IW( bool, selectionHighlightEnabled, true);
         PROPERTY_R_IW( bool, selectionWidgetEnabled, true);
+
+    private:
+        U8 _highlightChannel = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+
+        static std::atomic<U32> s_highlightChannelUsers; // while zero, nodes skip the ancestor search
 
 END_COMPONENT(Selection);
 

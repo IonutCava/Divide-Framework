@@ -506,6 +506,21 @@ bool pathsAreEquivalent(const ResourcePath& lhs, const ResourcePath& rhs)
     return !ec && ret;
 }
 
+U64 filePathKey( const std::string_view filePath ) noexcept
+{
+#if defined(IS_WINDOWS_BUILD) || defined(IS_MACOS_BUILD)
+    U64 key = _ID( std::string_view{} );
+    for ( const char character : filePath )
+    {
+        const char folded = character >= 'A' && character <= 'Z' ? static_cast<char>( character - 'A' + 'a' ) : character;
+        key = _ID( std::string_view{ &folded, 1u }, key );
+    }
+    return key;
+#else //IS_WINDOWS_BUILD || IS_MACOS_BUILD
+    return _ID( filePath );
+#endif //IS_WINDOWS_BUILD || IS_MACOS_BUILD
+}
+
 FileError fileLastWriteTime(const ResourcePath& filePathAndName, I64& timeOutSec)
 {
     if (filePathAndName.empty() || !fileExists(filePathAndName))

@@ -89,6 +89,7 @@ RenderPassManager::~RenderPassManager()
         DestroyResource( shader );
     }
     DestroyResource( _gbufferResolveShader );
+    DestroyResource( _highlightFillShader );
 }
 
 void RenderPassManager::postInit()
@@ -131,8 +132,16 @@ void RenderPassManager::postInit()
 
         _gbufferResolveShader = CreateResource(shaderResolveDesc);
     }
+    {
+        ResourceDescriptor<ShaderProgram> highlightFillDesc( "HighlightFillShader" );
+        ShaderProgramDescriptor& shaderDescriptor = highlightFillDesc._propertyDescriptor;
+        shaderDescriptor._modules.push_back( vertModule );
+        shaderDescriptor._modules.emplace_back( ShaderType::FRAGMENT, "display.glsl", "HighlightFill" );
 
-    RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader );
+        _highlightFillShader = CreateResource( highlightFillDesc );
+    }
+
+    RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader, _highlightFillShader );
 }
 
 void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& pool, Task* parentTask)
@@ -349,7 +358,8 @@ void RenderPassManager::render(const RenderParams& params)
 
             GFX::BeginRenderPassCommand beginRenderPassCmd{};
             beginRenderPassCmd._name = "Flush Display";
-            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
+            // Each player's pass draws only its own viewport: clearing again would erase the views drawn before it
+            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, params._playerPass == 0u };
             beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
             beginRenderPassCmd._target = RenderTargetNames::BACK_BUFFER;
             GFX::EnqueueCommand(*postFXCmdBuffer, beginRenderPassCmd);
