@@ -1257,7 +1257,14 @@ namespace Divide
         {
             sMgr->dropSavedTransformEdits( *activeScene );
             _context.kernel().applyMainWindowChrome( true );
+            // The editor ignores the mouse while a player looks around with it
+            activeScene->unlockAllCameraLook();
             _stepQueue = 0;
+            if ( _context.kernel().paused() )
+            {
+                _context.kernel().paused( false );
+                setSimulationPaused( true );
+            }
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
             activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );

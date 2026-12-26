@@ -1114,6 +1114,11 @@ namespace Divide
 
         class EditorKernel
         {
+            static void simulationPaused( Editor& editor, const bool state )
+            {
+                editor.setSimulationPaused( state );
+            }
+
             static void OnSimulationStepTicked( Editor& editor ) noexcept
             {
                 editor.onSimulationStepTicked();
