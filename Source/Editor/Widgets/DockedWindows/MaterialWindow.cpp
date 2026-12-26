@@ -556,35 +556,42 @@ namespace Divide
         _locked = !_parent.simulationPaused();
         ImGui::PushID( to_I32( _targetNode ) );
         drawHeader( material );
+        ImGui::PopID();
+
+        // Open groups stay open for the next object, but the field that is being edited doesn't carry over to it
+        const auto drawGroup = [this]( const char* label, const ImGuiTreeNodeFlags flags, const auto& drawContent )
+        {
+            if ( ImGui::CollapsingHeader( label, flags ) )
+            {
+                ImGui::PushID( to_I32( _targetNode ) );
+                drawContent();
+                ImGui::PopID();
+            }
+        };
+        const auto drawFields = [&drawGroup]( const char* label, const ImGuiTreeNodeFlags flags, const auto& drawRows )
+        {
+            drawGroup( label, flags, [label, &drawRows]()
+            {
+                if ( BeginFields( label ) )
+                {
+                    drawRows();
+                    ImGui::EndTable();
+                }
+            } );
+        };
         if ( ImGui::BeginChild( "##fields" ) )
         {
             constexpr ImGuiTreeNodeFlags OPEN = ImGuiTreeNodeFlags_DefaultOpen;
-            if ( ImGui::CollapsingHeader( "Surface", OPEN ) && BeginFields( "##surface" ) )
-            {
-                drawSurface( material );
-                ImGui::EndTable();
-            }
+            drawFields( "Surface", OPEN, [this, &material]() { drawSurface( material ); } );
             if ( _scrollToImage != TextureSlot::COUNT )
             {
                 ImGui::SetNextItemOpen( true );
             }
-            if ( ImGui::CollapsingHeader( "Textures", OPEN ) && BeginFields( "##images" ) )
-            {
-                drawImages( material );
-                ImGui::EndTable();
-            }
+            drawFields( "Textures", OPEN, [this, &material]() { drawImages( material ); } );
             _scrollToImage = TextureSlot::COUNT;
-            if ( ImGui::CollapsingHeader( "Transparency and relief" ) && BeginFields( "##transparency" ) )
-            {
-                drawTransparencyAndRelief();
-                ImGui::EndTable();
-            }
-            if ( ImGui::CollapsingHeader( "Rendering" ) && BeginFields( "##rendering" ) )
-            {
-                drawRendering();
-                ImGui::EndTable();
-            }
-            if ( ImGui::CollapsingHeader( "Shader program and render states" ) )
+            drawFields( "Transparency and relief", ImGuiTreeNodeFlags_None, [this]() { drawTransparencyAndRelief(); } );
+            drawFields( "Rendering", ImGuiTreeNodeFlags_None, [this]() { drawRendering(); } );
+            drawGroup( "Shader program and render states", ImGuiTreeNodeFlags_None, [this, &material]()
             {
                 drawShaderProgram( material );
                 if ( BeginFields( "##states" ) )
@@ -592,10 +599,9 @@ namespace Divide
                     drawRenderStates();
                     ImGui::EndTable();
                 }
-            }
+            } );
         }
         ImGui::EndChild();
-        ImGui::PopID();
 
         if ( !_pendingEdit._drawn )
         {
