@@ -9,6 +9,8 @@
 
 namespace Divide
 {
+    class PlatformContext;
+
     /// Finds image files for materials and loads them in the background, so that a material keeps its old image until the new one is ready
     class MaterialImagePicker final : NonCopyable, NonMovable
     {
@@ -18,14 +20,16 @@ namespace Divide
             I64 _nodeGUID{ -1 };
             Handle<Material> _material{ INVALID_HANDLE<Material> };
             Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
-            Handle<Texture> _replaced{ INVALID_HANDLE<Texture> }; ///< What the slot held when the file was chosen
+            U32 _slotRevision{ 0u }; ///< Of the material's slot when the file was chosen
             TextureSlot _slot{ TextureSlot::COUNT };
             bool _wasInCache{ false }; ///< Somebody else started loading the texture
         };
 
-        /// Asks for the file. The image's textures are not used
+        explicit MaterialImagePicker( PlatformContext& context );
+
+        /// Asks for the file. The image's texture is not used
         void browse( SDL_Window* parent, const Image& target );
-        /// Copies the file to the project's textures first if it lies elsewhere
+        /// Copies the file to the project's textures first if it lies elsewhere, also in the background
         void load( const ResourcePath& file, const Image& target );
         /// Returns the next loaded image, whose texture then belongs to the caller. Call it every frame until it returns nothing
         [[nodiscard]] std::optional<Image> takeLoaded();
@@ -38,10 +42,16 @@ namespace Divide
         void clear();
 
     private:
+        struct Import;
+
+        void startLoading( const FileNameAndPath& asset, const Image& target );
+        void finishImports();
         [[nodiscard]] bool isStillLoading( Handle<Texture> texture ) const;
 
+        PlatformContext& _context;
         Image _dialogTarget;
         vector<Image> _loading;
+        vector<std::shared_ptr<Import>> _imports;
         NativeFileDialog _dialog;
         const char* _problem{ nullptr };
         std::atomic_uint _openLoads{ 0u }; ///< Started here, and the cache may still use the texture

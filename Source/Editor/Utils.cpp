@@ -3,8 +3,12 @@
 
 #include "Headers/Utils.h"
 
+#include "Platform/File/Headers/FileManagement.h"
+
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
+
+#include <ranges>
 
 namespace Divide
 {
@@ -1169,6 +1173,14 @@ namespace Divide
                 ImGui::MarkItemEdited( ImGui::GetItemID() );
             }
             return changed;
+        }
+
+        bool IsImageFile( const ResourcePath& file )
+        {
+            return std::ranges::any_of( std::views::split( std::string_view{ IMAGE_FILE_EXTENSIONS }, ';' ), [&file]( const auto extension )
+            {
+                return hasExtension( file, std::string_view{ extension } );
+            } );
         }
 
         void DragImageFile( const ResourcePath& file )

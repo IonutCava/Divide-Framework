@@ -299,6 +299,7 @@ class Material final : public CachedResource {
         UVTransform _uvTransform{};
         /// Mapping the material held after import; scene XML writes defaults only when they override this
         UVTransform _importedUvTransform{};
+        U32 _revision{ 0u }; ///< Goes up with every new texture, and when it is removed
         TextureOperation _operation{ TextureOperation::NONE };
         U8 _uvSet{0u}; ///< The UV set the texture samples: 0 or 1
         U8 _importedUvSet{0u};

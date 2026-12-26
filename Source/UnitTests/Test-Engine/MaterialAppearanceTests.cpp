@@ -337,5 +337,75 @@ namespace Divide
         REQUIRE( undone->getTexture( SLOT ) == image );
         bare.applyTo( *undone );
         CHECK( SavedMaterial( *undone ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
+
+        // The same image with another colour space or use is not what the material already has
+        const auto edited = newMaterial( "images-edited", true );
+        ResourceDescriptor<Texture> colourImage{ "image.pgm", edited->textureDescriptor( SLOT, true ) };
+        colourImage.assetLocation( folder._path );
+        colourImage.assetName( "image.pgm" );
+        REQUIRE( edited->overrideTexture( SLOT, CreateResource( colourImage ), {}, TextureOperation::MULTIPLY, true ) );
+        const XML::Document savedEdited = SavedMaterial( *edited );
+        const auto fromModel = newMaterial( "images-from-model", true );
+        fromModel->loadFromXML( savedEdited.root().child( "Material" ) );
+        CHECK( fromModel->getTexture( SLOT ) == edited->getTexture( SLOT ) );
+        CHECK( fromModel->getTextureInfo( SLOT )._useInGeometryPasses );
+    }
+
+    TEST_CASE( "An unreadable image is marked as a placeholder, and a slot counts its textures", "[materials][resources]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const TemporaryDirectory folder{ "divide-material-placeholder" };
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = folder._path;
+        SCOPE_EXIT { Paths::g_texturesLocation = previousTextures; };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        constexpr TextureSlot SLOT = TextureSlot::NORMALMAP;
+        constexpr const char* PIXELS = "P5\n2 2\n255\nABCD";
+        WriteBinary( folder._path, "image.pgm", PIXELS );
+        WriteBinary( folder._path, "broken.pgm", "P5\n2 2" );
+        WriteBinary( folder._path, Texture::MissingTextureFileName().c_str(), PIXELS );
+        Material material{ ResourceDescriptor<Material>{ "placeholder-test" } };
+        const auto load = [&folder, &material]( const char* name )
+        {
+            ResourceDescriptor<Texture> descriptor{ name, material.textureDescriptor( SLOT, false ) };
+            descriptor.assetLocation( folder._path );
+            descriptor.assetName( name );
+            return CreateResource( descriptor );
+        };
+
+        Handle<Texture> broken = load( "broken.pgm" );
+        const Handle<Texture> image = load( "image.pgm" );
+        REQUIRE( broken != INVALID_HANDLE<Texture> );
+        REQUIRE( image != INVALID_HANDLE<Texture> );
+        CHECK( Get( broken )->isPlaceholder() );
+        CHECK_FALSE( Get( image )->isPlaceholder() );
+        DestroyResource( broken );
+
+        // The slot tells that it held something else in between, also when the same texture returns
+        REQUIRE( material.setTexture( SLOT, image, {}, TextureOperation::MULTIPLY ) );
+        const MaterialAppearance look{ material };
+        const U32 revision = material.getTextureInfo( SLOT )._revision;
+        look.applyTo( material );
+        CHECK( material.getTextureInfo( SLOT )._revision == revision );
+        REQUIRE( material.overrideTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        look.applyTo( material );
+        CHECK( material.getTexture( SLOT ) == image );
+        CHECK( material.getTextureInfo( SLOT )._revision != revision );
     }
 } //namespace Divide

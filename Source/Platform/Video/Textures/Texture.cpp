@@ -392,6 +392,7 @@ namespace Divide
                 transparency = {};
                 hasValidEntries = false;
                 laterLayerFailed = false;
+                _isPlaceholder = false;
                 GFXImageFormat layerFormat = GFXImageFormat::COUNT;
                 GFXDataFormat layerDataType = GFXDataFormat::COUNT;
 
@@ -493,6 +494,7 @@ namespace Divide
             {
                 return false;
             }
+            _isPlaceholder = true;
         }
 
         return CheckTextureTransparency( _context.context(), _descriptor._textureOptions._alphaChannelTransparency,

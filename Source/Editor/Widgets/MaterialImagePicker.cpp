@@ -4,50 +4,36 @@
 
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Editor/Headers/Utils.h"
 #include "Platform/File/Headers/FileManagement.h"
-
-#include <ranges>
+#include "Platform/Threading/Headers/Task.h"
 
 namespace Divide
 {
     namespace
     {
-        constexpr const char* IMAGE_EXTENSIONS = "png;jpg;jpeg;tga;bmp;dds";
-        constexpr std::array IMAGE_FILTERS = { FileDialogFilter{ "Textures", IMAGE_EXTENSIONS } };
+        constexpr std::array IMAGE_FILTERS = { FileDialogFilter{ "Textures", Util::IMAGE_FILE_EXTENSIONS } };
+        constexpr const char* READ_PROBLEM = "The image couldn't be read, or copied to the project";
         constexpr const char* LOAD_PROBLEM = "The texture couldn't be loaded";
-
-        [[nodiscard]] bool IsImage( const ResourcePath& file )
-        {
-            return std::ranges::any_of( std::views::split( std::string_view{ IMAGE_EXTENSIONS }, ';' ), [&file]( const auto extension )
-            {
-                return hasExtension( file, std::string_view{ extension } );
-            } );
-        }
 
         [[nodiscard]] bool HoldsColour( const TextureSlot slot ) noexcept
         {
             return slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR || slot == TextureSlot::EMISSIVE;
         }
 
-        [[nodiscard]] FileError FindOrImport( const ResourcePath& file, FileNameAndPath& assetOut )
+        /// Nothing if the file has to be copied to the project first
+        [[nodiscard]] std::optional<FileNameAndPath> FindAsset( const ResourcePath& file )
         {
             const std::filesystem::path path = file.fileSystemPath().is_relative() ? file.fileSystemPath()
                                                                                    : file.getRelative( getWorkingDirectory() ).fileSystemPath();
-            string name = file.fileSystemPath().filename().string().c_str();
+            const string name = file.fileSystemPath().filename().string().c_str();
             const bool isAsset = !path.empty() && ( *path.begin() == Paths::g_assetsLocation.fileSystemPath() || *path.begin() == Paths::g_projectsLocation.fileSystemPath() );
             // A comma in a texture's name separates the layers of an array
-            if ( isAsset && !name.contains( ',' ) )
+            if ( !isAsset || name.contains( ',' ) )
             {
-                assetOut._fileName = name;
-                assetOut._path = ResourcePath{ path.parent_path() };
-                return fileExists( file ) ? FileError::NONE : FileError::FILE_NOT_FOUND;
+                return std::nullopt;
             }
-
-            std::ranges::replace( name, ',', '_' );
-            const FileError error = copyFileIntoFolder( file, Paths::g_texturesLocation, name );
-            assetOut._fileName = name;
-            assetOut._path = Paths::g_texturesLocation;
-            return error;
+            return FileNameAndPath{ ._fileName = name, ._path = ResourcePath{ path.parent_path() } };
         }
 
         void Release( const MaterialImagePicker::Image& image )
@@ -62,6 +48,21 @@ namespace Divide
         }
     }
 
+    /// Shared with the task that copies the file, which goes on if nobody waits for it any more
+    struct MaterialImagePicker::Import
+    {
+        Image _target;
+        ResourcePath _file;
+        FileNameAndPath _asset;
+        FileError _error{ FileError::NONE };
+        std::atomic_bool _done{ false };
+    };
+
+    MaterialImagePicker::MaterialImagePicker( PlatformContext& context )
+        : _context( context )
+    {
+    }
+
     void MaterialImagePicker::browse( SDL_Window* parent, const Image& target )
     {
         _dialogTarget = target;
@@ -73,34 +74,63 @@ namespace Divide
 
     void MaterialImagePicker::load( const ResourcePath& file, const Image& target )
     {
-        FileNameAndPath asset;
-        if ( !IsImage( file ) )
+        if ( !Util::IsImageFile( file ) )
         {
             _problem = "Choose a PNG, JPEG, TGA, BMP or DDS image";
             return;
         }
-        if ( FindOrImport( file, asset ) != FileError::NONE )
+
+        const std::optional<FileNameAndPath> asset = FindAsset( file );
+        if ( asset.has_value() && !fileExists( file ) )
         {
-            _problem = "The image couldn't be read, or copied to the project";
+            _problem = READ_PROBLEM;
             return;
         }
 
         // The last choice for a slot wins, whatever finishes first
-        for ( Image& image : _loading )
+        const auto giveUp = [&target]( Image& image )
         {
             if ( image._nodeGUID == target._nodeGUID && image._slot == target._slot )
             {
                 image._nodeGUID = -1;
             }
+        };
+        std::ranges::for_each( _loading, giveUp );
+        std::ranges::for_each( _imports, [&giveUp]( const auto& import ) { giveUp( import->_target ); } );
+
+        Image wanted = target;
+        wanted._slotRevision = Get( target._material )->getTextureInfo( target._slot )._revision;
+        if ( asset.has_value() )
+        {
+            startLoading( *asset, wanted );
+            return;
         }
 
+        string name = file.fileSystemPath().filename().string().c_str();
+        std::ranges::replace( name, ',', '_' );
+        const std::shared_ptr<Import>& import = _imports.emplace_back( std::make_shared<Import>() );
+        import->_target = wanted;
+        import->_file = file;
+        import->_asset = FileNameAndPath{ ._fileName = name, ._path = Paths::g_texturesLocation };
+        _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue(
+            *CreateTask( [import]( const Task& )
+            {
+                string freeName = import->_asset._fileName.c_str();
+                import->_error = copyFileIntoFolder( import->_file, import->_asset._path, freeName );
+                import->_asset._fileName = freeName;
+                import->_done.store( true, std::memory_order_release );
+            } ),
+            TaskPriority::DONT_CARE_NO_IDLE );
+    }
+
+    void MaterialImagePicker::startLoading( const FileNameAndPath& asset, const Image& target )
+    {
         const TextureDescriptor settings = Get( target._material )->textureDescriptor( target._slot, HoldsColour( target._slot ) );
         ResourceDescriptor<Texture> descriptor{ asset._fileName, settings };
         descriptor.assetName( asset._fileName );
         descriptor.assetLocation( asset._path );
         descriptor.waitForReady( false );
         Image image = target;
-        image._replaced = Get( target._material )->getTexture( target._slot );
         image._texture = CreateResource( descriptor, image._wasInCache, _openLoads );
         if ( image._texture == INVALID_HANDLE<Texture> )
         {
@@ -108,6 +138,29 @@ namespace Divide
             return;
         }
         _loading.push_back( image );
+    }
+
+    void MaterialImagePicker::finishImports()
+    {
+        erase_if( _imports, [this]( const std::shared_ptr<Import>& import )
+        {
+            if ( !import->_done.load( std::memory_order_acquire ) )
+            {
+                return false;
+            }
+
+            const Image& target = import->_target;
+            const bool isWanted = target._nodeGUID != -1 && ResourceCache::Inspect( target._material )._state == ResourceState::RES_LOADED;
+            if ( isWanted && import->_error == FileError::NONE )
+            {
+                startLoading( import->_asset, target );
+            }
+            else if ( isWanted )
+            {
+                _problem = READ_PROBLEM;
+            }
+            return true;
+        } );
     }
 
     std::optional<MaterialImagePicker::Image> MaterialImagePicker::takeLoaded()
@@ -124,6 +177,7 @@ namespace Divide
             }
         }
 
+        finishImports();
         const auto it = std::ranges::find_if( _loading, [this]( const Image& image ) { return !isStillLoading( image._texture ); } );
         if ( it == _loading.end() )
         {
@@ -131,7 +185,7 @@ namespace Divide
         }
         const Image image = *it;
         _loading.erase( it );
-        if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED )
+        if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED && !Get( image._texture )->isPlaceholder() )
         {
             return image;
         }
@@ -152,7 +206,9 @@ namespace Divide
 
     bool MaterialImagePicker::isLoading( const I64 nodeGUID, const TextureSlot slot ) const noexcept
     {
-        return std::ranges::any_of( _loading, [nodeGUID, slot]( const Image& image ) { return image._nodeGUID == nodeGUID && image._slot == slot; } );
+        const auto isFor = [nodeGUID, slot]( const Image& image ) { return image._nodeGUID == nodeGUID && image._slot == slot; };
+        return std::ranges::any_of( _loading, isFor ) ||
+               std::ranges::any_of( _imports, [&isFor]( const auto& import ) { return isFor( import->_target ); } );
     }
 
     void MaterialImagePicker::clear()
@@ -168,6 +224,7 @@ namespace Divide
             Release( image );
         }
         _loading.clear();
+        _imports.clear();
         _dialogTarget = {};
     }
 

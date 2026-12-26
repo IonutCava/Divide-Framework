@@ -222,11 +222,11 @@ namespace Divide
             const Material::TextureInfo previous = material.getTextureInfo( slot );
             if ( previous._ptr != INVALID_HANDLE<Texture> )
             {
-                material.setTexture( slot, image, previous._sampler, previous._operation, previous._useInGeometryPasses );
+                material.overrideTexture( slot, image, previous._sampler, previous._operation, previous._useInGeometryPasses );
                 return;
             }
 
-            material.setTexture( slot, image, {}, TextureOperation::MULTIPLY );
+            material.overrideTexture( slot, image, {}, TextureOperation::MULTIPLY );
             material.setTextureUVMapping( slot, 0u, {} );
             // The image would have no effect without these
             Material::Properties& properties = material.properties();
@@ -300,6 +300,7 @@ namespace Divide
     MaterialWindow::MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor )
         : DockedWindow( parent, descriptor )
         , PlatformContextComponent( context )
+        , _imagePicker( context )
     {
     }
 
@@ -930,7 +931,7 @@ namespace Divide
     {
         RenderingComponent* owner = materialOwner( image._nodeGUID );
         // Whatever changed the slot since then came later
-        const bool isWanted = owner != nullptr && owner->getMaterialInstance() == image._material && Get( image._material )->getTexture( image._slot ) == image._replaced;
+        const bool isWanted = owner != nullptr && owner->getMaterialInstance() == image._material && Get( image._material )->getTextureInfo( image._slot )._revision == image._slotRevision;
         if ( !isWanted || !_parent.simulationPaused() )
         {
             if ( isWanted )
@@ -1191,7 +1192,7 @@ namespace Divide
             ImGui::BeginDisabled( _locked || isFixed );
             if ( ImGui::Button( ICON_FK_TIMES "##remove" ) )
             {
-                changed = material.setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+                changed = material.overrideTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
             }
             ImGui::EndDisabled();
             Tooltip( isFixed ? FIXED_IMAGES : "Use no texture" );

@@ -481,7 +481,6 @@ namespace Divide
                 cloneMat->_textures[i]._importedUvSet = texInfo._importedUvSet;
                 cloneMat->_textures[i]._importedUvTransform = texInfo._importedUvTransform;
             }
-            cloneMat->_textures[i]._hadTexture = texInfo._hadTexture;
         }
 
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
@@ -668,11 +667,11 @@ namespace Divide
 
         setTextureOperationLocked( textureUsageSlot, hasTexture ? op : TextureOperation::NONE );
 
+        texInfo._revision += texInfo._ptr != texture ? 1u : 0u;
         DestroyResource( texInfo._ptr );
         texInfo._srgb = hasTexture && resource->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB;
         texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
         texInfo._ptr = texture;
-        texInfo._hadTexture |= hasTexture;
         _extensionsDirty.store( true, std::memory_order_release );
 
         if ( textureUsageSlot == TextureSlot::METALNESS ||
@@ -2678,17 +2677,21 @@ namespace Divide
 
                     TextureOperation& op = _textures[to_base( usage )]._operation;
                     bool& srgb = _textures[to_base(usage)]._srgb;
+                    const bool wasSRGB = srgb;
 
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    if ( crtTex != INVALID_HANDLE<Texture> && srgb == wasSRGB && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
                     {
+                        if ( useInGeometryPasses != _textures[to_base( usage )]._useInGeometryPasses )
+                        {
+                            const bool reused = setTextureLocked( usage, GetResourceRef( crtTex ), sampler, op, useInGeometryPasses );
+                            DIVIDE_ASSERT( reused );
+                        }
                         continue;
                     }
-
-                    _textures[to_base( usage )]._useInGeometryPasses = useInGeometryPasses;
 
                     ResourceDescriptor<Texture> texture( texName, textureDescriptor( usage, srgb ) );
                     texture.assetName( texName.c_str() );
