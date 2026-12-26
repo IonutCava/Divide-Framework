@@ -340,7 +340,7 @@ namespace Divide
                                                       playerCamera,                                    //playerCamera
                                                       *_drawBufferDepth._rt,                           //target
                                                       numSplits );                                     //splitCount
-            cacheKeys[i]._minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, i );
+            cacheKeys[i]._minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, i, CasterSizeCull::ALL_BANDS );
             const StaticCacheLayer& layer = _staticLayers[layerOffset + i];
             if ( !layer._hasDrawnKey || layer._drawnKey != cacheKeys[i] )
             {

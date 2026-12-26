@@ -380,6 +380,14 @@ namespace Divide
         return ( holdingDynamic & ~redrawn ) | ( drewDynamic & redrawn );
     }
 
+    /// Which Config::Lighting::CSM_CASTER_SIZE_BANDS keep a caster out of their cascades if it is too small
+    enum class CasterSizeCull : U8
+    {
+        ALL_BANDS,
+        UNMARKED_BANDS, ///< SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE: only bands that do not draw marked casters
+        NONE            ///< SceneGraphNode::Flags::VISIBILITY_LOCKED
+    };
+
     /// Whether a moved caster can change a cascade's shadow map. shadowMatrix maps world positions to the map's [0, 1]
     /// coordinates. Only the footprint across the light is tested: a caster anywhere along the light can reach the map.
     [[nodiscard]] inline bool CSMCasterReachesCascade( const mat4<F32>& shadowMatrix, const float3& centre, const F32 radius, const F32 minCasterExtent ) noexcept
@@ -452,10 +460,10 @@ namespace Divide
 
     template<typename Queue, typename Bounds>
     void AppendShadowVolumeChange(Queue& pending, const Bounds& previous, const bool previousStatic,
-                                  const Bounds& current, const bool currentStatic, const bool shadowAtAnySize)
+                                  const Bounds& current, const bool currentStatic, const CasterSizeCull sizeCull)
     {
-        pending.push_back({ previous, previousStatic, shadowAtAnySize });
-        pending.push_back({ current, currentStatic, shadowAtAnySize });
+        pending.push_back({ previous, previousStatic, sizeCull });
+        pending.push_back({ current, currentStatic, sizeCull });
     }
 
     template<typename Layers, typename Owner>

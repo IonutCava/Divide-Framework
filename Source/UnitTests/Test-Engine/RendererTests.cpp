@@ -1735,11 +1735,13 @@ namespace Divide
             drawsMarked      |= bands[i]._drawsMarkedCasters ? 1u << i : 0u;
         }
         const BoundingSphere tiny{ float3{ 0.f, 0.f, 0.f }, bands[0]._minExtent * 0.25f };
-        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, false ) == 0u );
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, CasterSizeCull::ALL_BANDS ) == 0u );
         // Cascades that draw marked casters at any size have to follow one that moves.
-        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, true ) == drawsMarked );
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, CasterSizeCull::UNMARKED_BANDS ) == drawsMarked );
+        // A caster locked visible is drawn into every cascade, also where marked casters no longer are.
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, CasterSizeCull::NONE ) == (1u << std::size( bands )) - 1u );
         const BoundingSphere outside{ float3{ 20.f, 0.f, 0.f }, 1.f };
-        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, outside, true ) == 0u );
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, outside, CasterSizeCull::NONE ) == 0u );
     }
 
     TEST_CASE("CSM cached bounds preserve static and dynamic scene-fit coverage", "[renderer][shadow][render_smoke]")

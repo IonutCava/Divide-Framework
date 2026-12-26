@@ -45,7 +45,7 @@ namespace Divide
     {
         /// The cascades a moved dynamic caster now reaches, judged against the views they were last drawn from.
         /// A cascade whose view moves this frame is redrawn for that reason anyway.
-        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster, const bool shadowAtAnySize ) noexcept
+        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster, const CasterSizeCull sizeCull ) noexcept
         {
             const U8 cascadeCount = std::min( light.csmSplitCount(), Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
             std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
@@ -53,7 +53,7 @@ namespace Divide
             {
                 splitEnds[i] = light.getShadowFloatValues( i );
             }
-            return ShadowMap::CascadesReachedBy( { light.getShadowProperties()._lightVP.data(), cascadeCount }, { splitEnds.data(), cascadeCount }, caster, shadowAtAnySize );
+            return ShadowMap::CascadesReachedBy( { light.getShadowProperties()._lightVP.data(), cascadeCount }, { splitEnds.data(), cascadeCount }, caster, sizeCull );
         }
 
         /// intensity: the light's contribution after scene modulation (LightPool::contribution).
@@ -252,12 +252,12 @@ namespace Divide
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const bool shadowAtAnySize )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const CasterSizeCull sizeCull )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        _movedSceneVolumes.push_back( { volume, staticSource, shadowAtAnySize } );
+        _movedSceneVolumes.push_back( { volume, staticSource, sizeCull } );
     }
 
     void LightPool::onVolumesMoved( const std::span<const MovedShadowCaster> casters )
@@ -280,12 +280,12 @@ namespace Divide
     }
 
     void LightPool::onVolumeChanged( const BoundingSphere& previous, const bool previousStatic,
-                                     const BoundingSphere& current, const bool currentStatic, const bool shadowAtAnySize )
+                                     const BoundingSphere& current, const bool currentStatic, const CasterSizeCull sizeCull )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic, shadowAtAnySize );
+        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic, sizeCull );
     }
 
     void LightPool::invalidateShadowLayers(const BoundingSphere& volume, const U32 layerMask, const LightType lightType,
@@ -883,7 +883,7 @@ namespace Divide
                     }
                     else if ( light->getLightType() == LightType::DIRECTIONAL )
                     {
-                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume, volume._shadowAtAnySize );
+                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume, volume._sizeCull );
                         dynamicCasterMoved = true;
                     }
                     else

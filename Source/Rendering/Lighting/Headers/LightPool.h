@@ -128,7 +128,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     struct MovingVolume {
         BoundingSphere _volume;
         bool _staticSource = false;
-        bool _shadowAtAnySize = false; ///< SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE of the caster
+        CasterSizeCull _sizeCull = CasterSizeCull::ALL_BANDS;
         U32 _layerMask = 0u; // Zero denotes an ordinary full-cache geometry change.
         LightType _lightType = LightType::COUNT;
         std::optional<BoundingSphere> _influenceBounds;
@@ -184,7 +184,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
 
     void preRenderAllPasses(const Camera* playerCamera, const LightingFrame& lightingFrame);
 
-    void onVolumeMoved(const BoundingSphere& volume, bool staticSource, bool shadowAtAnySize);
+    void onVolumeMoved(const BoundingSphere& volume, bool staticSource, CasterSizeCull sizeCull);
     /// Takes the lock once for the whole list, so prefer this when many casters move
     void onVolumesMoved( std::span<const MovedShadowCaster> casters );
     /// Start of every simulation tick, before nodes report this tick's movement.
@@ -192,7 +192,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     void invalidateShadowLayers(const BoundingSphere& volume, U32 layerMask, LightType lightType,
                                 const std::optional<BoundingSphere>& influenceBounds = std::nullopt);
     void onVolumeChanged(const BoundingSphere& previous, bool previousStatic,
-                         const BoundingSphere& current, bool currentStatic, bool shadowAtAnySize);
+                         const BoundingSphere& current, bool currentStatic, CasterSizeCull sizeCull);
 
     /// nullptr = disabled
     void debugLight(Light* light);

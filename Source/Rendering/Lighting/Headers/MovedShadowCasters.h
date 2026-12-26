@@ -4,6 +4,8 @@
 #ifndef DVD_MOVED_SHADOW_CASTERS_H_
 #define DVD_MOVED_SHADOW_CASTERS_H_
 
+#include "ShadowPassState.h"
+
 #include "Core/Headers/HighWaterCapacity.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
 
@@ -13,9 +15,9 @@ namespace Divide
     {
         BoundingSphere _volume;
         std::optional<BoundingSphere> _previousVolume{}; ///< Set if the bounds changed: shadows also have to leave the old place
-        bool _isStatic         = false;
-        bool _shadowAtAnySize  = false; ///< SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE
-        bool _poseInterpolates = false; ///< The rendered pose changes on every frame until the next simulation tick
+        CasterSizeCull _sizeCull = CasterSizeCull::ALL_BANDS;
+        bool _isStatic           = false;
+        bool _poseInterpolates   = false; ///< The rendered pose changes on every frame until the next simulation tick
     };
 
     /// Collects the shadow casters that workers find to have moved, so the light pool can take them all at once.
@@ -60,12 +62,12 @@ namespace Divide
         {
             if ( caster._previousVolume.has_value() )
             {
-                pending.push_back( { *caster._previousVolume, caster._isStatic, caster._shadowAtAnySize } );
+                pending.push_back( { *caster._previousVolume, caster._isStatic, caster._sizeCull } );
             }
-            pending.push_back( { caster._volume, caster._isStatic, caster._shadowAtAnySize } );
+            pending.push_back( { caster._volume, caster._isStatic, caster._sizeCull } );
             if ( caster._poseInterpolates )
             {
-                interpolating.casterMoved( { caster._volume, caster._isStatic, caster._shadowAtAnySize } );
+                interpolating.casterMoved( { caster._volume, caster._isStatic, caster._sizeCull } );
             }
         }
     }

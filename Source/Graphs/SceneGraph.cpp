@@ -51,6 +51,16 @@ namespace Divide
                        rendering->renderOptionEnabled(RenderingComponent::RenderOptions::CAST_SHADOWS));
         }
 
+        // The size test of SceneGraphNode::frustumCullNode
+        [[nodiscard]] CasterSizeCull ShadowSizeCull( const SceneGraphNode& node ) noexcept
+        {
+            if ( node.hasFlag( SceneGraphNode::Flags::VISIBILITY_LOCKED ) )
+            {
+                return CasterSizeCull::NONE;
+            }
+            return node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) ? CasterSizeCull::UNMARKED_BANDS : CasterSizeCull::ALL_BANDS;
+        }
+
         // Everything that makes a node static geometry except its current usage context.
         [[nodiscard]] bool IsStaticGeometryCandidate( const SceneGraphNode& node ) noexcept
         {
@@ -197,7 +207,7 @@ namespace Divide
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
             pool->onVolumeChanged( previous, previousStatic, bounds->getBoundingSphere(),
                                    node.usageContext() == NodeUsageContext::NODE_STATIC,
-                                   node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) );
+                                   ShadowSizeCull( node ) );
         }
     }
 
@@ -324,7 +334,7 @@ namespace Divide
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
             pool->onVolumeMoved( bComp->getBoundingSphere(),
                                  node.usageContext() == NodeUsageContext::NODE_STATIC,
-                                 node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) );
+                                 ShadowSizeCull( node ) );
         }
     }
 
@@ -349,8 +359,8 @@ namespace Divide
                 {
                     ._volume           = bComp->getBoundingSphere(),
                     ._previousVolume   = previousVolume,
+                    ._sizeCull         = ShadowSizeCull( node ),
                     ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
-                    ._shadowAtAnySize  = node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ),
                     ._poseInterpolates = poseInterpolates
                 } );
             }
@@ -515,7 +525,7 @@ namespace Divide
                 LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
                 pool->onVolumeMoved( bounds->getBoundingSphere(),
                                      oldNode->usageContext() == NodeUsageContext::NODE_STATIC,
-                                     oldNode->hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) );
+                                     ShadowSizeCull( *oldNode ) );
             }
         }
 

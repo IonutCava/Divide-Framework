@@ -54,6 +54,7 @@ namespace Names {
 
 class Light;
 class DirectionalLightComponent;
+enum class CasterSizeCull : U8;
 class BoundingBox;
 class BoundingSphere;
 class Camera;
@@ -205,15 +206,15 @@ NOINITVTABLE_CLASS(ShadowMap)
     // far distance from the camera in metres; a cascade starts where the previous one ends.
     [[nodiscard]] static const Config::Lighting::CSMCasterSizeBand& CascadeCasterSizeBand( std::span<const F32> splitEnds,
                                                                                            U8 cascade ) noexcept;
-    // Smallest caster extent drawn into a cascade. shadowAtAnySize: SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE of the caster.
+    // Smallest caster extent drawn into a cascade
     [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds,
                                                      U8 cascade,
-                                                     bool shadowAtAnySize = false ) noexcept;
+                                                     CasterSizeCull sizeCull ) noexcept;
     // Mask of the cascades that draw a caster. shadowMatrices holds one BiasedViewProjection per cascade.
     [[nodiscard]] static U32 CascadesReachedBy( std::span<const mat4<F32>> shadowMatrices,
                                                 std::span<const F32> splitEnds,
                                                 const BoundingSphere& caster,
-                                                bool shadowAtAnySize ) noexcept;
+                                                CasterSizeCull sizeCull ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.

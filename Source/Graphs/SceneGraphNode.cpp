@@ -1037,7 +1037,8 @@ void SceneGraphNode::processEvents()
                 {
                     sceneGraph()->invalidateWorldAO();
                 }
-                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE )
+                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE ||
+                          static_cast<Flags>(evt._flag) == Flags::VISIBILITY_LOCKED )
                 {
                     if ( const BoundsComponent* bounds = get<BoundsComponent>(); bounds != nullptr )
                     {
