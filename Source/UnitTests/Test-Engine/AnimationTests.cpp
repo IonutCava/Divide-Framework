@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/PlatformContext.h"
 #include "ECS/Systems/Headers/AnimationSystem.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
@@ -71,6 +72,25 @@ namespace Divide
             system.Update(0.f);
             CHECK(Attorney::AnimationSystemTestAccess::CurrentTimeStamp(second) == 200.0);
         }
+    }
+
+    TEST_CASE("Paused and reversed animations stay that way after a save and load", "[animation][serialization]")
+    {
+        platformInitRunListener::PlatformInit();
+
+        Application app;
+        PlatformContext context{ app };
+        AnimationComponent animation{ nullptr, context };
+
+        XML::Document file;
+        animation.playAnimations(false);
+        animation.playInReverse(true);
+        animation.saveToXML(file.root());
+        animation.playAnimations(true);
+        animation.playInReverse(false);
+        animation.loadFromXML(file.root());
+        CHECK_FALSE(animation.playAnimations());
+        CHECK(animation.playInReverse());
     }
 
     TEST_CASE("A playing component whose animator has no clips updates without a clip", "[animation]")
