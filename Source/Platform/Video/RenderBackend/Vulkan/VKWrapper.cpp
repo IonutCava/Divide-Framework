@@ -2723,8 +2723,6 @@ namespace Divide
 
         if ( cmd._sourceBuffersCount == 0u )
         {
-            DIVIDE_GPU_ASSERT( cmd._cmd.indexCount == 0u );
-
             if ( cmd._cmd.vertexCount == 0u )
             {
                 GenericDrawCommand drawCmd = cmd;

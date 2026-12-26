@@ -24,6 +24,24 @@ namespace Divide
     class VolumeGI final : public PlatformContextComponent
     {
     public:
+        enum class DebugView : U8
+        {
+            NONE = 0,
+            WORLD,  ///< The simplified surfaces that the probes see
+            PROBES, ///< The light stored in each probe
+            COUNT
+        };
+
+        enum class VolumeState : U8
+        {
+            OFF = 0,
+            TOO_FAR, ///< Other volumes use the probe memory
+            LOADING,
+            SETTLING,
+            READY,
+            COUNT
+        };
+
         explicit VolumeGI( PlatformContext& context, std::atomic_uint& loadTasks );
         ~VolumeGI() override;
 
@@ -31,12 +49,18 @@ namespace Divide
         void update( const SceneEnvironmentProbePool& probes, const SceneGraph& graph, const float3& eye );
         /// Records that work. Only the first call after an update() does something.
         void record( const CameraSnapshot& cameraSnapshot, const LightDataBinding& lightData, GFX::CommandBuffer& bufferInOut );
+        /// Draws the debug view over the finished picture. Call it outside any render pass.
+        void drawDebugView( const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut );
 
         /// The volumes that a stage's shaders read, smallest first. Returns how many there are.
         U32 volumesForStage( RenderStage stage, std::span<LightingVolumeRecord, Config::LightingVolumes::MAX_ACTIVE_VOLUMES> recordsOut ) const noexcept;
         /// Null if global illumination is off. Otherwise every lit pass binds it, even without volumes.
         [[nodiscard]] ShaderBuffer* probeBuffer() const noexcept { return _probeBuffer.get(); }
         [[nodiscard]] bool usesAsyncCompute() const noexcept { return _quality == GIQuality::HIGH; }
+
+        [[nodiscard]] VolumeState volumeState( I64 guid ) const noexcept;
+
+        PROPERTY_RW( DebugView, debugView, DebugView::NONE );
 
     private:
         /// Everything that a probe's position depends on
@@ -153,6 +177,8 @@ namespace Divide
         CapturePacer _pacer;
         GFX::BindPipelineCommand _updatePipeline;
         GFX::BindPipelineCommand _skyPipeline;
+        std::array<GFX::BindPipelineCommand, 2> _debugPipelines{};
+        std::array<Handle<ShaderProgram>, 2> _debugShaders{ INVALID_HANDLE<ShaderProgram>, INVALID_HANDLE<ShaderProgram> };
         Handle<ShaderProgram> _updateShader = INVALID_HANDLE<ShaderProgram>;
         Handle<ShaderProgram> _skyShader = INVALID_HANDLE<ShaderProgram>;
         ShaderBuffer_uptr _probeBuffer;
