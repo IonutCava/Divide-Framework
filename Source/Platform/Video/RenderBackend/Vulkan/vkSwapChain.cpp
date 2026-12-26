@@ -41,6 +41,15 @@ namespace Divide {
     VKSwapChain::~VKSwapChain()
     {
         destroy();
+        const VkDevice device = _device.getVKDevice();
+        if ( _graphicsTimeline != VK_NULL_HANDLE )
+        {
+            vkDestroySemaphore( device, _graphicsTimeline, nullptr );
+        }
+        if ( _computeTimeline != VK_NULL_HANDLE )
+        {
+            vkDestroySemaphore( device, _computeTimeline, nullptr );
+        }
     }
     
     void VKSwapChain::destroy() 
@@ -57,6 +66,21 @@ namespace Divide {
                 if ( frameData._commandBuffer != VK_NULL_HANDLE )
                 {
                     vkFreeCommandBuffers(device, pool, 1u, &frameData._commandBuffer);
+                }
+                if ( frameData._spareCommandBuffer != VK_NULL_HANDLE )
+                {
+                    vkFreeCommandBuffers( device, pool, 1u, &frameData._spareCommandBuffer );
+                }
+                if ( frameData._computeCommandBuffer != VK_NULL_HANDLE )
+                {
+                    vkFreeCommandBuffers( device,
+                                          _device.getQueue( QueueType::COMPUTE )._pool,
+                                          1u,
+                                          &frameData._computeCommandBuffer );
+                }
+                if ( frameData._computeTimestampPool != VK_NULL_HANDLE )
+                {
+                    vkDestroyQueryPool( device, frameData._computeTimestampPool, nullptr );
                 }
                 vkDestroySemaphore(device, frameData._presentSemaphore, nullptr);
                 vkDestroyFence(device, frameData._renderFence._handle, nullptr);
@@ -189,6 +213,19 @@ namespace Divide {
             vector<VkQueueFamilyProperties> families( familyCount );
             vkGetPhysicalDeviceQueueFamilyProperties( _device.getVKPhysicalDevice(), &familyCount, families.data() );
             _timestampValidBits = graphicsFamily < familyCount ? families[graphicsFamily].timestampValidBits : 0u;
+
+            const bool usesAsyncCompute = _device.usesAsyncCompute();
+            const U32 computeFamily     = _device.getQueue( QueueType::COMPUTE )._index;
+            _computeTimestampValidBits  = usesAsyncCompute && computeFamily < familyCount ? families[computeFamily].timestampValidBits : 0u;
+            if ( usesAsyncCompute && _graphicsTimeline == VK_NULL_HANDLE )
+            {
+                VkSemaphoreTypeCreateInfo timelineInfo{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO };
+                timelineInfo.semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE;
+                VkSemaphoreCreateInfo semaphoreInfo = vk::semaphoreCreateInfo();
+                semaphoreInfo.pNext = &timelineInfo;
+                VK_CHECK( vkCreateSemaphore( device, &semaphoreInfo, nullptr, &_graphicsTimeline ) );
+                VK_CHECK( vkCreateSemaphore( device, &semaphoreInfo, nullptr, &_computeTimeline ) );
+            }
             _timestampPeriodNS = _device.getPhysicalDevice().properties.limits.timestampPeriod;
             if ( _timestampPeriodNS <= 0.f )
             {
@@ -241,11 +278,39 @@ namespace Divide {
                 VkQueryPoolCreateInfo queryInfo{};
                 queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
                 queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-                queryInfo.queryCount = 2u + GPU_PASS_TIMESTAMP_CAPACITY;
+                queryInfo.queryCount = TIMESTAMP_QUERIES;
                 VkQueryPool timestampPool = VK_NULL_HANDLE;
                 if ( vkCreateQueryPool( device, &queryInfo, nullptr, &timestampPool ) == VK_SUCCESS )
                 {
                     frame._timestampPool = timestampPool;
+                }
+            }
+
+            if ( _device.usesAsyncCompute() )
+            {
+                result = vkAllocateCommandBuffers( device, &cmdAllocInfo, &frame._spareCommandBuffer );
+                if ( result != VK_SUCCESS )
+                {
+                    return creationFailed( frame, result, "vkAllocateCommandBuffers (after the async compute join)" );
+                }
+                const VkCommandBufferAllocateInfo computeAllocInfo = vk::commandBufferAllocateInfo( _device.getQueue( QueueType::COMPUTE )._pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u );
+                result = vkAllocateCommandBuffers( device, &computeAllocInfo, &frame._computeCommandBuffer );
+                if ( result != VK_SUCCESS )
+                {
+                    return creationFailed( frame, result, "vkAllocateCommandBuffers (async compute)" );
+                }
+
+                if ( _computeTimestampValidBits > 0u )
+                {
+                    VkQueryPoolCreateInfo queryInfo{};
+                    queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+                    queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+                    queryInfo.queryCount = REGION_POINTS;
+                    VkQueryPool timestampPool = VK_NULL_HANDLE;
+                    if ( vkCreateQueryPool( device, &queryInfo, nullptr, &timestampPool ) == VK_SUCCESS )
+                    {
+                        frame._computeTimestampPool = timestampPool;
+                    }
                 }
             }
         }
@@ -389,6 +454,12 @@ namespace Divide {
 
         // The slot's fence has signaled, so the previous submission's timestamps are available.
         readFrameTimestamps( frame );
+        if ( frame._asyncState == AsyncComputeState::RECORDING )
+        {
+            // An abandoned frame left its compute recording open.
+            VK_CHECK( vkResetCommandBuffer( frame._computeCommandBuffer, 0u ) );
+        }
+        frame._asyncState = AsyncComputeState::IDLE;
 
         _activeFrame = &frame;
         VkResult ret = VK_ERROR_UNKNOWN;
@@ -426,11 +497,12 @@ namespace Divide {
 
             if ( frame._timestampPool != VK_NULL_HANDLE )
             {
-                vkCmdResetQueryPool( frame._commandBuffer, frame._timestampPool, 0u, 2u + GPU_PASS_TIMESTAMP_CAPACITY );
+                vkCmdResetQueryPool( frame._commandBuffer, frame._timestampPool, 0u, TIMESTAMP_QUERIES );
                 vkCmdWriteTimestamp2( frame._commandBuffer, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, frame._timestampPool, 0u );
             }
             frame._passTimestampCount = 0u;
             frame._passTimestampFrame = frameNumber;
+            frame._regionPoints = 0u;
         }
         else
         {
@@ -453,20 +525,8 @@ namespace Divide {
             return VK_ERROR_INITIALIZATION_FAILED;
         }
 
-        fixed_vector<VkPipelineStageFlags, 8, true> waitStages;
-        VKSubmitSempahore::Container waitSemaphores;
-
-        waitSemaphores.reserve(semaphores.size() + 1u);
-        waitStages.reserve(semaphores.size() + 1u);
-
-        waitSemaphores.push_back( _activeFrame->_presentSemaphore );
-        waitStages.push_back( VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_ALL_GRAPHICS_BIT );
-
-        for ( VkSemaphore s : semaphores )
-        {
-            waitSemaphores.push_back(s);
-            waitStages.push_back(VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
-        }
+        // The render fence has to cover the compute work, even if nothing waited for it.
+        const bool joinedLate = joinAsyncCompute();
 
         if ( _activeFrame->_timestampPool != VK_NULL_HANDLE )
         {
@@ -480,30 +540,9 @@ namespace Divide {
             return endResult;
         }
 
-        VkSemaphore imageRenderSemaphore = _renderSemaphores[_swapchainImageIndex];
+        const VkSemaphore imageRenderSemaphore = _renderSemaphores[_swapchainImageIndex];
 
-        // we want to wait on the _presentSemaphore, as that semaphore is signaled when the swapchain is ready
-        // we will signal the _renderSemaphore, to signal that rendering has finished
-       
-        VkSubmitInfo submit = vk::submitInfo();
-        submit.pWaitDstStageMask = waitStages.data();
-        submit.waitSemaphoreCount = to_U32(waitSemaphores.size());
-        submit.pWaitSemaphores = waitSemaphores.data();
-        submit.signalSemaphoreCount = 1;
-        submit.pSignalSemaphores = &imageRenderSemaphore;
-        submit.commandBufferCount = 1;
-        submit.pCommandBuffers = &_activeFrame->_commandBuffer;
-
-        // Reset only when submitting, so an abandoned frame leaves a signaled fence.
-        const VkResult resetResult = vkResetFences( _device.getVKDevice(), 1u, &_activeFrame->_renderFence._handle );
-        if ( resetResult != VK_SUCCESS )
-        {
-            _activeFrame->_frameError = resetResult;
-            return resetResult;
-        }
-
-        // submit command buffer to the queue and execute it. _renderFence will now block until the graphic commands finish execution
-        const VkResult submitResult = _device.submitToQueue(QueueType::GRAPHICS, submit, _activeFrame->_renderFence._handle);
+        const VkResult submitResult = submitFrame( semaphores, imageRenderSemaphore, joinedLate );
         if ( submitResult != VK_SUCCESS )
         {
             _activeFrame->_frameError = submitResult;
@@ -537,6 +576,149 @@ namespace Divide {
         return presentResult;
     }
 
+    VkCommandBuffer VKSwapChain::beginAsyncCompute() noexcept
+    {
+        if ( _activeFrame == nullptr || _activeFrame->_computeCommandBuffer == VK_NULL_HANDLE ||
+             _activeFrame->_asyncState == AsyncComputeState::JOINED )
+        {
+            return VK_NULL_HANDLE;
+        }
+
+        FrameData& frame = *_activeFrame;
+        if ( frame._asyncState == AsyncComputeState::IDLE )
+        {
+            const VkCommandBufferBeginInfo beginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
+            if ( vkBeginCommandBuffer( frame._computeCommandBuffer, &beginInfo ) != VK_SUCCESS )
+            {
+                return VK_NULL_HANDLE;
+            }
+            if ( frame._computeTimestampPool != VK_NULL_HANDLE )
+            {
+                vkCmdResetQueryPool( frame._computeCommandBuffer, frame._computeTimestampPool, 0u, REGION_POINTS );
+            }
+            frame._asyncState = AsyncComputeState::RECORDING;
+        }
+
+        return frame._computeCommandBuffer;
+    }
+
+    bool VKSwapChain::joinAsyncCompute() noexcept
+    {
+        if ( _activeFrame == nullptr || _activeFrame->_asyncState != AsyncComputeState::RECORDING )
+        {
+            return false;
+        }
+
+        FrameData& frame = *_activeFrame;
+        VK_CHECK( vkEndCommandBuffer( frame._computeCommandBuffer ) );
+        VK_CHECK( vkEndCommandBuffer( frame._commandBuffer ) );
+        frame._preJoinCommandBuffer = frame._commandBuffer;
+        std::swap( frame._commandBuffer, frame._spareCommandBuffer );
+        const VkCommandBufferBeginInfo beginInfo = vk::commandBufferBeginInfo( VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT );
+        VK_CHECK( vkBeginCommandBuffer( frame._commandBuffer, &beginInfo ) );
+        frame._asyncState = AsyncComputeState::JOINED;
+        return true;
+    }
+
+    VkResult VKSwapChain::submitFrame( const VKSubmitSempahore::Container& semaphores, const VkSemaphore renderSemaphore, const bool joinedLate ) noexcept
+    {
+        FrameData& frame = *_activeFrame;
+        const bool hasCompute = frame._asyncState == AsyncComputeState::JOINED;
+        const bool splits = hasCompute && !joinedLate;
+
+        const auto semaphoreInfo = []( const VkSemaphore semaphore, const U64 value, const VkPipelineStageFlags2 stages = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT )
+        {
+            VkSemaphoreSubmitInfo info{ .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO };
+            info.semaphore = semaphore;
+            info.value     = value;
+            info.stageMask = stages;
+            return info;
+        };
+        const auto commandInfo = []( const VkCommandBuffer commandBuffer )
+        {
+            VkCommandBufferSubmitInfo info{ .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
+            info.commandBuffer = commandBuffer;
+            return info;
+        };
+
+        // Reset only when submitting, so an abandoned frame leaves a signaled fence.
+        VkResult result = vkResetFences( _device.getVKDevice(), 1u, &frame._renderFence._handle );
+        if ( result != VK_SUCCESS )
+        {
+            return result;
+        }
+
+        if ( hasCompute )
+        {
+            // The compute work may overwrite what earlier graphics work reads.
+            const VkSemaphoreSubmitInfo     wait    = semaphoreInfo( _graphicsTimeline, _graphicsTimelineValue );
+            const VkSemaphoreSubmitInfo     signal  = semaphoreInfo( _computeTimeline, _computeTimelineValue + 1u );
+            const VkCommandBufferSubmitInfo command = commandInfo( frame._computeCommandBuffer );
+            VkSubmitInfo2 submit{ .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
+            submit.waitSemaphoreInfoCount   = 1u;
+            submit.pWaitSemaphoreInfos      = &wait;
+            submit.commandBufferInfoCount   = 1u;
+            submit.pCommandBufferInfos      = &command;
+            submit.signalSemaphoreInfoCount = 1u;
+            submit.pSignalSemaphoreInfos    = &signal;
+            result = _device.submitToQueue( QueueType::COMPUTE, submit, VK_NULL_HANDLE );
+            if ( result != VK_SUCCESS )
+            {
+                return result;
+            }
+            ++_computeTimelineValue;
+        }
+
+        fixed_vector<VkSemaphoreSubmitInfo, 8, true> waits;
+        for ( const VkSemaphore semaphore : semaphores )
+        {
+            waits.push_back( semaphoreInfo( semaphore, 0u ) );
+        }
+        fixed_vector<VkSemaphoreSubmitInfo, 8, true> joinWaits;
+        fixed_vector<VkSemaphoreSubmitInfo, 8, true>& lastWaits = splits ? joinWaits : waits;
+        // Only the work after the join touches the swapchain image.
+        lastWaits.push_back( semaphoreInfo( frame._presentSemaphore, 0u, VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT ) );
+        if ( hasCompute )
+        {
+            lastWaits.push_back( semaphoreInfo( _computeTimeline, _computeTimelineValue ) );
+        }
+
+        const std::array commands{ commandInfo( frame._preJoinCommandBuffer ), commandInfo( frame._commandBuffer ) };
+        const std::array signals{ semaphoreInfo( renderSemaphore, 0u ), semaphoreInfo( _graphicsTimeline, _graphicsTimelineValue + 1u ) };
+        const bool hasTimeline = _graphicsTimeline != VK_NULL_HANDLE;
+
+        std::array<VkSubmitInfo2, 2u> submits{};
+        submits.fill( VkSubmitInfo2{ .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2 } );
+        VkSubmitInfo2& first = submits.front();
+        first.waitSemaphoreInfoCount = to_U32( waits.size() );
+        first.pWaitSemaphoreInfos    = waits.data();
+        first.commandBufferInfoCount = hasCompute && !splits ? 2u : 1u;
+        first.pCommandBufferInfos    = hasCompute ? commands.data() : &commands.back();
+        VkSubmitInfo2& last = submits[splits ? 1u : 0u];
+        if ( splits )
+        {
+            last.waitSemaphoreInfoCount = to_U32( joinWaits.size() );
+            last.pWaitSemaphoreInfos    = joinWaits.data();
+            last.commandBufferInfoCount = 1u;
+            last.pCommandBufferInfos    = &commands.back();
+        }
+        last.signalSemaphoreInfoCount = hasTimeline ? 2u : 1u;
+        last.pSignalSemaphoreInfos    = signals.data();
+
+        result = _device.submitToQueue( QueueType::GRAPHICS, std::span<const VkSubmitInfo2>{ submits.data(), splits ? 2u : 1u }, frame._renderFence._handle );
+        if ( result == VK_SUCCESS )
+        {
+            _graphicsTimelineValue += hasTimeline ? 1u : 0u;
+        }
+        else if ( hasCompute )
+        {
+            // The fence never signals, so finish the compute work before anything frees its buffers.
+            const VkResult idle = _device.waitIdle();
+            DIVIDE_UNUSED( idle ); // The caller handles the failed submission
+        }
+        return result;
+    }
+
     void VKSwapChain::readFrameTimestamps( FrameData& frame ) noexcept
     {
         _lastPassTimestampCount = 0u;
@@ -561,6 +743,80 @@ namespace Divide {
             _lastPassTimestampCount = passCount;
             _lastPassTimestampFrame = frame._passTimestampFrame;
         }
+
+        readRegionTimestamps( frame );
+    }
+
+    void VKSwapChain::readRegionTimestamps( const FrameData& frame ) noexcept
+    {
+        if ( frame._regionPoints != REGION_POINTS )
+        {
+            return;
+        }
+
+        std::array<U64, REGION_POINTS> ticks{};
+        const VkResult result = vkGetQueryPoolResults( _device.getVKDevice(),
+                                                       frame._regionOnCompute ? frame._computeTimestampPool : frame._timestampPool,
+                                                       frame._regionOnCompute ? 0u : REGION_QUERY,
+                                                       REGION_POINTS,
+                                                       sizeof( ticks ),
+                                                       ticks.data(),
+                                                       sizeof( U64 ),
+                                                       VK_QUERY_RESULT_64_BIT );
+        if ( result != VK_SUCCESS )
+        {
+            return;
+        }
+
+        if ( _regionTimingWrites - _regionTimingReads == _regionTimings.size() )
+        {
+            ++_regionTimingReads;
+        }
+        const auto between = [&]( const GFX::RegionPoint begin, const GFX::RegionPoint end )
+        {
+            return TimestampDeltaMS( ticks[to_base( begin )], ticks[to_base( end )], frame._regionOnCompute ? _computeTimestampValidBits : _timestampValidBits, _timestampPeriodNS );
+        };
+        _regionTimings[_regionTimingWrites++ % _regionTimings.size()] = RegionTiming
+        {
+            ._outerMS = between( GFX::RegionPoint::BEGIN, GFX::RegionPoint::END ),
+            ._innerMS = between( GFX::RegionPoint::INNER_BEGIN, GFX::RegionPoint::INNER_END ),
+            ._tag = frame._regionTag,
+            ._overlapped = frame._regionOnCompute
+        };
+    }
+
+    void VKSwapChain::writeRegionTimestamp( const VkCommandBuffer cmdBuffer, const GFX::RegionPoint point, const U32 tag ) noexcept
+    {
+        if ( _activeFrame == nullptr )
+        {
+            return;
+        }
+
+        FrameData& frame = *_activeFrame;
+        const U32 index = to_base( point );
+        const bool onCompute = cmdBuffer == frame._computeCommandBuffer;
+        if ( frame._regionPoints == 0u )
+        {
+            frame._regionTag = tag;
+            frame._regionOnCompute = onCompute;
+        }
+        const VkQueryPool pool = onCompute ? frame._computeTimestampPool : frame._timestampPool;
+        if ( pool == VK_NULL_HANDLE || index != frame._regionPoints || tag != frame._regionTag || onCompute != frame._regionOnCompute )
+        {
+            return;
+        }
+        vkCmdWriteTimestamp2( cmdBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool, ( onCompute ? 0u : REGION_QUERY ) + index );
+        ++frame._regionPoints;
+    }
+
+    bool VKSwapChain::readRegionTiming( RegionTiming& timingOut ) noexcept
+    {
+        if ( _regionTimingReads == _regionTimingWrites )
+        {
+            return false;
+        }
+        timingOut = _regionTimings[_regionTimingReads++ % _regionTimings.size()];
+        return true;
     }
 
     void VKSwapChain::writePassTimestamp( const U32 index ) noexcept

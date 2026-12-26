@@ -547,6 +547,8 @@ public:
     PROPERTY_R_IW(bool, lastFramePresented, false);
     void noteIncompleteFrame() noexcept;
     void noteBindFailed( std::atomic_bool* failure = nullptr ) noexcept;
+    /// The oldest finished region that was not returned yet, a few frames after it was recorded. Main thread.
+    [[nodiscard]] bool readRegionTiming( RegionTiming& timingOut );
     PROPERTY_R_IW(U32, frameDrawCalls, 0u);
     PROPERTY_R_IW(U32, frameDrawCallsPrev, 0u);
     PROPERTY_R_IW(uint4, lastCullCount, VECTOR4_ZERO);     ///< X = culled items HiZ, Y = culled items overflow, Z = baseInstance == 0 count, W = skipped cull count

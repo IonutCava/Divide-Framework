@@ -55,6 +55,7 @@ struct Configuration final : XML::IXMLSerializable {
             bool enableVMADebugLogging = false;
             bool assertOnRenderAPIError = false;
             bool useSPIRVForOpenGL = true;
+            bool enableAsyncCompute = true;
         } renderer = {};
         struct Cache
         {
