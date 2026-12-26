@@ -411,6 +411,36 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Clearing the selection keeps the locked nodes and tells which ones are left", "[scene][selection]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            ProjectManager& manager = project.parent();
+            TestScene scene{ context, project, { "ROOT", 0, false, { { "Locked" }, { "Free" } } } };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene.scene() );
+            SceneGraphNode& locked = scene.node( { 0u } );
+            SceneGraphNode& free   = scene.node( { 1u } );
+            locked.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
+
+            vector<SceneGraphNode*> selection;
+            const size_t callback = manager.addSelectionCallback( [&selection]( const PlayerIndex, const vector<SceneGraphNode*>& nodes ) { selection = nodes; } );
+            SCOPE_EXIT
+            {
+                manager.removeSelectionCallback( callback );
+            };
+
+            manager.setSelected( 0u, { &locked, &free }, false );
+            REQUIRE( selection.size() == 2u );
+
+            CHECK_FALSE( manager.resetSelection( 0u, false ) );
+            CHECK( selection == vector<SceneGraphNode*>{ &locked } );
+            CHECK_FALSE( free.hasFlag( SceneGraphNode::Flags::SELECTED ) );
+
+            CHECK( manager.resetSelection( 0u, true ) );
+            CHECK( selection.empty() );
+        } );
+    }
+
     TEST_CASE( "A render switch changes the nodes below it, but its undo and its file keep their own values", "[scene_graph][editor][serialisation]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -1446,36 +1476,6 @@ namespace Divide
             // The spot light puts the angles of a file in order
             CHECK( light.coneCutoffAngle().value == 20.f );
             CHECK( light.outerConeCutoffAngle().value == 40.f );
-        } );
-    }
-
-    TEST_CASE( "Clearing the selection keeps the locked nodes and tells which ones are left", "[scene][selection]" )
-    {
-        WithProject( []( PlatformContext& context, Project& project )
-        {
-            ProjectManager& manager = project.parent();
-            TestScene scene{ context, project, { "ROOT", 0, false, { { "Locked" }, { "Free" } } } };
-            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene.scene() );
-            SceneGraphNode& locked = scene.node( { 0u } );
-            SceneGraphNode& free   = scene.node( { 1u } );
-            locked.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
-
-            vector<SceneGraphNode*> selection;
-            const size_t callback = manager.addSelectionCallback( [&selection]( const PlayerIndex, const vector<SceneGraphNode*>& nodes ) { selection = nodes; } );
-            SCOPE_EXIT
-            {
-                manager.removeSelectionCallback( callback );
-            };
-
-            manager.setSelected( 0u, { &locked, &free }, false );
-            REQUIRE( selection.size() == 2u );
-
-            CHECK_FALSE( manager.resetSelection( 0u, false ) );
-            CHECK( selection == vector<SceneGraphNode*>{ &locked } );
-            CHECK_FALSE( free.hasFlag( SceneGraphNode::Flags::SELECTED ) );
-
-            CHECK( manager.resetSelection( 0u, true ) );
-            CHECK( selection.empty() );
         } );
     }
 
