@@ -3,6 +3,7 @@
 #include "Headers/TransformEdit.h"
 
 #include "Core/Headers/ByteBuffer.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "Utility/Headers/SourceIndex.h"
 
 namespace Divide
@@ -18,9 +19,16 @@ namespace Divide
         return SourceIndex::HashBytes( reinterpret_cast<const U8*>( values.data() ), sizeof( values ) );
     }
 
-    void TransformEdit::onEdited() noexcept
+    void TransformEdit::onEdited( const TransformValues& values, const U32 partsMask )
     {
-        _edited = true;
+        if ( edited() )
+        {
+            CopyTransformParts( *_editedValues, values, partsMask );
+        }
+        else
+        {
+            _editedValues = std::make_unique<TransformValues>( values );
+        }
         _editedSinceWriteStart = true;
     }
 
@@ -41,23 +49,23 @@ namespace Divide
         if ( writtenFileID != 0u )
         {
             _fileID = writtenFileID;
-            if ( writtenFileID == _pendingFileID )
+            if ( writtenFileID == _pendingFileID && !_editedSinceWriteStart )
             {
-                _edited = _editedSinceWriteStart;
+                _editedValues.reset();
             }
         }
         _pendingFileID = 0u;
     }
 
-    void TransformEdit::save( const TransformValues& values, ByteBuffer& outputBuffer ) const
+    void TransformEdit::save( ByteBuffer& outputBuffer ) const
     {
-        outputBuffer << _edited;
-        if ( _edited )
+        outputBuffer << edited();
+        if ( edited() )
         {
             outputBuffer << _fileID;
-            outputBuffer << values._translation;
-            outputBuffer << values._scale;
-            outputBuffer << values._orientation;
+            outputBuffer << _editedValues->_translation;
+            outputBuffer << _editedValues->_scale;
+            outputBuffer << _editedValues->_orientation;
         }
     }
 
@@ -87,7 +95,7 @@ namespace Divide
         }
 
         valuesInOut = values;
-        onEdited();
+        onEdited( values, to_U32( TransformType::ALL ) );
         return LoadResult::RESTORED;
     }
 

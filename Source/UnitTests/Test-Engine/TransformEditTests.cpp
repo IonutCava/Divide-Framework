@@ -5,6 +5,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/PlatformContext.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/TransformEdit.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
 #include "Utility/Headers/XMLNode.h"
@@ -39,13 +40,16 @@ namespace Divide
             void editTo( const F32 x )
             {
                 _values._translation.x = x;
-                _edit.onEdited();
+                _edit.onEdited( _values, to_U32( TransformType::ALL ) );
             }
+
+            /// Moves the node like physics does
+            void moveTo( const F32 x ) { _values._translation.x = x; }
 
             [[nodiscard]] ByteBuffer save() const
             {
                 ByteBuffer state;
-                _edit.save( _values, state );
+                _edit.save( state );
                 return state;
             }
 
@@ -80,7 +84,7 @@ namespace Divide
         first._values._translation = float3{ 1.f, 2.f, 3.f };
         first._values._scale = float3{ 4.f, 5.f, 6.f };
         first._values._orientation.set( 0.f, 0.6f, 0.f, 0.8f );
-        first._edit.onEdited();
+        first._edit.onEdited( first._values, to_U32( TransformType::ALL ) );
 
         const Session second{ FILE_X, first.save() };
         CHECK( second._values == first._values );
@@ -89,11 +93,32 @@ namespace Divide
     TEST_CASE( "Movement that is not an edit stays out of the scene state", "[transform_edit]" )
     {
         Session first{ FILE_X };
-        first._values._translation.x = EDITED_X;
+        first.moveTo( EDITED_X );
 
         const Session second{ FILE_X, first.save() };
         CHECK( second._loadResult == TransformEdit::LoadResult::NONE );
         CHECK( second.x() == FILE_X );
+    }
+
+    TEST_CASE( "The scene state keeps an edit as it was made, wherever the node moves later", "[transform_edit]" )
+    {
+        constexpr F32 MOVED_X = 9.f;
+
+        Session first{ FILE_X };
+        first.editTo( EDITED_X );
+        first.moveTo( MOVED_X );
+
+        Session second{ FILE_X, first.save() };
+        CHECK( second.x() == EDITED_X );
+        second.moveTo( MOVED_X );
+        CHECK( Session{ FILE_X, second.save() }.x() == EDITED_X );
+
+        // An edit of the scale leaves the position alone, wherever the node is by now
+        second._values._scale = float3{ 2.f };
+        second._edit.onEdited( second._values, to_U32( TransformType::SCALE ) );
+        const Session third{ FILE_X, second.save() };
+        CHECK( third.x() == EDITED_X );
+        CHECK( third._values._scale == float3{ 2.f } );
     }
 
     TEST_CASE( "Writing the scene file ends a transform edit", "[transform_edit]" )
@@ -170,7 +195,7 @@ namespace Divide
         CHECK( unread.load( state, values ) == TransformEdit::LoadResult::RESTORED );
         CHECK( values._translation.x == EDITED_X );
         ByteBuffer laterState;
-        unread.save( values, laterState );
+        unread.save( laterState );
 
         SECTION( "The file is readable again" )
         {
@@ -214,9 +239,9 @@ namespace Divide
         TransformValues values{};
         values._translation.x = EDITED_X;
         TransformEdit saved{};
-        saved.onEdited();
+        saved.onEdited( values, to_U32( TransformType::ALL ) );
         ByteBuffer state;
-        saved.save( values, state );
+        saved.save( state );
 
         TransformEdit loaded{};
         TransformValues loadedValues{};
