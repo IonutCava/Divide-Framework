@@ -1944,6 +1944,22 @@ namespace Divide
             }
         }
 
+        // SDL creates the surface, so it knows which extensions the current display needs. vk-bootstrap only knows desktop
+        // displays and refuses an off-screen one, so headless mode stops it from choosing the extensions itself.
+        U32 surfaceExtensionCount = 0u;
+        const char* const* surfaceExtensions = SDL_Vulkan_GetInstanceExtensions( &surfaceExtensionCount );
+        if ( surfaceExtensions == nullptr || surfaceExtensionCount == 0u )
+        {
+            Console::errorfn( LOCALE_STR( "ERROR_VK_INIT" ), SDL_GetError() );
+            return ErrorCode::VK_SURFACE_CREATE;
+        }
+
+        builder.set_headless( true );
+        for ( const char* extension : std::span<const char* const>{ surfaceExtensions, surfaceExtensionCount } )
+        {
+            builder.enable_extension( extension );
+        }
+
         auto instanceRet = builder.build();
         if ( !instanceRet )
         {
