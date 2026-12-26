@@ -14,13 +14,16 @@
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
 #include "Rendering/Lighting/Headers/SpotLightGeometry.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
+#include "Platform/Video/Headers/CubeFaces.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/EnvironmentProbeComponent.h"
 #include "Environment/Sky/Headers/Sun.h"
@@ -33,6 +36,132 @@
 
 namespace Divide
 {
+    TEST_CASE( "A failed replacement keeps only an untouched resident lighting pair", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        const bool prefilterFailed  = GENERATE( true, false );
+        const bool irradianceFailed = GENERATE( true, false );
+        const bool intact = prefilterFailed == irradianceFailed;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.empty() );
+        filters.beginPass();
+        SceneEnvironmentProbePool::FilterResult result{};
+        result._issued   = ( prefilterFailed ? 0u : 1u ) + ( irradianceFailed ? 0u : 1u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        if ( !prefilterFailed && !irradianceFailed )
+        {
+            CHECK( filters.empty() );
+            CHECK( filters.sampleLayer( 10 ) == 0u );
+            return;
+        }
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        CHECK( filters.allocateSlice( false, 0u, 10 ) == SKY );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == ( intact ? 0u : SKY ) );
+        filters.advance();
+        filters.advance();
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Discarding a repair keeps mixed lighting hidden until all dispatches run", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        GFX::DispatchShaderTaskCommand prefilter{};
+        GFX::DispatchShaderTaskCommand irradiance{};
+        prefilter._issuedCount  = &result._issued;
+        irradiance._issuedCount = &result._issued;
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 3u;
+        prefilter.noteIssued();
+        // A skipped prefilter mip must block publication even when irradiance succeeded.
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        REQUIRE( filters.sampleLayer( 10 ) == SKY );
+
+        filters.advance();
+        filters.advance();
+        // Acquisition failed. No dispatch reached the backend.
+        result._expected = 3u;
+        filters.finishFilter( 0u, result );
+        REQUIRE( filters.pending( 0u ) );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        result._expected = 3u;
+        prefilter.noteIssued();
+        prefilter.noteIssued();
+        irradiance.noteIssued();
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "Filter retries preserve ownership and defer to newer captures", "[lighting][ibl][warmup]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        filters.advance();
+        filters.advance();
+        result._issued   = 2u;
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        filters.enqueue( 0u, 11 );
+        result._issued   = GENERATE( 0u, 1u, 2u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.ownedLayer( 10 ) == SKY );
+        CHECK( filters.ownedLayer( 11 ) == 0u );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        REQUIRE( filters.pending( 0u ) );
+        filters.advance();
+        filters.advance();
+        CHECK( filters.empty() );
+        filters.forgetLayer( 0u );
+        result._expected = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        result._expected = 2u;
+        filters.finishFilter( SKY, result );
+        CHECK( filters.pending( SKY ) );
+    }
+
     TEST_CASE( "Re-enabled one-shot probes compete once even when oversubscribed", "[lighting][ibl]" )
     {
         SceneEnvironmentProbePool::FilterQueue filters;
@@ -101,6 +230,98 @@ namespace Divide
             CHECK( filters.empty() );
             CHECK( filters.sampleLayer( 10 ) == 0u );
         }
+    }
+
+    TEST_CASE( "Retired probe captures are not sampled until they are captured again", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        REQUIRE( filters.sampleLayer( 10 ) == 0u );
+        // Still queued when the captures are retired
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+
+        filters.retireFiltered();
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        filters.advance();
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 11 ) == SKY );
+        CHECK( filters.ownedLayer( 10 ) == 0u );
+        CHECK( filters.ownedLayer( 11 ) == 1u );
+
+        filters.enqueue( 1u, 11 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 11 ) == 1u );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+    }
+
+    TEST_CASE( "A retired capture whose filter partly fails is not repaired", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        SceneEnvironmentProbePool::FilterResult result{};
+        constexpr U16 SKY = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.retireFiltered();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 1u;
+        filters.finishFilter( 0u, result );
+        // The probe is drawn again anyway, so the retired capture is neither repaired nor shown
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        filters.advance();
+        result._expected = 2u;
+        result._issued   = 2u;
+        filters.finishFilter( 0u, result );
+        CHECK( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+    }
+
+    TEST_CASE( "A probe whose retired capture is still queued captures again once it is filtered", "[lighting][ibl]" )
+    {
+        SceneEnvironmentProbePool::FilterQueue filters;
+        constexpr U16 SKY     = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        constexpr U16 INVALID = Config::MAX_REFLECTIVE_PROBES_PER_PASS;
+        // The revised sky light is queued first, and a probe captured in the same frame waits behind it
+        filters.enqueue( SKY );
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        REQUIRE( filters.filtering( SKY ) );
+        filters.retireFiltered();
+
+        // The dirty probe cannot capture over a source that is still queued, so it stays dirty until that entry drains
+        for ( U8 step = 0u; step < 3u; ++step )
+        {
+            filters.beginPass();
+            CHECK( filters.pending( 0u ) );
+            CHECK( filters.allocateSlice( false, 0u, 10 ) == INVALID );
+            CHECK( filters.sampleLayer( 10 ) == SKY );
+            filters.advance();
+        }
+        REQUIRE( filters.empty() );
+        CHECK( filters.sampleLayer( 10 ) == SKY );
+
+        filters.beginPass();
+        REQUIRE( filters.allocateSlice( false, 0u, 10 ) == 0u );
+        filters.enqueue( 0u, 10 );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
+        filters.advance();
+        CHECK( filters.sampleLayer( 10 ) == 0u );
     }
 
     TEST_CASE( "Recovery accounts for disabled probes that retain their reservation", "[lighting][ibl]" )
@@ -681,8 +902,10 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Cube shadow cameras agree with sampler coordinates along every shared edge", "[lighting][shadows][local]")
+    TEST_CASE("Cube capture cameras match the cube sampler on every face and shared edge", "[lighting][shadows][local][ibl]")
     {
+        // Shadow, reflection and sky light captures all aim their face cameras through CubeFaceDirection
+        // and CubeFaceUp, so one basis holds for every cube a shader samples by direction.
         // Invert the cube sampler's (s,t) coordinates on each face, including all
         // twelve edges. Off-centre witnesses distinguish mirrored seams.
         for (const F32 s : { -1.f, 0.25f, 1.f })
@@ -694,11 +917,11 @@ namespace Divide
                     { 1.f, -t, -s }, { -1.f, -t, s }, { s, 1.f, t },
                     { s, -1.f, -t }, { s, -t, 1.f }, { -s, -t, -1.f }
                 }};
-                const std::array directions{ WORLD_X_AXIS, WORLD_X_NEG_AXIS, WORLD_Y_AXIS, WORLD_Y_NEG_AXIS, WORLD_Z_AXIS, WORLD_Z_NEG_AXIS };
-                for (size_t i = 0u; i < directions.size(); ++i)
+                for (size_t i = 0u; i < rays.size(); ++i)
                 {
                     CAPTURE(i, s, t);
-                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, directions[i], ShadowCubeUp(directions[i]));
+                    const float3& direction = CubeFaceDirection(to_U8(i));
+                    const mat4<F32> view = Camera::LookAt(VECTOR3_ZERO, direction, CubeFaceUp(direction));
                     const float4 position = view * float4(rays[i], 1.f);
                     CHECK(position.x == Catch::Approx(s));
                     CHECK(position.y == Catch::Approx(t));
@@ -843,6 +1066,73 @@ namespace Divide
         CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
+    TEST_CASE("A slope clears the depth its own shadow texel holds, however the light meets it", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        // Lit head-on, a receiver stays put, and rounding of the cosine changes nothing
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.0001f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(-0.25f) == CSM_RECEIVER_OFFSET_TEXELS(0.25f));
+
+        for (F32 degrees = 1.f; degrees < 89.f; degrees += 1.f)
+        {
+            CAPTURE(degrees);
+            const F32 incidence = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            const F32 texels = CSM_RECEIVER_OFFSET_TEXELS(std::cos(incidence));
+            // More would shrink the shadows of thin casters without need
+            CHECK(texels <= 1.f);
+            // Along the light, a step along the normal clears the slope by its length over the cosine
+            const F32 clearance = texels / std::cos(incidence);
+            const F32 slopeAcrossTexel = std::tan(incidence);
+            CHECK(clearance == Catch::Approx(slopeAcrossTexel).epsilon(1e-3));
+            // The moments still clear the half texel between a texel's centre and its edge, with room for their blur
+            CHECK(clearance * CSM_MOMENTS_OFFSET_SCALE > 0.5f * slopeAcrossTexel);
+        }
+    }
+
+    TEST_CASE("The shadow lookup moves off its own surface, whichever way the triangle is wound", "[lighting][shadows][csm]")
+    {
+        using std::abs;
+        constexpr bool ONE_SIDED = false, TWO_SIDED = true;
+        const auto dot = [](const float2 a, const float2 b) { return Dot(a, b); };
+        // In a plane, by angle from straight up. The light falls straight down.
+        const auto direction = [](const F32 degrees)
+        {
+            const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            return float2(std::sin(angle), std::cos(angle));
+        };
+        const float2 light = -direction(0.f);
+        const auto moved = [&light, &dot](const bool isTwoSided, const float2 face, const float2 shading)
+        {
+            return CSM_RECEIVER_NORMAL(isTwoSided, face, shading, light);
+        };
+
+        for (const F32 winding : { 1.f, -1.f })
+        {
+            CAPTURE(winding);
+            for (F32 slope = 0.f; slope < 90.f; slope += 5.f)
+            {
+                CAPTURE(slope);
+                const float2 outer = direction(slope);
+                // A lit surface moves towards the light, also without a shading normal
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(TWO_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, float2(0.f)), outer) > 0.f);
+            }
+
+            // The face leans 20 degrees past the light while its smooth shading still faces it
+            const float2 leaning = direction(110.f);
+            const float2 smooth = direction(70.f);
+            // A one-sided surface moves out of itself, a two-sided one towards the light
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, smooth), leaning) > 0.f);
+            CHECK(Dot(moved(TWO_SIDED, leaning * winding, smooth), light) < 0.f);
+
+            // Shading that also turned away from the light, or that has little to do with the face, changes nothing
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(100.f)), light) < 0.f);
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(30.f)), light) < 0.f);
+        }
+    }
+
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
     {
         using std::clamp;
@@ -859,13 +1149,6 @@ namespace Divide
         // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
 
-        // Receivers facing the light stay put. Grazing ones step a full texel off their own silhouette.
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.f) == 1.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(-0.25f) == CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.0001f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.5f) < CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
-
         // The lit half of each texel edge keeps the moments' visibility.
         for (const F32 occluded : { 0.f, 0.25f, 0.5f })
         {
@@ -880,6 +1163,11 @@ namespace Divide
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
         CHECK(CSM_CASTER_BOUND_WEIGHT(2.f) == 0.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(16.f) == 0.f);
+
+        // Under a roof, a wide filter goes dark once every place is occluded. A lit quarter keeps its moments.
+        CHECK(CSM_CASTER_WIDE_BOUND(1.f) == 0.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.75f) == 1.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.875f) == Catch::Approx(0.5f));
     }
 
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
@@ -1270,6 +1558,98 @@ namespace Divide
         CHECK_FALSE(inside(0.5f, 0.5f, 0.5f, nan));
     }
 
+    TEST_CASE( "Moved shadow casters added by many threads all arrive once", "[lighting][shadows][threading]" )
+    {
+        constexpr U32 THREAD_COUNT       = 8u;
+        constexpr U32 CASTERS_PER_THREAD = 500u;
+        constexpr U32 CASTER_COUNT       = THREAD_COUNT * CASTERS_PER_THREAD;
+
+        MovedShadowCasters moved{};
+
+        // The second fill reuses the storage of the first one
+        for ( U32 fill = 0u; fill < 2u; ++fill )
+        {
+            moved.beginFill( CASTER_COUNT );
+            CHECK( moved.casters().empty() );
+            {
+                std::array<std::thread, THREAD_COUNT> threads;
+                for ( U32 thread = 0u; thread < THREAD_COUNT; ++thread )
+                {
+                    threads[thread] = std::thread( [&moved, thread]()
+                    {
+                        for ( U32 i = 0u; i < CASTERS_PER_THREAD; ++i )
+                        {
+                            const U32 id = thread * CASTERS_PER_THREAD + i;
+                            moved.add(
+                            {
+                                ._volume           = BoundingSphere{ float3{ to_F32( id ), 0.f, 0.f }, 1.f },
+                                ._isStatic         = id % 2u == 0u,
+                                ._poseInterpolates = id % 3u == 0u
+                            } );
+                        }
+                    } );
+                }
+                for ( std::thread& thread : threads )
+                {
+                    thread.join();
+                }
+            }
+
+            REQUIRE( moved.casters().size() == CASTER_COUNT );
+
+            vector<U32> arrivals( CASTER_COUNT, 0u );
+            for ( const MovedShadowCaster& caster : moved.casters() )
+            {
+                const U32 id = to_U32( caster._volume._sphere.center.x );
+                REQUIRE( id < CASTER_COUNT );
+                ++arrivals[id];
+                CHECK( caster._isStatic == ( id % 2u == 0u ) );
+                CHECK( caster._poseInterpolates == ( id % 3u == 0u ) );
+            }
+            CHECK( std::ranges::all_of( arrivals, []( const U32 count ) { return count == 1u; } ) );
+        }
+
+        // Fewer casters than before must not bring back old ones
+        moved.beginFill( 1u );
+        CHECK( moved.casters().empty() );
+    }
+
+    TEST_CASE( "Moved shadow casters refresh both the old and the new place", "[lighting][shadows]" )
+    {
+        struct Volume
+        {
+            BoundingSphere _volume;
+            bool _isStatic = false;
+        };
+
+        const BoundingSphere before{ float3{ 1.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere after{ float3{ 2.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere posed{ float3{ 3.f, 0.f, 0.f }, 1.f };
+
+        const std::array<MovedShadowCaster, 2u> casters
+        {
+            MovedShadowCaster{ ._volume = after, ._previousVolume = before, ._isStatic = true },
+            MovedShadowCaster{ ._volume = posed, ._poseInterpolates = true }
+        };
+
+        vector<Volume> pending{};
+        InterpolatingShadowCasters<vector<Volume>> interpolating{};
+        AppendMovedShadowCasters( pending, interpolating, casters );
+
+        REQUIRE( pending.size() == 3u );
+        CHECK( pending[0]._volume._sphere.center.x == 1.f );
+        CHECK( pending[0]._isStatic );
+        CHECK( pending[1]._volume._sphere.center.x == 2.f );
+        CHECK( pending[1]._isStatic );
+        CHECK( pending[2]._volume._sphere.center.x == 3.f );
+        CHECK_FALSE( pending[2]._isStatic );
+
+        // Only the caster whose pose interpolates is queued again for the next frame
+        interpolating.requeue( pending );
+        REQUIRE( pending.size() == 4u );
+        CHECK( pending[3]._volume._sphere.center.x == 3.f );
+    }
+
     TEST_CASE("Cluster light budgets always resolve to a valid limit", "[lighting][clusters]")
     {
         using namespace ClusteredLighting;
@@ -1331,12 +1711,18 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Only the first uploaded directional light contributes scene ambient", "[lighting][lights][render_smoke]")
+    TEST_CASE( "Only the first uploaded directional light contributes scene ambient", "[lighting][lights][render_smoke]" )
     {
         struct TestLight
         {
             LightType _type;
             FColour3 _colour;
+            I64 _guid = 0;
+
+            [[nodiscard]] I64 getGUID() const noexcept
+            {
+                return _guid;
+            }
 
             [[nodiscard]] LightType getLightType() const noexcept
             {
@@ -1352,14 +1738,20 @@ namespace Divide
         const TestLight orange{ LightType::POINT, { 1.f, 0.5f, 0.f } };
         const TestLight cyan{ LightType::POINT, { 0.f, 1.f, 1.f } };
         const TestLight spot{ LightType::SPOT, { 0.5f, 0.f, 1.f } };
-        const TestLight sun{ LightType::DIRECTIONAL, { 1.f, 0.5f, 0.25f } };
-        const TestLight moon{ LightType::DIRECTIONAL, { 0.f, 0.f, 1.f } };
+        const TestLight sun{ LightType::DIRECTIONAL, { 1.f, 0.5f, 0.25f }, 1 };
+        const TestLight moon{ LightType::DIRECTIONAL, { 0.f, 0.f, 1.f }, 2 };
 
-        CHECK(SceneAmbientColour(std::array<const TestLight*, 0>{}) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &orange, &cyan, &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &cyan, &orange, &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &sun, &moon, &orange }) == FColour3{ 0.05f, 0.025f, 0.0125f });
+        LightingFrame frame{};
+        CHECK( SceneAmbientColour( std::array<const TestLight*, 0>{}, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &orange, &cyan, &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &cyan, &orange, &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &sun, &moon, &orange }, frame ) == FColour3{ 0.05f, 0.025f, 0.0125f } );
+
+        frame._modulatedLightGUID = sun.getGUID();
+        frame._ambientScale = 0.5f;
+        CHECK( SceneAmbientColour( std::array{ &sun, &moon }, frame ) == FColour3{ 0.025f, 0.0125f, 0.00625f } );
+        CHECK( SceneAmbientColour( std::array{ &moon, &sun }, frame ) == FColour3{ 0.f, 0.f, 0.05f } );
     }
 
     TEST_CASE("Light uploads never reserve past the configured capacity", "[lighting][lights]")
@@ -2156,6 +2548,47 @@ namespace Divide
         const F32 edges[]{ bands[1]._fromDistance, bands[std::size(bands) - 1u]._fromDistance * 4.f };
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u) == bands[1]._minExtent);
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
+    }
+
+    TEST_CASE("Marked casters are drawn at any size, except into the farthest cascades", "[lighting][shadows]")
+    {
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        // Once a band stops drawing marked casters, no farther one draws them again.
+        bool drawsMarked = true;
+        for (const Config::Lighting::CSMCasterSizeBand& band : bands)
+        {
+            CHECK((drawsMarked || !band._drawsMarkedCasters));
+            drawsMarked = band._drawsMarkedCasters;
+        }
+        CHECK(bands[0]._drawsMarkedCasters);
+        CHECK_FALSE(drawsMarked);
+
+        F32 splitEnds[std::size(bands)]{};
+        for (size_t i = 1u; i < std::size(bands); ++i)
+        {
+            splitEnds[i - 1u] = bands[i]._fromDistance;
+        }
+        for (U8 cascade = 0u; cascade < std::size(bands); ++cascade)
+        {
+            const Config::Lighting::CSMCasterSizeBand& band = bands[cascade];
+            CHECK(&ShadowMap::CascadeCasterSizeBand(splitEnds, cascade) == &band);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, false) == band._minExtent);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, true) == (band._drawsMarkedCasters ? 0.f : band._minExtent));
+        }
+
+        // World AO holds the shape of the surroundings, so a small moving object must not make it redraw.
+        CHECK((ShadowMap::WorldAOCullFlags() & to_base(CullOptions::KEEP_ANY_SIZE_CASTERS)) == 0u);
+    }
+
+    TEST_CASE("A small empty parent does not hide a marked caster below it", "[lighting][shadows]")
+    {
+        const U16 defaults = to_base(CullOptions::DEFAULT_CULL_OPTIONS);
+        const U16 keepsMarked = defaults | to_base(CullOptions::KEEP_ANY_SIZE_CASTERS);
+
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, true, false));
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, false, true));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(keepsMarked, false, false));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(defaults, true, true));
     }
 
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")

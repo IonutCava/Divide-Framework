@@ -23,7 +23,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, GPU_COMMANDS, std430) coherent COMP_ON
     IndirectIndexedDrawCommand dvd_drawCommands[];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent COMP_ONLY_R buffer dvd_InstanceCountBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) COMP_ONLY_R buffer dvd_InstanceCountBlock
 {
     uint dvd_instanceCounts[];
 };

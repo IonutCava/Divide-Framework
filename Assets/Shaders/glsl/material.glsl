@@ -60,7 +60,13 @@ void main (void) {
     const vec3 transmissionCoefficient = vec3(0.f);
 #endif //USE_TRANSMISSION
     const vec3 iblNormalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+#if defined(USE_SHARED_FACE_NORMAL)
+    // Reflections look the BRDF table up at |N.V| where the face in view lies behind the shared normal (ApplyIBL), so
+    // the lookup's footprint comes from the same coordinate. The clamped N.V is constant there.
+    const vec2 iblBRDFCoords = vec2(abs(dot(normalWV, viewVec)), material._roughness);
+#else //USE_SHARED_FACE_NORMAL
     const vec2 iblBRDFCoords = vec2(NdotV, material._roughness);
+#endif //USE_SHARED_FACE_NORMAL
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
 #if defined(USE_ALPHA_DISCARD)
