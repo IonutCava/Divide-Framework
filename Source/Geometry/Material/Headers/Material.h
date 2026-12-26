@@ -430,10 +430,13 @@ class Material final : public CachedResource {
     void loadFromXML( const XML::Node& node );
     /// Restores a complete saved state; unlike loadFromXML, an absent decal mask returns the mask to inherited
     void restoreFromXML( const XML::Node& node );
+    void computeShaderCBK( ComputeShaderCBK callback );
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
-    PROPERTY_RW(ComputeShaderCBK, computeShaderCBK);
+    PROPERTY_R(ComputeShaderCBK, computeShaderCBK);
+    /// Skies, terrains and others choose their shaders themselves, and those may read the images in their own way
+    PROPERTY_R(bool, hasOwnShaders, false);
     PROPERTY_RW(ComputeRenderStateCBK, computeRenderStateCBK);
     PROPERTY_RW(RecomputeShadersCBK, recomputeShadersCBK);
     /// False for materials whose shaders do not include the material debug views, so no debug programs are built for them

@@ -31,6 +31,10 @@ namespace Divide
         constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal image", "Parallax", "Parallax occlusion", "None" };
         static_assert( std::size( BUMP_METHOD_NAMES ) == to_base( BumpMethod::COUNT ) + 1u );
 
+        constexpr const char* OPERATION_NAMES[] = { "Not used", "Multiply", "Add", "Subtract", "Divide", "Smooth add", "Signed add", "Decal", "Replace", "None" };
+        static_assert( std::size( OPERATION_NAMES ) == to_base( TextureOperation::COUNT ) + 1u );
+        constexpr const char* FIXED_IMAGES = "This object has its own shaders, which use the images in their own way";
+
         constexpr const char* IMAGE_NAMES[] =
         {
             "Albedo", "Opacity", "Normal", "Height", "Specular", "Metallic", "Roughness", "Occlusion", "Emissive", "Second albedo"
@@ -207,14 +211,6 @@ namespace Divide
         [[nodiscard]] F32 Strength( const FColour3& colour )
         {
             return std::max( { colour.r, colour.g, colour.b } );
-        }
-
-        /// False for the faces of a sky or the layers of a terrain
-        [[nodiscard]] bool IsPicture( const Texture& image )
-        {
-            const TextureType type = image.descriptor()._texType;
-            const std::string_view files = image.assetName().c_str();
-            return ( type == TextureType::TEXTURE_2D || type == TextureType::TEXTURE_2D_ARRAY ) && !files.contains( ',' );
         }
 
         /// Combines and places the image like the one it replaces
@@ -621,7 +617,8 @@ namespace Divide
 
         const I32 changes = std::popcount( _changedSinceSave );
         const char* shaderState = material.shaderPending( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) ? ", building its shader" : "";
-        ImGui::TextDisabled( "%s, %s%s", SHADING_MODE_NAMES[to_base( material.properties().shadingMode() )], SurfaceKind( material ), shaderState );
+        const char* shading = material.hasOwnShaders() ? "Own shaders" : SHADING_MODE_NAMES[to_base( material.properties().shadingMode() )];
+        ImGui::TextDisabled( "%s, %s%s", shading, SurfaceKind( material ), shaderState );
         if ( changes > 0 )
         {
             ImGui::SameLine();
@@ -1084,8 +1081,8 @@ namespace Divide
             {
                 TextureOperation operation = info._operation;
                 ImGui::SetNextItemWidth( -FLT_MIN );
-                ImGui::BeginDisabled( _locked );
-                if ( EnumCombo( operation, TypeUtil::TextureOperationToString ) )
+                ImGui::BeginDisabled( _locked || material.hasOwnShaders() );
+                if ( EnumCombo( operation, []( const TextureOperation value ) { return OPERATION_NAMES[to_base( value )]; } ) )
                 {
                     material.setTextureOperation( slot, operation );
                     changed = true;
@@ -1121,7 +1118,7 @@ namespace Divide
     {
         const Handle<Texture> image = material.getTexture( slot );
         const bool hasImage = image != INVALID_HANDLE<Texture>;
-        const bool isPicture = !hasImage || IsPicture( *Get( image ) );
+        const bool isFixed = material.hasOwnShaders();
         bool changed = false;
 
         ImGui::BeginGroup();
@@ -1133,27 +1130,27 @@ namespace Divide
         }
         const MaterialImagePicker::Image target{ ._nodeGUID = _targetNode, ._material = _material, ._slot = slot };
         const char* label = _imagePicker.isLoading( _targetNode, slot ) ? "Loading...###choose" : "Choose...###choose";
-        ImGui::BeginDisabled( _locked || !isPicture || _imagePicker.isDialogOpen() );
+        ImGui::BeginDisabled( _locked || isFixed || _imagePicker.isDialogOpen() );
         if ( ImGui::Button( label ) )
         {
             _imagePicker.browse( context().mainWindow().getRawWindow(), target );
         }
         ImGui::EndDisabled();
-        Tooltip( isPicture ? "Choose an image file, or drag one here from the Content Explorer" : "This image has several layers or sides, which can't be chosen here" );
+        Tooltip( isFixed ? FIXED_IMAGES : "Choose an image file, or drag one here from the Content Explorer" );
         if ( hasImage )
         {
             ImGui::SameLine();
-            ImGui::BeginDisabled( _locked || !isPicture );
+            ImGui::BeginDisabled( _locked || isFixed );
             if ( ImGui::Button( ICON_FK_TIMES "##remove" ) )
             {
                 changed = material.setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
             }
             ImGui::EndDisabled();
-            Tooltip( "Use no image" );
+            Tooltip( isFixed ? FIXED_IMAGES : "Use no image" );
         }
         ImGui::EndGroup();
 
-        if ( !_locked && isPicture )
+        if ( !_locked && !isFixed )
         {
             if ( const ResourcePath file = Util::DroppedImageFile(); !file.empty() )
             {
@@ -1178,7 +1175,7 @@ namespace Divide
         I32 uvSet = info._uvSet;
         UVTransform transform = info._uvTransform;
         F32 degrees = RotationDegrees( transform );
-        ImGui::BeginDisabled( _locked );
+        ImGui::BeginDisabled( _locked || material.hasOwnShaders() );
         ImGui::SetNextItemWidth( -FLT_MIN );
         bool changed = Util::Combo( "##uvSet", &uvSet, UV_SETS, to_I32( std::size( UV_SETS ) ) );
         Tooltip( "The coordinates of the model that place the image. A model without a second set uses the first." );

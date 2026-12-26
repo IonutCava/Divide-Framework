@@ -1194,10 +1194,13 @@ namespace Divide
         sourceMaterial->ignoreXMLData( true );
         sourceMaterial->properties().specular( {1.f, 1.f, 1.f} );
         sourceMaterial->properties().doubleSided( false );
+        CHECK_FALSE( sourceMaterial->hasOwnShaders() );
+        sourceMaterial->computeShaderCBK( []( Material*, const RenderStagePass& ) { return ShaderProgramDescriptor{}; } );
         const bool allowXMLOverrides = GENERATE( false, true );
         REQUIRE( Material::Clone( source, instance, "_scene-instance", allowXMLOverrides ) );
         Material* instanceMaterial = Get( instance );
         REQUIRE( instanceMaterial->ignoreXMLData() == !allowXMLOverrides );
+        CHECK( instanceMaterial->hasOwnShaders() );
 
         XML::Document overrides;
         const XML::Node overrideMaterial = overrides.root().appendChild( "Material" );
