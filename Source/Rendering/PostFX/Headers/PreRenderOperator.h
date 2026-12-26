@@ -2,6 +2,7 @@
 #ifndef DVD_PRE_RENDER_OPERATOR_H_
 #define DVD_PRE_RENDER_OPERATOR_H_
 
+#include "Core/Resources/Headers/ResourceCache.h"
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 
@@ -73,9 +74,16 @@ NOINITVTABLE_CLASS(PreRenderOperator)
 
     virtual void onToggle(bool state);
 
+    /// False after loading means that a shader or texture failed
     [[nodiscard]] virtual bool ready() const noexcept { return true; }
 
    protected:
+    template<typename T>
+    [[nodiscard]] static bool IsLoaded(const Handle<T> handle) noexcept
+    {
+        return ResourceCache::Inspect(handle)._state == ResourceState::RES_LOADED;
+    }
+
     GFXDevice& _context;
 
     PreRenderBatch& _parent;
