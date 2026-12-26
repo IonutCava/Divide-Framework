@@ -17,11 +17,10 @@ namespace Divide
     public:
         struct Entry
         {
-            I64 _guid = -1;
-            BoundsT* _bounds = nullptr;
-            bool _isStatic = false;
-            /// Someone handles this node's collisions; pairs without a listener are never reported
-            bool _hasListener = false;
+            I64      _guid        = -1;
+            BoundsT* _bounds      = nullptr;
+            bool     _isStatic    = false;
+            bool     _hasListener = false; ///< A pair needs a collision callback on at least one node.
         };
 
         void registerOrUpdate( const I64 guid, BoundsT* bounds, const bool isStatic, const bool hasListener )

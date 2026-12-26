@@ -217,8 +217,7 @@ void BoundsComponent::appendChildBBs()
     _boundingSphere.fromBoundingBox(_boundingBox);
     if (BoundingSphereChanged(previous, _boundingSphere))
     {
-        _parentSGN->sceneGraph()->invalidateShadowBounds(
-            *_parentSGN, previous, _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
+        _previousBounds.record( previous );
     }
 }
 
