@@ -921,6 +921,38 @@ namespace Divide
                 ImGui::DataTypeFormatString( text.data(), to_I32( text.size() ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
                 return text;
             }
+
+            template<typename Function>
+            [[nodiscard]] bool DrawComponents( const char* label, const I32 components, Function&& drawComponent )
+            {
+                const F32 spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+
+                bool changed = false;
+                ImGui::BeginGroup();
+                ImGui::PushID( label );
+                ImGui::PushMultiItemsWidths( components, ImGui::CalcItemWidth() );
+                for ( I32 i = 0; i < components; ++i )
+                {
+                    if ( i > 0 )
+                    {
+                        ImGui::SameLine( 0.f, spacing );
+                    }
+                    ImGui::PushID( i );
+                    changed = drawComponent( i ) || changed;
+                    ImGui::PopID();
+                    ImGui::PopItemWidth();
+                }
+                ImGui::PopID();
+
+                const char* labelEnd = ImGui::FindRenderedTextEnd( label );
+                if ( label != labelEnd )
+                {
+                    ImGui::SameLine( 0.f, spacing );
+                    ImGui::TextUnformatted( label, labelEnd );
+                }
+                ImGui::EndGroup();
+                return changed;
+            }
         }
 
         bool InputText( const char* label,
@@ -967,42 +999,17 @@ namespace Divide
                            const char* format,
                            const ImGuiInputTextFlags flags )
         {
-            const F32 spacing = ImGui::GetStyle().ItemInnerSpacing.x;
             const size_t componentSize = ImGui::DataTypeGetInfo( dataType )->Size;
-
-            bool changed = false;
-            ImGui::BeginGroup();
-            ImGui::PushID( label );
-            ImGui::PushMultiItemsWidths( components, ImGui::CalcItemWidth() );
-            for ( I32 i = 0; i < components; ++i )
+            return DrawComponents( label, components, [data, componentSize, dataType, step, stepFast, format, flags]( const I32 i )
             {
-                if ( i > 0 )
-                {
-                    ImGui::SameLine( 0.f, spacing );
-                }
-                ImGui::PushID( i );
-                Byte* component = static_cast<Byte*>( data ) + to_size( i ) * componentSize;
-                const bool edited = InputScalar( "",        //label
-                                                 dataType,  //dataType
-                                                 component, //data
-                                                 step,      //step
-                                                 stepFast,  //stepFast
-                                                 format,    //format
-                                                 flags );   //flags
-                changed = edited || changed;
-                ImGui::PopID();
-                ImGui::PopItemWidth();
-            }
-            ImGui::PopID();
-
-            const char* labelEnd = ImGui::FindRenderedTextEnd( label );
-            if ( label != labelEnd )
-            {
-                ImGui::SameLine( 0.f, spacing );
-                ImGui::TextUnformatted( label, labelEnd );
-            }
-            ImGui::EndGroup();
-            return changed;
+                return InputScalar( "",                                                        //label
+                                    dataType,                                                  //dataType
+                                    static_cast<Byte*>( data ) + to_size( i ) * componentSize, //data
+                                    step,                                                      //step
+                                    stepFast,                                                  //stepFast
+                                    format,                                                    //format
+                                    flags );                                                   //flags
+            } );
         }
 
         bool InputFloat( const char* label,
@@ -1075,6 +1082,24 @@ namespace Divide
                                  flags );             //flags
         }
 
+        bool SliderFloat2( const char* label,
+                           F32 values[2],
+                           const F32 min,
+                           const F32 max,
+                           const char* format,
+                           const ImGuiSliderFlags flags )
+        {
+            return DrawComponents( label, 2, [values, min, max, format, flags]( const I32 i )
+            {
+                return SliderFloat( "",         //label
+                                    &values[i], //value
+                                    min,        //min
+                                    max,        //max
+                                    format,     //format
+                                    flags );    //flags
+            } );
+        }
+
         bool SliderInt( const char* label,
                         I32* value,
                         const I32 min,
@@ -1093,7 +1118,7 @@ namespace Divide
 
         bool DrawTextFilter( ImGuiTextFilter& filter, const char* label, const F32 width )
         {
-            const ScopedCentredText centred( label, filter.InputBuf, width );
+            const ScopedCentredText centred( label, filter.InputBuf, width != 0.f ? width : ImGui::CalcItemWidth() );
             return filter.Draw( label, width );
         }
 
