@@ -100,11 +100,14 @@ namespace Divide
 
         SECTION( "The editor stays closed" )
         {
-            Editor& editor = context.editor();
-            editor.toggle( true );
-            editor.idle(); // opens a queued editor
-            CHECK_FALSE( editor.running() );
-            CHECK_FALSE( editor.inEditMode() );
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                Editor& editor = context.editor();
+                editor.toggle( true );
+                editor.idle(); // opens a queued editor
+                CHECK_FALSE( editor.running() );
+                CHECK_FALSE( editor.inEditMode() );
+            }
         }
 
         SECTION( "Buffers can be written and read" )
