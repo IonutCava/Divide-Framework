@@ -52,9 +52,9 @@ namespace Divide
 
         struct FieldInfo
         {
-            const char* _label;
+            U64 _settings;
+            const char* _label{ nullptr }; ///< The name of the setting if there is none
             const char* _tooltip{ nullptr };
-            U64 _settings{ 0u };
             TextureSlot _replacedBy{ TextureSlot::COUNT }; ///< The shader doesn't read the value while this image is there
         };
 

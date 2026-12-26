@@ -37,6 +37,17 @@ namespace Divide
         };
         static_assert( std::size( IMAGE_NAMES ) == to_base( TextureSlot::COUNT ) );
 
+        /// In the order of MaterialSetting
+        constexpr const char* SETTING_NAMES[] =
+        {
+            "Shading", "Base colour", "Emissive", "Ambient", "Specular", "Glossiness",
+            "Specular strength", "Refraction index", "Specular tint", "Metallic", "Roughness", "Occlusion",
+            "Occlusion strength", "Normal scale", "Relief", "Parallax depth", "Transmission", "See-through",
+            "Drop clear texels", "Cut out", "Cutout edge", "Ignore albedo alpha", "Albedo alpha is opacity", "Double sided",
+            "Receives shadows", "Decal layers", "Steady highlights", "Reflection", "Refraction"
+        };
+        static_assert( std::size( SETTING_NAMES ) == to_base( MaterialSetting::COUNT ) );
+
         [[nodiscard]] RenderingComponent* MaterialOwner( SceneGraphNode* node )
         {
             RenderingComponent* rendering = node == nullptr ? nullptr : node->get<RenderingComponent>();
@@ -565,8 +576,9 @@ namespace Divide
     {
         const bool changedSinceSave = ( _changedSinceSave & info._settings ) != 0u;
         const bool replaced = info._replacedBy != TextureSlot::COUNT && Get( _material )->textureReplacesFactor( info._replacedBy );
-        ImGui::PushID( info._label );
-        DrawLabel( info._label, info._tooltip, changedSinceSave );
+        const char* label = info._label != nullptr ? info._label : SETTING_NAMES[std::countr_zero( info._settings )];
+        ImGui::PushID( label );
+        DrawLabel( label, info._tooltip, changedSinceSave );
         ImGui::BeginGroup();
         ImGui::SetNextItemWidth( -FLT_MIN );
         const bool changed = !replaced && drawValue();
@@ -577,7 +589,7 @@ namespace Divide
         ImGui::EndGroup();
         const bool active = ImGui::IsItemActive();
         Tooltip( replaced ? "The image replaces this value. Click to go to the image." : nullptr );
-        trackEdit( changed, active, [this, name = info._label, settings = info._settings]
+        trackEdit( changed, active, [this, name = label, settings = info._settings]
         {
             return [this, name, settings]
             {
@@ -589,7 +601,7 @@ namespace Divide
         ImGui::BeginDisabled( !changedSinceSave );
         if ( ImGui::SmallButton( ICON_FK_UNDO ) )
         {
-            applyLook( info._label, *_saved, info._settings );
+            applyLook( label, *_saved, info._settings );
         }
         ImGui::EndDisabled();
         Tooltip( "Back to the last saved value" );
@@ -621,51 +633,51 @@ namespace Divide
     {
         using enum MaterialSetting;
 
-        propertyField( { ._label = "Shading", ._settings = MaterialSettingBit( SHADING_MODE ) },
+        propertyField( { ._settings = MaterialSettingBit( SHADING_MODE ) },
                        []( auto& p, const auto... value ) { return p.shadingMode( value... ); },
                        []( ShadingMode& value ) { return EnumCombo( value, []( const ShadingMode mode ) { return SHADING_MODE_NAMES[to_base( mode )]; } ); } );
-        propertyField( { ._label = "Base colour", ._tooltip = "Combined with the albedo image", ._settings = MaterialSettingBit( BASE_COLOUR ) },
+        propertyField( { ._settings = MaterialSettingBit( BASE_COLOUR ), ._tooltip = "Combined with the albedo image" },
                        []( auto& p, const auto&... value ) { return p.baseColour( value... ); },
                        []( FColour4& value ) { return ColourField( value._v, 4 ); } );
         if ( material.properties().shadingMode() == ShadingMode::PBR_SG )
         {
-            propertyField( { ._label = "Glossiness", ._tooltip = "Multiplies the alpha of the specular image. Roughness is 1 - glossiness.", ._settings = MaterialSettingBit( SPECULAR_GLOSSINESS ) },
+            propertyField( { ._settings = MaterialSettingBit( SPECULAR_GLOSSINESS ), ._tooltip = "Multiplies the alpha of the specular image. Roughness is 1 - glossiness." },
                            []( auto& p, const auto&... value ) { return p.specGloss( value... ); },
                            []( Material::SpecularGlossiness& value ) { return UnitSlider( value.y ); } );
-            propertyField( { ._label = "Specular", ._settings = MaterialSettingBit( SPECULAR ), ._replacedBy = TextureSlot::SPECULAR },
+            propertyField( { ._settings = MaterialSettingBit( SPECULAR ), ._replacedBy = TextureSlot::SPECULAR },
                            []( auto& p, const auto&... value ) { return p.specular( value... ); },
                            []( FColour3& value ) { return ColourField( value._v, 3 ); } );
         }
         else
         {
-            propertyField( { ._label = "Metallic", ._settings = MaterialSettingBit( METALLIC ), ._replacedBy = TextureSlot::METALNESS },
+            propertyField( { ._settings = MaterialSettingBit( METALLIC ), ._replacedBy = TextureSlot::METALNESS },
                            []( auto& p, const auto... value ) { return p.metallic( value... ); },
                            UnitSlider );
-            propertyField( { ._label = "Roughness", ._settings = MaterialSettingBit( ROUGHNESS ), ._replacedBy = TextureSlot::ROUGHNESS },
+            propertyField( { ._settings = MaterialSettingBit( ROUGHNESS ), ._replacedBy = TextureSlot::ROUGHNESS },
                            []( auto& p, const auto... value ) { return p.roughness( value... ); },
                            UnitSlider );
         }
 
         const auto dielectricSpecular = []( auto& p, const auto&... value ) { return p.dielectricSpecular( value... ); };
-        propertyField( { ._label = "Specular strength", ._tooltip = "How strongly a non-metal reflects, also at grazing angles", ._settings = MaterialSettingBit( SPECULAR_FACTOR ) },
+        propertyField( { ._settings = MaterialSettingBit( SPECULAR_FACTOR ), ._tooltip = "How strongly a non-metal reflects, also at grazing angles" },
                        dielectricSpecular,
                        []( MaterialExtensions::DielectricSpecular& value ) { return UnitSlider( value._factor ); } );
-        propertyField( { ._label = "Refraction index", ._tooltip = "How much a non-metal reflects when seen head on: 1.33 is water, 1.5 is glass or plastic", ._settings = MaterialSettingBit( IOR ) },
+        propertyField( { ._settings = MaterialSettingBit( IOR ), ._tooltip = "How much a non-metal reflects when seen head on: 1.33 is water, 1.5 is glass or plastic" },
                        dielectricSpecular,
                        []( MaterialExtensions::DielectricSpecular& value ) { return DragField( value._ior, 0.005f, 0.f, 5.f ); } );
-        propertyField( { ._label = "Specular tint", ._tooltip = "Colours the reflections of a non-metal that is seen head on", ._settings = MaterialSettingBit( SPECULAR_TINT ) },
+        propertyField( { ._settings = MaterialSettingBit( SPECULAR_TINT ), ._tooltip = "Colours the reflections of a non-metal that is seen head on" },
                        dielectricSpecular,
                        []( MaterialExtensions::DielectricSpecular& value ) { return ColourField( value._colour._v, 3 ); } );
-        propertyField( { ._label = "Occlusion", ._settings = MaterialSettingBit( OCCLUSION ), ._replacedBy = TextureSlot::OCCLUSION },
+        propertyField( { ._settings = MaterialSettingBit( OCCLUSION ), ._replacedBy = TextureSlot::OCCLUSION },
                        []( auto& p, const auto... value ) { return p.occlusion( value... ); },
                        UnitSlider );
-        propertyField( { ._label = "Occlusion strength", ._tooltip = "How much of the occlusion image is applied", ._settings = MaterialSettingBit( OCCLUSION_STRENGTH ) },
+        propertyField( { ._settings = MaterialSettingBit( OCCLUSION_STRENGTH ), ._tooltip = "How much of the occlusion image is applied" },
                        []( auto& p, const auto... value ) { return p.occlusionStrength( value... ); },
                        UnitSlider );
 
         const auto emissive = []( auto& p, const auto&... value ) { return p.emissive( value... ); };
         // Without its strength, so that the picker can show the colour
-        propertyField( { ._label = "Emissive colour", ._tooltip = "Multiplies the emissive image", ._settings = MaterialSettingBit( EMISSIVE ) },
+        propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive colour", ._tooltip = "Multiplies the emissive image" },
                        emissive,
                        []( FColour3& value )
                        {
@@ -678,7 +690,7 @@ namespace Divide
                            value = WithEmissiveStrength( colour, strength > 0.f ? strength : 1.f );
                            return true;
                        } );
-        propertyField( { ._label = "Emissive strength", ._tooltip = "The brightest channel of the emitted light", ._settings = MaterialSettingBit( EMISSIVE ) },
+        propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive strength", ._tooltip = "The brightest channel of the emitted light" },
                        emissive,
                        []( FColour3& value )
                        {
@@ -687,7 +699,7 @@ namespace Divide
                            value = changed ? WithEmissiveStrength( value, strength ) : value;
                            return changed;
                        } );
-        propertyField( { ._label = "Ambient", ._settings = MaterialSettingBit( AMBIENT ) },
+        propertyField( { ._settings = MaterialSettingBit( AMBIENT ) },
                        []( auto& p, const auto&... value ) { return p.ambient( value... ); },
                        []( FColour3& value ) { return ColourField( value._v, 3 ); } );
     }
@@ -697,7 +709,7 @@ namespace Divide
         for ( U8 i = 0u; i < to_base( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot slot = static_cast<TextureSlot>( i );
-            field( { ._label = IMAGE_NAMES[i], ._settings = MaterialSettingBit( slot ) }, [this, &material, slot]
+            field( { ._settings = MaterialSettingBit( slot ), ._label = IMAGE_NAMES[i] }, [this, &material, slot]
             {
                 if ( _scrollToImage == slot )
                 {
@@ -767,7 +779,7 @@ namespace Divide
     {
         using enum MaterialSetting;
 
-        field( { ._label = "Cut out", ._tooltip = "Draws texels as either solid or gone. Use it for leaves and other masks.", ._settings = MaterialSettingBit( ALPHA_TEST ) },
+        field( { ._settings = MaterialSettingBit( ALPHA_TEST ), ._tooltip = "Draws texels as either solid or gone. Use it for leaves and other masks." },
                [&properties = Get( _material )->properties()]
         {
             constexpr const char* NAMES[] = { "Off", "On", "Decided by the images" };
@@ -788,29 +800,29 @@ namespace Divide
             }
             return true;
         } );
-        propertyField( { ._label = "Cutout edge", ._tooltip = "A cut out surface drops the texels with an alpha below this", ._settings = MaterialSettingBit( ALPHA_CUTOFF ) },
+        propertyField( { ._settings = MaterialSettingBit( ALPHA_CUTOFF ), ._tooltip = "A cut out surface drops the texels with an alpha below this" },
                        []( auto& p, const auto... value ) { return p.alphaCutoff( value... ); },
                        UnitSlider );
-        field( { ._label = "Ignore albedo alpha", ._settings = MaterialSettingBit( IGNORE_ALBEDO_ALPHA ) }, [&properties = Get( _material )->properties()]
+        field( { ._settings = MaterialSettingBit( IGNORE_ALBEDO_ALPHA ) }, [&properties = Get( _material )->properties()]
         {
             bool ignored = properties.overrides().ignoreTexDiffuseAlpha();
             const bool changed = Toggle( ignored );
             properties.ignoreTexDiffuseAlpha( ignored );
             return changed;
         } );
-        propertyField( { ._label = "Transmission", ._tooltip = "Share of the light that passes through, tinted by the base colour", ._settings = MaterialSettingBit( TRANSMISSION ) },
+        propertyField( { ._settings = MaterialSettingBit( TRANSMISSION ), ._tooltip = "Share of the light that passes through, tinted by the base colour" },
                        []( auto& p, const auto... value ) { return p.transmission( value... ); },
                        UnitSlider );
-        propertyField( { ._label = "Double sided", ._settings = MaterialSettingBit( DOUBLE_SIDED ) },
+        propertyField( { ._settings = MaterialSettingBit( DOUBLE_SIDED ) },
                        []( auto& p, const auto... value ) { return p.doubleSided( value... ); },
                        Toggle );
-        propertyField( { ._label = "Relief", ._tooltip = "Needs a normal image. Both kinds of parallax also need a height image.", ._settings = MaterialSettingBit( BUMP_METHOD ) },
+        propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = "Needs a normal image. Both kinds of parallax also need a height image." },
                        []( auto& p, const auto... value ) { return p.bumpMethod( value... ); },
                        []( BumpMethod& value ) { return EnumCombo( value, []( const BumpMethod method ) { return BUMP_METHOD_NAMES[to_base( method )]; } ); } );
-        propertyField( { ._label = "Normal scale", ._tooltip = "Strength of the normal image. Negative values turn bumps into dents.", ._settings = MaterialSettingBit( NORMAL_SCALE ) },
+        propertyField( { ._settings = MaterialSettingBit( NORMAL_SCALE ), ._tooltip = "Strength of the normal image. Negative values turn bumps into dents." },
                        []( auto& p, const auto... value ) { return p.normalScale( value... ); },
                        []( F32& value ) { return DragField( value, 0.01f, -FLT_MAX, FLT_MAX ); } );
-        propertyField( { ._label = "Parallax depth", ._settings = MaterialSettingBit( PARALLAX_FACTOR ) },
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_FACTOR ) },
                        []( auto& p, const auto... value ) { return p.parallaxFactor( value... ); },
                        UnitSlider );
     }
@@ -819,15 +831,14 @@ namespace Divide
     {
         using enum MaterialSetting;
 
-        propertyField( { ._label = "Receives shadows", ._settings = MaterialSettingBit( RECEIVES_SHADOWS ) },
+        propertyField( { ._settings = MaterialSettingBit( RECEIVES_SHADOWS ) },
                        []( auto& p, const auto... value ) { return p.receivesShadows( value... ); },
                        Toggle );
-        propertyField( { ._label = "Steady highlights",
-                         ._tooltip = "Softens highlights where the surface curves quickly, so that thin or distant shiny parts do not flicker. Also softens mirrors.",
-                         ._settings = MaterialSettingBit( SPECULAR_ANTI_ALIASING ) },
+        propertyField( { ._settings = MaterialSettingBit( SPECULAR_ANTI_ALIASING ),
+                         ._tooltip = "Softens highlights where the surface curves quickly, so that thin or distant shiny parts do not flicker. Also softens mirrors." },
                        []( auto& p, const auto... value ) { return p.specularAntiAliasing( value... ); },
                        Toggle );
-        propertyField( { ._label = "Decal layers", ._tooltip = "Takes the decals of the ticked layers", ._settings = MaterialSettingBit( DECAL_LAYERS ) },
+        propertyField( { ._settings = MaterialSettingBit( DECAL_LAYERS ), ._tooltip = "Takes the decals of the ticked layers" },
                        []( auto& p, const auto... value ) { return p.decalLayerMask( value... ); },
                        []( U8& value )
         {
@@ -850,10 +861,10 @@ namespace Divide
             value = to_U8( mask );
             return changed;
         } );
-        propertyField( { ._label = "Reflection", ._settings = MaterialSettingBit( REFLECTOR_TYPE ) },
+        propertyField( { ._settings = MaterialSettingBit( REFLECTOR_TYPE ) },
                        []( auto& p, const auto... value ) { return p.reflectorType( value... ); },
                        []( ReflectorType& value ) { return EnumCombo( value, TypeUtil::ReflectorTypeToString ); } );
-        propertyField( { ._label = "Refraction", ._settings = MaterialSettingBit( REFRACTOR_TYPE ) },
+        propertyField( { ._settings = MaterialSettingBit( REFRACTOR_TYPE ) },
                        []( auto& p, const auto... value ) { return p.refractorType( value... ); },
                        []( RefractorType& value ) { return EnumCombo( value, TypeUtil::RefractorTypeToString ); } );
     }
