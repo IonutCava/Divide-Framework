@@ -64,6 +64,11 @@ namespace Divide
             return to_U32( Util::GetAlignmentCorrected( count * sizeof( uint4 ), alignment ) / sizeof( uint4 ) );
         }
 
+        [[nodiscard]] U64 MaxProbeElements() noexcept
+        {
+            return GFXDevice::GetDeviceInformation()._maxSizeBytesSSBO / sizeof( uint4 );
+        }
+
         void Barrier( GFX::CommandBuffer& bufferInOut, ShaderBuffer& buffer, const BufferSyncUsage usage )
         {
             GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
@@ -269,7 +274,7 @@ namespace Divide
         probes.unlockProbeList();
 
         std::ranges::sort( _requests, {}, &Request::_priority );
-        const U64 maxElements = GFXDevice::GetDeviceInformation()._maxSizeBytesSSBO / sizeof( uint4 );
+        const U64 maxElements = MaxProbeElements();
         U64 elements = LightingVolumeBlock::SKY_ELEMENTS;
         U32 probeCount = 0u;
         size_t kept = 0u;
@@ -481,14 +486,27 @@ namespace Divide
                 continue;
             }
             // Make room for the volumes that are still loading too, because every probe starts again.
-            U32 elements = LightingVolumeBlock::SKY_ELEMENTS;
+            const auto totalElements = [this]()
+            {
+                U32 elements = LightingVolumeBlock::SKY_ELEMENTS;
+                for ( const Volume& other : _volumes )
+                {
+                    elements += std::max( BlockElements( other._wanted._layout ), other._field != nullptr ? BlockElements( other._lit._layout ) : 0u );
+                }
+                return elements;
+            };
+            // The limit counts boxes as authored now, so one that was just made smaller goes dark if its old probes do not fit
+            const bool overLimit = totalElements() > MaxProbeElements();
             for ( Volume& other : _volumes )
             {
-                elements += std::max( BlockElements( other._wanted._layout ), other._field != nullptr ? BlockElements( other._lit._layout ) : 0u );
+                if ( overLimit && BlockElements( other._lit._layout ) > BlockElements( other._wanted._layout ) )
+                {
+                    other._field.reset();
+                }
                 other._firstElement = NO_ELEMENT;
                 Restart( other );
             }
-            createProbeBuffer( elements );
+            createProbeBuffer( totalElements() );
             for ( Volume& other : _volumes )
             {
                 if ( waits( other ) && !place( other ) )
