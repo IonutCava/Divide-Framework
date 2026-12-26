@@ -9,6 +9,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/SpotLightComponent.h"
 #include "Editor/Headers/Editor.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -1414,6 +1415,37 @@ namespace Divide
                 CHECK( save() );
                 CHECK_FALSE( editor.unsavedSceneChanges() );
             }
+        } );
+    }
+
+    TEST_CASE( "A node loads its components through their own load step", "[scene_graph][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "ComponentLoadTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Lamp";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Lamp" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::SPOT_LIGHT );
+            SceneGraphNode& lamp = *graph.getRoot()->addChildNode( descriptor );
+            const SpotLightComponent& light = *lamp.get<SpotLightComponent>();
+
+            XML::Document file;
+            const XML::Node saved = file.root().appendChild( TypeUtil::ComponentTypeToString( ComponentType::SPOT_LIGHT ) );
+            saved.appendChild( Util::MakeXMLSafe( "Cutoff Angle" ) ).setValue( 40.f );
+            saved.appendChild( Util::MakeXMLSafe( "Outer Cutoff Angle" ) ).setValue( 20.f );
+            lamp.loadFromXML( file.root() );
+
+            // The spot light puts the angles of a file in order
+            CHECK( light.coneCutoffAngle().value == 20.f );
+            CHECK( light.outerConeCutoffAngle().value == 40.f );
         } );
     }
 
