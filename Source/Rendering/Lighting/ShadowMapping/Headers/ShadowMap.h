@@ -222,7 +222,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     // Reset usage flags and set render targets back to default settings
     static void resetShadowMaps();
 
-    static void bindShadowMaps(GFX::CommandBuffer& bufferInOut);
+    static void bindShadowMaps(PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut);
     static U32  getLightLayerRequirements(const Light& light);
     static bool freeShadowMapOffset(const Light& light);
     static bool tryReuseShadowMaps(const Light& light);
@@ -277,8 +277,10 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     [[nodiscard]] static U16 WorldAOCullFlags() noexcept;
 
-    /// Renders at most one stale world AO level and returns what shaders need to read all of them.
-    [[nodiscard]] static const WorldAOLevelData& generateWorldAO(const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
+    /// Gives every local player's view its own world AO. Call on the main thread before the frame records anything.
+    static void updateWorldAOViews(GFXDevice& context, U8 localPlayerCount);
+    /// Renders at most one stale world AO level of a player's view and returns what shaders need to read all of them.
+    [[nodiscard]] static const WorldAOLevelData& generateWorldAO(PlayerIndex playerPass, const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
   protected:
       static bool commitLayerRange(Light& light);
@@ -296,7 +298,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     static Mutex s_shadowMapUsageLock;
     static std::array<LayerLifetimeMask, to_base(ShadowType::COUNT)> s_shadowMapLifetime;
     static std::array<std::unique_ptr<ShadowMapGenerator>, to_base(ShadowType::COUNT)> s_shadowMapGenerators;
-    static std::unique_ptr<WorldAOGenerator> s_worldAOGenerator;
+    static std::array<std::unique_ptr<WorldAOGenerator>, Config::MAX_LOCAL_PLAYER_COUNT> s_worldAOGenerators;
 
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMaps;
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMapCaches;

@@ -104,6 +104,7 @@ namespace Divide
         waveHeightTexture.assetLocation( Paths::g_imagesLocation );
         waveHeightTexture.waitForReady( false );
         waveHeightTexture._propertyDescriptor = texDescriptor;
+        waveHeightTexture._propertyDescriptor._textureOptions._isNormalMap = false;
 
         Handle<Texture> waterHM = CreateResource( waveHeightTexture, loadTasks );
 
@@ -867,6 +868,10 @@ namespace Divide
     void WaterPlane::onEditorFieldsLoaded()
     {
         onEditorChange( "Fog start/end distances" );
+        if ( _plane != INVALID_HANDLE<Quad3D> )
+        {
+            updateGeometry();
+        }
     }
 
 } //namespace Divide

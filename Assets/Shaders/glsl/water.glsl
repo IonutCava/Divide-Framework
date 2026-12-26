@@ -66,6 +66,19 @@ layout(location = ATTRIB_FREE_START + 4) in flat vec3 _planeAxisV;
 #include "waterComposite.cmn"
 #include "valueNoise.cmn"
 
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS)
+// The lower a wave turns the reflected ray towards the flat surface, the more the screen-space march finds the water itself or
+// skims past everything the planar reflection shows, so fade it from full on calm water to none for a ray into the surface.
+vec3 waterSSR(in float roughness, in vec3 reflectionColour, in vec3 viewWV, in vec3 normalWV)
+{
+    const vec3 flatNormalWV = normalize(VAR._normalWV);
+    const float rayRise = dot(reflect(-viewWV, normalWV), flatNormalWV);
+    const float calmRayRise = max(dot(viewWV, flatNormalWV), M_EPSILON);
+    const float weight = smoothstep(0.f, 1.f, rayRise / calmRayRise);
+    return weight > 0.f ? mix(reflectionColour, ApplySSR(roughness, reflectionColour), weight) : reflectionColour;
+}
+#endif
+
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(SKIP_REFLECT_REFRACT) && defined(USE_PLANAR_REFRACTOR)
 #define WATER_FOAM_ENABLED
 
@@ -156,7 +169,7 @@ vec2 waveSurfaceUV(in vec2 uv, in vec2 uvDx, in vec2 uvDy, in vec3 positionW)
     const vec3 toSurface = positionW - dvd_CameraPosition;
     const vec3 viewW = normalize(toSurface);
     const vec3 planeNormalW = normalize(cross(_planeAxisU, _planeAxisV));
-    const float tilesPerMetre = length(_planeAxisU) * _noiseTile.x;
+    const float tilesPerMetre = max(length(_planeAxisU) * _noiseTile.x, length(_planeAxisV) * _noiseTile.y);
     const float facing = abs(dot(viewW, planeNormalW));
     const float eyeHeight = abs(dot(toSurface, planeNormalW)) * tilesPerMetre;
     const float pixelSize = max(length(uvDx), length(uvDy));
@@ -270,7 +283,7 @@ void main()
     {
         vec3 reflectionColour = textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy).rgb;
 #if defined(MAIN_DISPLAY_PASS)
-        reflectionColour = ApplySSR(waterRoughness, reflectionColour);
+        reflectionColour = waterSSR(waterRoughness, reflectionColour, viewWV, normalWV);
 #endif
         const float cosine = Saturate(dot(incident, normalW));
         const float fresnel = WATER_FRESNEL(cosine);
@@ -287,7 +300,7 @@ void main()
     }
     surfaceColour = textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy).rgb;
 #if defined(MAIN_DISPLAY_PASS)
-    surfaceColour = ApplySSR(waterRoughness, surfaceColour);
+    surfaceColour = waterSSR(waterRoughness, surfaceColour, viewWV, normalWV);
 #endif
 #else
     const vec4 baseColour = dvd_BaseColour(data);
@@ -327,14 +340,6 @@ void main()
         }
     }
 #endif //MATERIAL_DEBUG_VIEWS
-    if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
-    {
-        const vec3 selectionColours[4] = vec3[](
-            vec3(1.f, 0.f, 0.f), vec3(0.75f, 0.25f, 0.f),
-            vec3(0.f, 1.f, 0.f), vec3(0.f, 0.75f, 0.25f)
-        );
-        surfaceColour = mix(selectionColours[VAR._SelectionFlag - 1u], surfaceColour, smoothstep(0.25f, 0.45f, NdotV));
-    }
 #endif
 
     const vec3 sunDirection = -GetSunFWDDirection();

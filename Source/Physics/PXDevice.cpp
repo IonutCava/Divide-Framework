@@ -135,6 +135,15 @@ namespace Divide
         }
     }
 
+    void PXDevice::resetSimulationState()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
+        if ( _api != nullptr )
+        {
+            _api->resetSimulationState();
+        }
+    }
+
     PhysicsAsset* PXDevice::createRigidActor( SceneGraphNode* node, RigidBodyComponent& parentComp )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Physics );
