@@ -55,6 +55,7 @@
 #include "ECS/Components/Headers/SelectionComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/UnitComponent.h"
+#include "ECS/Systems/Headers/RigidBodySystem.h"
 
 namespace Divide
 {
@@ -1068,9 +1069,16 @@ namespace Divide
         Scene* activeScene = activeProject()->getActiveScene();
 
         Attorney::SceneProjectManager::debugDraw( activeScene, bufferInOut, memCmdInOut );
-        platformContext().pfx().debugDraw(playerCamera()->snapshot()._eye, bufferInOut, memCmdInOut);
+
+        const SceneRenderState& renderState  = activeScene->state()->renderState();
+        const bool              allColliders = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_COLLIDERS );
+        const RigidBodySystem*  rigidBodies  = activeScene->sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<RigidBodySystem>();
+        if ( allColliders || rigidBodies->showsCollider() )
+        {
+            platformContext().pfx().debugDraw( playerCamera()->snapshot()._eye, allColliders, bufferInOut, memCmdInOut );
+        }
         // Draw bounding boxes, skeletons, axis gizmo, etc.
-        platformContext().gfx().debugDraw( activeScene->state()->renderState(), bufferInOut, memCmdInOut );
+        platformContext().gfx().debugDraw( renderState, bufferInOut, memCmdInOut );
     }
 
     Camera* ProjectManager::playerCamera( const PlayerIndex idx, const bool skipOverride ) const noexcept

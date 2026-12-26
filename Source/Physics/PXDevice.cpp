@@ -207,11 +207,11 @@ namespace Divide
         return _api->bodyCounts();
     }
 
-    void PXDevice::debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+    void PXDevice::debugDraw( const float3& cameraPosition, const bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
-        if (debugDrawEnabled() && _api != nullptr)
+        if ( _api != nullptr )
         {
-            _api->debugDraw(cameraPosition, bufferInOut, memCmdInOut);
+            _api->debugDraw( cameraPosition, allColliders, bufferInOut, memCmdInOut );
         }
     }
 
