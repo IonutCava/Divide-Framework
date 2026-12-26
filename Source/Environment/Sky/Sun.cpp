@@ -121,16 +121,21 @@ std::tm MakeSunDateTime( const SimpleDate date, const SimpleTime time ) noexcept
     ret.tm_mday = CLAMPED<U8>( date._day, 1u, daysInMonth[month - 1u] );
     ret.tm_hour = std::min<U8>( time._hour, 23u );
     ret.tm_min = std::min<U8>( time._minutes, 59u );
-    ret.tm_isdst = -1;
     return ret;
 }
 
-time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept
+void NormalizeSunDateTime( std::tm& dateTime ) noexcept
 {
-    auto ret = mktime( &dateTime );
-    DIVIDE_UNUSED( ret );
+    auto ret = TimeGM( &dateTime );
     dateTime.tm_year = Config::DayNight::SUN_YEAR - 1900;
-    return mktime( &dateTime );
+    ret = TimeGM( &dateTime );
+    DIVIDE_UNUSED( ret );
+}
+
+D64 SunPosition::UTCOffsetHours( const Angle::DEGREES_F longitude ) noexcept
+{
+    constexpr D64 degreesPerHour = 15.0;
+    return std::round( to_D64( longitude ) / degreesPerHour );
 }
 
 bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept
@@ -157,21 +162,7 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const I32 day = dateTime.tm_mday;
     const auto h = dateTime.tm_hour + dateTime.tm_min / 60.0;
 
-    std::tm tm_copy = dateTime;
-    const time_t tt = TimeGM(&tm_copy); // Use timegm for UTC
-
-#if defined(IS_MACOS_BUILD)
-    std::tm localTime{};
-    if (localtime_r(&tt, &localTime) == nullptr)
-    {
-        throw std::runtime_error("Unable to determine local time zone offset");
-    }
-    const auto tzone = static_cast<D64>(localTime.tm_gmtoff) / 3600.0;
-#else //IS_MACOS_BUILD
-    const auto tp = std::chrono::system_clock::from_time_t(tt);
-    const auto* tz = std::chrono::current_zone();
-    const auto tzone = tz->get_info( tp ).offset.count() / 3600.0;
-#endif //IS_MACOS_BUILD
+    const D64 tzone = UTCOffsetHours(longitude);
 
     const auto UT = h - tzone;	// universal time
 
@@ -227,7 +218,7 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
         altmax = 180.0 - altmax; //to express as degrees from the N horizon
     }
 
-    // The times are in the machine's time zone, so a place far east or west of it has them on the day before or after
+    // The times are in the place's time zone, and near the date line they can fall on the day before or after
     const auto wrapToDay = [](const D64 hours) noexcept
     {
         D64 wrapped = std::fmod(hours, 24.0);
@@ -277,10 +268,12 @@ void Sun::SetLocation(const Angle::DEGREES_F longitude, const Angle::DEGREES_F l
     }
 }
 
-void Sun::SetDate(struct tm &dateTime) noexcept
+void Sun::SetDate(const struct tm &dateTime) noexcept
 {
-    const time_t t1 = mktime(&_dateTime);
-    const time_t t2 = mktime(&dateTime);
+    std::tm current = _dateTime;
+    std::tm next = dateTime;
+    const time_t t1 = TimeGM(&current);
+    const time_t t2 = TimeGM(&next);
     const D64 diffSecs = std::abs(difftime(t1, t2));
 
     if (t1 == -1 || diffSecs > g_numSecondsUpdateInterval)

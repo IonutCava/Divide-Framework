@@ -50,6 +50,39 @@ namespace Divide
         constexpr U32 g_nodesPerPrepareDrawPartition = 16u;
         U64 g_nodePreparationEpoch = 0u;
 
+        const std::array<float4, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> HIGHLIGHT_COLOURS
+        {
+            float4{ 0.f,   0.f,   0.f,   0.f }, // None
+            float4{ 0.f,   0.17f, 1.f,   1.f }, // Team 1: blue
+            float4{ 1.f,   0.06f, 0.f,   1.f }, // Team 2: vermilion
+            float4{ 1.f,   0.65f, 0.f,   1.f }, // Team 3: yellow
+            float4{ 0.75f, 0.1f,  0.6f,  1.f }, // Team 4: purple
+            float4{ 0.f,   0.7f,  1.f,   1.f }, // Team 5: cyan
+            float4{ 1.f,   1.f,   1.f,   1.f }, // Hovered: white
+            float4{ 0.f,   1.f,   0.f,   1.f }  // Selected: green
+        };
+
+        constexpr I32 OUTLINE_WIDTH = Config::Stencil::HIGHLIGHT_OUTLINE_WIDTH;
+        constexpr I32 OUTLINE_DIAGONAL = (OUTLINE_WIDTH + 1) / 2;
+        const std::array<int2, 8> OUTLINE_OFFSETS
+        {
+            int2{  OUTLINE_WIDTH,     0 },
+            int2{ -OUTLINE_WIDTH,     0 },
+            int2{  0,                 OUTLINE_WIDTH },
+            int2{  0,                -OUTLINE_WIDTH },
+            int2{  OUTLINE_DIAGONAL,  OUTLINE_DIAGONAL },
+            int2{ -OUTLINE_DIAGONAL,  OUTLINE_DIAGONAL },
+            int2{  OUTLINE_DIAGONAL, -OUTLINE_DIAGONAL },
+            int2{ -OUTLINE_DIAGONAL, -OUTLINE_DIAGONAL }
+        };
+
+        [[nodiscard]] bool SupportsOutline( const SceneGraphNode& node )
+        {
+            const SceneNodeType type = node.getNode().type();
+            return (IsPrimitive( type ) || type == SceneNodeType::TYPE_SUBMESH || type == SceneNodeType::TYPE_WATER) &&
+                   !node.hasFlag( SceneGraphNode::Flags::VEGETATION_TREE );
+        }
+
         template<typename DataContainer>
         using ExecutorBuffer = RenderPassExecutor::ExecutorBuffer<DataContainer>;
 
@@ -221,6 +254,7 @@ namespace Divide
     
     std::array<Pipeline*, to_base( RenderPassExecutor::OITCompositionVariant::COUNT )> RenderPassExecutor::s_OITCompositionPipelines{};
     Pipeline* RenderPassExecutor::s_ResolveGBufferPipeline = nullptr;
+    std::array<Pipeline*, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> RenderPassExecutor::s_HighlightFillPipelines{};
 
 
     [[nodiscard]] U32 RenderPassExecutor::BufferUpdateRange::range() const noexcept
@@ -381,6 +415,7 @@ namespace Divide
         s_globalDataInit = false;
         s_OITCompositionPipelines.fill( nullptr );
         s_ResolveGBufferPipeline = nullptr;
+        s_HighlightFillPipelines.fill( nullptr );
         s_materialUsedSlotBound.store( 0u, std::memory_order_release );
         Reset(s_materialBuffer);
         Reset(s_transformBuffer);
@@ -592,7 +627,8 @@ namespace Divide
 
     void RenderPassExecutor::PostInit( GFXDevice& context,
                                        const OITCompositionShaders& OITShaders,
-                                       const Handle<ShaderProgram> ResolveGBufferShaderMS )
+                                       const Handle<ShaderProgram> ResolveGBufferShaderMS,
+                                       const Handle<ShaderProgram> HighlightFillShader )
     {
         if ( !s_globalDataInit )
         {
@@ -605,6 +641,14 @@ namespace Divide
             pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
             pipelineDescriptor._shaderProgramHandle = ResolveGBufferShaderMS;
             s_ResolveGBufferPipeline = context.newPipeline( pipelineDescriptor );
+
+            for ( U8 channel = Config::Stencil::NO_HIGHLIGHT_CHANNEL + 1u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+            {
+                PipelineDescriptor fillDescriptor = pipelineDescriptor;
+                fillDescriptor._shaderProgramHandle = HighlightFillShader;
+                ConfigureHighlightFill( fillDescriptor._stateBlock, channel );
+                s_HighlightFillPipelines[channel] = context.newPipeline( fillDescriptor );
+            }
 
             ConfigureOITCompositeStencilTest( pipelineDescriptor._stateBlock );
 
@@ -721,28 +765,8 @@ namespace Divide
 
         transformOut._data.z = rComp->displayLoDLevel();
 
-        U8 selectionFlag = 0u;
-        if ( node->HasComponents( ComponentType::SELECTION ) )
-        {
-            auto selComp = node->get<SelectionComponent>();
-            selectionFlag = to_U8(selComp->selectionType() );
-
-            if (selectionFlag != 0u)
-            {
-                if (!selComp->hoverHighlightEnabled() &&
-                    (selectionFlag == to_U8(SelectionComponent::SelectionType::HOVERED) ||
-                     selectionFlag == to_U8(SelectionComponent::SelectionType::PARENT_HOVERED)))
-                {
-                    selectionFlag = 0u;
-                }
-                if (!selComp->selectionHighlightEnabled() &&
-                    (selectionFlag == to_U8(SelectionComponent::SelectionType::SELECTED) ||
-                     selectionFlag == to_U8(SelectionComponent::SelectionType::PARENT_SELECTED)))
-                {
-                    selectionFlag = 0u;
-                }
-            }
-        }
+        const bool skipOcclusion = SupportsOutline( *node ) &&
+                                   SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
 
         // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
         const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
@@ -751,8 +775,8 @@ namespace Divide
         (
             Util::PACK_UNORM4x8
             (
-                rComp->occlusionCull() ? 1u : 0u,
-                selectionFlag,
+                to_U8( rComp->occlusionCull() && !skipOcclusion ? 1u : 0u ),
+                0u,
                 castsLocalShadows ? 1u : 0u,
                 0u
             )
@@ -1812,6 +1836,147 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
     }
 
+    void RenderPassExecutor::highlightPass( const RenderPassParams& params,
+                                            const CameraSnapshot& cameraSnapshot,
+                                            const RenderTarget& target,
+                                            GFX::CommandBuffer& bufferInOut,
+                                            GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
+
+        std::array<bool, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> channelUsed{};
+        std::array<bool, 2> packageUsed{};
+        _highlightDraws.clear();
+        for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
+        {
+            const SceneGraphNode* sgn = _visibleNodesCache.node( i )._node;
+            if ( !SupportsOutline( *sgn ) )
+            {
+                continue;
+            }
+            const U8 channel = SelectionComponent::ActiveHighlightChannel( *sgn );
+            if ( channel == Config::Stencil::NO_HIGHLIGHT_CHANNEL )
+            {
+                continue;
+            }
+            RenderingComponent* rComp = sgn->get<RenderingComponent>();
+            if ( !HasBackedPerNodeSlots( rComp ) )
+            {
+                continue;
+            }
+
+            // Only the opaque bins prepare pre-pass packages
+            const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
+            const bool isOpaque = binType != RenderBinType::ALPHA_TESTED && binType != RenderBinType::TRANSLUCENT;
+            RenderStagePass stagePass = params._stagePass;
+            stagePass._passType = RenderPassType::PRE_PASS;
+            if ( !isOpaque || !rComp->drawState( stagePass ) )
+            {
+                stagePass._passType = RenderPassType::MAIN_PASS;
+            }
+            if ( rComp->drawState( stagePass ) &&
+                 Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp,           //renderable
+                                                                        cameraSnapshot,   //cameraSnapshot
+                                                                        sceneRenderState, //sceneRenderState
+                                                                        stagePass,        //renderStagePass
+                                                                        memCmdInOut,      //postDrawMemCmd
+                                                                        false ) )         //refreshData
+            {
+                HighlightDraw& draw = _highlightDraws.emplace_back();
+                draw._usesMainPass = stagePass._passType == RenderPassType::MAIN_PASS;
+                draw._rComp = rComp;
+                draw._pkg   = &Attorney::RenderingCompRenderPassExecutor::getDrawPackage( rComp, stagePass );
+
+                PipelineDescriptor descriptor = draw._pkg->pipelineCmd()._pipeline->descriptor();
+                descriptor._blendStates = {};
+                if ( !isOpaque )
+                {
+                    descriptor._stateBlock._cullMode = CullMode::NONE;
+                }
+                ConfigureHighlightMark( descriptor._stateBlock, channel );
+                draw._markPipeline = _context.newPipeline( descriptor );
+                ConfigureHighlightOutline( descriptor._stateBlock, channel );
+                draw._outlinePipeline = _context.newPipeline( descriptor );
+                channelUsed[channel] = true;
+                packageUsed[draw._usesMainPass ? 1u : 0u] = true;
+            }
+        }
+
+        if ( _highlightDraws.empty() )
+        {
+            return;
+        }
+
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Highlight Outlines";
+
+        // OIT composition leaves its own camera bound
+        GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = cameraSnapshot;
+
+        const Rect<I32> viewport{ 0, 0, to_I32( target.getWidth() ), to_I32( target.getHeight() ) };
+        for ( const bool usesMainPass : { false, true } )
+        {
+            if ( !packageUsed[usesMainPass ? 1u : 0u] )
+            {
+                continue;
+            }
+
+            // Vulkan wants an attachment for every shader output, even with colour writes off
+            GFX::BeginRenderPassCommand* maskPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+            maskPassCmd->_name = usesMainPass ? "HIGHLIGHT_MASK_MAIN" : "HIGHLIGHT_MASK_PRE_PASS";
+            maskPassCmd->_target = params._target;
+            maskPassCmd->_descriptor = params._targetDescriptorMainPass;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = usesMainPass;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::VELOCITY )] = true;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = !usesMainPass;
+
+            for ( const HighlightDraw& draw : _highlightDraws )
+            {
+                if ( draw._usesMainPass == usesMainPass )
+                {
+                    Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._markPipeline );
+                }
+            }
+
+            GFX::EnqueueCommand<GFX::PushViewportCommand>( bufferInOut )->_viewport = viewport;
+            // Every viewport change uploads the camera block again, so draw all nodes per shift
+            for ( const int2& offset : OUTLINE_OFFSETS )
+            {
+                Rect<I32> shifted = viewport;
+                shifted.offsetX += offset.x;
+                shifted.offsetY += offset.y;
+                GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = shifted;
+                for ( const HighlightDraw& draw : _highlightDraws )
+                {
+                    if ( draw._usesMainPass == usesMainPass )
+                    {
+                        Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._outlinePipeline );
+                    }
+                }
+            }
+            GFX::EnqueueCommand<GFX::PopViewportCommand>( bufferInOut );
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        }
+
+        GFX::BeginRenderPassCommand* fillPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+        fillPassCmd->_name = "HIGHLIGHT_FILL";
+        fillPassCmd->_target = params._target;
+        fillPassCmd->_descriptor = params._targetDescriptorMainPass;
+        for ( U8 channel = 0u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+        {
+            if ( channelUsed[channel] )
+            {
+                GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = s_HighlightFillPipelines[channel];
+                GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData.data[0]._vec[0] = HIGHLIGHT_COLOURS[channel];
+                GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+            }
+        }
+
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
     void RenderPassExecutor::resolveMainScreenTarget( const RenderPassParams& params, GFX::CommandBuffer& bufferInOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -2146,6 +2311,13 @@ namespace Divide
                 params._stagePass._passType = RenderPassType::TRANSPARENCY_PASS;
                 transparencyPass( params, camSnapshot, bufferInOut, memCmdInOut );
             }
+        }
+#   pragma endregion
+
+#   pragma region HIGHLIGHT_PASS
+        if ( _stage == RenderStage::DISPLAY && doPrePass )
+        {
+            highlightPass( params, camSnapshot, *target, bufferInOut, memCmdInOut );
         }
 #   pragma endregion
 

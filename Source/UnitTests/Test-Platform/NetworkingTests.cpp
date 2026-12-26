@@ -60,68 +60,32 @@ namespace Divide::Networking
                 return false;
             }
 
-            struct ConnectionCounts
+            [[nodiscard]] const std::deque<Connection_ptr>& connections() const
             {
-                size_t _connected = 0u;
-                size_t _dropped = 0u;
-            };
-
-            [[nodiscard]] std::optional<ConnectionCounts> connectionCounts(const std::chrono::milliseconds timeout)
-            {
-                return onContextThread<ConnectionCounts>(timeout, [this]()
-                {
-                    ConnectionCounts counts;
-                    for (const Connection_ptr& connection : _deqConnections)
-                    {
-                        if (connection && connection->isConnected())
-                        {
-                            ++counts._connected;
-                        }
-                        else
-                        {
-                            ++counts._dropped;
-                        }
-                    }
-                    return counts;
-                });
+                return _deqConnections;
             }
 
-            // Returns how many dropped clients were messaged
-            [[nodiscard]] std::optional<size_t> messageDroppedClients(const NetworkPacket& packet, const std::chrono::milliseconds timeout)
+            [[nodiscard]] U32 acceptedCount() const
             {
-                return onContextThread<size_t>(timeout, [this, packet]()
-                {
-                    vector<Connection_ptr> dropped;
-                    for (const Connection_ptr& connection : _deqConnections)
-                    {
-                        if (connection && !connection->isConnected())
-                        {
-                            dropped.push_back(connection);
-                        }
-                    }
-                    for (const Connection_ptr& connection : dropped)
-                    {
-                        messageClient(connection, packet);
-                    }
-                    return dropped.size();
-                });
+                return _connectionCount.load(std::memory_order_acquire);
             }
+
+            /// Updates the server until its list holds this many connections
+            [[nodiscard]] bool updateUntilConnections(const size_t count)
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                update();
+                while (_deqConnections.size() != count && std::chrono::steady_clock::now() < deadline)
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+                    update();
+                }
+                return _deqConnections.size() == count;
+            }
+
+            vector<Connection_ptr> _disconnected;
 
         protected:
-            // The context thread owns the connection list, so it is read and changed only there
-            template<typename Result, typename Fn>
-            [[nodiscard]] std::optional<Result> onContextThread(const std::chrono::milliseconds timeout, Fn fn)
-            {
-                auto promise = std::make_shared<std::promise<Result>>();
-                std::future<Result> result = promise->get_future();
-                boost::asio::post(_asioContext, [promise, fn = MOV(fn)]() mutable { promise->set_value(fn()); });
-                if (result.wait_for(timeout) != std::future_status::ready)
-                {
-                    return std::nullopt;
-                }
-                return result.get();
-            }
-
             bool onClientConnect(Connection_ptr client) override
             {
                 _connectionCount.fetch_add(1u, std::memory_order_release);
@@ -129,8 +93,11 @@ namespace Divide::Networking
                 return true;
             }
 
-            void onClientDisconnect(Connection_ptr) override
+            void onClientDisconnect(Connection_ptr client) override
             {
+                // The list must already be safe to use here
+                messageAllClients(NetworkPacket{ OPCodes::MSG_NOP });
+                _disconnected.push_back(MOV(client));
             }
 
             void receiveMessage(Connection_ptr, NetworkPacket&) override
@@ -599,6 +566,16 @@ namespace Divide::Networking
             std::atomic<U32> _lines{ 0u };
         };
 
+        [[nodiscard]] bool WaitUntilDisconnecting( const Connection& connection )
+        {
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+            while ( connection.isConnected() && std::chrono::steady_clock::now() < deadline )
+            {
+                std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+            }
+            return !connection.isConnected();
+        }
+
         /// The number of a client's first request
         constexpr U32 FIRST_REQUEST_ID = 1u;
 
@@ -871,7 +848,7 @@ namespace Divide::Networking
         CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds{ 1 });
     }
 
-    TEST_CASE("Messaging a dropped client removes only that client from the server", "[networking_tests]")
+    TEST_CASE("A server removes a client that left at its next update", "[networking_tests]")
     {
         platformInitRunListener::PlatformInit();
         platformInitRunListener::LocalizationScope localization;
@@ -888,38 +865,248 @@ namespace Divide::Networking
         boost::system::error_code error;
         stayingPeer.connect(endpoint, error);
         REQUIRE_FALSE(error);
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr staying = server.connections().front();
         leavingPeer.connect(endpoint, error);
         REQUIRE_FALSE(error);
-        REQUIRE(server.waitForConnections(2u, std::chrono::seconds{ 2 }));
+        REQUIRE(server.updateUntilConnections(2u));
+        const Connection_ptr leaving = server.connections().back();
 
+        const NetworkPacket::Header lastPacket{ ._byteLength = 0u, ._opCode = OPCodes::MSG_NOP };
+        boost::asio::write(leavingPeer, boost::asio::buffer(&lastPacket, sizeof(lastPacket)), error);
+        REQUIRE_FALSE(error);
         // A FIN with the receive side left open: closing a socket that still holds the unread accept packet would send a reset
         leavingPeer.shutdown(tcp::socket::shutdown_send, error);
         REQUIRE_FALSE(error);
+        REQUIRE(leaving->waitUntilClosed(std::chrono::seconds{ 2 }));
 
-        constexpr std::chrono::milliseconds timeout = std::chrono::seconds{ 2 };
-        const auto deadline = std::chrono::steady_clock::now() + timeout;
-        std::optional<LoopbackServer::ConnectionCounts> counts = server.connectionCounts(timeout);
-        while (counts.has_value() && counts->_dropped == 0u && std::chrono::steady_clock::now() < deadline)
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
-            counts = server.connectionCounts(timeout);
-        }
-        REQUIRE(counts.has_value());
-        REQUIRE(counts->_connected == 1u);
-        REQUIRE(counts->_dropped == 1u);
+        // Messages skip it, and only the update that handles its last packet removes it
+        server.messageClient(leaving, NetworkPacket{ OPCodes::MSG_NOP });
+        server.messageAllClients(NetworkPacket{ OPCodes::MSG_NOP });
+        server.update(0u);
+        CHECK(server.connections().size() == 2u);
+        CHECK(server._disconnected.empty());
 
-        const std::optional<size_t> messaged = server.messageDroppedClients(NetworkPacket{ OPCodes::MSG_NOP }, timeout);
-        REQUIRE(messaged.has_value());
-        CHECK(*messaged == 1u);
-
-        counts = server.connectionCounts(timeout);
-        REQUIRE(counts.has_value());
-        CHECK(counts->_connected == 1u);
-        CHECK(counts->_dropped == 0u);
+        server.update();
+        server.update();
+        REQUIRE(server.connections().size() == 1u);
+        CHECK(server.connections().front() == staying);
+        CHECK(staying->isConnected());
+        CHECK(server._disconnected == vector<Connection_ptr>{ leaving });
 
         stayingPeer.shutdown(tcp::socket::shutdown_send, error);
         server.stop();
         CHECK_FALSE(server.shutdownTimedOut());
+    }
+
+    TEST_CASE("Clients can join and leave while the server broadcasts", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        const auto endpoint = server.endpoint();
+        REQUIRE(server.start());
+        RawPeer staying(endpoint.port());
+        REQUIRE(server.updateUntilConnections(1u));
+
+        constexpr U32 visitorThreads = 4u;
+        constexpr U32 visitsPerThread = 100u;
+        std::atomic<U32> threadsLeft{ visitorThreads };
+        vector<std::thread> visitors;
+        for (U32 i = 0u; i < visitorThreads; ++i)
+        {
+            visitors.emplace_back([&threadsLeft, endpoint]()
+            {
+                for (U32 visit = 0u; visit < visitsPerThread; ++visit)
+                {
+                    boost::asio::io_context context;
+                    boost::asio::ip::tcp::socket visitor(context);
+                    boost::system::error_code ignored;
+                    visitor.connect(endpoint, ignored);
+                }
+                threadsLeft.fetch_sub(1u);
+            });
+        }
+
+        // Limited, because the staying client reads all of them below
+        constexpr U32 maxBroadcasts = 5000u;
+        U32 broadcasts = 0u;
+        while (threadsLeft.load() > 0u)
+        {
+            if (broadcasts < maxBroadcasts)
+            {
+                server.messageAllClients(NetworkPacket{ OPCodes::MSG_NOP });
+                ++broadcasts;
+            }
+            server.update();
+        }
+        for (std::thread& visitor : visitors)
+        {
+            visitor.join();
+        }
+
+        // Every accepted visitor leaves the list once, and only the visitors do
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+        U32 quietUpdates = 0u;
+        while (quietUpdates < 50u && std::chrono::steady_clock::now() < deadline)
+        {
+            // The operating system may still hand over a visitor that connected last
+            server.update();
+            quietUpdates = server._disconnected.size() + 1u == server.acceptedCount() ? quietUpdates + 1u : 0u;
+            std::this_thread::sleep_for(std::chrono::milliseconds{ 1 });
+        }
+        CHECK(server.acceptedCount() > visitorThreads);
+        CHECK(server._disconnected.size() + 1u == server.acceptedCount());
+        CHECK(server.connections().size() == 1u);
+
+        // The accept packet, then every broadcast
+        CHECK(staying.receive(server)._opCode == OPCodes::SMSG_ACCEPT);
+        U32 received = 0u;
+        while (received < broadcasts && staying.receive(server)._opCode == OPCodes::MSG_NOP)
+        {
+            ++received;
+        }
+        CHECK(received == broadcasts);
+    }
+
+    TEST_CASE("Clients that come and go do not pile up while nothing updates the server", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        const U16 port = server.endpoint().port();
+        REQUIRE(server.start());
+
+        constexpr U32 limit = to_U32(Config::Networking::MAX_SERVER_CONNECTIONS);
+        for (U32 i = 0u; i < limit; ++i)
+        {
+            const RawPeer visitor(port);
+            REQUIRE(server.waitForConnections(i + 1u, std::chrono::seconds{ 5 }));
+        }
+        CHECK(RawPeer(port).isClosedByServer());
+        CHECK(server.acceptedCount() == limit);
+
+        REQUIRE(server.updateUntilConnections(0u));
+        CHECK(server._disconnected.size() == limit);
+        const RawPeer visitor(port);
+        CHECK(server.waitForConnections(limit + 1u, std::chrono::seconds{ 5 }));
+    }
+
+    TEST_CASE("A client closed for sending too many packets leaves the server's list", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        REQUIRE(server.start());
+        RawPeer peer(server.endpoint().port());
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr connection = server.connections().front();
+
+        for (U32 i = 0u; i <= Config::Networking::MAX_WAITING_PACKETS; ++i)
+        {
+            peer.send(NetworkPacket{ OPCodes::MSG_NOP });
+        }
+        REQUIRE(connection->waitUntilClosed(std::chrono::seconds{ 5 }));
+
+        server.update();
+        server.update();
+        CHECK(server.connections().empty());
+        CHECK(server._disconnected == vector<Connection_ptr>{ connection });
+    }
+
+    TEST_CASE("Shutdown closes a connection that no update has seen", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        server.setShutdownTimeout(std::chrono::milliseconds{ 250 });
+        REQUIRE(server.start());
+        RawPeer peer(server.endpoint().port());
+        REQUIRE(server.waitForConnections(1u, std::chrono::seconds{ 5 }));
+        REQUIRE(server.connections().empty());
+        server.stop();
+        CHECK(server.connections().empty());
+        CHECK(peer.isClosedByServer());
+    }
+
+    TEST_CASE("Shutdown also closes a connection that was already closing", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        server.setShutdownTimeout(std::chrono::milliseconds{ 250 });
+        const U16 port = server.endpoint().port();
+        REQUIRE(server.start());
+        const RawPeer stalled(port);
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr closing = server.connections().front();
+        closing->disconnect();
+        REQUIRE(WaitUntilDisconnecting(*closing));
+
+        // Accepting another client tidies up the server's connections
+        const RawPeer other(port);
+        REQUIRE(server.waitForConnections(2u, std::chrono::seconds{ 5 }));
+        REQUIRE(server.updateUntilConnections(2u));
+        server.stop();
+        CHECK(closing->waitUntilClosed(std::chrono::milliseconds{ 0 }));
+    }
+
+    TEST_CASE("A client that the server disconnects stays until its last packet", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        REQUIRE(server.start());
+        using boost::asio::ip::tcp;
+        boost::asio::io_context peerContext;
+        tcp::socket peer(peerContext);
+        boost::system::error_code error;
+        peer.connect(server.endpoint(), error);
+        REQUIRE_FALSE(error);
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr connection = server.connections().front();
+        connection->disconnect();
+        REQUIRE(WaitUntilDisconnecting(*connection));
+
+        server.update();
+        CHECK(server.connections().size() == 1u);
+        CHECK(server._disconnected.empty());
+
+        const NetworkPacket::Header lastPacket{ ._byteLength = 0u, ._opCode = OPCodes::MSG_NOP };
+        boost::asio::write(peer, boost::asio::buffer(&lastPacket, sizeof(lastPacket)), error);
+        REQUIRE_FALSE(error);
+        peer.shutdown(tcp::socket::shutdown_send, error);
+        REQUIRE_FALSE(error);
+        REQUIRE(connection->waitUntilClosed(std::chrono::seconds{ 5 }));
+        server.update(0u);
+        CHECK(server._disconnected.empty());
+        server.update();
+        CHECK(server.connections().empty());
+        CHECK(server._disconnected == vector<Connection_ptr>{ connection });
+    }
+
+    TEST_CASE("A peer that never finishes a disconnect loses its place", "[networking_tests]")
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        LoopbackServer server;
+        REQUIRE(server.start());
+        const RawPeer stalled(server.endpoint().port());
+        REQUIRE(server.updateUntilConnections(1u));
+        const Connection_ptr connection = server.connections().front();
+        connection->closeTimeout(std::chrono::milliseconds{ 50 });
+        connection->disconnect();
+        REQUIRE(connection->waitUntilClosed(std::chrono::seconds{ 5 }));
+        server.update();
+        CHECK(server.connections().empty());
+        CHECK(server._disconnected == vector<Connection_ptr>{ connection });
     }
 
     TEST_CASE("Heartbeat startup belongs to each client", "[networking_tests]")
@@ -1543,19 +1730,11 @@ namespace Divide::Networking
         CHECK( RawPeer( port ).isClosedByServer() );
         CHECK_FALSE( server.waitForConnections( limit + 1u, std::chrono::milliseconds{ 20 } ) );
 
+        REQUIRE( server.updateUntilConnections( limit ) );
         peers.pop_back();
-        constexpr std::chrono::milliseconds timeout = std::chrono::seconds{ 5 };
-        const auto deadline = std::chrono::steady_clock::now() + timeout;
-        std::optional<LoopbackServer::ConnectionCounts> counts = server.connectionCounts( timeout );
-        while ( counts.has_value() && counts->_dropped == 0u && std::chrono::steady_clock::now() < deadline )
-        {
-            std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
-            counts = server.connectionCounts( timeout );
-        }
-        REQUIRE( counts.has_value() );
-        REQUIRE( counts->_dropped == 1u );
+        REQUIRE( server.updateUntilConnections( limit - 1u ) );
         const RawPeer replacement( port );
-        CHECK( server.waitForConnections( limit + 1u, timeout ) );
+        CHECK( server.waitForConnections( limit + 1u, std::chrono::seconds{ 5 } ) );
     }
 
     TEST_CASE( "A connection closes on a packet header it cannot trust", "[networking_tests][packet_limits]" )

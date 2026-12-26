@@ -1162,6 +1162,11 @@ namespace Divide
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
         CHECK(CSM_CASTER_BOUND_WEIGHT(2.f) == 0.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(16.f) == 0.f);
+
+        // Under a roof, a wide filter goes dark once every place is occluded. A lit quarter keeps its moments.
+        CHECK(CSM_CASTER_WIDE_BOUND(1.f) == 0.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.75f) == 1.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.875f) == Catch::Approx(0.5f));
     }
 
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
@@ -2480,6 +2485,17 @@ namespace Divide
 
         // World AO holds the shape of the surroundings, so a small moving object must not make it redraw.
         CHECK((ShadowMap::WorldAOCullFlags() & to_base(CullOptions::KEEP_ANY_SIZE_CASTERS)) == 0u);
+    }
+
+    TEST_CASE("A small empty parent does not hide a marked caster below it", "[lighting][shadows]")
+    {
+        const U16 defaults = to_base(CullOptions::DEFAULT_CULL_OPTIONS);
+        const U16 keepsMarked = defaults | to_base(CullOptions::KEEP_ANY_SIZE_CASTERS);
+
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, true, false));
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, false, true));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(keepsMarked, false, false));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(defaults, true, true));
     }
 
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")

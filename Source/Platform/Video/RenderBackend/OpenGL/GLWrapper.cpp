@@ -168,16 +168,7 @@ namespace Divide
             GPUBuffer::Handle _handle{ GPUBuffer::INVALID_HANDLE };
             glGPUBuffer* _buffer{ nullptr };
             size_t _offset{ 0u };
-
-            bool operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept;
         };
-
-        FORCE_INLINE bool GLBufferActiveBindConfiguration::operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept
-        {
-            return BufferBindConfig::operator==(rhs) &&
-                   _handle == rhs._handle &&
-                   _offset == rhs._offset;
-        }
 
         void CheckSmokeGLError( const char* operation )
         {
@@ -513,23 +504,23 @@ namespace Divide
         // Maximum number of colour attachments per framebuffer
         GLUtil::getGLValue( gl46core::GL_MAX_COLOR_ATTACHMENTS, deviceInformation._maxRTColourAttachments );
 
-        _setShaderCompilerThreads = nullptr;
+        void (*setShaderCompilerThreads)( gl46core::GLuint ) = nullptr;
         if ( SDL_GL_ExtensionSupported( "GL_KHR_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_KHR );
         }
         else if ( SDL_GL_ExtensionSupported( "GL_ARB_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_ARB );
         }
-        if ( _setShaderCompilerThreads != nullptr )
+        if ( setShaderCompilerThreads != nullptr )
         {
-            _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
+            setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
         // Compiling ahead of the first bind only pays when the driver compiles on its own threads
-        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr &&
+        glShader::EnableEarlyCompiles( setShaderCompilerThreads != nullptr &&
                                        deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
@@ -1352,10 +1343,6 @@ namespace Divide
         gl46core::GLenum indexFormat = gl46core::GL_NONE;
         U32 firstIndex = cmd._cmd.firstIndex;
 
-        // Because this can only happen on the main thread, try and avoid costly lookups for hot-loop drawing
-        thread_local GLBufferActiveBindConfiguration s_lastVB = {};
-        thread_local GLBufferActiveBindConfiguration s_lastIB = {};
-
         for ( size_t i = 0u; i < cmd._sourceBuffersCount; ++i )
         {
             GLBufferActiveBindConfiguration activeConfig{};
@@ -1380,26 +1367,17 @@ namespace Divide
             
             if ( impl->_params._usageType == BufferUsageType::VERTEX_BUFFER )
             {
-                if ( s_lastVB != activeConfig )
-                {
-                    s_lastVB = activeConfig;
-                    DIVIDE_EXPECTED_CALL
-                    (
-                        GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
-                                                           impl->getBufferHandle(),
-                                                           activeConfig._offset,
-                                                           activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
-                    );
-                }
+                DIVIDE_EXPECTED_CALL
+                (
+                    GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
+                                                       impl->getBufferHandle(),
+                                                       activeConfig._offset,
+                                                       activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
+                );
             }
             else if ( impl->_params._usageType == BufferUsageType::INDEX_BUFFER )
             {
                 DIVIDE_GPU_ASSERT(activeConfig._buffer->firstIndexOffsetCount() != GPUBuffer::INVALID_INDEX_OFFSET);
-
-                if (s_lastIB != activeConfig)
-                {
-                    s_lastIB = activeConfig;
-                }
 
                 DIVIDE_GPU_ASSERT(!hasIndexBuffer, "GL_API::Draw - Multiple index buffers bound!");
                 hasIndexBuffer = true;
@@ -1550,6 +1528,8 @@ namespace Divide
 
                         s_stateTracker.setClearColour( crtCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )]._colour );
                         const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
+                        const P32 previousColourWrite = s_stateTracker.getActiveState()._colourWrite;
+                        s_stateTracker.setColourWrite( P32_FLAGS_TRUE );
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
                             s_stateTracker.setClearDepth( ToDeviceDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r ) );
@@ -1558,6 +1538,7 @@ namespace Divide
                         }
                         gl46core::glClear( mask );
                         s_stateTracker.setDepthWrite( previousDepthWrite );
+                        s_stateTracker.setColourWrite( previousColourWrite );
                     }
                     PushDebugMessage( _context.context().config(), crtCmd->_name.c_str(), SCREEN_TARGET_ID );
                 }
@@ -2153,10 +2134,9 @@ namespace Divide
             }
         }
 
-        if ( _setShaderCompilerThreads != nullptr )
-        {
-            _setShaderCompilerThreads( 0xFFFFFFFF );
-        }
+        // Do not set the shader compiler thread count here. Only the main thread compiles and new contexts already ask for the maximum.
+        // NVIDIA rebuilds one process-wide thread list for each call, without a lock. With threaded optimization these calls run later on driver
+        // threads, where our mutex no longer covers them, and one frees the list while another still reads it.
     }
 
     /// Reset as much of the GL default state as possible within the limitations given
