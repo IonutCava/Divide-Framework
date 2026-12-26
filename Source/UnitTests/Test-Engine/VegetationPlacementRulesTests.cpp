@@ -407,8 +407,10 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Every placement field has a descriptor name and a terrain field behind it", "[vegetation][placement]" )
+    TEST_CASE( "Every placement field has a descriptor name and every terrain field a rule can name it by", "[vegetation][placement]" )
     {
+        const TerrainFields fields = UniformFields( 12.f, 20.f, -0.5f, 0.3f, 80.f );
+        const PlacementFieldGrids grids = TerrainFieldGrids( fields );
         std::array<bool, to_base( TerrainField::COUNT )> terrainFieldRead{};
         for ( U8 i = 0u; i < to_base( PlacementField::COUNT ); ++i )
         {
@@ -417,7 +419,14 @@ namespace Divide
             INFO( "PlacementField " << to_U32( i ) << " has no name of its own in VegetationPlacementRules.cpp" );
             REQUIRE_FALSE( name.empty() );
             CHECK( PlacementFieldFromName( name ) == field );
-            terrainFieldRead[to_base( PlacementTerrainField( field ) )] = true;
+
+            // The terrain's fields are the ones it hands rules a grid for, and no others
+            const bool measuredByTerrain = (TERRAIN_PLACEMENT_FIELDS & PlacementFieldBit( field )) != 0u;
+            CHECK( (grids[i] != nullptr) == measuredByTerrain );
+            for ( U8 j = 0u; j < to_base( TerrainField::COUNT ); ++j )
+            {
+                terrainFieldRead[j] = terrainFieldRead[j] || grids[i] == &fields[static_cast<TerrainField>( j )];
+            }
         }
         for ( U8 i = 0u; i < to_base( TerrainField::COUNT ); ++i )
         {
@@ -696,7 +705,7 @@ namespace Divide
 
         SECTION( "No response suits everything" )
         {
-            const ScalarField suitability = BuildSuitabilityMap( {}, fields );
+            const ScalarField suitability = BuildSuitabilityMap( {}, TerrainFieldGrids( fields ), 2u, 2u );
             REQUIRE( suitability.width() == 2u );
             REQUIRE( suitability.height() == 2u );
             for ( const F32 texel : suitability.texels() )
@@ -707,7 +716,7 @@ namespace Divide
 
         SECTION( "Responses multiply" )
         {
-            for ( const F32 texel : BuildSuitabilityMap( responses, fields ).texels() )
+            for ( const F32 texel : BuildSuitabilityMap( responses, TerrainFieldGrids( fields ), 2u, 2u ).texels() )
             {
                 CHECK( texel == Catch::Approx( 0.5f * 0.25f * 0.5f ) );
             }
@@ -718,7 +727,7 @@ namespace Divide
             TerrainFields varied = fields;
             varied[TerrainField::SLOPE].at( 1u, 0u ) = 5.f;
             varied[TerrainField::SLOPE].at( 0u, 1u ) = 45.f;
-            const ScalarField suitability = BuildSuitabilityMap( { responses.data(), 1u }, varied );
+            const ScalarField suitability = BuildSuitabilityMap( { responses.data(), 1u }, TerrainFieldGrids( varied ), 2u, 2u );
             CHECK( suitability.at( 0u, 0u ) == Catch::Approx( 0.5f ) );
             CHECK( suitability.at( 1u, 0u ) == 1.f );
             CHECK( suitability.at( 0u, 1u ) == 0.f );
@@ -729,7 +738,7 @@ namespace Divide
             GrassPlacementRules rules{};
             rules._density.push_back( responses[0] );
             rules._size.push_back( responses[1] );
-            const GrassSuitability suitability = BuildGrassSuitability( rules, fields );
+            const GrassSuitability suitability = BuildGrassSuitability( rules, TerrainFieldGrids( fields ), 2u, 2u );
             CHECK( suitability._density.at( 0u, 0u ) == Catch::Approx( 0.5f ) );
             CHECK( suitability._size.at( 0u, 0u ) == Catch::Approx( 0.25f ) );
         }
@@ -744,7 +753,7 @@ namespace Divide
 
         const auto suitabilityOf = []( const F32 density, const F32 size )
         {
-            return GrassSuitability{ ._density = ScalarField( 4u, 4u, density ), ._size = ScalarField( 4u, 4u, size ) };
+            return GrassSuitability{ ._density = ScalarField( 4u, 4u, density ), ._size = ScalarField( 4u, 4u, size ), ._slots = {} };
         };
         const auto grown = [&rules]( const GrassSuitability& suitability, const U64 placementSeed )
         {

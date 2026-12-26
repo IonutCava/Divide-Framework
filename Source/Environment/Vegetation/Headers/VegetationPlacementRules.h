@@ -18,26 +18,43 @@ enum class PlacementField : U8
     HOLLOW,
     WETNESS,
     WATER,
+    /// Share of forest, in [0, 1], from the terrain's forest mask
+    FOREST,
+    /// Metres to the forest's edge: positive inside the forest and negative outside it
+    EDGE,
+    /// Share of the ground under the crowns of the placed trees, in [0, 1]
+    CANOPY,
     COUNT
 };
+
+/// A set of placement fields, one bit each
+using PlacementFieldMask = U8;
+static_assert( to_base( PlacementField::COUNT ) <= 8u,
+               "Every placement field needs its own bit in PlacementFieldMask" );
+[[nodiscard]] constexpr PlacementFieldMask PlacementFieldBit( const PlacementField field ) noexcept
+{
+    return to_U8( 1u << to_base( field ) );
+}
+/// The fields a terrain measures from its heights
+inline constexpr PlacementFieldMask TERRAIN_PLACEMENT_FIELDS = PlacementFieldBit( PlacementField::HEIGHT ) |
+                                                               PlacementFieldBit( PlacementField::SLOPE ) |
+                                                               PlacementFieldBit( PlacementField::HOLLOW ) |
+                                                               PlacementFieldBit( PlacementField::WETNESS ) |
+                                                               PlacementFieldBit( PlacementField::WATER );
+/// The fields a terrain's forest mask gives
+inline constexpr PlacementFieldMask FOREST_PLACEMENT_FIELDS = PlacementFieldBit( PlacementField::FOREST ) |
+                                                              PlacementFieldBit( PlacementField::EDGE );
 
 /// The name a terrain descriptor gives a field, or an empty view for COUNT
 [[nodiscard]] std::string_view PlacementFieldName( PlacementField field ) noexcept;
 /// The field a terrain descriptor names, or COUNT for a name no field has
 [[nodiscard]] PlacementField PlacementFieldFromName( std::string_view name ) noexcept;
-/// The terrain field that holds a placement field's values
-[[nodiscard]] constexpr TerrainField PlacementTerrainField( const PlacementField field ) noexcept
-{
-    constexpr std::array<TerrainField, to_base( PlacementField::COUNT )> TERRAIN_FIELDS
-    {
-        TerrainField::HEIGHT,
-        TerrainField::SLOPE,
-        TerrainField::HOLLOW,
-        TerrainField::WETNESS,
-        TerrainField::WATER
-    };
-    return TERRAIN_FIELDS[to_base( field )];
-}
+
+/// The grids rules read, by PlacementField, all of one size. A field the terrain does not have stays null, and a
+/// response to it answers one.
+using PlacementFieldGrids = std::array<const ScalarField*, to_base( PlacementField::COUNT )>;
+/// The grids of the fields a terrain measures from its heights. The fields must outlive the grids.
+[[nodiscard]] PlacementFieldGrids TerrainFieldGrids( const TerrainFields& fields ) noexcept;
 
 /// How well a slot does at one value of a field: nothing at or below _zeroBelow, rising evenly to its best at
 /// _fullFrom, at its best until _fullTo and falling evenly to nothing at or above _zeroAbove. A side whose two bounds
@@ -85,11 +102,29 @@ struct PlacementResponse
 constexpr U8 MAX_PLACEMENT_RESPONSES = 8u;
 using PlacementResponses = fixed_vector<PlacementResponse, MAX_PLACEMENT_RESPONSES, false>;
 
+/// Rules for single grass billboards and clutter cards one terrain can list. Each adds a suitability map.
+constexpr U8 MAX_PLACEMENT_GRASS_SLOT_RULES = 12u;
+
+/// A `<grassRule>`: where one grass billboard or clutter card does well. A billboard's answer weighs how often
+/// clumps draw it against the terrain's other billboards, and a clutter card's answer scales its share.
+struct GrassSlotRule
+{
+    PlacementResponses _habitat;
+    /// The billboard or card, counted from zero in the order the descriptor names them
+    U8 _slot = 0u;
+    /// True for a clutter card, false for a grass billboard
+    bool _clutter = false;
+
+    [[nodiscard]] bool operator==( const GrassSlotRule& ) const = default;
+};
+using GrassSlotRules = fixed_vector<GrassSlotRule, MAX_PLACEMENT_GRASS_SLOT_RULES, false>;
+
 /// What a terrain's `<placement>` element asks of its grass. Responses of one list multiply.
 struct GrassPlacementRules
 {
     static constexpr F32 MIN_SIZE = 0.1f;
 
+    GrassSlotRules _slots;
     /// Share of the grass placements that grow, where the terrain's grass maps place any
     PlacementResponses _density;
     /// How large a clump grows, between _sizeMin of its scale and all of it
@@ -126,6 +161,52 @@ struct PlacementExclusion
 };
 using PlacementExclusions = fixed_vector<PlacementExclusion, MAX_PLACEMENT_EXCLUSIONS, false>;
 
+/// The `<forest>` of a terrain's `<placement>`: a painted mask of where forest is wanted, an image beside the
+/// descriptor laid over the terrain like its grass maps. The mask is a hint. The forest's edge is softened over
+/// _blur metres, wanders about the painted one and opens into clearings, and trees thin out across it.
+struct ForestSettings
+{
+    static constexpr F32 MAX_BLUR = 128.f;
+    static constexpr F32 MAX_WOBBLE = 64.f;
+    static constexpr F32 MIN_FEATURE_SIZE = 4.f;
+    static constexpr F32 MAX_FEATURE_SIZE = 4096.f;
+
+    string _file;
+    /// Metres either side of the painted edge over which the forest fades
+    F32 _blur = 12.f;
+    /// Metres the edge wanders from the painted one. It never moves past the fade, so paint far from an edge holds.
+    F32 _wobble = 0.f;
+    /// Metres from one bend of the wandering edge to the next
+    F32 _wobbleSize = 60.f;
+    /// Share of the forest, in [0, 1], that opens at the heart of a clearing
+    F32 _clearings = 0.f;
+    /// Metres from one clearing or stretch of closed forest to the next
+    F32 _clearingSize = 140.f;
+    /// RGBA bit mask of the channels that paint forest, read like an exclusion's
+    U8 _channelMask = 7u;
+    /// True when the descriptor names a mask
+    bool _enabled = false;
+
+    [[nodiscard]] bool operator==( const ForestSettings& ) const = default;
+};
+
+/// Tree mesh rules one terrain can list
+constexpr U8 MAX_PLACEMENT_TREE_RULES = 8u;
+
+/// A `<treeRule>`: what placement needs to know about one tree mesh
+struct TreePlacementRule
+{
+    static constexpr F32 MAX_CROWN_RADIUS = 32.f;
+
+    /// Radius in metres of the crown of a tree at its mesh's scale. A smaller tree's crown shrinks with it.
+    F32 _crownRadius = 0.f;
+    /// The tree mesh, counted from zero in the order the descriptor's slots name them
+    U8 _mesh = 0u;
+
+    [[nodiscard]] bool operator==( const TreePlacementRule& ) const = default;
+};
+using TreePlacementRules = fixed_vector<TreePlacementRule, MAX_PLACEMENT_TREE_RULES, false>;
+
 /// A terrain descriptor's `<placement>` element: rules that place vegetation by the terrain's environment fields.
 /// A terrain without the element places vegetation as it did before rules existed and keeps its placement caches.
 struct VegetationPlacementRules
@@ -136,14 +217,24 @@ struct VegetationPlacementRules
     /// True when the terrain's size responses decide how large grass grows. They then stand in for the fixed shrink
     /// with slope, which holds for as long as the terrain lists none.
     [[nodiscard]] bool sizesGrass() const noexcept { return _enabled && !_grass._size.empty(); }
+    /// True when rules weigh the terrain's grass billboards or clutter cards against each other
+    [[nodiscard]] bool weighsGrassSlots() const noexcept { return _enabled && !_grass._slots.empty(); }
     /// True when placing grass reads the terrain's suitability maps
-    [[nodiscard]] bool readsGrassSuitability() const noexcept { return thinsGrass() || sizesGrass(); }
+    [[nodiscard]] bool readsGrassSuitability() const noexcept { return thinsGrass() || sizesGrass() || weighsGrassSlots(); }
+    /// True when the terrain's forest mask decides which tree placements grow
+    [[nodiscard]] bool thinsTrees() const noexcept { return _enabled && _forest._enabled; }
     /// True for ground at or below the declared water level, in the terrain's own heights. Nothing grows there.
     [[nodiscard]] bool submerges( const F32 groundHeight ) const noexcept { return _enabled && _fields._hasWater && groundHeight <= _fields._waterLevel; }
+    /// The fields the grass rules' responses name
+    [[nodiscard]] PlacementFieldMask grassFields() const noexcept;
+    /// The crown radius the rules give a tree mesh, counted from zero, or zero for a mesh without one
+    [[nodiscard]] F32 crownRadius( U32 mesh ) const noexcept;
 
     GrassPlacementRules _grass{};
     PlacementExclusions _exclusions{};
+    ForestSettings _forest{};
     TerrainFieldSettings _fields{};
+    TreePlacementRules _trees{};
     bool _enabled = false;
 
     [[nodiscard]] bool operator==( const VegetationPlacementRules& ) const = default;
@@ -154,37 +245,86 @@ struct VegetationPlacementRules
 ///     <placement smoothing="12">
 ///         <water level="0" reach="40" rise="6"/>
 ///         <exclusion channelMask="7" threshold="0.5" trunkClearance="1.5" trees="true" grass="true">roads.png</exclusion>
+///         <forest channelMask="7" blur="12" wobble="8" wobbleSize="60" clearings="0.3" clearingSize="140">forest.png</forest>
+///         <treeRule mesh="1" crownRadius="6"/>
 ///         <grass sizeMin="0.5">
 ///             <density field="slope" fullTo="24" zeroAbove="38"/>
 ///             <size field="slope" zeroBelow=".." fullFrom=".." fullTo="14" zeroAbove="38" weight="0.6"/>
 ///         </grass>
+///         <grassRule billboard="2"><habitat field="canopy" fullTo="0.2" zeroAbove="0.6"/></grassRule>
+///         <grassRule clutter="5"><habitat field="canopy" zeroBelow="0.2" fullFrom="0.6"/></grassRule>
 ///     </placement>
 ///
 /// smoothing, reach and rise are metres and level is a terrain height. Without `<water>` the terrain has no water.
 /// Each `<exclusion>` names an image beside the descriptor, up to MAX_PLACEMENT_EXCLUSIONS of them. One without a
-/// file, with a mask that selects no channel or that names neither trees nor grass is dropped.
-/// A response names a field (height, slope, hollow, wetness or water) and the bounds of PlacementResponse. A side
-/// with one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order,
-/// and a response naming no known field, giving no bound or past MAX_PLACEMENT_RESPONSES is dropped. Attributes and
-/// children nothing reads, such as misspelt ones, are ignored, as is every `<placement>`, `<water>` or `<grass>`
-/// after the first. Each of these is logged against source, so a typing mistake never changes the rules silently.
+/// file, with a mask that selects no channel or that names neither trees nor grass is dropped. `<forest>` names the
+/// forest mask and is dropped without a file or with such a mask. A `<treeRule>` names the Nth tree mesh the
+/// descriptor names and a `<grassRule>` its Nth grass billboard or clutter card, all counted from one. A rule
+/// for no slot, for a slot that already has one, or a `<grassRule>` left without a response is dropped.
+/// A response names a field (height, slope, hollow, wetness, water, forest, edge or canopy) and the bounds of
+/// PlacementResponse. forest and edge need a `<forest>` and canopy a `<treeRule>` with a crown radius: a response to
+/// a field the terrain does not have is dropped, as is one from a tree, which cannot answer to canopy. A side with
+/// one bound makes a step at it. Values out of range are clamped, bounds out of order are pulled into order, and a
+/// response naming no known field, giving no bound or past MAX_PLACEMENT_RESPONSES is dropped. Attributes and
+/// children nothing reads, such as misspelt ones, are ignored, as is every `<placement>`, `<water>`, `<forest>` or
+/// `<grass>` after the first. Each of these is logged against source, so a typing mistake never changes the rules
+/// silently.
 [[nodiscard]] VegetationPlacementRules ReadVegetationPlacementRules( const XML::Node& vegetationNode, std::string_view source );
 
-/// Mixes into hash everything in the rules that decides where grass grows and how large. Call only for enabled rules.
+/// Warns about every rule that names a tree mesh, grass billboard or clutter card past the counts the terrain has.
+/// Such a rule does nothing.
+void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, size_t treeMeshCount, size_t billboardCount, size_t clutterCount, std::string_view source );
+
+/// Mixes into hash everything in the rules that decides where grass grows, how large and as what. Call only for
+/// enabled rules. Rules that read the canopy mix in the tree rules as well: the caller adds the trees' own identity.
 [[nodiscard]] U64 HashGrassPlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept;
 /// Mixes into hash everything in the rules that decides where trees grow. Call only for enabled rules.
 [[nodiscard]] U64 HashTreePlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept;
 
-/// A rule's suitability map: per texel of the terrain's fields, the product of every response's answer there
-[[nodiscard]] ScalarField BuildSuitabilityMap( std::span<const PlacementResponse> responses, const TerrainFields& fields );
+/// Where a terrain's forest grows
+struct ForestFields
+{
+    /// PlacementField::FOREST
+    ScalarField _forest;
+    /// PlacementField::EDGE
+    ScalarField _edge;
+};
+/// Grows the forest a painted mask asks for. mask holds the painted share of forest, in [0, 1], at every texel of the
+/// terrain's fields, with texels texelSize metres apart. The forest is all there where the paint is solid further
+/// than the settings' blur from its edge and absent that far outside it, whatever the wobble.
+[[nodiscard]] ForestFields BuildForestFields( const ScalarField& mask, float2 texelSize, const ForestSettings& settings );
+
+/// The crown of a placed tree, seen from above: its centre in metres from the terrain's first corner and its radius
+struct TreeCrown
+{
+    float2 _position;
+    F32 _radius = 0.f;
+};
+/// The share of each field texel under tree crowns: PlacementField::CANOPY. A crown covers fully out to two thirds of
+/// its radius and thins to nothing at its rim. Crowns do not add up, so the order of the trees makes no difference.
+[[nodiscard]] ScalarField BuildCanopyField( U16 width, U16 height, float2 texelSize, std::span<const TreeCrown> crowns );
+
+/// A rule's suitability map: per texel of the fields' grids, width by height of them, the product of every
+/// response's answer there
+[[nodiscard]] ScalarField BuildSuitabilityMap( std::span<const PlacementResponse> responses, const PlacementFieldGrids& grids, U16 width, U16 height );
+
+/// The suitability map of one grass billboard or clutter card
+struct GrassSlotSuitability
+{
+    ScalarField _map;
+    U8 _slot = 0u;
+    bool _clutter = false;
+};
 
 /// What the grass rules ask at every texel of a terrain's fields. A rule without responses asks for everything.
 struct GrassSuitability
 {
     ScalarField _density;
     ScalarField _size;
+    /// One map for each billboard and card with a rule
+    vector<GrassSlotSuitability> _slots;
 };
-[[nodiscard]] GrassSuitability BuildGrassSuitability( const GrassPlacementRules& rules, const TerrainFields& fields );
+[[nodiscard]] GrassSuitability BuildGrassSuitability( const GrassPlacementRules& rules, const PlacementFieldGrids& grids, U16 width, U16 height );
 
 } //namespace Divide
 

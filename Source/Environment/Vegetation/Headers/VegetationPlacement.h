@@ -174,14 +174,48 @@ struct GrassClump
     U8 _layer = 0u;
 };
 
+/// How much the terrain's rules for single grass billboards and clutter cards make of each at one point, in [0, 1].
+/// A billboard or card without a rule counts in full.
+struct GrassSlotWeights
+{
+    constexpr GrassSlotWeights() noexcept
+    {
+        _billboards.fill( 1.f );
+        _clutter.fill( 1.f );
+    }
+
+    /// By the order the descriptor names the grass billboards in
+    std::array<F32, MAX_GRASS_BILLBOARDS> _billboards{};
+    /// By the order the descriptor names the clutter cards in
+    std::array<F32, MAX_GRASS_CLUTTER_CARDS> _clutter{};
+};
+
+/// Reads the weights of every billboard and card with a rule at uv over the terrain
+[[nodiscard]] inline GrassSlotWeights SampleGrassSlotWeights( const GrassSuitability& suitability, const float2 uv ) noexcept
+{
+    GrassSlotWeights weights{};
+    for ( const GrassSlotSuitability& slot : suitability._slots )
+    {
+        const std::span<F32> slots = slot._clutter ? std::span<F32>{ weights._clutter } : std::span<F32>{ weights._billboards };
+        if ( slot._slot < slots.size() )
+        {
+            slots[slot._slot] = std::clamp( slot._map.sample( uv ), 0.f, 1.f );
+        }
+    }
+    return weights;
+}
+
 /// Picks what grows at a placement point: a clutter card or a grass billboard, and how large. mapChannel is the
 /// density-map channel that grows the clump and mapValue that channel's value there. The clump takes the scale of the
-/// billboard or card it draws, which the density map, its patch and its own variation then stretch.
+/// billboard or card it draws, which the density map, its patch and its own variation then stretch. weights scale
+/// each clutter card's share and weigh the grass billboards against each other: where they leave no billboard any
+/// weight, the channel's own mix stands.
 [[nodiscard]] inline GrassClump ChooseGrassClump( VegetationPlacementRandom& randomInOut,
                                                   const VegetationDescriptor& descriptor,
                                                   const float2 positionXZ,
                                                   const U8 mapChannel,
-                                                  const U8 mapValue ) noexcept
+                                                  const U8 mapValue,
+                                                  const GrassSlotWeights& weights = {} ) noexcept
 {
     const std::span<const GrassClutterCard> cards{ descriptor.grassClutter.data(), descriptor.grassClutter.size() };
 
@@ -189,11 +223,18 @@ struct GrassClump
     std::array<F32, MAX_GRASS_CLUTTER_CARDS> shares{};
     for ( size_t i = 0u; i < cards.size(); ++i )
     {
-        shares[i] = cards[i]._share * GrassClutterPatchDensity( positionXZ, cards[i]._patchSize, i );
+        shares[i] = cards[i]._share * GrassClutterPatchDensity( positionXZ, cards[i]._patchSize, i ) * weights._clutter[i];
+    }
+    std::array<F32, MAX_GRASS_BILLBOARDS> billboardWeights = GRASS_BILLBOARD_WEIGHTS[mapChannel];
+    F32 weighed = 0.f;
+    for ( size_t i = 0u; i < billboardWeights.size(); ++i )
+    {
+        billboardWeights[i] *= weights._billboards[i];
+        weighed += billboardWeights[i];
     }
     // Every draw is taken whatever the clump turns out to be, so a setting never shifts the draws that follow it
     const size_t clutterIndex = GrassClutterPick( { shares.data(), cards.size() }, randomInOut.unit() );
-    const size_t rolledLayer = randomInOut.pick( GRASS_BILLBOARD_WEIGHTS[mapChannel] );
+    const size_t rolledLayer = randomInOut.pick( weighed > 0.f ? billboardWeights : GRASS_BILLBOARD_WEIGHTS[mapChannel] );
     const F32 clumpVariation = 1.f + descriptor.grassPlacement._clumpVariation * randomInOut.signedUnit();
 
     GrassClump clump{};
@@ -217,9 +258,8 @@ struct GrassClump
     return clump;
 }
 
-/// True where an exclusion source excludes: the strongest channel its mask selects reaches threshold, a share of the
-/// channel's range
-[[nodiscard]] inline bool ExclusionCovers( const UColour4& colour, const U8 channelMask, const F32 threshold ) noexcept
+/// The strongest of the channels an RGBA bit mask selects
+[[nodiscard]] inline U8 StrongestChannel( const UColour4& colour, const U8 channelMask ) noexcept
 {
     U8 strongest = 0u;
     for ( U8 channel = 0u; channel < 4u; ++channel )
@@ -229,7 +269,14 @@ struct GrassClump
             strongest = std::max( strongest, colour[channel] );
         }
     }
-    return to_F32( strongest ) >= threshold * 255.f;
+    return strongest;
+}
+
+/// True where an exclusion source excludes: the strongest channel its mask selects reaches threshold, a share of the
+/// channel's range
+[[nodiscard]] inline bool ExclusionCovers( const UColour4& colour, const U8 channelMask, const F32 threshold ) noexcept
+{
+    return to_F32( StrongestChannel( colour, channelMask ) ) >= threshold * 255.f;
 }
 
 /// True when position stands on a texel that excludedAt( x, y ) names, or closer than clearance metres to one. The
@@ -274,6 +321,14 @@ template<typename ExcludedAt>
         }
     }
     return false;
+}
+
+/// True when a point of a chunk's tree placement pattern keeps its tree where forestShare of the ground is forest:
+/// all of them in whole forest, none outside it and that share across its edge. The roll comes from a stream of the
+/// forest's own, so it never moves the draws that lay the tree out and never depends on the point's neighbours.
+[[nodiscard]] inline bool TreeGrowsInForest( const F32 forestShare, const U64 placementSeed, const U32 pointIndex ) noexcept
+{
+    return VegetationPointRandom( placementSeed ^ Config::Vegetation::FOREST_RULE_SALT, pointIndex ).unit() < forestShare;
 }
 
 /// What a terrain's grass rules decide for one point of a chunk's placement pattern

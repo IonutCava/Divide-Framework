@@ -93,6 +93,16 @@ struct VegetationData
              to_size( instanceCount ) * sizeof( VegetationData ) };
 }
 
+/// Every chunk's grass shares one pair of buffers, with the chunks packed end to end: each starts where the clumps
+/// placed in the chunks before it end. Returns each chunk's first element, in the order of placedCounts, then the
+/// total.
+[[nodiscard]] vector<U32> PackGrassChunks( std::span<const U32> placedCounts );
+
+[[nodiscard]] inline BufferRange<> GrassBufferRange( const U32 chunkBase, const U32 instanceCount ) noexcept
+{
+    return { to_size( chunkBase ) * sizeof( VegetationData ), to_size( instanceCount ) * sizeof( VegetationData ) };
+}
+
 [[nodiscard]] inline F32 VegetationTreeCullRadius( const BoundingBox& bounds ) noexcept
 {
     const float3 furthest
@@ -194,6 +204,11 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// terrain's placement rules among them while they are on, and with nothing else. Settings that only change how a placed clump is drawn (its sheen, bend or height scale) keep it,
 /// so tuning them regenerates no cache.
 [[nodiscard]] U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor );
+
+/// Whether grass placed by these rules may read and write its placement caches. Grass that answers to the canopy is
+/// what its cache says only when the trees it grew under were placed, so a run without them keeps what it places to
+/// itself.
+[[nodiscard]] bool VegetationGrassCachesUsable( const VegetationPlacementRules& rules, bool treesPlaced ) noexcept;
 
 /// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
@@ -416,14 +431,19 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
 
-    /// Takes the terrain's exclusion maps and measures what its placement rules read, unless every chunk of the
-    /// terrain has a placement cache to load instead. Call once the terrain's heights and chunks exist and before any
-    /// chunk is placed, so the chunks do not queue behind the first of them to need it. Shares the work across the
-    /// high-priority pool.
-    void preparePlacement( PlatformContext& context, vector<PlacementExclusionMap> exclusionMaps );
-    /// Frees the exclusion maps and what was measured to answer the terrain's placement rules. Call once no chunk is
-    /// being placed.
+    /// Takes the images the terrain's placement rules name and grows its forest, unless every chunk of the terrain
+    /// has placement caches to load instead. Call once the terrain's heights and chunks exist and before any chunk
+    /// is placed.
+    void preparePlacement( PlatformContext& context, VegetationPlacementMaps maps );
+    /// Measures what the terrain's grass rules read, unless every chunk has a grass cache to load instead. Call once
+    /// every chunk's trees are placed, since the canopy comes from them, and before any chunk's grass is, so the
+    /// chunks do not queue behind the first of them to need it. Shares the work across the high-priority pool.
+    void prepareGrassPlacement( PlatformContext& context );
+    /// Frees the rules' images and what was measured to answer the rules. Call once no chunk is being placed.
     void releasePlacementFields();
+    /// Creates the grass buffers at the size of the clumps the chunks placed. Call once every chunk's grass is
+    /// placed and before any chunk's node loads.
+    void allocateGrassBuffers( PlatformContext& context );
 
 
   protected:
@@ -447,12 +467,24 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushFactor) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
-    /// What the terrain's placement rules ask of its grass, as preparePlacement measured it. When it measured nothing
-    /// because every chunk had a cache, and a chunk then finds its cache unusable, the first such chunk measures it
+    /// The chunk's first element in the grass buffers
+    [[nodiscard]] U32 grassChunkBase( U32 chunkID ) const;
+    /// True when every chunk of the terrain has a placement cache file of the kind asked for that this run may use
+    [[nodiscard]] bool everyChunkCached( const Configuration& config, bool trees ) const;
+    /// The terrain's forest as preparePlacement grew it, or null for a terrain without one. When it grew nothing
+    /// because every chunk had a cache, and a chunk then finds its cache unusable, the first such chunk grows it
     /// while the others wait.
+    [[nodiscard]] std::shared_ptr<const ForestFields> forestFields();
+    /// What the terrain's placement rules ask of its grass, as prepareGrassPlacement measured it, or measured by the
+    /// first chunk to need it as the forest is
     [[nodiscard]] std::shared_ptr<const GrassSuitability> grassSuitability();
-    /// Builds the grass suitability from the terrain's environment fields, on the pool when given one
-    [[nodiscard]] std::shared_ptr<const GrassSuitability> measureGrassSuitability( TaskPool* pool ) const;
+    /// Grows the forest from the terrain's mask, or returns null without one
+    [[nodiscard]] std::shared_ptr<const ForestFields> growForest() const;
+    /// The cover of the crowns of every chunk's placed trees
+    [[nodiscard]] ScalarField measureCanopy();
+    /// Builds the grass suitability from the fields the grass rules name, on the pool when given one. forest is the
+    /// terrain's forest, or null without one.
+    [[nodiscard]] std::shared_ptr<const GrassSuitability> measureGrassSuitability( TaskPool* pool, const ForestFields* forest );
     void applyWindAnimation();
 
    protected:
@@ -473,11 +505,14 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     std::once_flag _placementSourceHashOnce;
     U64 _placementSourceHash = 0u;
 
-    /// The terrain's exclusion maps, between preparePlacement and releasePlacementFields. Chunks only read them.
-    vector<PlacementExclusionMap> _exclusionMaps;
-    /// Guards _grassSuitability. Held while a chunk builds it, during load only.
-    Mutex _grassSuitabilityLock;
+    /// The images of the terrain's placement rules, between preparePlacement and releasePlacementFields. Chunks only
+    /// read them.
+    VegetationPlacementMaps _placementMaps;
+    /// Guards _forestFields and _grassSuitability. Held while a chunk builds either, during load only.
+    Mutex _placementFieldsLock;
     /// Empty until preparePlacement or a chunk needs it and again after releasePlacementFields
+    std::shared_ptr<const ForestFields> _forestFields;
+    /// Empty until prepareGrassPlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const GrassSuitability> _grassSuitability;
 
     VegetationWindState _windShadowState;
@@ -525,6 +560,9 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// The placement pattern every chunk shares, in a fixed order: a point's index picks its random draws
     vector<float2> _grassPositions;
     vector<float2> _treePositions;
+    /// Each chunk's first element in the grass buffers, by chunk ID, then their total. Written by
+    /// allocateGrassBuffers and only read afterwards.
+    vector<U32> _grassChunkBases;
 
     Handle<ShaderProgram> _cullShaderGrass = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _cullShaderTrees = INVALID_HANDLE<ShaderProgram>;
@@ -541,7 +579,10 @@ public:
     explicit VegetationInstance( PlatformContext& context, Handle<Vegetation> parent, TerrainChunk* chunk );
     ~VegetationInstance();
 
-    void computeTransforms();
+    /// Places the chunk's trees. Every chunk's trees stand before any chunk's grass is placed.
+    void placeTrees();
+    /// Places the chunk's grass
+    void placeGrass();
 
 private:
     vector<VegetationData> computeTransforms( bool treeData );

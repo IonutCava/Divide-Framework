@@ -61,6 +61,14 @@ struct PlacementExclusionMap
     bool _grass = true;
 };
 
+/// The images a terrain's placement rules name, read for the vegetation to place by
+struct VegetationPlacementMaps
+{
+    vector<PlacementExclusionMap> _exclusions;
+    /// The forest mask, or null for a terrain without a forest or whose mask could not be read
+    std::shared_ptr<ImageTools::ImageData> _forestMask;
+};
+
 struct GrassPlacementSample
 {
     UColour4 _colour{ 0u, 0u, 0u, 0u };
@@ -178,10 +186,9 @@ using GrassLayerSheenData = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS>;
 
 /// How much of the wind sway and the view lean each billboard layer follows, four layers per vector with a layer at
 /// [layer / 4][layer % 4]. Grass billboards follow all of it and each clutter card follows its own bend.
-using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
+using GrassLayerBends = std::array<float4, GRASS_BILLBOARD_LAYER_VECTORS>;
 [[nodiscard]] inline GrassLayerBends BuildGrassLayerBends( const std::span<const GrassClutterCard> cards ) noexcept
 {
-    static_assert( MAX_GRASS_BILLBOARD_LAYERS % 4u == 0u, "Billboard layer bends are packed four to a vector" );
     GrassLayerBends bends{};
     for ( float4& layerBend : bends )
     {
@@ -198,7 +205,7 @@ using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
 /// The height of each billboard layer's cards as a multiple of what the clump's scale gives them, packed like
 /// GrassLayerBends. The clump's scale still sets the width, so a height scale below one draws lower, wider grass.
 /// Grass billboards hold the first layers, with their height scales given by layer, and each clutter card brings its own.
-using GrassLayerHeights = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
+using GrassLayerHeights = std::array<float4, GRASS_BILLBOARD_LAYER_VECTORS>;
 [[nodiscard]] inline GrassLayerHeights BuildGrassLayerHeights( const float4& billboardHeightScales, const std::span<const GrassClutterCard> cards ) noexcept
 {
     GrassLayerHeights heights{};

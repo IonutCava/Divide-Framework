@@ -386,6 +386,11 @@ namespace Vegetation
     constexpr U32 GRASS_PATCH_DETAIL_SALT = 102u;
     /// Sets the draws of a terrain's grass placement rules apart from the draws that lay a clump out
     constexpr U64 GRASS_RULE_SALT = 0x6A09E667F3BCC909ull;
+    /// Sets the draws that thin trees across a forest's edge apart from the draws that lay a tree out
+    constexpr U64 FOREST_RULE_SALT = 0xBB67AE8584CAA73Bull;
+    /// Noise salts of a forest's wandering edge and of its clearings. No clutter card's patches use them.
+    constexpr U32 FOREST_WOBBLE_SALT = 201u;
+    constexpr U32 FOREST_CLEARING_SALT = 202u;
     /// Size of the patches' finer detail as a share of the patch size
     constexpr F32 GRASS_PATCH_DETAIL_SIZE = 0.37f;
     /// Bounds of a grass billboard's or clutter card's height scale: its cards' height as a multiple of what the

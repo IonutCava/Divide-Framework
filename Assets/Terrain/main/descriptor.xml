@@ -57,7 +57,42 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     share of that light it returns (0 to 1, none when absent), sheenRoughness (0.3 to 1) widens the highlight and sheenTint
     (0 to 1) takes it from the sun's colour towards the blade's own.
     -->
-    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="1"/>
+    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2"/>
+    <!--
+    Placement by rules (Docs/Decisions/0040). The water level keeps the lake bed bare. The forest mask is a painted
+    hint of where forest is wanted (a draft, to be repainted): its edge fades over blur metres, wanders by wobble and
+    opens into clearings, and trees thin out across it. Each treeRule gives the Nth tree mesh below its crown radius in
+    metres, which is what shades the grass. The grass thins on steep ground, at the waterline and under crowns, and
+    stays full size on gentle slopes. Each grassRule says where the Nth billboard or clutter card below does well:
+    tall and mixed grass in the open, flowers in clearings, weeds along the forest's edge, and the last two cards,
+    the understory and the litter, under the trees.
+    -->
+    <placement smoothing="12">
+        <water level="0" reach="40" rise="6"/>
+        <forest blur="16" wobble="10" wobbleSize="70" clearings="0.35" clearingSize="150">forest_mask.png</forest>
+        <treeRule mesh="1" crownRadius="8"/>
+        <treeRule mesh="2" crownRadius="8.5"/>
+        <treeRule mesh="3" crownRadius="4"/>
+        <treeRule mesh="4" crownRadius="7"/>
+        <grass sizeMin="0.55">
+            <density field="slope" fullTo="26" zeroAbove="44"/>
+            <density field="height" zeroBelow="0.2" fullFrom="1"/>
+            <density field="canopy" fullTo="0.1" zeroAbove="0.9" weight="0.7"/>
+            <size field="slope" fullTo="16" zeroAbove="42"/>
+            <size field="canopy" fullTo="0.15" zeroAbove="0.9" weight="0.5"/>
+        </grass>
+        <grassRule billboard="2"><habitat field="canopy" fullTo="0.15" zeroAbove="0.6"/></grassRule>
+        <grassRule billboard="4"><habitat field="canopy" fullTo="0.3" zeroAbove="0.8"/></grassRule>
+        <grassRule clutter="1"><habitat field="canopy" fullTo="0.1" zeroAbove="0.4"/></grassRule>
+        <grassRule clutter="2"><habitat field="canopy" fullTo="0.1" zeroAbove="0.4"/></grassRule>
+        <grassRule clutter="3"><habitat field="edge" zeroBelow="-25" fullFrom="-8" fullTo="6" zeroAbove="20"/></grassRule>
+        <grassRule clutter="4">
+            <habitat field="canopy" fullTo="0.2" zeroAbove="0.6"/>
+            <habitat field="wetness" fullTo="0.3" zeroAbove="0.6" weight="0.7"/>
+        </grassRule>
+        <grassRule clutter="5"><habitat field="canopy" zeroBelow="0.2" fullFrom="0.45"/></grassRule>
+        <grassRule clutter="6"><habitat field="canopy" zeroBelow="0.25" fullFrom="0.55"/></grassRule>
+    </placement>
     <!--
     How the grass answers the scene's wind and its gusts (scene XML <wind>). The length of the scene's wind direction is
     the wind's strength: it scales every bend below, and a zero direction is still air. The scene's windSpeed sets how
@@ -79,11 +114,14 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     <grassBillboard2 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="1" heightScale="0.6" normal="grass_knee_tall_normal.png" orm="grass_knee_tall_orm.png">grass_knee_tall.png</grassBillboard2>
     <grassBillboard3 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.75" heightScale="0.667" normal="grass_knee_short_normal.png" orm="grass_knee_short_orm.png">grass_knee_short.png</grassBillboard3>
     <grassBillboard4 sheen="0.25" sheenRoughness="0.55" sheenTint="0.75" scale="0.9" heightScale="0.611" normal="grass_knee_mixed_normal.png" orm="grass_knee_mixed_orm.png">grass_knee_mixed.png</grassBillboard4>
-    <!-- Sparse clutter cards (up to 4). Each stands in for a share of the grass clumps, so clutter adds no instances. With a patchSize (metres) the card gathers in patches and its share applies at their heart. bend scales the wind sway and the view lean (1 = like grass). -->
-    <grassClutter share="0.18" patchSize="12" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_yellow_normal.png" orm="meadow_clutter_yellow_orm.png">meadow_clutter_yellow.png</grassClutter>
-    <grassClutter share="0.18" patchSize="14" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_pale_normal.png" orm="meadow_clutter_pale_orm.png">meadow_clutter_pale.png</grassClutter>
-    <grassClutter share="0.22" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
-    <grassClutter sheen="0.15" sheenRoughness="0.7" sheenTint="0.5" share="0.26" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
+    <!-- Sparse clutter cards (up to 6). Each stands in for a share of the grass clumps, so clutter adds no instances. With a patchSize (metres) the card gathers in patches and its share applies at their heart. bend scales the wind sway and the view lean (1 = like grass). The shares add up to one: the placement rules above keep the first four to open ground and the forest's edge and the last two to the ground under the trees. -->
+    <grassClutter share="0.13" patchSize="12" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_yellow_normal.png" orm="meadow_clutter_yellow_orm.png">meadow_clutter_yellow.png</grassClutter>
+    <grassClutter share="0.13" patchSize="14" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_pale_normal.png" orm="meadow_clutter_pale_orm.png">meadow_clutter_pale.png</grassClutter>
+    <grassClutter share="0.16" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
+    <grassClutter sheen="0.15" sheenRoughness="0.7" sheenTint="0.5" share="0.18" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
+    <!-- Forest floor. The understory and the litter reuse the weeds and dry cards, broader and lower, until fern and leaf-litter cards exist. -->
+    <grassClutter share="0.2" scale="1.05" heightScale="0.75" bend="0.4" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
+    <grassClutter share="0.2" scale="0.95" heightScale="0.35" bend="0.3" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
     <!-- tree_map.png is the strongest channel of alpha_maps_Alpha1.png, stored in red and thinned evenly to keep about
          one tree in three. A tree stands where the map is above zero; values of 191 to 255 take a tree from 75% to
          100% of its mesh scale. -->
