@@ -277,7 +277,7 @@ class Material final : public CachedResource {
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
-        void alphaCutoff(F32 cutoff) noexcept;
+        void alphaCutoff( F32 cutoff ) noexcept;
         void transmission(F32 factor) noexcept;
 
     protected:
@@ -382,7 +382,14 @@ class Material final : public CachedResource {
     /// Add the specified renderStateBlock to specific RenderStagePass parameters. Use "COUNT" and/or "g_AllVariantsID" for global options
     /// e.g. a RenderPassType::COUNT will use the block in the specified stage+variant combo but for all of the passes
     /// Only the fields that differ from the computed state are kept and saved. The material goes on computing the others.
-    void setRenderStateBlock(const RenderStateBlock& renderStateBlock, RenderStage stage, RenderPassType pass, RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT);
+    /// Changed fields that are also in keptEdits (see editedRenderStateFields) are kept in any case.
+    void setRenderStateBlock( const RenderStateBlock&      renderStateBlock,
+                              RenderStage                  stage,
+                              RenderPassType               pass,
+                              RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT,
+                              U32                          keptEdits = 0u );
+    /// Mask of the fields that were set by hand, see ChangedFields
+    [[nodiscard]] U32 editedRenderStateFields( const RenderStagePass& renderStagePass ) const noexcept;
 
     void getData(U32 bestProbeID, NodeMaterialData& dataOut);
 
