@@ -708,6 +708,10 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setLightRange(handle, 25)
             setRectangleRadiance(handle, -1)
             assert(getRectangleRadiance(handle) == 0)
+            assert(not playSound("none.ogg", 1) and not playSoundAt("none.ogg", position, 1))
+            loopSound("none.ogg", 1)
+            stopLoop("none.ogg")
+            assert(getCameraPosition() == vector.zero)
             report(position, getEmissive(handle), getLightIntensity(handle))
         end
     )" );

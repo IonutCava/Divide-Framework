@@ -799,6 +799,8 @@ namespace Audio {
     constexpr I32 MIN_MIX_CHANNELS = 2;
     /// Highest rate the SDL mixer mixes at. FluidSynth renders MIDI at 96 kHz at most
     constexpr I32 MAX_MIX_FREQUENCY_HZ = 48000;
+    /// Positional sounds play at full volume up to this distance from the listener, in metres, and fade with 1/distance beyond it
+    constexpr F32 REFERENCE_DISTANCE_M = 4.f;
 } // namespace Audio
 
 namespace DayNight {

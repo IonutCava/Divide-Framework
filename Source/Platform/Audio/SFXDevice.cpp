@@ -104,14 +104,18 @@ bool SFXDevice::frameStarted( [[maybe_unused]] const FrameEvent& evt )
     return true;
 }
 
-void SFXDevice::playSound(const Handle<AudioDescriptor> sound) {
+bool SFXDevice::playSound(const Handle<AudioDescriptor> sound) {
     PROFILE_SCOPE_AUTO( Divide::Profiler::Category::Sound );
 
     DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: playSound called without init!");
 
-    if (!_simulationPaused)
+    return !_simulationPaused && _api->playSound(sound);
+}
+
+void SFXDevice::updateSound(const Handle<AudioDescriptor> sound) {
+    if (_api != nullptr)
     {
-        _api->playSound(sound);
+        _api->updateSound(sound);
     }
 }
 
@@ -122,10 +126,24 @@ void SFXDevice::advanceOfflineMix(const U64 durationUS) {
     }
 }
 
-void SFXDevice::preloadSound(const Handle<AudioDescriptor> sound) {
+void SFXDevice::releaseSound(const Handle<AudioDescriptor> sound) {
+    if (_api != nullptr)
+    {
+        _api->releaseSound(sound);
+    }
+}
+
+void SFXDevice::setListener(const mat4<F32>& viewMatrix) {
+    if (_api != nullptr)
+    {
+        _api->setListener(viewMatrix);
+    }
+}
+
+bool SFXDevice::preloadSound(const Handle<AudioDescriptor> sound) {
     DIVIDE_ASSERT(_api != nullptr, "SFXDevice error: preloadSound called without init!");
 
-    _api->preloadSound(sound);
+    return _api->preloadSound(sound);
 }
 
 void SFXDevice::addMusic(const U32 playlistEntry, const Handle<AudioDescriptor> music) {
