@@ -36,7 +36,7 @@ for (const file of tracked) {
 }
 
 for (const required of [
-    "Config/Config.xml", "Config/KeyBindings.xml", "Config/Editor/Editor.xml", "Config/Editor/ImGui.ini",
+    "Config/Config.xml", "Config/KeyBindings.xml", "Config/Editor/Editor.xml",
     ".agents/skills/divide-framework/SKILL.md", ".claude/skills/divide-framework/SKILL.md",
     ".github/skills/divide-build-test/SKILL.md", ".github/skills/divide-smoke/SKILL.md",
 ]) {

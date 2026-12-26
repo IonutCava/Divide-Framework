@@ -193,6 +193,7 @@ namespace Divide
             drawToolsMenu( modifierPressed );
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
+            drawWindowsMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
             drawTitleBandControls( readOnly, optionsOpen );
 
@@ -1022,7 +1023,7 @@ namespace Divide
         const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
         const F32 height = ImGui::GetFrameHeight();
         const F32 gap = fontSize * 0.6f;
-        const char* label = ICON_FK_INFO_CIRCLE " Diagnostics###FrameDiagnosticsButton";
+        const char* label = ICON_FK_INFO_CIRCLE " Frame info###FrameDiagnosticsButton";
         F32 width = ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
         if ( rightLimit - gap - width < leftLimit )
         {
@@ -1041,7 +1042,7 @@ namespace Divide
         {
             ImGui::OpenPopup( "Frame diagnostics" );
         }
-        ImGui::SetItemTooltip( "Frame diagnostics: runtime, interpolation alpha and simulation updates" );
+        ImGui::SetItemTooltip( "Runtime, interpolation alpha and simulation updates" );
 
         const F32 popupWidth = std::max( 1.f, std::min( fontSize * 36.f, ImGui::GetMainViewport()->WorkSize.x - fontSize * 2.f ) );
         ImGui::SetNextWindowSizeConstraints( ImVec2( 0.f, 0.f ), ImVec2( popupWidth, FLT_MAX ) );
@@ -1049,7 +1050,7 @@ namespace Divide
         {
             ImGui::PushTextWrapPos( 0.f );
             const FrameStatus& status = _context.kernel().frameStatus();
-            ImGui::TextUnformatted( "Frame diagnostics" );
+            ImGui::TextUnformatted( "Frame info" );
             ImGui::Separator();
             ImGui::Text( "Runtime: %u s", status._runtimeSeconds );
             ImGui::Text( "Interpolation alpha: %.2f", status._alpha );
@@ -1702,10 +1703,18 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Window" ) )
         {
-            bool& sampleWindowEnabled = Attorney::EditorMenuBar::sampleWindowEnabled( _context.editor() );
-            if ( ImGui::MenuItem( "Sample Window", nullptr, &sampleWindowEnabled ) )
+            for ( const auto& window : Attorney::EditorMenuBar::dockedWindows( _context.editor() ) )
             {
-
+                const char* name = window->descriptor().name.c_str();
+                if ( ImGui::MenuItem( name ) )
+                {
+                    ImGui::SetWindowFocus( name );
+                }
+            }
+            ImGui::Separator();
+            if ( ImGui::MenuItem( "Reset Layout" ) )
+            {
+                Attorney::EditorMenuBar::resetLayout( _context.editor() );
             }
             ImGui::EndMenu();
         }
