@@ -98,7 +98,7 @@ namespace Divide
         bool               _serialize = true;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
         bool               _generated = false;
-        bool               _persistOnReset = false;
+        bool               _persistOnReset = false; ///< Keep the node even if it was added while the simulation runs. Needed for the parts a node adds itself
         bool               _restoreOnReset = true; ///< Bring the node back if gameplay removed it
 
     };

@@ -8,6 +8,8 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneNodeEventQueue.h"
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
@@ -56,6 +58,18 @@ namespace Divide
             static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
             static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
             [[nodiscard]] static size_t WaterBodyCount( const Scene& scene ) { return scene._waterBodySlots.size(); }
+        };
+
+        class MeshTestAccess
+        {
+          public:
+            /// A loaded model with one part and no geometry
+            static void SetPart( Divide::Mesh& mesh, const Handle<SubMesh> part )
+            {
+                mesh.addSubMesh( part, 0u );
+                mesh.setNodeData( { ._meshIndices = { 0u } } );
+                mesh.setState( ResourceState::RES_LOADED );
+            }
         };
     }
 
@@ -1193,6 +1207,56 @@ namespace Divide
 
                 graph.restoreSimulationNodes();
                 CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
+            }
+        } );
+    }
+
+    TEST_CASE( "The parts of a model follow it through a simulation reset", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ModelResetTest" } };
+            Handle<SubMesh> part = CreateResource( ResourceDescriptor<SubMesh>{ "Part" } );
+            Mesh model{ ResourceDescriptor<Mesh>{ "Model" } };
+            Attorney::MeshTestAccess::SetPart( model, part );
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( part );
+            };
+
+            const auto addModel = [&graph, &model]( const bool persistOnReset )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name           = "Model";
+                descriptor._nodeHandle     = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                               ._nodePtr = &model,
+                                               ._type    = SceneNodeType::TYPE_MESH,
+                                               ._deleter = [](){} };
+                descriptor._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                descriptor._persistOnReset = persistOnReset;
+                REQUIRE( graph.getRoot()->addChildNode( descriptor ) != nullptr );
+                REQUIRE( graph.findNode( "Model_0" ) != nullptr );
+            };
+
+            scene.simulationBaseline().begin( 1u );
+            SECTION( "Added in the editor while paused" )
+            {
+                addModel( true );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) != nullptr );
+                CHECK( graph.findNode( "Model_0" ) != nullptr );
+            }
+
+            SECTION( "Spawned by gameplay" )
+            {
+                addModel( false );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) == nullptr );
+                CHECK( graph.findNode( "Model_0" ) == nullptr );
             }
         } );
     }
