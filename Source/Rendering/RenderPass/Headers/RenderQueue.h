@@ -111,6 +111,8 @@ class RenderQueue final : public KernelComponent {
     explicit RenderQueue(Kernel& parent, RenderStage stage);
 
     [[nodiscard]] static RenderBinType getBinForNode(const SceneGraphNode* node, Handle<Material> matInstance);
+    /// The order a pass draws a bin in unless the caller asks for another one
+    [[nodiscard]] static RenderingOrder GetSortOrder( RenderStagePass stagePass, RenderBinType rbType );
     /// Single threaded, before a parallel addNodeToQueue fill: makes room for `maxItems` more nodes in every bin selected by `binMask`.
     /// Which bin a node lands in is only known while filling, so the bound is the number of nodes that will be added, not a per-bin count.
     void reserveForAppend(U32 maxItems, U16 binMask = PopulateQueueParams::ALL_BINS);
@@ -132,8 +134,6 @@ class RenderQueue final : public KernelComponent {
     size_t getSortedQueues(const vector<RenderBinType>& binTypes, RenderBin::SortedQueues& queuesOut) const;
 
   private:
-
-    [[nodiscard]] RenderingOrder getSortOrder(RenderStagePass stagePass, RenderBinType rbType) const;
 
     [[nodiscard]] FORCE_INLINE RenderBin& getBin(const RenderBinType rbType) noexcept { return _renderBins[to_base(rbType)]; }
   private:
