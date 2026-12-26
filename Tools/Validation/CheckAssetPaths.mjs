@@ -122,6 +122,13 @@ const xmlEntities = { lt: "<", gt: ">", quot: "\"", apos: "'", amp: "&" };
 const decodeXml = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(lt|gt|quot|apos|amp));/gi, (_, hex, decimal, name) =>
     name ? xmlEntities[name.toLowerCase()] : String.fromCodePoint(parseInt(hex ?? decimal, hex ? 16 : 10)));
 
+// Matches the launcher: project keys ignore case, scene keys do not, and CDATA is literal.
+function readIcon(xml, ignoreCase) {
+    const raw = xml.match(new RegExp("<Icon(?:\\s[^>]*)?(?<!/)>([\\s\\S]*?)</Icon\\s*>", ignoreCase ? "i" : ""))?.[1] ?? "";
+    const cdata = raw.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>/);
+    return (cdata ? cdata[1] : decodeXml(raw.split("<", 1)[0])).trim();
+}
+
 let models = 0;
 let shaders = 0;
 for (const file of tracked) {
@@ -150,7 +157,7 @@ for (const file of tracked) {
         // Launcher images are relative to the project folder, or to the scene's folder for a scene file.
         const iconRoot = /^Projects\/[^/]+\/Scenes\/[^/]+\.xml$/.test(file) ? file.slice(0, -4)
             : /^Projects\/[^/]+\/config\.xml$/.test(file) ? posix.dirname(file) : null;
-        const icon = iconRoot && decodeXml(xml.match(/<Icon>([^<]+)<\/Icon>/)?.[1] ?? "").trim();
+        const icon = iconRoot && readIcon(xml, file.endsWith("/config.xml") && !file.includes("/Scenes/"));
         if (icon) {
             const target = posix.normalize(posix.join(iconRoot, icon));
             if (paths.get(target.toLowerCase()) !== target) failures.add(file + " has a missing or misspelt icon " + icon);
