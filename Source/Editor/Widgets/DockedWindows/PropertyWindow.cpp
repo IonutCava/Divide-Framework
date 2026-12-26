@@ -2189,7 +2189,7 @@ namespace Divide
                             modeUndo._ownerGUID = undoOwnerGUID;
                             modeUndo._dataSetter = [material]( const I32& data )
                             {
-                                material->properties().shadingMode( static_cast<ShadingMode>(data) );
+                                material->properties().shadingMode( static_cast<ShadingMode>( data ) );
                             };
                             _context.editor().registerUndoEntry( modeUndo );
 

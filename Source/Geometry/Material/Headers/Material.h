@@ -277,7 +277,7 @@ class Material final : public CachedResource {
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
-        void alphaCutoff(F32 cutoff) noexcept;
+        void alphaCutoff( F32 cutoff ) noexcept;
         void transmission(F32 factor) noexcept;
 
     protected:
