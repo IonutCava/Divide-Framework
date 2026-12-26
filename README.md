@@ -4,7 +4,7 @@
 [![macOS arm64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-arm64.yml?branch=master&label=macOS%20arm64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
 [![macOS x64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-x86_64.yml?branch=master&label=macOS%20x64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
-# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Sponsor](https://img.shields.io/github/sponsors/IonutCava?label=Sponsor&logo=githubsponsors)](https://github.com/sponsors/IonutCava)
 
 Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
 
