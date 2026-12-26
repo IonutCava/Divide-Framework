@@ -9,10 +9,18 @@
 namespace Divide::AI::Navigation {
 
 DivideDtCrowd::DivideDtCrowd(NavigationMesh* navMesh)
-    : _recast(navMesh)
-    , _snapshot(navMesh != nullptr ? Attorney::NavigationMeshCrowd::getSnapshot(*navMesh) : nullptr)
+    : DivideDtCrowd(Attorney::NavigationMeshCrowd::getSnapshot(*navMesh),
+                    Attorney::NavigationMeshCrowd::getConfigParams(*navMesh).getAgentRadius(),
+                    Attorney::NavigationMeshCrowd::getConfigParams(*navMesh).getAgentHeight())
 {
-    DIVIDE_ASSERT(_recast);
+    _recast = navMesh;
+}
+
+DivideDtCrowd::DivideDtCrowd(NavMeshSnapshotPtr snapshot, const F32 agentRadius, const F32 agentHeight)
+    : _snapshot(MOV(snapshot))
+    , _agentRadius(agentRadius)
+    , _agentHeight(agentHeight)
+{
     _crowd = dtAllocCrowd();
     if (!_crowd) {
         Console::errorfn(LOCALE_STR("ERROR_DETOUR_CROWD_INSTANCE"));
@@ -35,9 +43,7 @@ DivideDtCrowd::DivideDtCrowd(NavigationMesh* navMesh)
     dtCrowd* crowd = _crowd;
 
     if (nav && crowd && crowd->getAgentCount() == 0) {
-        crowd->init(MAX_AGENTS, Attorney::NavigationMeshCrowd::getConfigParams(
-                                    *navMesh).getAgentRadius(),
-                    nav);
+        crowd->init(MAX_AGENTS, agentRadius, nav);
         // Make polygons with 'disabled' flag invalid.
         crowd->getEditableFilter(0)->setExcludeFlags(to_U16(SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED));
         // Create different avoidance settings presets. The crowd object can
@@ -97,8 +103,8 @@ void DivideDtCrowd::update(const U64 deltaTimeUS) {
 I32 DivideDtCrowd::addAgent(const float3& position, const F32 maxSpeed, const F32 acceleration) {
     dtCrowdAgentParams ap;
     memset(&ap, 0, sizeof ap);
-    ap.radius = to_F32(getAgentRadius());
-    ap.height = to_F32(getAgentHeight());
+    ap.radius = getAgentRadius();
+    ap.height = getAgentHeight();
     ap.maxAcceleration = acceleration;
     ap.maxSpeed = maxSpeed;
     ap.collisionQueryRange = ap.radius * 12.0f;
@@ -124,9 +130,9 @@ I32 DivideDtCrowd::addAgent(const float3& position, const F32 maxSpeed, const F3
         for (U32 i = 0; i < AGENT_MAX_TRAIL; ++i)
             dtVcopy(&trail->trail[i * 3], p);
         trail->htrail = 0;
+        ++_activeAgents;
     }
 
-    _activeAgents++;
     return idx;
 }
 
@@ -154,8 +160,12 @@ vector<I32> DivideDtCrowd::getActiveAgentIDs() const
 }
 
 void DivideDtCrowd::removeAgent(const I32 idx) {
-    _crowd->removeAgent(idx);
-    _activeAgents--;
+    // Null when the index is out of range
+    const dtCrowdAgent* agent = _crowd->getAgent(idx);
+    if (agent != nullptr && agent->active) {
+        _crowd->removeAgent(idx);
+        --_activeAgents;
+    }
 }
 
 float3 DivideDtCrowd::calcVel(const float3& position,

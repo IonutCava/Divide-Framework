@@ -1044,6 +1044,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
+                        UnitTests/Test-Engine/NavMeshQueryTests.cpp
+                        UnitTests/Test-Engine/NavMeshTestHelpers.h
                         UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/GLTFSampleAssetTests.cpp
                         UnitTests/Test-Engine/MathMatrixTests.cpp

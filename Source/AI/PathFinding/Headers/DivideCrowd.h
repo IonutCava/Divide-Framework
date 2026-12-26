@@ -96,6 +96,8 @@ class DivideDtCrowd final : public NonCopyable {
       * Agent dimensions are taken from the navmesh configuration.
       **/
     DivideDtCrowd(NavigationMesh* navMesh);
+    /// A crowd on a snapshot alone, for simulations without a scene. getNavMesh() is not available.
+    DivideDtCrowd(NavMeshSnapshotPtr snapshot, F32 agentRadius, F32 agentHeight);
     ~DivideDtCrowd();
     /// Add an agent to the crowd: Returns ID of created agent
     /// (-1 if maximum agents is already created)
@@ -155,15 +157,15 @@ class DivideDtCrowd final : public NonCopyable {
     /// height, and height is
     /// determined by the agent height parameter with which the navmesh is
     /// build.
-    [[nodiscard]] F32 getAgentHeight() const noexcept { return Attorney::NavigationMeshCrowd::getConfigParams(*_recast).getAgentHeight(); }
+    [[nodiscard]] F32 getAgentHeight() const noexcept { return _agentHeight; }
     /// The radius of agents in this crowd. All agents in a crowd have the same
     /// radius, and radius
     /// determined by the agent radius parameter with which the navmesh is
     /// build.
-    [[nodiscard]] F32 getAgentRadius() const  noexcept { return Attorney::NavigationMeshCrowd::getConfigParams(*_recast).getAgentRadius(); }
+    [[nodiscard]] F32 getAgentRadius() const  noexcept { return _agentRadius; }
     /// The number of (active) agents in this crowd.
     [[nodiscard]] I32 getNbAgents() const noexcept { return _activeAgents; }
-    [[nodiscard]] const NavigationMesh& getNavMesh() const noexcept { return *_recast; }
+    [[nodiscard]] const NavigationMesh& getNavMesh() const noexcept { DIVIDE_ASSERT(_recast != nullptr); return *_recast; }
     [[nodiscard]] bool isValidNavMesh() const;
     [[nodiscard]] I32 getMaxNbAgents() const { return _crowd->getAgentCount(); }
     /// Get all (active) agents in this crowd.
@@ -220,6 +222,8 @@ class DivideDtCrowd final : public NonCopyable {
     static void calcVel(F32* velocity, const F32* position, const F32* target, F32 speed);
 
    private:
+    F32 _agentRadius = 0.f;
+    F32 _agentHeight = 0.f;
     /// Number of (active) agents in the crowd.
     I32 _activeAgents = 0;
 };  // DivideDtCrowd
