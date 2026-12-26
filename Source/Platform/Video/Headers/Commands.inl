@@ -243,8 +243,7 @@ DEFINE_COMMAND_END(MemoryBarrierCommand);
 DEFINE_COMMAND_BEGIN(ReadBufferDataCommand, CommandType::READ_BUFFER_DATA);
     ShaderBuffer* _buffer{ nullptr };
     std::pair<bufferPtr, size_t> _target { nullptr, 0u };
-    /// Optional. Set once the target holds the data. Must outlive the readback, as the target does.
-    std::atomic_bool* _completed{ nullptr };
+    std::atomic_bool* _completed{ nullptr }; ///< Optional. Set once the target holds the data. Must outlive the readback, as the target does
     U32           _offsetElementCount{ 0 };
     U32           _elementCount{ 0 };
     U16           _queueIndex{ U16_MAX };
