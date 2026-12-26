@@ -35,7 +35,7 @@ struct Light
 };
 
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_NORMAL, std430) coherent ACCESS_R buffer dvd_LightBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_NORMAL, std430) ACCESS_R buffer dvd_LightBlock
 {
     Light dvd_LightSource[];
     //RenderDoc: vec3 colour; float cosOuterCone; vec3 positionWV; float range; vec3 directionWV; float cosInnerCone; int lightType; int shadowIndex; int spotConeSlantHeightBits; int reserved;

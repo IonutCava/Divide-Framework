@@ -156,6 +156,10 @@ class SceneGraph final : NonCopyable,
         }
     }
 
+    void setNodeDrawsViews(SceneGraphNode* node, bool drawsViews);
+    /// In the order they were listed, which decides who gets a render target. Leaves out nodes the simulation removed
+    void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
+
     size_t getTotalNodeCount() const noexcept;
 
     void onNetworkSend(U32 frameCount);
@@ -245,6 +249,7 @@ class SceneGraph final : NonCopyable,
     IntersectionContainer _intersectionsCache;
     std::array<vector<SceneGraphNode*>, to_base(SceneNodeType::COUNT)> _nodesByType;
     hashMap<I64, SceneGraphNode*> _nodesByGUID;
+    vector<SceneGraphNode*> _nodesDrawingViews; ///< Guarded by _nodesByTypeLock
 
     mutable Mutex _nodeCreateMutex;
     mutable SharedMutex _nodesByTypeLock;
