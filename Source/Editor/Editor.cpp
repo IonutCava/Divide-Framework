@@ -1189,6 +1189,12 @@ namespace Divide
         return scene != nullptr && scene->simulationBaseline().active();
     }
 
+    bool Editor::modalDialogOpen() const
+    {
+        const ScopedImGuiContext ctx( _imguiContexts[to_base( ImGuiContextType::Editor )] );
+        return ImGui::GetTopMostPopupModal() != nullptr;
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();
@@ -2261,11 +2267,10 @@ namespace Divide
         {
             return _keyRouting.route(keyIndex, isPressed, consume);
         };
-        // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y. Dialogs may count on the scene staying as it is
+        // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y
         const auto applyHistoryShortcut = [&]()
         {
-            const bool popupOpen = !_imguiContexts[to_base( ImGuiContextType::Editor )]->OpenPopupStack.empty();
-            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() && !popupOpen ) )
+            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() && !modalDialogOpen() ) )
             {
                 case EditorShortcuts::HistoryAction::UNDO: return Undo();
                 case EditorShortcuts::HistoryAction::REDO: return Redo();

@@ -480,6 +480,7 @@ namespace Divide
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
         [[nodiscard]] U32             simulationRun() const noexcept;
         [[nodiscard]] bool            simulationBaselineActive() const noexcept;
+        [[nodiscard]] bool            modalDialogOpen() const; ///< The scene must not change meanwhile
         [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
         void                          onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene*          activeSceneOrNull() const noexcept;
@@ -689,6 +690,11 @@ namespace Divide
             [[nodiscard]] static bool SimulationBaselineActive( const Editor& editor ) noexcept
             {
                 return editor.simulationBaselineActive();
+            }
+
+            [[nodiscard]] static bool ModalDialogOpen( const Editor& editor )
+            {
+                return editor.modalDialogOpen();
             }
 
             [[nodiscard]] static SceneGraphNode* FindSceneNode( const Editor& editor, const I64 guid )

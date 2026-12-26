@@ -86,12 +86,14 @@ namespace Divide
             }
         }
 
-        /// Ignores case and also finds a scene file or folder on its own
+        /// Ignores case and also finds a scene file or folder on its own. True if the folder can't be listed
         [[nodiscard]] bool IsSceneOnDisk( const ResourcePath& scenesPath, const std::string_view name )
         {
             vector<DirectoryEntry> entries;
-            const FileError listError = listDirectory( scenesPath, false, entries );
-            DIVIDE_UNUSED( listError );
+            if ( listDirectory( scenesPath, false, entries ) != FileError::NONE )
+            {
+                return true;
+            }
 
             const string sceneFile = string{ name } + ".xml";
             const string temporaryFile = sceneFile + ".tmp"; // Writing the scene's file would replace it

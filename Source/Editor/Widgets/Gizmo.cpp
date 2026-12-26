@@ -134,6 +134,7 @@ namespace Divide
         }
 
         ScopedImGuiContext ctx(_imguiContext);
+        ImGuizmo::Enable( !Attorney::EditorGizmo::ModalDialogOpen( _parent ) );
         manipulateSelection( *camera );
         Attorney::EditorGizmo::renderDrawList( _parent, ImGui::GetDrawData(), 1, targetViewport, bufferInOut, memCmdInOut);
     }
