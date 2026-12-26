@@ -1242,15 +1242,15 @@ namespace Divide
             CHECK_FALSE( clutter[3]._liesFlat );
         }
 
-        SECTION( "Shares that add up to more than every placement are scaled down together" )
+        SECTION( "Cards keep their shares when those add up to more than every placement, because rules can keep the cards apart" )
         {
             XML::Document node;
             addClutter( node.root(), "a.png" ).setAttribute( "share", 0.9f );
             addClutter( node.root(), "b.png" ).setAttribute( "share", 0.3f );
             REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
             REQUIRE( clutter.size() == 2u );
-            CHECK( clutter[0]._share == Catch::Approx( 0.75f ) );
-            CHECK( clutter[1]._share == Catch::Approx( 0.25f ) );
+            CHECK( clutter[0]._share == Catch::Approx( 0.9f ) );
+            CHECK( clutter[1]._share == Catch::Approx( 0.3f ) );
         }
     }
 
@@ -1468,6 +1468,14 @@ namespace Divide
             CHECK( GrassClutterPick( shares, 0.31f ) == shares.size() );
             CHECK( GrassClutterPick( shares, 0.999f ) == shares.size() );
             CHECK( GrassClutterPick( {}, 0.f ) == 0u );
+        }
+
+        SECTION( "Later cards give way where the shares pass one" )
+        {
+            const std::array<F32, 3u> crowded{ 0.7f, 0.6f, 0.5f };
+            CHECK( GrassClutterPick( crowded, 0.69f ) == 0u );
+            CHECK( GrassClutterPick( crowded, 0.71f ) == 1u );
+            CHECK( GrassClutterPick( crowded, 0.999f ) == 1u );
         }
 
         SECTION( "A card without a share or with a negative one is never picked" )

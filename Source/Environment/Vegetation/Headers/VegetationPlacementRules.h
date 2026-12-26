@@ -129,8 +129,7 @@ struct GrassPlacementRules
     GrassSlotRules _slots;
     /// Share of the grass placements that grow, where the terrain's grass maps place any
     PlacementResponses _density;
-    /// Share of the clumps drawn as a grass billboard that grow, on top of _density. Clutter cards do not answer to it.
-    PlacementResponses _blades;
+    PlacementResponses _blades; ///< Share of the grass billboards that grow, on top of _density. Clutter cards do not answer to it.
     /// How large a clump grows, between _sizeMin of its scale and all of it
     PlacementResponses _size;
     /// The share of its scale a clump keeps where its size responses answer nothing
