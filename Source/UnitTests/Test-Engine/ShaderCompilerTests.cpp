@@ -1230,7 +1230,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
     CHECK( diagnostics.find( "Header inclusion depth limit reached" ) != string::npos );
 }
 
-    TEST_CASE( "Half-resolution SSAO resampling shaders compile for both rendering backends", "[shader][ssao][render_smoke]" )
+    TEST_CASE( "SSAO shaders compile for both backends and expose the expected textures", "[shader][ssao][render_smoke]" )
     {
         const NonInteractiveAssertions nonInteractive{};
         REQUIRE( nonInteractive._ready );
@@ -1280,12 +1280,19 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             PerDrawSlot _firstSlot;
             U8 _slotCount;
             bool _halfGeneration = false;
+            bool _compute        = false;
         };
         constexpr std::array variants{
             Variant{ "SSAOPass.Fragment.SSAODownsample", PerDrawSlot::TEX_1, 2u },
             Variant{ "SSAOPass.Fragment.SSAOUpsample", PerDrawSlot::TEX_0, 4u },
             Variant{ "SSAOPass.Fragment.SSAOCalc", PerDrawSlot::TEX_0, 3u, false },
-            Variant{ "SSAOPass.Fragment.SSAOCalc", PerDrawSlot::TEX_0, 3u, true }
+            Variant{ "SSAOPass.Fragment.SSAOCalc", PerDrawSlot::TEX_0, 3u, true },
+            Variant{ "SSAOCompute.Compute.Downsample", PerDrawSlot::TEX_1, 2u, false, true },
+            Variant{ "SSAOCompute.Compute.Upsample", PerDrawSlot::TEX_0, 4u, false, true },
+            Variant{ "SSAOCompute.Compute.Generate", PerDrawSlot::TEX_0, 3u, false, true },
+            Variant{ "SSAOCompute.Compute.Generate", PerDrawSlot::TEX_0, 3u, true, true },
+            Variant{ "SSAOCompute.Compute.Blur", PerDrawSlot::TEX_0, 3u, false, true },
+            Variant{ "SSAOCompute.Compute.Copy", PerDrawSlot::TEX_0, 1u, false, true }
         };
 
         Configuration config{};
@@ -1307,15 +1314,23 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
             for ( const Variant& variant : variants )
             {
-                CAPTURE( api, variant._name );
+                CAPTURE( api, variant._name, variant._halfGeneration );
                 ShaderProgram::LoadData data{};
-                data._type = ShaderType::FRAGMENT;
-                data._sourceFile = "SSAOPass.glsl";
+                data._type       = variant._compute ? ShaderType::COMPUTE : ShaderType::FRAGMENT;
+                data._sourceFile = variant._compute ? "SSAOCompute.glsl" : "SSAOPass.glsl";
                 data._sourceName = variant._name;
                 data._shaderName = data._sourceName;
                 eastl::vector_set<U64> atoms{};
                 diagnostics.clear();
                 ModuleDefines defines{ { "SSAO_SAMPLE_COUNT 8" } };
+                if ( variant._compute )
+                {
+                    defines.emplace_back( Util::StringFormat( "SSAO_CS_GROUP_SIZE {}", Config::SSAO::GROUP_SIZE ) );
+                    defines.emplace_back( Util::StringFormat( "SSAO_BLUR_TILE {}", Config::SSAO::BLUR_TILE ) );
+                    defines.emplace_back( "SSAO_BLUR_RADIUS 3" );
+                    defines.emplace_back( "SSAO_DEBUG_NONE 0" );
+                    defines.emplace_back( "SSAO_DEBUG_SSAO 1" );
+                }
                 if ( variant._halfGeneration )
                 {
                     defines.emplace_back( "COMPUTE_HALF_RES" );
@@ -1323,20 +1338,34 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                 Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
                 INFO( diagnostics.c_str() );
                 REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
-                CHECK( atoms.contains( _ID( "ssaoResampling.cmn" ) ) );
+                if ( !variant._compute )
+                {
+                    CHECK( atoms.contains( _ID( "ssaoResampling.cmn" ) ) );
+                }
 
                 std::vector<unsigned int> spirv;
                 diagnostics.clear();
-                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
+                const bool compiled = SpirvHelper::GLSLtoSPV( data._type, data._sourceCodeGLSL.c_str(), spirv, api );
                 INFO( diagnostics.c_str() );
                 REQUIRE( compiled );
 
                 if ( api == RenderAPI::Vulkan )
                 {
                     Reflection::Data reflection{};
-                    REQUIRE( SpirvHelper::BuildReflectionData( ShaderType::FRAGMENT, spirv, api, reflection ) );
-                    CHECK( reflection._fragmentOutputs[0u] );
-                    REQUIRE( reflection._images.size() == variant._slotCount );
+                    REQUIRE( SpirvHelper::BuildReflectionData( data._type, spirv, api, reflection ) );
+                    if ( variant._compute )
+                    {
+                        CHECK( std::ranges::any_of( reflection._images, []( const Reflection::ImageEntry& image )
+                        {
+                            return image._bindingSet == to_base( DescriptorSetUsage::PER_DRAW ) &&
+                                   image._bindingSlot == to_base( PerDrawSlot::IMAGE_0 ) && image._isWriteTarget;
+                        } ) );
+                    }
+                    else
+                    {
+                        CHECK( reflection._fragmentOutputs[0u] );
+                    }
+                    REQUIRE( reflection._images.size() == variant._slotCount + ( variant._compute ? 1u : 0u ) );
                     const U8 firstSlot = to_base( variant._firstSlot );
                     for ( U8 slot = firstSlot; slot < firstSlot + variant._slotCount; ++slot )
                     {

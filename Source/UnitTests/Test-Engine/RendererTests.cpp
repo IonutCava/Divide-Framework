@@ -36,6 +36,7 @@
 #include "Platform/Video/Headers/GFXShaderData.h"
 #include "Platform/Video/Headers/UniformDataSnapshots.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
+#include "Platform/Video/Headers/RenderAPIWrapper.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Headers/ResolvedBindingCache.h"
 #include "Platform/Video/Headers/fontstash.h"
@@ -1799,6 +1800,48 @@ namespace Divide
     static_assert( !UniformScalarCanBeSet<vector<float4>> );
     static_assert( !UniformScalarCanBeSet<std::vector<float4>> );
     static_assert( sizeof(float4) == 4u * sizeof(F32) );
+
+    TEST_CASE( "Compute SSAO needs both storage targets and an 8 by 8 workgroup", "[renderer][ssao]" )
+    {
+        DeviceInformation device{};
+        device._maxWorkgroupSize[0] = 8u;
+        device._maxWorkgroupSize[1] = 8u;
+        device._maxWorkgroupSize[2] = 1u;
+        device._maxWorkgroupInvocations = 64u;
+        device._supportsR16FStorageTarget    = true;
+        device._supportsRGBA32FStorageTarget = true;
+        CHECK( SSAO::SupportsCompute( device ) );
+        CHECK( HasUsageFlagSet( PostFX::SSAOResultDescriptor( device ), ImageUsage::SHADER_WRITE ) );
+
+        device._supportsR16FStorageTarget = false;
+        CHECK_FALSE( SSAO::SupportsCompute( device ) );
+        CHECK_FALSE( HasUsageFlagSet( PostFX::SSAOResultDescriptor( device ), ImageUsage::SHADER_WRITE ) );
+        device._supportsR16FStorageTarget    = true;
+        device._supportsRGBA32FStorageTarget = false;
+        CHECK_FALSE( SSAO::SupportsCompute( device ) );
+        CHECK_FALSE( HasUsageFlagSet( PostFX::SSAOResultDescriptor( device ), ImageUsage::SHADER_WRITE ) );
+        device._supportsRGBA32FStorageTarget = true;
+        --device._maxWorkgroupInvocations;
+        CHECK_FALSE( SSAO::SupportsCompute( device ) );
+        CHECK_FALSE( HasUsageFlagSet( PostFX::SSAOResultDescriptor( device ), ImageUsage::SHADER_WRITE ) );
+    }
+
+    TEST_CASE( "SSAO only enables the fused blur when its tile fits the device", "[renderer][ssao]" )
+    {
+        DeviceInformation device{};
+        device._maxComputeSharedMemoryBytes = 32u * 1024u;
+        CHECK( SSAO::SupportsBlurTile( device, 4 ) );
+        CHECK_FALSE( SSAO::SupportsBlurTile( device, 16 ) );
+        CHECK_FALSE( SSAO::SupportsBlurTile( device, 0 ) );
+
+        device._maxComputeSharedMemoryBytes = 48u * 1024u;
+        CHECK( SSAO::SupportsBlurTile( device, 16 ) );
+        --device._maxComputeSharedMemoryBytes;
+        CHECK_FALSE( SSAO::SupportsBlurTile( device, 16 ) );
+
+        device._maxWorkgroupInvocations = 128u;
+        CHECK_FALSE( SSAO::SupportsBlurTile( device, 4 ) );
+    }
 
     TEST_CASE( "SSAO preserves each configured blur kernel size", "[renderer][ssao]" )
     {
