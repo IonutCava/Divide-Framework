@@ -180,6 +180,12 @@ void ProfileTimer::removeTimer(ProfileTimer& timer)
     {
         g_profileTimers[timer._parent].removeChildTimer(timer);
     }
+    // The children outlive it and may be given a new parent.
+    for (const U32 child : timer._children)
+    {
+        g_profileTimers[child]._parent = Config::Profile::MAX_PROFILE_TIMERS + 1u;
+    }
+    timer._children.clear();
 }
 
 }  // namespace Divide::Time

@@ -1010,10 +1010,10 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
-    for (U32 i = playerCount; i < to_U32(_renderTimer.size()); ++i)
+    while (_renderTimer.size() > playerCount)
     {
-        Time::ProfileTimer::removeTimer(*_renderTimer[i]);
-        _renderTimer.erase(begin(_renderTimer) + i);
+        Time::ProfileTimer::removeTimer(*_renderTimer.back());
+        _renderTimer.pop_back();
     }
 
     if ( playerCount > 0u && RenderSmokeTest::Enabled() ) [[unlikely]]
