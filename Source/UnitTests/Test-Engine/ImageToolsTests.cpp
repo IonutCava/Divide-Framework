@@ -138,6 +138,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "BC7 keeps the hue of colour stored next to data alpha", "[image_data][texture_compression]" )
+    {
+        // Near-grey colour with unrelated roughness in alpha, as the terrain layers pack it
+        constexpr U16 size = 64u;
+        std::vector<U8> rgba( to_size( size ) * size * 4u );
+        std::mt19937 random( 7u );
+        const auto noise = [&random]( const U32 range ) { return random() % range; };
+        for ( size_t i = 0u; i < rgba.size(); i += 4u )
+        {
+            const U32 grey = 90u + noise( 50u );
+            rgba[i + 0u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 1u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 2u] = to_U8( grey + noise( 5u ) );
+            rgba[i + 3u] = to_U8( 120u + noise( 80u ) );
+        }
+
+        const auto hueError = [&]( const bool alphaIsOpacity )
+        {
+            ImageTools::CompressionSettings settings{};
+            settings._srgb = true;
+            settings._alphaIsOpacity = alphaIsOpacity;
+            settings._generateMips = false;
+            vector<vector<Byte>> mips;
+            REQUIRE( ImageTools::CompressMipChain( rgba, size, size, settings, mips ) );
+            std::vector<U8> decoded( rgba.size() );
+            REQUIRE( ImageTools::DecompressBlocks( settings._format, mips.front(), size, size, decoded ) );
+
+            const auto greenMagenta = []( const U8* texel ) { return texel[1] - 0.5 * (texel[0] + texel[2]); };
+            D64 sum = 0.0;
+            for ( size_t i = 0u; i < rgba.size(); i += 4u )
+            {
+                const D64 error = greenMagenta( &decoded[i] ) - greenMagenta( &rgba[i] );
+                sum += error * error;
+            }
+            return std::sqrt( sum / (to_size( size ) * size) );
+        };
+
+        const D64 dataAlpha = hueError( false );
+        const D64 opacity = hueError( true );
+        INFO( "data alpha " << dataAlpha << ", opacity " << opacity );
+        CHECK( dataAlpha < opacity );
+    }
+
     TEST_CASE( "Concurrent compression produces the same flat-colour blocks", "[image_data][texture_compression][dds_cache]" )
     {
         // One flat 4x4 block per 8-bit value, so every entry of the encoders' single-colour tables is read
