@@ -8,6 +8,7 @@
 #include "Managers/Headers/ProjectManager.h"
 
 #include "Rendering/Headers/Renderer.h"
+#include "Rendering/GlobalIllumination/Headers/LightingVolume.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Scenes/Headers/SceneShaderData.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
@@ -1073,6 +1074,16 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_WATER_BODIES_COUNT " + Util::to_string( GLOBAL_WATER_BODIES_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_PROBE_COUNT " + Util::to_string( GLOBAL_PROBE_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define MATERIAL_TEXTURE_COUNT 16" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define MAX_LIGHTING_VOLUMES " + Util::to_string( Config::LightingVolumes::MAX_ACTIVE_VOLUMES ) );
+        if ( const GIQuality quality = ActiveGIQuality( config ); quality != GIQuality::OFF )
+        {
+            using namespace Config::LightingVolumes;
+            AppendToShaderHeader( ShaderType::COUNT, "#define GI_ENABLED" );
+            AppendToShaderHeader( ShaderType::COUNT, "#define GI_FINE " + Util::to_string( CAPTURE_WIDTH ) );
+            AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define GI_LOBE_WEIGHT_FINE {:.6f}", CaptureLobeWeight( CAPTURE_WIDTH ) ) );
+            AppendToShaderHeader( ShaderType::COUNT, "#define GI_RAYS " + Util::to_string( to_base( quality ) ) );
+            AppendToShaderHeader( ShaderType::COUNT, Util::StringFormat( "#define GI_FEEDBACK_RECORDS {}u", FEEDBACK_RECORDS ) );
+        }
 
         AppendToShaderHeader( ShaderType::VERTEX, "#define MAX_BONE_COUNT_PER_NODE " + Util::to_string( Config::MAX_BONE_COUNT_PER_NODE ) );
         AppendToShaderHeader( ShaderType::VERTEX, "#define ATTRIB_POSITION " + Util::to_string( to_base( AttribLocation::POSITION ) ) );

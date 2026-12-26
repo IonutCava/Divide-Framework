@@ -25,6 +25,7 @@
 #include "Platform/Video/Headers/CommandBufferPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Rendering/GlobalIllumination/Headers/VolumeGI.h"
 #include "Rendering/Headers/Renderer.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
@@ -303,6 +304,7 @@ void RenderPassManager::render(const RenderParams& params)
 
     if ( params._playerPass == 0u )
     {
+        _context.getRenderer().volumeGI().update( *projectManager->getEnvProbes(), *scene.sceneGraph(), cam->snapshot()._eye );
         ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
     }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );

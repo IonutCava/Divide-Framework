@@ -8,6 +8,7 @@
 
 namespace Divide
 {
+    struct Configuration;
     class EditorComponent;
     struct TransformValues;
 
@@ -63,6 +64,31 @@ namespace Divide
 
         [[nodiscard]] static LightingVolumeLayout Create( const float3& size, F32 spacing, F32 edgeFade ) noexcept;
     };
+
+    enum class GIQuality : U8
+    {
+        OFF = 0,
+        LOW,
+        MEDIUM,
+        HIGH,
+        COUNT
+    };
+
+    /// Fixed at the first call, because shaders and buffers depend on it
+    [[nodiscard]] GIQuality ActiveGIQuality( const Configuration& config );
+
+    /// What shaders know about a volume. LightingVolume in lightInput.cmn must match.
+    struct LightingVolumeRecord
+    {
+        float4 _centre;   ///< w = probe spacing
+        float4 _axisX;    ///< w = edge fade
+        float4 _axisY;    ///< w = minimum light
+        float4 _axisZ;    ///< w = weight while fading in
+        float4 _halfSize;
+        int4 _cells;      ///< w = first element of the volume's block
+        int4 _offsets;    ///< x = light to read, y = captures, z = geometry revision
+    };
+    static_assert( sizeof( LightingVolumeRecord ) == 112u );
 
     /// A volume's data in the probe buffer, in elements of four words. giVolume.glsl must match.
     namespace LightingVolumeBlock

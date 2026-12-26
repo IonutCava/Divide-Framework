@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted for the box and its reflections. Planned for global illumination.
+Adopted.
 
 ## Context
 

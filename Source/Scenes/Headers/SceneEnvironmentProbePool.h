@@ -152,6 +152,8 @@ public:
     [[nodiscard]] static bool DebuggingSkyLight() noexcept;
                   static void DebuggingSkyLight(bool state) noexcept;
 
+    /// Rises each time the sky light's maps are complete
+    [[nodiscard]] static U32  SkyLightRevision() noexcept;
     [[nodiscard]] static bool SkyLightNeedsRefresh() noexcept;
                   static void SkyLightNeedsRefresh(bool state) noexcept;
 
@@ -184,6 +186,7 @@ protected:
     static vector<DebugView_ptr> s_debugViews;
     static bool s_debuggingSkyLight;
     static bool s_skyLightNeedsRefresh;
+    static U32 s_skyLightRevision;
     /// A content revision is waiting for the sky light to be captured again
     static bool s_skyLightStale;
 

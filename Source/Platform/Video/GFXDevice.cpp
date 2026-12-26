@@ -289,7 +289,7 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TREE_DATA,                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::GRASS_DATA,               DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::ATOMIC_COUNTER,           DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE );
-        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_SCENE,              DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_SCENE,              DescriptorSetBindingType::UNIFORM_BUFFER_DYNAMIC,        ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_NORMAL,             DescriptorSetBindingType::SHADER_STORAGE_BUFFER_DYNAMIC, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_INDICES,            DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::LIGHT_GRID,               DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
@@ -313,6 +313,8 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_COLOUR_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_NORMAL_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_SURFACE_ARRAY,    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        // Last, so that the slots above keep their OpenGL binding points
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::GI_PROBES,                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
     }
 
     ErrorCode GFXDevice::initDescriptorSets()

@@ -8,6 +8,7 @@
 #include "vegetationData.cmn"
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
+#include "giVertex.cmn"
 
 VegetationData TreeData(in uint instanceID) {
     return treeData[dvd_InstanceDataOffset + instanceID];
@@ -63,6 +64,14 @@ void main(void){
 
 #if !defined(SHADOW_PASS)
     computeLightVectors(data.orientationQuad, vec3(scale));
+#if defined(GI_LIT_PER_VERTEX)
+    if (isCulled) {
+        _giFront = vec3(0.f);
+        _giBack = vec3(0.f);
+    } else {
+        computeVertexGI(VAR._vertexW.xyz, VAR._normalWV);
+    }
+#endif //GI_LIT_PER_VERTEX
     setClipPlanes();
 #endif
 

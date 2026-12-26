@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="10.5" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<ENVIRONMENT_PROBE>
+    <Size x="46" y="23" z="24" />
+    <Edge__Fade>2</Edge__Fade>
+    <Global__Illumination>true</Global__Illumination>
+    <Probe__Spacing>1.5</Probe__Spacing>
+    <Minimum__Light>0</Minimum__Light>
+    <Reflections>false</Reflections>
+</ENVIRONMENT_PROBE>

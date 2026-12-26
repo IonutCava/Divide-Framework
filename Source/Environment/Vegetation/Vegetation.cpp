@@ -693,6 +693,7 @@ namespace Divide
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.emplace_back( ShaderType::VERTEX, "grass.glsl" );
             shaderDescriptor._globalDefines.emplace_back( "ENABLE_TBN" );
+            shaderDescriptor._globalDefines.emplace_back( "GI_VERTEX_RECEIVER" );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
 
             ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "grass.glsl" };
@@ -951,6 +952,7 @@ namespace Divide
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
         // Wind-animated leaf cards would swim through world-space decal boxes
         material->addShaderDefine( "NO_DECALS" );
+        material->addShaderDefine( "GI_VERTEX_RECEIVER" );
         material->properties().decalLayerMask( 0u );
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {

@@ -8,6 +8,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/GlobalIllumination/Headers/VolumeGI.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalTypes.h"
@@ -138,6 +139,7 @@ Renderer::Renderer(PlatformContext& context, std::atomic_uint& loadTasks)
         }
     }
 
+    _volumeGI = std::make_unique<VolumeGI>( context, loadTasks );
     _postFX = std::make_unique<PostFX>(context);
 
     if (config.rendering.postFX.postAA.qualityLevel > 0) {
@@ -209,7 +211,7 @@ void Renderer::prepareLighting(const RenderStage stage,
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
 
             {
-                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_SCENE, ShaderStageVisibility::COMPUTE_AND_FRAGMENT );
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_SCENE, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
                 Set(binding._data, lightData._scene, {0u, 1u});
             }
             {
@@ -231,6 +233,11 @@ void Renderer::prepareLighting(const RenderStage stage,
             {
                 DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::LIGHT_GLOBAL_INDEX_COUNT, ShaderStageVisibility::COMPUTE );
                 Set(binding._data, data._globalIndexCountBuffer.get() );
+            }
+            if ( _volumeGI->probeBuffer() != nullptr )
+            {
+                DescriptorSetBinding& binding = AddBinding( *cmd, PerPassSlot::GI_PROBES, ShaderStageVisibility::VERTEX_FRAGMENT_COMPUTE );
+                Set(binding._data, _volumeGI->probeBuffer() );
             }
         }
         {
@@ -359,6 +366,11 @@ void Renderer::prepareLighting(const RenderStage stage,
             };
 
             GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+        }
+
+        if ( stage == RenderStage::DISPLAY && !independentView )
+        {
+            _volumeGI->record( cameraSnapshot, lightData, bufferInOut );
         }
 
         {

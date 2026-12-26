@@ -28,6 +28,8 @@
 
 #include "shadowMapping.frag"
 #include "iblComposition.cmn"
+#include "giVolumes.cmn"
+#include "giVertex.cmn"
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
@@ -156,10 +158,16 @@ float getIndirectOcclusion(in PBRMaterial material)
     return min(material._occlusion, GetScreenSpaceAO());
 }
 
-// Flat stand-in for bounced light where no probe data applies. It must not be added on top of probe lighting.
-vec3 getIBLAmbient(in PBRMaterial material)
+// rgb = the diffuse light the lighting volumes hold for this place, a = the share that comes from outside them
+vec4 getVolumeLight(in vec3 positionW, in vec3 normalW)
 {
-    return dvd_AmbientColour.rgb * material._diffuseColour * getIndirectOcclusion(material);
+#if !defined(GI_ENABLED)
+    return vec4(0.f, 0.f, 0.f, 1.f);
+#elif defined(GI_LIT_PER_VERTEX)
+    return vec4(max(gl_FrontFacing ? _giFront : _giBack, vec3(0.f)), giOutside(positionW));
+#else
+    return giDiffuse(positionW, normalW);
+#endif
 }
 
 #if defined(SHADING_MODE_FLAT)
@@ -189,16 +197,23 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
     vec3 irradiance = dvd_AmbientColour.rgb;
     vec3 reflectedRadiance = dvd_AmbientColour.rgb;
-    if (skyVisibility > 0.f)
+    const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+    const vec4 volumeLight = getVolumeLight(positionW, normalW);
+    if (volumeLight.a < 1.f || skyVisibility > 0.f)
     {
-        const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         const vec4 reflectionLookup = getReflectionLookup(material._roughness, viewDirectionWV, normalWV, positionW, probeID);
 
         const vec3 probeIrradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
         const vec3 probeRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
         irradiance = mix(irradiance, probeIrradiance, skyVisibility);
         reflectedRadiance = mix(reflectedRadiance, probeRadiance, skyVisibility);
+
+        // The reflection was captured elsewhere. In a lighting volume, scale it by the light that reaches this place.
+        const vec3 luminance = vec3(0.2126f, 0.7152f, 0.0722f);
+        const float localLight = dot(volumeLight.rgb, luminance) / max(dot(probeIrradiance, luminance), 0.0001f);
+        reflectedRadiance = reflectedRadiance * volumeLight.a + probeRadiance * min(localLight, 2.f);
     }
+    irradiance = irradiance * volumeLight.a + volumeLight.rgb;
 
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
@@ -216,13 +231,15 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
     const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
+    const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+    const vec4 volumeLight = getVolumeLight(positionW, normalW);
     vec3 irradiance = dvd_AmbientColour.rgb;
-    if (skyVisibility > 0.f)
+    if (volumeLight.a > 0.f && skyVisibility > 0.f)
     {
-        const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         const vec3 probeIrradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
         irradiance = mix(irradiance, probeIrradiance, skyVisibility);
     }
+    irradiance = irradiance * volumeLight.a + volumeLight.rgb;
 
     return irradiance * material._diffuseColour * getIndirectOcclusion(material);
 }
@@ -231,7 +248,15 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 
 #else //NO_ENV_MAPPING || NO_IBL
 
-#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getIBLAmbient(M)
+// Terrain and grass opt out of environment reflections but still receive the diffuse light of a lighting volume.
+vec3 getIBLAmbient(in PBRMaterial material, in vec3 positionW, in vec3 normalWV)
+{
+    const vec4 volumeLight = getVolumeLight(positionW, normalize(mat3(dvd_InverseViewMatrix) * normalWV));
+    const vec3 irradiance = dvd_AmbientColour.rgb * volumeLight.a + volumeLight.rgb;
+    return irradiance * material._diffuseColour * getIndirectOcclusion(material);
+}
+
+#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getIBLAmbient(M,P,N)
 
 #endif //SHADING_MODE_FLAT
 
