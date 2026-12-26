@@ -250,10 +250,7 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
                                                _stageRecordingUS[i] += to_U64( Time::App::ElapsedMicroseconds() - recordingStartUS );
                                            }
 
-                                           _stageSchedule.complete( i, [this, &pool]( const U8 readyStage )
-                                           {
-                                               pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
-                                           } );
+                                           releaseDependentStages( static_cast<RenderStage>(i) );
                                        });
     }
 
@@ -279,6 +276,8 @@ void RenderPassManager::render(const RenderParams& params)
     GFXDevice& gfx = _context;
     PlatformContext& context = parent().platformContext();
     ProjectManager* projectManager = parent().projectManager().get();
+    // The in-game and editor interfaces cover the whole window, so each is drawn once per frame, after the last view
+    const bool isLastView = params._playerPass + 1u >= projectManager->activePlayerCount();
     RenderPassExecutor::PrepareGPUBuffers( gfx, projectManager->activePlayerCount() );
     for ( const auto& executor : _executors )
     {
@@ -339,9 +338,10 @@ void RenderPassManager::render(const RenderParams& params)
         }
 
         const Rect<I32>& targetViewport = params._targetViewport;
+        if ( isLastView )
         {
             const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
-            context.gui().preDraw( gfx, targetViewport, *postFXCmdBuffer, memCmd );
+            context.gui().preDraw( *postFXCmdBuffer, memCmd );
         }
         {
 
@@ -393,7 +393,12 @@ void RenderPassManager::render(const RenderParams& params)
                 const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
                 Time::ScopedTimer timeGUIBuffer(*_processGUIDisplayTimer);
                 gfx.drawTextureInViewport(texData, screenAtt->_descriptor._sampler, targetViewport, false, false, false, *postFXCmdBuffer );
-                context.gui().draw(gfx, targetViewport, *postFXCmdBuffer, memCmd);
+                context.gui().draw(targetViewport, *postFXCmdBuffer, memCmd);
+                if ( isLastView )
+                {
+                    const vec2<U16> resolution = gfx.renderingResolution();
+                    context.gui().drawWindowOverlay( gfx, { 0, 0, to_I32( resolution.width ), to_I32( resolution.height ) }, *postFXCmdBuffer );
+                }
                 gfx.renderDebugUI(targetViewport, *postFXCmdBuffer, memCmd);
             }
 
@@ -445,10 +450,9 @@ void RenderPassManager::render(const RenderParams& params)
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            // The editor UI covers the whole window and shows every view, so it is drawn once, after the last view. Its vertex
-            // buffers have one slot per frame: drawing it once per view would overwrite slots the GPU is still reading.
-            const bool lastView = params._playerPass + 1u >= projectManager->activePlayerCount();
-            if ( lastView && !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
+            // The editor UI's vertex buffers have one slot per frame: drawing it once per view would overwrite slots the GPU
+            // is still reading.
+            if ( isLastView && !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
             {
                 const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };
                 Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);
@@ -707,6 +711,15 @@ void RenderPassManager::beginViewBatch( const RenderStage stage, const PlayerInd
     batch._player = player;
     batch._usedViews = 0u;
     batch._schedule.reset();
+}
+
+void RenderPassManager::releaseDependentStages( const RenderStage stage )
+{
+    TaskPool& pool = _parent.platformContext().taskPool( TaskPoolType::RENDERER );
+    _stageSchedule.complete( to_base( stage ), [this, &pool]( const U8 readyStage )
+    {
+        pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
+    } );
 }
 
 void RenderPassManager::finishViewBatch( const RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut )
