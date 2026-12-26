@@ -1416,6 +1416,39 @@ namespace Divide
         CHECK( ModelNodeTransform( imported, &animator ).compare( expected, 0.0001f ) );
     }
 
+    TEST_CASE( "Rigid parts of an animated model keep the root transform that its skinned meshes get from their pose", "[mesh_import]" )
+    {
+        const auto toMatrix = []( const aiVector3D& scale, const F32 angle, const aiVector3D& translation )
+        {
+            mat4<F32> ret;
+            AnimUtils::TransformMatrix( aiMatrix4x4( scale, aiQuaternion( aiVector3D( 1.f, 0.f, 0.f ), angle ), translation ), ret );
+            return ret;
+        };
+
+        // root -> armature -> skinned character and rigid belt, armature -> hand -> rigid weapon
+        const mat4<F32> root     = toMatrix( { 2.f, 2.f, 2.f }, -AI_MATH_HALF_PI_F, { 1.f, 2.f, 3.f } );
+        const mat4<F32> armature = toMatrix( { 0.5f, 0.5f, 0.5f }, 0.7f, { -4.f, 0.f, 1.f } );
+        const mat4<F32> hand     = toMatrix( { 1.f, 1.f, 1.f }, 0.3f, { 0.f, 5.f, 0.f } );
+        const mat4<F32> weapon   = toMatrix( { 1.f, 1.f, 3.f }, 1.1f, { 0.f, 0.f, 6.f } );
+
+        mat4<F32> rigid = root;
+        const mat4<F32> armatureNode = ModelChildTransform( armature, true, rigid );
+        CHECK( armatureNode.compare( armature, EPSILON_F32 ) );
+        CHECK( (rigid * armatureNode).compare( armature * root, 0.0001f ) );
+
+        const mat4<F32> handNode = ModelChildTransform( hand, false, rigid );
+        CHECK( rigid.compare( MAT4_IDENTITY, EPSILON_F32 ) );
+        const mat4<F32> weaponNode = ModelChildTransform( weapon, false, rigid );
+        CHECK( weaponNode.compare( weapon, EPSILON_F32 ) );
+        CHECK( (weaponNode * handNode * armatureNode).compare( weapon * hand * armature * root, 0.0001f ) );
+
+        // A node scaled to zero has no inverse
+        const mat4<F32> hidden = toMatrix( { 0.f, 0.f, 0.f }, 0.3f, { 1.f, 0.f, 0.f } );
+        rigid = root;
+        CHECK( ModelChildTransform( hidden, true, rigid ).compare( hidden, EPSILON_F32 ) );
+        CHECK( rigid.compare( MAT4_IDENTITY, EPSILON_F32 ) );
+    }
+
     TEST_CASE( "Model transform nodes carry their own names", "[mesh_import]" )
     {
         MeshNodeData root{};
