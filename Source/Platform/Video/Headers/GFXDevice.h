@@ -155,8 +155,7 @@ struct DebugView final : GUIDWrapper
     string _name;
     // Render targets recreate their textures on resize and MSAA changes; a view with a source re-reads texture and sampler every frame.
     AttachmentSource _attachmentSource;
-    // While this returns false, the view is neither listed nor drawn, but it stays registered and keeps its enabled state.
-    Availability _availability;
+    Availability _availability; ///< while false: neither listed nor drawn, but still registered
     Handle<ShaderProgram> _shader = INVALID_HANDLE<ShaderProgram>;
     Handle<Texture> _texture = INVALID_HANDLE<Texture>;
     SamplerDescriptor _sampler{};
@@ -522,7 +521,9 @@ public:
     [[nodiscard]] Pipeline*             newPipeline(const PipelineDescriptor& descriptor);
 
     // Render the texture using a custom viewport
-    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
+    /// isUserInterface lays an interface over the target: sRGB colours already multiplied by alpha, as rendering into a cleared,
+    /// transparent target leaves them. The result is linear, so it needs a target that stores or later converts to sRGB.
+    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut);
 
     /// The destination may be the source render target.
     void blurTarget(RenderTargetHandle& blurSource,

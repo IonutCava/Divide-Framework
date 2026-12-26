@@ -75,6 +75,13 @@ struct MeshNodeData
 /// find it. An unnamed child is named after its parent and its index among the parent's children.
 [[nodiscard]] string TransformNodeName( const MeshNodeData& parent, size_t childIndex );
 
+/// The transform of a model's scene graph node. The poses of an animated model already include the file's root node, so only the import's axis correction is left.
+[[nodiscard]] mat4<F32> ModelNodeTransform( const MeshNodeData& rootNode, const SceneAnimator* animator );
+
+/// The transform of a child node of a model. Rigid parts still need the file's root node, so the highest nodes without a skinned mesh apply it.
+/// `rigidTransformInOut` is what the rigid parts of the parent need, and then what those of the child need.
+[[nodiscard]] mat4<F32> ModelChildTransform( const mat4<F32>& transform, bool hasSkinnedMesh, mat4<F32>& rigidTransformInOut );
+
 DEFINE_3D_OBJECT_TYPE(Mesh, SceneNodeType::TYPE_MESH)
 {
     friend class Attorney::MeshImporter;
@@ -105,8 +112,9 @@ DEFINE_3D_OBJECT_TYPE(Mesh, SceneNodeType::TYPE_MESH)
 
    protected:
     void addSubMesh(Handle<SubMesh> subMesh, U32 index);
-    void processNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, const MeshNodeData& node);
-    SceneGraphNode* addSubMeshNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, const U32 meshIndex);
+    void processNode( SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, const MeshNodeData& node, const mat4<F32>& rigidTransform );
+    SceneGraphNode* addSubMeshNode( SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, U32 meshIndex, const mat4<F32>& rigidTransform );
+    [[nodiscard]] bool hasSkinnedMesh( const MeshNodeData& node ) const;
     void setNodeData(const MeshNodeData& nodeStructure);
 
    protected:
