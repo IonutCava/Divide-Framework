@@ -208,6 +208,7 @@ namespace XML
 
         PROPERTY_RW(Str<128>, name, "");
         PROPERTY_R( ComponentType, componentType, ComponentType::COUNT );
+        PROPERTY_R( bool, loading, false ); ///< True while the fields get their values from a scene file
 
       protected:
         void onChanged(const EditorComponentField& field) const;
@@ -216,6 +217,7 @@ namespace XML
 
         bool saveCache(ByteBuffer& outputBuffer) const;
         bool loadCache(ByteBuffer& inputBuffer);
+        static void SkipSaved(ByteBuffer& inputBuffer);
 
         void saveFieldToXML(const EditorComponentField& field, const XML::Node& pt) const;
         void loadFieldFromXML(EditorComponentField& field, const XML::Node& pt);
@@ -261,6 +263,11 @@ namespace XML
             static bool loadCache( EditorComponent& comp, ByteBuffer& inputBuffer )
             {
                 return comp.loadCache(inputBuffer);
+            }
+
+            static void SkipSaved( ByteBuffer& inputBuffer )
+            {
+                EditorComponent::SkipSaved( inputBuffer );
             }
 
             friend class Divide::SceneNode;
