@@ -9,6 +9,9 @@
 
 #include "Editor/Headers/Editor.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Scenes/Headers/Scene.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 namespace Divide {
@@ -113,6 +116,11 @@ namespace Divide {
         return true;
     }
 
+    void EditorComponent::SkipSaved(ByteBuffer& inputBuffer)
+    {
+        inputBuffer.readSkip<decltype(BYTE_BUFFER_VERSION)>();
+    }
+
     // May be wrong endpoint
     bool EditorComponent::loadCache(ByteBuffer& inputBuffer)
     {
@@ -157,7 +165,16 @@ namespace Divide {
                     TransformComponent* transform = field.getPtr<TransformComponent>();
 
                     // Like the cached state: an edit may still wait for the next transform update
-                    const TransformValues values = Attorney::TransformComponentEditor::pendingLocalValues(*transform);
+                    TransformValues values = Attorney::TransformComponentEditor::pendingLocalValues(*transform);
+                    if (const SceneGraphNode* owner = transform->parentSGN(); owner != nullptr && owner->sceneGraph() != nullptr)
+                    {
+                        const SimulationBaseline& baseline = owner->sceneGraph()->parentScene().simulationBaseline();
+                        if (const TransformValues* defaults = baseline.findTransform(owner->getGUID()))
+                        {
+                            values = *defaults;
+                        }
+                    }
+
                     const float3& scale = values._scale;
                     const float3& position = values._translation;
                     const vec3<Angle::DEGREES_F> orientationEuler = Angle::to_DEGREES(values._orientation.getEuler());
@@ -227,6 +244,11 @@ namespace Divide {
     {
         if (const XML::Node component = pt.child(_name.c_str()); component.firstChild().valid())
         {
+            _loading = true;
+            SCOPE_EXIT
+            {
+                _loading = false;
+            };
             for (EditorComponentField& field : _fields)
             {
                 if (!field._serialise)
@@ -875,8 +897,11 @@ namespace Divide {
         {
             case PushConstantType::BOOL:
             {
-                bool val = entry.value(field.get<bool>());
-                field.set<bool>(val);
+                // Setting the current value again could still change child nodes
+                if (const std::optional<bool> val = entry.tryValue<bool>(); val)
+                {
+                    field.set<bool>(*val);
+                }
             } break;
             case PushConstantType::INT:
             {

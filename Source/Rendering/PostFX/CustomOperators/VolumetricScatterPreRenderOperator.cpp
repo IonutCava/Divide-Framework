@@ -265,7 +265,7 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     }
 
     { // March
-        ShadowMap::bindShadowMaps(bufferInOut);
+        ShadowMap::bindShadowMaps(idx, bufferInOut);
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
         renderPassCmd->_target = _march._targetID;
