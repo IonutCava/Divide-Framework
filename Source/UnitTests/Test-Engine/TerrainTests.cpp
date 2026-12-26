@@ -705,6 +705,7 @@ namespace Divide
             AddVariable( descriptor, "red1_mat", "grass" );
             AddVariable( descriptor, "green1_mat", "cliffs" );
 
+            CHECK( TerrainChannelMaterials( descriptor ) == vector<string>{ "", "grass", "", "mud", "grass", "cliffs", "", "" } );
             CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "mud", "cliffs" } );
             const string lookup = BuildTerrainChannelLookup( descriptor );
             CHECK( lookup.contains( "if ( layer / 4u == 0u ) return ( 0x01000000u " ) );
@@ -1207,12 +1208,20 @@ namespace Divide
 
     TEST_CASE( "A terrain knows the texture layer that covers most of each place", "[terrain]" )
     {
+        vector<string> materials( 8u, string{ "grass" } );
         std::array<FColour4, 2> weights{ FColour4{ 10.f, 40.f, 40.f, 0.f }, FColour4{ 0.f, 0.f, 0.f, 30.f } };
-        CHECK( TerrainDominantLayer( weights ) == 1u );
+        CHECK( TerrainDominantLayer( weights, materials ) == 1u );
         weights[1].a = 41.f;
-        CHECK( TerrainDominantLayer( weights ) == 7u );
+        CHECK( TerrainDominantLayer( weights, materials ) == 7u );
+        // The shader hides channels without a material, and an image without alpha reads as fully painted there
+        materials[7].clear();
+        weights[1].a = 255.f;
+        CHECK( TerrainDominantLayer( weights, materials ) == 1u );
+        weights[0] = FColour4{ 0.f, 0.f, 0.f, 0.f };
+        CHECK( TerrainDominantLayer( weights, materials ) == TerrainLayerMap::NO_LAYER );
+        materials[7] = "grass";
         weights.fill( FColour4{ 0.f, 0.f, 0.f, 0.f } );
-        CHECK( TerrainDominantLayer( weights ) == TerrainLayerMap::NO_LAYER );
+        CHECK( TerrainDominantLayer( weights, materials ) == TerrainLayerMap::NO_LAYER );
 
         const TerrainLayerMap map{ vector<U8>{ 0u, 1u, 2u, 3u }, 2u };
         CHECK( map.at( 0.f, 0.f ) == 0u );

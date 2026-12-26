@@ -23,6 +23,19 @@ string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
 }
 
+vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor )
+{
+    vector<string> materials;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            materials.push_back( ChannelMaterial( descriptor, blendMap, channel ) );
+        }
+    }
+    return materials;
+}
+
 vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
 {
     vector<string> materials;

@@ -145,7 +145,7 @@ struct TerrainCollisionRawUpdate
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
 [[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
 
-[[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights ) noexcept;
+[[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights, std::span<const string> channelMaterials ) noexcept;
 
 [[nodiscard]] float2 TerrainMapCoordinates( float2 position, float2 centre, const vec2<U16>& size ) noexcept; // X and Z to 0..1
 

@@ -82,18 +82,21 @@ TerrainHeightSample TerrainHeightSampleAt( const F32 coordinate, const U32 sampl
     return TerrainHeightSample{ ._first = first, ._blend = position - to_F32( first ) };
 }
 
-U8 TerrainDominantLayer( const std::span<const FColour4> blendWeights ) noexcept
+U8 TerrainDominantLayer( const std::span<const FColour4> blendWeights, const std::span<const string> channelMaterials ) noexcept
 {
+    DIVIDE_ASSERT( channelMaterials.size() == blendWeights.size() * 4u );
     U8 dominant = TerrainLayerMap::NO_LAYER;
     F32 largest = 0.f;
     for ( size_t map = 0u; map < blendWeights.size(); ++map )
     {
         for ( U8 channel = 0u; channel < 4u; ++channel )
         {
-            if ( const F32 weight = blendWeights[map][channel]; weight > largest )
+            const size_t layer  = map * 4u + channel;
+            const F32    weight = blendWeights[map][channel];
+            if ( weight > largest && !channelMaterials[layer].empty() )
             {
                 largest  = weight;
-                dominant = to_U8( map * 4u + channel );
+                dominant = to_U8( layer );
             }
         }
     }
@@ -733,6 +736,7 @@ bool Terrain::load( PlatformContext& context )
 
     if ( _descriptor._layerLookup )
     {
+        _layerNames = TerrainChannelMaterials( _descriptor );
         bakeLayerMap( context, splatTextures );
     }
 
@@ -772,7 +776,7 @@ void Terrain::bakeLayerMap( PlatformContext& context, const std::span<const stri
             {
                 blendWeights[i] = BlendMapWeights( blendImages[i], x, y, mapSize );
             }
-            layers[to_size( y ) * mapSize + x] = TerrainDominantLayer( blendWeights );
+            layers[to_size( y ) * mapSize + x] = TerrainDominantLayer( blendWeights, _layerNames );
         }
     }
     _layerMap = TerrainLayerMap{ MOV( layers ), mapSize };
