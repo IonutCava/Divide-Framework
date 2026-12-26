@@ -65,7 +65,7 @@ namespace Divide
         static void dropTransformEdits( const Scene& scene );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
-        static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
+        static NodeLoadResult loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
     };
 
     enum class RenderStage : U8;
@@ -223,6 +223,8 @@ namespace Divide
 
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
+        /// The part of setActiveScene that brings back the scene's saved state
+        void startActiveScene( Scene& scene );
 
         SwitchSceneTarget _sceneSwitchTarget{};
         SceneLoadState _sceneLoad;
@@ -300,6 +302,7 @@ namespace Divide
             return _currentPlayerPass;
         }
 
+        /// msgCallback runs on the thread that writes the files, finishCallback on the main thread
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
 
         /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open
@@ -373,7 +376,7 @@ namespace Divide
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode );
-        bool loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
+        NodeLoadResult loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -541,9 +544,9 @@ namespace Divide
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( Divide::ProjectManager* mgr,
-                                  SceneGraphNode*         targetNode,
-                                  const bool              rebaseDefault )
+            static NodeLoadResult loadNode( Divide::ProjectManager* mgr,
+                                            SceneGraphNode*         targetNode,
+                                            const bool              rebaseDefault )
             {
                 return mgr->loadNode( targetNode, rebaseDefault );
             }

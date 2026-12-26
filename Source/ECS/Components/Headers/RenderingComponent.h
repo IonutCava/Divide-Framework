@@ -150,6 +150,20 @@ using RenderCallback = DELEGATE<bool, RenderCbkParams&, GFX::CommandBuffer&, GFX
 
 using DrawCommandContainer = vector<IndirectIndexedDrawCommand>;
 
+/// Visits the nearest matching node on every branch below the given one. tryVisit returns false for nodes to look below,
+/// such as the transform nodes an imported model has between its root and its submeshes.
+template<typename Node, typename ForEachChild, typename TryVisit>
+void VisitNearestDescendants(const Node& node, const ForEachChild& forEachChild, const TryVisit& tryVisit)
+{
+    forEachChild(node, [&](Node& child)
+    {
+        if (!tryVisit(child))
+        {
+            VisitNearestDescendants(child, forEachChild, tryVisit);
+        }
+    });
+}
+
 BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPass;
     friend class Attorney::RenderingCompGFXDevice;
@@ -197,6 +211,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] bool renderOptionEnabled(RenderOptions option) const noexcept;
                   void toggleRenderOption(RenderOptions option, bool state, bool recursive = true);
+    /// For a new node that is not saved, so no file can give it its own values
+                  void copyParentRenderOptions();
 
                          void             setMinRenderRange(F32 minRange)                        noexcept;
                          void             setMaxRenderRange(F32 maxRange)                        noexcept;
@@ -269,7 +285,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     PROPERTY_R(bool, showAxis, false);
     PROPERTY_R(bool, receiveShadows, false);
     PROPERTY_RW(bool, primitiveRestartRequired, false);
-    PROPERTY_R(bool, castsShadows, false);
     PROPERTY_RW(bool, occlusionCull, true);
     PROPERTY_RW(F32, dataFlag, 1.0f);
     PROPERTY_R_IW(bool, isInstanced, false);
@@ -277,6 +292,15 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
+
+    /// Calls back with the nearest renderable node on every branch below the given one
+    static void ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback);
+
+    /// Call this before the edit: undo and redo only touch the nodes that a recursive change to newState would change
+    [[nodiscard]] EditorComponentField::UndoSetter makeRenderOptionUndoSetter(RenderOptions option, bool newState);
+
+    /// Child nodes that are saved load their own value, the others follow this node
+    void loadRenderOption(RenderOptions option, bool state);
 
                   void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
@@ -365,7 +389,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     float2 _renderRange;
 
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
-    U32 _renderMask{ 0u };
+    std::atomic<U32> _renderMask{ 0u };
     std::atomic<U32> _lodCountedView{ 0u };
     float3 _reflectionProbePosition{ VECTOR3_ZERO };
 

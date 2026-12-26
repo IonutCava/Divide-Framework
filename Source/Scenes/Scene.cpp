@@ -606,19 +606,15 @@ namespace Divide
         return sceneGraph()->saveNodeToXML( node );
     }
 
-    bool Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
+    NodeLoadResult Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
     {
         bool transformLoaded = false;
-        if ( !sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded ) )
-        {
-            return false;
-        }
-
+        const NodeLoadResult result = sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded );
         if ( rebaseDefault && transformLoaded )
         {
             rebaseSimulationDefault( *node, to_U32( TransformType::ALL ) );
         }
-        return true;
+        return result;
     }
 
     bool Scene::saveXML( XML::SaveSnapshot& snapshotOut ) const
