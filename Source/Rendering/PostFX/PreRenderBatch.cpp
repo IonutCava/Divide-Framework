@@ -361,7 +361,17 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
     _histogramBuffer = _context.newShaderBuffer(bufferDescriptor);
 
     WAIT_FOR_CONDITION(loadTasks.load() == 0);
-    DIVIDE_ASSERT(operatorsReady()); // The previous loadTasks atomic should account for all threaded loads. If not, fix it.
+    for (const OperatorBatch& batch : _operators)
+    {
+        for (const auto& op : batch)
+        {
+            if (!op->ready())
+            {
+                Console::errorfn(LOCALE_STR("ERROR_POST_FX_OPERATOR_FAILED"), PostFX::FilterName(op->operatorType()));
+                _failedFilters |= 1u << to_U32(op->operatorType());
+            }
+        }
+    }
 
     PipelineDescriptor pipelineDescriptor{};
     pipelineDescriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
@@ -427,22 +437,6 @@ Handle<Texture> PreRenderBatch::ssaoTexture(const bool enabled) const noexcept
     return enabled
         ? _context.renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR )->texture()
         : _disabledSSAO;
-}
-
-bool PreRenderBatch::operatorsReady() const noexcept
-{
-    for (const OperatorBatch& batch : _operators)
-    {
-        for (const auto& op : batch)
-        {
-            if (!op->ready())
-            {
-                return false;
-            }
-        }
-    }
-
-    return true;
 }
 
 PreRenderOperator* PreRenderBatch::getOperator(const FilterType type) const
