@@ -75,6 +75,20 @@ namespace Divide
         CameraPool s_cameraPool;
         SharedMutex s_cameraPoolLock;
 
+        /// The Euler angles with pitch, instead of yaw, kept in [-90, 90]
+        [[nodiscard]] vec3<Angle::DEGREES_F> LimitEuler( const quatf& orientation ) noexcept
+        {
+            vec3<Angle::DEGREES_F> euler = Angle::to_DEGREES( orientation.getEuler() );
+            if ( std::abs( euler.pitch.value ) > 90.f )
+            {
+                const F32 halfTurn = euler.pitch.value > 0.f ? 180.f : -180.f;
+                euler.pitch = euler.pitch.value - halfTurn;
+                euler.yaw = (euler.yaw.value >= 0.f ? 180.f : -180.f) - euler.yaw.value;
+                euler.roll = std::remainder( euler.roll.value + 180.f, 360.f );
+            }
+            return euler;
+        }
+
         float3 ExtractCameraPos2( const mat4<F32>& a_modelView ) noexcept
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
@@ -714,12 +728,15 @@ namespace Divide
         {
             if (_pitchLimits._enabled || _yawLimits._enabled || _rollLimits._enabled)
             {
-                const vec3<Angle::DEGREES_F> euler = Angle::to_DEGREES(_data._orientation.getEuler());
+                const vec3<Angle::DEGREES_F> euler = LimitEuler(_data._orientation);
 
                 if (_pitchLimits._enabled)
                 {
-                    _rotationAccumulator.pitch = std::max(_pitchLimits._limits.min - euler.pitch, _rotationAccumulator.pitch);
-                    _rotationAccumulator.pitch = std::min(_pitchLimits._limits.max - euler.pitch, _rotationAccumulator.pitch);
+                    // Positive pitch looks down
+                    const F32 forwardY = CLAMPED((worldForwardAxis() * _data._orientation).y, -1.f, 1.f);
+                    const Angle::DEGREES_F pitch = -Angle::to_DEGREES(Angle::RADIANS_F{ std::asin(forwardY) }).value;
+                    _rotationAccumulator.pitch = std::max(_pitchLimits._limits.min - pitch, _rotationAccumulator.pitch);
+                    _rotationAccumulator.pitch = std::min(_pitchLimits._limits.max - pitch, _rotationAccumulator.pitch);
                 }
 
                 if (_yawLimits._enabled)
