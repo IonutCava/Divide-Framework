@@ -36,6 +36,7 @@
 #include "PreRenderBatch.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Platform/Video/Headers/UniformDataSnapshots.h"
+#include "Platform/Video/Textures/Headers/TextureDescriptor.h"
 
 namespace Divide {
 
@@ -44,6 +45,7 @@ class Camera;
 class GFXDevice;
 class ShaderProgram;
 class Texture;
+struct DeviceInformation;
 
 class PostFX final : public PlatformContextComponent {
 private:
@@ -152,6 +154,7 @@ public:
     [[nodiscard]] bool setSceneFade(I64 sceneGUID, bool toBlack, D64 durationMS);
     void clearSceneFade(I64 sceneGUID);
 
+    [[nodiscard]] static TextureDescriptor SSAOResultDescriptor( const DeviceInformation& device );
     [[nodiscard]] static const char* FilterName(FilterType filter) noexcept;
 
     // Use this to change various PostFX settings that depend on the time of day (e.g. exterior cube reflections, LUT correction, etc)
