@@ -184,7 +184,7 @@ namespace Divide
                 mask &= ~DEPTH_OF_FIELD_BIT;
             }
         }
-        return mask;
+        return mask & ~_preRenderBatch.failedFilters();
     }
 
     void PostFX::apply( const PlayerIndex idx,

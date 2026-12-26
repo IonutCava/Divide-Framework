@@ -166,7 +166,7 @@ private:
 
     [[nodiscard]] U32 activeFilterMask() const noexcept
     {
-        return _filterStack | _overrideFilterStack;
+        return (_filterStack | _overrideFilterStack) & ~_preRenderBatch.failedFilters();
     }
 
     /// The operators to run for the view that apply() is recording

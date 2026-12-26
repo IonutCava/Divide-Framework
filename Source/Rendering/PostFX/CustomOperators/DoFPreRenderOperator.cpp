@@ -101,7 +101,7 @@ DoFPreRenderOperator::~DoFPreRenderOperator()
 
 bool DoFPreRenderOperator::ready() const noexcept
 {
-    return Get(_dofShader)->getState() == ResourceState::RES_LOADED && PreRenderOperator::ready();
+    return IsLoaded(_dofShader) && PreRenderOperator::ready();
 }
 
 void DoFPreRenderOperator::parametersChanged() noexcept

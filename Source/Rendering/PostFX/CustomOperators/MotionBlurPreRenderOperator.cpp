@@ -59,12 +59,7 @@ MotionBlurPreRenderOperator::~MotionBlurPreRenderOperator()
 
 bool MotionBlurPreRenderOperator::ready() const noexcept
 {
-    if (_blurApplyPipelineCmd._pipeline != nullptr)
-    {
-        return PreRenderOperator::ready();
-    }
-
-    return false;
+    return IsLoaded(_blurApply) && PreRenderOperator::ready();
 }
 
 void MotionBlurPreRenderOperator::parametersChanged() noexcept
