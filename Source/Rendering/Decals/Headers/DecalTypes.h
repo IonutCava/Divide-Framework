@@ -47,6 +47,8 @@ namespace Decals
     namespace DefinitionFlags
     {
         constexpr U8 HAS_HEIGHT = 1u << 0u;
+        /// The normal bends around the decal's own axis instead of the receiver's. Matches DECAL_PROJECTED_NORMAL in decals.frag
+        constexpr U8 PROJECTED_NORMAL = 1u << 2u;
     }
 
     /// One instance slot as the shaders read it (DecalRecord in decalInput.cmn)
