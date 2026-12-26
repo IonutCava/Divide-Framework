@@ -6,6 +6,7 @@
 
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 
+#include "Core/Headers/Application.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -283,11 +284,51 @@ namespace Divide
             drawList->PopClipRect();
         }
 
-        [[nodiscard]] const ImVec4& StateColour( const bool play ) noexcept
+        bool OutlineButton( const char* label, const ImVec4& colour, const bool enabled, const ImVec2& size )
         {
-            const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
-            return play ? palette._playing : palette._paused;
+            ImGui::PushStyleColor( ImGuiCol_Button, ImVec4( 0.f, 0.f, 0.f, 0.f ) );
+            ImGui::PushStyleColor( ImGuiCol_ButtonHovered, WithAlpha( colour, 0.18f ) );
+            ImGui::PushStyleColor( ImGuiCol_ButtonActive, WithAlpha( colour, 0.32f ) );
+            ImGui::PushStyleColor( ImGuiCol_Border, colour );
+            ImGui::PushStyleColor( ImGuiCol_Text, colour );
+            ImGui::PushStyleVar( ImGuiStyleVar_FrameBorderSize, 1.f );
+            ImGui::BeginDisabled( !enabled );
+            const bool pressed = ImGui::Button( label, size );
+            ImGui::EndDisabled();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor( 5 );
+            return pressed;
         }
+
+        [[nodiscard]] const char* StateName( const SimulationState state ) noexcept
+        {
+            switch ( state )
+            {
+                case SimulationState::PLAYING:
+                    return "Playing";
+                case SimulationState::PAUSED:
+                    return "Paused";
+                default:
+                    break;
+            }
+            return "Stopped";
+        }
+
+        [[nodiscard]] const ImVec4& StateColour( const SimulationState state ) noexcept
+        {
+            switch ( state )
+            {
+                case SimulationState::PLAYING:
+                    return Util::ThemeColours::Current()._playing;
+                case SimulationState::PAUSED:
+                    return Util::ThemeColours::Current()._paused;
+                default:
+                    break;
+            }
+            return Util::ThemeColours::Current()._danger;
+        }
+
+        constexpr const char* g_resetPopupName = ICON_FK_EXCLAMATION_TRIANGLE " Reset simulation###ResetSimulation";
     }
 
     RenderTargetID SceneViewWindow::GameViewRenderTarget() noexcept
@@ -299,11 +340,28 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        const bool play = !_parent.simulationPaused();
+        const SimulationState simulationState = _parent.simulationState();
+        const char*           stateIcon       = ICON_FK_STOP_CIRCLE;
+        switch ( simulationState )
+        {
+            case SimulationState::PLAYING:
+                stateIcon = ICON_FK_PLAY_CIRCLE;
+                break;
+            case SimulationState::PAUSED:
+                stateIcon = ICON_FK_PAUSE_CIRCLE;
+                break;
+            default:
+                break;
+        }
         // Write the icon into the existing window name. operator+ builds a temporary string every frame.
-        Util::StringFormatTo(_descriptor.name, "{}{}", play ? ICON_FK_PLAY_CIRCLE : ICON_FK_PAUSE_CIRCLE, _originalName.c_str());
+        Util::StringFormatTo( _descriptor.name, "{}{}", stateIcon, _originalName.c_str() );
 
-        ToolbarRow([&] { drawSimulationToolbar( play ); });
+        ToolbarRow(
+            [this, simulationState]
+            {
+                drawSimulationToolbar( simulationState );
+            } );
+        drawResetDialog();
 
         const RenderTarget* rt = _parent.context().gfx().renderTargetPool().getRenderTarget(GameViewRenderTarget());
         const Handle<Texture> gameView = rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO)->texture();
@@ -312,14 +370,18 @@ namespace Divide
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 transformToolbarHeight = _transformToolbarHeight > 0.f ? _transformToolbarHeight : ImGui::GetFontSize() * 3.f;
         NodePreviewWindow::drawInternal(gameView, transformToolbarHeight + style.ItemSpacing.y + style.WindowPadding.y + 2.f);
-        drawViewportStateBorder( play );
+        drawViewportStateBorder( simulationState );
 
         const F32 toolbarStart = ImGui::GetCursorPosY();
-        ToolbarRow([&] { drawTransformToolbar( play ); });
+        ToolbarRow(
+            [this, simulationState]
+            {
+                drawTransformToolbar( simulationState == SimulationState::PLAYING );
+            } );
         _transformToolbarHeight = ImGui::GetCursorPosY() - toolbarStart;
     }
 
-    void SceneViewWindow::drawViewportStateBorder( const bool play ) const
+    void SceneViewWindow::drawViewportStateBorder( const SimulationState simulationState ) const
     {
         if ( _imageMax.x <= _imageMin.x )
         {
@@ -328,11 +390,18 @@ namespace Divide
 
         const F32 thickness = std::max( 2.f, ImGui::GetFontSize() * 0.15f );
         const ImVec2 inset( thickness * 0.5f, thickness * 0.5f );
-        ImGui::GetWindowDrawList()->AddRect( _imageMin + inset, _imageMax - inset, ImGui::GetColorU32( StateColour( play ) ), 0.f, thickness );
+        ImGui::GetWindowDrawList()->AddRect( _imageMin + inset,
+                                             _imageMax - inset,
+                                             ImGui::GetColorU32( StateColour( simulationState ) ),
+                                             0.f,
+                                             thickness );
     }
 
-    void SceneViewWindow::drawSimulationToolbar( const bool play )
+    void SceneViewWindow::drawSimulationToolbar( const SimulationState simulationState )
     {
+        const bool         play      = simulationState == SimulationState::PLAYING;
+        const bool         paused    = simulationState == SimulationState::PAUSED;
+        const bool         stopped   = simulationState == SimulationState::STOPPED;
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 fontSize = ImGui::GetFontSize();
         const F32 rowTop = ImGui::GetCursorPosY();
@@ -341,20 +410,22 @@ namespace Divide
         const F32 regionMin = ImGui::GetCursorPosX();
         const F32 regionMax = std::max( regionMin + 1.f, window->ContentRegionRect.Max.x - window->Pos.x + window->Scroll.x - ToolbarInset() );
         const F32 availableWidth = regionMax - regionMin;
-        constexpr std::array<const char*, 4> labels
+        constexpr std::array<const char*, 5> labels
         {
             ICON_FK_PLAY " Play###PlaybackButton", ICON_FK_PAUSE " Pause###PlaybackButton",
+            ICON_FK_UNDO " Reset###PlaybackButton",
             ICON_FK_STEP_FORWARD " +1 frame###PlaybackButton", ICON_FK_FAST_FORWARD " +1 s###PlaybackButton"
         };
-        constexpr std::array<const char*, 4> compactLabels
+        constexpr std::array<const char*, 5> compactLabels
         {
             ICON_FK_PLAY "###PlaybackButton", ICON_FK_PAUSE "###PlaybackButton",
+            ICON_FK_UNDO "###PlaybackButton",
             "+1 frame###PlaybackButton", "+1 s###PlaybackButton"
         };
-        const F32 stateWidth = std::max( StateChipWidth( "Playing" ), StateChipWidth( "Paused" ) );
+        const F32 stateWidth = std::max( { StateChipWidth( "Playing" ), StateChipWidth( "Paused" ), StateChipWidth( "Stopped" ) } );
         const auto groupWidth = [&]( const auto& buttonLabels )
         {
-            F32 width = style.ItemSpacing.x * 3.f;
+            F32 width = style.ItemSpacing.x * to_F32( buttonLabels.size() - 1u );
             for ( const char* label : buttonLabels )
             {
                 width += ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
@@ -362,7 +433,7 @@ namespace Divide
             return width;
         };
         ImGui::SetCursorPosX( regionMin );
-        StateChip( play ? "Playing" : "Paused", StateColour( play ), rowHeight, availableWidth );
+        StateChip( StateName( simulationState ), StateColour( simulationState ), rowHeight, availableWidth );
         const ImVec2 stateMax = ImGui::GetItemRectMax() - window->Pos + window->Scroll;
 
         const auto& buttonLabels = stateWidth + style.ItemSpacing.x + groupWidth( labels ) <= availableWidth ? labels : compactLabels;
@@ -393,33 +464,59 @@ namespace Divide
                 nextItem( width );
             }
             ImGui::PushID( to_I32( i ) );
-            PushSelectedStyle( i == 0u ? play : i == 1u && !play );
-            ImGui::BeginDisabled( i >= 2u && play );
-            const bool pressed = ImGui::Button( buttonLabels[i], ImVec2( width, rowHeight ) );
-            ImGui::EndDisabled();
-            PopSelectedStyle();
-            if ( pressed )
+            bool pressed = false;
+            if ( i == 2u )
             {
-                if ( i < 2u )
-                {
-                    Attorney::EditorSceneViewWindow::simulationPaused( _parent, i == 1u );
-                }
-                else
-                {
-                    Attorney::EditorSceneViewWindow::editorStepQueue( _parent, i == 2u ? 2u : TICKS_PER_SECOND + 1u );
-                }
-            }
-            if ( i == 3u && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
-            {
-                ImGui::SetTooltip( "Advance by one second (%u fixed simulation ticks). Available while paused.", TICKS_PER_SECOND );
+                pressed = OutlineButton( buttonLabels[i],
+                                         Util::ThemeColours::Current()._danger,
+                                         !stopped,
+                                         ImVec2( width, rowHeight ) );
             }
             else
             {
-                constexpr std::array<const char*, 4> tooltips
+                PushSelectedStyle( i == 0u ? play : i == 1u && paused );
+                ImGui::BeginDisabled( ( i == 1u && stopped ) || ( i >= 3u && play ) );
+                pressed = ImGui::Button( buttonLabels[i], ImVec2( width, rowHeight ) );
+                ImGui::EndDisabled();
+                PopSelectedStyle();
+            }
+            if ( pressed )
+            {
+                switch ( i )
                 {
-                    "Play the simulation", "Pause the simulation and keep its state",
-                    "Advance the simulation by one frame. Available while paused.",
-                    "Advance by one second of fixed simulation ticks. Available while paused."
+                    case 0u:
+                        _parent.setSimulationState( SimulationState::PLAYING );
+                        break;
+                    case 1u:
+                        _parent.setSimulationState( SimulationState::PAUSED );
+                        break;
+                    case 2u:
+                        _resetConfirmRequested = true;
+                        _resetSceneGUID        = Attorney::EditorSceneViewWindow::ActiveSceneGUID( _parent );
+                        break;
+                    case 3u:
+                        Attorney::EditorSceneViewWindow::editorStepQueue( _parent, 1u );
+                        break;
+                    case 4u:
+                        Attorney::EditorSceneViewWindow::editorStepQueue( _parent, TICKS_PER_SECOND );
+                        break;
+                    default:
+                        break;
+                }
+            }
+            if ( i == 4u && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "Advance the simulation by one second (%u fixed simulation ticks). Available while paused or stopped.", TICKS_PER_SECOND );
+            }
+            else
+            {
+                constexpr std::array<const char*, 5> tooltips
+                {
+                    "Play the simulation",
+                    "Pause the simulation and keep its state",
+                    "Stop the simulation and restore the supported scene state in place. Deleted nodes are not recreated. Editor changes are kept.",
+                    "Advance the simulation by one frame. Available while paused or stopped.",
+                    "Advance the simulation by one second of fixed simulation ticks. Available while paused or stopped."
                 };
                 ItemTooltip( tooltips[i] );
             }
@@ -630,5 +727,46 @@ namespace Divide
         PopSelectedStyle();
         ImGui::EndGroup();
         _sectionWidths[to_base(Section::TRANSFORM_RIGHT)] = ImGui::GetItemRectSize().x;
+    }
+
+    void SceneViewWindow::drawResetDialog()
+    {
+        if ( !_resetConfirmRequested )
+        {
+            return;
+        }
+
+        Util::OpenCenteredPopup( g_resetPopupName );
+
+        if ( ImGui::BeginPopupModal( g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+        {
+            ImGui::TextUnformatted( "Restores the supported scene state in place." );
+            ImGui::TextDisabled( "Deleted nodes are not recreated. Editor changes are kept." );
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            const F32 buttonWidth = ImGui::GetFontSize() * 8.f;
+            bool close = ImGui::IsKeyPressed( ImGuiKey_Escape ) ||
+                         _resetSceneGUID != Attorney::EditorSceneViewWindow::ActiveSceneGUID( _parent );
+            if ( Util::CancelButton( "Cancel", ImVec2( buttonWidth, 0 ) ) )
+            {
+                close = true;
+            }
+            ImGui::SetItemDefaultFocus();
+            ImGui::SameLine();
+            if ( !close && Util::ConfirmButton( ICON_FK_UNDO " Reset", ImVec2( buttonWidth, 0 ) ) )
+            {
+                _parent.setSimulationState( SimulationState::STOPPED );
+                close = true;
+            }
+
+            if ( close )
+            {
+                ImGui::CloseCurrentPopup();
+                _resetConfirmRequested = false;
+            }
+            ImGui::EndPopup();
+        }
     }
 } //namespace Divide
