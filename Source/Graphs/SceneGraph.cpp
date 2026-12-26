@@ -1504,7 +1504,7 @@ namespace Divide
 
         XML::SaveSnapshot snapshot{};
         node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
-        const bool ret = XML::writeSnapshot( snapshot, {} );
+        const bool ret = XML::writeSnapshot( snapshot, {} ) != XML::WriteResult::FAILED;
         vector<SceneGraphNode*> nodes;
         Attorney::SceneGraphNodeSceneGraph::getAllNodes( _root, nodes );
         AddNodesOfWrittenFiles( nodes, snapshot );
@@ -1512,9 +1512,9 @@ namespace Divide
         return ret;
     }
 
-    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile,
-                                      SceneGraphNode*                      node,
-                                      bool&                                transformLoadedOut )
+    NodeLoadResult SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile,
+                                                SceneGraphNode*                      node,
+                                                bool&                                transformLoadedOut )
     {
         // A later end of that write would replace what the node reads from its file here
         finishSceneFileWrite();

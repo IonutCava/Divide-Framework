@@ -178,13 +178,15 @@ namespace Divide
                                        _workMatrix,
                                        _deltaMatrix,
                                        GetSnapValues( _transformSettings ) );
+        // ImGuizmo does not report a move that repeats the previous frame's step
+        const bool moved = IsTranslationOperation( _transformSettings ) && _deltaMatrix.getTranslation() != VECTOR3_ZERO;
 
         if ( !ImGuizmo::IsUsing() )
         {
             // Covers a drag whose button release never reached onMouseButtonReleased (e.g. while input was locked)
             finishManipulation();
         }
-        else if ( dirty )
+        else if ( dirty || moved )
         {
             ImGuizmo::DrawGrid(viewMatrix, projectionMatrix, _gridMatrix, 100.f);
 
@@ -437,6 +439,7 @@ namespace Divide
         else
         {
             BoundingBox nodesBB{};
+            nodesBB.reset();
             for ( const SelectedNode& node : _selectedNodes )
             {
                 const TransformComponent* tComp = node.tComp;
