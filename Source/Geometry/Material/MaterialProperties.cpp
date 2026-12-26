@@ -233,6 +233,15 @@ void Material::Properties::baseColour(const FColour4& colour) noexcept
     _transparencyUpdated = true;
 }
 
+void Material::Properties::alphaCutoff(const F32 cutoff) noexcept
+{
+    if (_alphaCutoff != cutoff)
+    {
+        _alphaCutoff = cutoff;
+        _transparencyUpdated = true;
+    }
+}
+
 void Material::Properties::transmission(const F32 factor) noexcept
 {
     const F32 clamped = CLAMPED_01(factor);
