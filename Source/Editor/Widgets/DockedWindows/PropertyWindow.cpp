@@ -890,10 +890,10 @@ namespace Divide
                         sceneChanged = true;
                     }
 
-                    vector<EditorComponent*>& editorComp = Attorney::SceneGraphNodeEditor::editorComponents( sgnNode );
-                    for ( EditorComponent* comp : editorComp )
+                    for ( SGNComponent* nodeComponent : Attorney::SceneGraphNodeEditor::components( sgnNode ) )
                     {
-                        if ( lockedGUID != comp->getGUID() && printComponent( sgnNode, comp, xOffset, smallButtonWidth ) )
+                        EditorComponent& comp = nodeComponent->editorComponent();
+                        if ( lockedGUID != comp.getGUID() && printComponent( sgnNode, &comp, xOffset, smallButtonWidth ) )
                         {
                             sceneChanged = true;
                         }
