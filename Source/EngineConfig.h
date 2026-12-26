@@ -694,8 +694,8 @@ namespace Lighting {
         { ._fromDistance = 90.f, ._minExtent = 75.f,   ._drawsMarkedCasters = false },
     };
 
-    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
-    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
+    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra. Higher occluders soften no further
+    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 8.f;
     /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
