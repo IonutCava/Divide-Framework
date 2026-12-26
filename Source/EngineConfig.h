@@ -125,6 +125,8 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Extra space for pipelines that other threads add while the cache is being read. AMD drivers return nothing at all when the data does not fit
+    constexpr size_t PIPELINE_CACHE_READ_HEADROOM_BYTES = 4u * 1024u * 1024u;
     /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
     /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
     constexpr bool TRANSFER_QUEUE_UPLOADS = true;
@@ -369,6 +371,8 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
+    constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
 
 namespace Animation
@@ -393,6 +397,7 @@ namespace Water
     constexpr F32 REFRACTION_CLIP_MARGIN = 0.5f;
     /// Upper bound of the editor slider for the foam band, in metres of water below the surface
     constexpr F32 MAX_FOAM_WIDTH = 5.f;
+    constexpr F32 MAX_WAVE_HEIGHT_SCALE = 3.f; ///< Upper bound of the editor slider for the wave height
     /// Workgroup width and height of waterFoamEdge.glsl
     constexpr U32 FOAM_EDGE_GROUP_SIZE = 8u;
 } // namespace Water
@@ -732,8 +737,8 @@ namespace Lighting {
         { ._fromDistance = 90.f, ._minExtent = 75.f,   ._drawsMarkedCasters = false },
     };
 
-    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
-    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
+    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra. Higher occluders soften no further
+    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 8.f;
     /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
@@ -840,8 +845,15 @@ namespace Audio {
 } // namespace Audio
 
 namespace DayNight {
+    constexpr F32 AMBIENT_FADE_START_DEGREES = 10.f; ///< Below this altitude of the sun the flat ambient light fades
+
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
+    constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
+    constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below
+    constexpr F32 SKY_LIGHT_LOW_SUN_MIN_DEGREES = -12.f;
+    constexpr F32 SKY_LIGHT_LOW_SUN_MAX_DEGREES = 10.f;
 
     /// Sun calendar date used when a scene's `<dayNight><timeOfDay>` omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;

@@ -14,7 +14,13 @@ void main(void){
 #if !defined(DEPTH_ONLY)
     const vec4 colour = texture(tex, VAR._texCoord);
 
-    _colourOut = convertToSRGB != 0u ? vec4(ToSRGBAccurate(colour.rgb), colour.a) : colour;
+    if (isUserInterface != 0u) {
+        // The gamma curve applies to the colour itself, not to its product with alpha
+        const vec3 straightColour = colour.a > 0.f ? min(colour.rgb / colour.a, vec3(1.f)) : vec3(0.f);
+        _colourOut = vec4(ToLinearAccurate(straightColour) * colour.a, colour.a);
+    } else {
+        _colourOut = convertToSRGB != 0u ? vec4(ToSRGBAccurate(colour.rgb), colour.a) : colour;
+    }
 #else
     gl_FragDepth = texture(tex, VAR._texCoord).r;
 #endif

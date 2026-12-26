@@ -86,7 +86,7 @@ namespace Divide
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
         void run( Command command );
-        void saveAndDrawModalPopup( const SceneEntry& targetScene );
+        void saveAndDrawModalPopup( const SceneEntry* copy = nullptr );
 
     protected:
         bool _isMainMenu = true;

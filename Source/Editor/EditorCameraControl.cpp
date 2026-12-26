@@ -100,8 +100,7 @@ namespace Divide
 
     void EditorCameraControl::onMouseMoved( const I32 xPixels, const I32 yPixels ) noexcept
     {
-        _xPixels += xPixels;
-        _yPixels += yPixels;
+        _movedPixels[to_base( drag() )] += int2( xPixels, yPixels );
     }
 
     void EditorCameraControl::onWheel( Camera& camera, const I32 ticks )
@@ -131,41 +130,33 @@ namespace Divide
     {
         _speedShownSeconds = std::max( _speedShownSeconds - deltaSeconds, 0.f );
 
-        const I32 xPixels = std::exchange( _xPixels, 0 );
-        const I32 yPixels = std::exchange( _yPixels, 0 );
+        const auto movedPixels = std::exchange( _movedPixels, {} );
+        const int2 look        = movedPixels[to_base( Drag::LOOK )];
+        const int2 orbit       = movedPixels[to_base( Drag::ORBIT )];
+        const int2 pan         = movedPixels[to_base( Drag::PAN )];
 
         float3 eye     = camera.snapshot()._eye;
         float3 forward = ForwardOf( camera );
         bool   changed = false;
 
-        if ( xPixels != 0 || yPixels != 0 )
+        if ( look != iVECTOR2_ZERO )
         {
-            switch ( drag() )
-            {
-                case Drag::LOOK:
-                {
-                    forward = Turned( forward, xPixels, yPixels );
-                    changed = true;
-                } break;
-                case Drag::ORBIT:
-                {
-                    const float3 pivot = eye + forward * _pivotDistance;
-                    forward = Turned( forward, xPixels, yPixels );
-                    eye     = pivot - forward * _pivotDistance;
-                    changed = true;
-                } break;
-                case Drag::PAN:
-                {
-                    if ( viewHeightPixels > 0.f )
-                    {
-                        const F32 metresPerPixel = 2.f * _pivotDistance * std::tan( HalfVerticalFoV( camera ) ) / viewHeightPixels;
-                        eye -= camera.viewMatrix().getRightDirection() * ( to_F32( xPixels ) * metresPerPixel );
-                        eye += camera.viewMatrix().getUpDirection() * ( to_F32( yPixels ) * metresPerPixel );
-                        changed = true;
-                    }
-                } break;
-                default: break;
-            }
+            forward = Turned( forward, look.x, look.y );
+            changed = true;
+        }
+        if ( orbit != iVECTOR2_ZERO )
+        {
+            const float3 pivot = eye + forward * _pivotDistance;
+            forward = Turned( forward, orbit.x, orbit.y );
+            eye     = pivot - forward * _pivotDistance;
+            changed = true;
+        }
+        if ( pan != iVECTOR2_ZERO && viewHeightPixels > 0.f )
+        {
+            const F32 metresPerPixel = 2.f * _pivotDistance * std::tan( HalfVerticalFoV( camera ) ) / viewHeightPixels;
+            eye -= camera.viewMatrix().getRightDirection() * ( to_F32( pan.x ) * metresPerPixel );
+            eye += camera.viewMatrix().getUpDirection() * ( to_F32( pan.y ) * metresPerPixel );
+            changed = true;
         }
 
         float3 direction = VECTOR3_ZERO;

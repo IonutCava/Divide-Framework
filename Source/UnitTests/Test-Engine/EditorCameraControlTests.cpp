@@ -90,6 +90,25 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A drag that starts and ends between two updates still moves the editor camera", "[editor][camera]" )
+    {
+        EditorView expected;
+        expected.drag( Drag::PAN, 40, 0 );
+        expected.drag( Drag::LOOK, 25, 0 );
+
+        EditorView view;
+        view._control.drag( Drag::PAN );
+        view._control.onMouseMoved( 40, 0 );
+        view._control.drag( Drag::LOOK );
+        view._control.onMouseMoved( 25, 0 );
+        view._control.drag( Drag::NONE );
+        view._control.update( view._camera, FRAME_SECONDS, VIEW_HEIGHT );
+
+        CHECK( view.eye().x < 0.f );
+        CheckClose( view.eye(), expected.eye() );
+        CheckClose( view.forward(), expected.forward() );
+    }
+
     TEST_CASE( "The editor camera flies only while it looks around", "[editor][camera]" )
     {
         const auto fly = []( EditorView& view, const F32 seconds, const F32 frameSeconds )

@@ -286,6 +286,9 @@ struct DirectoryEntry
 
 [[nodiscard]] FileError findFile(const ResourcePath& filePath, std::string_view fileName, string& foundPath);
 
+/// True for the name of an entry directly inside its folder: not empty, "." or "..", and without path separators or a drive colon.
+[[nodiscard]] bool isPlainFileName( std::string_view name ) noexcept;
+
 [[nodiscard]] bool hasExtension(std::string_view fileName, std::string_view extensionNoDot);
 
 [[nodiscard]] bool hasExtension(const ResourcePath& filePath, std::string_view extensionNoDot);

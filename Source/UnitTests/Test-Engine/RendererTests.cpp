@@ -100,6 +100,18 @@ namespace Divide
         CHECK( Sun::LightVisibility( oneDegree, down ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( altitude( 30.f ), grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
         CHECK( Sun::LightVisibility( oneDegree, grazing ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+
+        CHECK( Sun::AmbientShare( altitude( 30.f ), down ) == 1.f );
+        CHECK( Sun::AmbientShare( altitude( 0.f ), down ) == 0.f );
+        F32 previous = Sun::AmbientShare( altitude( Config::DayNight::AMBIENT_FADE_START_DEGREES ), down );
+        CHECK( previous == Catch::Approx( 1.f ) );
+        for ( F32 degrees = Config::DayNight::AMBIENT_FADE_START_DEGREES - 0.5f; degrees >= 0.f; degrees -= 0.5f )
+        {
+            const F32 share = Sun::AmbientShare( altitude( degrees ), down );
+            CHECK( share < previous );
+            CHECK( previous - share < 0.15f );
+            previous = share;
+        }
     }
 
     TEST_CASE( "A lighting frame modulates only the selected light and never compounds the fade", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
@@ -1086,6 +1098,42 @@ namespace Divide
         // Without LoD partitions every level draws the node's own command.
         CHECK( RenderingComponent::DrawnLoDLevel( LoDOffsets{}, 2u ) == 0u );
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
+    }
+
+    TEST_CASE( "Render settings reach submeshes below transform-only nodes", "[renderer][scene_graph]" )
+    {
+        struct Node
+        {
+            vector<Node*> _children;
+            I32 _visits = 0;
+            bool _renders = false;
+        };
+
+        Node nested{ ._renders = true };
+        Node submesh{ ._children = { &nested }, ._renders = true };
+        Node bone{ ._children = { &submesh } };
+        Node armature{ ._children = { &bone } };
+        Node direct{ ._renders = true };
+        const Node mesh{ ._children = { &armature, &direct }, ._renders = true };
+
+        VisitNearestDescendants( mesh,
+                                 []( const Node& parent, const auto& visitChild )
+                                 {
+                                     for ( Node* child : parent._children )
+                                     {
+                                         visitChild( *child );
+                                     }
+                                 },
+                                 []( Node& child )
+                                 {
+                                     child._visits += child._renders ? 1 : 0;
+                                     return child._renders;
+                                 } );
+
+        CHECK( submesh._visits == 1 );
+        CHECK( direct._visits == 1 );
+        // The submesh passes the setting on itself, so the walk must not reach past it
+        CHECK( nested._visits == 0 );
     }
 
     TEST_CASE( "Submesh siblings post-render their mesh once every frame", "[renderer][scene_graph]" )
@@ -4377,6 +4425,59 @@ namespace Divide
         SetNodeIndirectionIndex( ordinary, false, NodeIndirectionData::INVALID_IDX );
         CHECK( ordinary.pushConstantsCmd()._uniformData->entries().empty() );
         CHECK( ordinary.pushConstantsCmd()._fastData.dataFlags() == PushConstantsStruct::DataFlags::NONE );
+    }
+
+    TEST_CASE( "Render packages keep their node index after their recorded draws are merged", "[renderer][indirection][uniforms]" )
+    {
+        constexpr U64 INDEX_BINDING = _ID( "INDIRECT_DATA_IDX" );
+        const auto storedIndex = []( const RenderPackage& package )
+        {
+            for ( const UniformData::Entry& entry : package.pushConstantsCmd()._uniformData->entries() )
+            {
+                if ( entry._bindingHash == INDEX_BINDING && entry._type != PushConstantType::COUNT )
+                {
+                    U32 stored = U32_MAX;
+                    std::memcpy( &stored, package.pushConstantsCmd()._uniformData->data( entry._range._startOffset ), sizeof( stored ) );
+                    return stored;
+                }
+            }
+            return U32_MAX;
+        };
+
+        UniformDataSnapshots snapshots{ 2u };
+        std::array<RenderPackage, 2u> packages;
+        std::array<GFX::SendPushConstantsCommand, 2u> recorded{};
+        for ( U32 frame = 1u; frame <= 3u; ++frame )
+        {
+            CAPTURE( frame );
+            for ( U32 i = 0u; i < 2u; ++i )
+            {
+                // The second node moves to another slot in the last frame
+                const U32 nodeIndex = i == 0u ? 37u : frame < 3u ? 41u : 5u;
+                SetNodeIndirectionIndex( packages[i], true, nodeIndex );
+                CHECK( packages[i].nodeIndirectionIndex() == nodeIndex );
+                CHECK( storedIndex( packages[i] ) == nodeIndex );
+
+                recorded[i] = RecordPushConstants( packages[i], snapshots, frame );
+            }
+
+            // Merging empties the uniforms of the second command
+            REQUIRE( GFX::Merge( &recorded[0], &recorded[1] ) );
+            CHECK( recorded[1]._uniformData->entries().empty() );
+            CHECK( packages[1].pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) );
+        }
+
+        // A node that starts to carry its index in the instance data drops the uniform, and gets it back afterwards
+        SetNodeIndirectionIndex( packages[0], false, 37u );
+        CHECK_FALSE( packages[0].pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) );
+        CHECK( packages[0].nodeIndirectionIndex() == NodeIndirectionData::INVALID_IDX );
+        SetNodeIndirectionIndex( packages[0], true, 37u );
+        CHECK( storedIndex( packages[0] ) == 37u );
+
+        // Clearing a package keeps its uniforms, so the index stays known
+        Clear( packages[0] );
+        SetNodeIndirectionIndex( packages[0], true, 37u );
+        CHECK( storedIndex( packages[0] ) == 37u );
     }
 
     TEST_CASE( "Buffer metrics support concurrent allocation accounting and snapshots", "[renderer][threading][metrics]" )
