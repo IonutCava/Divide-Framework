@@ -46,7 +46,7 @@ namespace Divide
             bool processData( U64 ) override { return true; }
             bool processInput( U64 ) override { return true; }
             bool update( U64, NPC* ) override { return true; }
-            void processMessage( AI::AIEntity&, AI::AIMsg, const std::any& ) override {}
+            void processMessage( AI::AIEntity&, AI::AIMessageID, const std::any& ) override {}
             void initInternal() override {}
             string toString( bool ) const override { return {}; }
 
