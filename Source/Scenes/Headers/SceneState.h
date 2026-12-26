@@ -119,7 +119,9 @@ class SceneRenderState : public SceneComponent {
         RENDER_WIREFRAME = toBit(7),
         SELECTION_GIZMO = toBit(8),
         ALL_GIZMOS = toBit(9),
-        COUNT = 9
+        /// Show/hide the shapes that physics uses
+        RENDER_COLLIDERS = toBit(10),
+        COUNT = 10
     };
 
     explicit SceneRenderState(Scene& parentScene) noexcept;

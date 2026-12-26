@@ -120,6 +120,11 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
 }
 #endif //WATER_FOAM_ENABLED
 
+bool isPerspectiveView()
+{
+    return dvd_ProjectionMatrix[2][3] != 0.f;
+}
+
 vec2 waterScreenUV()
 {
     return (gl_FragCoord.xy - dvd_ViewPort.xy) / dvd_ViewPort.zw;
@@ -134,8 +139,7 @@ vec3 waterPositionW()
     const vec3 planeNormalW = cross(_planeAxisU, _planeAxisV);
     const float planeDistance = dot(planeNormalW, _planeCentreW - dvd_CameraPosition);
     const float raySlope = dot(planeNormalW, rayW);
-    const bool perspective = dvd_ProjectionMatrix[2][3] != 0.f;
-    return perspective && planeDistance * raySlope > 0.f ? dvd_CameraPosition + rayW * (planeDistance / raySlope) : VAR._vertexW.xyz;
+    return isPerspectiveView() && planeDistance * raySlope > 0.f ? dvd_CameraPosition + rayW * (planeDistance / raySlope) : VAR._vertexW.xyz;
 }
 
 vec2 waterTexCoord(in vec3 positionW)
@@ -143,6 +147,53 @@ vec2 waterTexCoord(in vec3 positionW)
     const vec3 offsetW = positionW - _planeCentreW;
     return vec2(dot(_planeAxisU, offsetW), dot(_planeAxisV, offsetW)) + 0.5f;
 }
+
+#if defined(PRE_PASS)
+vec2 waveOffset0;
+vec2 waveOffset1;
+
+float waveHeight(in vec2 uv, in vec2 uvDx, in vec2 uvDy)
+{
+    return 0.5f * (textureGrad(texHeight, vec3(uv - waveOffset0, 0.f), uvDx, uvDy).r +
+                   textureGrad(texHeight, vec3(uv - waveOffset1, 0.f), uvDx, uvDy).r);
+}
+
+#define PARALLAX_MARCH_NAME WaveMarch
+#define PARALLAX_SHADOW_NAME WaveShadow
+#define PARALLAX_SAMPLE_HEIGHT(UV, DX, DY) waveHeight(UV, DX, DY)
+#include "parallaxMarch.cmn"
+
+// The point of the waves that the view ray through a point of the flat surface meets, in the same texture space
+vec2 waveSurfaceUV(in vec2 uv, in vec2 uvDx, in vec2 uvDy, in vec3 positionW)
+{
+    const vec3 toSurface = positionW - dvd_CameraPosition;
+    const vec3 viewW = normalize(toSurface);
+    const vec3 planeNormalW = normalize(cross(_planeAxisU, _planeAxisV));
+    const float tilesPerMetre = max(length(_planeAxisU) * _noiseTile.x, length(_planeAxisV) * _noiseTile.y);
+    const float facing = abs(dot(viewW, planeNormalW));
+    const float eyeHeight = abs(dot(toSurface, planeNormalW)) * tilesPerMetre;
+    const float pixelSize = max(length(uvDx), length(uvDy));
+    const float depth = WATER_WAVE_DEPTH(_waveHeightScale * WATER_WAVE_FADE(pixelSize), facing, eyeHeight);
+    if (_underwater == 1 || depth <= 0.f || !isPerspectiveView())
+    {
+        return uv;
+    }
+
+    const float maxSteps = 32.f;
+    const vec2 viewUV = vec2(dot(viewW, _planeAxisU), dot(viewW, _planeAxisV)) * _noiseTile;
+
+    ParallaxRay ray;
+    ray._uvBounds = vec4(0.f);
+    ray._shift = viewUV * (depth / (max(facing, M_EPSILON) * tilesPerMetre));
+    ray._uv = uv - 0.5f * ray._shift;
+    ray._dUVdx = uvDx;
+    ray._dUVdy = uvDy;
+    ray._curvature = vec2(0.f);
+    ray._steps = int(ceil(maxSteps * Saturate(length(ray._shift) / WATER_WAVE_MAX_SHIFT)));
+    ray._flags = 0u;
+    return WaveMarch(ray)._uv;
+}
+#endif //PRE_PASS
 
 void main()
 {
@@ -156,12 +207,22 @@ void main()
     // Two normal map layers cross at right angles while both drift downwind. Sampling ahead of a point moves the pattern back, hence the minus.
     const vec2 drift = _windUV * (MSToSeconds(dvd_GameTimeMS) * 0.05f);
     const vec2 across = vec2(-drift.y, drift.x);
-    const vec2 texCoord = waterTexCoord(waterPositionW()) * _noiseTile;
+    const vec3 positionW = waterPositionW();
+    const vec2 flatTexCoord = waterTexCoord(positionW) * _noiseTile;
+    const vec2 texCoordDx = dFdx(flatTexCoord);
+    const vec2 texCoordDy = dFdy(flatTexCoord);
+#if defined(PRE_PASS)
+    waveOffset0 = drift + across;
+    waveOffset1 = drift - across;
+    const vec2 texCoord = waveSurfaceUV(flatTexCoord, texCoordDx, texCoordDy, positionW);
+#else
+    const vec2 texCoord = flatTexCoord;
+#endif
     const vec2 uvNormal0 = texCoord - (drift + across);
     const vec2 uvNormal1 = texCoord - (drift - across);
 
-    const vec3 normal0 = getNormalMap(texNormalMap, vec3(uvNormal0, 0));
-    const vec3 normal1 = getNormalMap(texNormalMap, vec3(uvNormal1, 0));
+    const vec3 normal0 = normalize(2.f * textureGrad(texNormalMap, vec3(uvNormal0, 0.f), texCoordDx, texCoordDy).rgb - 1.f);
+    const vec3 normal1 = normalize(2.f * textureGrad(texNormalMap, vec3(uvNormal1, 0.f), texCoordDx, texCoordDy).rgb - 1.f);
 
     vec3 normal = normalPartialDerivativesBlend(normal0, normal1);
     const vec3 normalWV = normalize(getTBNWV() * normal);
