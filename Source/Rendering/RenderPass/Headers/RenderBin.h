@@ -50,6 +50,7 @@ class GFXDevice;
 class TaskPool;
 class SceneGraphNode;
 class RenderingComponent;
+struct RenderPackage;
 struct RenderStagePass;
 
 namespace GFX {
@@ -58,6 +59,8 @@ namespace GFX {
 
 struct RenderBinItem {
     RenderingComponent* _renderable{ nullptr };
+    /// The renderable's package for the pass that filled the bin. The renderable owns it and never moves it.
+    RenderPackage* _package{ nullptr };
     size_t _stateHash{ 0u };
     I64 _shaderKey{ I64_LOWEST };
     I64 _textureKey{ I64_LOWEST };
@@ -128,8 +131,6 @@ enum class RenderBinContent : U8 {
     COUNT
 };
 
-struct RenderPackage;
-
 class SceneRenderState;
 class RenderPassManager;
 
@@ -157,7 +158,7 @@ class RenderBin {
     RenderBin() = default;
 
     void sort(TaskPool& pool, RenderBinType type, RenderingOrder renderOrder);
-    void populateRenderQueue(RenderStagePass stagePass, RenderQueuePackages& queueInOut) const;
+    void populateRenderQueue(RenderQueuePackages& queueInOut) const;
     void postRender(const SceneRenderState& renderState, RenderStagePass stagePass, GFX::CommandBuffer& bufferInOut);
 
     /// Single threaded. Grows the bin's storage to hold `maxItems` more nodes, so a parallel fill through addNodeToBin never allocates or overflows.
