@@ -63,6 +63,11 @@ struct GLTextureBindQueue;
 
 FWD_DECLARE_MANAGED_STRUCT(SyncObject);
 
+namespace Attorney
+{
+    class GLAPITestAccess;
+}
+
 /// OpenGL implementation of the RenderAPIWrapper
 class GL_API final : public RenderAPIWrapper
 {
@@ -75,6 +80,7 @@ class GL_API final : public RenderAPIWrapper
     friend class glSamplerObject;
 
     friend struct GLStateTracker;
+    friend class Attorney::GLAPITestAccess;
 
 public:
     // Auto-delete locks older than this number of frames
@@ -82,6 +88,7 @@ public:
 
 public:
     GL_API(GFXDevice& context);
+    ~GL_API() override;
 
 private:
     /// Try and create a valid OpenGL context taking in account the specified command line arguments
@@ -141,8 +148,7 @@ public:
     [[nodiscard]] static GLUtil::GLMemory::GLMemoryType GetMemoryTypeForUsage( gl46core::GLenum usage) noexcept;
     [[nodiscard]] static GLUtil::GLMemory::DeviceAllocator& GetMemoryAllocator(GLUtil::GLMemory::GLMemoryType memoryType) noexcept;
 
-    /// Waits for every end-frame fence, so the memory retired before them becomes available. Blocks until the GPU catches up: only
-    /// for failed allocations. Returns false if no fence completed, and always on worker threads because the main thread owns the fences.
+    /// Stalls until the GPU catches up, to release retired memory. Returns false if no fence completed or on worker threads.
     [[nodiscard]] static bool WaitForEndFrameFences();
 
     static void AddDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
@@ -272,7 +278,6 @@ private:
     bool _uniformContextFenceFailed{false};
     std::array<vector<gl46core::GLsync>, Config::MAX_FRAMES_IN_FLIGHT> _uniformContextFences;
 
-    void (*_setShaderCompilerThreads)(gl46core::GLuint) = nullptr;
     bool _meshShadersSupported{false};
     PushConstantsStruct _lastPushConstants{};
     gl46core::GLuint _dummyVAO{ GL_NULL_HANDLE };
@@ -280,7 +285,6 @@ private:
 
 private:
 
-    /// Records the oldest end-frame fence as signalled and releases the memory that waited for it
     static void CompleteEndFrameFence();
 
     static SharedMutex s_samplerMapLock;

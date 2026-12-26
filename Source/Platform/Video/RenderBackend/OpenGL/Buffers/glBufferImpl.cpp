@@ -129,7 +129,8 @@ namespace Divide
             ._buffer = this,
         };
 
-        if ( _params._updateFrequency != BufferUpdateFrequency::ONCE) [[likely]]
+        // Buffers created as ONCE have no fences: new data may only go to memory that the GPU does not use yet.
+        if ( data != nullptr || _params._updateFrequency != BufferUpdateFrequency::ONCE ) [[likely]]
         {
             LockGuard<Mutex> w_lock(_dataLock);
         
@@ -183,7 +184,7 @@ namespace Divide
             {
                 GLUtil::createAndAllocateBuffer(_copyBufferTarget,
                                                 Util::StringFormat("COPY_BUFFER_{}", _memoryBlock._bufferHandle).c_str(),
-                                                gl46core::GL_DYNAMIC_STORAGE_BIT,
+                                                gl46core::GL_MAP_READ_BIT,
                                                 rangeInBytes,
                                                 {nullptr, 0u},
                                                 false);
@@ -200,7 +201,6 @@ namespace Divide
                 GLUtil::GLMemory::ReportAllocationFailure( rangeInBytes );
                 memset( outData.first, 0, rangeInBytes );
 
-                // Start over with a new copy buffer on the next read
                 GLUtil::freeBuffer( _copyBufferTarget );
                 _context.getPerformanceMetrics()._bufferVRAMUsage -= _copyBufferSize;
                 _copyBufferSize = 0u;
@@ -232,8 +232,7 @@ namespace Divide
 
     gl46core::GLuint glBufferImpl::getBufferHandle() const
     {
-        // Binding 0 unbinds the previous buffer instead of raising an error for an invalid handle
-        return hasPersistentMapping() ? _memoryBlock._bufferHandle : 0u;
+        return hasPersistentMapping() ? _memoryBlock._bufferHandle : 0u; // Binding GL_NULL_HANDLE would raise an error
     }
 
 }; //namespace Divide

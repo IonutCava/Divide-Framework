@@ -43,7 +43,6 @@ namespace Divide::GLUtil::GLMemory
         vector<Entry> _entries;
     };
 
-    /// Tries an allocation again, once, if `reclaim` made more memory available after the first attempt failed
     template<typename TryAllocate, typename Reclaim>
     [[nodiscard]] bool AllocateOrReclaim( TryAllocate&& tryAllocate, Reclaim&& reclaim )
     {

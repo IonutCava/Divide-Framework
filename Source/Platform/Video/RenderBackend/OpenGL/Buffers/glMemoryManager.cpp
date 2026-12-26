@@ -180,7 +180,6 @@ std::unique_ptr<Chunk> ChunkAllocator::allocate(const size_t alignedSize,
                                           flags );
     if ( !chunk->isMapped() && overflowSize < _size ) [[unlikely]]
     {
-        // There may still be room for a chunk that only holds this allocation
         chunk = std::make_unique<Chunk>( Util::StringFormat( "DVD_BUFFER_CHUNK_{}", s_chunkIndex.fetch_add( 1u ) ),
                                          overflowSize,
                                          storageMask,
@@ -275,7 +274,6 @@ void DeviceAllocator::deallocate(Block &block)
 
     if ( block._ptr == nullptr ) [[unlikely]]
     {
-        // The allocation failed, so there is nothing to free
         block = {};
         return;
     }
@@ -400,7 +398,6 @@ Byte* createAndAllocateMappedBuffer( gl46core::GLuint& bufferIdOut,
     Byte* ptrOut = (Byte*)gl46core::glMapNamedBufferRange(bufferIdOut, 0, alignedSize, accessMask);
     if ( ptrOut == nullptr ) [[unlikely]]
     {
-        // Mapping also fails if the driver could not back the storage
         freeBuffer( bufferIdOut );
         return nullptr;
     }

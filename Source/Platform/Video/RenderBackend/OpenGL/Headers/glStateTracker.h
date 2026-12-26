@@ -138,6 +138,7 @@ namespace Divide {
         bool setAlphaToCoverage(bool state);
         bool setDepthWrite(bool state);
         bool setStencilWriteMask(U32 mask);
+        bool setColourWrite(P32 mask);
 
         [[nodiscard]] gl46core::GLuint getBoundTextureHandle(U8 slot) const noexcept;
         [[nodiscard]] gl46core::GLuint getBoundSamplerHandle(U8 slot) const noexcept;
@@ -179,8 +180,7 @@ namespace Divide {
         std::array<gl46core::GLuint, 13> _activeBufferID = create_array<13, gl46core::GLuint>(GL_NULL_HANDLE);
         gl46core::GLuint _activeVAOIB{GL_NULL_HANDLE};
         size_t _drawIndirectBufferOffset{0u};
-        /// False if no indirect buffer was bound yet or the bound one has no memory. Indirect draws are then skipped.
-        bool _hasDrawIndirectBuffer{false};
+        bool _hasDrawIndirectBuffer{false}; // False also if the bound one has no memory
 
         PixelAlignment _packAlignment{};
         PixelAlignment _unpackAlignment{};
