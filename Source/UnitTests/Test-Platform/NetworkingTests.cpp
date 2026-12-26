@@ -2091,4 +2091,118 @@ namespace Divide::Networking
         CHECK_FALSE( CanConnect( *address, local.endpoint().port() ) );
         CHECK( CanConnect( *address, remote.endpoint().port() ) );
     }
+
+    namespace
+    {
+        class PortServer final : public Server
+        {
+        public:
+            using Server::Server;
+
+            [[nodiscard]] U16 port() const
+            {
+                return _asioAcceptor.local_endpoint().port();
+            }
+
+            /// The server accepts on its own thread, so a client can be connected before the server knows it
+            [[nodiscard]] bool acceptsFrom( Client& client )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds{ 5 };
+                while ( ( !client.isConnected() || !_hasClient.load() ) && std::chrono::steady_clock::now() < deadline )
+                {
+                    std::this_thread::sleep_for( std::chrono::milliseconds{ 1 } );
+                }
+                return client.isConnected() && _hasClient.load();
+            }
+
+        protected:
+            bool onClientConnect( [[maybe_unused]] Connection_ptr client ) override
+            {
+                _hasClient = true;
+                return true;
+            }
+
+        private:
+            std::atomic_bool _hasClient{ false };
+        };
+
+        /// Lets a server serve and stop, then starts another one on its port. Another program can take the freed port first,
+        /// so this tries a few ports.
+        template<typename ServeAndStop>
+        [[nodiscard]] bool RestartsOnItsPort( const ListenScope firstScope, const ListenScope secondScope, ServeAndStop&& serveAndStop )
+        {
+            for ( U8 i = 0u; i < 3u; ++i )
+            {
+                PortServer first( 0u, firstScope );
+                const U16 port = first.port();
+                REQUIRE( first.start() );
+                CHECK( first.startError().empty() );
+                serveAndStop( first, port );
+
+                Server restarted( port, secondScope );
+                if ( restarted.start() )
+                {
+                    CHECK( restarted.startError().empty() );
+                    return true;
+                }
+                UNSCOPED_INFO( "Port " << port << ": " << restarted.startError().c_str() );
+            }
+            return false;
+        }
+    }
+
+    TEST_CASE( "A server does not start on a port that is taken", "[networking_tests][server_port]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const ListenScope firstScope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
+        const ListenScope secondScope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
+        CAPTURE( firstScope, secondScope );
+#if defined(IS_MACOS_BUILD)
+        // With address reuse, macOS lets one program listen on all addresses and another on a single one
+        const bool refused = firstScope == secondScope;
+#else //IS_MACOS_BUILD
+        constexpr bool refused = true;
+#endif //IS_MACOS_BUILD
+
+        // The restarted server gets the port back at once, even though a client was connected to it
+        CHECK( RestartsOnItsPort( firstScope, secondScope, [&]( PortServer& first, const U16 port )
+        {
+            if ( refused )
+            {
+                Server second( port, secondScope );
+                CHECK_FALSE( second.start() );
+                CHECK_FALSE( second.startError().empty() );
+                second.stop();
+            }
+
+            // The refused server left the first one alone
+            {
+                Client client;
+                REQUIRE( client.connect( LocalHostAddress, port ) );
+                CHECK( first.acceptsFrom( client ) );
+            }
+            first.stop();
+        } ) );
+    }
+
+    TEST_CASE( "A server restarts on its port after it closed the connections itself", "[networking_tests][server_port]" )
+    {
+        platformInitRunListener::PlatformInit();
+        platformInitRunListener::LocalizationScope localization;
+
+        const ListenScope scope = GENERATE( ListenScope::LOOPBACK, ListenScope::ALL_INTERFACES );
+        CAPTURE( scope );
+
+        CHECK( RestartsOnItsPort( scope, scope, []( PortServer& server, const U16 port )
+        {
+            Client client;
+            REQUIRE( client.connect( LocalHostAddress, port ) );
+            REQUIRE( server.acceptsFrom( client ) );
+
+            // Whoever closes first keeps the connection's port in use for a while. Here that is the server
+            server.stop();
+        } ) );
+    }
 }
