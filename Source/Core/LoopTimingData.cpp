@@ -22,7 +22,15 @@ namespace Divide
         _appCurrentTimeUS += _appTimeDeltaUS;
         _appTimeDeltaUS = std::min( _appTimeDeltaUS, MAX_FRAME_TIME_US);
 
-        _accumulator += _appTimeDeltaUS;
+        const D64 scaledUS = to_D64( _appTimeDeltaUS ) * _tickRate + _tickRateFractionUS;
+        const D64 wholeUS  = std::floor( scaledUS );
+        _tickRateFractionUS = scaledUS - wholeUS;
+        _accumulator += to_U64( wholeUS );
+    }
+
+    void LoopTimingData::tickRate( const F32 rate ) noexcept
+    {
+        _tickRate = std::isfinite( rate ) ? std::clamp( rate, 1.f - MAX_TICK_RATE_CHANGE, 1.f + MAX_TICK_RATE_CHANGE ) : 1.f;
     }
 
     U64 LoopTimingData::waitForNextTickUS( const U64 elapsedUS ) const noexcept
@@ -30,7 +38,8 @@ namespace Divide
         U64 waitUS = Time::SecondsToMicroseconds<U64>( 1 ) / Config::TARGET_FRAME_RATE;
         if ( !_freezeGameTime )
         {
-            waitUS = _accumulator < FIXED_UPDATE_RATE_US ? std::min( waitUS, FIXED_UPDATE_RATE_US - _accumulator ) : 0u;
+            const U64 untilTickUS = _accumulator < FIXED_UPDATE_RATE_US ? FIXED_UPDATE_RATE_US - _accumulator : 0u;
+            waitUS = std::min( waitUS, to_U64( to_D64( untilTickUS ) / _tickRate ) );
         }
         return waitUS > elapsedUS ? waitUS - elapsedUS : 0u;
     }

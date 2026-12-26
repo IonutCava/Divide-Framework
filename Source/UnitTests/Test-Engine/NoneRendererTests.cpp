@@ -37,6 +37,15 @@ namespace Divide
             CHECK( timing.waitForNextTickUS( 3000u ) == 2000u );
         }
 
+        SECTION( "It wakes up in time when ticks come faster or slower than normal" )
+        {
+            timing.accumulator( FIXED_UPDATE_RATE_US - 5000u );
+            timing.tickRate( 1.05f );
+            CHECK( timing.waitForNextTickUS( 0u ) == 4761u );
+            timing.tickRate( 0.95f );
+            CHECK( timing.waitForNextTickUS( 0u ) == 5263u );
+        }
+
         SECTION( "It does not sleep when a tick is late" )
         {
             timing.accumulator( FIXED_UPDATE_RATE_US );

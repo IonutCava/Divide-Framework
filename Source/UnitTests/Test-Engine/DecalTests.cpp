@@ -9,6 +9,7 @@
 #include "ECS/Components/Headers/DecalComponent.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Rendering/Camera/Headers/CameraSnapshot.h"
@@ -671,6 +672,8 @@ TEST_CASE( "Decal channel and blend enums match the shader defines", "[decals][s
     }
     CHECK( ShaderDefineValue( math, "DECAL_BLEND_COUNT" ) == to_base( BlendMode::COUNT ) );
     CHECK( ShaderDefineValue( loop, "DECAL_NO_LAYER" ) == NO_LAYER );
+    CHECK( loop.find( "#define DECAL_PROJECTED_NORMAL (1u << 26u)" ) != std::string::npos );
+    static_assert( ( to_U32( DefinitionFlags::PROJECTED_NORMAL ) << 24u ) == ( 1u << 26u ) );
 }
 
 TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][serialization]" )
@@ -694,6 +697,7 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     definition._parallaxMaxSteps = 16u;
     definition._sortPriority = 7u;
     definition._projectsOntoMask = 0x5u;
+    definition._flags = DefinitionFlags::PROJECTED_NORMAL;
 
     XML::Document tree;
     const XML::Node root = tree.root().appendChild( "decal" );
@@ -727,8 +731,16 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     CHECK( read._parallaxMaxSteps == 16u );
     CHECK( read._sortPriority == 7u );
     CHECK( read._projectsOntoMask == 0x5u );
+    CHECK( ( read._flags & DefinitionFlags::PROJECTED_NORMAL ) != 0u );
     // A parallax scale turns on the height march
     CHECK( ( read._flags & DefinitionFlags::HAS_HEIGHT ) != 0u );
+
+    // Saving over an existing tree clears the flag again
+    saved._definition._flags = 0u;
+    SaveDefinitionXML( saved, root );
+    DefinitionAsset cleared{};
+    CHECK( LoadDefinitionXML( root, cleared ) );
+    CHECK( ( cleared._definition._flags & DefinitionFlags::PROJECTED_NORMAL ) == 0u );
 
     // Layers are assigned by the pool, never read from a descriptor
     CHECK( read._colourLayer == NO_LAYER );
@@ -743,7 +755,7 @@ TEST_CASE( "Decal definitions round-trip every field through XML", "[decals][ser
     CHECK( fromEmpty._sheetColumns == defaults._sheetColumns );
     CHECK( fromEmpty._definition._strengths == defaults._definition._strengths );
     CHECK( fromEmpty._definition._angleFadeEnd.value == defaults._definition._angleFadeEnd.value );
-    CHECK( ( fromEmpty._definition._flags & DefinitionFlags::HAS_HEIGHT ) == 0u );
+    CHECK( fromEmpty._definition._flags == 0u );
 }
 
 TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports them", "[decals][serialization]" )
@@ -757,6 +769,7 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     const XML::Node channels = root.ensureChild( "channels" );
     channels.ensureChild( "albedo" ).setAttribute( "strength", 1.5f );
     channels.ensureChild( "normal" ).setAttribute( "blend", std::string_view{ "MULTIPLY" } );
+    channels.ensureChild( "normal" ).setAttribute( "projected", std::string_view{ "maybe" } );
     channels.ensureChild( "roughness" ).setAttribute( "blend", std::string_view{ "SCREEN" } );
     channels.ensureChild( "metalness" ).setAttribute( "strength", std::string_view{ "shiny" } );
     const XML::Node angleFade = root.ensureChild( "angleFade" );
@@ -774,7 +787,7 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     DefinitionAsset loaded{};
     string errors;
     CHECK_FALSE( LoadDefinitionXML( root, loaded, &errors ) );
-    for ( const char* element : { "version", "sheet", "albedo", "normal", "roughness", "metalness", "angleFade", "distanceFade", "parallax", "sortPriority", "projectsOnto" } )
+    for ( const char* element : { "version", "sheet", "albedo", "normal", "roughness", "metalness", "projected", "angleFade", "distanceFade", "parallax", "sortPriority", "projectsOnto" } )
     {
         INFO( "error for <" << element << "> in: " << errors );
         CHECK( errors.find( element ) != string::npos );
@@ -792,7 +805,7 @@ TEST_CASE( "Decal definition XML keeps defaults for invalid values and reports t
     // An invalid parallax group keeps its whole default, so the scale does not turn on the height march
     CHECK( loaded._definition._parallaxScale == defaults._definition._parallaxScale );
     CHECK( loaded._definition._parallaxMinSteps == defaults._definition._parallaxMinSteps );
-    CHECK( ( loaded._definition._flags & DefinitionFlags::HAS_HEIGHT ) == 0u );
+    CHECK( loaded._definition._flags == 0u );
     CHECK( loaded._definition._sortPriority == defaults._definition._sortPriority );
     CHECK( loaded._definition._projectsOntoMask == defaults._definition._projectsOntoMask );
 
@@ -1045,6 +1058,17 @@ TEST_CASE( "Material decal masks default per skinning mode until set explicitly"
     properties.decalLayerMask( 0x5u );
     properties.skinningMode( SkinningMode::MATRIX );
     CHECK( properties.decalLayerMask() == 0x5u );
+}
+
+TEST_CASE( "Decals reach solid vegetation only if their definition asks for it", "[decals]" )
+{
+    CHECK( VegetationDecalLayerMask( false, std::nullopt ) == Config::Decals::VEGETATION_LAYER_MASK );
+    CHECK( VegetationDecalLayerMask( false, U8{ 5u } ) == 5u );
+    CHECK( VegetationDecalLayerMask( false, U8{ 0u } ) == 0u );
+    CHECK( VegetationDecalLayerMask( true, std::nullopt ) == 0u );
+    CHECK( VegetationDecalLayerMask( true, U8{ 5u } ) == 0u );
+    CHECK( ( DefinitionAsset{}._definition._projectsOntoMask & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
+    CHECK( ( Material::Properties{}.decalLayerMask() & Config::Decals::VEGETATION_LAYER_MASK ) == 0u );
 }
 
 TEST_CASE( "Material XML keeps inherited decal masks inherited", "[decals]" )

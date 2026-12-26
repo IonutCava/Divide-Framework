@@ -42,4 +42,10 @@ namespace Divide::GLUtil::GLMemory
 
         vector<Entry> _entries;
     };
+
+    template<typename TryAllocate, typename Reclaim>
+    [[nodiscard]] bool AllocateOrReclaim( TryAllocate&& tryAllocate, Reclaim&& reclaim )
+    {
+        return tryAllocate() || ( reclaim() && tryAllocate() );
+    }
 }
