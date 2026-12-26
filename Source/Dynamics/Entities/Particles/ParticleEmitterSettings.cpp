@@ -61,6 +61,7 @@ namespace
         visit("skyMask", "Hide under cover", s._skyMask);
         visit("emissionGain", "Emission gain", s._emissionGain);
         visit("localLightGain", "Point and spot light gain", s._localLightGain);
+        visit("flameHeight", "Flame volume height (0 = off)", s._flameHeight);
         visit("texture", "Texture", s._texture);
     }
 
@@ -153,6 +154,7 @@ bool ValidateParticleEmitterSettings(const ParticleEmitterSettings& settings) no
            settings._velocityShutter >= 0.f && settings._velocityShutter <= Config::Particles::MAX_VELOCITY_SHUTTER &&
            settings._emissionGain >= 0.f && settings._emissionGain <= Config::Particles::MAX_GAIN &&
            settings._localLightGain >= 0.f && settings._localLightGain <= Config::Particles::MAX_GAIN &&
+           settings._flameHeight >= 0.f && settings._flameHeight <= Config::Particles::MAX_FLAME_HEIGHT &&
            validRange(settings._nearFade, false) &&
            settings._softDistance >= 0.f && settings._softDistance <= Config::Particles::MAX_SOFT_DISTANCE;
 }
@@ -376,6 +378,7 @@ bool ParticleEmitter::applyPendingSettings(SceneGraphNode* node)
         previous._skyMask = candidate._skyMask;
         previous._emissionGain = candidate._emissionGain;
         previous._localLightGain = candidate._localLightGain;
+        previous._flameHeight = candidate._flameHeight;
         if (previous == candidate)
         {
             _sources.front()->updateEmitRate(candidate._rate);

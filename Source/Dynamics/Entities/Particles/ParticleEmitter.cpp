@@ -421,8 +421,16 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
     // Travel per velocity byte. Above zero for every streak emitter, which tells the shader what the colour bytes hold
     const bool streaks = _appliedSettings._velocityShutter > 0.f && _particles && !_particles->_velocity.empty();
     const F32 travelPerStep = streaks ? _appliedSettings._velocityShutter * std::max(_velocityRange, EPSILON_F32) / g_velocityByteRange : 0.f;
-    fastData.data[0]._vec[1].set(travelPerStep, _appliedSettings._nearFade.x, _appliedSettings._nearFade.y, 0.f);
-    fastData.data[0]._vec[2] = _appliedSettings._colourStart;
+    fastData.data[0]._vec[1].set(travelPerStep, _appliedSettings._nearFade.x, _appliedSettings._nearFade.y, _appliedSettings._flameHeight);
+    if (_appliedSettings._flameHeight > 0.f)
+    {
+        // Flames have their own colours. The seed stays small enough for a float to hold it exactly.
+        fastData.data[0]._vec[2].set(to_F32(_appliedSettings._seed & 0xFFFFu), 0.f, 0.f, 0.f);
+    }
+    else
+    {
+        fastData.data[0]._vec[2] = _appliedSettings._colourStart;
+    }
     fastData.data[0]._vec[3] = _appliedSettings._colourEnd;
     SceneNode::prepareRender(sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData);
 }
@@ -485,7 +493,9 @@ void ParticleEmitter::sceneUpdate(const U64 deltaTimeUS,
                     _velocityRange = std::max({_velocityRange, std::abs(velocity.x), std::abs(velocity.y), std::abs(velocity.z)});
                     span += velocity.length() * _appliedSettings._velocityShutter;
                 }
-                const F32 radius = _geometryRadius * span;
+                // A flame's tips sway past its authored width and height
+                const F32 radius = _appliedSettings._flameHeight > 0.f ? 1.1f * _appliedSettings._flameHeight + 0.8f * std::abs(particle.w)
+                                                                       : _geometryRadius * span;
                 const float3 extent{radius, radius, radius};
                 aabb.add(particle.xyz - extent);
                 aabb.add(particle.xyz + extent);
