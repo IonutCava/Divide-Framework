@@ -491,7 +491,7 @@ namespace Divide
             ._height = _lightingFrame._staticHeightRange,
             ._renderMask = renderMask
         };
-        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
+        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( playerPass, worldAOKey, bufferInOut, memCmdInOut );
         passManager.finishViewBatch( RenderStage::SHADOW, memCmdInOut );
         ShadowMap::finishShadowMaps();
         for ( size_t i = 0u; i < refreshCount; ++i )
@@ -511,7 +511,7 @@ namespace Divide
 
         _shadowBufferDirty = true;
 
-        ShadowMap::bindShadowMaps( bufferInOut );
+        ShadowMap::bindShadowMaps( playerPass, bufferInOut );
     }
 
     void LightPool::debugLight( Light* light )
@@ -611,7 +611,8 @@ namespace Divide
             const LightType type = light->getLightType();
             const U32 typeIndex = to_U32( type );
 
-            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f )
+            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f &&
+                 ( light->sgn() == nullptr || !light->sgn()->simulationRemoved() ) )
             {
                 const bool isDir = type == LightType::DIRECTIONAL;
                 const LightContribution output = contribution( *light );

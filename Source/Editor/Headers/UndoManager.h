@@ -43,6 +43,7 @@ namespace Divide {
         string _name = "";
         I64 _ownerGUID = -1;
         DELEGATE<void, std::string_view> _onChangedCbk;
+        bool _editsScene = true; ///< False for the editor's own settings
 
         virtual void swapValues() = 0;
         virtual void apply() = 0;
@@ -83,6 +84,7 @@ namespace Divide {
         [[nodiscard]] size_t RedoStackSize() const noexcept { return _redoStack.size(); }
 
         [[nodiscard]] const string& lasActionName() const noexcept;
+        [[nodiscard]] bool lastActionEditsScene() const noexcept { return _lastActionEditsScene; }
 
         template<typename T>
         void registerUndoEntry(const UndoEntry<T>& entry)
@@ -103,6 +105,7 @@ namespace Divide {
         UndoStack _undoStack;
         UndoStack _redoStack;
         string _lastActionName;
+        bool _lastActionEditsScene = false;
     };
 
     FWD_DECLARE_MANAGED_CLASS(UndoManager);

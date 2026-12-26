@@ -2467,10 +2467,12 @@ namespace Divide
 
         size_t size = 0u;
         VkResult result = vkGetPipelineCacheData( device, _pipelineCache, &size, nullptr );
-        vector<Byte> data( size );
+        vector<Byte> data;
         if ( result == VK_SUCCESS && size > 0u )
         {
-            // VK_INCOMPLETE still returns a consistent, loadable prefix
+            size += Config::Vulkan::PIPELINE_CACHE_READ_HEADROOM_BYTES;
+            data.resize( size );
+            // Data returned with VK_INCOMPLETE is still consistent and loadable
             result = vkGetPipelineCacheData( device, _pipelineCache, &size, data.data() );
             data.resize( size );
         }
