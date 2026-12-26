@@ -52,6 +52,14 @@ namespace {
         return std::asin(fo) + M_PI_DIV_2;
     }
 
+    // Height of the light as a share of its height at `fullDegrees`
+    F32 HeightShare( const Angle::RADIANS_F altitude, const float3& travelDirection, const F32 fullDegrees ) noexcept
+    {
+        // A rotated parent can put the light lower than the sky's sun, or vice versa.
+        const F32 height = std::min( std::sin( altitude.value ), -travelDirection.y );
+        return std::clamp( height / std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ fullDegrees } ).value ), 0.f, 1.f );
+    }
+
     Angle::RADIANS_D FNsun(const D64 d, Angle::DEGREES_D& RA, Angle::RADIANS_D& delta, Angle::RADIANS_D& L) noexcept
     {
         //   mean longitude of the Sun
@@ -128,6 +136,18 @@ D64 SunPosition::UTCOffsetHours( const Angle::DEGREES_F longitude ) noexcept
 {
     constexpr D64 degreesPerHour = 15.0;
     return std::round( to_D64( longitude ) / degreesPerHour );
+}
+
+bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept
+{
+    using namespace Config::DayNight;
+    static const F32 s_lowSunMinHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_MIN_DEGREES } ).value );
+    static const F32 s_lowSunMaxHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_MAX_DEGREES } ).value );
+    static const F32 s_step       = 2.f * std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_SUN_STEP_DEGREES } ).value * 0.5f );
+    static const F32 s_lowSunStep = 2.f * std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_STEP_DEGREES } ).value * 0.5f );
+
+    const bool lowSun = sunDirection.y > s_lowSunMinHeight && sunDirection.y < s_lowSunMaxHeight;
+    return capturedSunDirection.distanceSquared( sunDirection ) > SQUARED( lowSun ? s_lowSunStep : s_step );
 }
 
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude)
@@ -265,9 +285,12 @@ void Sun::SetDate(const struct tm &dateTime) noexcept
 
 F32 Sun::LightVisibility( const Angle::RADIANS_F altitude, const float3& travelDirection ) noexcept
 {
-    // A rotated parent can put the light lower than the sky's sun, or vice versa.
-    static const F32 fadeHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ Config::DayNight::SUN_FADE_END_DEGREES } ).value );
-    return std::clamp( std::min( std::sin( altitude.value ), -travelDirection.y ) / fadeHeight, 0.f, 1.f );
+    return HeightShare( altitude, travelDirection, Config::DayNight::SUN_FADE_END_DEGREES );
+}
+
+F32 Sun::AmbientShare( const Angle::RADIANS_F altitude, const float3& travelDirection ) noexcept
+{
+    return SQUARED( HeightShare( altitude, travelDirection, Config::DayNight::AMBIENT_FADE_START_DEGREES ) );
 }
 
 SimpleTime Sun::GetTimeOfDay() const noexcept

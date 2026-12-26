@@ -84,6 +84,14 @@ namespace Divide {
             };
             editorComponent().registerField(MOV(meshColliderField));
         }
+
+        EditorComponentField showColliderField = {};
+        showColliderField._name = "Show Collider";
+        showColliderField._type = EditorComponentFieldType::SWITCH_TYPE;
+        showColliderField._basicType = PushConstantType::BOOL;
+        showColliderField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* user_data ) { *static_cast<bool*>( dataOut ) = _showCollider; };
+        showColliderField._dataSetter = [this]( const void* data, [[maybe_unused]] void* user_data ) { showCollider( *static_cast<const bool*>( data ) ); };
+        editorComponent().registerField( MOV( showColliderField ) );
     }
 
     RigidBodyComponent::~RigidBodyComponent()
