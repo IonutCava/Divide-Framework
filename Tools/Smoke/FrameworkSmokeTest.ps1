@@ -2013,13 +2013,23 @@ exit $LASTEXITCODE
         return [PSCustomObject]@{ ExitCode = $exitCode; Reason = $reason; Debugging = [bool]$Debugger; OwnershipVerified = $ownershipVerified }
     }
 
+    # The engine writes its result before the process has ended, so a crash after that shows only here
+    function Test-CleanExit([string] $Attempt, $ProcessResult)
+    {
+        if ($ProcessResult.ExitCode -ne 0) { return $false }
+        if (-not $ProcessResult.Debugging) { return $true }
+        $debugLog = Join-Path $Attempt 'debugger.log'
+        return [IO.File]::Exists($debugLog) -and
+               [IO.File]::ReadAllText($debugLog) -match '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$'
+    }
+
     function Confirm-Result([string] $Attempt, [string] $RunID, $ProcessResult)
     {
         $result = Read-KeyValues (Join-Path $Attempt 'result.txt')
         $progress = Get-Progress $Attempt
         if ([IO.File]::Exists((Join-Path $Attempt 'failure.txt')) -or
             (Get-FailureKind $Attempt '') -eq 'gpu_crash' -or $ProcessResult.Reason -or
-            $ProcessResult.ExitCode -ne 0 -or -not $ProcessResult.OwnershipVerified -or -not $result.ContainsKey('run_id') -or
+            -not (Test-CleanExit $Attempt $ProcessResult) -or -not $ProcessResult.OwnershipVerified -or -not $result.ContainsKey('run_id') -or
             $result['run_id'] -ne $RunID -or $result['status'] -ne 'success' -or
             $result['backend'] -ne $Backend -or -not $progress.GPU -or
             ($Backend -eq 'OpenGL' -and $progress.GPU -ne $ExpectedGPU) -or
@@ -2029,15 +2039,6 @@ exit $LASTEXITCODE
             $progress.Presents -lt $script:TargetPresents -or -not $progress.Capture -or -not $progress.WindowCapture)
         {
             return $false
-        }
-        if ($ProcessResult.Debugging)
-        {
-            $debugLog = Join-Path $Attempt 'debugger.log'
-            if (-not [IO.File]::Exists($debugLog) -or
-                [IO.File]::ReadAllText($debugLog) -notmatch '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$')
-            {
-                return $false
-            }
         }
         if ($result['capture'] -ne 'scene.png' -or $result['window_capture'] -ne 'editor.png')
         {
@@ -3016,12 +3017,26 @@ int main(int argc, char** argv)
         exit 0
     }
 
+    $reset = Record-DisplayReset $attempt $renderer.Started
+    $userResult = Read-KeyValues (Join-Path $attempt 'result.txt')
+    if (-not $reset -and -not $failure.ContainsKey('kind') -and -not $processResult.Reason -and $processResult.OwnershipVerified -and
+        (Test-CleanExit $attempt $processResult) -and $userResult['run_id'] -eq $runID -and
+        $userResult['status'] -eq 'user_closed' -and (Get-FailureKind $attempt '') -ne 'gpu_crash')
+    {
+        Clear-SmokeGpuOwner
+        # The approved diagnostic after a stalled repair loop is spent; the stall stop stays in effect
+        $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'stopped_by_user' }
+        if ($approvedStalledNonDevice) { $script:State.stalledNonDeviceAttempt = '' }
+        Save-State
+        Write-Timeline "The user closed the $Backend renderer after $($progress.Presents) presents and it shut down cleanly; the attempt is neither a pass nor a failure and needs no recovery."
+        exit 3
+    }
+
     $fallbackKind = if ($failure.ContainsKey('kind')) { $failure['kind'] }
                     elseif ($processResult.Reason) { $processResult.Reason }
                     else { 'unexpected_exit' }
     $kind = Get-FailureKind $attempt $fallbackKind
     $deviceLoss = Test-DeviceFailure $kind
-    $reset = Record-DisplayReset $attempt $renderer.Started
     if ($reset -and -not $deviceLoss)
     {
         $kind = 'driver_reset'
