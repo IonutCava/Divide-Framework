@@ -308,6 +308,11 @@ namespace Divide
     {
     }
 
+    GL_API::~GL_API()
+    {
+        Time::ProfileTimer::removeTimer( _swapBufferTimer );
+    }
+
     ErrorCode GL_API::initRenderingAPI( [[maybe_unused]] I32 argc, [[maybe_unused]] char** argv, Configuration& config )
     {
         const DisplayWindow& window = *_context.context().app().windowManager().mainWindow();

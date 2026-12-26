@@ -222,6 +222,7 @@ namespace Divide
             bool _unloadPrevious = false;
         };
 
+        void readSceneEntries();
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
         /// The part of setActiveScene that brings back the scene's saved state

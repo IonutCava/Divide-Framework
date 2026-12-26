@@ -129,23 +129,39 @@ namespace Divide
     bool Project::CreateNewScene( const SceneEntry& scene, const ProjectID& projectID )
     {
         const ResourcePath scenePath = Paths::g_projectsLocation / projectID._name / Paths::g_scenesLocation;
-        
-        FileError ret = copyDirectory( scenePath / Config::DEFAULT_SCENE_NAME, scenePath / scene._name, true, false );
-        if ( ret != FileError::NONE )
+        const string sceneFile = string{ scene._name.c_str() } + ".xml";
+        const std::string_view name{ scene._name.c_str() };
+        const bool isValidName = isPlainFileName( name ) && !name.ends_with( '.' ) && !name.ends_with( ' ' ); // Windows drops both
+        // Claiming the file first means that a failure only removes what this call created
+        if ( !isValidName || sceneFile.size() > StartupLaunch::MAX_NAME_BYTES || !createNewFile( scenePath / sceneFile ) )
         {
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_FILE_CREATE" ), scene._name.c_str(), scenePath / sceneFile );
             return false;
         }
 
-        ret = copyFile( scenePath,
-                        (Config::DEFAULT_SCENE_NAME + string( ".xml" )).c_str(),
-                        scenePath,
-                        (scene._name + ".xml").c_str(),
-                        true );
+        const bool hasOwnTemplate = pathExists( scenePath / Config::DEFAULT_SCENE_NAME );
+        const ResourcePath templatePath = hasOwnTemplate ? scenePath : Paths::g_projectsLocation / Config::DEFAULT_PROJECT_NAME / Paths::g_scenesLocation;
+
+        FileError ret = copyDirectory( templatePath / Config::DEFAULT_SCENE_NAME, scenePath / scene._name, true, false );
+        const bool createdFolder = ret == FileError::NONE || ret == FileError::FILE_COPY_ERROR;
+        if ( ret == FileError::NONE )
+        {
+            ret = copyFile( templatePath,
+                            (Config::DEFAULT_SCENE_NAME + string( ".xml" )).c_str(),
+                            scenePath,
+                            sceneFile,
+                            true );
+        }
 
         if ( ret != FileError::NONE )
         {
-            ret = removeDirectory( scenePath / scene._name );
+            ret = deleteFile( scenePath, sceneFile );
             DIVIDE_EXPECTED_CALL( ret == FileError::NONE );
+            if ( createdFolder )
+            {
+                ret = removeDirectory( scenePath / scene._name );
+                DIVIDE_EXPECTED_CALL( ret == FileError::NONE );
+            }
 
             return false;
         }
@@ -158,13 +174,21 @@ namespace Divide
         , _scenePool( *this )
         , _parentManager( parentMgr )
     {
-        const std::filesystem::path scenesPath = (Paths::g_projectsLocation / projectID._name / Paths::g_scenesLocation).fileSystemPath();
+        readSceneEntries();
+    }
+
+    void Project::readSceneEntries()
+    {
+        _sceneEntries.clear();
+
+        const ResourcePath projectPath = Paths::g_projectsLocation / id()._name;
+        const std::filesystem::path scenesPath = (projectPath / Paths::g_scenesLocation).fileSystemPath();
         std::string listingError;
         for ( const std::string& name : StartupLaunch::ListFolderNames( scenesPath, listingError ) )
         {
             if ( name.size() > StartupLaunch::MAX_NAME_BYTES )
             {
-                Console::errorfn( "Scene name [ {} ] in project [ {} ] exceeds {} bytes", name, projectID._name, StartupLaunch::MAX_NAME_BYTES );
+                Console::errorfn( "Scene name [ {} ] in project [ {} ] exceeds {} bytes", name, id()._name, StartupLaunch::MAX_NAME_BYTES );
                 continue;
             }
             _sceneEntries.emplace_back( SceneEntry{ ._name = name.c_str() } );
@@ -174,7 +198,6 @@ namespace Divide
             Console::errorfn( "{}", listingError );
         }
 
-        const ResourcePath projectPath = Paths::g_projectsLocation / projectID._name;
         XML::detail::SerializerContext SerializerContext;
         if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config" ) )
         {
@@ -246,12 +269,14 @@ namespace Divide
     bool Project::switchScene( const SwitchSceneTarget& scene )
     {
         const ResourcePath scenePath = Paths::g_projectsLocation / id()._name / Paths::g_scenesLocation / scene._targetScene._name;
-        if ( !pathExists( scenePath ) )
+        const bool sceneExists = isPlainFileName( scene._targetScene._name.c_str() ) && pathExists( scenePath );
+        if ( !sceneExists )
         {
             if (!scene._createIfNotExist || !CreateNewScene( scene._targetScene, id() ) )
             {
                 return false;
             }
+            readSceneEntries();
         }
 
         if ( !fileExists( ResourcePath{ scenePath.string() + ".xml" } ) )
@@ -620,6 +645,10 @@ namespace Divide
             LightPool::DestroyStaticData();
             Console::printfn( LOCALE_STR( "STOP_SCENE_MANAGER" ) );
             _recast.reset();
+            for ( Time::ProfileTimer* timer : _sceneGraphCullTimers )
+            {
+                Time::ProfileTimer::removeTimer( *timer );
+            }
             _init = false;
         }
     }
