@@ -718,6 +718,10 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     }
 
     const Time::ScopedMainThreadPhase simulationPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
+    // Update windows and get input events before the simulation ticks, so this frame's ticks see this frame's input
+    _mainThreadTimings.inputRead( SDL_GetTicksNS() );
+    SDLEventManager::pollEvents();
+
     const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
     bool editorStepPresent = false;
     // Frame-local so freezeRendering (which skips the reset below) cannot reuse last frame's tick count for camera tracks
@@ -832,10 +836,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
     // A single step drains the accumulator, so alpha would show the pre-step pose.
     GFXDevice::FrameInterpolationFactor( editorStepPresent || fixedCaptureStep ? 1.f : _timingData.alpha() );
-    
-    // Update windows and get input events
-    _mainThreadTimings.inputRead( SDL_GetTicksNS() );
-    SDLEventManager::pollEvents();
 
     _platformContext.gui().update( evt._time._game._deltaTimeUS );
 
