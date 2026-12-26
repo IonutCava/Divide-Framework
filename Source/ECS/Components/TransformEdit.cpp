@@ -90,4 +90,16 @@ namespace Divide
         onEdited();
         return LoadResult::RESTORED;
     }
+
+    bool TransformEdit::DropSaved( ByteBuffer& bufferInOut )
+    {
+        const size_t position = bufferInOut.rpos();
+        bool hasEdit = false;
+        bufferInOut >> hasEdit;
+        if ( hasEdit )
+        {
+            bufferInOut.put( position, I8_ZERO );
+        }
+        return hasEdit;
+    }
 } //namespace Divide

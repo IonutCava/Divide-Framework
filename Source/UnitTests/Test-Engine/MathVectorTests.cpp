@@ -2,6 +2,8 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Math/Headers/TransformInterface.h"
+
 namespace Divide
 {
 
@@ -235,6 +237,28 @@ TEST_CASE( "Euler angles of a quaternion describe the same rotation", "[math_vec
         CAPTURE( written.x, written.y, written.z, read.x, read.y, read.z );
         CHECK( ( read - written ).length() < 1e-2f );
     }
+}
+
+TEST_CASE( "An object at rest stays in place at every blend between two ticks", "[math_vectors_test]" )
+{
+    const float3 corner{ 20.f, 5.f, -20.f };
+    F32 longest = 0.f, farthest = 0.f;
+    for ( I32 yaw = -180; yaw <= 180; yaw += 5 )
+    {
+        const vec3<Angle::DEGREES_F> euler( 0.f, to_F32( yaw ), 20.f );
+        TransformValues rest{ ._orientation = quatf( Angle::to_RADIANS( euler ) ) };
+        rest._orientation.normalize();
+        longest = std::max( longest, std::abs( rest._orientation.magnitude() - 1.f ) );
+
+        const float3 expected = Rotate( corner, rest._orientation );
+        for ( I32 step = 0; step <= 10; ++step )
+        {
+            const TransformValues blended = Lerp( rest, rest, to_F32( step ) * 0.1f );
+            farthest = std::max( farthest, ( Rotate( corner, blended._orientation ) - expected ).length() );
+        }
+    }
+    CHECK( longest < 1e-6f );
+    CHECK( farthest < 1e-4f );
 }
 
 } //namespace Divide

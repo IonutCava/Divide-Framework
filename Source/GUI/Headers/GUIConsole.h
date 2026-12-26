@@ -86,7 +86,6 @@ class GUIConsole final : public PlatformContextComponent {
     CEGUI::Listbox* _outputWindow;
     std::unique_ptr<GUIConsoleCommandParser> _cmdParser;
     CEGUI::Window* _consoleWindow;
-    CEGUI::String _inputBuffer; // the command being typed
     std::deque<CEGUI::String> _inputHistory;
     I16 _inputHistoryIndex;
     Input::KeyCode _toggleKey{ Input::KeyCode::KC_UNASSIGNED };

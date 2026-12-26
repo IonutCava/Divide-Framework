@@ -63,6 +63,11 @@ struct GLTextureBindQueue;
 
 FWD_DECLARE_MANAGED_STRUCT(SyncObject);
 
+namespace Attorney
+{
+    class GLAPITestAccess;
+}
+
 /// OpenGL implementation of the RenderAPIWrapper
 class GL_API final : public RenderAPIWrapper
 {
@@ -75,6 +80,7 @@ class GL_API final : public RenderAPIWrapper
     friend class glSamplerObject;
 
     friend struct GLStateTracker;
+    friend class Attorney::GLAPITestAccess;
 
 public:
     // Auto-delete locks older than this number of frames
@@ -82,6 +88,7 @@ public:
 
 public:
     GL_API(GFXDevice& context);
+    ~GL_API() override;
 
 private:
     /// Try and create a valid OpenGL context taking in account the specified command line arguments
