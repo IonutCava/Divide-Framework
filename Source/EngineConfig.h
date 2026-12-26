@@ -393,6 +393,8 @@ namespace Terrain
 
 namespace Vegetation
 {
+    constexpr F32 TREE_MAX_GROUND_BLEND_HEIGHT = 2.f; ///< Metres
+    constexpr F32 TREE_MIN_MOSS_TILE_SIZE = 0.1f;     ///< Metres
     /// Furthest a terrain's grass placement may move a clump from its pattern point along each ground axis, in metres
     constexpr F32 GRASS_MAX_JITTER = 4.f;
     /// Smallest size in metres of the patches of taller grass

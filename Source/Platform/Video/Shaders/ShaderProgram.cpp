@@ -884,6 +884,10 @@ namespace Divide
             passData.append( Util::StringFormat( baseString, "_vertexTint", "_vertexTint" ) );
             passData.append( "\n#endif //ENABLE_VERTEX_TINT\n" );
 
+            passData.append( "#if defined(ENABLE_ANCHORED_POSITION)\n" );
+            passData.append( Util::StringFormat( baseString, "_anchoredPosition", "_anchoredPosition" ) );
+            passData.append( "\n#endif //ENABLE_ANCHORED_POSITION\n" );
+
             passData.append( "}\n" );
 
             return passData;
@@ -922,6 +926,10 @@ namespace Divide
             AppendToShaderHeader( type, "#if defined(ENABLE_VERTEX_TINT)" );
             AppendToShaderHeader( type, "    vec3 _vertexTint;" );
             AppendToShaderHeader( type, "#endif //ENABLE_VERTEX_TINT" );
+
+            AppendToShaderHeader( type, "#if defined(ENABLE_ANCHORED_POSITION)" );
+            AppendToShaderHeader( type, "    vec4 _anchoredPosition;" );
+            AppendToShaderHeader( type, "#endif //ENABLE_ANCHORED_POSITION" );
         };
 
         // Initialize GLSW
@@ -1170,6 +1178,10 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_VERTEX_TINT) && !defined(DEPTH_PASS)" );
         AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_VERTEX_TINT" );
         AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_VERTEX_TINT && !DEPTH_PASS" );
+        // The depth pass writes the normal and roughness of what lies on the surface, so it needs the position too
+        AppendToShaderHeader( ShaderType::COUNT, "#if defined(USE_ANCHORED_POSITION) && !defined(SHADOW_PASS)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#   define ENABLE_ANCHORED_POSITION" );
+        AppendToShaderHeader( ShaderType::COUNT, "#endif //USE_ANCHORED_POSITION && !SHADOW_PASS" );
 
         AppendToShaderHeader( ShaderType::GEOMETRY, "#if !defined(INPUT_PRIMITIVE_SIZE)" );
         AppendToShaderHeader( ShaderType::GEOMETRY, "#   define INPUT_PRIMITIVE_SIZE 1" );

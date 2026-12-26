@@ -120,6 +120,11 @@ namespace Divide
                             descriptor._startWidth
                            );
         HashVegetationWind( hash, descriptor._grassWind, descriptor._treeWind );
+        for ( const TreeSurfaceSettings& surface : descriptor._treeSurfaces )
+        {
+            Util::Hash_combine( hash, surface._groundHeight, surface._moss );
+        }
+        Util::Hash_combine( hash, descriptor._treeMoss._colourMap, descriptor._treeMoss._surfaceMap, descriptor._treeMoss._tileSize );
         // Terrains without placement rules keep the hash they had before rules existed
         if ( descriptor._vegetationPlacement._enabled )
         {

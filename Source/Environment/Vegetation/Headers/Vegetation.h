@@ -505,7 +505,10 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void prepareDraw(SceneGraphNode* sgn, VegetationInstance& instance);
     /// Sets the chunk's node bounds from its instances, padded for the strongest wind and camera push seen so far.
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushFactor) const;
-    [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
+    [[nodiscard]] Handle<Material> treeMaterialFor( Handle<Material> source, const TreeSurfaceSettings& surface );
+    void loadMossMaps( std::atomic_uint& loadTasks );
+    /// Lets a solid surface take on the ground it stands on and grow moss (groundedSurface.frag)
+    void groundTreeMaterial( Material& material, const TreeSurfaceSettings& surface ) const;
     [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
     /// The chunk's first element in the grass buffers
     [[nodiscard]] U32 grassChunkBase( U32 chunkID ) const;
@@ -602,7 +605,13 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     ShaderBuffer_uptr _grassDrawData;
     ShaderBuffer_uptr _grassVisibleCounts;
     vector<Handle<Mesh>> _treeMeshes;
-    vector<std::pair<Handle<Material>, Handle<Material>>> _treeMaterials;
+    struct TreeMaterial
+    {
+        Handle<Material>    _source  = INVALID_HANDLE<Material>;
+        Handle<Material>    _variant = INVALID_HANDLE<Material>;
+        TreeSurfaceSettings _surface{};
+    };
+    vector<TreeMaterial> _treeMaterials;
 
     /// The placement pattern every chunk shares, in a fixed order: a point's index picks its random draws
     vector<float2> _grassPositions;
@@ -617,6 +626,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     Handle<ShaderProgram> _occlusionShaderGrass = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _occlusionShaderTrees = INVALID_HANDLE<ShaderProgram>;
     Handle<Material> _vegetationMaterial = INVALID_HANDLE<Material>;
+    Handle<Texture> _mossMaps = INVALID_HANDLE<Texture>;
+    Handle<Texture> _skyOpennessMap = INVALID_HANDLE<Texture>; ///< Shared with the terrain
 };
 
 FWD_DECLARE_MANAGED_CLASS(Vegetation);

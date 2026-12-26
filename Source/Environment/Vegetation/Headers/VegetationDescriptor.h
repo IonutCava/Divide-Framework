@@ -42,8 +42,6 @@ namespace Divide
 class Terrain;
 class Vegetation;
 
-/// Tree meshes one terrain can grow
-constexpr size_t MAX_VEGETATION_TREE_MESHES = 24u;
 /// Vectors the tree culling shader reads the meshes' ranges from, four meshes to a vector
 constexpr size_t TREE_RANGE_VECTORS = ( MAX_VEGETATION_TREE_MESHES + 3u ) / 4u;
 static_assert( MAX_VEGETATION_TREE_MESHES <= MAX_PLACEMENT_TREE_RULES, "Every tree mesh can have a placement rule" );
@@ -377,6 +375,10 @@ struct GrassPlacementSettings
 [[nodiscard]] GrassWindSettings ReadGrassWind( const XML::Node& vegetationNode, std::string_view source );
 /// Reads the `<treeWind>` child of a terrain descriptor's `<vegetation>` node, like ReadGrassWind.
 [[nodiscard]] TreeWindSettings ReadTreeWind( const XML::Node& vegetationNode, std::string_view source );
+/// Reads the `ground` and `moss` attributes of a `<treeMeshN>` node. Values out of range are clamped and logged against source.
+[[nodiscard]] TreeSurfaceSettings ReadTreeSurface( const XML::Node& treeMeshNode, std::string_view source );
+/// Reads the `<treeMoss tile=".." surface="..">colour map</treeMoss>` child of a `<vegetation>` node
+[[nodiscard]] TreeMossSettings ReadTreeMoss( const XML::Node& vegetationNode, std::string_view source );
 
 /// The vegetation settings in a terrain node's saved XML. The terrain reads its XML before its vegetation exists,
 /// so it keeps these until the vegetation is created.
@@ -403,6 +405,8 @@ struct PropertyDescriptor<Vegetation>
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDrawDistances{};
     /// False for a mesh the wind does not move. Undergrowth without wind is a solid, such as a rock: it has no crown to light.
     std::array<bool, MAX_VEGETATION_TREE_MESHES> treeSways = create_array<MAX_VEGETATION_TREE_MESHES>( true );
+    std::array<TreeSurfaceSettings, MAX_VEGETATION_TREE_MESHES> treeSurfaces{};
+    TreeMossSettings treeMoss{};
     /// Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassScales = VECTOR4_UNIT;
     /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer

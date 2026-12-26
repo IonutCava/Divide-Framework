@@ -2148,6 +2148,79 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         }
     }
 
+    TEST_CASE( "Ground blend and growth on solids compile alone and together for both rendering backends", "[shader][vegetation][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        SCOPE_EXIT
+        {
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+        };
+
+        constexpr char BLEND[]  = "#define GROUND_BLEND_HEIGHT 0.3f\n"
+                                  "#define TERRAIN_MAP_UV vec4( 0.f, 0.f, 1.f, 1.f )\n"
+                                  "#define GROUND_VARIATION vec4( 0.02f, 0.5f, 0.2f, 0.f )\n";
+        constexpr char GROWTH[] = "#define SURFACE_GROWTH 0.8f\n"
+                                  "#define SURFACE_GROWTH_TILE 0.9f\n";
+        constexpr char SKY[]    = "#define SKY_OPENNESS_MAP texSpecular\n"
+                                  "#define SKY_OPENNESS_UV vec4( 0.f, 0.f, 1.f, 1.f )\n";
+        constexpr char COVER[]  = "#define GROUND_COVER_OPENNESS vec2( 0.9f, 0.7f )\n"
+                                  "#define GROUND_COVER_VARIATION vec2( 0.4f, 0.6f )\n";
+        // A solid whose own maps fill the sky openness slot still blends into the ground, but grows nothing
+        const string features = GENERATE_COPY( string{ BLEND },
+                                               string{ BLEND } + SKY,
+                                               string{ BLEND } + SKY + COVER,
+                                               string{ GROWTH } + SKY,
+                                               string{ BLEND } + GROWTH + SKY,
+                                               string{ BLEND } + GROWTH + SKY + COVER );
+        constexpr char HOST[] = R"(
+            #define dvd_ViewMatrix mat4( 1.f )
+            #define dvd_InverseViewMatrix mat4( 1.f )
+            #define MATERIAL_IDX 0
+            #define dvd_IsDoubleSided( MATERIAL ) ( MATERIAL > 0.f )
+            #define Saturate( X ) clamp( X, 0.f, 1.f )
+            #define ToLinear( COLOUR ) COLOUR
+            const float dvd_Materials[1] = float[1]( 1.f );
+            layout( binding = 0 ) uniform sampler2DArray texDiffuse1;
+            layout( binding = 1 ) uniform sampler2DArray texSpecular;
+            layout( binding = 2 ) uniform sampler2DArray texEmissive;
+            layout( location = 0 ) in Data
+            {
+                vec4 _anchoredPosition;
+                vec3 _normalWV;
+            } VAR;
+            #include "groundedSurface.frag"
+
+            layout( location = 0 ) out vec4 colourOut;
+            layout( location = 1 ) out vec4 normalOut;
+            void main()
+            {
+                colourOut = vec4( groundedAlbedo( vec3( 0.5f ) ), groundedRoughness( 0.5f ) );
+                normalOut = vec4( groundedNormalWV( VAR._normalWV ), groundedSheen() );
+            }
+        )";
+
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            CAPTURE( api, features );
+            string source = features + HOST;
+            eastl::vector_set<U64> atoms;
+            Attorney::ShaderProgramTestAccess::ExpandIncludes( source, atoms );
+            REQUIRE_FALSE( source.empty() );
+            CHECK( atoms.contains( _ID( "groundedSurface.frag" ) ) );
+            source.insert( 0, "#version 460 core\n" );
+            std::vector<unsigned int> spirv;
+            REQUIRE( SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, source.c_str(), spirv, api ) );
+            CHECK_FALSE( spirv.empty() );
+        }
+    }
+
     TEST_CASE( "OIT composition shader variants match their output and sampler contracts", "[shader][render_smoke][oit]" )
     {
         const NonInteractiveAssertions nonInteractive{};

@@ -215,6 +215,13 @@ arranges into plants and stands.
   01](https://polyhaven.com/a/moss_01) by Rob Tuytel, both [CC0](https://polyhaven.com/license), with the stalks drawn
   in. The moss lies flat, is recoloured towards the green of the ferns and is broken into ragged pieces by noise.
 
+## Moss on trees and rocks
+
+- `Assets/MiscImages/moss.png` and `moss_surface.png` are made from
+  [Moss003](https://ambientcg.com/view?id=Moss003) (ambientCG,
+  [CC0](https://docs.ambientcg.com/license/)). The colour is desaturated and warmed, with the height in alpha. The
+  surface map holds the OpenGL normal in red and green and the roughness in blue.
+
 ## Greybox terrain textures
 
 - `Assets/Terrain/climates_{05k,1k,4k}/greybox_paving/` is placeholder paving for WarScene's building pad and road,
