@@ -42,16 +42,26 @@
     </Player_Cam_0>
 </camera>
 <fog>
-    <fogDensity>0.008</fogDensity>
+    <fogDensity>0.0045</fogDensity>
     <fogScatter>0.06</fogScatter>
     <fogColour r="0.2" g="0.27" b="0.35" />
-    <fogNightColour r="0.024" g="0.0324" b="0.042" />
+    <fogNightColour r="0.018" g="0.0262" b="0.038" />
 </fog>
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165" />
 </lod>
 <shadowing lightBleedBias="0.0199999996" minShadowVariance="1.00000001e-07" />
-<dayNight enabled="false">
-    <timeOfDay hour="12" minute="35" timeFactor="24" />
+<postFX>
+    <toneMap>
+        <nightGrading>
+            <exposureOffset>-1.4</exposureOffset>
+            <saturation>0.75</saturation>
+            <temperature>-0.29</temperature>
+        </nightGrading>
+    </toneMap>
+</postFX>
+<dayNight enabled="true">
+    <timeOfDay hour="8" minute="30" timeFactor="36" />
+    <clouds driftPerSecond="0.001" minCoverage="0.08" maxCoverage="0.18" />
     <location latitude="-12.1804504" longitude="8.12028503" />
 </dayNight>

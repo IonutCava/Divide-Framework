@@ -30,6 +30,7 @@
 #include "shadowMapping.frag"
 #include "cloudShadow.frag"
 #include "iblComposition.cmn"
+#include "skyGround.cmn"
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
@@ -158,18 +159,32 @@ float getIndirectOcclusion(in PBRMaterial material)
 
 #define AMBIENT_DIRECT_LIGHT_SHARE 0.6f // The rest comes from the sky
 
-// Flat stand-in for bounced light where no probe data applies. It must not be added on top of probe lighting.
-vec3 getFlatAmbient( in vec3 positionW )
+// Share of the light that gets through the clouds to the ground around a point
+float getGroundLight( in vec3 positionW )
 {
     const vec3 toLightWV = getCloudShadedLightDirectionWV();
-    const float cloudShadow = toLightWV != vec3( 0.f ) ? getCloudShadow( positionW, toLightWV ) : 1.f;
-    return dvd_AmbientColour.rgb * mix( 1.f, cloudShadow, AMBIENT_DIRECT_LIGHT_SHARE );
+    return toLightWV != vec3( 0.f ) ? getCloudShadow( positionW, toLightWV ) : 1.f;
+}
+
+// Flat stand-in for bounced light where no probe data applies. It must not be added on top of probe lighting.
+vec3 getFlatAmbient( in float groundLight )
+{
+    return dvd_AmbientColour.rgb * mix( 1.f, groundLight, AMBIENT_DIRECT_LIGHT_SHARE );
 }
 
 vec3 getIBLAmbient( in PBRMaterial material, in vec3 positionW )
 {
-    return getFlatAmbient( positionW ) * material._diffuseColour * getIndirectOcclusion(material);
+    return getFlatAmbient( getGroundLight( positionW ) ) * material._diffuseColour * getIndirectOcclusion(material);
 }
+
+// The sky light captures its ground as fully lit
+vec3 getGroundRadianceLostToClouds( in float groundLight )
+{
+    const vec3 lit = SKY_GROUND_RADIANCE( dvd_groundAlbedo.rgb, dvd_sunColour.rgb * dvd_sunIntensity, abs( dvd_sunDirection.y ), vec3( 0.f ) );
+    return lit * ( 1.f - groundLight );
+}
+
+#define GROUND_SHARE_OF_IRRADIANCE(NORMAL_Y) (0.5f - 0.5f * (NORMAL_Y))
 
 #if defined(SHADING_MODE_FLAT)
 
@@ -184,8 +199,11 @@ vec3 getSharedSkyLight( in PBRMaterial material, in vec3 normalWV, in vec3 posit
     const vec3  normalW       = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
     const vec3  upNormalW     = normalW.y < 0.f ? -normalW : normalW;
     const vec3  skyIrradiance = textureLod( texEnvIrradiance, vec4( upNormalW, float( SKY_LIGHT_LAYER_IDX ) ), 0.f ).rgb;
-    const float skyShare      = SKY_LIGHT_SHARE * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
-    const vec3  irradiance    = mix( getFlatAmbient( positionW ), skyIrradiance, skyShare );
+    const float skyShare      = mix( SKY_LIGHT_SHARE, DUSK_SKY_LIGHT_SHARE, dvd_dusk ) * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
+    const float groundLight   = getGroundLight( positionW );
+    const vec3  lostLight     = getGroundRadianceLostToClouds( groundLight ) * GROUND_SHARE_OF_IRRADIANCE( upNormalW.y );
+    const vec3  skyLight      = max( skyIrradiance - lostLight, vec3( 0.f ) );
+    const vec3  irradiance    = mix( getFlatAmbient( groundLight ), skyLight, skyShare );
     return irradiance * material._diffuseColour * getIndirectOcclusion( material ) * SKY_LIGHT_OPENNESS( positionW );
 }
 
@@ -223,8 +241,9 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const vec3 viewNormalWV = normalWV;
     const float viewNdotV = NdotV;
 #endif //USE_SHARED_FACE_NORMAL
-    vec3 irradiance = skyVisibility < 1.f ? getFlatAmbient( positionW ) : vec3( 0.f );
-    vec3 reflectedRadiance = irradiance;
+    const float groundLight = probeID == SKY_LIGHT_LAYER_IDX ? getGroundLight( positionW ) : 1.f;
+    vec3 irradiance         = getFlatAmbient( groundLight );
+    vec3 reflectedRadiance  = irradiance;
     if (skyVisibility > 0.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
@@ -232,8 +251,11 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
 
         const vec3 probeIrradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
         const vec3 probeRadiance = textureLod(texEnvPrefiltered, reflectionLookup, material._roughness * REFLECTION_PROBE_MIP_COUNT).rgb;
-        irradiance = mix(irradiance, probeIrradiance, skyVisibility);
-        reflectedRadiance = mix(reflectedRadiance, probeRadiance, skyVisibility);
+        const vec3 lostRadiance = getGroundRadianceLostToClouds( groundLight );
+        const float irradianceShare = GROUND_SHARE_OF_IRRADIANCE( normalW.y );
+        const float radianceShare = mix( SKY_GROUND_WEIGHT( reflectionLookup.y ), irradianceShare, material._roughness );
+        irradiance = mix( irradiance, max( probeIrradiance - lostRadiance * irradianceShare, vec3( 0.f ) ), skyVisibility );
+        reflectedRadiance = mix( reflectedRadiance, max( probeRadiance - lostRadiance * radianceShare, vec3( 0.f ) ), skyVisibility );
     }
 
     const float occlusion = getIndirectOcclusion(material);
@@ -252,12 +274,14 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
               in uint probeID, in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients)
 {
     const float skyVisibility = getSkyVisibility(probeID, positionDx, positionDy);
-    vec3 irradiance = skyVisibility < 1.f ? getFlatAmbient( positionW ) : vec3( 0.f );
+    const float groundLight = probeID == SKY_LIGHT_LAYER_IDX ? getGroundLight( positionW ) : 1.f;
+    vec3 irradiance         = getFlatAmbient( groundLight );
     if (skyVisibility > 0.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         const vec3 probeIrradiance = textureGrad(texEnvIrradiance, vec4(normalW, float(probeID)), gradients._normalDx, gradients._normalDy).rgb;
-        irradiance = mix(irradiance, probeIrradiance, skyVisibility);
+        const vec3 lostIrradiance = getGroundRadianceLostToClouds( groundLight ) * GROUND_SHARE_OF_IRRADIANCE( normalW.y );
+        irradiance = mix( irradiance, max( probeIrradiance - lostIrradiance, vec3( 0.f ) ), skyVisibility );
     }
 
     return irradiance * material._diffuseColour * getIndirectOcclusion(material);

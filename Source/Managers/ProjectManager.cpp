@@ -905,6 +905,7 @@ namespace Divide
 
         const Scene::DayNightData& dayNightData = activeScene->dayNightData();
 
+        // The moon's at night: the scene has one directional light for both
         const FColour3 sunColour = dayNightData._sunLight != nullptr
             ? dayNightData._sunLight->getDiffuseColour()
             : DefaultColours::WHITE.rgb;
@@ -917,11 +918,6 @@ namespace Divide
         const Angle::DEGREES_F sunAzimuth     = Angle::to_DEGREES( activeScene->getCurrentSunDetails().azimuth );
 
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
-        if ( sceneData->sunIntensity( activeScene->sunIntensity() ) )
-        {
-            // The ground in the sky light is lit by the sun
-            SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
-        }
         const auto& parallax = parent().platformContext().config().rendering.parallax;
         sceneData->appData( _elapsedGameTimeMS,
                             _elapsedAppTimeMS,
@@ -952,7 +948,10 @@ namespace Divide
         activeScene->updateSceneState( deltaGameTimeUS );
 
         // After the update, which moves the clouds and the light
+        sceneData->sunIntensity( activeScene->sunIntensity() );
+        sceneData->dusk( activeScene->getDusk() );
         sceneData->cloudShadow( dayNightData._skyInstance != nullptr ? dayNightData._skyInstance->cloudShadowDetails( dayNightData._sunLight ) : float4{ VECTOR4_ZERO } );
+        sceneData->groundAlbedo( dayNightData._skyInstance != nullptr ? float4{ dayNightData._skyInstance->groundAlbedo() } : float4{ VECTOR4_ZERO } );
 
         U8 index = 0u;
 

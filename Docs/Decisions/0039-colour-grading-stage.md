@@ -24,6 +24,8 @@ A group of controls at its neutral values is skipped, not multiplied through, so
 
 **The defaults are a look, not neutral.** Every scene starts from one outdoor look: a bright sky with some clouds, saturated colours that stay sharp near the camera, and a slight haze in the distance. Its four parts are tuned together: the sky, the height fog, the per-channel curve and the grade. They live where each setting already has its default: the [configuration](../../Config/Config.xml) and its [built-in copy](../../Source/Core/Headers/Configuration.h), the [atmosphere](../../Source/Environment/Sky/Headers/Sun.h), the [sky's exposure](../../Source/Environment/Sky/Headers/Sky.h), the [far-water colour](../../Source/Environment/Water/Water.cpp), the [cloud drift](../../Source/EngineConfig.h) and the `Default` scenes, which new scenes copy. Scenes may repeat or override any of them. The default cloud drift keeps to a narrow range around the default sky's cover, so a scene does not turn overcast by itself; a scene with a different cover sets its own range. Fog and far water are tuned to match the sky at the horizon, because a brighter fog lays a grey veil over the scene and a different one draws a line under the sky.
 
+A scene whose sun sets can author a second set of the same controls for the night. Single fields replace the day's, and dusk and dawn blend the two by how dark the sky is. Exposure adaptation would otherwise lift a moonlit night to the brightness of a day.
+
 Scenes that judge exact brightness, colour or transparency, and scenes set at night, author every grading control as neutral, with their own curve, fog and atmosphere. Exposure adaptation still follows the configuration.
 
 ## Consequences

@@ -140,6 +140,20 @@ namespace Divide
         CHECK( capturesBetween( -40.f, -60.f ) <= 7u );
     }
 
+    TEST_CASE( "The sky light follows edits of the light at once", "[sun][sky]" )
+    {
+        const float3 noon = WORLD_Y_AXIS;
+        const FColour3 white{ 1.f, 1.f, 1.f };
+        const SkyLightSource captured{ ._toSun = noon, ._light = white * 0.3f };
+
+        CHECK( SkyLightOutdated( SkyLightSource{}, captured ) );
+        CHECK_FALSE( SkyLightOutdated( captured, captured ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = noon, ._light = white * 0.31f } ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = noon, ._light = FColour3{ 0.3f, 0.3f, 0.2f } } ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = noon, ._light = white * 0.f } ) );
+        CHECK( SkyLightOutdated( captured, SkyLightSource{ ._toSun = -noon, ._light = captured._light } ) );
+    }
+
     TEST_CASE( "Sun declination matches the solstices and the March equinox", "[sun][determinism]" )
     {
         const SimpleTime noon{ 12u, 0u };
@@ -206,6 +220,47 @@ namespace Divide
             clock.tm_sec += 3600;
         }
         CHECK( wrongHours == 0 );
+    }
+
+    TEST_CASE( "Darkness follows the height of the sun", "[sun][sky]" )
+    {
+        const auto darkness = []( const F32 degrees )
+        {
+            return Sun::Darkness( Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) );
+        };
+        CHECK( darkness( 90.f ) == 0.f );
+        CHECK( darkness( 9.f ) == 0.f );
+        CHECK( darkness( 0.f ) == Catch::Approx( 0.4425f ) );
+        CHECK( darkness( -12.f ) == 1.f );
+        CHECK( darkness( -90.f ) == 1.f );
+        for ( I32 degrees = 90; degrees > -90; --degrees )
+        {
+            CHECK( darkness( to_F32( degrees - 1 ) ) >= darkness( to_F32( degrees ) ) );
+        }
+    }
+
+    TEST_CASE( "Dusk lasts while neither the sun nor the moon gives its full ambient light", "[sun][sky]" )
+    {
+        // The light travels away from the sun by day and from the moon, opposite the sun, by night
+        const auto duskAt = []( const F32 degrees )
+        {
+            const Angle::RADIANS_F altitude = Angle::to_RADIANS( Angle::DEGREES_F{ degrees } );
+            const F32 height = std::abs( std::sin( altitude.value ) );
+            return Sun::Dusk( altitude, float3{ std::sqrt( 1.f - height * height ), -height, 0.f } );
+        };
+
+        CHECK( duskAt( 0.f ) == Catch::Approx( 1.f ) );
+        for ( const F32 degrees : { 10.f, 45.f, -10.f, -45.f } )
+        {
+            CHECK( duskAt( degrees ) == Catch::Approx( 0.f ).margin( 0.0001f ) );
+        }
+
+        for ( I32 degrees = 1; degrees < 10; ++degrees )
+        {
+            CAPTURE( degrees );
+            CHECK( duskAt( to_F32( degrees ) ) < duskAt( to_F32( degrees - 1 ) ) );
+            CHECK( duskAt( to_F32( -degrees ) ) < duskAt( to_F32( 1 - degrees ) ) );
+        }
     }
 
     TEST_CASE( "The haze turns dark before the sun sets", "[sun][sky]" )

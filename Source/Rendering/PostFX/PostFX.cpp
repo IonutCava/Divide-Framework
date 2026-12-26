@@ -171,7 +171,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
-    void PostFX::apply( const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, GFX::CommandBuffer& bufferInOut )
+    void PostFX::apply( const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, const F32 darkness, GFX::CommandBuffer& bufferInOut )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::POST_PROCESSING };
         // Preserve the diagnostic payload through the linear screen to sRGB back-buffer copy.
@@ -183,7 +183,12 @@ namespace Divide
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Apply";
         GFX::EnqueueCommand( bufferInOut, _setCameraCmd );
 
-        _preRenderBatch.execute( idx, cameraSnapshot, sceneSettings, activeFilterMask(), bufferInOut );
+        _preRenderBatch.execute( idx,                // idx
+                                 cameraSnapshot,     // cameraSnapshot
+                                 sceneSettings,      // sceneSettings
+                                 darkness,           // darkness
+                                 activeFilterMask(), // filterStack
+                                 bufferInOut );      // bufferInOut
 
         GFX::BeginRenderPassCommand beginRenderPassCmd{};
         beginRenderPassCmd._target = RenderTargetNames::SCREEN;

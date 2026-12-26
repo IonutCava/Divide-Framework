@@ -113,6 +113,38 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "The moon takes over the sun's light while both are dark", "[renderer][shadow][sky]" )
+    {
+        const float3 down{ 0.f, -1.f, 0.f };
+        const auto altitude = []( const F32 degrees )
+        {
+            return Angle::to_RADIANS( Angle::DEGREES_F{ degrees } );
+        };
+
+        CHECK( Sun::MoonlightVisibility( altitude( -30.f ), down ) == 1.f );
+        CHECK( Sun::MoonlightVisibility( altitude( 30.f ), down ) == 0.f );
+        // The light still travels the sun's way for a moment after the clock jumps into the night
+        CHECK( Sun::MoonlightVisibility( altitude( -30.f ), -down ) == 0.f );
+
+        F32 previousTotal = 1.f;
+        for ( I32 tenths = 200; tenths >= -200; --tenths )
+        {
+            const Angle::RADIANS_F sun = altitude( to_F32( tenths ) * 0.1f );
+            CAPTURE( tenths );
+            const F32 sunShare = Sun::LightVisibility( sun, down );
+            const F32 moonShare = Sun::MoonlightVisibility( sun, down );
+            CHECK( ( sunShare == 0.f || moonShare == 0.f ) );
+            // No step anywhere, and nothing at the horizon, where the light turns round
+            CHECK( std::abs( sunShare + moonShare - previousTotal ) < 0.06f );
+            previousTotal = sunShare + moonShare;
+            if ( tenths == 0 )
+            {
+                CHECK( previousTotal == 0.f );
+            }
+        }
+        CHECK( previousTotal == 1.f );
+    }
+
     TEST_CASE( "A lighting frame modulates only the selected light and never compounds the fade", "[renderer][shadow][god_rays][volumetric_scattering][render_smoke]" )
     {
         constexpr I64 selected = 41;
