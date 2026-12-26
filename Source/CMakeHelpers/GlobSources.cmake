@@ -583,6 +583,7 @@ set( PHYSICS_SOURCE_HEADERS ${PHYSICS_SOURCE_HEADERS}
 set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Audio/Headers/AudioAPIWrapper.h
                              Platform/Audio/Headers/AudioDescriptor.h
+                             Platform/Audio/Headers/OfflineAudio.h
                              Platform/Audio/Headers/SFXDevice.h
                              Platform/Audio/openAl/Headers/ALWrapper.h
                              Platform/Audio/sdl_mixer/Headers/SDLWrapper.h
@@ -1107,6 +1108,7 @@ set( TEST_PLATFORM_SOURCE UnitTests/unitTestCommon.h
                           UnitTests/Test-Platform/DataTypeTests.cpp
                           UnitTests/Test-Platform/EnumFlagsTests.cpp
                           UnitTests/Test-Platform/HashTests.cpp
+                          UnitTests/Test-Platform/OfflineAudioTests.cpp
                           UnitTests/Test-Platform/StringTests.cpp
                           UnitTests/Test-Platform/TemporaryDirectory.h
                           UnitTests/Test-Platform/ThreadingTests.cpp
