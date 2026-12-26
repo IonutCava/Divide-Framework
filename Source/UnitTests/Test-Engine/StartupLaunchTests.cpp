@@ -75,11 +75,11 @@ namespace Divide
         {
             ScratchProjects()
             {
-                Paths::g_projectsLocation = _root._path;
                 REQUIRE( createDirectory( _templates / "Default" ) == FileError::NONE );
                 WriteBinary( _templates / "Default", "assets.xml", "assets" );
                 WriteBinary( _templates, "Default.xml", "template" );
                 REQUIRE( createDirectory( _scenes ) == FileError::NONE );
+                Paths::g_projectsLocation = _root._path;
             }
 
             ~ScratchProjects()
