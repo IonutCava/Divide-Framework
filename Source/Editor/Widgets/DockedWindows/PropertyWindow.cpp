@@ -1288,7 +1288,7 @@ namespace Divide
 
         if ( !skipAutoTooltip() && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
         {
-            ImGui::SetTooltip( field._tooltip.empty() ? field._name.c_str() : field._tooltip.c_str() );
+            ImGui::SetTooltip( "%s", field._tooltip.empty() ? field._name.c_str() : field._tooltip.c_str() );
         }
 
         return ret;
@@ -1588,17 +1588,17 @@ namespace Divide
                 }
                 ImGui::SameLine();
                 ImGui::PushFont( boldFont, 0.f );
-                ImGui::Text( name );
+                ImGui::TextUnformatted( name );
                 ImGui::PopFont();
                 if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                 {
                     if ( Util::IsPushedTooltip() )
                     {
-                        ImGui::SetTooltip( Util::PushedToolTip() );
+                        ImGui::SetTooltip( "%s", Util::PushedToolTip() );
                     }
                     else
                     {
-                        ImGui::SetTooltip( name );
+                        ImGui::SetTooltip( "%s", name );
                     }
                     skipAutoTooltip( true );
                 }
@@ -1860,7 +1860,7 @@ namespace Divide
             default:
             case PushConstantType::COUNT:
             {
-                ImGui::Text( name );
+                ImGui::TextUnformatted( name );
             }break;
         }
         Util::PopTooltip();
