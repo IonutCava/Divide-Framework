@@ -192,9 +192,14 @@ NOINITVTABLE_CLASS(ShadowMap)
                                                  F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius,
                                                  F32 minLightReach = 0.f );
 
-    // Smallest caster extent drawn into a cascade (see Config::Lighting::CSM_CASTER_SIZE_BANDS). splitEnds holds each cascade's
+    // The entry of Config::Lighting::CSM_CASTER_SIZE_BANDS that applies to a cascade. splitEnds holds each cascade's
     // far distance from the camera in metres; a cascade starts where the previous one ends.
-    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds, U8 cascade ) noexcept;
+    [[nodiscard]] static const Config::Lighting::CSMCasterSizeBand& CascadeCasterSizeBand( std::span<const F32> splitEnds,
+                                                                                           U8 cascade ) noexcept;
+    // Smallest caster extent drawn into a cascade. shadowAtAnySize: SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE of the caster.
+    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds,
+                                                     U8 cascade,
+                                                     bool shadowAtAnySize = false ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
@@ -217,7 +222,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     // Reset usage flags and set render targets back to default settings
     static void resetShadowMaps();
 
-    static void bindShadowMaps(GFX::CommandBuffer& bufferInOut);
+    static void bindShadowMaps(PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut);
     static U32  getLightLayerRequirements(const Light& light);
     static bool freeShadowMapOffset(const Light& light);
     static bool tryReuseShadowMaps(const Light& light);
@@ -272,8 +277,10 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     [[nodiscard]] static U16 WorldAOCullFlags() noexcept;
 
-    /// Renders at most one stale world AO level and returns what shaders need to read all of them.
-    [[nodiscard]] static const WorldAOLevelData& generateWorldAO(const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
+    /// Gives every local player's view its own world AO. Call on the main thread before the frame records anything.
+    static void updateWorldAOViews(GFXDevice& context, U8 localPlayerCount);
+    /// Renders at most one stale world AO level of a player's view and returns what shaders need to read all of them.
+    [[nodiscard]] static const WorldAOLevelData& generateWorldAO(PlayerIndex playerPass, const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
   protected:
       static bool commitLayerRange(Light& light);
@@ -291,7 +298,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     static Mutex s_shadowMapUsageLock;
     static std::array<LayerLifetimeMask, to_base(ShadowType::COUNT)> s_shadowMapLifetime;
     static std::array<std::unique_ptr<ShadowMapGenerator>, to_base(ShadowType::COUNT)> s_shadowMapGenerators;
-    static std::unique_ptr<WorldAOGenerator> s_worldAOGenerator;
+    static std::array<std::unique_ptr<WorldAOGenerator>, Config::MAX_LOCAL_PLAYER_COUNT> s_worldAOGenerators;
 
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMaps;
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMapCaches;
