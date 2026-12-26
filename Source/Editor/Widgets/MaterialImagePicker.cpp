@@ -7,6 +7,7 @@
 #include "Editor/Headers/Utils.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Threading/Headers/Task.h"
+#include "Utility/Headers/ImageTools.h"
 
 namespace Divide
 {
@@ -34,6 +35,16 @@ namespace Divide
                 return std::nullopt;
             }
             return FileNameAndPath{ ._fileName = name, ._path = ResourcePath{ path.parent_path() } };
+        }
+
+        /// Decodes the whole file, so that a broken one never gets into the project
+        [[nodiscard]] bool IsReadable( PlatformContext& context, const ResourcePath& file )
+        {
+            const ResourcePath folder{ file.fileSystemPath().parent_path() };
+            const string name = file.fileSystemPath().filename().string().c_str();
+            ImageTools::ImageData image;
+            return hasExtension( name, Paths::Textures::g_ddsExtension ) ? image.loadFromFile( context, false, 0u, 0u, folder, name )
+                                                                         : image.loadUncooked( false, 0u, 0u, folder, name );
         }
 
         void Release( const MaterialImagePicker::Image& image )
@@ -110,14 +121,14 @@ namespace Divide
         std::ranges::replace( name, ',', '_' );
         const std::shared_ptr<Import>& import = _imports.emplace_back( std::make_shared<Import>() );
         import->_target = wanted;
-        import->_target._isCopy = true;
         import->_file = file;
         import->_asset = FileNameAndPath{ ._fileName = name, ._path = Paths::g_texturesLocation };
         _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue(
-            *CreateTask( [import]( const Task& )
+            *CreateTask( [import, &context = _context]( const Task& )
             {
                 string freeName = import->_asset._fileName.c_str();
-                import->_error = copyFileIntoFolder( import->_file, import->_asset._path, freeName );
+                import->_error = IsReadable( context, import->_file ) ? copyFileIntoFolder( import->_file, import->_asset._path, freeName )
+                                                                      : FileError::FILE_READ_ERROR;
                 import->_asset._fileName = freeName;
                 import->_done.store( true, std::memory_order_release );
             } ),
@@ -186,18 +197,9 @@ namespace Divide
         }
         const Image image = *it;
         _loading.erase( it );
-        if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED )
+        if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED && !Get( image._texture )->isPlaceholder() )
         {
-            const Texture& texture = *Get( image._texture );
-            if ( !texture.isPlaceholder() )
-            {
-                return image;
-            }
-            if ( image._isCopy )
-            {
-                const FileError error = deleteFile( texture.assetLocation(), texture.assetName().c_str() );
-                DIVIDE_UNUSED( error );
-            }
+            return image;
         }
         Release( image );
         _problem = LOAD_PROBLEM;
