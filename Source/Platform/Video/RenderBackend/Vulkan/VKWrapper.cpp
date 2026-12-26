@@ -2467,10 +2467,12 @@ namespace Divide
 
         size_t size = 0u;
         VkResult result = vkGetPipelineCacheData( device, _pipelineCache, &size, nullptr );
-        vector<Byte> data( size );
+        vector<Byte> data;
         if ( result == VK_SUCCESS && size > 0u )
         {
-            // VK_INCOMPLETE still returns a consistent, loadable prefix
+            size += Config::Vulkan::PIPELINE_CACHE_READ_HEADROOM_BYTES;
+            data.resize( size );
+            // Data returned with VK_INCOMPLETE is still consistent and loadable
             result = vkGetPipelineCacheData( device, _pipelineCache, &size, data.data() );
             data.resize( size );
         }
@@ -4899,18 +4901,47 @@ namespace Divide
 
                     if ( transitionType != vkTexture::TransitionType::COUNT )
                     {
-                        const VkImageSubresourceRange subResourceRange = vkTexture::GetViewSubresourceRange(
-                            TargetType( it._targetView ), it._targetView._subRange, vkTexture::GetAspectFlags( vkTex->descriptor() ) );
-
-                        vkTexture::TransitionTexture(
-                            transitionType,
-                            subResourceRange,
+                        const TextureType viewType = TargetType( it._targetView );
+                        VkImageSubresourceRange range = vkTexture::GetViewSubresourceRange(
+                            viewType, it._targetView._subRange, vkTexture::GetAspectFlags( vkTex->descriptor() ) );
+                        const vkTexture::NamedVKImage image
+                        {
+                            ._image          = vkTex->image()->_image,
+                            ._name           = vkTex->resourceName().c_str(),
+                            ._isResolveImage = HasUsageFlagSet( vkTex->descriptor(), ImageUsage::RT_RESOLVE_TARGET )
+                        };
+                        const auto recordBarrier = [cmdBuffer, transitionType, &image, &imageBarriers, &imageBarrierCount](
+                                                       const VkImageSubresourceRange& barrierRange )
+                        {
+                            if ( imageBarrierCount == imageBarriers.size() )
                             {
-                                ._image = vkTex->image()->_image,
-                                ._name = vkTex->resourceName().c_str(),
-                                ._isResolveImage = HasUsageFlagSet(vkTex->descriptor(), ImageUsage::RT_RESOLVE_TARGET)
-                            },
-                            imageBarriers[imageBarrierCount++] );
+                                VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+                                dependencyInfo.imageMemoryBarrierCount = imageBarrierCount;
+                                dependencyInfo.pImageMemoryBarriers   = imageBarriers.data();
+                                VK_PROFILE( vkCmdPipelineBarrier2, cmdBuffer, &dependencyInfo );
+                                imageBarrierCount = 0u;
+                            }
+                            vkTexture::TransitionTexture( transitionType, barrierRange, image, imageBarriers[imageBarrierCount++] );
+                        };
+
+                        if ( Is3DTexture( viewType ) )
+                        {
+                            const U32 levelCount = range.levelCount == VK_REMAINING_MIP_LEVELS
+                                ? vkTex->mipCount() - range.baseMipLevel
+                                : range.levelCount;
+                            if ( vkTex->usesDepthSliceBarriers() && ( range.baseMipLevel != 0u || levelCount == 1u ) )
+                            {
+                                for ( U32 mip = range.baseMipLevel; mip < range.baseMipLevel + levelCount; ++mip )
+                                {
+                                    recordBarrier( vkTexture::MipBarrierRange( range, mip, true, vkTex->depth() ) );
+                                }
+                                continue;
+                            }
+                            // Every slice with maintenance9, the only layer without it
+                            range.baseArrayLayer = 0u;
+                            range.layerCount     = VK_REMAINING_ARRAY_LAYERS;
+                        }
+                        recordBarrier( range );
                     }
                 }
 

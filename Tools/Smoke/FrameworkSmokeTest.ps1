@@ -60,6 +60,8 @@ param(
     [switch] $FixedCaptureStep,
     [switch] $FreezeSimulation,
     [ValidateRange(0, 1000000)]
+    [int] $ResetSimulationAt = 0,
+    [ValidateRange(0, 1000000)]
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
     [string] $CaptureRange = '',
@@ -140,6 +142,26 @@ if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresen
 if (($CameraScript -or $FreezeSimulation -or $captureFrames) -and $DiagnosticPresents -eq 0)
 {
     throw '-CameraScript, -FreezeSimulation, -CaptureEvery and -CaptureRange are restricted to diagnostic runs; full acceptance uses the scene camera.'
+}
+if ($ResetSimulationAt -gt 0 -and $DiagnosticPresents -eq 0)
+{
+    throw '-ResetSimulationAt is restricted to diagnostic runs; full acceptance runs the simulation uninterrupted.'
+}
+if ($ResetSimulationAt -gt 0 -and $ResetSimulationAt -ge $DiagnosticPresents)
+{
+    throw '-ResetSimulationAt must be less than -DiagnosticPresents so at least one frame follows the reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $EditorPaused)
+{
+    throw '-ResetSimulationAt cannot be combined with -EditorPaused: a Stopped editor has no simulation to reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $CameraScript)
+{
+    throw '-ResetSimulationAt cannot be combined with -CameraScript: the reset restores the player camera the script drives.'
+}
+if ($ResetSimulationAt -gt 0 -and $FixedCaptureStep)
+{
+    throw '-ResetSimulationAt cannot be combined with -FixedCaptureStep: the reset zeroes scene time while the fixed capture clock follows the present count.'
 }
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
@@ -758,16 +780,27 @@ exit $LASTEXITCODE
         return $true
     }
 
-    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    function Get-CodeModelPath([string] $BuildDirectory)
     {
         $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
+        if (-not [IO.Directory]::Exists($reply)) { return $null }
         $index = Get-ChildItem -LiteralPath $reply -Filter 'index-*.json' -File |
                  Sort-Object LastWriteTimeUtc | Select-Object -Last 1
-        if ($null -eq $index) { throw 'CMake did not produce File API metadata.' }
+        if ($null -eq $index) { return $null }
         $indexData = Get-Content -LiteralPath $index.FullName -Raw | ConvertFrom-Json
         $codemodel = @($indexData.objects | Where-Object { $_.kind -eq 'codemodel' } | Select-Object -First 1)
-        if ($codemodel.Count -ne 1) { throw 'CMake codemodel is missing.' }
-        $model = Get-Content -LiteralPath (Join-Path $reply $codemodel[0].jsonFile) -Raw | ConvertFrom-Json
+        if ($codemodel.Count -ne 1) { return $null }
+        $path = Join-Path $reply $codemodel[0].jsonFile
+        if (-not [IO.File]::Exists($path)) { return $null }
+        return $path
+    }
+
+    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    {
+        $modelPath = Get-CodeModelPath $BuildDirectory
+        if ($null -eq $modelPath) { throw 'CMake codemodel is missing.' }
+        $reply = Split-Path -Parent $modelPath
+        $model = Get-Content -LiteralPath $modelPath -Raw | ConvertFrom-Json
         $config = @($model.configurations | Where-Object { $_.name -eq $Configuration })
         if ($config.Count -ne 1) { throw "CMake $Configuration configuration is missing or ambiguous." }
         $target = @($config[0].targets | Where-Object { $_.name -eq $Name })
@@ -1928,7 +1961,9 @@ exit $LASTEXITCODE
                         break
                     }
                 }
-                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60)
+                # Echoing a large teardown log can outlast the limit after the process has already exited
+                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60 -and
+                    -not $Owned.Process.HasExited)
                 {
                     $reason = 'shutdown_timeout'
                     $terminate = $true
@@ -2662,8 +2697,7 @@ exit $LASTEXITCODE
 
     $query = Join-Path $buildDirectory '.cmake\api\v1\query\client-divide-smoke\codemodel-v2'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $query)) | Out-Null
-    $queryCreated = -not [IO.File]::Exists($query)
-    if ($queryCreated) { [IO.File]::WriteAllText($query, '') }
+    if (-not [IO.File]::Exists($query)) { [IO.File]::WriteAllText($query, '') }
 
     $probe = Join-Path $attempt 'VulkanRecoveryProbe.exe'
     $fixture = Join-Path $attempt 'DebuggerFixture.exe'
@@ -2734,7 +2768,7 @@ int main(int argc, char** argv)
     )
     if (-not $PreflightOnly)
     {
-        if ($queryCreated -or -not (Test-InstrumentedConfiguration $buildDirectory))
+        if ($null -eq (Get-CodeModelPath $buildDirectory) -or -not (Test-InstrumentedConfiguration $buildDirectory))
         {
             $buildLines += @(
                 ('cmake --preset ' + $script:ConfigurePreset + ' -DBUILD_TESTING_INTERNAL=ON -DRUN_TESTING_INTERNAL=OFF'),
@@ -2830,6 +2864,7 @@ int main(int argc, char** argv)
         cameraScript = if ($CameraScript) { $CameraScript } else { $null }
         cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
         freezeSimulation = [bool]$FreezeSimulation
+        resetSimulationAt = if ($ResetSimulationAt -gt 0) { $ResetSimulationAt } else { $null }
         fixedCaptureStep = [bool]$FixedCaptureStep
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
@@ -2898,6 +2933,7 @@ int main(int argc, char** argv)
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
     if ($FreezeSimulation) { $arguments += '--smokeFreezeSimulation' }
+    if ($ResetSimulationAt -gt 0) { $arguments += "--smokeResetSimulationAt=$ResetSimulationAt" }
     if ($FixedCaptureStep) { $arguments += '--smokeFixedCaptureStep' }
     if ($CaptureEvery -gt 0) { $arguments += "--smokeCaptureEvery=$CaptureEvery" }
     if ($CaptureRange) { $arguments += "--smokeCaptureRange=$CaptureRange" }

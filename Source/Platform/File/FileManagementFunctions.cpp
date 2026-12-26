@@ -273,6 +273,11 @@ FileError writeNewFile(const ResourcePath& filePath, const std::string_view file
     return FileError::NONE;
 }
 
+bool isPlainFileName( const std::string_view name ) noexcept
+{
+    return !name.empty() && name != "." && name != ".." && name.find_first_of( "/\\:" ) == std::string_view::npos;
+}
+
 string stripQuotes( const std::string_view input)
 {
 

@@ -138,6 +138,7 @@ namespace Divide {
         bool setAlphaToCoverage(bool state);
         bool setDepthWrite(bool state);
         bool setStencilWriteMask(U32 mask);
+        bool setColourWrite(P32 mask);
 
         [[nodiscard]] gl46core::GLuint getBoundTextureHandle(U8 slot) const noexcept;
         [[nodiscard]] gl46core::GLuint getBoundSamplerHandle(U8 slot) const noexcept;
