@@ -1689,6 +1689,11 @@ namespace Divide
         class ParticleEmitterTestAccess
         {
         public:
+            static void SetSimulationData( ParticleEmitter& emitter, const std::shared_ptr<ParticleData>& data )
+            {
+                emitter._particles = data;
+            }
+
             static auto& Upload(ParticleEmitter& emitter, const U64 frame, const float3* forwardAxis = nullptr)
             {
                 return emitter.getUpload(frame, forwardAxis);
@@ -1702,6 +1707,36 @@ namespace Divide
                 return emitter._packedInstances.data();
             }
         };
+    }
+
+    TEST_CASE( "Only ready emitters accept bursts and disabling cancels pending requests", "[particles]" )
+    {
+        platformInitRunListener::PlatformInit();
+        using Access = Attorney::ParticleEmitterTestAccess;
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_burst" } };
+        emitter.enableEmitter( true );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto data = std::make_shared<ParticleData>( 4u, to_U32( ParticleDataProperties::PROPERTIES_POS ) );
+        Access::SetSimulationData( emitter, data );
+        SCOPE_EXIT
+        {
+            Access::SetSimulationData( emitter, nullptr );
+        };
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto source = std::make_shared<ParticleSource>();
+        emitter.addSource( source );
+        CHECK_FALSE( emitter.queueBurst( 0u ) );
+        REQUIRE( emitter.queueBurst( 2u ) );
+        CHECK( emitter.getAliveParticleCount() == 0u );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
+
+        REQUIRE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( false );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( true );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
     }
 
     TEST_CASE("Particle uploads share OIT views and retain forward order through frame retirement", "[renderer][particles]")
@@ -6095,6 +6130,40 @@ namespace Divide
             CHECK( noError == (debug ? 0 : 1) );
             CHECK( ((flags & SDL_GL_CONTEXT_DEBUG_FLAG) != 0) == debug );
         }
+    }
+
+    TEST_CASE( "Debug views are only listed while available", "[render_smoke][debug_views]" )
+    {
+        const auto listed = []( const DebugViewRegistry& registry )
+        {
+            vector<std::tuple<string, I16, I16, bool>> names;
+            registry.getNames( names );
+            return names;
+        };
+
+        DebugViewRegistry registry;
+        bool playing = false;
+
+        const DebugView_ptr conditional = std::make_shared<DebugView>();
+        conditional->_name = "conditional";
+        conditional->_availability = [&playing]() { return playing; };
+        registry.add( conditional );
+        conditional->_enabled = true;
+
+        const DebugView_ptr always = std::make_shared<DebugView>();
+        always->_name = "always";
+        registry.add( always );
+
+        REQUIRE( listed( registry ).size() == 1u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "always" );
+
+        playing = true;
+        REQUIRE( listed( registry ).size() == 2u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "conditional" );
+        CHECK( std::get<3>( listed( registry ).front() ) );
+
+        playing = false;
+        CHECK( listed( registry ).size() == 1u );
     }
 
     TEST_CASE( "Removed debug views retain queued uniform data until frame flush", "[render_smoke][debug_views]" )
