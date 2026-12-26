@@ -1003,8 +1003,9 @@ namespace Divide
         {
             RenderStagePass preparedPass = stagePass;
             preparedPass._passType = RenderPassType::MAIN_PASS;
-            pkg.drawCommandsOverride(getDrawPackage(preparedPass).drawCommandsOverride());
-            pkg.lodLevel( getDrawPackage( preparedPass ).lodLevel() );
+            const RenderPackage& preparedPackage = getDrawPackage( preparedPass );
+            pkg.drawCommandsOverride( preparedPackage.drawCommandsOverride() );
+            pkg.lodLevel( preparedPackage.lodLevel() );
         }
         const bool uniformIndirection = RequiresUniformIndirection( isInstanced(), _instanceShaderBuffer != nullptr );
         SetNodeIndirectionIndex( pkg, uniformIndirection, _indirectionBufferEntry );

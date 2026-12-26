@@ -33,6 +33,8 @@
 #ifndef DVD_RENDER_PASS_CULLER_H_
 #define DVD_RENDER_PASS_CULLER_H_
 
+#include "RenderBin.h"
+
 #include "Core/Headers/HighWaterCapacity.h"
 #include "Platform/Video/Headers/ClipPlanes.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
@@ -94,6 +96,9 @@ struct NodeCullParams {
 struct VisibleNode {
     SceneGraphNode* _node = nullptr;
     F32 _distanceToCameraSq = 0.f;
+    /// Set when the main pass draw is prepared. Later passes of the same view use it too, because draw commands only exist
+    /// for the passes that draw this bin, and the material can change in between.
+    RenderBinType _binType = RenderBinType::COUNT;
     bool _materialReady = true;
     bool _drawPrepared = false;
 

@@ -980,7 +980,13 @@ namespace Divide
         return N == 0u ? L : N;
     }
 
-    RenderPassExecutor::PreparedNodeData RenderPassExecutor::buildDrawCommands( const PlayerIndex index, const RenderPassParams& params, const bool doPrePass, const bool doOITPass, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    RenderPassExecutor::PreparedNodeData RenderPassExecutor::buildDrawCommands( const PlayerIndex index,
+                                                                                const RenderPassParams& params,
+                                                                                const bool doPrePass,
+                                                                                const bool doOITPass,
+                                                                                const bool drawTranslucents,
+                                                                                GFX::CommandBuffer& bufferInOut,
+                                                                                GFX::MemoryBarrierCommand& memCmdInOut )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -1076,9 +1082,15 @@ namespace Divide
         const U16 stageIndex = passIndex / _laneCount;
         const auto retrieveCommands = [&]( const U32 startOffset )
         {
-            for ( RenderBin::SortedQueue& queue : _sortedQueues )
+            const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( stagePass );
+            for ( U8 binIndex = 0u; binIndex < to_base( RenderBinType::COUNT ); ++binIndex )
             {
-                for ( RenderingComponent* rComp : queue )
+                if ( !drawnBins.includes( static_cast<RenderBinType>( binIndex ) ) )
+                {
+                    continue;
+                }
+
+                for ( RenderingComponent* rComp : _sortedQueues[binIndex] )
                 {
                     const size_t firstCommand = _drawCommands.size();
                     Attorney::RenderingCompRenderPass::retrieveDrawCommands( *rComp, stagePass, startOffset, _drawCommands );
@@ -1116,7 +1128,7 @@ namespace Divide
                 stagePass._passType = RenderPassType::OIT_PASS;
                 retrieveCommands( startOffset );
             }
-            else
+            else if ( drawTranslucents )
             {
                 PROFILE_SCOPE( "buildDrawCommands - retrieve draw commands: TRANSPARENCY_PASS", Profiler::Category::Scene );
                 stagePass._passType = RenderPassType::TRANSPARENCY_PASS;
@@ -1272,6 +1284,7 @@ namespace Divide
                                                                               const bool hasInvalidNodes,
                                                                               const bool doPrePass,
                                                                               const bool doOITPass,
+                                                                              const bool drawTranslucents,
                                                                               GFX::CommandBuffer& bufferInOut,
                                                                               GFX::MemoryBarrierCommand& memCmdInOut )
     {
@@ -1324,7 +1337,12 @@ namespace Divide
                              return Attorney::RenderingCompRenderPass::prepareDrawPackage( *rComp, cameraSnapshot, sceneRenderState, stagePass, postDrawMemCmd, true );
                          } ) )
                     {
-                        _renderQueue->addNodeToQueue( node._node, stagePass, node._distanceToCameraSq );
+                        node._binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
+                        _renderQueue->addNodeToQueue( node._node,               //sgn
+                                                      stagePass,                //stagePass
+                                                      node._distanceToCameraSq, //minDistToCameraSq
+                                                      RenderBinType::COUNT,     //targetBinType
+                                                      node._binType );          //nodeBinType
                     }
                     else if ( params._pendingShaderOut != nullptr &&
                               rComp->renderOptionEnabled( RenderingComponent::RenderOptions::IS_VISIBLE ) &&
@@ -1379,7 +1397,13 @@ namespace Divide
 
         _renderQueue->populateRenderQueues( RenderQueue::PopulateQueueParams::AllBins( stagePass ), _renderQueuePackages );
 
-        const PreparedNodeData prepared = buildDrawCommands( index, params, doPrePass, doOITPass, bufferInOut, memCmdInOut );
+        const PreparedNodeData prepared = buildDrawCommands( index,            //index
+                                                             params,           //params
+                                                             doPrePass,        //doPrePass
+                                                             doOITPass,        //doOITPass
+                                                             drawTranslucents, //drawTranslucents
+                                                             bufferInOut,      //bufferInOut
+                                                             memCmdInOut );    //memCmdInOut
         _preparationOwners.clear();
         _preparedPackages.clear();
         for ( const auto& [rComp, pkg] : _renderQueuePackages )
@@ -1428,6 +1452,8 @@ namespace Divide
 
         const U32 nodeCount = to_U32( _visibleNodesCache.size() );
         const RenderQueue::PopulateQueueParams queueParams = RenderQueue::PopulateQueueParams::ForPass( stagePass, content );
+        DIVIDE_ASSERT( ( queueParams._binMask & ~RenderQueue::PopulateQueueParams::DrawnBins( stagePass )._binMask ) == 0u,
+                       "A pass draws render bins that have no draw commands for it" );
         _renderQueue->reserveForAppend( nodeCount, targetBin == RenderBinType::COUNT ? queueParams._binMask
                                                                                       : RenderQueue::PopulateQueueParams::BinBit( targetBin ) );
 
@@ -1455,7 +1481,7 @@ namespace Divide
                 {
                     continue;
                 }
-                const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
+                const RenderBinType binType = node._binType;
                 DIVIDE_ASSERT( binType != RenderBinType::COUNT );
                 if ( !queueParams.includes( binType ) )
                 {
@@ -2226,7 +2252,15 @@ namespace Divide
         {
             _displayLoDView = RenderingComponent::NextDisplayLoDView();
         }
-        const PreparedNodeData prepared = prepareNodeData( playerIdx, params, camSnapshot, hasInvalidNodes, doPrePass, doOITPass, bufferInOut, memCmdInOut );
+        const PreparedNodeData prepared = prepareNodeData( playerIdx,        //index
+                                                           params,           //params
+                                                           camSnapshot,      //cameraSnapshot
+                                                           hasInvalidNodes,  //hasInvalidNodes
+                                                           doPrePass,        //doPrePass
+                                                           doOITPass,        //doOITPass
+                                                           drawTranslucents, //drawTranslucents
+                                                           bufferInOut,      //bufferInOut
+                                                           memCmdInOut );    //memCmdInOut
 
         // The bins now hold every prepared node, so empty bins mean their passes would draw nothing.
         const RenderQueue& preparedQueue = *_renderQueue;
