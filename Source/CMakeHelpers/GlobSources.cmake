@@ -256,6 +256,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/SGNComponentFactory.h
                         ECS/Components/Headers/SpotLightComponent.h
                         ECS/Components/Headers/TransformComponent.h
+                        ECS/Components/Headers/TransformEdit.h
                         ECS/Components/Headers/UnitComponent.h
                         ECS/Systems/Headers/AnimationSystem.h
                         ECS/Systems/Headers/BoundsSystem.h
@@ -296,6 +297,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/SGNComponent.cpp
                 ECS/Components/SpotLightComponent.cpp
                 ECS/Components/TransformComponent.cpp
+                ECS/Components/TransformEdit.cpp
                 ECS/Components/UnitComponent.cpp
                 ECS/Systems/AnimationSystem.cpp
                 ECS/Systems/BoundsSystem.cpp
@@ -315,6 +317,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/EditorAppearance.h
                            Editor/Headers/Editor.inl
+                           Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PropertyEditState.h
@@ -413,6 +416,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Shapes/Predefined/Headers/Box3D.h
                              Geometry/Shapes/Predefined/Headers/Box3DGeometry.h
                              Geometry/Shapes/Predefined/Headers/Quad3D.h
+                             Geometry/Shapes/Predefined/Headers/Quad3DGeometry.h
                              Geometry/Shapes/Predefined/Headers/Sphere3D.h
 )
 
@@ -438,6 +442,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Shapes/SubMesh.cpp
                      Geometry/Shapes/Predefined/Box3D.cpp
                      Geometry/Shapes/Predefined/Quad3D.cpp
+                     Geometry/Shapes/Predefined/Quad3DGeometry.cpp
                      Geometry/Shapes/Predefined/Sphere3D.cpp
 )
 
@@ -668,6 +673,8 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/RenderAPIEnums.h
                              Platform/Video/Headers/RenderAPIWrapper.h
                              Platform/Video/Headers/RenderPackage.h
+                             Platform/Video/Headers/NodeDrawCommands.h
+                             Platform/Video/Headers/NodeDrawCommands.inl
                              Platform/Video/Headers/RenderPackageTable.h
                              Platform/Video/Headers/RenderStagePass.h
                              Platform/Video/Headers/RenderStateBlock.h
@@ -771,6 +778,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/GraphicsResource.cpp
                      Platform/Video/IMPrimitive.cpp
                      Platform/Video/LockManager.cpp
+                     Platform/Video/NodeDrawCommands.cpp
                      Platform/Video/Pipeline.cpp
                      Platform/Video/PushConstants.cpp
                      Platform/Video/RenderPackage.cpp
@@ -848,6 +856,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/Headers/LightingFrame.h
                               Rendering/Lighting/Headers/LightPool.h
                               Rendering/Lighting/Headers/LightUploadState.h
+                              Rendering/Lighting/Headers/MovedShadowCasters.h
                               Rendering/Lighting/Headers/ShadowCasterBounds.h
                               Rendering/Lighting/Headers/ShadowPassState.h
                               Rendering/Lighting/Headers/SpotLightGeometry.h
@@ -930,6 +939,7 @@ Scenes/TestNavigation/Headers/TestNavigationRoute.h
                            Scenes/Headers/SceneState.h
                            Scenes/Headers/SelectionPicking.h
                            Scenes/Headers/SelectionPickingCore.h
+                           Scenes/Headers/SimulationBaseline.h
                            Scenes/WarScene/AESOPActions/Headers/WarSceneActions.h
                            Scenes/WarScene/Headers/WarScene.h
                            Scenes/WarScene/Headers/WarSceneAIProcessor.h
@@ -944,6 +954,7 @@ set( SCENES_SOURCE Scenes/Scene.cpp
                    Scenes/SceneShaderData.cpp
                    Scenes/SceneState.cpp
                    Scenes/SelectionPicking.cpp
+                   Scenes/SimulationBaseline.cpp
                    Scenes/DefaultScene/DefaultScene.cpp
                    Scenes/LightEngine/LightEngine.cpp
                    Scenes/TestDecals/TestDecals.cpp
@@ -1038,6 +1049,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
+                        UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshTests.cpp
@@ -1057,10 +1069,12 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp
+                        UnitTests/Test-Engine/NodeDrawCommandsTests.cpp
                         UnitTests/Test-Engine/RenderPackageTableTests.cpp
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
+                        UnitTests/Test-Engine/SimulationBaselineTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SceneStateCacheTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
@@ -1072,6 +1086,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
                         UnitTests/Test-Engine/TransformComponentTests.cpp
+                        UnitTests/Test-Engine/TransformEditTests.cpp
                         UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
