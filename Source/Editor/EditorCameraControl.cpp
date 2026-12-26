@@ -98,9 +98,34 @@ namespace Divide
         _heldKeys = to_U16( pressed ? _heldKeys | heldKey : _heldKeys & ~heldKey );
     }
 
-    void EditorCameraControl::onMouseMoved( const I32 xPixels, const I32 yPixels ) noexcept
+    void EditorCameraControl::onMouseMoved( Camera& camera, const I32 xPixels, const I32 yPixels, const F32 viewHeightPixels )
     {
-        _movedPixels[to_base( drag() )] += int2( xPixels, yPixels );
+        const float3 eye     = camera.snapshot()._eye;
+        const float3 forward = ForwardOf( camera );
+        switch ( drag() )
+        {
+            case Drag::LOOK:
+            {
+                Place( camera, eye, Turned( forward, xPixels, yPixels ) );
+            } break;
+            case Drag::ORBIT:
+            {
+                const float3 pivot = eye + forward * _pivotDistance;
+                const float3 turned = Turned( forward, xPixels, yPixels );
+                Place( camera, pivot - turned * _pivotDistance, turned );
+            } break;
+            case Drag::PAN:
+            {
+                if ( viewHeightPixels > 0.f )
+                {
+                    const F32 metresPerPixel = 2.f * _pivotDistance * std::tan( HalfVerticalFoV( camera ) ) / viewHeightPixels;
+                    const float3 right = camera.viewMatrix().getRightDirection() * ( to_F32( xPixels ) * metresPerPixel );
+                    const float3 up    = camera.viewMatrix().getUpDirection() * ( to_F32( yPixels ) * metresPerPixel );
+                    Place( camera, eye - right + up, forward );
+                }
+            } break;
+            default: break;
+        }
     }
 
     void EditorCameraControl::onWheel( Camera& camera, const I32 ticks )
@@ -126,39 +151,11 @@ namespace Divide
         _speedShownSeconds = SPEED_SHOWN_SECONDS;
     }
 
-    void EditorCameraControl::update( Camera& camera, const F32 deltaSeconds, const F32 viewHeightPixels )
+    void EditorCameraControl::update( Camera& camera, const F32 deltaSeconds )
     {
         _speedShownSeconds = std::max( _speedShownSeconds - deltaSeconds, 0.f );
 
-        const auto movedPixels = std::exchange( _movedPixels, {} );
-        const int2 look        = movedPixels[to_base( Drag::LOOK )];
-        const int2 orbit       = movedPixels[to_base( Drag::ORBIT )];
-        const int2 pan         = movedPixels[to_base( Drag::PAN )];
-
-        float3 eye     = camera.snapshot()._eye;
-        float3 forward = ForwardOf( camera );
-        bool   changed = false;
-
-        if ( look != iVECTOR2_ZERO )
-        {
-            forward = Turned( forward, look.x, look.y );
-            changed = true;
-        }
-        if ( orbit != iVECTOR2_ZERO )
-        {
-            const float3 pivot = eye + forward * _pivotDistance;
-            forward = Turned( forward, orbit.x, orbit.y );
-            eye     = pivot - forward * _pivotDistance;
-            changed = true;
-        }
-        if ( pan != iVECTOR2_ZERO && viewHeightPixels > 0.f )
-        {
-            const F32 metresPerPixel = 2.f * _pivotDistance * std::tan( HalfVerticalFoV( camera ) ) / viewHeightPixels;
-            eye -= camera.viewMatrix().getRightDirection() * ( to_F32( pan.x ) * metresPerPixel );
-            eye += camera.viewMatrix().getUpDirection() * ( to_F32( pan.y ) * metresPerPixel );
-            changed = true;
-        }
-
+        const float3 forward = ForwardOf( camera );
         float3 direction = VECTOR3_ZERO;
         if ( drag() == Drag::LOOK )
         {
@@ -183,17 +180,11 @@ namespace Divide
         _velocity += ( targetVelocity - _velocity ) * ( 1.f - std::exp( -deltaSeconds / SMOOTHING_SECONDS ) );
         if ( _velocity.lengthSquared() > SQUARED( MIN_SPEED * 0.01f ) )
         {
-            eye += _velocity * deltaSeconds;
-            changed = true;
+            Place( camera, camera.snapshot()._eye + _velocity * deltaSeconds, forward );
         }
         else
         {
             _velocity = VECTOR3_ZERO;
-        }
-
-        if ( changed )
-        {
-            Place( camera, eye, forward );
         }
     }
 
