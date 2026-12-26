@@ -244,9 +244,10 @@ U32 FieldAt( const RenderStateBlock& block, const void* const value ) noexcept
 {
     U32 ret = 0u;
     U32 bit = 1u;
-    ForEachField( [&block, &ret, &bit, address = static_cast<const Byte*>( value )]( const char*, const auto field )
+    // Integers, as a colour channel lies inside its field and pointers to different objects have no order
+    ForEachField( [&block, &ret, &bit, address = reinterpret_cast<uintptr_t>( value )]( const char*, const auto field )
     {
-        const Byte* const first = reinterpret_cast<const Byte*>( &(block.*field) );
+        const auto first = reinterpret_cast<uintptr_t>( &(block.*field) );
         ret |= address >= first && address < first + sizeof( block.*field ) ? bit : 0u;
         bit <<= 1u;
     } );
