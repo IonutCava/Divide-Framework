@@ -28,7 +28,7 @@
 <action id="21" name="toggle pause state"/>
 <action id="22" name="take screenshot"/>
 <action id="23" name="toggle fullscreen"/>
-<action id="24" name="toggle flashlight"/>
+<action id="24" name="none"/>
 <action id="25" name="lock camera to mouse"/>
 <action id="26" name="release camera from mouse"/>
 <action id="27" name="shutdown"/>
@@ -76,7 +76,6 @@ e.g.: <key actionDown="1,3,4,5" actionUp="2" modifier="LCtrl">KEY</key> =? actio
 <key actionUp="21">P</key>
 <key actionUp="22" modifier="LCtrl,LShift">F1</key>
 <key actionUp="23" modifier="LAlt">RETURN</key>
-<key actionUp="24">F</key>
 <key actionUp="34">Y</key>
 <key actionUp="31">F11</key>
 <key actionUp="32" modifier="LCtrl,LShift">F11</key>
@@ -108,7 +107,6 @@ e.g.: <key actionDown="1,3,4,5" actionUp="2" modifier="LCtrl">KEY</key> =? actio
 <button actionDown="29">AXIS</button>
 <button actionDown="30">BALL</button>
 <button actiondown="34" actionUp="35">BUTTON_0</button>
-<button actionUp="24">BUTTON_1</button>
 <button actionUp="21">BUTTON_2</button>
 </joystick1>
 <joystick2>
