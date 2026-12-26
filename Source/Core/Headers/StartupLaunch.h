@@ -106,7 +106,7 @@ namespace Divide::StartupLaunch
     };
 
     // Lists the scene folders of a project using the engine's rules: the Deleted folder is skipped and a scene needs both
-    // Scenes/<name> and Scenes/<name>.xml. Incomplete or unrepresentable entries are reported, not dropped.
+    // Scenes/<name> and a Scenes/<name>.xml with content. Incomplete or unrepresentable entries are reported, not dropped.
     [[nodiscard]] SceneDiscovery DiscoverScenes( const std::filesystem::path& projectRoot );
 
     [[nodiscard]] std::string Utf8Name( const std::filesystem::path& path );

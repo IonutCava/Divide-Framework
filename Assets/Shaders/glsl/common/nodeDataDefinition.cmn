@@ -11,11 +11,6 @@
 
 #define TRANSFORM_IDX VAR._indirectionIDs._transformIdx
 #define MATERIAL_IDX VAR._indirectionIDs._materialIdx
-#define SELECTION_FLAG_NONE 0
-#define SELECTION_FLAG_HOVERED 1
-#define SELECTION_FLAG_PARENT_HOVERED 2
-#define SELECTION_FLAG_SELECTED 3
-#define SELECTION_FLAG_PARENT_SELECTED 4
 
 struct TransformData
 {
@@ -112,7 +107,6 @@ struct NodeMaterialData
 #define dvd_NodeData(transformData) unpackUnorm4x8(uint(transformData._data.w))
 #define dvd_CullNode(transformData) (uint(dvd_NodeData(transformData).x * 255) == 1u)
 #define dvd_CastsLocalShadows(transformData) (dvd_NodeData(transformData).z > 0.f)
-#define dvd_SelectionFlag(transformData) uint(dvd_NodeData(transformData).y * 255)
 #define dvd_LoDLevel(transformData) uint(transformData._data.z)
 #define dvd_AnimationFrame(transformData) uint(transformData._data.x)
 #define dvd_PrevAnimationFrame(transformData) uint(transformData._prevTransform._scale.w)
