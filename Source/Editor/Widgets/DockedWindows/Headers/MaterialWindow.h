@@ -104,11 +104,13 @@ namespace Divide
         I64 _targetNode{ -1 };
         I64 _ownerGUID{ -1 }; ///< The rendering component of the target, which owns the undo entries
         U64 _changedSinceSave{ 0u };
+        D64 _lastSearch{ 0.0 }; ///< When _targets were last looked up
         Handle<Material> _material{ INVALID_HANDLE<Material> };
         RenderStagePass _stagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         TextureSlot _previewedImage{ TextureSlot::COUNT };
         TextureSlot _scrollToImage{ TextureSlot::COUNT };
         bool _pinned{ false };
+        bool _targetsOutdated{ false }; ///< The selection changed since they were looked up
         bool _locked{ false }; ///< While the game runs
     };
 } //namespace Divide
