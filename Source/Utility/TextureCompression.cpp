@@ -188,8 +188,25 @@ namespace Divide::ImageTools
             return settings._stop != nullptr && settings._stop();
         }
 
+        /// Alpha that is not opacity and not constantly opaque
+        [[nodiscard]] bool HasDataAlpha( const std::span<const U8> rgba8, const CompressionSettings& settings ) noexcept
+        {
+            if ( settings._alphaIsOpacity )
+            {
+                return false;
+            }
+            for ( size_t alpha = 3u; alpha < rgba8.size(); alpha += 4u )
+            {
+                if ( rgba8[alpha] != 255u )
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /// Encodes in batches of Config::TextureCache::ENCODE_BATCH_BLOCKS and returns false once settings._stop asks to stop
-        [[nodiscard]] bool EncodeLevel( const basisu::image& image, const CompressionSettings& settings, vector<basisu::color_rgba>& scratch, vector<Byte>& blocksOut )
+        [[nodiscard]] bool EncodeLevel( const basisu::image& image, const CompressionSettings& settings, const bool dataAlpha, vector<basisu::color_rgba>& scratch, vector<Byte>& blocksOut )
         {
             GatherBlocks( image, scratch );
             const U32 blockCount = to_U32( scratch.size() / 16u );
@@ -199,14 +216,15 @@ namespace Divide::ImageTools
             bc7e_scalar::bc7e_compress_block_params params{};
             if ( settings._format == BlockFormat::BC7 )
             {
-                const bool perceptual = settings._srgb && !settings._normalMap;
+                // Perceptual weights favour luma. Data alpha competes with colour for the same bits, which would leave visible hue noise
+                const bool perceptual = settings._srgb && !settings._normalMap && !dataAlpha;
                 if ( settings._fast )
                 {
                     bc7e_scalar::bc7e_compress_block_params_init_ultrafast( &params, perceptual );
                 }
                 else
                 {
-                    bc7e_scalar::bc7e_compress_block_params_init_veryfast( &params, perceptual );
+                    bc7e_scalar::bc7e_compress_block_params_init_basic( &params, perceptual );
                 }
             }
 
@@ -318,15 +336,16 @@ namespace Divide::ImageTools
 
             const basisu::image source( rgba8.data(), width, height, 4u );
             const bool filterSrgb = settings._srgb && !settings._normalMap;
+            const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
             basisu::imagef premultiplied;
-            if ( settings._alphaIsOpacity )
+            // Only the levels below the first are filtered
+            if ( settings._alphaIsOpacity && levelCount > 1u )
             {
                 premultiplied = PremultipliedLinear( source, filterSrgb );
             }
 
             const U32 coverageThreshold = AlphaTestThreshold( settings._alphaCutoff );
             const F32 targetCoverage = settings._preserveAlphaCoverage ? AlphaCoverage( source, 1.f, coverageThreshold ) : 0.f;
-            const U8 levelCount = settings._generateMips ? FullMipCount( width, height ) : 1u;
 
             basisu::image level;
             basisu::imagef filtered;
@@ -387,10 +406,11 @@ namespace Divide::ImageTools
         }
 
         mipsOut.resize( settings._generateMips ? FullMipCount( width, height ) : 1u );
+        const bool dataAlpha = HasDataAlpha( rgba8.first( to_size( width ) * height * 4u ), settings );
         vector<basisu::color_rgba> scratch;
         const bool encoded = FilterMipChain( rgba8, width, height, settings, 0u, [&]( const U8 mip, const basisu::image& level )
         {
-            return EncodeLevel( level, settings, scratch, mipsOut[mip] );
+            return EncodeLevel( level, settings, dataAlpha, scratch, mipsOut[mip] );
         } );
         if ( !encoded )
         {
