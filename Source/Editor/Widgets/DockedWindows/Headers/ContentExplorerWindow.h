@@ -118,6 +118,7 @@ namespace Divide {
         ImGuiTextFilter _filter;
         const Directory* _selectedDir = nullptr;
         const Directory* _dirToExpand = nullptr;
+        const File* _clickedModel = nullptr; ///< The model that got the last click
         vector<Directory> _currentDirectories;
         vector<FileSearchResult> _searchResults;
         size_t _matchCount = 0u;

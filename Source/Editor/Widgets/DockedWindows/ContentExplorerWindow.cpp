@@ -160,6 +160,7 @@ namespace Divide {
 
         _selectedDir = nullptr;
         _dirToExpand = nullptr;
+        _clickedModel = nullptr;
         _currentDirectories.clear();
         _currentDirectories.resize(2);
 
@@ -489,8 +490,11 @@ namespace Divide {
 
                         const bool modifierPressed = imguiContext.IO.KeyShift;
                         const ImVec4 bgColour(modifierPressed ? 1.f : 0.f, 0.f, 0.f, modifierPressed ? 1.f : 0.f);
-                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1)) &&
-                            imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u)
+                        const bool clicked = ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1));
+                        // The first click may have been on a folder that was in this place
+                        const bool doubleClicked = clicked && _clickedModel == &file && imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u;
+                        _clickedModel = clicked ? &file : _clickedModel;
+                        if ( doubleClicked )
                         {
                             if ( _parent.simulationState() == SimulationState::PLAYING )
                             {
@@ -565,10 +569,10 @@ namespace Divide {
                     pathString = file._path.string();
                     if (!hasTooltip && ImGui::IsItemHovered())
                     {
-                        ImGui::SetTooltip( pathString.c_str() );
+                        ImGui::SetTooltip( "%s", pathString.c_str() );
                     }
 
-                    ImGui::Text( pathString.c_str() );
+                    ImGui::TextUnformatted( pathString.c_str() );
                     if ( searching && ImGui::IsItemHovered() )
                     {
                         ImGui::SetTooltip( "%s", dir._path.string().c_str() );
@@ -584,6 +588,7 @@ namespace Divide {
 
                 if ( clickedFolder != nullptr )
                 {
+                    _clickedModel = nullptr;
                     _dirToExpand = _selectedDir;
                     _selectedDir = clickedFolder;
                 }
