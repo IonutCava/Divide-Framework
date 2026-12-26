@@ -4,18 +4,13 @@
     <Transform>
         <position x="0" y="0" z="0" />
         <orientation x="0" y="-0" z="0" />
-        <scale x="1" y="1" z="1" />
+        <scale x="200" y="200" z="200" />
     </Transform>
 </TRANSFORM>
 <NETWORKING />
 <ENVIRONMENT_PROBE>
-    <Is__Local>true</Is__Local>
-    <Bounding__Box>
-        <aabb>
-            <min x="-50" y="-15" z="-50" />
-            <max x="50" y="15" z="50" />
-        </aabb>
-    </Bounding__Box>
-    <Update__Rate>4</Update__Rate>
-    <Show__parallax__correction__AABB>false</Show__parallax__correction__AABB>
+    <Size x="100" y="30" z="100" />
+    <Reflections>true</Reflections>
+    <Reflection__Update__Rate>4</Reflection__Update__Rate>
+    <Show__Box>false</Show__Box>
 </ENVIRONMENT_PROBE>

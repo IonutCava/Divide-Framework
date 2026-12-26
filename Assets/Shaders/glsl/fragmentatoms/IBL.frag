@@ -41,6 +41,7 @@ struct ProbeData
 {
     vec4 _positionW;
     vec4 _halfExtents;
+    vec4 _orientation;
 };
 
 DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, PROBE_DATA, std140) uniform dvd_ProbeBlock
@@ -86,6 +87,11 @@ vec3 GetSpecularDominantDir(in vec3 normal, in vec3 reflection, in float roughne
     return mix(normal, reflection, lerpFactor);
 }
 
+vec3 rotateInverse(in vec4 rotation, in vec3 value)
+{
+    return value + 2.f * cross(cross(value, rotation.xyz) + rotation.w * value, rotation.xyz);
+}
+
 vec3 GetCubeReflectionDirection(in vec3 viewDirectionWV, in vec3 normalWV, in vec3 positionW, in uint probeID, in float roughness)
 {
     const vec3 reflectionWV = reflect(-viewDirectionWV, normalWV);
@@ -96,16 +102,18 @@ vec3 GetCubeReflectionDirection(in vec3 viewDirectionWV, in vec3 normalWV, in ve
 
         //Box Projected Cube Environment Mapping by Bartosz Czuba
         const vec3 nrdir = normalize(mat3(dvd_InverseViewMatrix) * GetSpecularDominantDir(normalWV, reflectionWV, roughness));
-        const vec3 EnvBoxHalfSize = probe._halfExtents.xyz;
-        const vec3 boxMin = probe._positionW.xyz - EnvBoxHalfSize;
-        const vec3 boxMax = probe._positionW.xyz + EnvBoxHalfSize;
+        // The capture is aligned to the world, the box is not
+        const vec3 centreToPosition = positionW - probe._positionW.xyz;
+        const vec3 boxDirection = rotateInverse(probe._orientation, nrdir);
+        const vec3 boxPosition = rotateInverse(probe._orientation, centreToPosition);
+        const vec3 boxHalfSize = probe._halfExtents.xyz;
         const vec3 exitDistances = vec3(
-            nrdir.x == 0.f ? 1e30f : ((nrdir.x > 0.f ? boxMax.x : boxMin.x) - positionW.x) / nrdir.x,
-            nrdir.y == 0.f ? 1e30f : ((nrdir.y > 0.f ? boxMax.y : boxMin.y) - positionW.y) / nrdir.y,
-            nrdir.z == 0.f ? 1e30f : ((nrdir.z > 0.f ? boxMax.z : boxMin.z) - positionW.z) / nrdir.z
+            boxDirection.x == 0.f ? 1e30f : ((boxDirection.x > 0.f ? boxHalfSize.x : -boxHalfSize.x) - boxPosition.x) / boxDirection.x,
+            boxDirection.y == 0.f ? 1e30f : ((boxDirection.y > 0.f ? boxHalfSize.y : -boxHalfSize.y) - boxPosition.y) / boxDirection.y,
+            boxDirection.z == 0.f ? 1e30f : ((boxDirection.z > 0.f ? boxHalfSize.z : -boxHalfSize.z) - boxPosition.z) / boxDirection.z
         );
         const float fa = min(min(exitDistances.x, exitDistances.y), exitDistances.z);
-        return (positionW + nrdir * fa) - probe._positionW.xyz;
+        return centreToPosition + nrdir * fa;
     }
 
     return normalize(mat3(dvd_InverseViewMatrix) * reflectionWV);

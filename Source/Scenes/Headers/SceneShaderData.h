@@ -175,16 +175,18 @@ class SceneShaderData
         return false;
     }
 
-    bool probeData(const U16 index, const float3& center, const float3& halfExtents) noexcept
+    bool probeData(const U16 index, const float3& center, const float3& halfExtents, const quatf& orientation) noexcept
     {
         if (index < GLOBAL_PROBE_COUNT)
         {
             ProbeData& data = _probeData[index];
             if (data._positionW.xyz != center ||
-                data._halfExtents.xyz != halfExtents)
+                data._halfExtents.xyz != halfExtents ||
+                data._orientation != orientation._elements)
             {
                 data._positionW.xyz = center;
                 data._halfExtents.xyz = halfExtents;
+                data._orientation = orientation._elements;
                 _probeDataDirty = true;
             }
             return true;
