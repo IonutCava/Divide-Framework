@@ -35,6 +35,9 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Platform/Threading/Headers/Task.h"
 
+#include <concurrentqueue/moodycamel/concurrentqueue.h>
+#include <concurrentqueue/moodycamel/lightweightsemaphore.h>
+
 #include <variant>
 
 namespace Divide {
@@ -74,14 +77,6 @@ class TaskGroup final : private NonCopyable
     Task* _parent = nullptr;
 };
 
-namespace TaskPoolDetail
-{
-    [[nodiscard]] static constexpr bool DequeueMayBlock( const bool isIdleCall, const TaskPriority priority ) noexcept
-    {
-        return !isIdleCall && priority != TaskPriority::HIGH;
-    }
-}
-
 // Invoked through a function pointer so Parallel_For can keep the callable on the caller's stack.
 // ParallelForState is one 64-byte slot and cannot store a std::function, and std::function
 // heap-allocates once the lambda exceeds the MSVC small-object buffer.
@@ -98,7 +93,6 @@ struct ParallelForCallback
 
 class TaskPool final : public GUIDWrapper {
   public:
-     constexpr static bool IsBlocking = true;
      using Completion = TaskDetail::TaskCallback<Config::TASK_COMPLETION_INLINE_BYTES>;
  
   public:
@@ -255,7 +249,7 @@ class TaskPool final : public GUIDWrapper {
     };
 
     using PoolTask = std::variant<QueuedTask, ParallelForStateRef>;
-    using QueueType = std::conditional_t<IsBlocking, moodycamel::BlockingConcurrentQueue<PoolTask>, moodycamel::ConcurrentQueue<PoolTask>>;
+    using QueueType = moodycamel::ConcurrentQueue<PoolTask>;
 
     /// Returns an empty reference when every slot is held; never blocks.
     [[nodiscard]] ParallelForStateRef acquireParallelForState() noexcept;
@@ -285,9 +279,11 @@ class TaskPool final : public GUIDWrapper {
 
     /// Join all of the threads and block until all running tasks have completed.
     void join();
-    bool deque( bool isIdleCall, PoolTask& taskOut, TaskPriority& priorityOut );
-    bool dequeInternal( const TaskPriority& priorityIn, bool isIdleCall, PoolTask& taskOut );
-    /// Returns false if there were no available tasks to run
+    /// Publishes a task and wakes one sleeping worker. Returns false if the queue could not store the task.
+    [[nodiscard]] bool pushTask( PoolTask&& task, TaskPriority priority );
+    /// Finds the task behind a count taken from _queuedTasks, high priority first. Returns false if the pool stopped and there is none.
+    [[nodiscard]] bool deque( PoolTask& taskOut, TaskPriority& priorityOut );
+    /// Needs a count taken from _queuedTasks. Returns false if no task ran.
     bool executeOneTask( bool isIdleCall );
 
     QueueType& getQueue(TaskPriority priority) noexcept;
@@ -303,6 +299,8 @@ class TaskPool final : public GUIDWrapper {
 
      QueueType _normalQueue;
      QueueType _highPriorityqueue;
+     /// Holds one count per queued task across both queues, so sleeping workers wake for either
+     moodycamel::LightweightSemaphore _queuedTasks{ 0, Config::TASK_WORKER_SPIN_COUNT };
 
      Mutex _taskFinishedMutex;
      std::condition_variable _taskFinishedCV;

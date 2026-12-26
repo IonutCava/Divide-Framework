@@ -115,9 +115,21 @@ namespace Divide
                             continue;
                         }
 
-                        if ( !executeOneTask( false ) )
+                        if ( !_queuedTasks.wait( Time::MillisecondsToMicroseconds<I64>( Config::TASK_WORKER_IDLE_WAIT_MS ) ) )
                         {
                             Memory::OnThreadIdle();
+                            continue;
+                        }
+
+                        // The limit may have dropped while this worker slept. Leave the task to a worker below it.
+                        if ( idx >= _workerLimit.load( std::memory_order_acquire ) )
+                        {
+                            _queuedTasks.signal();
+                            continue;
+                        }
+
+                        if ( !executeOneTask( false ) )
+                        {
                             std::this_thread::yield();
                         }
                     }
@@ -178,6 +190,13 @@ namespace Divide
         join();
         _threads.clear();
 
+        // join() signals sleeping workers without queueing work. A restarted pool needs one count per task left behind.
+        while ( _queuedTasks.tryWait() )
+        {
+            NOP();
+        }
+        _queuedTasks.signal( to_I64( _normalQueue.size_approx() + _highPriorityqueue.size_approx() ) );
+
         Completion discarded;
         while ( _threadedCallbackBuffer.try_dequeue( discarded ) )
         {
@@ -229,6 +248,7 @@ namespace Divide
         _isRunning.store(false);
         _workerLimit.store( U32_MAX, std::memory_order_release );
         _workerLimit.notify_all();
+        _queuedTasks.signal( to_I64( _threads.size() ) );
 
         WAIT_FOR_CONDITION(_activeThreads.load() == 0u, false);
 
@@ -323,7 +343,7 @@ namespace Divide
 
         // Count before publication so a drain cannot miss queued or just-dequeued work.
         _outstandingTaskCount.fetch_add( 1u );
-        if ( ( allowInline && !_isRunning.load() ) || !getQueue( priority ).enqueue( MOV( poolTask ) ) ) [[unlikely]]
+        if ( ( allowInline && !_isRunning.load() ) || !pushTask( MOV( poolTask ), priority ) ) [[unlikely]]
         {
             if ( allowInline )
             {
@@ -546,7 +566,7 @@ namespace Divide
 
     bool TaskPool::threadWaiting()
     {
-        return executeOneTask( true );
+        return _queuedTasks.tryWait() && executeOneTask( true );
     }
 
     void TaskPool::PushParallelForHelperBlock() noexcept
@@ -567,7 +587,7 @@ namespace Divide
         PoolTask task{ std::in_place_type<QueuedTask> };
         TaskPriority priorityOut = TaskPriority::DONT_CARE;
 
-        if ( !deque( isIdleCall, task, priorityOut))
+        if ( !deque( task, priorityOut ) )
         {
             return false;
         }
@@ -579,12 +599,12 @@ namespace Divide
         if ( !executed )
         {
 #if DVD_ALLOCATION_TRACKING
-            if ( !getQueue( priorityOut ).enqueue( MOV( task ) ) )
+            if ( !pushTask( MOV( task ), priorityOut ) )
             {
                 DIVIDE_UNEXPECTED_CALL_MSG( "TaskPool::executeOneTask failed to requeue task!" );
             }
 #else
-            DIVIDE_EXPECTED_CALL( getQueue(priorityOut).enqueue( MOV(task) ) );
+            DIVIDE_EXPECTED_CALL( pushTask( MOV( task ), priorityOut ) );
 #endif
             return false;
         }
@@ -592,32 +612,40 @@ namespace Divide
         return true;
     }
 
-    bool TaskPool::deque( const bool isIdleCall, PoolTask& taskOut, TaskPriority& priorityOut)
+    bool TaskPool::pushTask( PoolTask&& task, const TaskPriority priority )
     {
-        PROFILE_SCOPE_AUTO(Profiler::Category::Threading);
-
-        priorityOut = TaskPriority::HIGH;
-        if ( !dequeInternal(priorityOut, isIdleCall, taskOut) )
+        if ( !getQueue( priority ).enqueue( MOV( task ) ) ) [[unlikely]]
         {
-            priorityOut = TaskPriority::DONT_CARE;
-            return dequeInternal(priorityOut, isIdleCall, taskOut);
+            return false;
         }
 
+        // Signal after publishing: a worker that takes the count must be able to find the task
+        _queuedTasks.signal();
         return true;
     }
 
-    bool TaskPool::dequeInternal(const TaskPriority& priorityIn, const bool isIdleCall, PoolTask& taskOut)
+    bool TaskPool::deque( PoolTask& taskOut, TaskPriority& priorityOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Threading );
 
-        if constexpr (IsBlocking)
+        // The count reserves one queued task for this thread, but a queue can look empty for a moment while other threads use it
+        do
         {
-            if ( TaskPoolDetail::DequeueMayBlock( isIdleCall, priorityIn ) )
+            if ( _highPriorityqueue.try_dequeue( taskOut ) )
             {
-                return getQueue(priorityIn).wait_dequeue_timed(taskOut, Time::MillisecondsToMicroseconds(2));
+                priorityOut = TaskPriority::HIGH;
+                return true;
+            }
+            if ( _normalQueue.try_dequeue( taskOut ) )
+            {
+                priorityOut = TaskPriority::DONT_CARE;
+                return true;
             }
         }
-        return getQueue(priorityIn).try_dequeue(taskOut);
+        while ( _isRunning.load() );
+
+        // Shutdown signals carry no task
+        return false;
     }
 
     void TaskPool::ParallelForState::runPartitions()
@@ -731,7 +759,7 @@ namespace Divide
         const U32 helpers = std::min( partitionCount - 1u, pool.activeWorkerCount() );
         for ( U32 i = 0u; i < helpers; ++i )
         {
-            DIVIDE_EXPECTED_CALL( pool.getQueue( descriptor._priority ).enqueue( TaskPool::PoolTask{ state } ) );
+            DIVIDE_EXPECTED_CALL( pool.pushTask( TaskPool::PoolTask{ state }, descriptor._priority ) );
         }
         state->runPartitions();
     }

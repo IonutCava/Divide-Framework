@@ -573,6 +573,11 @@ constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
 constexpr size_t TASK_BODY_INLINE_BYTES = 64u;
 constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
 
+/// How long a task pool worker sleeps without work before it wakes to reset its frame arena and check the worker limit
+constexpr U32 TASK_WORKER_IDLE_WAIT_MS = 100u;
+/// How many times a worker checks for new work before it sleeps
+constexpr I32 TASK_WORKER_SPIN_COUNT = 1000;
+
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 
