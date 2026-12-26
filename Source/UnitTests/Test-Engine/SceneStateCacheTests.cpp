@@ -264,11 +264,11 @@ namespace Divide
                 return written;
             }
 
-            [[nodiscard]] bool saveCopy( TestScene& scene, const char* name )
+            [[nodiscard]] bool saveCopy( TestScene& scene, const char* name, const DELEGATE<void, std::string_view>& onMessage = {} )
             {
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
-                REQUIRE( _manager.saveActiveSceneCopy( SceneEntry{ ._name = name }, {}, [&written]( const bool result ) { written = result; } ) );
+                REQUIRE( _manager.saveActiveSceneCopy( SceneEntry{ ._name = name }, onMessage, [&written]( const bool result ) { written = result; } ) );
                 waitForSave();
                 return written;
             }
@@ -748,10 +748,21 @@ namespace Divide
                 return reader.state( lamp );
             };
 
+            const ResourcePath targetFile{ target.string() + ".xml" };
             scene.edit( lamp, 6 );
-            REQUIRE( files.saveCopy( scene, "Copy" ) );
+            U32 messageCount = 0u;
+            U32 unfinishedCount = 0u;
+            REQUIRE( files.saveCopy( scene, "Copy", [&]( const std::string_view )
+            {
+                ++messageCount;
+                unfinishedCount += fileIsEmpty( targetFile ) ? 1u : 0u;
+            } ) );
+            // The scene's own file is written last
+            CHECK( messageCount > 1u );
+            CHECK( unfinishedCount == messageCount );
             CHECK( isListed( "Copy" ) );
-            CHECK( fileExists( ResourcePath{ target.string() + ".xml" } ) );
+            CHECK( fileExists( targetFile ) );
+            CHECK_FALSE( fileIsEmpty( targetFile ) );
             CHECK( fileExists( target / "scene.luau" ) );
             CHECK( savedLamp( target ) == 6 );
             CHECK( savedLamp( source ) == 5 );
@@ -770,6 +781,33 @@ namespace Divide
                 scene.edit( lamp, 7 );
                 CHECK_FALSE( files.saveCopy( scene, "Copy" ) );
                 CHECK( savedLamp( target ) == 6 );
+                CHECK_FALSE( files.saveCopy( scene, "copy" ) );
+                CHECK( savedLamp( target ) == 6 );
+            }
+
+            SECTION( "A copy that can't be written leaves nothing behind" )
+            {
+                // A folder in the place of a file
+                REQUIRE( deleteFile( source, "assets.xml" ) == FileError::NONE );
+                REQUIRE( createDirectory( source / "assets.xml" ) == FileError::NONE );
+                CHECK_FALSE( files.saveCopy( scene, "Broken" ) );
+                CHECK_FALSE( isListed( "Broken" ) );
+                CHECK_FALSE( project.isSceneNameTaken( "Broken" ) );
+            }
+
+            SECTION( "The project's config decides about the scripts of a copy" )
+            {
+                constexpr std::string_view CONFIG = "<config><sceneScripts><scene>Scripted</scene></sceneScripts></config>";
+                REQUIRE( writeFile( Scene::GetSceneRootFolder( project ) / "..", Config::PROJECT_CONFIG_FILE_NAME, CONFIG.data(), CONFIG.size(), FileType::TEXT ) == FileError::NONE );
+                for ( const char* name : { "Scripted", "Plain" } )
+                {
+                    REQUIRE( files.saveCopy( scene, name ) );
+                }
+                for ( const SceneEntry& entry : project.getSceneEntries() )
+                {
+                    INFO( "scene: " << entry._name.c_str() );
+                    CHECK( entry._scriptEnabled == ( entry._name == "Scripted" ) );
+                }
             }
 
             SECTION( "A copy stays even if another node with the same file name replaced an edit" )

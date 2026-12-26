@@ -167,6 +167,8 @@ namespace Divide
       public:
          [[nodiscard]] static bool CreateNewProject( const ProjectID& projectID );
          [[nodiscard]] static bool CreateNewScene( const SceneEntry& scene, const ProjectID& projectID );
+         /// A name for the files of a new scene that works on every platform
+         [[nodiscard]] static bool IsValidSceneName( std::string_view name );
 
       public:
 
@@ -196,7 +198,10 @@ namespace Divide
         void drainSceneLoad();
 
         [[nodiscard]] inline const SceneEntries& getSceneEntries() const noexcept { return _sceneEntries; }
-        void addSceneEntry( const SceneEntry& scene ) { _sceneEntries.push_back( scene ); }
+        /// Lists the scenes on disk again, with the script setting of the project
+        void readSceneEntries();
+        /// Looks at what is on disk now and ignores case
+        [[nodiscard]] bool isSceneNameTaken( std::string_view name ) const;
         [[nodiscard]] inline const ProjectStartupSceneConfig& startupSceneConfig() const noexcept { return _startupSceneConfig; }
 
         [[nodiscard]] inline ProjectManager& parent() noexcept { return _parentManager; }
@@ -222,7 +227,6 @@ namespace Divide
             bool _unloadPrevious = false;
         };
 
-        void readSceneEntries();
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
         /// The part of setActiveScene that brings back the scene's saved state

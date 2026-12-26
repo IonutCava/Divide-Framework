@@ -85,29 +85,81 @@ namespace Divide
             }
         }
 
-        /// Scripts and other files that a save doesn't write come from the source folder. Never replaces a scene
-        [[nodiscard]] XML::WriteResult WriteSceneCopy( const ResourcePath& source, const ResourcePath& target, const XML::SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback )
+        /// Ignores case and also finds a scene file or folder on its own
+        [[nodiscard]] bool IsSceneOnDisk( const ResourcePath& scenesPath, const std::string_view name )
         {
-            const ResourcePath targetFile{ target.string() + ".xml" };
-            if ( pathExists( target ) || fileExists( targetFile ) )
+            vector<DirectoryEntry> entries;
+            const FileError listError = listDirectory( scenesPath, false, entries );
+            DIVIDE_UNUSED( listError );
+
+            const string sceneFile = string{ name } + ".xml";
+            return std::ranges::any_of( entries, [name, &sceneFile]( const DirectoryEntry& entry )
             {
-                Console::errorfn( "Failed to copy the scene to '{}': it already exists", target );
-                return XML::WriteResult::FAILED;
-            }
-            const FileError copyError = copyDirectory( source, target, true, false );
-            if ( copyError != FileError::NONE )
+                const std::string entryName = StartupLaunch::Utf8Name( entry._path.fileSystemPath() );
+                return Util::CompareIgnoreCase( std::string_view{ entryName }, name ) ||
+                       Util::CompareIgnoreCase( std::string_view{ entryName }, std::string_view{ sceneFile } );
+            } );
+        }
+
+        /// Copies the folder of another scene. The scene's own file is claimed empty first and filled last, as an empty one
+        /// doesn't count as a scene. A failure removes only what this call created
+        [[nodiscard]] bool CreateSceneFiles( const ResourcePath& sourceFolder,
+                                             const ResourcePath& scenesPath,
+                                             const std::string_view name,
+                                             const DELEGATE<bool>& fillSceneFile )
+        {
+            const string sceneFile = string{ name } + ".xml";
+            if ( !Project::IsValidSceneName( name ) || IsSceneOnDisk( scenesPath, name ) || !createNewFile( scenesPath / sceneFile ) )
             {
-                Console::errorfn( "Failed to copy the scene '{}' to '{}': {}", source, target, Names::fileError[to_base( copyError )] );
+                Console::errorfn( LOCALE_STR( "ERROR_SCENE_FILE_CREATE" ), name, scenesPath / sceneFile );
+                return false;
             }
-            const XML::WriteResult result = copyError == FileError::NONE ? XML::writeSnapshot( snapshot, msgCallback ) : XML::WriteResult::FAILED;
-            if ( result == XML::WriteResult::FAILED )
+
+            const ResourcePath sceneFolder = scenesPath / name;
+            const FileError copyError = copyDirectory( sourceFolder, sceneFolder, true, false );
+            if ( copyError == FileError::NONE && fillSceneFile() )
             {
-                const FileError folderError = removeDirectory( target );
-                const FileError fileError = deleteFile( targetFile );
-                DIVIDE_UNUSED( folderError );
-                DIVIDE_UNUSED( fileError );
+                return true;
             }
-            return result;
+
+            const char* reason = copyError == FileError::NONE ? "a file could not be written" : Names::fileError[to_base( copyError )];
+            Console::errorfn( "Failed to copy the scene '{}' to '{}': {}", sourceFolder, sceneFolder, reason );
+            const bool createdFolder = copyError == FileError::NONE || copyError == FileError::FILE_COPY_ERROR;
+            if ( createdFolder )
+            {
+                DIVIDE_EXPECTED_CALL( removeDirectory( sceneFolder ) == FileError::NONE );
+            }
+            DIVIDE_EXPECTED_CALL( deleteFile( scenesPath, sceneFile ) == FileError::NONE );
+            return false;
+        }
+
+        /// Scripts and other files that a save doesn't write come from the source folder
+        [[nodiscard]] XML::WriteResult WriteSceneCopy( const ResourcePath& source,
+                                                       const string& name,
+                                                       XML::SaveSnapshot& snapshot,
+                                                       const DELEGATE<void, std::string_view>& msgCallback )
+        {
+            const XML::FileSnapshot sceneFile = MOV( snapshot._files.front() );
+            DIVIDE_ASSERT( sceneFile._fileName == name + ".xml" );
+            snapshot._files.erase( snapshot._files.begin() );
+
+            XML::WriteResult result = XML::WriteResult::FAILED;
+            const auto writeFiles = [&sceneFile, &snapshot, &msgCallback, &result]()
+            {
+                result = XML::writeSnapshot( snapshot, msgCallback );
+                if ( result == XML::WriteResult::FAILED )
+                {
+                    return false;
+                }
+                if ( msgCallback )
+                {
+                    msgCallback( sceneFile._progressMessage );
+                }
+                const string content = sceneFile._document.toString( XML::Indent::FOUR_SPACES );
+                const std::array<std::span<const Byte>, 1> parts{ std::as_bytes( std::span{ content } ) };
+                return writeFileReplacing( sceneFile._folder, sceneFile._fileName, parts ) == FileError::NONE;
+            };
+            return CreateSceneFiles( source, sceneFile._folder, name, writeFiles ) ? result : XML::WriteResult::FAILED;
         }
     }
 
@@ -129,44 +181,30 @@ namespace Divide
     bool Project::CreateNewScene( const SceneEntry& scene, const ProjectID& projectID )
     {
         const ResourcePath scenePath = Paths::g_projectsLocation / projectID._name / Paths::g_scenesLocation;
-        const string sceneFile = string{ scene._name.c_str() } + ".xml";
-        const std::string_view name{ scene._name.c_str() };
-        const bool isValidName = isPlainFileName( name ) && !name.ends_with( '.' ) && !name.ends_with( ' ' ); // Windows drops both
-        // Claiming the file first means that a failure only removes what this call created
-        if ( !isValidName || sceneFile.size() > StartupLaunch::MAX_NAME_BYTES || !createNewFile( scenePath / sceneFile ) )
-        {
-            Console::errorfn( LOCALE_STR( "ERROR_SCENE_FILE_CREATE" ), scene._name.c_str(), scenePath / sceneFile );
-            return false;
-        }
-
         const bool hasOwnTemplate = pathExists( scenePath / Config::DEFAULT_SCENE_NAME );
         const ResourcePath templatePath = hasOwnTemplate ? scenePath : Paths::g_projectsLocation / Config::DEFAULT_PROJECT_NAME / Paths::g_scenesLocation;
-
-        FileError ret = copyDirectory( templatePath / Config::DEFAULT_SCENE_NAME, scenePath / scene._name, true, false );
-        const bool createdFolder = ret == FileError::NONE || ret == FileError::FILE_COPY_ERROR;
-        if ( ret == FileError::NONE )
+        const string name{ scene._name.c_str() };
+        const auto copySceneFile = [&templatePath, &scenePath, &name]()
         {
-            ret = copyFile( templatePath,
-                            (Config::DEFAULT_SCENE_NAME + string( ".xml" )).c_str(),
-                            scenePath,
-                            sceneFile,
-                            true );
-        }
+            const string templateFile = string{ Config::DEFAULT_SCENE_NAME } + ".xml";
+            return copyFile( templatePath, templateFile, scenePath, name + ".xml", true ) == FileError::NONE;
+        };
+        return CreateSceneFiles( templatePath / Config::DEFAULT_SCENE_NAME, scenePath, name, copySceneFile );
+    }
 
-        if ( ret != FileError::NONE )
-        {
-            ret = deleteFile( scenePath, sceneFile );
-            DIVIDE_EXPECTED_CALL( ret == FileError::NONE );
-            if ( createdFolder )
-            {
-                ret = removeDirectory( scenePath / scene._name );
-                DIVIDE_EXPECTED_CALL( ret == FileError::NONE );
-            }
+    bool Project::IsValidSceneName( const std::string_view name )
+    {
+        constexpr std::string_view LONGEST_SUFFIX = ".xml.bak"; // Of the files that a save writes next to the scene's folder
+        return isPlainFileName( name ) &&
+               name.find_first_of( "<>\"|?*" ) == std::string_view::npos &&
+               !name.ends_with( '.' ) && !name.ends_with( ' ' ) && // Windows drops both
+               name.size() + LONGEST_SUFFIX.size() <= StartupLaunch::MAX_NAME_BYTES &&
+               !Util::CompareIgnoreCase( name, std::string_view{ Config::DELETED_FOLDER_NAME } );
+    }
 
-            return false;
-        }
-
-        return true;
+    bool Project::isSceneNameTaken( const std::string_view name ) const
+    {
+        return IsSceneOnDisk( Scene::GetSceneRootFolder( *this ), name );
     }
 
     Project::Project( ProjectManager& parentMgr, const ProjectID& projectID )
@@ -182,13 +220,18 @@ namespace Divide
         _sceneEntries.clear();
 
         const ResourcePath projectPath = Paths::g_projectsLocation / id()._name;
-        const std::filesystem::path scenesPath = (projectPath / Paths::g_scenesLocation).fileSystemPath();
+        const ResourcePath scenesPath = projectPath / Paths::g_scenesLocation;
         std::string listingError;
-        for ( const std::string& name : StartupLaunch::ListFolderNames( scenesPath, listingError ) )
+        for ( const std::string& name : StartupLaunch::ListFolderNames( scenesPath.fileSystemPath(), listingError ) )
         {
             if ( name.size() > StartupLaunch::MAX_NAME_BYTES )
             {
                 Console::errorfn( "Scene name [ {} ] in project [ {} ] exceeds {} bytes", name, id()._name, StartupLaunch::MAX_NAME_BYTES );
+                continue;
+            }
+            if ( fileIsEmpty( scenesPath, name + ".xml" ) )
+            {
+                Console::warnfn( "Scene [ {} ] in project [ {} ] was not written to the end and is skipped", name, id()._name );
                 continue;
             }
             _sceneEntries.emplace_back( SceneEntry{ ._name = name.c_str() } );
@@ -279,7 +322,8 @@ namespace Divide
             readSceneEntries();
         }
 
-        if ( !fileExists( ResourcePath{ scenePath.string() + ".xml" } ) )
+        const ResourcePath sceneFile{ scenePath.string() + ".xml" };
+        if ( !fileExists( sceneFile ) || fileIsEmpty( sceneFile ) )
         {
             return false;
         }
@@ -1752,23 +1796,22 @@ namespace Divide
 
         const Scene* activeScene = activeProject()->getActiveScene();
         const ResourcePath source = Scene::GetSceneFullPath( *activeScene );
-        const ResourcePath target = Scene::GetSceneRootFolder( *activeProject() ) / copy._name;
         auto snapshot = std::make_shared<XML::SaveSnapshot>();
         const bool snapshotted = LoadSave::snapshotSceneXML( activeScene, copy._name, *snapshot );
         auto result = std::make_shared<XML::WriteResult>( XML::WriteResult::FAILED );
-        startSaveTask( TaskPriority::HIGH, [snapshot, snapshotted, source, target, msgCallback, result]()
+        startSaveTask( TaskPriority::HIGH, [snapshot, snapshotted, source, name = string{ copy._name.c_str() }, msgCallback, result]()
         {
             if ( snapshotted )
             {
-                *result = WriteSceneCopy( source, target, *snapshot, msgCallback );
+                *result = WriteSceneCopy( source, name, *snapshot, msgCallback );
             }
             return *result == XML::WriteResult::COMPLETE;
         },
-        [this, copy, projectName = activeProject()->id()._name, finishCallback, result]( const bool saved )
+        [this, projectName = activeProject()->id()._name, finishCallback, result]( const bool saved )
         {
             if ( *result != XML::WriteResult::FAILED && activeProject() != nullptr && activeProject()->id()._name == projectName )
             {
-                activeProject()->addSceneEntry( copy );
+                activeProject()->readSceneEntries();
             }
             if ( finishCallback )
             {
