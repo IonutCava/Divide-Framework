@@ -630,11 +630,20 @@ namespace Divide
             CHECK( ReadBinary( projects._scenes / "Foo", "assets.xml" ) == "mine" );
             CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
         }
+        SECTION( "a scene file or folder whose name differs only in case" )
+        {
+            WriteBinary( projects._scenes, "Foo.xml", "mine" );
+            REQUIRE( createDirectory( projects._scenes / "Bar" ) == FileError::NONE );
+            CHECK_FALSE( projects.create( "foo" ) );
+            CHECK_FALSE( projects.create( "BAR" ) );
+            CHECK( numberOfFilesInDirectory( projects._scenes ) == 1u );
+        }
         SECTION( "a name that is not a plain folder name" )
         {
             REQUIRE( projects.create( "Foo" ) );
-            const std::string tooLong( MAX_NAME_BYTES - std::string_view{ ".xml" }.size() + 1u, 'x' );
-            for ( const char* name : { "", ".", "..", "../Foo", "a/b", "a\\b", "a/../Foo", "a\\..\\Foo", "C:Foo", "C:\\Foo", "Bar.", "Bar ", tooLong.c_str() } )
+            // A save writes <name>.xml.bak
+            const std::string tooLong( MAX_NAME_BYTES - std::string_view{ ".xml.bak" }.size() + 1u, 'x' );
+            for ( const char* name : { "", ".", "..", "../Foo", "a/b", "a\\b", "a/../Foo", "a\\..\\Foo", "C:Foo", "C:\\Foo", "Bar.", "Bar ", "a*b", "Deleted", "deleted", tooLong.c_str() } )
             {
                 INFO( "name: " << name );
                 CHECK_FALSE( projects.create( name ) );
@@ -698,6 +707,12 @@ namespace Divide
         CHECK( entries[1u - foo]._name == "Plain Name" );
         CHECK_FALSE( entries[1u - foo]._scriptEnabled );
 
+        REQUIRE( createDirectory( projects._scenes / "Unfinished" ) == FileError::NONE );
+        REQUIRE( createNewFile( projects._scenes / "Unfinished.xml" ) );
+        project.readSceneEntries();
+        CHECK( project.getSceneEntries().size() == 2u );
+        CHECK_FALSE( project.switchScene( SwitchSceneTarget{ ._targetScene = SceneEntry{ ._name = "Unfinished" } } ) );
+
         for ( const char* name : { "../Scenes/Foo", "..\\Scenes\\Foo", "../../Default/Scenes/Default" } )
         {
             INFO( "name: " << name );
@@ -726,6 +741,8 @@ namespace Divide
             project.addScene( "Complete", true );
             project.addScene( "NoXml", false );
             project.addScene( "Deleted", true );
+            project.addScene( "Unfinished", false );
+            REQUIRE( createNewFile( ResourcePath{ project._root / "Scenes" / "Unfinished.xml" } ) );
             std::ofstream{ project._root / "Scenes" / "LooseFile.xml" } << "<scene/>";
 
             const SceneDiscovery discovery = DiscoverScenes( project._root );
@@ -741,6 +758,11 @@ namespace Divide
             REQUIRE( noXml != nullptr );
             CHECK_FALSE( noXml->_launchable );
             CHECK( noXml->_issue.find( "NoXml.xml" ) != std::string::npos );
+
+            const SceneCandidate* unfinished = Find( discovery, "Unfinished" );
+            REQUIRE( unfinished != nullptr );
+            CHECK_FALSE( unfinished->_launchable );
+            CHECK( unfinished->_issue.find( "Unfinished.xml" ) != std::string::npos );
         }
         SECTION( "launch dispatch rejects a scene whose XML was removed after discovery" )
         {

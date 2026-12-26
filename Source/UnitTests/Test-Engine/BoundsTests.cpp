@@ -796,6 +796,26 @@ namespace Divide
         CHECK_FALSE( offset.containsBoundingBox( BoundingBox{ float3{ -1.f, -1.f, -1.f }, float3{ 1.f, 1.f, 1.f } } ) );
     }
 
+    TEST_CASE( "Previous bounds keep the place that was last reported", "[bounds][bounding_sphere]" )
+    {
+        PreviousBounds previous{};
+        CHECK_FALSE( previous.take().has_value() );
+
+        // Two changes before anyone reports them: the node was last reported at the first place
+        previous.record( BoundingSphere{ float3{ 1.f, 0.f, 0.f }, 1.f } );
+        previous.record( BoundingSphere{ float3{ 2.f, 0.f, 0.f }, 1.f } );
+
+        const std::optional<BoundingSphere> reported = previous.take();
+        REQUIRE( reported.has_value() );
+        CHECK( reported->_sphere.center.x == 1.f );
+        CHECK_FALSE( previous.take().has_value() );
+
+        previous.record( BoundingSphere{ float3{ 3.f, 0.f, 0.f }, 1.f } );
+        const std::optional<BoundingSphere> next = previous.take();
+        REQUIRE( next.has_value() );
+        CHECK( next->_sphere.center.x == 3.f );
+    }
+
     TEST_CASE( "Bounding sphere squared surface distance is clamped inside the sphere", "[bounds][bounding_sphere]" )
     {
         const BoundingSphere sphere{ float3{ 0.f, 0.f, 0.f }, 3.f };
