@@ -155,6 +155,7 @@ namespace Divide
             }
 
             [[nodiscard]] size_t cachedCount() const noexcept { return _componentCache.size(); }
+            [[nodiscard]] I32 cachedValue( const size_t idx ) const { return _componentCache[idx]->_value; }
             void refresh() { refreshComponentCache(); }
         };
     }
@@ -174,6 +175,44 @@ namespace Divide
 
         system.refresh();
         CHECK( system.cachedCount() == 0u );
+    }
+
+    TEST_CASE( "A system finds every component left after most of them are removed", "[ecs]" )
+    {
+        static constexpr I32 COUNT    = 4 * COMPONENT_T_CHUNK_SIZE;
+        const I32            keepFrom = GENERATE( 0, COUNT / 2, COUNT - 2, COUNT );
+
+        ECS::ECSEngine engine;
+        CacheProbeSystem system( engine );
+        vector<ECS::EntityId> entities;
+        for ( I32 i = 0; i < COUNT; ++i )
+        {
+            entities.push_back( engine.GetEntityManager()->CreateEntity<ComponentTestEntity>() );
+            engine.GetComponentManager()->AddComponent<ConstructionProbeComponent>( entities.back(), i );
+        }
+
+        vector<I32> kept;
+        for ( I32 i = 0; i < COUNT; ++i )
+        {
+            if ( i == keepFrom || i == keepFrom + 1 )
+            {
+                kept.push_back( i );
+            }
+            else
+            {
+                engine.GetComponentManager()->RemoveComponent<ConstructionProbeComponent>( entities[i] );
+            }
+        }
+
+        system.refresh();
+        REQUIRE( system.cachedCount() == kept.size() );
+        vector<I32> found;
+        for ( size_t i = 0u; i < system.cachedCount(); ++i )
+        {
+            found.push_back( system.cachedValue( i ) );
+        }
+        std::ranges::sort( found );
+        CHECK( found == kept );
     }
 
     // A loading scene and the active scene each own an engine; neither one's frame start may hide a change from the other

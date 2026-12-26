@@ -89,6 +89,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_RW(F32, foamWidth, 0.5f);
     /// 0 disables the foam
     PROPERTY_RW(F32, foamIntensity, 0.5f);
+    PROPERTY_RW(F32, waveHeightScale, 0.5f); ///< 1 matches the slopes of the wave normal map, 0 keeps the surface flat
     PROPERTY_RW(float2, noiseTile);
     PROPERTY_RW(float2, noiseFactor);
     PROPERTY_RW(float2, fogStartEnd);
