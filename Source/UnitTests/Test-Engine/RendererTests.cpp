@@ -3763,6 +3763,31 @@ namespace Divide
         CHECK( join.commands().size() == 1u );
     }
 
+    TEST_CASE( "A compute region or its join inside a render pass is an error", "[renderer][command_buffer][async_compute]" )
+    {
+        const bool isJoin = GENERATE( false, true );
+        CAPTURE( isJoin );
+        GFX::CommandBuffer commands;
+        const auto record = [&]()
+        {
+            if ( isJoin )
+            {
+                GFX::EnqueueCommand<GFX::WaitAsyncComputeCommand>( commands );
+            }
+            else
+            {
+                GFX::EnqueueCommand<GFX::BeginAsyncComputeCommand>( commands );
+                GFX::EnqueueCommand<GFX::EndAsyncComputeCommand>( commands );
+            }
+        };
+        record();
+        CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+        GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( commands );
+        record();
+        GFX::EnqueueCommand<GFX::EndRenderPassCommand>( commands );
+        CHECK( std::get<0>( commands.validate() ) == (Config::ENABLE_GPU_VALIDATION ? GFX::ErrorType::MISSING_END_RENDER_PASS : GFX::ErrorType::NONE) );
+    }
+
     TEST_CASE( "Command chunks preserve addresses across growth and cross-thread adoption", "[renderer][command_buffer]" )
     {
         GFX::CommandBuffer source;
