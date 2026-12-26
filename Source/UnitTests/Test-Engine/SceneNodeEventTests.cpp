@@ -1254,6 +1254,7 @@ namespace Divide
             SECTION( "Spawned by gameplay" )
             {
                 addModel( false );
+                CHECK( graph.findNode( "Model_0" )->simulationSpawned() );
                 graph.restoreSimulationNodes();
                 CHECK( graph.findNode( "Model" ) == nullptr );
                 CHECK( graph.findNode( "Model_0" ) == nullptr );
