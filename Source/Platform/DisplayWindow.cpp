@@ -477,6 +477,7 @@ void DisplayWindow::decorated(const bool state) noexcept {
     SDL_SetWindowBordered(_sdlWindow, state);
 
     state ? _flags |= to_base( WindowFlags::DECORATED ) : _flags &= ~to_base( WindowFlags::DECORATED );
+    updateDrawableSize();
 }
 
 bool DisplayWindow::customChrome(const bool state) noexcept

@@ -311,6 +311,47 @@ public:
         state._stencilPassOp = StencilOperation::KEEP;
     }
 
+    [[nodiscard]] static constexpr U32 HighlightChannelBits( const U8 channel ) noexcept
+    {
+        return to_U32( channel ) << Config::Stencil::HIGHLIGHT_CHANNEL_SHIFT;
+    }
+
+    static constexpr void ConfigureHighlightMark( RenderStateBlock& state, const U8 channel ) noexcept
+    {
+        state._colourWrite = P32_FLAGS_FALSE;
+        state._depthTestEnabled = false;
+        state._depthWriteEnabled = false;
+        state._stencilEnabled = true;
+        state._stencilFunc = ComparisonFunction::GEQUAL;
+        state._stencilRef = HighlightChannelBits( channel );
+        state._stencilMask = Config::Stencil::HIGHLIGHT_CHANNEL_MASK;
+        state._stencilWriteMask = Config::Stencil::HIGHLIGHT_CHANNEL_MASK | Config::Stencil::OIT_COVERAGE_BIT;
+        state._stencilFailOp = StencilOperation::KEEP;
+        state._stencilZFailOp = StencilOperation::KEEP;
+        state._stencilPassOp = StencilOperation::REPLACE;
+    }
+
+    static constexpr void ConfigureHighlightOutline( RenderStateBlock& state, const U8 channel ) noexcept
+    {
+        ConfigureHighlightMark( state, channel );
+        state._stencilFunc = ComparisonFunction::GREATER;
+        state._stencilRef = HighlightChannelBits( channel ) | Config::Stencil::OIT_COVERAGE_BIT;
+    }
+
+    static constexpr void ConfigureHighlightFill( RenderStateBlock& state, const U8 channel ) noexcept
+    {
+        state._depthTestEnabled = false;
+        state._depthWriteEnabled = false;
+        state._stencilEnabled = true;
+        state._stencilFunc = ComparisonFunction::EQUAL;
+        state._stencilRef = HighlightChannelBits( channel ) | Config::Stencil::OIT_COVERAGE_BIT;
+        state._stencilMask = Config::Stencil::HIGHLIGHT_CHANNEL_MASK | Config::Stencil::OIT_COVERAGE_BIT;
+        state._stencilWriteMask = 0u;
+        state._stencilFailOp = StencilOperation::KEEP;
+        state._stencilZFailOp = StencilOperation::KEEP;
+        state._stencilPassOp = StencilOperation::KEEP;
+    }
+
     [[nodiscard]] static constexpr bool UsesScreenSpaceReflections( const RenderStage stage, const bool enabled ) noexcept
     {
         return stage == RenderStage::DISPLAY && enabled;
@@ -352,7 +393,8 @@ public:
     }
     static void PostInit(GFXDevice& context,
                          const OITCompositionShaders& OITShaders,
-                         Handle<ShaderProgram> ResolveGBufferShaderMS);
+                         Handle<ShaderProgram> ResolveGBufferShaderMS,
+                         Handle<ShaderProgram> HighlightFillShader);
 
     static void ResizeGPUBuffers(GFXDevice& context, size_t indirectionCount, size_t transformCount, size_t materialCount, U16 ringLength);
     static void FlushBuffersToGPU(GFX::MemoryBarrierCommand& memCmdInOut);
@@ -420,6 +462,12 @@ private:
                   GFX::CommandBuffer& bufferInOut,
                   GFX::MemoryBarrierCommand& memCmdInOut );
 
+    void highlightPass(const RenderPassParams& params,
+                       const CameraSnapshot& cameraSnapshot,
+                       const RenderTarget& target,
+                       GFX::CommandBuffer& bufferInOut,
+                       GFX::MemoryBarrierCommand& memCmdInOut);
+
     void prepareRenderQueues(const RenderPassParams& params,
                              const CameraSnapshot& cameraSnapshot,
                              RenderBinContent content,
@@ -486,6 +534,8 @@ private:
     RenderQueue_uptr _renderQueue{nullptr};
     LightDataBinding _lightDataBinding{};
     UniformDataSnapshots _occlusionSnapshots;
+    /// Recorded draws read these copies of their packages' uniforms, which later player passes prepare again
+    UniformDataSnapshots _drawSnapshots;
     RenderBin::SortedQueues _sortedQueues{};
     DrawCommandContainer _drawCommands{};
     RenderQueuePackages _renderQueuePackages{};
@@ -493,6 +543,16 @@ private:
     vector<RenderPackage*> _preparedPackages{};
     vector<BufferLocks> _partitionBufferLocks{};
     BufferLocks _computeBatchRanges{};
+
+    struct HighlightDraw
+    {
+        RenderingComponent* _rComp{ nullptr };
+        RenderPackage* _pkg{ nullptr };
+        const Pipeline* _markPipeline{ nullptr };
+        const Pipeline* _outlinePipeline{ nullptr };
+        bool _usesMainPass{ false };
+    };
+    vector<HighlightDraw> _highlightDraws{};
 
     struct InstanceCountPatch
     {
@@ -531,6 +591,7 @@ private:
 
     static std::array<Pipeline*, to_base( OITCompositionVariant::COUNT )> s_OITCompositionPipelines;
     static Pipeline* s_ResolveGBufferPipeline;
+    static std::array<Pipeline*, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> s_HighlightFillPipelines;
 };
 
 FWD_DECLARE_MANAGED_CLASS(RenderPassExecutor);

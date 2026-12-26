@@ -173,48 +173,33 @@
             </UNIT1>
         </texture>
         <SamplerDescriptors>
-            <State index="1">
-                <Sampler>
-                    <Filter min="LINEAR" mag="LINEAR" sampling="NONE"/>
-                    <Map U="CLAMP_TO_EDGE" V="CLAMP_TO_EDGE" W="CLAMP_TO_EDGE"/>
-                    <useRefCompare>false</useRefCompare>
-                    <comparisonFunction>LEQUAL</comparisonFunction>
-                    <anisotropy>0</anisotropy>
-                    <minLOD>-1000</minLOD>
-                    <maxLOD>1000</maxLOD>
-                    <biasLOD>0</biasLOD>
-                    <customBorderColour r="0" g="0" b="0" a="255"/>
-                </Sampler>
+            <Sampler index="1">
+                <Filter min="LINEAR" mag="LINEAR" sampling="NONE"/>
+                <Map U="CLAMP_TO_EDGE" V="CLAMP_TO_EDGE" W="CLAMP_TO_EDGE"/>
+                <anisotropy>0</anisotropy>
+                <minLOD>-1000</minLOD>
+                <maxLOD>1000</maxLOD>
+                <biasLOD>0</biasLOD>
                 <borderColour>TRANSPARENT_BLACK_INT</borderColour>
-            </State>
-            <State index="2">
-                <Sampler>
-                    <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR"/>
-                    <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
-                    <useRefCompare>false</useRefCompare>
-                    <comparisonFunction>LEQUAL</comparisonFunction>
-                    <anisotropy>8</anisotropy>
-                    <minLOD>-1000</minLOD>
-                    <maxLOD>1000</maxLOD>
-                    <biasLOD>0</biasLOD>
-                    <customBorderColour r="0" g="0" b="0" a="255"/>
-                </Sampler>
+            </Sampler>
+            <Sampler index="2">
+                <Filter min="LINEAR" mag="LINEAR" sampling="LINEAR"/>
+                <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
+                <anisotropy>8</anisotropy>
+                <minLOD>-1000</minLOD>
+                <maxLOD>1000</maxLOD>
+                <biasLOD>0</biasLOD>
                 <borderColour>TRANSPARENT_BLACK_INT</borderColour>
-            </State>
-            <State index="3">
-                <Sampler>
-                    <Filter min="LINEAR" mag="LINEAR" sampling="NONE"/>
-                    <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
-                    <useRefCompare>false</useRefCompare>
-                    <comparisonFunction>LEQUAL</comparisonFunction>
-                    <anisotropy>0</anisotropy>
-                    <minLOD>-1000</minLOD>
-                    <maxLOD>1000</maxLOD>
-                    <biasLOD>0</biasLOD>
-                    <customBorderColour r="0" g="0" b="0" a="255"/>
-                </Sampler>
+            </Sampler>
+            <Sampler index="3">
+                <Filter min="LINEAR" mag="LINEAR" sampling="NONE"/>
+                <Map U="REPEAT" V="REPEAT" W="REPEAT"/>
+                <anisotropy>0</anisotropy>
+                <minLOD>-1000</minLOD>
+                <maxLOD>1000</maxLOD>
+                <biasLOD>0</biasLOD>
                 <borderColour>TRANSPARENT_BLACK_INT</borderColour>
-            </State>
+            </Sampler>
         </SamplerDescriptors>
     </Material>
     <Lock__LoD__Level>0</Lock__LoD__Level>
