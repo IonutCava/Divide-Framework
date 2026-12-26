@@ -311,6 +311,9 @@ protected:
     /// Copies the most recent resolved set of pass timestamps, in milliseconds relative to the first one, and the frame number they were written in.
     /// Call before any writePassTimestamp() in the frame. Returns the number of timestamps copied (0 if unavailable).
     [[nodiscard]] virtual U32 readPassTimestamps( [[maybe_unused]] std::span<F32> outMS, [[maybe_unused]] U64& frameNumberOut ) { return 0u; }
+    /// Returns when the GPU finished the main window's most recently resolved frame, on the SDL_GetTicksNS() clock, and that frame's number.
+    /// Call after readPassTimestamps(). Returns zero if unavailable.
+    [[nodiscard]] virtual U64 readFrameFinishedNS( [[maybe_unused]] U64& frameNumberOut ) { return 0u; }
 
     virtual bool setViewportInternal(const Rect<I32>& newViewport) = 0;
     virtual bool setScissorInternal(const Rect<I32>& newScissor) = 0;

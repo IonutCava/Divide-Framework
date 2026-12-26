@@ -1645,6 +1645,7 @@ namespace Divide
     void GFXDevice::drawToWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
+        const Time::ScopedMainThreadPhase gpuWaitPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::GPU_WAIT };
         if ( !_api->drawToWindow( window ) && RenderSmokeTest::FixedCaptureStepRequested() && window.getGUID() == context().mainWindow().getGUID() )
         {
             RenderSmokeTest::SkipCaptureFrame();
@@ -1677,6 +1678,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        const Time::ScopedMainThreadPhase translationPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::TRANSLATION };
         const bool canFlush = _api->prepareFlushWindow( window );
         if ( canFlush )
         {
@@ -1707,6 +1709,12 @@ namespace Divide
                     }
                     passNames._frameNumber = FrameCount();
                     passNames._count = 0u;
+
+                    U64 finishedFrame = 0u;
+                    if ( const U64 finishedNS = _api->readFrameFinishedNS( finishedFrame ); finishedNS != 0u )
+                    {
+                        context().kernel().mainThreadTimings().gpuFinished( finishedFrame, finishedNS );
+                    }
                 }
                 _gpuScopeNames = timePasses ? &passNames : nullptr;
                 _gpuScopeTimingActive = timePasses && queryGPUScopeTimings();
@@ -1761,6 +1769,7 @@ namespace Divide
                 _api->writePassTimestamp( passNames._count );
             }
         }
+        const Time::ScopedMainThreadPhase presentPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::PRESENT };
         return executed && _api->flushWindow( window );
     }
 
@@ -1841,6 +1850,7 @@ namespace Divide
             _queuedMaterialDebugFlag.reset();
         }
 
+        const Time::ScopedMainThreadPhase gpuWaitPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::GPU_WAIT };
         if ( _api->frameStarted() )
         {
             if ( !_uniformUploadArena->beginFrame( FrameCount() ) )

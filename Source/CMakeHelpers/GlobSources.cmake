@@ -138,6 +138,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Time/Headers/ApplicationTimer.inl
                          Core/Time/Headers/FrameRateHandler.h
                          Core/Time/Headers/FrameRateHandler.inl
+                         Core/Time/Headers/MainThreadTimings.h
                          Core/Time/Headers/ProfileTimer.h
                          Core/Time/Headers/ProfileTimer.inl
 )
@@ -178,6 +179,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Resources/ResourceCache.cpp
                  Core/Time/ApplicationTimer.cpp
                  Core/Time/FrameRateHandler.cpp
+                 Core/Time/MainThreadTimings.cpp
                  Core/Time/ProfileTimer.cpp
 )
 
@@ -662,6 +664,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/ResourceBindingMetrics.h
                              Platform/Video/Headers/DrawBatchingMetrics.h
                              Platform/Video/Headers/ResolvedBindingCache.h
+                             Platform/Video/Headers/GPUClock.h
                              Platform/Video/Headers/GPUCompletionGuard.h
                              Platform/Video/Headers/LockManager.h
                              Platform/Video/Headers/Pipeline.h
@@ -1043,6 +1046,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
+                        UnitTests/Test-Engine/MainThreadTimingsTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/GLTFSampleAssetTests.cpp

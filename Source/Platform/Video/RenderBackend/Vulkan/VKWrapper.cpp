@@ -5008,6 +5008,16 @@ namespace Divide
         return 0u;
     }
 
+    U64 VK_API::readFrameFinishedNS( U64& frameNumberOut )
+    {
+        VKPerWindowState* activeWindow = GetStateTracker()._activeWindow;
+        if ( activeWindow != nullptr && activeWindow->_swapChain != nullptr )
+        {
+            return activeWindow->_swapChain->readFrameFinishedNS( frameNumberOut );
+        }
+        return 0u;
+    }
+
     bool VK_API::setViewportInternal( const Rect<I32>& newViewport ) noexcept
     {
         return setViewportInternal( newViewport, GetCurrentCommandBuffer() );

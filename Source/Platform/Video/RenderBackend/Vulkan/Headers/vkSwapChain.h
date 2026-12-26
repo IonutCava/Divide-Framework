@@ -34,6 +34,7 @@
 #define DVD_VK_SWAP_CHAIN_H_
 
 #include "vkResources.h"
+#include "Platform/Video/Headers/GPUClock.h"
 
 namespace Divide {
     class DisplayWindow;
@@ -228,6 +229,8 @@ namespace Divide {
         void writePassTimestamp( U32 index ) noexcept;
         /// Pass timestamps resolved when the current slot was last waited on (ms relative to the first pass timestamp).
         [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) const noexcept;
+        /// CPU time at which the GPU finished the frame resolved when the current slot was last waited on. Zero if unknown.
+        [[nodiscard]] U64 readFrameFinishedNS( U64& frameNumberOut ) noexcept;
 
         [[nodiscard]] static constexpr F32 TimestampDeltaMS( const U64 begin, const U64 end, const U32 validBits, const F32 periodNS ) noexcept
         {
@@ -264,11 +267,16 @@ namespace Divide {
         bool _currentImageRenderedThisFrame{ false };
         vector<VkSemaphore> _renderSemaphores;
         U32 _swapchainImageIndex{ 0u };
+        static_assert( Config::Profile::INPUT_AGE_TRACKED_FRAMES > Config::MAX_FRAMES_IN_FLIGHT );
+        GPUClock _gpuClock{};
+        /// End timestamp of _lastPassTimestampFrame. Valid while _lastFrameEndResolved is set.
+        U64 _lastFrameEndTicks{ 0u };
         U32 _timestampValidBits{ 0u };
         F32 _timestampPeriodNS{ 0.f };
         PresentModeReport _lastPresentModeReport{};
         U32 _lastPassTimestampCount{ 0u };
         U64 _lastPassTimestampFrame{ 0u };
+        bool _lastFrameEndResolved{ false };
         std::array<F32, GPU_PASS_TIMESTAMP_CAPACITY> _lastPassTimestampsMS{};
     };
 

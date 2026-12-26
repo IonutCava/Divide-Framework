@@ -355,6 +355,7 @@ void Kernel::updateLoopTiming()
 void Kernel::onLoop()
 {
     const U64 frameStartNS = SDL_GetTicksNS();
+    _mainThreadTimings.beginFrame( frameStartNS );
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     Warmup::GetCounters().frameStarted( to_U64( Time::App::ElapsedMicroseconds() ) );
@@ -678,6 +679,7 @@ void Kernel::onLoop()
         const U64 elapsedNS = SDL_GetTicksNS() - frameStartNS;
         if ( elapsedNS < targetNS )
         {
+            const Time::ScopedMainThreadPhase phase{ _mainThreadTimings, Time::MainThreadPhase::FRAME_LIMIT };
             SDL_DelayPrecise( targetNS - elapsedNS );
         }
     }
@@ -694,6 +696,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
     Time::ScopedTimer timer(_appScenePass);
     {
+        const Time::ScopedMainThreadPhase cameraPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
         Time::ScopedTimer timer2(_cameraMgrTimer);
         // Update cameras. Always use app timing as pausing time would freeze the cameras in place
         // ToDo: add a speed slider in the editor -Ionut
@@ -708,9 +711,12 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         idle(false, 0u, evt._time._app._deltaTimeUS );
         // Nothing is drawn while minimised: wait for the next window event instead of spinning the loop
         SDLEventManager::waitForEvents( Config::Window::MINIMIZED_EVENT_WAIT_MS );
+        // The events arrived while waiting
+        _mainThreadTimings.inputRead( SDL_GetTicksNS() );
         return true;
     }
 
+    const Time::ScopedMainThreadPhase simulationPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
     const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
     bool editorStepPresent = false;
     // Frame-local so freezeRendering (which skips the reset below) cannot reuse last frame's tick count for camera tracks
@@ -764,6 +770,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 {
                     PROFILE_SCOPE("Process input", Profiler::Category::IO );
+                    _mainThreadTimings.inputUsed();
                     for (U8 i = 0u; i < playerCount; ++i) {
                         PROFILE_TAG("Player index", i);
                         _projectManager->activeProject()->getActiveScene()->processInput(i, evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
@@ -798,6 +805,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 }
             }
         }
+
+        // Not while frozen: the age would only show how long the freeze lasts
+        _mainThreadTimings.frameDrawn( GFXDevice::FrameCount() );
     }
 
     if ( fixedCaptureStep && !_timingData.freezeGameTime() ) [[unlikely]]
@@ -823,6 +833,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
     GFXDevice::FrameInterpolationFactor( editorStepPresent || fixedCaptureStep ? 1.f : _timingData.alpha() );
     
     // Update windows and get input events
+    _mainThreadTimings.inputRead( SDL_GetTicksNS() );
     SDLEventManager::pollEvents();
 
     _platformContext.gui().update( evt._time._game._deltaTimeUS );
@@ -954,6 +965,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     Time::ScopedTimer time(_flushToScreenTimer);
+    const Time::ScopedMainThreadPhase recordingPhase{ _mainThreadTimings, Time::MainThreadPhase::RECORDING };
 
     {
         Time::ScopedTimer time1(_preRenderTimer);

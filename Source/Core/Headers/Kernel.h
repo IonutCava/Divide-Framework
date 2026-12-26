@@ -36,6 +36,7 @@
 #include "PlatformContext.h"
 #include "EngineCommandLine.h"
 #include "LoopTimingData.h"
+#include "Core/Time/Headers/MainThreadTimings.h"
 #include "Managers/Headers/FrameListenerManager.h"
 #include "InputConsumerLock.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
@@ -137,6 +138,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         /// Startup selects whether this session can read and write personal settings, saves and screenshots.
         PROPERTY_R( bool, userDataEnabled, false );
         PROPERTY_R(FrameStatus, frameStatus);
+        PROPERTY_R(Time::MainThreadTimings, mainThreadTimings);
         PROPERTY_R(std::unique_ptr<ProjectManager>, projectManager);
         PROPERTY_R(std::unique_ptr<RenderPassManager>, renderPassManager);
 
@@ -145,6 +147,7 @@ class Kernel final : public Input::InputAggregatorInterface,
 
         FORCE_INLINE FrameListenerManager& frameListenerMgr() noexcept { return _frameListenerMgr; }
         FORCE_INLINE PlatformContext& platformContext() noexcept { return _platformContext; }
+        FORCE_INLINE Time::MainThreadTimings& mainThreadTimings() noexcept { return _mainThreadTimings; }
 
         /// Threads each pool creates. The asset-loader pool creates its load-time count; RuntimeAssetLoaderThreadCount() of them run outside loads.
         static size_t TotalThreadCount(TaskPoolType type) noexcept;
