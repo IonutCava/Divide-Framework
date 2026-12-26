@@ -76,104 +76,84 @@ namespace Divide
             return ret;
         }
 
-        enum class CopyTextureType : U8
+        struct CopyImage
         {
-            COLOUR = 0,
-            DEPTH,
-            GENERAL
+            vkTexture::NamedVKImage _namedImage{};
+            VkImageAspectFlags _aspect{ 0u };
+            bool _is3D{ false };
+            bool _usesDepthSliceBarriers{ false };
         };
 
-        void CopyInternal( VkCommandBuffer cmdBuffer, vkTexture::NamedVKImage source, const VkImageAspectFlags sourceAspect, const CopyTextureType sourceType, vkTexture::NamedVKImage destination, const VkImageAspectFlags destinationAspect, const CopyTextureType destinationType, const CopyTexParams& params )
+        void CopyInternal( VkCommandBuffer cmdBuffer, const CopyImage& source, const CopyImage& destination, const CopyTexParams& params )
         {
             PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
+            const U32 layerCount = params._layerRange.count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : params._layerRange.count;
+            const VkImageSubresourceRange sourceRange{ source._aspect, params._sourceMipLevel, 1u, params._layerRange.offset, layerCount };
+            const VkImageSubresourceRange destinationRange{ destination._aspect, params._targetMipLevel, 1u, params._layerRange.offset, layerCount };
+
+            VkImageCopy region{};
+            region.srcSubresource = vkTexture::TransferSubresource( sourceRange, source._is3D );
+            region.dstSubresource = vkTexture::TransferSubresource( destinationRange, destination._is3D );
+            region.srcOffset      = { to_I32( params._sourceCoords.x ), to_I32( params._sourceCoords.y ), params._depthRange.offset };
+            region.dstOffset      = { to_I32( params._targetCoords.x ), to_I32( params._targetCoords.y ), 0 };
+            region.extent         = { params._dimensions.width, params._dimensions.height, params._depthRange.count };
+
+            const VkImageSubresourceRange sourceBarrier = vkTexture::CopyBarrierRange( region.srcSubresource,
+                                                                                       source._is3D,
+                                                                                       source._usesDepthSliceBarriers,
+                                                                                       to_U32( region.srcOffset.z ),
+                                                                                       region.extent.depth );
+            const VkImageSubresourceRange destinationBarrier = vkTexture::CopyBarrierRange( region.dstSubresource,
+                                                                                            destination._is3D,
+                                                                                            destination._usesDepthSliceBarriers,
+                                                                                            to_U32( region.dstOffset.z ),
+                                                                                            region.extent.depth );
+
             VkDependencyInfo dependencyInfo = vk::dependencyInfo();
-            dependencyInfo.imageMemoryBarrierCount = 2u;
-
             std::array<VkImageMemoryBarrier2, 2> imageBarriers{};
-
-            const VkImageSubresourceRange subResourceRangeSrc = {
-                .aspectMask = sourceAspect,
-                .baseMipLevel = params._sourceMipLevel,
-                .levelCount = 1u,
-                .baseArrayLayer = params._layerRange.offset,
-                .layerCount = params._layerRange.count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : params._layerRange.count
-            };
-
-            const VkImageSubresourceRange subResourceRangeDst = {
-                .aspectMask = destinationAspect,
-                .baseMipLevel = params._targetMipLevel,
-                .levelCount = 1u,
-                .baseArrayLayer = params._layerRange.offset,
-                .layerCount = params._layerRange.count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : params._layerRange.count
-            };
+            dependencyInfo.imageMemoryBarrierCount = to_U32( imageBarriers.size() );
+            dependencyInfo.pImageMemoryBarriers   = imageBarriers.data();
 
             vkTexture::TransitionTexture(
-                sourceType == CopyTextureType::GENERAL ? vkTexture::TransitionType::SHADER_READ_WRITE_TO_COPY_READ : vkTexture::TransitionType::SHADER_READ_TO_COPY_READ,
-                subResourceRangeSrc,
-                source,
+                vkTexture::TransitionType::SHADER_READ_TO_COPY_READ,
+                sourceBarrier,
+                source._namedImage,
                 imageBarriers[0]
             );
 
             vkTexture::TransitionTexture(
-                destinationType == CopyTextureType::GENERAL ? vkTexture::TransitionType::SHADER_READ_WRITE_TO_COPY_WRITE : vkTexture::TransitionType::SHADER_READ_TO_COPY_WRITE,
-                subResourceRangeDst,
-                destination,
+                vkTexture::TransitionType::SHADER_READ_TO_COPY_WRITE,
+                destinationBarrier,
+                destination._namedImage,
                 imageBarriers[1]
             );
 
-            dependencyInfo.pImageMemoryBarriers = imageBarriers.data();
-            vkTexture::FlushPipelineBarriers(cmdBuffer, dependencyInfo);
-
-            //ToDo: z and layer range need better handling for 3D textures and cubemaps!
-            VkImageCopy region{};
-            region.srcSubresource = 
-            {
-              .aspectMask     = subResourceRangeSrc.aspectMask,
-              .mipLevel       = subResourceRangeSrc.baseMipLevel,
-              .baseArrayLayer = subResourceRangeSrc.baseArrayLayer,
-              .layerCount     = subResourceRangeSrc.layerCount
-            };
-            region.srcOffset.x = params._sourceCoords.x;
-            region.srcOffset.y = params._sourceCoords.y;
-            region.srcOffset.z = params._depthRange.offset;
-            region.dstSubresource =
-            {
-              .aspectMask = subResourceRangeDst.aspectMask,
-              .mipLevel = subResourceRangeDst.baseMipLevel,
-              .baseArrayLayer = subResourceRangeDst.baseArrayLayer,
-              .layerCount = subResourceRangeDst.layerCount
-            };
-            region.dstOffset.x = params._targetCoords.x;
-            region.dstOffset.y = params._targetCoords.y;
-            region.dstOffset.z = 0;
-            region.extent.width = params._dimensions.width;
-            region.extent.height = params._dimensions.height;
-            region.extent.depth = params._depthRange.count;
+            vkTexture::FlushPipelineBarriers( cmdBuffer, dependencyInfo );
 
             VK_PROFILE( vkCmdCopyImage, cmdBuffer,
-                                        source._image,
+                                        source._namedImage._image,
                                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                        destination._image,
+                                        destination._namedImage._image,
                                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                        1,
+                                        1u,
                                         &region );
 
             vkTexture::TransitionTexture(
-                sourceType == CopyTextureType::GENERAL ? vkTexture::TransitionType::COPY_READ_TO_SHADER_READ_WRITE : vkTexture::TransitionType::COPY_READ_TO_SHADER_READ,
-                subResourceRangeSrc,
-                source,
+                vkTexture::TransitionType::COPY_READ_TO_SHADER_READ,
+                sourceBarrier,
+                source._namedImage,
                 imageBarriers[0]
             );
+
             vkTexture::TransitionTexture(
-                sourceType == CopyTextureType::GENERAL ? vkTexture::TransitionType::COPY_WRITE_TO_SHADER_READ_WRITE : vkTexture::TransitionType::COPY_WRITE_TO_SHADER_READ,
-                subResourceRangeDst,
-                destination,
+                vkTexture::TransitionType::COPY_WRITE_TO_SHADER_READ,
+                destinationBarrier,
+                destination._namedImage,
                 imageBarriers[1]
             );
 
-            dependencyInfo.pImageMemoryBarriers = imageBarriers.data();
-            vkTexture::FlushPipelineBarriers(cmdBuffer, dependencyInfo);
+            vkTexture::FlushPipelineBarriers( cmdBuffer, dependencyInfo );
         }
     }
 
@@ -313,16 +293,12 @@ namespace Divide
             .baseArrayLayer = baseLayer,
             .layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount
         };
-        // prepareTextureData creates every 3D image 2D-array compatible
-        const bool barriersNameDepthSlices = vkType() == VK_IMAGE_TYPE_3D && VK_API::GetStateTracker().supportsMaintenance9();
+        const bool barriersNameDepthSlices = usesDepthSliceBarriers();
+        const bool is3D = vkType() == VK_IMAGE_TYPE_3D;
 
         VkImageBlit image_blit{};
-        image_blit.srcSubresource.aspectMask = GetAspectFlags( _descriptor );
-        image_blit.srcSubresource.baseArrayLayer = baseLayer;
-        image_blit.srcSubresource.layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount;
-        image_blit.dstSubresource.aspectMask = image_blit.srcSubresource.aspectMask;
-        image_blit.dstSubresource.baseArrayLayer = baseLayer;
-        image_blit.dstSubresource.layerCount = layerCount == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerCount;
+        image_blit.srcSubresource = TransferSubresource( layerRange, is3D );
+        image_blit.dstSubresource = image_blit.srcSubresource;
 
         for ( U16 m = baseLevel + 1u; m < mipCount(); ++m )
         {
@@ -335,7 +311,7 @@ namespace Divide
             image_blit.srcSubresource.mipLevel = m - 1u;
             image_blit.srcOffsets[1].x = mipWidthSrc > 1 ? mipWidthSrc : 1;
             image_blit.srcOffsets[1].y = mipHeightSrc > 1 ? mipHeightSrc : 1;
-            image_blit.srcOffsets[1].z = std::max( 1, to_I32( _depth ) >> (m - 1u) );
+            image_blit.srcOffsets[1].z = to_I32( MipDimension( _depth, m - 1u ) );
 
             // Destination
             const int32_t mipWidthDst = int32_t( _width >> m );
@@ -344,7 +320,7 @@ namespace Divide
             image_blit.dstSubresource.mipLevel = m;
             image_blit.dstOffsets[1].x = mipWidthDst > 1 ? mipWidthDst : 1;
             image_blit.dstOffsets[1].y = mipHeightDst > 1 ? mipHeightDst : 1;
-            image_blit.dstOffsets[1].z = std::max( 1, to_I32( _depth ) >> m );
+            image_blit.dstOffsets[1].z = to_I32( MipDimension( _depth, m ) );
 
             const VkImageSubresourceRange subResourceRange = MipBarrierRange( layerRange, m, barriersNameDepthSlices, _depth );
 
@@ -557,28 +533,31 @@ namespace Divide
             PROFILE_VK_EVENT_AUTO_AND_CONTEXT( cmdBuffer );
 
             const bool is3D = Is3DTexture( _descriptor._texType );
-            const VkImageSubresourceRange region
+            const VkImageSubresourceRange layers
             {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .baseMipLevel = targetMip,
-                .levelCount = 1u,
-                .baseArrayLayer = is3D ? 0u : U32( offset.z ),
-                .layerCount = is3D ? 1u : U32( dimensions.z )
+                .aspectMask     = VK_IMAGE_ASPECT_COLOR_BIT,
+                .baseMipLevel   = targetMip,
+                .levelCount     = 1u,
+                .baseArrayLayer = offset.z,
+                .layerCount     = dimensions.z
             };
-            const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
-            FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_COPY_WRITE, region, namedImage );
 
             VkBufferImageCopy copyRegion{};
-            copyRegion.imageSubresource.aspectMask = region.aspectMask;
-            copyRegion.imageSubresource.mipLevel = targetMip;
-            copyRegion.imageSubresource.baseArrayLayer = region.baseArrayLayer;
-            copyRegion.imageSubresource.layerCount = region.layerCount;
-            copyRegion.imageOffset = { I32( offset.x ), I32( offset.y ), is3D ? I32( offset.z ) : 0 };
-            copyRegion.imageExtent = { U32( dimensions.x ), U32( dimensions.y ), is3D ? U32( dimensions.z ) : 1u };
+            copyRegion.imageSubresource = TransferSubresource( layers, is3D );
+            copyRegion.imageOffset      = { to_I32( offset.x ), to_I32( offset.y ), is3D ? to_I32( offset.z ) : 0 };
+            copyRegion.imageExtent      = { dimensions.x, dimensions.y, is3D ? to_U32( dimensions.z ) : 1u };
+
+            const VkImageSubresourceRange barrierRange = CopyBarrierRange( copyRegion.imageSubresource,
+                                                                          is3D,
+                                                                          usesDepthSliceBarriers(),
+                                                                          offset.z,
+                                                                          dimensions.z );
+            const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), false };
+            FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_COPY_WRITE, barrierRange, namedImage );
             VK_PROFILE( vkCmdCopyBufferToImage, cmdBuffer, stagingBuffer->_buffer, _image->_image,
                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &copyRegion );
 
-            FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_WRITE_TO_SHADER_READ, region, namedImage );
+            FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_WRITE_TO_SHADER_READ, barrierRange, namedImage );
         }, "vkTexture::replaceData" );
     }
 
@@ -1191,24 +1170,21 @@ namespace Divide
 
         const NamedVKImage namedImage{ image()->_image, resourceName().c_str(), HasUsageFlagSet(descriptor(), ImageUsage::RT_RESOLVE_TARGET) };
 
-        VkImageSubresourceRange range;
-        range.aspectMask = GetAspectFlags( _descriptor );
-        range.baseArrayLayer = layerRange._offset;
-        range.layerCount = layerRange._count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerRange._count;
-
-        if (mipLevel == ALL_MIPS)
+        DIVIDE_ASSERT( mipLevel == ALL_MIPS || mipLevel < mipCount() );
+        const VkImageSubresourceRange clearRange
         {
-            range.baseMipLevel = 0u;
-            range.levelCount = VK_REMAINING_MIP_LEVELS;
-        }
-        else
-        {
-            DIVIDE_ASSERT(mipLevel < mipCount());
-            range.baseMipLevel = mipLevel;
-            range.levelCount = 1u;
-        }
+            .aspectMask     = GetAspectFlags( _descriptor ),
+            .baseMipLevel   = mipLevel == ALL_MIPS ? 0u : to_U32( mipLevel ),
+            .levelCount     = mipLevel == ALL_MIPS ? VK_REMAINING_MIP_LEVELS : 1u,
+            .baseArrayLayer = layerRange._offset,
+            .layerCount     = layerRange._count == ALL_LAYERS ? VK_REMAINING_ARRAY_LAYERS : layerRange._count
+        };
+        const VkImageSubresourceRange barrierRange = ClearBarrierRange( clearRange,
+                                                                        vkType() == VK_IMAGE_TYPE_3D,
+                                                                        usesDepthSliceBarriers(),
+                                                                        _depth );
 
-        FlushPipelineBarrier(cmdBuffer, TransitionType::SHADER_READ_TO_BLIT_WRITE, range, namedImage );
+        FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_BLIT_WRITE, barrierRange, namedImage );
 
         if ( IsDepthTexture( _descriptor._packing ) )
         {
@@ -1217,7 +1193,7 @@ namespace Divide
                 .stencil = to_U32(clearColour.g)
             };
 
-            VK_PROFILE( vkCmdClearDepthStencilImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &range);
+            VK_PROFILE( vkCmdClearDepthStencilImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1u, &clearRange );
         }
         else
         {
@@ -1226,10 +1202,10 @@ namespace Divide
                 .uint32 = {clearColour.r,clearColour.g,clearColour.b,clearColour.a}
             };
 
-            VK_PROFILE( vkCmdClearColorImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1, &range);
+            VK_PROFILE( vkCmdClearColorImage, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &clearValue, 1u, &clearRange );
         }
 
-        FlushPipelineBarrier(cmdBuffer, TransitionType::BLIT_WRITE_TO_SHADER_READ, range, namedImage );
+        FlushPipelineBarrier( cmdBuffer, TransitionType::BLIT_WRITE_TO_SHADER_READ, barrierRange, namedImage );
     }
 
     VKSmokeReadback::~VKSmokeReadback() = default;
@@ -1449,21 +1425,19 @@ namespace Divide
         const size_t byteCount = to_size( layoutOut._width ) * layoutOut._height * _descriptor._layerCount * layoutOut._bpp;
         VMABuffer_uptr staging = VKUtil::createStagingBuffer( byteCount, "STAGING_BUFFER_READ_TEXTURE", true );
 
-        const VkImageSubresourceRange range
-        {
-            .aspectMask = GetAspectFlags( _descriptor ),
-            .baseMipLevel = mipLevel,
-            .levelCount = 1u,
-            .baseArrayLayer = 0u,
-            .layerCount = _descriptor._layerCount
-        };
+        VkBufferImageCopy copyRegion{};
+        copyRegion.imageSubresource = { GetAspectFlags( _descriptor ), mipLevel, 0u, _descriptor._layerCount };
+        copyRegion.imageExtent = { layoutOut._width, layoutOut._height, 1u };
+
+        const VkImageSubresourceRange range = CopyBarrierRange( copyRegion.imageSubresource,
+                                                                vkType() == VK_IMAGE_TYPE_3D,
+                                                                usesDepthSliceBarriers(),
+                                                                to_U32( copyRegion.imageOffset.z ),
+                                                                copyRegion.imageExtent.depth );
         const NamedVKImage source{ _image->_image, resourceName().c_str(), HasUsageFlagSet( _descriptor, ImageUsage::RT_RESOLVE_TARGET ) };
 
         FlushPipelineBarrier( cmdBuffer, TransitionType::SHADER_READ_TO_COPY_READ, range, source );
 
-        VkBufferImageCopy copyRegion{};
-        copyRegion.imageSubresource = { range.aspectMask, range.baseMipLevel, range.baseArrayLayer, range.layerCount };
-        copyRegion.imageExtent = { layoutOut._width, layoutOut._height, 1u };
         VK_PROFILE( vkCmdCopyImageToBuffer, cmdBuffer, _image->_image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, staging->_buffer, 1u, &copyRegion );
 
         FlushPipelineBarrier( cmdBuffer, TransitionType::COPY_READ_TO_SHADER_READ, range, source );
@@ -1493,6 +1467,12 @@ namespace Divide
         LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
         VK_CHECK( vmaInvalidateAllocation( *VK_API::GetStateTracker()._allocatorInstance._allocator, staging._allocation, 0u, byteCount ) );
         std::memcpy( dataInOut._data.data(), staging._allocInfo.pMappedData, byteCount );
+    }
+
+    bool vkTexture::usesDepthSliceBarriers() const noexcept
+    {
+        // prepareTextureData creates every 3D image 2D-array compatible.
+        return vkType() == VK_IMAGE_TYPE_3D && VK_API::GetStateTracker().supportsMaintenance9();
     }
 
     VkImageSubresourceRange vkTexture::GetViewSubresourceRange( const TextureType targetType, const ImageSubRange& range,
@@ -1575,7 +1555,7 @@ namespace Divide
         DIVIDE_ASSERT( srcType != TextureType::COUNT && dstType != TextureType::COUNT );
 
         U32 layerOffset = params._layerRange.offset;
-        U32 layerCount = params._layerRange.count == ALL_LAYERS ? source->_depth : params._layerRange.count;
+        U32 layerCount  = params._layerRange.count == ALL_LAYERS ? source->_depth : params._layerRange.count;
         if ( IsCubeTexture( srcType ) )
         {
             layerOffset *= 6;
@@ -1585,14 +1565,23 @@ namespace Divide
 
         if ( srcType != TextureType::COUNT && dstType != TextureType::COUNT )
         {
-            CopyInternal( cmdBuffer, 
-                          { source->_image->_image, source->resourceName().c_str(), HasUsageFlagSet(source->descriptor(), ImageUsage::RT_RESOLVE_TARGET) },
-                          GetAspectFlags( source->_descriptor ),
-                          IsDepthTexture( source->_descriptor._packing ) ? CopyTextureType::DEPTH : CopyTextureType::COLOUR,
-                          { destination->_image->_image, destination->resourceName().c_str(), HasUsageFlagSet(destination->descriptor(), ImageUsage::RT_RESOLVE_TARGET) },
-                          GetAspectFlags( destination->_descriptor ),
-                          IsDepthTexture( destination->_descriptor._packing ) ? CopyTextureType::DEPTH : CopyTextureType::COLOUR,
-                          params );
+            const CopyImage sourceImage
+            {
+                ._namedImage             = { source->_image->_image, source->resourceName().c_str(),
+                                             HasUsageFlagSet( source->descriptor(), ImageUsage::RT_RESOLVE_TARGET ) },
+                ._aspect                 = GetAspectFlags( source->_descriptor ),
+                ._is3D                   = Is3DTexture( srcType ),
+                ._usesDepthSliceBarriers = source->usesDepthSliceBarriers()
+            };
+            const CopyImage destinationImage
+            {
+                ._namedImage             = { destination->_image->_image, destination->resourceName().c_str(),
+                                             HasUsageFlagSet( destination->descriptor(), ImageUsage::RT_RESOLVE_TARGET ) },
+                ._aspect                 = GetAspectFlags( destination->_descriptor ),
+                ._is3D                   = Is3DTexture( dstType ),
+                ._usesDepthSliceBarriers = destination->usesDepthSliceBarriers()
+            };
+            CopyInternal( cmdBuffer, sourceImage, destinationImage, params );
         }
     }
 
