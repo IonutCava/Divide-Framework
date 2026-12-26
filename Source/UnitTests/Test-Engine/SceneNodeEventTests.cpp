@@ -9,6 +9,8 @@
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneNodeEventQueue.h"
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
@@ -57,6 +59,18 @@ namespace Divide
             static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
             static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
             [[nodiscard]] static size_t WaterBodyCount( const Scene& scene ) { return scene._waterBodySlots.size(); }
+        };
+
+        class MeshTestAccess
+        {
+          public:
+            /// A loaded model with one part and no geometry
+            static void SetPart( Divide::Mesh& mesh, const Handle<SubMesh> part )
+            {
+                mesh.addSubMesh( part, 0u );
+                mesh.setNodeData( { ._meshIndices = { 0u } } );
+                mesh.setState( ResourceState::RES_LOADED );
+            }
         };
     }
 
@@ -352,6 +366,78 @@ namespace Divide
         {
             CHECK(count == 1u);
         }
+    }
+
+    TEST_CASE( "Scene node event queues ask for one drain however many events arrive", "[scene_graph]" )
+    {
+        SceneNodeEventQueue queue;
+        queue.push( MakeEvent( 0u ) );
+        CHECK( queue.requestDrain() );
+        queue.push( MakeEvent( 1u ) );
+        CHECK_FALSE( queue.requestDrain() );
+
+        // An event sent while the queue is draining waits for the next drain, so it has to ask for one.
+        U32 received = 0u;
+        U32 requests = 0u;
+        queue.drain( [&]( const ECS::CustomEvent& )
+        {
+            ++received;
+            queue.push( MakeEvent( 2u ) );
+            requests += queue.requestDrain() ? 1u : 0u;
+        } );
+        CHECK( received == 2u );
+        CHECK( requests == 1u );
+
+        queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+        CHECK( received == 4u );
+        CHECK( queue.requestDrain() );
+    }
+
+    TEST_CASE( "Scene node events are never left behind without a drain request", "[scene_graph][threading]" )
+    {
+        SceneNodeEventQueue queue;
+        constexpr U32 producerCount = 4u;
+        constexpr U32 eventsPerProducer = 5000u;
+        std::atomic_uint pendingDrains{ 0u };
+        std::atomic_uint maxPendingDrains{ 0u };
+        std::atomic_uint finished{ 0u };
+        std::array<std::thread, producerCount> producers;
+        for ( std::thread& producer : producers )
+        {
+            producer = std::thread( [&]
+            {
+                for ( U32 i = 0u; i < eventsPerProducer; ++i )
+                {
+                    queue.push( MakeEvent( i ) );
+                    if ( queue.requestDrain() )
+                    {
+                        const U32 pending = pendingDrains.fetch_add( 1u ) + 1u;
+                        U32 previousMax = maxPendingDrains.load();
+                        while ( previousMax < pending && !maxPendingDrains.compare_exchange_weak( previousMax, pending ) )
+                        {
+                        }
+                    }
+                }
+                finished.fetch_add( 1u );
+            } );
+        }
+
+        // Drains only when asked to, as the scene graph does.
+        U32 received = 0u;
+        while ( finished.load() != producerCount || pendingDrains.load() > 0u )
+        {
+            if ( pendingDrains.load() > 0u )
+            {
+                pendingDrains.fetch_sub( 1u );
+                queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+            }
+        }
+        for ( std::thread& producer : producers )
+        {
+            producer.join();
+        }
+        CHECK( received == producerCount * eventsPerProducer );
+        CHECK( maxPendingDrains.load() == 1u );
     }
 
     TEST_CASE( "Scene node events ignore empty drains and keep each producer's order", "[scene_graph][threading][render_smoke]" )
@@ -1289,6 +1375,57 @@ namespace Divide
                 body->onCollisionCbk( {} );
                 graph.restoreSimulationNodes();
                 CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+            }
+        } );
+    }
+
+    TEST_CASE( "The parts of a model follow it through a simulation reset", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ModelResetTest" } };
+            Handle<SubMesh> part = CreateResource( ResourceDescriptor<SubMesh>{ "Part" } );
+            Mesh model{ ResourceDescriptor<Mesh>{ "Model" } };
+            Attorney::MeshTestAccess::SetPart( model, part );
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( part );
+            };
+
+            const auto addModel = [&graph, &model]( const bool persistOnReset )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name           = "Model";
+                descriptor._nodeHandle     = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                               ._nodePtr = &model,
+                                               ._type    = SceneNodeType::TYPE_MESH,
+                                               ._deleter = [](){} };
+                descriptor._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                descriptor._persistOnReset = persistOnReset;
+                REQUIRE( graph.getRoot()->addChildNode( descriptor ) != nullptr );
+                REQUIRE( graph.findNode( "Model_0" ) != nullptr );
+            };
+
+            scene.simulationBaseline().begin( 1u );
+            SECTION( "Added in the editor while paused" )
+            {
+                addModel( true );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) != nullptr );
+                CHECK( graph.findNode( "Model_0" ) != nullptr );
+            }
+
+            SECTION( "Spawned by gameplay" )
+            {
+                addModel( false );
+                CHECK( graph.findNode( "Model_0" )->simulationSpawned() );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) == nullptr );
+                CHECK( graph.findNode( "Model_0" ) == nullptr );
             }
         } );
     }
