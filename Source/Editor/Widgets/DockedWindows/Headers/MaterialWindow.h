@@ -30,6 +30,8 @@ namespace Divide
         MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor );
 
         void onRemoveComponent( const EditorComponent& comp ) override;
+        /// Lets go of the copied material, whose images may only live as long as the scene
+        void onUnloadScene() noexcept;
 
         /// Shows the material of the node and brings the window to the front
         void editMaterial( I64 nodeGUID );
@@ -67,8 +69,8 @@ namespace Divide
         void updateTarget();
         void showMaterial( RenderingComponent* owner );
 
-        void drawHeader( Material& material, bool playing );
-        void drawSharing( Material& material, bool playing );
+        void drawHeader( Material& material );
+        void drawSharing( Material& material );
         void drawPastePopup();
         void drawApplyPopup( const Material& material );
         void drawSurface( const Material& material );
@@ -118,6 +120,7 @@ namespace Divide
         TextureSlot _previewedImage{ TextureSlot::COUNT };
         TextureSlot _scrollToImage{ TextureSlot::COUNT };
         bool _pinned{ false };
+        bool _locked{ false }; ///< While the game runs
     };
 } //namespace Divide
 

@@ -364,6 +364,7 @@ namespace Divide
         void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
         /// Returns false if the scene was already the active one, which keeps its unsaved changes
         [[nodiscard]] bool onChangeScene( Scene* newScene );
+        void onUnloadActiveScene() noexcept;
         /// Call it after the saved state of a newly opened scene was applied
         void onSceneStateRestored( const Scene& scene );
         void onNodeReparented( const SceneGraphNode& node );
@@ -509,7 +510,8 @@ namespace Divide
         /// Return true if the specified node passed frustum culling during the main render pass
         [[nodiscard]] bool isNodeInView( const SceneGraphNode& node ) const noexcept;
 
-        [[nodiscard]] MaterialWindow& materialWindow() const;
+        /// Null until init creates the windows
+        [[nodiscard]] MaterialWindow* materialWindow() const;
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
 
@@ -822,7 +824,7 @@ namespace Divide
                 return editor.simulationBaselineActive();
             }
 
-            [[nodiscard]] static MaterialWindow& materialWindow( const Editor& editor )
+            [[nodiscard]] static MaterialWindow* materialWindow( const Editor& editor )
             {
                 return editor.materialWindow();
             }

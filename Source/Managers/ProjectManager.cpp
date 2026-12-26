@@ -442,6 +442,10 @@ namespace Divide
         DIVIDE_ASSERT( scene != nullptr );
         Attorney::ProjectManagerProject::waitForSaveTask( parent() );
 
+        if ( parent().platformContext().hasEditor() && scene == getActiveScene() )
+        {
+            parent().platformContext().editor().onUnloadActiveScene();
+        }
         parent().platformContext().gui().onUnloadScene( scene );
         Attorney::SceneProjectManager::onRemoveActive( scene );
         return Attorney::SceneProjectManager::unload( scene );

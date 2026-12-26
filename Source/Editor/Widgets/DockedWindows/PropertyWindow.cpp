@@ -1542,7 +1542,7 @@ namespace Divide
         ImGui::Text( "Material: %s", TypeUtil::ShadingModeToString( material.properties().shadingMode() ) );
         if ( ImGui::Button( ICON_FK_PAINT_BRUSH " Edit Material...", ImVec2( -FLT_MIN, 0.f ) ) )
         {
-            Attorney::EditorPropertyWindow::materialWindow( _parent ).editMaterial( nodeGUID );
+            Attorney::EditorPropertyWindow::materialWindow( _parent )->editMaterial( nodeGUID );
         }
         if ( ImGui::IsItemHovered() )
         {

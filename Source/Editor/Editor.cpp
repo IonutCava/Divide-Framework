@@ -2811,12 +2811,17 @@ namespace Divide
     bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
     {
         // Edits made while the files are written are not in them
-        const auto onFinished = [this, edits = _sceneEdits, looks = materialWindow().looksToSave(), finishCallback]( const bool saved )
+        MaterialWindow* materials = materialWindow();
+        auto looks = materials != nullptr ? materials->looksToSave() : vector<MaterialWindow::SavedLook>{};
+        const auto onFinished = [this, edits = _sceneEdits, materials, looks = MOV( looks ), finishCallback]( const bool saved )
         {
             if ( saved )
             {
                 _savedSceneEdits = std::max( _savedSceneEdits, edits );
-                materialWindow().onSceneSaved( looks );
+                if ( materials != nullptr )
+                {
+                    materials->onSceneSaved( looks );
+                }
             }
             if ( finishCallback )
             {
@@ -2892,6 +2897,14 @@ namespace Divide
     void Editor::onNodeSpatialChange([[maybe_unused]] const SceneGraphNode& node)
     {
         _gizmoSelectionRefresh.request();
+    }
+
+    void Editor::onUnloadActiveScene() noexcept
+    {
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->onUnloadScene();
+        }
     }
 
     bool Editor::onChangeScene( Scene* newScene )
@@ -3394,9 +3407,9 @@ namespace Divide
         return Attorney::ProjectManagerCameraAccessor::moveCameraToNode( _context.kernel().projectManager().get(), camera, sgn );
     }
 
-    MaterialWindow& Editor::materialWindow() const
+    MaterialWindow* Editor::materialWindow() const
     {
-        return static_cast<MaterialWindow&>( *_dockedWindows[to_base( WindowType::Material )] );
+        return static_cast<MaterialWindow*>( _dockedWindows[to_base( WindowType::Material )].get() );
     }
 
     void Editor::onRemoveComponent( const EditorComponent& comp ) const
