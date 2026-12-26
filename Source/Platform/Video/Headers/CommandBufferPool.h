@@ -58,18 +58,17 @@ class CommandBufferPool
 
  private:
     static constexpr U32 NO_FREE_SLOT = U32_MAX;
+    static constexpr U16 NOT_IN_USE   = U16_MAX; ///< Matches no 8-bit handle generation
     /// Every index a handle can hold, except for the last one, which is the invalid index
     static constexpr size_t MAX_SLOTS = INVALID_HANDLE<CommandBuffer>._index;
 
-    /// get() reads the buffer and the generation without the lock. Every write needs the lock.
+    /// get() reads _liveGeneration without the lock, then _buffer if the slot is in use. Every other access needs the lock.
     struct Slot
     {
-        /// Created when the slot is first used and kept until the pool is destroyed
-        std::atomic<CommandBuffer*> _buffer{ nullptr };
-        /// The next slot in the free list. Only used while the slot is free.
-        U32                         _nextFree{ NO_FREE_SLOT };
-        /// The generation of the slot's current handle, or of its next one while the slot is free
-        std::atomic<U8>             _generation{ 0u };
+        CommandBuffer*   _buffer{ nullptr };            ///< Created on first use, kept until the pool is destroyed
+        U32              _nextFree{ NO_FREE_SLOT };     ///< Only used while the slot is free
+        std::atomic<U16> _liveGeneration{ NOT_IN_USE }; ///< The current handle's generation, NOT_IN_USE while free
+        U8               _nextGeneration{ 0u };
     };
 
     /// Puts slots [first, last) at the front of the free list, lowest index first

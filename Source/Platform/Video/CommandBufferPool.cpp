@@ -32,7 +32,7 @@ CommandBufferPool::~CommandBufferPool()
 {
     for ( size_t i = 0u; i < _slots.size(); ++i )
     {
-        _memPool.deleteElement( _slots.find( i )->_buffer.load( std::memory_order_relaxed ) );
+        _memPool.deleteElement( _slots.find( i )->_buffer );
     }
 }
 
@@ -52,12 +52,11 @@ void CommandBufferPool::reset() noexcept
     for ( size_t i = 0u; i < _slots.size(); ++i )
     {
         Slot* slot = _slots.find( i );
-        CommandBuffer* buffer = slot->_buffer.load( std::memory_order_relaxed );
-        if ( buffer != nullptr )
+        slot->_liveGeneration.store( NOT_IN_USE, std::memory_order_relaxed );
+        if ( slot->_buffer != nullptr )
         {
-            buffer->clear();
+            slot->_buffer->clear();
         }
-        slot->_generation.fetch_add( 1u, std::memory_order_relaxed );
     }
 
     _freeHead = NO_FREE_SLOT;
@@ -81,17 +80,19 @@ Handle<CommandBuffer> CommandBufferPool::allocateBuffer( const char* name, const
     Slot* slot = _slots.find( index );
     _freeHead = slot->_nextFree;
 
-    CommandBuffer* buffer = slot->_buffer.load( std::memory_order_relaxed );
-    if ( buffer == nullptr )
+    if ( slot->_buffer == nullptr )
     {
-        buffer = _memPool.newElement();
-        slot->_buffer.store( buffer, std::memory_order_release );
+        slot->_buffer = _memPool.newElement();
     }
-    buffer->clear( name, reservedCmdCount );
+    slot->_buffer->clear( name, reservedCmdCount );
+
+    // Publishes the buffer to get(), so it has to come after every write above.
+    const U8 generation = slot->_nextGeneration++;
+    slot->_liveGeneration.store( generation, std::memory_order_release );
 
     return Handle<CommandBuffer>
     {
-        ._generation = slot->_generation.load( std::memory_order_relaxed ),
+        ._generation = generation,
         ._index      = index
     };
 }
@@ -101,12 +102,12 @@ void CommandBufferPool::deallocateBuffer( Handle<CommandBuffer>& handle )
     if ( handle != INVALID_HANDLE<CommandBuffer> )
     {
         LockGuard<Mutex> lock( _mutex );
-        // The handle can be stale if the pool was reset, which already took back every buffer.
+        // A stale handle must not free its slot again: that would link the slot into the free list twice.
         CommandBuffer* buffer = get( handle );
         if ( buffer != nullptr )
         {
+            _slots.find( handle._index )->_liveGeneration.store( NOT_IN_USE, std::memory_order_relaxed );
             buffer->clear();
-            _slots.find( handle._index )->_generation.fetch_add( 1u, std::memory_order_relaxed );
             prependFreeSlotsLocked( handle._index, handle._index + 1u );
         }
 
@@ -117,8 +118,8 @@ void CommandBufferPool::deallocateBuffer( Handle<CommandBuffer>& handle )
 CommandBuffer* CommandBufferPool::get( const Handle<CommandBuffer> handle ) const noexcept
 {
     const Slot* slot = _slots.find( handle._index );
-    const bool isCurrent = slot != nullptr && slot->_generation.load( std::memory_order_relaxed ) == handle._generation;
-    return isCurrent ? slot->_buffer.load( std::memory_order_acquire ) : nullptr;
+    const bool isCurrent = slot != nullptr && slot->_liveGeneration.load( std::memory_order_acquire ) == handle._generation;
+    return isCurrent ? slot->_buffer : nullptr;
 }
 
 CommandBuffer* Get( const Handle<CommandBuffer> handle ) noexcept
