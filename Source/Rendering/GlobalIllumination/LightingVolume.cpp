@@ -159,16 +159,22 @@ namespace Divide
     {
         using namespace Config::LightingVolumes;
 
-        LightingVolumeLayout layout{ ._spacing = std::max( spacing, MIN_PROBE_SPACING ) };
+        // A broken node scale must not reach the loop, which would never end
+        constexpr F32 MAX_EXTENT = 1'000'000.f; // Metres
+        const auto bounded = []( const F32 value, const F32 min ) { return std::isfinite( value ) ? CLAMPED( value, min, MAX_EXTENT ) : MAX_EXTENT; };
+        const float3 extent{ bounded( size.x, 0.f ), bounded( size.y, 0.f ), bounded( size.z, 0.f ) };
+        const F32 fade = bounded( edgeFade, 0.f );
+
+        LightingVolumeLayout layout{ ._spacing = bounded( spacing, MIN_PROBE_SPACING ) };
         while ( true )
         {
             // The light also needs probes on both sides of the places where it fades out
-            const F32 margin = edgeFade / layout._spacing + 0.5f;
+            const F32 margin = fade / layout._spacing + 0.5f;
             F32 count = 1.f;
             float3 cells{};
             for ( U8 i = 0u; i < 3u; ++i )
             {
-                cells[i] = std::ceil( std::ceil( size[i] * 0.5f / layout._spacing + margin ) * 0.5f ) * 4.f;
+                cells[i] = std::ceil( std::ceil( extent[i] * 0.5f / layout._spacing + margin ) * 0.5f ) * 4.f;
                 count *= cells[i];
             }
             if ( count <= to_F32( MAX_PROBES_PER_VOLUME ) )

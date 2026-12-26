@@ -43,10 +43,8 @@ namespace Divide
 
     struct VolumeGeometryState
     {
-        /// Changes when a surface near the box moves, appears, disappears or gets another material
-        U64 _fingerprint{ 0u };
-        /// Some meshes are not ready yet
-        bool _loading{ false };
+        U64 _fingerprint{ 0u }; ///< Changes when a surface near the box moves, appears, disappears or gets another material
+        bool _loading{ false }; ///< Some meshes are not ready yet
     };
 
     [[nodiscard]] VolumeGeometryState InspectVolumeGeometry( const SceneGraph& graph, const OBB& box );
