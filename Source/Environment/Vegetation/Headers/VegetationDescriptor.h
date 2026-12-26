@@ -89,6 +89,8 @@ struct GrassClutterCard
     F32 _patchSize = 0.f;
     /// The card's layer in the billboard texture arrays
     U8 _layer = 0u;
+    /// The card lies on the ground, takes none of the placement's lean and does not move (decision 0054)
+    bool _liesFlat = false;
 };
 
 /// Cell hashes in [0, 1], smoothly interpolated, with one feature per unit of p. The hashes are integers, so the noise
@@ -222,14 +224,50 @@ using GrassLayerHeights = std::array<float4, GRASS_BILLBOARD_LAYER_VECTORS>;
     return heights;
 }
 
-/// The tallest any layer's cards stand as a multiple of their clump's scale, and never less than one: what the
-/// grass's bounds must grow by to hold cards drawn taller than their scale.
-[[nodiscard]] inline F32 GrassLayerHeightReach( const GrassLayerHeights& heights ) noexcept
+/// The tallest any upright layer's cards stand as a multiple of their clump's scale, and never less than one: what the
+/// grass's bounds must grow by to hold cards drawn taller than their scale. Layers in flatLayers lie down, so their
+/// height scale is a length along the ground and does not count.
+[[nodiscard]] inline F32 GrassLayerHeightReach( const GrassLayerHeights& heights, const U32 flatLayers = 0u ) noexcept
 {
     F32 reach = 1.f;
-    for ( const float4& layerHeight : heights )
+    for ( U8 layer = 0u; layer < MAX_GRASS_BILLBOARD_LAYERS; ++layer )
     {
-        reach = std::max( { reach, layerHeight.x, layerHeight.y, layerHeight.z, layerHeight.w } );
+        if ( (flatLayers & (1u << layer)) == 0u )
+        {
+            reach = std::max( reach, heights[layer / 4u][layer % 4u] );
+        }
+    }
+    return reach;
+}
+
+static_assert( MAX_GRASS_BILLBOARD_LAYERS <= 32u, "The flat layers are a 32-bit mask" );
+/// The billboard layers whose clutter cards lie flat, one bit per layer. The grass shaders read it as GRASS_FLAT_LAYERS.
+[[nodiscard]] inline U32 GrassFlatLayerMask( const std::span<const GrassClutterCard> cards ) noexcept
+{
+    U32 mask = 0u;
+    for ( const GrassClutterCard& card : cards )
+    {
+        if ( card._liesFlat )
+        {
+            DIVIDE_ASSERT( card._layer < MAX_GRASS_BILLBOARD_LAYERS );
+            mask |= 1u << card._layer;
+        }
+    }
+    return mask;
+}
+
+/// How far the corners of the flat cards reach from their clump's root, as a multiple of the clump's scale, or zero when
+/// no card lies flat. A flat card is centred on its root, so half its width is one and half its length is half its
+/// height scale.
+[[nodiscard]] inline F32 GrassFlatCardReach( const std::span<const GrassClutterCard> cards ) noexcept
+{
+    F32 reach = 0.f;
+    for ( const GrassClutterCard& card : cards )
+    {
+        if ( card._liesFlat )
+        {
+            reach = std::max( reach, std::hypot( 1.f, 0.5f * card._heightScale ) );
+        }
     }
     return reach;
 }

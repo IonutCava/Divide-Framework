@@ -20,6 +20,14 @@ ring# = number of tiles per side of the "ring". See nVidia's DX11 Tessellated Te
 min and max basically remap what 0 and 1 respectively mean in the heightmap
 -->
 <altitudeRange min="-39.02" max="75.13"/>
+<!--
+GREYBOX: alpha_maps_Alpha1.png's alpha channel is the greybox_paving layer, placeholder ground for a building pad
+(40x30 m at x=566 z=412) and the road from it north to the terrain's edge at x=608 z=1023. greybox_paving is
+Poly Haven's Concrete Floor 02 (CC0) desaturated to a plain neutral grey so it reads as unfinished. The steep-cliff
+streaks that channel held before were folded into the cliffs layer (Alpha1 blue). The ground under the pad is
+levelled to a plane and the road's cross-slope is levelled in the heightfield. Replace all of it with real
+buildings and road surfaces.
+-->
 <alphaMaps file="alpha_maps.xml">
 	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f"/> -->
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
@@ -69,6 +77,9 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     -->
     <placement smoothing="12">
         <water level="0" reach="40" rise="6"/>
+        <!-- GREYBOX: nothing grows on the greybox paving (Alpha1 alpha) and tree trunks keep 3 m clear of it. Under its
+             soft edge the grass layers are painted down, so the grass thins towards the road. -->
+        <exclusion channelMask="8" threshold="0.5" trunkClearance="3">alpha_maps_Alpha1.png</exclusion>
         <forest blur="16" wobble="10" wobbleSize="70" clearings="0.35" clearingSize="150">forest_mask.png</forest>
         <treeRule mesh="1" crownRadius="8"/>
         <treeRule mesh="2" crownRadius="8.5"/>
@@ -119,9 +130,10 @@ min and max basically remap what 0 and 1 respectively mean in the heightmap
     <grassClutter share="0.13" patchSize="14" scale="0.8" heightScale="0.562" bend="0.6" normal="meadow_clutter_pale_normal.png" orm="meadow_clutter_pale_orm.png">meadow_clutter_pale.png</grassClutter>
     <grassClutter share="0.16" patchSize="9" scale="0.6" heightScale="0.833" bend="0.5" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
     <grassClutter sheen="0.15" sheenRoughness="0.7" sheenTint="0.5" share="0.18" patchSize="11" scale="0.75" heightScale="0.733" bend="1.0" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
-    <!-- Forest floor. The understory and the litter reuse the weeds and dry cards, broader and lower, until fern and leaf-litter cards exist. -->
-    <grassClutter share="0.2" scale="1.05" heightScale="0.75" bend="0.4" normal="meadow_clutter_weeds_normal.png" orm="meadow_clutter_weeds_orm.png">meadow_clutter_weeds.png</grassClutter>
-    <grassClutter share="0.2" scale="0.95" heightScale="0.35" bend="0.3" normal="meadow_clutter_dry_normal.png" orm="meadow_clutter_dry_orm.png">meadow_clutter_dry.png</grassClutter>
+    <!-- Forest floor: knee-high ferns with moss at their feet, and leaf litter lying flat
+         on the ground: fallen leaves, sticks, moss and dead bracken seen from above. -->
+    <grassClutter share="0.2" scale="1.5" heightScale="0.6" bend="0.35" normal="forest_floor_fern_normal.png" orm="forest_floor_fern_orm.png">forest_floor_fern.png</grassClutter>
+    <grassClutter flat="true" share="0.2" scale="1.3" heightScale="1" normal="forest_floor_litter_normal.png" orm="forest_floor_litter_orm.png">forest_floor_litter.png</grassClutter>
     <!-- tree_map.png is the strongest channel of alpha_maps_Alpha1.png, stored in red and thinned evenly to keep about
          one tree in three. A tree stands where the map is above zero; values of 191 to 255 take a tree from 75% to
          100% of its mesh scale. -->

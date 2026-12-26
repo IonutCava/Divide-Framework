@@ -1051,6 +1051,21 @@ namespace Divide
             CHECK( clutter[1]._sheen._tint == Catch::Approx( 0.2f ) );
         }
 
+        SECTION( "A card lies flat only when it says so, and stays upright when it says something else" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "upright.png" );
+            addClutter( node.root(), "flat.png" ).setAttribute( "flat", "true" );
+            addClutter( node.root(), "standing.png" ).setAttribute( "flat", "false" );
+            addClutter( node.root(), "sideways.png" ).setAttribute( "flat", "sideways" );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 4u );
+            CHECK_FALSE( clutter[0]._liesFlat );
+            CHECK( clutter[1]._liesFlat );
+            CHECK_FALSE( clutter[2]._liesFlat );
+            CHECK_FALSE( clutter[3]._liesFlat );
+        }
+
         SECTION( "Shares that add up to more than every placement are scaled down together" )
         {
             XML::Document node;
@@ -1167,6 +1182,7 @@ namespace Divide
             CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassPlacement._jitter = 0.2f; } ) );
             CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassPlacement._density = 1.5f; } ) );
             CHECK( renames( []( VegetationDescriptor& moved ) { moved.placementSeed = 7u; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassClutter[0]._liesFlat = true; } ) );
         }
     }
 
@@ -1573,6 +1589,27 @@ namespace Divide
             CHECK( clump._scale == 16.f );
         }
 
+        SECTION( "A flat card follows the ground without leaning and takes the same draws as an upright one" )
+        {
+            descriptor.grassClutter.push_back( GrassClutterCard{ ._share = 0.5f, ._scale = 2.f, ._layer = 4u } );
+            VegetationDescriptor flat = descriptor;
+            flat.grassClutter[0]._liesFlat = true;
+            bool drewCard = false;
+            for ( U32 i = 0u; i < 256u; ++i )
+            {
+                VegetationPlacementRandom uprightRandom = VegetationPointRandom( 99u, i );
+                VegetationPlacementRandom flatRandom = VegetationPointRandom( 99u, i );
+                const GrassClump upright = ChooseGrassClump( uprightRandom, descriptor, float2{ to_F32( i ), 3.f }, 0u, 255u );
+                const GrassClump lying = ChooseGrassClump( flatRandom, flat, float2{ to_F32( i ), 3.f }, 0u, 255u );
+                REQUIRE( lying._layer == upright._layer );
+                REQUIRE( lying._scale == upright._scale );
+                REQUIRE( lying._leanShare == (lying._layer == 4u ? 0.f : upright._leanShare) );
+                REQUIRE( flatRandom.next() == uprightRandom.next() );
+                drewCard = drewCard || lying._layer == 4u;
+            }
+            CHECK( drewCard );
+        }
+
         SECTION( "A terrain with fewer billboards than a clump can roll scales it by the billboard it lands on" )
         {
             descriptor.grassClutter.push_back( GrassClutterCard{ ._share = 0.f, ._layer = 2u } );
@@ -1825,6 +1862,23 @@ namespace Divide
             // Only cards drawn taller than their scale grow the bounds
             CHECK( GrassLayerHeightReach( heights ) == Catch::Approx( 1.5f ) );
             CHECK( GrassLayerHeightReach( BuildGrassLayerHeights( float4{ 0.5f }, {} ) ) == 1.f );
+        }
+
+        SECTION( "A flat card's height is a length along the ground, so it grows the bounds' reach and not their height" )
+        {
+            const std::array<GrassClutterCard, 3u> cards{ GrassClutterCard{ ._heightScale = 2.f, ._layer = 4u, ._liesFlat = true },
+                                                          GrassClutterCard{ ._heightScale = 1.5f, ._layer = 6u },
+                                                          GrassClutterCard{ ._heightScale = 4.f, ._layer = 9u, ._liesFlat = true } };
+            const U32 flatLayers = GrassFlatLayerMask( cards );
+            CHECK( flatLayers == ((1u << 4u) | (1u << 9u)) );
+            const GrassLayerHeights heights = BuildGrassLayerHeights( float4{ 1.f }, cards );
+            CHECK( GrassLayerHeightReach( heights, flatLayers ) == Catch::Approx( 1.5f ) );
+            // Half the card's width is one clump scale and half its length is half its height scale
+            CHECK( GrassFlatCardReach( cards ) == Catch::Approx( std::hypot( 1.f, 2.f ) ) );
+
+            const std::array<GrassClutterCard, 1u> upright{ GrassClutterCard{ ._heightScale = 4.f, ._layer = 9u } };
+            CHECK( GrassFlatLayerMask( upright ) == 0u );
+            CHECK( GrassFlatCardReach( upright ) == 0.f );
         }
     }
 

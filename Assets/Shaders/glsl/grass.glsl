@@ -122,6 +122,39 @@ vec2 grassViewLeanTurn(in vec3 rootW, in float cameraDistance) {
     return away * (GRASS_VIEW_LEAN(cameraDistance) / awayLength);
 }
 
+#if defined(GRASS_FLAT_LAYERS)
+// How far a flat card lifts off the ground along its normal, in metres. It grows with the camera distance, where the
+// terrain's tessellation coarsens and could otherwise rise through the card, up to a lift that never shows as floating.
+#define GRASS_FLAT_LIFT(CAMERA_DISTANCE) min(0.02f + 0.002f * (CAMERA_DISTANCE), 0.1f)
+
+// Lays a flat layer's clump on the ground (decision 0054). Only the mesh's first card draws: as wide as it stands, as
+// long as it stands tall, centred on the root and still. The other cards collapse outside the clip volume. cardSide runs
+// from -1 to 1 across the card before any mirroring.
+void grassFlatCard(in VegetationData data, in float scale, in float cardSide) {
+    if (dvd_Tangent.x < GRASS_FLAT_CARD_MIN_TANGENT_X) {
+        gl_Position = vec4(2.f, 2.f, 2.f, 1.f);
+        return;
+    }
+
+    // Nothing bows a flat card, and it has no root to fade into the ground
+    _gust = 0.f;
+    _groundBlend.z = 0.f;
+
+    const float halfLength = 0.5f * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
+    const vec3 offset = vec3(cardSide, 0.f, (2.f * VAR._texCoord.t - 1.f) * halfLength) * scale + vec3(0.f, GRASS_FLAT_LIFT(data.data.w), 0.f);
+    VAR._vertexW = vec4(QuaternionRotate(data.orientationQuad, offset) + data.positionAndScale.xyz, 1.f);
+
+    setClipPlanes();
+    VAR._vertexWV = dvd_ViewMatrix * VAR._vertexW;
+    // The card's normal faces up the clump's axis, which follows the ground's normal
+    computeLightVectors(data.orientationQuad, vec3(scale));
+    gl_Position = dvd_ProjectionMatrix * VAR._vertexWV;
+#if defined(HAS_VELOCITY)
+    VAR._prevVertexWVP = dvd_PrevViewProjectionMatrix * VAR._vertexW;
+#endif //HAS_VELOCITY
+}
+#endif //GRASS_FLAT_LAYERS
+
 void main() {
     VegetationData data = GrassData(VEGETATION_INSTANCE_INDEX);
     if (data.data.z < 0.f) {
@@ -154,6 +187,12 @@ void main() {
     VAR._LoDLevel = uint(data.data.y);
     _groundBlend = vec3((rootXZ - dvd_grassGroundUV.xy) * dvd_grassGroundUV.zw,
                         dvd_grassRootBlend.y * (1.f - smoothstep(dvd_grassRootFade.x, dvd_grassRootFade.y, data.data.w)));
+#if defined(GRASS_FLAT_LAYERS)
+    if ((GRASS_FLAT_LAYERS & (1u << _layer)) != 0u) {
+        grassFlatCard(data, scale, cardSide);
+        return;
+    }
+#endif //GRASS_FLAT_LAYERS
 
     // The card's V runs from 0 at the root to 1 at the tip.
     const float cardFraction = VAR._texCoord.t;
@@ -325,8 +364,14 @@ void main (void){
     // the blade's own colour. A layer's sheen is added later from the blade's hue alone, so a gust never brightens it.
     // It grows with the wind up to a strength of one: grass in still air, or with its wind switched off, keeps its colour.
 #if !defined(VEGETATION_WIND_DISABLED)
-    albedo.rgb *= 1.f + dvd_grassWind[2].y * min(length(dvd_windDetails.xz), 1.f) * (_gust - GRASS_GUST_HIGHLIGHT_NEUTRAL) *
-                        smoothstep(GRASS_GUST_HIGHLIGHT_RISE.x, GRASS_GUST_HIGHLIGHT_RISE.y, VAR._texCoord.t);
+#if defined(GRASS_FLAT_LAYERS)
+    // No gust bows a flat card
+    if (!GRASS_LAYER_FLAT(_layer))
+#endif //GRASS_FLAT_LAYERS
+    {
+        albedo.rgb *= 1.f + dvd_grassWind[2].y * min(length(dvd_windDetails.xz), 1.f) * (_gust - GRASS_GUST_HIGHLIGHT_NEUTRAL) *
+                            smoothstep(GRASS_GUST_HIGHLIGHT_RISE.x, GRASS_GUST_HIGHLIGHT_RISE.y, VAR._texCoord.t);
+    }
 #endif //!VEGETATION_WIND_DISABLED
     prepareGrassRootBlend(VAR._texCoord);
     albedo.rgb = grassRootAlbedo(albedo.rgb);
@@ -352,12 +397,27 @@ void main (void){
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
+    // The blades of a tuft turn every way, so the one normal of a standing card would mirror a light in all of them at
+    // once and wash the card out at grazing angles. Standing cards drop that highlight. A layer with a sheen returns
+    // softer sunlight in its place. The foot keeps the highlight, as the ground it fades into does.
+#if defined(GRASS_FLAT_LAYERS)
+    if (!GRASS_LAYER_FLAT(_layer))
+#endif //GRASS_FLAT_LAYERS
+    {
+        material._F0 *= grassRootFade();
+        material._F90 *= grassRootFade();
+    }
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
 
 #if !defined(PRE_PASS)
     // Added with the emissive light, so the radiance clamp and fog apply to it like the rest of the lighting
-    // The foot is ground, which passes no light on
-    material._emissive += (1.f - grassRootFade()) * grassTransmission(material._diffuseColour, viewVec, dvd_ReceivesShadows(data), positionDx, positionDy);
+    // The foot is ground, which passes no light on, and so is the ground behind a flat card
+#if defined(GRASS_FLAT_LAYERS)
+    if (!GRASS_LAYER_FLAT(_layer))
+#endif //GRASS_FLAT_LAYERS
+    {
+        material._emissive += (1.f - grassRootFade()) * grassTransmission(material._diffuseColour, viewVec, dvd_ReceivesShadows(data), positionDx, positionDy);
+    }
 #endif //!PRE_PASS
 
     writeScreenColour(getPixelColour(albedo, data, normalWV, material, viewVec, gradients, positionDx, positionDy), vec3(0.f), normalWV);

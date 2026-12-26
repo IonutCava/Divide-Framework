@@ -92,10 +92,30 @@ licence text.
 Changes from the packs: each glTF holds one level of detail of one summer tree, with the
 node transforms applied to the vertices, the second UV set removed and the leaf material
 alpha-tested. The other variants, seasons, billboards and reference props are left out.
-Textures are downscaled to 2048 pixels for leaves and 1024 pixels for bark, and maps
-without an alpha channel are stored as JPEG. The leaves in the birch leaf texture are
-darkened to two thirds and desaturated by a fifth, in linear light, so they sit with the
-oak and maple leaves. The bark and twigs in the same texture are unchanged.
+Leaf textures are downscaled to 2048 pixels, and maps without an alpha channel are stored
+as JPEG. The leaves in the birch leaf texture are darkened to two thirds and desaturated
+by a fifth, in linear light, so they sit with the oak and maple leaves. The bark and twigs
+in the same texture are unchanged.
+
+The packs' bark textures are replaced by maps made from these scans, all
+[CC0](https://creativecommons.org/publicdomain/zero/1.0/):
+
+| Maps | Scan | Author |
+|---|---|---|
+| `oak_bark` | [Bark 001](https://ambientcg.com/view?id=Bark001) | ambientCG |
+| `maple_bark` | [Bark Willow 02](https://polyhaven.com/a/bark_willow_02) | Charlotte Baglioni (Poly Haven) |
+| `birch_bark` | [Birch Bark 01](https://www.cgbookcase.com/textures/birch-bark-01) | cgbookcase |
+| `birch_foot` | Birch Bark 01 and Bark 001, blended | cgbookcase, ambientCG |
+
+Each set is 1024 pixels square, with OpenGL normals and with occlusion in red, roughness
+in green and no metalness in blue. The 1:2 scans are joined with a mirrored copy of
+themselves to fill the square. `birch_foot` wraps the lowest two metres of a birch: rough
+dark bark at the ground that breaks up into the white bark above.
+
+On the meshes, the bark UVs are rescaled to the scans' proportions and turned so the scans
+stand upright, and the bark tangents are rebuilt for OpenGL normals. The trunks have a
+root flare that runs on under the ground. The birch's two lowest trunk sections moved from
+the leaf material to one of their own.
 
 ## Grass card textures
 
@@ -107,6 +127,8 @@ oak and maple leaves. The bark and twigs in the same texture are unchanged.
   skyline that falls towards the card's ends. Each canvas was narrowed to 1024x512 with alpha-weighted colour, and
   alpha was scaled so as many texels pass the alpha test as before. The blades were then darkened towards the root
   and to two thirds of their brightness in linear light, and their colour was spread into transparent texels.
+  Last, the alpha was cut at the foot so neighbouring blades start at uneven heights: up to 15 percent of the card's
+  height, and up to 25 percent at its ends.
 - `Assets/MiscImages/grass_knee_*_normal.png` and `grass_knee_*_orm.png` place the same blades from that
   atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
   lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
@@ -125,3 +147,29 @@ oak and maple leaves. The bark and twigs in the same texture are unchanged.
   | `pale`, `weeds` | [Shrub Sorrel 01](https://polyhaven.com/a/shrub_sorrel_01) | Rico Cilliers | Petals, trefoil leaves |
   | `weeds`, `dry` | [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | Rob Tuytel, Rico Cilliers | Broad leaves, dead leaf |
   | all | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green and dry blades |
+- `Assets/MiscImages/forest_floor_{fern,litter}.png` and their `_normal.png` and `_orm.png` maps are composed the
+  same way, on 1024x512 canvases, from the 1k diffuse, alpha or opacity, OpenGL normal, roughness and ambient
+  occlusion maps of these Poly Haven atlases, all [CC0](https://polyhaven.com/license). The fern fronds were bent
+  into arches and fanned out from three crowns. The leaves were cut out with an ellipse each and recoloured to browns
+  and greyed ochres from their own shading. The litter card is seen from above, because it lies flat: its leaves,
+  browned fronds and moss lie in a pile that thins out to a ragged edge, each darker the deeper it lies. The sticks
+  are drawn. The fern card is darkened as the grass cards are, so the floor in the trees' shade reads no brighter than
+  the meadow. On the litter card only the moss and fronds are: a flat card faces the sky as the ground does, so its
+  leaves keep their colour.
+
+  | Card | Atlas | Authors | Pieces used |
+  |---|---|---|---|
+  | `fern`, `litter` | [Fern 02](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers | Fronds, green and browned |
+  | `fern`, `litter` | [Moss 01](https://polyhaven.com/a/moss_01) | Rob Tuytel | Moss sprigs |
+  | `fern`, `litter` | [Tree Small 02](https://polyhaven.com/a/tree_small_02) | Rico Cilliers | Leaves, browned |
+  | `litter` | [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | Rob Tuytel, Rico Cilliers | Dead leaf |
+  | `litter` | [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) | Amal Kumar | Yellowed leaves, browned |
+  | `fern` | [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | Rico Cilliers | Green blades |
+
+## Greybox terrain textures
+
+- `Assets/Terrain/climates_{05k,1k,4k}/greybox_paving/` is placeholder paving for WarScene's building pad and road,
+  made from [Concrete Floor 02](https://polyhaven.com/a/concrete_floor_02) by Rob Tuytel (Poly Haven,
+  [CC0](https://polyhaven.com/license)): its 4k diffuse, roughness, OpenGL normal and displacement maps. The diffuse
+  was reduced to its luminance, lowered in contrast and set to a neutral grey, with roughness in alpha. The 1k and
+  0.5k sets are scaled down from 4k. The 4k albedo is the 1k one scaled back up.

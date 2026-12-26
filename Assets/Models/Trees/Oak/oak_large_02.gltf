@@ -8,7 +8,7 @@
    "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
    "source": "https://sketchfab.com/3d-models/oak-trees-pack-17var-lods-seasons-gameready-a5e4e64f9f1d4089bdcc6170a9333393",
    "title": "Oak trees pack (17var, LODs, seasons, gameready)",
-   "changes": "Single tree 'Large_oak_tree_002' (Large_oak_tree_002_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled."
+   "changes": "Single tree 'Large_oak_tree_002' (Large_oak_tree_002_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested, textures downscaled; bark textures replaced by CC0 photo-based maps (see Docs/Dependencies.md), bark UVs rescaled, bark tangents rebuilt, trunk base given a root flare that runs under the ground."
   }
  },
  "scene": 0,
@@ -75,12 +75,7 @@
    },
    "extensions": {
     "KHR_materials_specular": {
-     "specularColorFactor": [
-      1.0,
-      1.0,
-      1.0
-     ],
-     "specularFactor": 0.2841455524663834
+     "specularFactor": 0.3
     }
    }
   },
@@ -174,17 +169,17 @@
   {
    "bufferView": 0,
    "componentType": 5123,
-   "count": 5496,
+   "count": 6492,
    "type": "SCALAR"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 1410,
+   "count": 1589,
    "type": "VEC3",
    "min": [
     -9.621001243591309,
-    -0.051780302077531815,
+    -0.699999988079071,
     -7.178025722503662
    ],
    "max": [
@@ -196,19 +191,19 @@
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 1410,
+   "count": 1589,
    "type": "VEC3"
   },
   {
    "bufferView": 3,
    "componentType": 5126,
-   "count": 1410,
+   "count": 1589,
    "type": "VEC4"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 1410,
+   "count": 1589,
    "type": "VEC2"
   },
   {
@@ -256,67 +251,67 @@
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 10992,
+   "byteLength": 12984,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 10992,
-   "byteLength": 16920,
+   "byteOffset": 12984,
+   "byteLength": 19068,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 27912,
-   "byteLength": 16920,
+   "byteOffset": 32052,
+   "byteLength": 19068,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 44832,
-   "byteLength": 22560,
+   "byteOffset": 51120,
+   "byteLength": 25424,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 67392,
-   "byteLength": 11280,
+   "byteOffset": 76544,
+   "byteLength": 12712,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 78672,
+   "byteOffset": 89256,
    "byteLength": 47304,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 125976,
+   "byteOffset": 136560,
    "byteLength": 110376,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 236352,
+   "byteOffset": 246936,
    "byteLength": 110376,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 346728,
+   "byteOffset": 357312,
    "byteLength": 147168,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 493896,
+   "byteOffset": 504480,
    "byteLength": 73584,
    "target": 34962
   }
  ],
  "buffers": [
   {
-   "byteLength": 567480,
+   "byteLength": 578064,
    "uri": "oak_large_02.bin"
   }
  ],
