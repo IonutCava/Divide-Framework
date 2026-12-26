@@ -173,9 +173,12 @@ namespace Util {
     // Green while `used` is at most half of `budget`, amber at three quarters, red once the budget is spent.
     [[nodiscard]] ImVec4 BudgetColour( F32 used, F32 budget );
 
-    // Dialog buttons share two colours: red declines (Cancel, No), green accepts (Yes, OK, Save, ...).
+    // Dialog buttons: a neutral one declines (Cancel, No), a green one accepts (Yes, OK, Save, ...).
+    /// Call it before the confirm or danger button of the same size: on a new line, the pair is right-aligned
     bool CancelButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
     bool ConfirmButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
+    /// A confirm button for actions that can't be undone
+    bool DangerButton( const char* label, const ImVec2& size = ImVec2( 0.f, 0.f ) );
 
     struct AnchoredSliderState
     {
