@@ -480,14 +480,9 @@ bool Terrain::load( PlatformContext& context )
 
     const Configuration::Terrain terrainConfig = context.config().terrain;
     const float2 WorldScale = tessParams().WorldScale();
-    Handle<Texture> albedoTileHandle = terrainMaterial->getTexture(TextureSlot::UNIT0);
-    ResourcePtr<Texture> albedoTile = Get(albedoTileHandle);
-
-    WAIT_FOR_CONDITION(albedoTile->getState() == ResourceState::RES_LOADED);
-    const U16 tileMapSize = albedoTile->width();
 
     terrainMaterial->addShaderDefine("ENABLE_TBN");
-    terrainMaterial->addShaderDefine("TEXTURE_TILE_SIZE " + Util::to_string(tileMapSize));
+    terrainMaterial->addShaderDefine("TEXTURE_TILE_SIZE " + Util::to_string(Config::Terrain::TEXTURE_TILE_REPEATS));
     terrainMaterial->addShaderDefine("TERRAIN_HEIGHT_OFFSET " + Util::to_string(altitudeRange.x));
     terrainMaterial->addShaderDefine("WORLD_SCALE_X " + Util::to_string(WorldScale.width));
     terrainMaterial->addShaderDefine("WORLD_SCALE_Y " + Util::to_string(altitudeRange.y - altitudeRange.x));
@@ -968,17 +963,14 @@ void Terrain::createVegetation( PlatformContext& context )
 
     const auto treeMap = GetVariable( _descriptor, "treeMap" );
 
-    ImageTools::ImportOptions options{};
-    options._alphaChannelTransparency = false;
-    options._isNormalMap = false;
     for ( const GrassMapEntry& grassMap : _descriptor._grassMaps )
     {
         GrassMapLayer& layer = vegDetails.grassMaps.emplace_back();
         layer._image = std::make_shared<ImageTools::ImageData>();
         layer._channelMask = grassMap._channelMask;
-        DIVIDE_EXPECTED_CALL( layer._image->loadFromFile( context, false, 0, 0, terrainLocation, grassMap._file.c_str(), options ) );
+        DIVIDE_EXPECTED_CALL( layer._image->loadDataMap( context, terrainLocation, grassMap._file ) );
     }
-    DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadFromFile( context, false, 0, 0, terrainLocation, treeMap, options ) );
+    DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadDataMap( context, terrainLocation, treeMap ) );
 
     {
         LockGuard<Mutex> lock( _vegetationLock );
