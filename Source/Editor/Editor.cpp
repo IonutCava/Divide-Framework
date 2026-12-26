@@ -3412,6 +3412,15 @@ namespace Divide
         }
     }
 
+    void Editor::registerUndoGroup( const UndoGroup& group )
+    {
+        _undoManager->registerUndoGroup( group );
+        if ( group._editsScene && !group._entries.empty() )
+        {
+            unsavedSceneChanges( true );
+        }
+    }
+
     void Editor::clearUndoForOwner( const I64 ownerGUID ) const
     {
         _undoManager->removeEntriesForOwner( ownerGUID );

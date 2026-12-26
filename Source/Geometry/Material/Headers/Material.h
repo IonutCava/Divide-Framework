@@ -441,6 +441,7 @@ class Material final : public CachedResource {
     PROPERTY_R_IW(DescriptorSet, descriptorSetPrePass);
     PROPERTY_R_IW(DescriptorSet, descriptorSetShadow);
     PROPERTY_RW(bool, ignoreXMLData, false);
+    PROPERTY_RW(bool, unique, false); ///< The editor's "Apply to all" on another material leaves it alone
     PROPERTY_RW(bool, ignoreShaderCache, false); ///< Useful for debugging
     PROPERTY_R_IW(AttributeMap, shaderAttributes);
     PROPERTY_R_IW(PrimitiveTopology, topology, PrimitiveTopology::COUNT);

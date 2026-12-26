@@ -2354,6 +2354,10 @@ namespace Divide
         properties().saveToXML( node );
         saveRenderStatesToXML( node );
         saveTextureDataToXML( node );
+        if ( unique() )
+        {
+            node.ensureChild( "unique" ).setValue( true );
+        }
     }
 
     bool Material::acceptsXML( const XML::Node& node ) const
@@ -2401,6 +2405,7 @@ namespace Divide
         properties().loadFromXML( node );
         loadRenderStatesFromXML( node );
         loadTextureDataFromXML( node );
+        unique( node.child( "unique" ).value<bool>( false ) );
     }
 
     void Material::saveRenderStatesToXML( const XML::Node& node ) const

@@ -60,12 +60,17 @@ namespace Divide
 
         [[nodiscard]] Scene& activeScene() const;
         [[nodiscard]] RenderingComponent* materialOwner( I64 nodeGUID ) const;
-        /// The other objects in the scene that started with the same material
-        [[nodiscard]] vector<RenderingComponent*> sharingOwners() const;
+        [[nodiscard]] const char* nodeName( I64 nodeGUID ) const;
+        [[nodiscard]] vector<I64> selectedOwners() const;
+        /// The other objects in the scene that started with the same material and may change together
+        [[nodiscard]] vector<I64> sharingOwners() const;
         void updateTarget();
         void showMaterial( RenderingComponent* owner );
 
-        void drawHeader( const Material& material, bool playing );
+        void drawHeader( Material& material, bool playing );
+        void drawSharing( Material& material, bool playing );
+        void drawPastePopup();
+        void drawApplyPopup( const Material& material );
         void drawSurface( const Material& material );
         void drawImages( Material& material );
         [[nodiscard]] bool drawImage( Material& material, TextureSlot slot );
@@ -75,7 +80,7 @@ namespace Divide
         void drawRenderStates();
         void drawImagePreview( const Material& material );
 
-        /// One row: the name, the value, back to the last save and apply to all. drawValue returns true if it changed the value
+        /// One row: the name, the value and back to the last save. drawValue returns true if it changed the value
         template<typename DrawValue>
         void field( const FieldInfo& info, DrawValue&& drawValue );
         /// property reads a setting from the properties, or writes one if it also gets a value
@@ -89,8 +94,8 @@ namespace Divide
         void finishPendingEdit();
         void rememberState();
         void registerLookUndo( const char* name, U64 settings );
-        void applyLook( const char* name, const MaterialAppearance& look, U64 settings );
-        void applyToInstances( U64 settings );
+        /// One undo step for all nodes together
+        void applyLook( const char* name, const Look& look, U64 settings, std::span<const I64> nodeGUIDs );
         /// The look at the last save. Keeps the current one if there is none yet, so call it before a change
         Look savedLook( const RenderingComponent& owner );
 
@@ -98,12 +103,16 @@ namespace Divide
         vector<SavedLook> _savedLooks;
         vector<I64> _selection;
         vector<I64> _targets; ///< The nodes with materials in the selection
+        vector<I64> _recipients; ///< The nodes that the open popup is about
         PendingEdit _pendingEdit;
         Look _before; ///< The material before the pending edit
         Look _saved;
+        Look _copied;
         I64 _targetNode{ -1 };
         I64 _ownerGUID{ -1 }; ///< The rendering component of the target, which owns the undo entries
         U64 _changedSinceSave{ 0u };
+        U64 _applicable{ 0u }; ///< The settings in which a recipient differs
+        U64 _chosen{ 0u };
         Handle<Material> _material{ INVALID_HANDLE<Material> };
         RenderStagePass _stagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         TextureSlot _previewedImage{ TextureSlot::COUNT };

@@ -1930,6 +1930,22 @@ namespace Divide
         CHECK( loaded.properties().occlusion() == Catch::Approx( 0.25f ) );
     }
 
+    TEST_CASE( "A material stays unique or shared as it was saved", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "unique-xml-test" } };
+        const bool unique = GENERATE( false, true );
+        material.unique( unique );
+
+        XML::Document document;
+        const XML::Node xmlMaterial = document.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "unique-xml-load-test" } };
+        loaded.unique( !unique );
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.unique() == unique );
+    }
+
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
     {
         for ( const bool alphaTested : { false, true } )
