@@ -403,6 +403,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Material/Headers/Material.h
                              Geometry/Material/Headers/Material.inl
                              Geometry/Material/Headers/LegacyMaterialConversion.h
+                             Geometry/Material/Headers/MaterialAppearance.h
                              Geometry/Material/Headers/MaterialEnums.h
                              Geometry/Material/Headers/MaterialExtensions.h
                              Geometry/Material/Headers/ShaderComputeQueue.h
@@ -430,6 +431,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
+                     Geometry/Material/MaterialAppearance.cpp
                      Geometry/Material/MaterialExtensions.cpp
                      Geometry/Material/MaterialProperties.cpp
                      Geometry/Material/ShaderComputeQueue.cpp
@@ -1043,6 +1045,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
+                        UnitTests/Test-Engine/MaterialAppearanceTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/GLTFSampleAssetTests.cpp

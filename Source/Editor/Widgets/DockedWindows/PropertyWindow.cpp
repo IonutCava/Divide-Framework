@@ -2247,9 +2247,9 @@ namespace Divide
                             modeUndo._oldVal = to_I32( crtMode );
                             modeUndo._newVal = to_I32( mode );
                             modeUndo._ownerGUID = undoOwnerGUID;
-                            modeUndo._dataSetter = [material, mode]( [[maybe_unused]] const I32& data )
+                            modeUndo._dataSetter = [material]( const I32& data )
                             {
-                                material->properties().shadingMode( mode );
+                                material->properties().shadingMode( static_cast<ShadingMode>(data) );
                             };
                             _context.editor().registerUndoEntry( modeUndo );
 

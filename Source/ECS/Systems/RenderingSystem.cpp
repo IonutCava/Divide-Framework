@@ -114,7 +114,8 @@ namespace Divide
             DIVIDE_ASSERT( comp->_materialInstance != INVALID_HANDLE<Material> );
 
             if ( comp->_materialUpdateMask & to_base(MaterialUpdateResult::NEW_SHADER |
-                                                     MaterialUpdateResult::NEW_CULL ) )
+                                                     MaterialUpdateResult::NEW_CULL |
+                                                     MaterialUpdateResult::NEW_RENDER_STATE ) )
             {
                 comp->clearDrawPackages();
                 Get(comp->_materialInstance)->clearRenderStates();

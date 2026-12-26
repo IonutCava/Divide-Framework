@@ -113,61 +113,170 @@ size_t GetHash( const RenderStateBlock& block )
     return hash;
 }
 
-void SaveToXML(const RenderStateBlock& block, const XML::Node& node)
+namespace
 {
-    node.ensureChild("colourWrite").setAttribute("r", block._colourWrite.b[0] == 1);
-    node.ensureChild("colourWrite").setAttribute("g", block._colourWrite.b[1] == 1);
-    node.ensureChild("colourWrite").setAttribute("b", block._colourWrite.b[2] == 1);
-    node.ensureChild("colourWrite").setAttribute("a", block._colourWrite.b[3] == 1);
+    /// Calls the function with the saved name and the member of every field
+    template<typename Function>
+    void ForEachField( Function&& function )
+    {
+        function( "colourWrite", &RenderStateBlock::_colourWrite );
+        function( "zBias", &RenderStateBlock::_zBias );
+        function( "zUnits", &RenderStateBlock::_zUnits );
+        function( "zFunc", &RenderStateBlock::_zFunc );
+        function( "tessControlPoints", &RenderStateBlock::_tessControlPoints );
+        function( "cullMode", &RenderStateBlock::_cullMode );
+        function( "fillMode", &RenderStateBlock::_fillMode );
+        function( "frontFaceCCW", &RenderStateBlock::_frontFaceCCW );
+        function( "scissorTestEnabled", &RenderStateBlock::_scissorTestEnabled );
+        function( "depthTestEnabled", &RenderStateBlock::_depthTestEnabled );
+        function( "depthWriteEnabled", &RenderStateBlock::_depthWriteEnabled );
+        function( "stencilEnable", &RenderStateBlock::_stencilEnabled );
+        function( "stencilFailOp", &RenderStateBlock::_stencilFailOp );
+        function( "stencilPassOp", &RenderStateBlock::_stencilPassOp );
+        function( "stencilZFailOp", &RenderStateBlock::_stencilZFailOp );
+        function( "stencilFunc", &RenderStateBlock::_stencilFunc );
+        function( "stencilRef", &RenderStateBlock::_stencilRef );
+        function( "stencilMask", &RenderStateBlock::_stencilMask );
+        function( "stencilWriteMask", &RenderStateBlock::_stencilWriteMask );
+        function( "primitiveRestartEnabled", &RenderStateBlock::_primitiveRestartEnabled );
+        function( "rasterizationEnabled", &RenderStateBlock::_rasterizationEnabled );
+    }
 
-    node.ensureChild("zBias").setValue(block._zBias);
-    node.ensureChild("zUnits").setValue(block._zUnits);
+    constexpr std::array<const char*, 4u> COLOUR_CHANNELS{ "r", "g", "b", "a" };
 
-    node.ensureChild("zFunc").setText(TypeUtil::ComparisonFunctionToString(block._zFunc));
-    node.ensureChild("tessControlPoints").setValue(block._tessControlPoints);
-    node.ensureChild("cullMode").setText(TypeUtil::CullModeToString(block._cullMode));
-    node.ensureChild("fillMode").setText(TypeUtil::FillModeToString(block._fillMode));
+    void WriteField( const XML::Node& node, const P32& value )
+    {
+        for ( size_t i = 0u; i < COLOUR_CHANNELS.size(); ++i )
+        {
+            node.setAttribute( COLOUR_CHANNELS[i], value.b[i] == 1 );
+        }
+    }
 
-    node.ensureChild("frontFaceCCW").setValue(block._frontFaceCCW);
-    node.ensureChild("scissorTestEnabled").setValue(block._scissorTestEnabled);
-    node.ensureChild("depthTestEnabled").setValue(block._depthTestEnabled);
-    node.ensureChild("depthWriteEnabled").setValue(block._depthWriteEnabled);
+    template<XML::ScalarValue T>
+    void WriteField( const XML::Node& node, const T value )
+    {
+        node.setValue( value );
+    }
 
-    node.ensureChild("stencilEnable").setValue(block._stencilEnabled);
-    node.ensureChild("stencilFailOp").setText(TypeUtil::StencilOperationToString(block._stencilFailOp));
-    node.ensureChild("stencilPassOp").setText(TypeUtil::StencilOperationToString(block._stencilPassOp));
-    node.ensureChild("stencilZFailOp").setText(TypeUtil::StencilOperationToString(block._stencilZFailOp));
-    node.ensureChild("stencilFunc").setText(TypeUtil::ComparisonFunctionToString(block._stencilFunc));
-    node.ensureChild("stencilRef").setValue(block._stencilRef);
-    node.ensureChild("stencilMask").setValue(block._stencilMask);
-    node.ensureChild("stencilWriteMask").setValue(block._stencilWriteMask);
+    void WriteField( const XML::Node& node, const ComparisonFunction value )
+    {
+        node.setText( TypeUtil::ComparisonFunctionToString( value ) );
+    }
+
+    void WriteField( const XML::Node& node, const StencilOperation value )
+    {
+        node.setText( TypeUtil::StencilOperationToString( value ) );
+    }
+
+    void WriteField( const XML::Node& node, const CullMode value )
+    {
+        node.setText( TypeUtil::CullModeToString( value ) );
+    }
+
+    void WriteField( const XML::Node& node, const FillMode value )
+    {
+        node.setText( TypeUtil::FillModeToString( value ) );
+    }
+
+    /// Keeps the old value when the file holds an unknown name
+    template<typename T>
+    [[nodiscard]] bool AssignKnown( const T value, T& valueOut ) noexcept
+    {
+        if ( value == T::COUNT )
+        {
+            return false;
+        }
+        valueOut = value;
+        return true;
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, P32& valueInOut )
+    {
+        for ( size_t i = 0u; i < COLOUR_CHANNELS.size(); ++i )
+        {
+            valueInOut.b[i] = node.attribute( COLOUR_CHANNELS[i], valueInOut.b[i] == 1 ) ? U8_ONE : U8_ZERO;
+        }
+        return true;
+    }
+
+    template<XML::ScalarValue T>
+    [[nodiscard]] bool ReadField( const XML::Node& node, T& valueInOut )
+    {
+        const std::optional<T> value = node.tryValue<T>();
+        valueInOut = value.value_or( valueInOut );
+        return value.has_value();
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, ComparisonFunction& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToComparisonFunction( string{ node.text() }.c_str() ), valueInOut );
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, StencilOperation& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToStencilOperation( string{ node.text() }.c_str() ), valueInOut );
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, CullMode& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToCullMode( string{ node.text() }.c_str() ), valueInOut );
+    }
+
+    [[nodiscard]] bool ReadField( const XML::Node& node, FillMode& valueInOut )
+    {
+        return AssignKnown( TypeUtil::StringToFillMode( string{ node.text() }.c_str() ), valueInOut );
+    }
 }
 
-void LoadFromXML(const XML::Node& node, RenderStateBlock& blockInOut)
+U32 ChangedFields( const RenderStateBlock& lhs, const RenderStateBlock& rhs ) noexcept
 {
-    const XML::Node colourWrite = node.child("colourWrite");
-    blockInOut._colourWrite.b[0] = colourWrite.attribute("r", blockInOut._colourWrite.b[0] == 1) ? U8_ONE : U8_ZERO;
-    blockInOut._colourWrite.b[1] = colourWrite.attribute("g", blockInOut._colourWrite.b[1] == 1) ? U8_ONE : U8_ZERO;
-    blockInOut._colourWrite.b[2] = colourWrite.attribute("b", blockInOut._colourWrite.b[2] == 1) ? U8_ONE : U8_ZERO;
-    blockInOut._colourWrite.b[3] = colourWrite.attribute("a", blockInOut._colourWrite.b[3] == 1) ? U8_ONE : U8_ZERO;
-    blockInOut._zBias = node.child("zBias").value(blockInOut._zBias);
-    blockInOut._zUnits = node.child("zUnits").value(blockInOut._zUnits);
-    blockInOut._zFunc = TypeUtil::StringToComparisonFunction(string{ node.child("zFunc").textOr(TypeUtil::ComparisonFunctionToString( blockInOut._zFunc)) }.c_str());
-    blockInOut._tessControlPoints = node.child("tessControlPoints").value(blockInOut._tessControlPoints);
-    blockInOut._cullMode = TypeUtil::StringToCullMode(string{ node.child("cullMode").textOr(TypeUtil::CullModeToString(blockInOut._cullMode)) }.c_str());
-    blockInOut._fillMode = TypeUtil::StringToFillMode(string{ node.child("fillMode").textOr(TypeUtil::FillModeToString(blockInOut._fillMode)) }.c_str());
-    blockInOut._frontFaceCCW = node.child("frontFaceCCW").value(blockInOut._frontFaceCCW);
-    blockInOut._scissorTestEnabled = node.child("scissorTestEnabled").value(blockInOut._scissorTestEnabled);
-    blockInOut._depthTestEnabled = node.child("depthTestEnabled").value(blockInOut._depthTestEnabled);
-    blockInOut._depthWriteEnabled = node.child("depthWriteEnabled").value(blockInOut._depthWriteEnabled);
-    blockInOut._stencilEnabled = node.child("stencilEnable").value(blockInOut._stencilEnabled);
-    blockInOut._stencilRef = node.child("stencilRef").value(blockInOut._stencilRef);
-    blockInOut._stencilFailOp = TypeUtil::StringToStencilOperation(string{ node.child("stencilFailOp").textOr(TypeUtil::StencilOperationToString(blockInOut._stencilFailOp)) }.c_str());
-    blockInOut._stencilZFailOp = TypeUtil::StringToStencilOperation(string{ node.child("stencilZFailOp").textOr(TypeUtil::StencilOperationToString(blockInOut._stencilZFailOp)) }.c_str());
-    blockInOut._stencilPassOp = TypeUtil::StringToStencilOperation(string{ node.child("stencilPassOp").textOr(TypeUtil::StencilOperationToString(blockInOut._stencilPassOp)) }.c_str());
-    blockInOut._stencilFunc = TypeUtil::StringToComparisonFunction(string{ node.child("stencilFunc").textOr(TypeUtil::ComparisonFunctionToString(blockInOut._stencilFunc)) }.c_str());
-    blockInOut._stencilMask = node.child("stencilMask").value(blockInOut._stencilMask);
-    blockInOut._stencilWriteMask = node.child("stencilWriteMask").value(blockInOut._stencilWriteMask);
+    U32 ret = 0u;
+    U32 bit = 1u;
+    ForEachField( [&lhs, &rhs, &ret, &bit]( const char*, const auto field )
+    {
+        ret |= lhs.*field == rhs.*field ? 0u : bit;
+        bit <<= 1u;
+    } );
+    return ret;
+}
+
+void CopyFields( const RenderStateBlock& source, const U32 fields, RenderStateBlock& destinationInOut ) noexcept
+{
+    U32 bit = 1u;
+    ForEachField( [&source, &destinationInOut, &bit, fields]( const char*, const auto field )
+    {
+        if ( ( fields & bit ) != 0u )
+        {
+            destinationInOut.*field = source.*field;
+        }
+        bit <<= 1u;
+    } );
+}
+
+void SaveToXML( const RenderStateBlock& block, const XML::Node& node, const U32 fields )
+{
+    U32 bit = 1u;
+    ForEachField( [&block, &node, &bit, fields]( const char* name, const auto field )
+    {
+        if ( ( fields & bit ) != 0u )
+        {
+            WriteField( node.ensureChild( name ), block.*field );
+        }
+        bit <<= 1u;
+    } );
+}
+
+U32 LoadFromXML( const XML::Node& node, RenderStateBlock& blockInOut )
+{
+    U32 ret = 0u;
+    U32 bit = 1u;
+    ForEachField( [&node, &blockInOut, &ret, &bit]( const char* name, const auto field )
+    {
+        const XML::Node child = node.child( name );
+        ret |= child.valid() && ReadField( child, blockInOut.*field ) ? bit : 0u;
+        bit <<= 1u;
+    } );
+    return ret;
 }
 
 };
