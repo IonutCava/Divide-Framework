@@ -102,4 +102,8 @@
 #define GROUND_CONTACT_HEIGHT 0.6f
 #define GROUND_CONTACT_OPENNESS(METRES) mix(GROUND_CONTACT_VISIBILITY, 1.f, smoothstep(0.f, GROUND_CONTACT_HEIGHT, (METRES)))
 
+// Lifts the shading of a plant or rock on itself at dusk, when the ground gets extra sky light and bounces no more sunlight
+#define DUSK_SHADE_LIFT 0.8f
+#define DUSK_OPENNESS(VISIBILITY, DUSK) mix((VISIBILITY), 1.f, DUSK_SHADE_LIFT * (DUSK))
+
 #endif //_VEGETATION_CANOPY_CMN_

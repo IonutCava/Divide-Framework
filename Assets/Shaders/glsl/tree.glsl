@@ -215,7 +215,7 @@ void main(void){
     } else {
         VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
     }
-    VAR._vertexOcclusion *= CANOPY_SHADE_OPENNESS(fract(data.data.x));
+    VAR._vertexOcclusion = DUSK_OPENNESS(VAR._vertexOcclusion, dvd_dusk) * CANOPY_SHADE_OPENNESS(fract(data.data.x));
 #endif //ENABLE_VERTEX_OCCLUSION
 #if defined(ENABLE_VERTEX_TINT)
     VAR._vertexTint = instanceTint(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w, isSolid);
