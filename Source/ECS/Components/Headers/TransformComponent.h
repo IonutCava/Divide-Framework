@@ -254,9 +254,9 @@ namespace Attorney
         {
             return comp.pendingLocalValues();
         }
-        static void onEdited(TransformComponent& comp) noexcept
+        static void onEdited(TransformComponent& comp, const TransformValues& values, const U32 partsMask)
         {
-            comp._edit.onEdited();
+            comp._edit.onEdited(values, partsMask);
         }
         /// The values are the exact numbers in the scene file
         static void onFileRead(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
@@ -326,6 +326,14 @@ namespace Attorney
         [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();
+        }
+        /// An edit is relative to the parent, like the values
+        static void onReparented( TransformComponent& comp, const TransformValues& values )
+        {
+            if ( comp._edit.edited() )
+            {
+                comp._edit.onEdited( values, to_U32( TransformType::ALL ) );
+            }
         }
         friend class Divide::Scene;
     };

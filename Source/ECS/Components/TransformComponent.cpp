@@ -72,12 +72,7 @@ namespace Divide
 
         _editorComponent.onChangedCbk([this](const std::string_view field)
         {
-            if (field == "Transform")
-            {
-                setTransformDirty(TransformType::ALL);
-                _edit.onEdited();
-            }
-            else if (field == "Recompute World Matrix")
+            if (field == "Transform" || field == "Recompute World Matrix")
             {
                 setTransformDirty(TransformType::ALL);
             }
@@ -629,7 +624,7 @@ namespace Divide
     {
         if (Parent::saveCache(outputBuffer))
         {
-            _edit.save(pendingLocalValues(), outputBuffer);
+            _edit.save(outputBuffer);
             return true;
         }
 

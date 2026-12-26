@@ -37,6 +37,16 @@ namespace Divide
             {
                 return editorInOut.saveSceneChanges( onMessage, onFinished );
             }
+
+            static void OnTransformEdited( const Editor& editor, const SceneGraphNode& node, const TransformType part )
+            {
+                editor.onNodeTransformEdited( node, to_base( part ) );
+            }
+
+            static void OnTransformRestored( const Editor& editor, const SceneGraphNode& node, const TransformType part, const TransformValues& defaultValues )
+            {
+                editor.onNodeTransformRestored( node, to_base( part ), defaultValues );
+            }
         };
     }
 
@@ -1298,6 +1308,72 @@ namespace Divide
             files.open( lastScene );
             CHECK_FALSE( editor.unsavedSceneChanges() );
             CHECK( lastScene.state( lamp ) == 6 );
+        } );
+    }
+
+    TEST_CASE( "The saved state holds what the editor gave a node, not where the game moved it", "[editor][scene_save][transform_edit]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            files.open( scene );
+
+            Editor& editor = context.editor();
+            SceneGraphNode& node = scene.node( lamp );
+            TransformComponent& transform = *node.get<TransformComponent>();
+            const TransformValues authored = TransformComponentTestAccess::PendingLocalValues( transform );
+            const auto playTo = [&editor, &transform]( const F32 x )
+            {
+                editor.setSimulationState( SimulationState::PLAYING );
+                transform.setPosition( x, 0.f, 0.f );
+                editor.setSimulationState( SimulationState::PAUSED );
+            };
+
+            playTo( 7.f );
+            transform.setScale( 2.f );
+            EditorTestAccess::OnTransformEdited( editor, node, TransformType::SCALE );
+            playTo( 8.f );
+
+            TransformValues expected = authored;
+            bool hasNewParent = false;
+            SECTION( "The scale was edited after the node had moved" )
+            {
+                expected._scale = float3{ 2.f };
+            }
+
+            SECTION( "The edit was undone" )
+            {
+                transform.setScale( 1.f );
+                EditorTestAccess::OnTransformRestored( editor, node, TransformType::SCALE, authored );
+            }
+
+            SECTION( "The node got another parent" )
+            {
+                SceneGraphNode& parent = scene.node( crate );
+                parent.get<TransformComponent>()->setPosition( 3.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformEdited( editor, parent, TransformType::TRANSLATION );
+                node.setParent( &parent, false, true );
+                expected._scale = float3{ 2.f };
+                expected._translation.x -= 3.f;
+                description = TestNode{ "ROOT", 0, false, { { "Crate", 0, false, { { "Lamp" } } } } };
+                hasNewParent = true;
+            }
+
+            const ByteBuffer state = scene.save();
+            TestScene nextScene{ context, project, description };
+            nextScene.load( state );
+            SceneGraphNode& nextNode = hasNewParent ? nextScene.node( { 0u, 0u } ) : nextScene.node( lamp );
+            CHECK( TransformComponentTestAccess::PendingLocalValues( *nextNode.get<TransformComponent>() ) == expected );
         } );
     }
 }

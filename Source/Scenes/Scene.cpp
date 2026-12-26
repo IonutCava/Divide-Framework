@@ -360,7 +360,7 @@ namespace Divide
             _context.editor().onNodeReparented( node );
         }
 
-        const TransformComponent* transform = node.get<TransformComponent>();
+        TransformComponent* transform = node.get<TransformComponent>();
         if ( !_simulationBaseline.active() || transform == nullptr )
         {
             return;
@@ -384,6 +384,7 @@ namespace Divide
         {
             rebaseSimulationDefault( node, to_base( TransformType::ALL ) );
         }
+        Attorney::TransformComponentScene::onReparented( *transform, simulationDefaultTransform( node ) );
     }
 
     void Scene::rebaseSimulationSceneDefault( const SceneDefaultsField field )

@@ -1138,15 +1138,15 @@ namespace Divide
             return;
         }
 
-        if ( TransformComponent* transform = node.get<TransformComponent>() )
-        {
-            Attorney::TransformComponentEditor::onEdited( *transform );
-        }
-
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
             scene->rebaseSimulationDefault( node, partsMask );
+        }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform, simulationDefaultTransform( node ), partsMask );
         }
     }
 
@@ -1159,22 +1159,22 @@ namespace Divide
             return;
         }
 
-        if ( TransformComponent* transform = node.get<TransformComponent>() )
-        {
-            Attorney::TransformComponentEditor::onEdited( *transform );
-        }
-
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
             scene->rebaseSimulationDefault( node, partsMask, defaultValues );
+        }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform, simulationDefaultTransform( node ), partsMask );
         }
     }
 
     TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
     {
         const Scene* scene = activeSceneOrNull();
-        return scene != nullptr ? scene->simulationDefaultTransform( node ) : node.get<TransformComponent>()->getLocalValues();
+        return scene != nullptr ? scene->simulationDefaultTransform( node ) : Attorney::TransformComponentEditor::pendingLocalValues( *node.get<TransformComponent>() );
     }
 
     U32 Editor::simulationRun() const noexcept

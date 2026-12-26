@@ -29,7 +29,8 @@ namespace Divide
         /// Identifies a transform by the exact numbers in the scene file. Never compare it with a node that has none (0)
         [[nodiscard]] static U64 FileID( const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale ) noexcept;
 
-        void onEdited() noexcept;
+        /// partsMask (TransformType bits) names the parts that were edited. The other values count only if there is no edit yet
+        void onEdited( const TransformValues& values, U32 partsMask );
 
         /// The node now has the transform from the scene file
         void onFileRead( U64 fileID ) noexcept;
@@ -41,21 +42,21 @@ namespace Divide
         /// The transform in a write that has not ended yet, or 0
         [[nodiscard]] U64 pendingFileID() const noexcept { return _pendingFileID; }
 
-        /// Saving changes nothing: every later save writes the edit again
-        void save( const TransformValues& values, ByteBuffer& outputBuffer ) const;
+        /// Writes the edited values, wherever the node is now. Saving changes nothing: every later save writes the edit again
+        void save( ByteBuffer& outputBuffer ) const;
         /// Changes valuesInOut only if it returns RESTORED. The next save then writes the edit again
         [[nodiscard]] LoadResult load( ByteBuffer& inputBuffer, TransformValues& valuesInOut );
         /// Makes load return NONE for the edit at the read head. Returns whether there was one
         static bool DropSaved( ByteBuffer& bufferInOut );
 
-        [[nodiscard]] bool edited() const noexcept { return _edited; }
+        [[nodiscard]] bool edited() const noexcept { return _editedValues != nullptr; }
 
       private:
         /// The transform in the scene file, or 0 if the file has none for this node or could not be read
-        U64  _fileID = 0u;
-        U64  _pendingFileID = 0u;
-        bool _edited = false;
-        bool _editedSinceWriteStart = false;
+        U64                              _fileID        = 0u;
+        U64                              _pendingFileID = 0u;
+        std::unique_ptr<TransformValues> _editedValues; ///< Null without an edit
+        bool                             _editedSinceWriteStart = false;
     };
 } //namespace Divide
 
