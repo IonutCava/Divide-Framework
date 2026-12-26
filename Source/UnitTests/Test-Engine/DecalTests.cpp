@@ -915,6 +915,21 @@ TEST_CASE( "Decal component fields round-trip through scene XML", "[decals][seri
     CHECK( changes == 5u );
 }
 
+TEST_CASE( "A decal that is switched off stays off after a save and load", "[decals][serialization]" )
+{
+    platformInitRunListener::PlatformInit();
+    Application app;
+    PlatformContext context{ app };
+    DecalComponent decal{ nullptr, context };
+
+    XML::Document tree;
+    decal.enabled( false );
+    decal.saveToXML( tree.root() );
+    decal.enabled( true );
+    decal.loadFromXML( tree.root() );
+    CHECK_FALSE( decal.enabled() );
+}
+
 TEST_CASE( "Decal component settings reject sizes and colours a box cannot use", "[decals]" )
 {
     DecalSettings settings{};

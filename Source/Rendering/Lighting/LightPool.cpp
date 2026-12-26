@@ -161,6 +161,7 @@ namespace Divide
 
     LightPool::~LightPool()
     {
+        Time::ProfileTimer::removeTimer( _shadowPassTimer );
         ShadowMap::reset();
 
         LockGuard<SharedMutex> w_lock( _lightLock );
@@ -238,16 +239,25 @@ namespace Divide
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const bool poseInterpolates )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
         _movedSceneVolumes.push_back( { volume , staticSource } );
-        if ( poseInterpolates )
+    }
+
+    void LightPool::onVolumesMoved( const std::span<const MovedShadowCaster> casters )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( casters.empty() )
         {
-            _interpolatingCasters.casterMoved( { volume, staticSource } );
+            return;
         }
+
+        LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
+        AppendMovedShadowCasters( _movedSceneVolumes, _interpolatingCasters, casters );
     }
 
     void LightPool::onSimulationTick()
@@ -491,7 +501,7 @@ namespace Divide
             ._height = _lightingFrame._staticHeightRange,
             ._renderMask = renderMask
         };
-        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
+        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( playerPass, worldAOKey, bufferInOut, memCmdInOut );
         passManager.finishViewBatch( RenderStage::SHADOW, memCmdInOut );
         ShadowMap::finishShadowMaps();
         for ( size_t i = 0u; i < refreshCount; ++i )
@@ -511,7 +521,7 @@ namespace Divide
 
         _shadowBufferDirty = true;
 
-        ShadowMap::bindShadowMaps( bufferInOut );
+        ShadowMap::bindShadowMaps( playerPass, bufferInOut );
     }
 
     void LightPool::debugLight( Light* light )
@@ -611,7 +621,8 @@ namespace Divide
             const LightType type = light->getLightType();
             const U32 typeIndex = to_U32( type );
 
-            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f )
+            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f &&
+                 ( light->sgn() == nullptr || !light->sgn()->simulationRemoved() ) )
             {
                 const bool isDir = type == LightType::DIRECTIONAL;
                 const LightContribution output = contribution( *light );
@@ -756,7 +767,7 @@ namespace Divide
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
             0u );
 
-        crtData._ambientColour.rgb = SceneAmbientColour( view._lights );
+        crtData._ambientColour.rgb = SceneAmbientColour( view._lights, _lightingFrame );
 
         {
             PROFILE_SCOPE( "LightPool::UploadLightDataToGPU", Profiler::Category::Graphics );

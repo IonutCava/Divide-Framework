@@ -43,10 +43,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 10u;
+        constexpr U16 GRASS_CACHE_VERSION = 11u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 12u;
+        constexpr U16 TREE_CACHE_VERSION = 13u;
 
         /// Per-frame copies of the cull constants that recorded cull dispatches read. Shared by every vegetation node.
         [[nodiscard]] UniformDataSnapshots& CullConstantSnapshots()
@@ -311,6 +311,7 @@ namespace Divide
         windAnimationField._type = EditorComponentFieldType::SWITCH_TYPE;
         windAnimationField._basicType = PushConstantType::BOOL;
         windAnimationField._readOnly = false;
+        windAnimationField._serialise = false;
         _editorComponent->registerField( MOV( windAnimationField ) );
 
         EditorComponentField cameraPushField = {};
@@ -740,11 +741,13 @@ namespace Divide
     void Vegetation::saveSettingsToXML( const XML::Node& pt ) const
     {
         _cameraPush.saveToXML( pt );
+        pt.ensureChild( "vegetation" ).ensureChild( "windAnimation" ).setValue( _windAnimation );
     }
 
     void Vegetation::loadSettingsFromXML( const XML::Node& pt )
     {
         _cameraPush.loadFromXML( pt );
+        _windAnimation = pt.child( "vegetation" ).child( "windAnimation" ).value( _windAnimation );
     }
 
     void Vegetation::postLoad( SceneGraphNode* sgn )
@@ -959,6 +962,19 @@ namespace Divide
         material->baseShaderData( shaderData );
         material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
         material->addShaderDefine( Util::StringFormat( "MAX_TREE_INSTANCES {}", _maxTreeInstances ) );
+        // tree.glsl works out how much of the sky each vertex sees through the canopy (vegetationCanopy.cmn). That stands
+        // in for the top-down sky test, which resolves roofs and has no trees in its map.
+        material->addShaderDefine( "USE_VERTEX_OCCLUSION" );
+        material->addShaderDefine( "USE_VERTEX_TINT" );
+        material->addShaderDefine( ShaderType::FRAGMENT, "DISABLE_WORLD_AO" );
+        if ( material->hasTransparency() )
+        {
+            // Cutout surfaces are the leaves. tree.glsl turns their normals to face out of the canopy, for both faces.
+            material->addShaderDefine( ShaderType::VERTEX, "TREE_CANOPY_LEAVES" );
+            material->addShaderDefine( ShaderType::FRAGMENT, "USE_SHARED_FACE_NORMAL" );
+            // Leaves pass sunlight through. tree.glsl gives each vertex its share (vegetationCanopy.cmn).
+            material->addShaderDefine( "USE_VERTEX_TRANSMISSION" );
+        }
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );
@@ -1078,9 +1094,20 @@ namespace Divide
                 }
             } );
             DIVIDE_ASSERT( cullRadius > 0.f, "Tree mesh has no valid culling bounds" );
-            DIVIDE_ASSERT( height > 0.f, "Tree mesh has no height above its root" );
+            const F32 shaderHeight = VegetationTreeShaderHeight( height, cullRadius );
+            if ( shaderHeight > height )
+            {
+                // Every chunk that plants the species gets here: report the mesh once.
+                static_assert( MAX_VEGETATION_TREE_MESHES <= 8u, "One reported bit per tree species" );
+                const U8 meshBit = to_U8( 1u << meshID );
+                if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
+                {
+                    Console::errorfn( "Tree mesh {} has no height above its root. Its wind sway and canopy shading use a placeholder height",
+                                      meshName.c_str() );
+                }
+            }
             range._cullRadius = cullRadius;
-            range._height = height;
+            range._height = shaderHeight;
         }
     }
 

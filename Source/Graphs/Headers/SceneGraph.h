@@ -39,6 +39,7 @@
 #include "IntersectionRecord.h"
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/FrameListener.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 
 namespace ECS {
     class ECSEngine;
@@ -50,6 +51,7 @@ class SceneGraphNode;
 namespace XML
 {
     struct SaveSnapshot;
+    struct WrittenNode;
 }
 
 struct Ray;
@@ -132,11 +134,12 @@ class SceneGraph final : NonCopyable,
 
     SceneGraphNode* createSceneGraphNode(PlatformContext& context, SceneGraph* sceneGraph, const SceneGraphNodeDescriptor& descriptor);
 
-    void destroySceneGraphNode(SceneGraphNode*& node, bool inPlace = true);
+    void destroySceneGraphNode(SceneGraphNode*& node);
     void addToDeleteQueue(I64 guid);
 
     // If this function returns true, the node was successfully removed (or queued for removal)
-    bool removeNode(I64 guid);
+    bool removeNode( I64 guid, bool permanent = false );
+    void restoreSimulationNodes();
     bool removeNode(SceneGraphNode* node);
     // If this function returns true, nodes of the specified type were successfully removed (or queued for removal)
     bool removeNodesByType(SceneNodeType nodeType);
@@ -153,17 +156,24 @@ class SceneGraph final : NonCopyable,
         }
     }
 
+    void setNodeDrawsViews(SceneGraphNode* node, bool drawsViews);
+    /// In the order they were listed, which decides who gets a render target. Leaves out nodes the simulation removed
+    void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
+
     size_t getTotalNodeCount() const noexcept;
 
     void onNetworkSend(U32 frameCount);
 
     void postLoad();
 
-    bool saveNodeToXML(const SceneGraphNode* node) const;
-    bool loadNodeFromXML( const ResourcePath& assetsFile, SceneGraphNode* node) const;
+    bool saveNodeToXML(const SceneGraphNode* node);
+    [[nodiscard]] NodeLoadResult loadNodeFromXML( const ResourcePath& assetsFile,
+                                                  SceneGraphNode*     node,
+                                                  bool&               transformLoadedOut );
 
     // Adds the hierarchy file and every node's file to snapshotOut.
-    void saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut ) const;
+    // A later save of any kind reads the result of the write, so let the write end first.
+    void saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
     void loadFromXML( const ResourcePath& assetsFile);
 
     ECSManager& GetECSManager() { return *_ecsManager; }
@@ -174,8 +184,9 @@ class SceneGraph final : NonCopyable,
     ECS::ComponentManager* GetComponentManager();
     ECS::ComponentManager* GetComponentManager() const;
 
-    bool saveCache(ByteBuffer& outputBuffer) const;
+    bool saveCache(ByteBuffer& outputBuffer);
     bool loadCache(ByteBuffer& inputBuffer);
+    [[nodiscard]] bool dropSavedTransformEdits(ByteBuffer& bufferInOut) const;
 
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }
@@ -193,6 +204,9 @@ class SceneGraph final : NonCopyable,
 
    protected:
     void onNodeMoved(const SceneGraphNode& node);
+    void processRemovals();
+    void restoreChildren( SceneGraphNode& parent );
+    void setSubtreeRemoved( SceneGraphNode& node, bool removed );
     /// The node still has its components
     void onNodeDestroy(SceneGraphNode* oldNode);
     /// The components are gone. Runs last, because anything before it can still queue an event for the node.
@@ -235,6 +249,7 @@ class SceneGraph final : NonCopyable,
     IntersectionContainer _intersectionsCache;
     std::array<vector<SceneGraphNode*>, to_base(SceneNodeType::COUNT)> _nodesByType;
     hashMap<I64, SceneGraphNode*> _nodesByGUID;
+    vector<SceneGraphNode*> _nodesDrawingViews; ///< Guarded by _nodesByTypeLock
 
     mutable Mutex _nodeCreateMutex;
     mutable SharedMutex _nodesByTypeLock;
@@ -244,6 +259,8 @@ class SceneGraph final : NonCopyable,
     mutable Mutex _nodeEventLock;
     fixed_vector<SceneGraphNode*, 1024, true> _nodeEventQueue;
     fixed_vector<SceneGraphNode*, 1024, true> _processingNodeEvents;
+    /// Filled by the workers that drain node events, then handed to the light pool
+    MovedShadowCasters _movedShadowCasters;
     bool _processingNodeEventsActive = false;
     /// Set once per update before the event drain; workers only read it
     bool _measureUpdateStats = false;
@@ -255,6 +272,11 @@ class SceneGraph final : NonCopyable,
     U32 _statsPresents = 0u;
 
     void logUpdateStats();
+
+    /// Tells every node whether its file from the last saveToXML snapshot was written
+    void finishSceneFileWrite();
+    /// See XML::SaveSnapshot::_writtenNodes. Null if no write is left to finish
+    std::shared_ptr<const vector<XML::WrittenNode>> _writtenNodes;
 
     mutable Mutex _nodeParentChangeLock;
     fixed_vector<SceneGraphNode*, 256, true> _nodeParentChangeQueue;
