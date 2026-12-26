@@ -93,7 +93,6 @@ namespace Divide
         _texture = _background != nullptr ? SDL_CreateTextureFromSurface( _renderer, _background ) : nullptr;
         if ( _texture == nullptr )
         {
-            // A host does not need the logo
             Console::printfn( LOCALE_STR( "NO_LOGO_WITHOUT_RENDERING" ), SDL_GetError() );
             closeRenderingAPI();
             return ErrorCode::NO_ERR;

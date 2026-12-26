@@ -5,6 +5,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Editor/Headers/Editor.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -96,6 +97,15 @@ namespace Divide
         {
             ResourceCache::Stop();
         };
+
+        SECTION( "The editor stays closed" )
+        {
+            Editor& editor = context.editor();
+            editor.toggle( true );
+            editor.idle(); // opens a queued editor
+            CHECK_FALSE( editor.running() );
+            CHECK_FALSE( editor.inEditMode() );
+        }
 
         SECTION( "Buffers can be written and read" )
         {

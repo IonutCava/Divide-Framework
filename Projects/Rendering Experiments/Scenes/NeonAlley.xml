@@ -32,6 +32,6 @@
 </lod>
 <shadowing lightBleedBias="0.200000003" minShadowVariance="1.00000001e-07" />
 <dayNight enabled="false">
-    <timeOfDay hour="0" minute="0" timeFactor="1" />
+    <timeOfDay hour="23" minute="0" timeFactor="1" />
     <location latitude="51.4544983" longitude="-2.58789992" />
 </dayNight>
