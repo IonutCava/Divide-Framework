@@ -521,19 +521,25 @@ set( MANAGERS_SOURCE Managers/FrameListenerManager.cpp
                      Managers/ProjectManager.cpp
 )
 
-set( NETWORKING_SOURCE_HEADERS Networking/Headers/Client.h
+set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
+                               Networking/Headers/Client.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
                                Networking/Headers/FileTransfer.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
+                               Networking/Headers/WireDelta.h
+                               Networking/Headers/WireTypes.h
+                               Networking/Headers/WireTypes.inl
 )
 
-set( NETWORKING_SOURCE Networking/Client.cpp
+set( NETWORKING_SOURCE Networking/BitPacket.cpp
+                       Networking/Client.cpp
                        Networking/Connection.cpp
                        Networking/FileTransfer.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
+                       Networking/WireDelta.cpp
 )
 
 set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
@@ -1003,6 +1009,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/ConsoleScope.h
+                        UnitTests/Test-Engine/BitPacketTests.cpp
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AITeamTests.cpp
