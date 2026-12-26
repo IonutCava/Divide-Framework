@@ -315,6 +315,7 @@ namespace Divide
 
         EditorComponentField waterFogField = {};
         waterFogField._name = "Water fog colour";
+        waterFogField._tooltip = "What distant water fades to in a scene without a sky. Under a sky it takes the sky's colour at the horizon";
         waterFogField._data = &_waterDistanceFogColour;
         waterFogField._type = EditorComponentFieldType::PUSH_TYPE;
         waterFogField._readOnly = false;
