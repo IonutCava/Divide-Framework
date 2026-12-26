@@ -33,6 +33,7 @@ namespace Divide
             case FilterType::FILTER_SS_ANTIALIASING:  return "SS_ANTIALIASING";
             case FilterType::FILTER_SS_REFLECTIONS:  return "SS_REFLECTIONS";
             case FilterType::FILTER_SS_AMBIENT_OCCLUSION:  return "SS_AMBIENT_OCCLUSION";
+            case FilterType::FILTER_SS_SHADOWS:  return "SS_SHADOWS";
             case FilterType::FILTER_VOLUMETRIC_SCATTERING:  return "VOLUMETRIC_SCATTERING";
             case FilterType::FILTER_DEPTH_OF_FIELD:  return "DEPTH_OF_FIELD";
             case FilterType::FILTER_MOTION_BLUR:  return "MOTION_BLUR";
@@ -146,6 +147,23 @@ namespace Divide
         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = _setCameraCmd._cameraSnapshot;
 
         _preRenderBatch.prePass( idx, cameraSnapshot, activeFilterMask(), bufferInOut );
+
+        GFX::EnqueueCommand<GFX::PopCameraCommand>( bufferInOut );
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
+    void PostFX::lightingPass( const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut )
+    {
+        if ( !getFilterState( FilterType::FILTER_SS_SHADOWS ) )
+        {
+            return;
+        }
+
+        const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::POST_PROCESSING };
+        GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "PostFX: Lighting operators";
+        GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = _setCameraCmd._cameraSnapshot;
+
+        _preRenderBatch.lightingPass( idx, cameraSnapshot, activeFilterMask(), bufferInOut );
 
         GFX::EnqueueCommand<GFX::PopCameraCommand>( bufferInOut );
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
@@ -287,6 +305,7 @@ namespace Divide
             } break;
             case FilterType::FILTER_SS_AMBIENT_OCCLUSION:  store( postFX.ssao.enable, enabled ); break;
             case FilterType::FILTER_SS_REFLECTIONS:        store( postFX.ssr.enabled, enabled ); break;
+            case FilterType::FILTER_SS_SHADOWS:            store( postFX.screenSpaceShadows.enabled, enabled ); break;
             case FilterType::FILTER_VOLUMETRIC_SCATTERING: store( postFX.volumetricScattering.enabled, enabled ); break;
             case FilterType::FILTER_DEPTH_OF_FIELD:        store( postFX.dof.enabled, enabled ); break;
             case FilterType::FILTER_MOTION_BLUR:           store( postFX.motionBlur.enablePerObject, enabled ); break;

@@ -233,6 +233,15 @@
 					<FadeDistance>0.99000001</FadeDistance>
 				</HalfRes>
 			</ssao>
+			<screenSpaceShadows>
+				<enabled>true</enabled>
+				<sampleCount>24</sampleCount>
+				<rayCount>6</rayCount>
+				<strength>0.75</strength>
+				<reach>0.349999994</reach>
+				<thickness>0.0500000007</thickness>
+				<fadeDistance>30</fadeDistance>
+			</screenSpaceShadows>
 		</postFX>
 		<shadowMapping>
 			<enabled>true</enabled>

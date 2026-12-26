@@ -40,6 +40,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
 - [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)
+- [0066 · Screen-space sun shadows](0066-screen-space-sun-shadows.md)
 
 ## Recording a decision
 
