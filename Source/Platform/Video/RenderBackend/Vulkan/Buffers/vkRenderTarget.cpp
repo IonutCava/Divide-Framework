@@ -113,7 +113,9 @@ namespace Divide
         }
 
         vkTexture* vkTex = static_cast<vkTexture*>(Get(resolve ? att->resolvedTexture() : att->renderTexture()));
-        return GetAttachmentTransitionRange( vkTexture::GetAspectFlags( vkTex->descriptor() ), _renderInfoState._mipLevel );
+        const VkImageSubresourceRange attachmentRange = GetAttachmentTransitionRange( vkTexture::GetAspectFlags( vkTex->descriptor() ),
+                                                                                      _renderInfoState._mipLevel );
+        return vkTexture::MipBarrierRange( attachmentRange, attachmentRange.baseMipLevel, vkTex->usesDepthSliceBarriers(), vkTex->depth() );
     }
 
     void vkRenderTarget::blitFrom( VkCommandBuffer cmdBuffer, vkRenderTarget* source, const RTBlitParams& params ) noexcept
@@ -138,7 +140,9 @@ namespace Divide
         vkRenderTarget* input = source;
         [[maybe_unused]] const vec2<U16> inputDim = input->_descriptor._resolution;
 
-        std::array<VkImageMemoryBarrier2, 4> imageBarriers{};
+        // Each volume endpoint may need one barrier per mip in the blit.
+        constexpr size_t MAX_MIP_LEVELS = std::numeric_limits<U16>::digits;
+        std::array<VkImageMemoryBarrier2, 2u * MAX_MIP_LEVELS> imageBarriers{};
         U8 imageBarrierCount = 0u;
 
         const auto flushBarriers = [&imageBarriers, &imageBarrierCount](VkCommandBuffer cmdBuffer)
@@ -171,6 +175,10 @@ namespace Divide
             vkTexture* vkTexIn  = static_cast<vkTexture*>(Get(entry._copySamples ? inAtt->renderTexture() : inAtt->texture()));
             vkTexture* vkTexOut = static_cast<vkTexture*>(Get(entry._copySamples ? outAtt->renderTexture() : outAtt->texture()));
 
+            // Also bounds the per-mip barrier and blit region arrays: a texture has at most MAX_MIP_LEVELS mips.
+            DIVIDE_ASSERT( entry._input._mipOffset + entry._mipCount <= vkTexIn->mipCount() &&
+                           entry._output._mipOffset + entry._mipCount <= vkTexOut->mipCount() );
+
             if (entry._copySamples &&
                 (inputDim != outputDim || input->getSampleCount() != output->getSampleCount() ||
                  vkTexIn->vkFormat() != vkTexOut->vkFormat() ||
@@ -191,13 +199,16 @@ namespace Divide
                 layerCount *= 6u;
             }
 
+            const bool sourceIs3D      = Is3DTexture( vkTexIn->descriptor()._texType );
+            const bool destinationIs3D = Is3DTexture( vkTexOut->descriptor()._texType );
+
             const VkImageSubresourceRange subResourceIn
             {
                   .aspectMask     = vkTexture::GetAspectFlags( vkTexIn->descriptor() ),
                   .baseMipLevel   = entry._input._mipOffset,
                   .levelCount     = entry._mipCount,
-                  .baseArrayLayer = entry._input._layerOffset,
-                  .layerCount     = layerCount
+                  .baseArrayLayer = sourceIs3D ? 0u : entry._input._layerOffset,
+                  .layerCount     = sourceIs3D ? VK_REMAINING_ARRAY_LAYERS : layerCount
             };
 
             const VkImageSubresourceRange subResourceOut
@@ -205,12 +216,31 @@ namespace Divide
                   .aspectMask     = vkTexture::GetAspectFlags( vkTexOut->descriptor() ),
                   .baseMipLevel   = entry._output._mipOffset,
                   .levelCount     = entry._mipCount,
-                  .baseArrayLayer = entry._output._layerOffset,
-                  .layerCount     = layerCount
+                  .baseArrayLayer = destinationIs3D ? 0u : entry._output._layerOffset,
+                  .layerCount     = destinationIs3D ? VK_REMAINING_ARRAY_LAYERS : layerCount
             };
 
             const bool inIsResolve = HasUsageFlagSet(vkTexIn->descriptor(), ImageUsage::RT_RESOLVE_TARGET);
             const bool outIsResolve = HasUsageFlagSet(vkTexOut->descriptor(), ImageUsage::RT_RESOLVE_TARGET);
+
+            const auto recordBarriers = [&imageBarriers, &imageBarrierCount]( const vkTexture& texture,
+                                                                            const vkTexture::TransitionType transition,
+                                                                            const VkImageSubresourceRange& range,
+                                                                            const bool isResolve )
+            {
+                const vkTexture::NamedVKImage image{ texture.image()->_image, texture.resourceName().c_str(), isResolve };
+                if ( !texture.usesDepthSliceBarriers() )
+                {
+                    vkTexture::TransitionTexture( transition, range, image, imageBarriers[imageBarrierCount++] );
+                    return;
+                }
+
+                for ( U32 mip = range.baseMipLevel; mip < range.baseMipLevel + range.levelCount; ++mip )
+                {
+                    const VkImageSubresourceRange mipRange = vkTexture::MipBarrierRange( range, mip, true, texture.depth() );
+                    vkTexture::TransitionTexture( transition, mipRange, image, imageBarriers[imageBarrierCount++] );
+                }
+            };
 
             RTUsageTracker& sourceUsage      = inIsResolve ? inAtt->_resolveUsage : inAtt->_renderUsage;
             RTUsageTracker& destinationUsage = outIsResolve ? outAtt->_resolveUsage : outAtt->_renderUsage;
@@ -234,62 +264,44 @@ namespace Divide
                                   : vkTexture::TransitionType::ATTACHMENT_TO_BLIT_WRITE_COLOUR)
                     : vkTexture::TransitionType::SHADER_READ_TO_BLIT_WRITE;
 
-            vkTexture::TransitionTexture(
-                preSourceTransition,
-                subResourceIn,
-                {
-                    ._image = vkTexIn->image()->_image,
-                    ._name = vkTexIn->resourceName().c_str(),
-                    ._isResolveImage = inIsResolve
-                },
-                imageBarriers[imageBarrierCount++]
-            );
-
-            vkTexture::TransitionTexture(
-                preDestTransition,
-                subResourceOut,
-                {
-                    ._image = vkTexOut->image()->_image,
-                    ._name = vkTexOut->resourceName().c_str(),
-                    ._isResolveImage = outIsResolve
-                },
-                imageBarriers[imageBarrierCount++]
-            );
+            recordBarriers( *vkTexIn, preSourceTransition, subResourceIn, inIsResolve );
+            recordBarriers( *vkTexOut, preDestTransition, subResourceOut, outIsResolve );
 
             flushBarriers(cmdBuffer);
 
             sourceUsage._usage = RTUsageTracker::Layout::COPY_READ;
             destinationUsage._usage = RTUsageTracker::Layout::COPY_WRITE;
 
-            const U16 srcDepth = vkTexIn->descriptor()._texType == TextureType::TEXTURE_3D ? vkTexIn->depth() : 1u;
-            const U16 dstDepth = vkTexOut->descriptor()._texType == TextureType::TEXTURE_3D ? vkTexOut->depth() : 1u;
-
-            VkImageBlit2 blitRegions[MAX_BLIT_ENTRIES] = {};
+            VkImageBlit2 blitRegions[MAX_MIP_LEVELS] = {};
             U8 blitRegionCount = 0u;
+
+            const auto blitEnd = []( const vkTexture& texture, const U32 mip, const bool is3D )
+            {
+                if ( is3D )
+                {
+                    return VkOffset3D{ to_I32( vkTexture::MipDimension( texture.width(), mip ) ),
+                                       to_I32( vkTexture::MipDimension( texture.height(), mip ) ),
+                                       to_I32( vkTexture::MipDimension( texture.depth(), mip ) ) };
+                }
+                return VkOffset3D{ to_I32( texture.width() ), to_I32( texture.height() ), 1 };
+            };
 
             for ( U8 mip = 0u; mip < entry._mipCount; ++mip )
             {
-                VkImageBlit2& region = blitRegions[blitRegionCount++];
-                region = {
-                    .sType = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
-                    .srcSubresource = {
-                        .aspectMask = subResourceIn.aspectMask,
-                        .mipLevel = to_U32(entry._input._mipOffset + mip),
-                        .baseArrayLayer = entry._input._layerOffset,
-                        .layerCount = layerCount
-                    },
-                    .dstSubresource = {
-                        .aspectMask = subResourceOut.aspectMask,
-                        .mipLevel = to_U32(entry._output._mipOffset + mip),
-                        .baseArrayLayer = entry._output._layerOffset,
-                        .layerCount = layerCount
-                    }
-                };
+                VkImageSubresourceRange sourceMip = subResourceIn;
+                sourceMip.baseMipLevel += mip;
+                VkImageSubresourceRange destinationMip = subResourceOut;
+                destinationMip.baseMipLevel += mip;
 
-                region.srcOffsets[0] = { 0,0,0 };
-                region.dstOffsets[0] = { 0,0,0 };
-                region.srcOffsets[1] = { to_I32(vkTexIn->width()),  to_I32(vkTexIn->height()),  to_I32(srcDepth) };
-                region.dstOffsets[1] = { to_I32(vkTexOut->width()), to_I32(vkTexOut->height()), to_I32(dstDepth) };
+                VkImageBlit2& region = blitRegions[blitRegionCount++];
+                region =
+                {
+                    .sType          = VK_STRUCTURE_TYPE_IMAGE_BLIT_2,
+                    .srcSubresource = vkTexture::TransferSubresource( sourceMip, sourceIs3D ),
+                    .srcOffsets     = { {}, blitEnd( *vkTexIn, sourceMip.baseMipLevel, sourceIs3D ) },
+                    .dstSubresource = vkTexture::TransferSubresource( destinationMip, destinationIs3D ),
+                    .dstOffsets     = { {}, blitEnd( *vkTexOut, destinationMip.baseMipLevel, destinationIs3D ) }
+                };
             }
 
             if ( blitRegionCount > 0u )
@@ -308,7 +320,7 @@ namespace Divide
                             region.dstSubresource = blitRegions[0].dstSubresource;
                             region.srcSubresource.aspectMask = aspect;
                             region.dstSubresource.aspectMask = aspect;
-                            region.extent = {vkTexIn->width(), vkTexIn->height(), srcDepth};
+                            region.extent = { vkTexIn->width(), vkTexIn->height(), sourceIs3D ? to_U32( vkTexIn->depth() ) : 1u };
                         }
                     }
                     const VkCopyImageInfo2 copyInfo
@@ -354,27 +366,8 @@ namespace Divide
                                   : vkTexture::TransitionType::BLIT_WRITE_TO_ATTACHMENT_COLOUR)
                     : vkTexture::TransitionType::BLIT_WRITE_TO_SHADER_READ;
 
-            vkTexture::TransitionTexture(
-                postSourceTransition,
-                subResourceIn,
-                {
-                    ._image = vkTexIn->image()->_image,
-                    ._name = vkTexIn->resourceName().c_str(),
-                    ._isResolveImage = inIsResolve
-                },
-                imageBarriers[imageBarrierCount++]
-            );
-
-            vkTexture::TransitionTexture(
-                postDestTransition,
-                subResourceOut,
-                {
-                    ._image = vkTexOut->image()->_image,
-                    ._name = vkTexOut->resourceName().c_str(),
-                    ._isResolveImage = outIsResolve
-                },
-                imageBarriers[imageBarrierCount++]
-            );
+            recordBarriers( *vkTexIn, postSourceTransition, subResourceIn, inIsResolve );
+            recordBarriers( *vkTexOut, postDestTransition, subResourceOut, outIsResolve );
 
             flushBarriers(cmdBuffer);
 
@@ -709,7 +702,7 @@ namespace Divide
         {
             const TextureType type = texture.descriptor()._texType;
             const U16 availableLayers = type == TextureType::TEXTURE_3D
-                                      ? std::max<U16>( 1u, to_U16( texture.depth() >> targetMipWriteLevel ) )
+                                      ? to_U16( vkTexture::MipDimension( texture.depth(), targetMipWriteLevel ) )
                                       : texture.layerCount();
             SubRange range{};
             if ( !GetAttachmentLayerRange( entry, availableLayers, IsCubeTexture( type ), range ) )
