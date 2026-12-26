@@ -118,6 +118,10 @@ for (const file of assets) {
     }
 }
 
+const xmlEntities = { lt: "<", gt: ">", quot: "\"", apos: "'", amp: "&" };
+const decodeXml = text => text.replace(/&(?:#x([\da-f]+)|#(\d+)|(lt|gt|quot|apos|amp));/gi, (_, hex, decimal, name) =>
+    name ? xmlEntities[name.toLowerCase()] : String.fromCodePoint(parseInt(hex ?? decimal, hex ? 16 : 10)));
+
 let models = 0;
 let shaders = 0;
 for (const file of tracked) {
@@ -132,7 +136,7 @@ for (const file of tracked) {
         }
     }
     if (file.startsWith("Projects/") && file.endsWith(".xml")) {
-        const xml = readFileSync(posix.join(root, file), "utf8");
+        const xml = readFileSync(posix.join(root, file), "utf8").replace(/<!--[\s\S]*?-->/g, "");
         if (/^Projects\/[^/]+\/config\.xml$/.test(file)) {
             const project = posix.dirname(file);
             const startup = xml.match(/<startupScene>([^<]+)<\/startupScene>/)?.[1].trim();
@@ -146,7 +150,7 @@ for (const file of tracked) {
         // Launcher images are relative to the project folder, or to the scene's folder for a scene file.
         const iconRoot = /^Projects\/[^/]+\/Scenes\/[^/]+\.xml$/.test(file) ? file.slice(0, -4)
             : /^Projects\/[^/]+\/config\.xml$/.test(file) ? posix.dirname(file) : null;
-        const icon = iconRoot && xml.match(/<Icon>([^<]+)<\/Icon>/)?.[1].trim();
+        const icon = iconRoot && decodeXml(xml.match(/<Icon>([^<]+)<\/Icon>/)?.[1] ?? "").trim();
         if (icon) {
             const target = posix.normalize(posix.join(iconRoot, icon));
             if (paths.get(target.toLowerCase()) !== target) failures.add(file + " has a missing or misspelt icon " + icon);

@@ -556,7 +556,7 @@ namespace Divide::XML
         }
 
         auto parsed = std::make_unique<pugi::xml_document>();
-        const pugi::xml_parse_result result = parsed->load_file( path.string().c_str(), ParseFlags( whitespace ) );
+        const pugi::xml_parse_result result = parsed->load_file( path.fileSystemPath().c_str(), ParseFlags( whitespace ) );
         if ( result )
         {
             return finishParse( parsed, whitespace );
@@ -568,9 +568,8 @@ namespace Divide::XML
             return false;
         }
 
-        string contents;
-        const FileNameAndPath file = splitPathToNameAndLocation( path );
-        if ( readFile( file._path, file._fileName, FileType::BINARY, contents ) != FileError::NONE )
+        std::string contents;
+        if ( readFile( path, FileType::BINARY, contents ) != FileError::NONE )
         {
             contents.clear();
         }
@@ -603,7 +602,7 @@ namespace Divide::XML
 
     bool Document::save( const ResourcePath& path, const Indent indent ) const
     {
-        if ( !_document || !_document->save_file( path.string().c_str(), IndentString( indent ), pugi::format_default, pugi::encoding_utf8 ) )
+        if ( !_document || !_document->save_file( path.fileSystemPath().c_str(), IndentString( indent ), pugi::format_default, pugi::encoding_utf8 ) )
         {
             Console::errorfn( "Failed to write XML file '{}'", path );
             return false;

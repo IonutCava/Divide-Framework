@@ -493,7 +493,6 @@ namespace
 
     [[nodiscard]] Appearance ReadAppearance()
     {
-        // Personal overrides are sparse: read the shared defaults first.
         Appearance appearance{};
         const auto apply = [&appearance]( const std::filesystem::path& file )
         {
@@ -502,8 +501,11 @@ namespace
                 return false;
             }
             Divide::XML::Document document;
-            if ( !document.load( Divide::ResourcePath{ file }, Divide::XML::Whitespace::TRIM ) )
+            Divide::string error;
+            if ( !document.load( Divide::ResourcePath{ file }, Divide::XML::Whitespace::TRIM, &error ) )
             {
+                g_globalMessage = fmt::format( ERRORS[7], Divide::StartupLaunch::Utf8Name( file ), error.c_str() );
+                std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
                 return false;
             }
             const auto editor = document.root().child( "editor" );
@@ -626,7 +628,6 @@ namespace
         Divide::EditorTheme::DrawTitleGradient( bounds.Min, bottomRight, Divide::EditorTheme::TitleState::PLAYING );
         drawList->PopClipRect();
 
-        // The SDLRenderer3 backend uses SDL_Texture pointers as ImGui texture IDs.
         if ( bar._logo != nullptr && ImGui::GetCursorPosX() + height * bar._logo->_aspectRatio + 2.f * unit < codeX )
         {
             ImGui::Image( reinterpret_cast<ImTextureID>( bar._logo->_texture.get() ),
@@ -643,7 +644,6 @@ namespace
         if ( start + ImGui::CalcTextSize( TITLE ).x + 3.f * unit < codeX )
         {
             ImGui::AlignTextToFramePadding();
-            // Both themes start with a dark green behind the heading.
             ImVec2 shadow = ImGui::GetCursorScreenPos();
             shadow.y += ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset + 1.f;
             drawList->AddText( shadow, ImGui::GetColorU32( ImVec4( 0.f, 0.f, 0.f, 0.55f ) ), TITLE );
@@ -750,8 +750,7 @@ namespace
         ImGui::Separator();
     }
 
-    // Keep only the current project's textures. Refresh before drawing tiles, never after
-    // submitting their texture IDs to ImGui in the same frame.
+    // Refresh before drawing tiles: ImGui keeps submitted texture IDs until the end of the frame.
     struct ScenePreviews
     {
         ImageDB _images;

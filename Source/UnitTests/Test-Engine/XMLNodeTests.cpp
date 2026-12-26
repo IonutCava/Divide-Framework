@@ -3,6 +3,7 @@
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -406,6 +407,27 @@ namespace Divide
         const XML::Node node = entities.root().child( "entities" ).child( "node" );
         CHECK( node.attribute( "name" ) == std::optional<std::string_view>{ "Rock & Moss" } );
         CHECK( node.child( "note" ).text() == "a < b > c \"quoted\" 'single' A" );
+    }
+
+    TEST_CASE( "XML files keep names outside the system code page", "[xml][xml_node]" )
+    {
+        const TemporaryDirectory directory{ "divide-xml-names" };
+        const ResourcePath file{ directory._path.fileSystemPath() / u8"\u753b\u50cf.xml" };
+
+        XML::Document document;
+        REQUIRE( document.parse( "<Icon>\xE7\x94\xBB\xE5\x83\x8F.png</Icon>", XML::Whitespace::KEEP, "names" ) );
+        REQUIRE( document.save( file, XML::Indent::FOUR_SPACES ) );
+
+        XML::Document loaded;
+        string error;
+        REQUIRE( loaded.load( file, XML::Whitespace::KEEP, &error ) );
+        CHECK( loaded.root().child( "Icon" ).text() == "\xE7\x94\xBB\xE5\x83\x8F.png" );
+
+        const ResourcePath malformed{ directory._path.fileSystemPath() / u8"\u753b.xml" };
+        WriteBinary( directory._path, "malformed.xml", "<Icon>" );
+        REQUIRE( movePath( directory._path / "malformed.xml", malformed ) == FileError::NONE );
+        CHECK_FALSE( loaded.load( malformed, XML::Whitespace::KEEP, &error ) );
+        CHECK_FALSE( error.empty() );
     }
 
     TEST_CASE( "XML files save and load through the file system", "[xml][xml_node]" )

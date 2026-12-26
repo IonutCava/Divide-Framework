@@ -36,7 +36,6 @@ namespace Divide
         constexpr I32 SYSTEM       = 2;
         constexpr I32 COUNT        = 3;
         constexpr std::array<const char*, COUNT> NAMES{ "Light", "Dark", "System" };
-        // The personal settings file both programs read the theme from.
         constexpr const char* SETTINGS_FILE_NAME = "Editor.xml";
 
         enum class TitleState : U8
@@ -50,9 +49,7 @@ namespace Divide
         [[nodiscard]] F32 SelectorWidth();
         [[nodiscard]] I32 DrawSelector( ImVec2 position, I32 selection );
         [[nodiscard]] bool SavePreference( const ResourcePath& directory, I32 theme, std::string& errorOut );
-        /// The theme a personal settings file selects. Settings equal to the shared defaults are left out of that
-        /// file, so a missing entry means the shared theme. Empty when that file is missing or holds no
-        /// readable editor settings.
+        /// Empty if the file has no readable editor settings. A missing theme entry means the shared theme.
         [[nodiscard]] std::optional<I32> SavedPreference( const ResourcePath& file, const XML::Node& sharedEditor );
 
         [[nodiscard]] constexpr I32 FromName( const std::string_view name ) noexcept
@@ -67,8 +64,7 @@ namespace Divide
             return SYSTEM;
         }
 
-        /// The editor writes its own theme only after the user changed it there. Otherwise it keeps the saved
-        /// one, which a launcher may have changed while the editor was open.
+        /// A launcher may have changed the saved theme while the editor was open.
         [[nodiscard]] constexpr I32 ThemeToSave( const I32 current, const bool editedHere, const std::optional<I32> saved ) noexcept
         {
             return editedHere || !saved.has_value() ? current : *saved;

@@ -311,8 +311,7 @@ if(WIN32)
     target_sources(${APP_EXE_PROJECT_MANAGER} PRIVATE "ProjectManager/ProjectManager.rc")
     set_source_files_properties("ProjectManager/ProjectManager.rc" PROPERTIES
         OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager/Divide.ico")
-    # CEGUI runs every compile through ccache when it finds it. For clang-cl, resources are compiled by a `cmake -E`
-    # command, which cannot read the response file ccache makes for long command lines.
+    # clang-cl resource builds fail under the ccache launcher CEGUI sets globally.
     set_target_properties(${APP_EXE_PROJECT_MANAGER} PROPERTIES RULE_LAUNCH_COMPILE "")
 endif()
 

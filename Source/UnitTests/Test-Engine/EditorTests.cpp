@@ -9,14 +9,14 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/FieldEditStarts.h"
-#include "Utility/Headers/XMLNode.h"
-#include "Utility/Headers/XMLParser.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/XMLParser.h"
 
 #include <charconv>
 #include <imgui_internal.h>
@@ -82,11 +82,8 @@ namespace Divide
     TEST_CASE( "The editor keeps a launcher theme until its own theme is changed", "[editor]" )
     {
         using namespace EditorTheme;
-        // A launcher saved Dark while this editor showed Light.
         CHECK( ThemeToSave( DIVIDE_LIGHT, false, DIVIDE_DARK ) == DIVIDE_DARK );
-        // Reselecting the starting theme still counts as the user's choice.
         CHECK( ThemeToSave( DIVIDE_LIGHT, true, DIVIDE_DARK ) == DIVIDE_LIGHT );
-        // Nothing saved yet.
         CHECK( ThemeToSave( SYSTEM, false, std::nullopt ) == SYSTEM );
     }
 
@@ -108,7 +105,6 @@ namespace Divide
 
         CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
 
-        // The editor shows Light when the launcher selects the shared default.
         std::string error;
         REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_LIGHT, error ) );
         CHECK( EditorTheme::SavedPreference( file, defaults ) == EditorTheme::DIVIDE_LIGHT );

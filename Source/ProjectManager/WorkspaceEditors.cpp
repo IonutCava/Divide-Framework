@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "WorkspaceEditors.h"
+#include "Core/Headers/StartupLaunch.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include <SDL3/SDL_stdinc.h>
@@ -64,7 +65,7 @@ namespace Divide::Launcher
             // Newest first. Folder names start with a version, such as "18", "2022" or "CLion 2025.1".
             const auto version = []( const DirectoryEntry& entry )
             {
-                const std::string name = entry._path.fileSystemPath().string();
+                const std::string name = StartupLaunch::Utf8Name( entry._path.fileSystemPath() );
                 const size_t first     = name.find_first_of( "0123456789" );
                 D64 value              = 0.;
                 if ( first != std::string::npos )

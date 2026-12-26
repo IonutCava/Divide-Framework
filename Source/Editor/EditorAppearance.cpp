@@ -41,12 +41,12 @@ namespace Divide
             const ImU32 end   = start & ~IM_COL32_A_MASK;
             const F32 width   = std::max( ImGui::GetFontSize() * 30.f, ( bottomRight.x - topLeft.x ) * 0.45f );
             const ImVec2 fadeEnd( std::min( topLeft.x + width, bottomRight.x ), bottomRight.y );
-            ImGui::GetWindowDrawList()->AddRectFilledMultiColor( topLeft, //p_min
-                                                                 fadeEnd, //p_max
-                                                                 start,   //col_upr_left
-                                                                 end,     //col_upr_right
-                                                                 end,     //col_bot_right
-                                                                 start ); //col_bot_left
+            ImGui::GetWindowDrawList()->AddRectFilledMultiColor( topLeft,
+                                                                 fadeEnd,
+                                                                 start,
+                                                                 end,
+                                                                 end,
+                                                                 start );
         }
 
         F32 SelectorWidth()
