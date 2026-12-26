@@ -87,10 +87,14 @@ namespace Divide
             return descriptor._packing == GFXImagePacking::NORMALIZED && !IsRenderTargetAttachment( descriptor );
         }
 
-        /// The UI shader reads array textures and cube faces through its array sampler
         [[nodiscard]] bool IsLayeredTexture( const TextureType type ) noexcept
         {
-            return IsArrayTexture( type ) || IsCubeTexture( type );
+            return type == TextureType::TEXTURE_2D_ARRAY || IsCubeTexture( type );
+        }
+
+        [[nodiscard]] bool HasPreview( const TextureType type ) noexcept
+        {
+            return type == TextureType::TEXTURE_2D || IsLayeredTexture( type );
         }
 
         [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
@@ -2112,12 +2116,13 @@ namespace Divide
                         const Handle<Texture> tex = from_TexID( imguiTexID );
                         const Texture* texPtr = tex != INVALID_HANDLE<Texture> ? Get( tex ) : nullptr;
                         const bool isLayered = texPtr != nullptr && IsLayeredTexture( texPtr->descriptor()._texType );
+                        const bool isFlat = texPtr != nullptr && texPtr->descriptor()._texType == TextureType::TEXTURE_2D;
 
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
 
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, (texPtr == nullptr || isLayered ? Texture::DefaultTexture2D() : tex), _editorSampler );
+                            Set(binding._data, (isFlat ? tex : Texture::DefaultTexture2D()), _editorSampler );
                         }
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
@@ -2979,7 +2984,6 @@ namespace Divide
             DIVIDE_ASSERT( data->_cmdBuffer != nullptr );
             GFX::CommandBuffer& buffer = *(data->_cmdBuffer);
 
-            // The draw loop binds the texture. Only pick the sampler that reads it.
             const Texture* tex = data->_texture != INVALID_HANDLE<Texture> ? Get( data->_texture ) : nullptr;
             const bool isArrayTexture = tex != nullptr && IsLayeredTexture( tex->descriptor()._texType );
 
@@ -3014,6 +3018,10 @@ namespace Divide
 
             g_modalTextureData._texture = tex;
             g_modalTextureData._isDepthTexture = IsDepthTexture( texPtr->descriptor()._packing );
+            if ( !HasPreview( texPtr->descriptor()._texType ) )
+            {
+                ImGui::Text( "No preview for %s textures", Names::textureType[to_base( texPtr->descriptor()._texType )] );
+            }
             
             const U8 numChannels = NumChannels( texPtr->descriptor()._baseFormat );
 
