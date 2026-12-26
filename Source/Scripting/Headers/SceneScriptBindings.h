@@ -11,6 +11,7 @@ struct RectangleEmitter;
 class Script;
 class SceneGraph;
 class SceneGraphNode;
+class HeatHazeComponent;
 class TransformComponent;
 
 /// Scene functions for scripts. Every node is addressed the same
@@ -33,6 +34,9 @@ class TransformComponent;
 ///   getRectangleRadiance(handle)            -> colour multiplier for an active
 ///                                              rectangular emitter, otherwise zero
 ///   setRectangleRadiance(handle, value)     finite, non-negative, in float range
+///   getHeatHazeStrength(handle)             -> metres, zero without a heat haze volume
+///   setHeatHazeStrength(handle, metres)     clamped to the supported range
+///   setHeatHazeEnabled(handle, enabled)
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
 ///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
 ///
@@ -73,6 +77,9 @@ public:
     [[nodiscard]] F32 getRectangleRadiance( I32 handle );
     /// Invalid radiance raises a Luau error only for an active rectangle.
     void setRectangleRadiance( I32 handle, D64 radiance );
+    [[nodiscard]] F32 getHeatHazeStrength( I32 handle );
+    void setHeatHazeStrength( I32 handle, F32 strength );
+    void setHeatHazeEnabled( I32 handle, bool enabled );
 
     /// Names of every call registerWith exposes to scripts
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
@@ -94,6 +101,7 @@ private:
     /// gained or lost a component since they were resolved
     [[nodiscard]] const NodeEntry* entry( I32 handle );
     [[nodiscard]] RectangleEmitter* activeRectangle( I32 handle );
+    [[nodiscard]] HeatHazeComponent* heatHaze( I32 handle );
 
 private:
     struct InitialValues
@@ -107,6 +115,8 @@ private:
         std::optional<F32> _intensity;
         std::optional<F32> _range;
         std::optional<F32> _radiance;
+        std::optional<F32> _hazeStrength;
+        std::optional<bool> _hazeEnabled;
     };
 
     using InitialWrites = fixed_vector<InitialValues, 32, true>;

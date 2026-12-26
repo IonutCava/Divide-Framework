@@ -9,6 +9,7 @@
 #include "Scenes/Headers/Scene.h"
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/PointLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
@@ -59,6 +60,9 @@ namespace
         "setLightRange",
         "getRectangleRadiance",
         "setRectangleRadiance",
+        "getHeatHazeStrength",
+        "setHeatHazeStrength",
+        "setHeatHazeEnabled",
         "fadeToBlack",
         "fadeFromBlack"
     };
@@ -87,6 +91,9 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
     ret = script.registerFunction( "getLightIntensity", [this]( const I32 handle ) { return getLightIntensity( handle ); } ) && ret;
     ret = script.registerFunction( "setLightIntensity", [this]( const I32 handle, const F32 intensity ) { setLightIntensity( handle, intensity ); } ) && ret;
+    ret = script.registerFunction( "getHeatHazeStrength", [this]( const I32 handle ) { return getHeatHazeStrength( handle ); } ) && ret;
+    ret = script.registerFunction( "setHeatHazeStrength", [this]( const I32 handle, const F32 strength ) { setHeatHazeStrength( handle, strength ); } ) && ret;
+    ret = script.registerFunction( "setHeatHazeEnabled", [this]( const I32 handle, const bool enabled ) { setHeatHazeEnabled( handle, enabled ); } ) && ret;
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
     ret = script.registerFunction( "getRectangleRadiance", [this]( const I32 handle ) { return getRectangleRadiance( handle ); } ) && ret;
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
@@ -172,6 +179,14 @@ bool SceneScriptBindings::evaluateBody( Script& script )
         if ( values._radiance )
         {
             setRectangleRadiance( values._handle, *values._radiance );
+        }
+        if ( values._hazeStrength )
+        {
+            setHeatHazeStrength( values._handle, *values._hazeStrength );
+        }
+        if ( values._hazeEnabled )
+        {
+            setHeatHazeEnabled( values._handle, *values._hazeEnabled );
         }
     }
     return true;
@@ -375,6 +390,55 @@ void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
             return;
         }
         node->_light->range( range );
+    }
+}
+
+HeatHazeComponent* SceneScriptBindings::heatHaze( const I32 handle )
+{
+    const NodeEntry* node = entry( handle );
+    return node != nullptr ? node->_node->get<HeatHazeComponent>() : nullptr;
+}
+
+F32 SceneScriptBindings::getHeatHazeStrength( const I32 handle )
+{
+    const HeatHazeComponent* haze = heatHaze( handle );
+    if ( haze == nullptr )
+    {
+        return 0.f;
+    }
+    if ( _initialWrites != nullptr )
+    {
+        if ( const auto& value = initialValues( handle )._hazeStrength )
+        {
+            return *value;
+        }
+    }
+    return haze->settings().strength();
+}
+
+void SceneScriptBindings::setHeatHazeStrength( const I32 handle, const F32 strength )
+{
+    if ( HeatHazeComponent* haze = heatHaze( handle ) )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._hazeStrength = strength;
+            return;
+        }
+        haze->settings().strength( strength );
+    }
+}
+
+void SceneScriptBindings::setHeatHazeEnabled( const I32 handle, const bool enabled )
+{
+    if ( HeatHazeComponent* haze = heatHaze( handle ) )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._hazeEnabled = enabled;
+            return;
+        }
+        haze->enabled( enabled );
     }
 }
 

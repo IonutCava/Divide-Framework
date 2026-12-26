@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>false</static>
+<TRANSFORM><Transform><position x="1.53" y="1.9" z="-0.22"/><orientation x="0" y="0" z="0"/><scale x="1" y="1" z="1"/></Transform></TRANSFORM>
+<HEAT_HAZE>
+    <Enabled>true</Enabled>
+    <Shape>0</Shape>
+    <Size x="0.9" y="2" z="0.9"/>
+    <Strength>0.02</Strength>
+    <Speed>0.8</Speed>
+    <Ripple_Size>0.12</Ripple_Size>
+    <Edge_Softness>0.6</Edge_Softness>
+</HEAT_HAZE>

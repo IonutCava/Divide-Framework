@@ -270,6 +270,10 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 exposure = 0.2f;
                 U8 sampleCount = 64u;
             } godRays;
+            struct HeatHaze
+            {
+                bool enabled = true;
+            } heatHaze;
             struct VolumetricScattering
             {
                 // Long enough for scene depth, short enough that distant lit haze does not wash out nearby shafts.

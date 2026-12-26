@@ -217,7 +217,7 @@ void TestNavigation::debugDraw(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarri
         {
             _pathLines = _context.gfx().newIMP("TestNavigation Path");
             PipelineDescriptor pipelineDescriptor = {};
-            pipelineDescriptor._shaderProgramHandle = _context.gfx().imShaders()->imWorldShaderNoTexture();
+            pipelineDescriptor._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
             pipelineDescriptor._stateBlock = _context.gfx().getNoDepthTestBlock();
             _pathLines->setPipelineDescriptor(pipelineDescriptor);
             _pathDirty = true;

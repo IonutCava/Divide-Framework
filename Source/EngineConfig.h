@@ -318,6 +318,21 @@ namespace Decals
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
 } // namespace Decals
 
+namespace HeatHaze
+{
+    constexpr U32 MAX_VISIBLE_VOLUMES = 16u; ///< per view, the nearest first; each costs a ray test on every pixel
+    constexpr F32 MIN_VISIBLE_SHIFT_PIXELS = 0.25f; ///< volumes that shift the picture by less are not drawn
+    constexpr F32 MIN_SHIFT_DISTANCE = 1.f; ///< metres; closer volumes shift as if this far away. Matches heatHaze.glsl
+    /// Bounds of the authored values: metres, metres per second and a fraction
+    constexpr F32 MIN_SIZE = 0.01f;
+    constexpr F32 MAX_SIZE = 1000.f;
+    constexpr F32 MAX_STRENGTH = 0.5f;
+    constexpr F32 MAX_SPEED = 20.f;
+    constexpr F32 MIN_RIPPLE_SIZE = 0.01f;
+    constexpr F32 MAX_RIPPLE_SIZE = 10.f;
+    constexpr F32 MIN_EDGE_SOFTNESS = 0.05f;
+} // namespace HeatHaze
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool

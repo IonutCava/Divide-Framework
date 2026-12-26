@@ -19,6 +19,7 @@
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 
 #include <glslang/Include/ResourceLimits.h>
@@ -1498,6 +1499,116 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                         CHECK( fields.back()._name == "dvd_ScatteringSpotMask" );
                         CHECK( fields.back()._offset == fields[4]._offset + Config::Lighting::WORLD_AO_LEVEL_COUNT * (sizeof(mat4<F32>) + sizeof(float4)) );
                     }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Heat haze shaders compile for both rendering backends", "[shader][heat_haze][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        struct Variant
+        {
+            const char* _sourceFile;
+            const char* _name;
+            U8 _perDrawImageCount;
+            ModuleDefines _defines;
+        };
+        const std::array variants{
+            Variant{ "heatHaze.glsl", "heatHaze.Fragment", 2u, { { Util::StringFormat( "VOLUMES_VEC4_COUNT {}", Config::HeatHaze::MAX_VISIBLE_VOLUMES * HeatHaze::VOLUME_VEC4_COUNT ) } } },
+            Variant{ "display.glsl", "display.Fragment.HighlightFill", 0u, {} },
+            Variant{ "ImmediateModeEmulation.glsl", "ImmediateModeEmulation.Fragment", 1u, { { "WORLD_PASS" }, { "NO_TEXTURE" }, { "OVERLAY_PASS" } } }
+        };
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            for ( const Variant& variant : variants )
+            {
+                CAPTURE( api, variant._name );
+                ShaderProgram::LoadData data{};
+                data._type = ShaderType::FRAGMENT;
+                data._sourceFile = variant._sourceFile;
+                data._sourceName = variant._name;
+                data._shaderName = data._sourceName;
+                eastl::vector_set<U64> atoms{};
+                diagnostics.clear();
+                ModuleDefines defines = variant._defines;
+                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
+                INFO( diagnostics.c_str() );
+                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+
+                std::vector<unsigned int> spirv;
+                diagnostics.clear();
+                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
+                INFO( diagnostics.c_str() );
+                REQUIRE( compiled );
+
+                if ( api == RenderAPI::Vulkan )
+                {
+                    Reflection::Data reflection{};
+                    REQUIRE( SpirvHelper::BuildReflectionData( ShaderType::FRAGMENT, spirv, api, reflection ) );
+                    CHECK( reflection._fragmentOutputs[0u] );
+                    const auto perDrawImages = std::ranges::count_if( reflection._images, []( const Reflection::ImageEntry& image )
+                    {
+                        return image._bindingSet == to_base( DescriptorSetUsage::PER_DRAW );
+                    } );
+                    CHECK( perDrawImages == variant._perDrawImageCount );
                 }
             }
         }

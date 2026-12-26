@@ -421,6 +421,12 @@ namespace
             }
         }
 
+        if (ImGui::CollapsingHeader("Heat Haze"))
+        {
+            checkBox(FilterType::FILTER_HEAT_HAZE);
+            ImGui::TextDisabled("Add a Heat Haze component to a node to place a volume");
+        }
+
         if (ImGui::CollapsingHeader("Volumetric Scattering"))
         {
             checkBox(FilterType::FILTER_VOLUMETRIC_SCATTERING);

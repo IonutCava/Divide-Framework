@@ -43,6 +43,7 @@
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include <ctime>
@@ -343,6 +344,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] LightingFrame lightingFrame() const noexcept;
         PROPERTY_R(LightPool_uptr, lightPool);
         PROPERTY_R(DecalPool_uptr, decalPool);
+        PROPERTY_R(vector<HeatHaze::Volume>, heatHazeVolumes);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         /// Play-mode grab, drag, poke and spawn tool (editor builds)

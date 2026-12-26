@@ -76,9 +76,11 @@ void main() {
 
 -- Fragment.HighlightFill
 
+#include "overlayAlpha.cmn"
+
 layout(location = TARGET_ALBEDO) out vec4 _colourOut;
 
 void main()
 {
-    _colourOut = PushData0[0];
+    _colourOut = vec4(PushData0[0].rgb, OVERLAY_ALPHA);
 }

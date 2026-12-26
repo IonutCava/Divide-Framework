@@ -442,9 +442,13 @@ namespace Divide
             blend.blendSrc( BlendProperty::SRC_ALPHA );
             blend.blendDest( BlendProperty::INV_SRC_ALPHA );
             blend.blendOp( BlendOperation::ADD );
+            // Adds to the alpha: see overlayAlpha.cmn
+            blend.blendSrcAlpha( BlendProperty::ONE );
+            blend.blendDestAlpha( BlendProperty::ONE );
+            blend.blendOpAlpha( BlendOperation::ADD );
 
             _axisGizmoPipelineDesc._stateBlock = _context.gfx().getNoDepthTestBlock();
-            _axisGizmoPipelineDesc._shaderProgramHandle = _context.gfx().imShaders()->imWorldShaderNoTexture();
+            _axisGizmoPipelineDesc._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
         }
 
         _infiniteGridPrimitive = _context.gfx().newIMP( "Editor Infinite Grid" );

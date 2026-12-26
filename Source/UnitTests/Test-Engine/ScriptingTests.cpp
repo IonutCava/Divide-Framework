@@ -707,6 +707,9 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
             setRectangleRadiance(handle, -1)
+            setHeatHazeStrength(handle, 0.1)
+            setHeatHazeEnabled(handle, false)
+            assert(getHeatHazeStrength(handle) == 0)
             assert(getRectangleRadiance(handle) == 0)
             report(position, getEmissive(handle), getLightIntensity(handle))
         end
