@@ -2473,6 +2473,38 @@ namespace Divide
             CHECK(largestShift(distant, walk, nullptr) > 2.f);
             CHECK(largestShift(distant, walk, &grid) < 0.25f);
         }
+
+        // Two players far apart draw in turns
+        const auto largestSharedShift = [&](CascadeGridAnchor& firstGrid, CascadeGridAnchor& secondGrid)
+        {
+            F32 largest = 0.f;
+            Camera camera{ "cascade-two-views-test", Camera::Mode::STATIC };
+            const std::array<float3, 2u> eyes{ distant, float3{-350.f, 10.f, 420.f} };
+            const std::array<CascadeGridAnchor*, 2u> grids{ &firstGrid, &secondGrid };
+            std::array<float2, 2u> previous{};
+            for (U32 step = 0u; step <= steps; ++step)
+            {
+                for (size_t view = 0u; view < eyes.size(); ++view)
+                {
+                    F32 coverage = 0.f;
+                    const float3 position = ShadowMap::FitCascadeCamera(camera, float4{eyes[view], radius}, direction(step), 0.f, to_U32(resolution), nullptr, coverage, 0.f, grids[view]);
+                    CHECK(position.distance(eyes[view]) >= radius);
+                    const float2 texel = (ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix()) * float4{eyes[view], 1.f}).xy * resolution;
+                    float2 shift = texel - previous[view];
+                    shift.x -= std::round(shift.x / cell) * cell;
+                    shift.y -= std::round(shift.y / cell) * cell;
+                    // The first turn of the light moves the grid off the world origin
+                    largest = step > 1u ? std::max(largest, shift.length()) : 0.f;
+                    previous[view] = texel;
+                }
+            }
+            return largest;
+        };
+        CascadeGridAnchor first{};
+        CascadeGridAnchor second{};
+        CHECK(largestSharedShift(first, second) < 0.25f);
+        CascadeGridAnchor shared{};
+        CHECK(largestSharedShift(shared, shared) > 0.25f);
     }
 
     TEST_CASE("The shadow grid only changes its anchor together with the light direction", "[lighting][shadows][cascade-cache]")
