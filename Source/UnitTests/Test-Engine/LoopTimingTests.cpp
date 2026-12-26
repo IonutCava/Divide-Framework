@@ -68,6 +68,23 @@ namespace Divide
         CHECK( timing.appCurrentTimeUS() == FRAMES * FRAME_US );
     }
 
+    TEST_CASE( "A small change of the tick rate adds up over short frames", "[loop_timing]" )
+    {
+        constexpr U64 SHORT_FRAME_US = 4'000u;
+        constexpr U64 FRAMES         = 150'000u; // Ten minutes
+        const F32 rate = GENERATE( 0.9999f, 1.0001f );
+        CAPTURE( rate );
+        LoopTimingData timing{};
+        timing.freezeGameTime( false );
+        timing.tickRate( rate );
+        for ( U64 frame = 1u; frame <= FRAMES; ++frame )
+        {
+            timing.update( frame * SHORT_FRAME_US, FIXED_UPDATE_RATE_US );
+        }
+        const D64 expected = to_D64( FRAMES * SHORT_FRAME_US ) * rate;
+        CHECK( std::abs( to_D64( timing.accumulator() ) - expected ) <= 2.0 );
+    }
+
     TEST_CASE( "The tick rate stays close to normal", "[loop_timing]" )
     {
         LoopTimingData timing{};

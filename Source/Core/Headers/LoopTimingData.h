@@ -39,8 +39,7 @@ namespace Divide
 constexpr U32 TICKS_PER_SECOND = Config::TARGET_FRAME_RATE / Config::TICK_DIVISOR;
 constexpr U64 FIXED_UPDATE_RATE_US = Time::SecondsToMicroseconds<U64>( 1 ) / TICKS_PER_SECOND;
 constexpr U64 MAX_FRAME_TIME_US = Time::MillisecondsToMicroseconds<U64>( 250 );
-/// How far LoopTimingData::tickRate may be from 1. Nobody sees or hears a simulation that runs this much faster or slower.
-constexpr F32 MAX_TICK_RATE_CHANGE = 0.05f;
+constexpr F32 MAX_TICK_RATE_CHANGE = 0.05f; // Either side of 1
 
 struct LoopTimingData
 {
@@ -68,6 +67,9 @@ struct LoopTimingData
     [[nodiscard]] F32 alpha() const noexcept;
 
     void update( U64 elapsedTimeUSApp, U64 fixedGameTickDurationUS ) noexcept;
+
+private:
+    D64 _tickRateFractionUS = 0.0; // What the last update rounded away
 };
 
 } //namespace Divide
