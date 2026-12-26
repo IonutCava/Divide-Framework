@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
@@ -224,6 +225,8 @@ namespace Divide
     {
         close();
         g_windowManager = nullptr;
+        Time::ProfileTimer::removeTimer( _editorUpdateTimer );
+        Time::ProfileTimer::removeTimer( _editorRenderTimer );
     }
 
     void Editor::idle() noexcept
@@ -1135,6 +1138,11 @@ namespace Divide
             return;
         }
 
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform );
+        }
+
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
@@ -1149,6 +1157,11 @@ namespace Divide
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
+        }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform );
         }
 
         Scene* scene = activeSceneOrNull();
@@ -1246,7 +1259,14 @@ namespace Divide
         {
             sMgr->dropSavedTransformEdits( *activeScene );
             _context.kernel().applyMainWindowChrome( true );
+            // The editor ignores the mouse while a player looks around with it
+            activeScene->unlockAllCameraLook();
             _stepQueue = 0;
+            if ( _context.kernel().paused() )
+            {
+                _context.kernel().paused( false );
+                setSimulationPaused( true );
+            }
             playerState.overrideCamera( editorCamera() );
             sceneGizmoEnabled( true );
             activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
@@ -1767,7 +1787,8 @@ namespace Divide
             {
                 const ImGuiViewport* viewport = ctx->PlatformIO.Viewports[n];
                 const DisplayWindow* window = static_cast<DisplayWindow*>(viewport->PlatformHandle);
-                if ( window != nullptr && window->isHovered() && !(viewport->Flags & ImGuiViewportFlags_NoInputs) )
+                // For a window being dragged, ImGui looks for the one behind it, but only if it is told about the dragged one
+                if ( window != nullptr && window->isHovered() )
                 {
                     ctx->IO.AddMouseViewportEvent( viewport->ID );
                     found = true;
@@ -1838,6 +1859,10 @@ namespace Divide
                 {
                     _queuedModelSpawns.pop();
                     spawn = spawnGeometry(rootNode, model);
+                    if ( spawn )
+                    {
+                        unsavedSceneChanges( true );
+                    }
                 }
 
 
@@ -2184,10 +2209,14 @@ namespace Divide
         _editorCamera->speedFactor( speed );
     }
 
-    bool Editor::Undo() const
+    bool Editor::Undo()
     {
         if ( _undoManager->Undo() )
         {
+            if ( _undoManager->lastActionEditsScene() )
+            {
+                unsavedSceneChanges( true );
+            }
             showStatusMessage(
                 Util::StringFormat( "Undo: {}", _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
@@ -2199,10 +2228,14 @@ namespace Divide
         return false;
     }
 
-    bool Editor::Redo() const
+    bool Editor::Redo()
     {
         if ( _undoManager->Redo() )
         {
+            if ( _undoManager->lastActionEditsScene() )
+            {
+                unsavedSceneChanges( true );
+            }
             showStatusMessage(
                 Util::StringFormat( "Redo: {}", _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
@@ -2757,9 +2790,33 @@ namespace Divide
         Attorney::GizmoEditor::onResolutionChange(_gizmo.get(), params);
     }
 
-    bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback ) const
+    void Editor::unsavedSceneChanges( const bool state ) noexcept
     {
-        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, finishCallback ) )
+        if ( state )
+        {
+            ++_sceneEdits;
+        }
+        else
+        {
+            _savedSceneEdits = _sceneEdits;
+        }
+    }
+
+    bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
+    {
+        // Edits made while the files are written are not in them
+        const auto onFinished = [this, edits = _sceneEdits, finishCallback]( const bool saved )
+        {
+            if ( saved )
+            {
+                _savedSceneEdits = std::max( _savedSceneEdits, edits );
+            }
+            if ( finishCallback )
+            {
+                finishCallback( saved );
+            }
+        };
+        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, onFinished ) )
         {
             return false;
         }
@@ -2830,12 +2887,18 @@ namespace Divide
         _gizmoSelectionRefresh.request();
     }
 
-    void Editor::onChangeScene( Scene* newScene )
+    bool Editor::onChangeScene( Scene* newScene )
     {
         // Drop scene-owned undo (fog colour, shadow bias/variance) before the old SceneState dies.
         if ( _activeSceneUndoGUID != -1 )
         {
             _undoManager->removeEntriesForOwner( _activeSceneUndoGUID );
+        }
+        // Opening the active scene again keeps its nodes and settings
+        const bool sceneChanged = newScene == nullptr || newScene->getGUID() != _activeSceneUndoGUID;
+        if ( sceneChanged )
+        {
+            unsavedSceneChanges( false );
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
@@ -2854,6 +2917,16 @@ namespace Divide
         if ( newScene != nullptr && _simulationState != SimulationState::STOPPED )
         {
             newScene->beginSimulation();
+        }
+        return sceneChanged;
+    }
+
+    void Editor::onSceneStateRestored( const Scene& scene )
+    {
+        // The autosave can bring back edits that the scene's files don't have
+        if ( scene.sceneGraph()->GetECSManager().hasTransformEdits() )
+        {
+            unsavedSceneChanges( true );
         }
     }
 
@@ -3341,45 +3414,59 @@ namespace Divide
         }
     }
 
-    void Editor::saveNode( const SceneGraphNode* sgn ) const
+    void Editor::saveNode( const SceneGraphNode* sgn )
     {
         if ( Attorney::ProjectManagerEditor::saveNode( _context.kernel().projectManager().get(), sgn ) )
         {
-            bool savedParent = false, savedScene = false;
+            bool savedParent = false;
             // Save the parent as well (if it isn't the root node) as this node may be
             // one that's been newly added
             if ( sgn->parent() != nullptr && sgn->parent()->parent() != nullptr )
             {
                 savedParent = Attorney::ProjectManagerEditor::saveNode( _context.kernel().projectManager().get(), sgn->parent() );
             }
-            if ( unsavedSceneChanges() )
-            {
-                savedScene = saveSceneChanges( {}, {} );
-            }
 
-            showStatusMessage(
-                Util::StringFormat(
-                    "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
-                    sgn->name().c_str(),
-                    savedParent ? "Yes" : "No",
-                    savedScene ? "Yes" : "No" ),
-                Time::SecondsToMilliseconds<F32>( 3 ),
-                false );
+            const auto report = [this, name = string{ sgn->name().c_str() }, savedParent]( const char* savedScene, const bool error )
+            {
+                showStatusMessage(
+                    Util::StringFormat(
+                        "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
+                        name,
+                        savedParent ? "Yes" : "No",
+                        savedScene ),
+                    Time::SecondsToMilliseconds<F32>( 3 ),
+                    error );
+            };
+            const auto onSceneSaved = [report]( const bool saved )
+            {
+                report( saved ? "Yes" : "Failed", !saved );
+            };
+            // Saving the default scene does nothing and never reports back
+            if ( !unsavedSceneChanges() || isDefaultScene() )
+            {
+                report( "No", false );
+            }
+            else if ( !saveSceneChanges( {}, onSceneSaved ) )
+            {
+                onSceneSaved( false );
+            }
         }
     }
 
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
         // Outside Play a reload is an editor edit
-        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
-                                                       sgn,
-                                                       _simulationState != SimulationState::PLAYING ) )
+        const NodeLoadResult result = Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
+                                                                                sgn,
+                                                                                _simulationState != SimulationState::PLAYING );
+        string message;
+        switch ( result )
         {
-            showStatusMessage( Util::StringFormat( "Reloaded node [ {} ] from file!",
-                                                   sgn->name().c_str() ),
-                               Time::SecondsToMilliseconds<F32>( 3 ),
-                               false );
+            case NodeLoadResult::COMPLETE:        message = Util::StringFormat( "Reloaded node [ {} ] from file!", sgn->name() ); break;
+            case NodeLoadResult::COMPONENTS_ONLY: message = Util::StringFormat( "Reloaded only the components of [ {} ]: its file belongs to another node", sgn->name() ); break;
+            case NodeLoadResult::FAILED:          message = Util::StringFormat( "Couldn't read the file of [ {} ]", sgn->name() ); break;
         }
+        showStatusMessage( message, Time::SecondsToMilliseconds<F32>( 3 ), result != NodeLoadResult::COMPLETE );
     }
 
     void Editor::queueRemoveNode( const I64 nodeGUID )

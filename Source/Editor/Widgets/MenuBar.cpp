@@ -1210,6 +1210,7 @@ namespace Divide
                     static UndoEntry<I32> undo = {};
                     undo._type = PushConstantType::INT;
                     undo._name = "Theme Selection";
+                    undo._editsScene = false;
                     undo._oldVal = selection;
                     undo._newVal = theme._selection;
                     undo._dataSetter = [this]( const I32& data )

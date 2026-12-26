@@ -433,28 +433,39 @@ namespace Divide
         _scenePool.activeScene( *scene );
 
         Attorney::SceneProjectManager::onSetActive( scene );
+        startActiveScene( *scene );
+
+        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
+        parent().platformContext().gui().onChangeScene( scene );
+    }
+
+    void Project::startActiveScene( Scene& scene )
+    {
         // Capture authored defaults before a game checkpoint can change the live pose.
         PlatformContext& context = parent().platformContext();
+        bool changedInEditor = false;
         if ( context.hasEditor() )
         {
-            context.editor().onChangeScene( scene );
+            changedInEditor = context.editor().onChangeScene( &scene );
         }
         else
         {
-            scene->beginSimulation();
+            scene.beginSimulation();
         }
 
         if ( parent().sceneSaveCacheEnabled() )
         {
-            DIVIDE_UNUSED( LoadSave::loadScene( scene ) );
+            DIVIDE_UNUSED( LoadSave::loadScene( &scene ) );
         }
         else
         {
-            parent().dropSavedTransformEdits( *scene );
+            parent().dropSavedTransformEdits( scene );
         }
 
-        parent().platformContext().networking().onChangeScene( Scene::GetSceneFullPath( *scene ), Scene::GetNetworkID( *scene ) );
-        parent().platformContext().gui().onChangeScene( scene );
+        if ( changedInEditor )
+        {
+            context.editor().onSceneStateRestored( scene );
+        }
     }
 
     bool ProjectManager::OnStartup( PlatformContext& context )
@@ -584,6 +595,10 @@ namespace Divide
             LightPool::DestroyStaticData();
             Console::printfn( LOCALE_STR( "STOP_SCENE_MANAGER" ) );
             _recast.reset();
+            for ( Time::ProfileTimer* timer : _sceneGraphCullTimers )
+            {
+                Time::ProfileTimer::removeTimer( *timer );
+            }
             _init = false;
         }
     }
@@ -1111,7 +1126,7 @@ namespace Divide
         return saved;
     }
 
-    bool ProjectManager::loadNode( SceneGraphNode* targetNode, const bool rebaseDefault )
+    NodeLoadResult ProjectManager::loadNode( SceneGraphNode* targetNode, const bool rebaseDefault )
     {
         // A scene save can still be writing the same file
         waitForSaveTask();
@@ -1542,7 +1557,7 @@ namespace Divide
         return Attorney::SceneLoadSave::saveNodeToXML( activeScene, node );
     }
 
-    bool LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, const bool rebaseDefault )
+    NodeLoadResult LoadSave::loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, const bool rebaseDefault )
     {
         return Attorney::SceneLoadSave::loadNodeFromXML( activeScene, node, rebaseDefault );
     }
@@ -1644,6 +1659,14 @@ namespace Divide
             pool.wait( *_saveTask );
         }
 
+        struct SaveResult
+        {
+            DELEGATE<void, bool> _finishCallback;
+            bool                 _saved = false;
+        };
+        auto result = std::make_shared<SaveResult>();
+        result->_finishCallback = finishCallback;
+
         // Serialize here, on the calling thread; the task only writes the files.
         if ( toCache )
         {
@@ -1651,13 +1674,9 @@ namespace Divide
             const bool serialized = LoadSave::serializeSceneCache( activeScene, *saveData );
             const ResourcePath path = Scene::GetSceneDataPath( *activeScene, Paths::g_saveLocation );
             _saveTask = CreateTask( nullptr,
-                                   [saveData, serialized, path, finishCallback]( const Task& /*parentTask*/ )
+                                   [saveData, serialized, path, result]( const Task& /*parentTask*/ )
             {
-                const bool ret = serialized && LoadSave::writeSceneCache( path, *saveData );
-                if ( finishCallback )
-                {
-                    finishCallback( ret );
-                }
+                result->_saved = serialized && LoadSave::writeSceneCache( path, *saveData );
             });
         }
         else
@@ -1666,19 +1685,24 @@ namespace Divide
             const bool snapshotted = LoadSave::snapshotSceneXML( activeScene, *snapshot );
             const string sceneName = activeScene->resourceName().c_str();
             _saveTask = CreateTask( nullptr,
-                                   [snapshot, snapshotted, sceneName, msgCallback, finishCallback]( const Task& /*parentTask*/ )
+                                   [snapshot, snapshotted, sceneName, msgCallback, result]( const Task& /*parentTask*/ )
             {
-                const bool ret = snapshotted && XML::writeSnapshot( *snapshot, msgCallback );
+                result->_saved = snapshotted && XML::writeSnapshot( *snapshot, msgCallback ) == XML::WriteResult::COMPLETE;
                 Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_END" ), sceneName );
-                if ( finishCallback )
-                {
-                    finishCallback( ret );
-                }
             });
             // Edits in the last saved state belong to the files as they were before this save
             _autoSaveQueued = true;
         }
-        pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME );
+
+        TaskPool::Completion onFinished{};
+        if ( finishCallback )
+        {
+            onFinished = [result]()
+            {
+                result->_finishCallback( result->_saved );
+            };
+        }
+        pool.enqueue( *_saveTask, deferred ? TaskPriority::HIGH : TaskPriority::REALTIME, MOV( onFinished ) );
 
         return true;
     }

@@ -107,7 +107,35 @@ namespace Divide
 
         _showAxis = renderOptionEnabled( RenderOptions::RENDER_AXIS );
         _receiveShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
-        _castsShadows = renderOptionEnabled( RenderOptions::CAST_SHADOWS );
+        const auto registerRenderSwitch = [this]( const char* name, const char* tooltip, const RenderOptions option )
+        {
+            EditorComponentField field = {};
+            field._name                  = name;
+            field._tooltip               = tooltip;
+            field._type                  = EditorComponentFieldType::PUSH_TYPE;
+            field._basicType             = PushConstantType::BOOL;
+            field._dataGetter            = [this, option]( void* dataOut, [[maybe_unused]] void* userData )
+            {
+                *static_cast<bool*>( dataOut ) = renderOptionEnabled( option );
+            };
+            field._dataSetter            = [this, option]( const void* data, [[maybe_unused]] void* userData )
+            {
+                const bool state = *static_cast<const bool*>( data );
+                if ( _editorComponent.loading() )
+                {
+                    loadRenderOption( option, state );
+                }
+                else
+                {
+                    toggleRenderOption( option, state );
+                }
+            };
+            field._undoDataSetterFactory = [this, option]( [[maybe_unused]] const void* oldValue, const void* newValue )
+            {
+                return makeRenderOptionUndoSetter( option, *static_cast<const bool*>( newValue ) );
+            };
+            _editorComponent.registerField( MOV( field ) );
+        };
         {
             EditorComponentField occlusionCullField = {};
             occlusionCullField._name = "HiZ Occlusion Cull";
@@ -117,6 +145,9 @@ namespace Divide
             occlusionCullField._readOnly = false;
             _editorComponent.registerField( MOV( occlusionCullField ) );
         }
+        registerRenderSwitch( "Visible",
+                              "Also applies to child nodes. A hidden node casts no shadow and keeps its collision.",
+                              RenderOptions::IS_VISIBLE );
         {
             EditorComponentField vaxisField = {};
             vaxisField._name = "Show Debug Axis";
@@ -171,28 +202,16 @@ namespace Divide
             };
             _editorComponent.registerField(MOV(worldAOField));
         }
-        {
-            EditorComponentField castsShadowsField = {};
-            castsShadowsField._name = "Casts Shadows";
-            castsShadowsField._data = &_castsShadows;
-            castsShadowsField._type = EditorComponentFieldType::SWITCH_TYPE;
-            castsShadowsField._basicType = PushConstantType::BOOL;
-            castsShadowsField._readOnly = false;
-            _editorComponent.registerField( MOV( castsShadowsField ) );
-        }
+        registerRenderSwitch( "Casts Shadows", "Also applies to child nodes.", RenderOptions::CAST_SHADOWS );
         _editorComponent.onChangedCbk( [this]( const std::string_view field )
                                        {
-                                           if ( field == "Show Axis" )
+                                           if ( field == "Show Debug Axis" )
                                            {
                                                toggleRenderOption( RenderOptions::RENDER_AXIS, _showAxis );
                                            }
                                            else if ( field == "Receives Shadows" )
                                            {
                                                toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, _receiveShadows );
-                                           }
-                                           else if ( field == "Casts Shadows" )
-                                           {
-                                               toggleRenderOption( RenderOptions::CAST_SHADOWS, _castsShadows );
                                            }
                                        } );
 
