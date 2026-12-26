@@ -33,8 +33,13 @@ class TransformComponent;
 ///   getRectangleRadiance(handle)            -> colour multiplier for an active
 ///                                              rectangular emitter, otherwise zero
 ///   setRectangleRadiance(handle, value)     finite, non-negative, in float range
+///   emitParticleBurst(handle, count)        -> true if queued on an active, enabled particle emitter
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
 ///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
+///
+/// Bursts take a positive U32 count and return false for invalid numbers, unavailable
+/// emitters and calls during load or reload. Requests combine on the next nonzero
+/// simulation step. Particles beyond the available capacity are dropped.
 ///
 /// Fades take positive finite seconds of simulation time. Inactive scenes, calls
 /// during a project transition and calls while the script body runs (at load or
@@ -53,6 +58,9 @@ public:
 
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
+
+    /// Publish initialization writes only if the entire scene body evaluates successfully.
+    [[nodiscard]] bool evaluateBody( Script& script );
 
     [[nodiscard]] I32 findNode( std::string_view name );
     [[nodiscard]] vec3<F32> getPosition( I32 handle );
@@ -75,6 +83,7 @@ public:
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
 
 private:
+    [[nodiscard]] bool emitParticleBurst( const Script& script, D64 handle, D64 count );
     [[nodiscard]] bool fade( const Script& script, bool toBlack, D64 seconds ) const;
 
     struct NodeEntry
@@ -93,6 +102,22 @@ private:
     [[nodiscard]] RectangleEmitter* activeRectangle( I32 handle );
 
 private:
+    struct InitialValues
+    {
+        I32 _handle{ -1 };
+        std::optional<float3> _position;
+        std::optional<float3> _rotation;
+        std::optional<float3> _scale;
+        std::optional<float3> _emissive;
+        std::optional<float3> _colour;
+        std::optional<F32> _intensity;
+        std::optional<F32> _range;
+        std::optional<F32> _radiance;
+    };
+
+    using InitialWrites = fixed_vector<InitialValues, 32, true>;
+    [[nodiscard]] InitialValues& initialValues( I32 handle );
+    InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
     SceneGraph* _sceneGraph{ nullptr };
 };

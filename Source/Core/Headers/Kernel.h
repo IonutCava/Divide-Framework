@@ -128,8 +128,12 @@ class Kernel final : public Input::InputAggregatorInterface,
         /// InputConsumerType::COUNT unlocks all input consumers
         void unlockInputFromConsumer(InputConsumerType type);
 
+        /// Pauses or resumes the simulation, through the editor while it is open
+        void togglePause();
+
         PROPERTY_RW(LoopTimingData, timingData);
         PROPERTY_RW(bool, keepAlive, true);
+        PROPERTY_RW(bool, paused, false); // By the pause key; an open editor keeps its own state
         /// Startup selects whether this session can read and write personal settings, saves and screenshots.
         PROPERTY_R( bool, userDataEnabled, false );
         PROPERTY_R(FrameStatus, frameStatus);
@@ -168,6 +172,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         void restoreMainWindowGeometry();
         void hideMainWindowForHandoff() noexcept;
         void revealMainWindowAfterHandoff() noexcept;
+        void applyPause() noexcept;
         void warmupSplashUntilSceneReady();
         [[nodiscard]] ErrorCode loadStartupSceneBehindSplash();
         bool presentLoadingFrame();
@@ -197,6 +202,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         };
 
         [[nodiscard]] bool acceptsInput( const InputInterfacePair& consumer ) const noexcept;
+        /// Moves the event to rendering resolution pixels for the GUI and the scene. An open editor needs window units and
+        /// converts the event itself before passing it on.
+        void convertMousePosition( Input::MouseEvent& eventInOut ) const noexcept;
 
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
         InputConsumerLock _inputConsumerLock{};
