@@ -23,6 +23,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0017 · Input and mouse ownership](0017-input-ownership.md)
 - [0018 · Render recording and submission order](0018-render-ordering.md)
 - [0019 · Vegetation tree LoD](0019-vegetation-tree-lod.md)
+- [0020 · Simulation reset (Play, Pause and Stop)](0020-simulation-reset.md)
 - [0021 · Depth convention](0021-depth-convention.md)
 - [0022 · Sampler descriptors in XML](0022-sampler-xml.md)
 - [0023 · Load-time asset workers](0023-load-time-asset-workers.md)
@@ -39,7 +40,9 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
+- [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
+- [0059 · Render thread](0059-render-thread.md)
 
 ## Recording a decision
 

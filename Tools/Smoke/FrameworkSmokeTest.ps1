@@ -37,6 +37,9 @@ param(
     [switch] $GpuScopeTimings,
     [switch] $SerialViewRecording,
     [switch] $DisableBindingCache,
+    # Performance runs only: runs on the first CPU threads and sizes the task and physics pools for that many. 0 uses all of them.
+    [ValidateRange(0, 64)]
+    [int] $LogicalCores = 0,
     [switch] $Music,
     # Overrides rendering.MSAASamples for this run only; -1 keeps the value from Config/Config.xml.
     [ValidateSet(-1, 0, 2, 4, 8, 16)]
@@ -56,6 +59,8 @@ param(
     [int] $CameraStepUS = 0,
     [switch] $FixedCaptureStep,
     [switch] $FreezeSimulation,
+    [ValidateRange(0, 1000000)]
+    [int] $ResetSimulationAt = 0,
     [ValidateRange(0, 1000000)]
     [int] $CaptureEvery = 0,
     [ValidatePattern('^$|^[1-9][0-9]{0,6}-[1-9][0-9]{0,6}$')]
@@ -113,6 +118,10 @@ if ($DisableBindingCache -and -not $PerfMode)
 {
     throw '-DisableBindingCache requires -PerfMode.'
 }
+if ($LogicalCores -gt 0 -and (-not $PerfMode -or $LogicalCores -gt [Environment]::ProcessorCount))
+{
+    throw "-LogicalCores requires -PerfMode and at most $([Environment]::ProcessorCount) CPU threads on this machine."
+}
 $captureFrames = $CaptureEvery -gt 0 -or $CaptureRange
 if ($FixedCaptureStep -and (-not $captureFrames -or $DiagnosticPresents -eq 0))
 {
@@ -133,6 +142,26 @@ if ($DiagnosticPresents -gt 0 -and $PSBoundParameters.ContainsKey('MinimumPresen
 if (($CameraScript -or $FreezeSimulation -or $captureFrames) -and $DiagnosticPresents -eq 0)
 {
     throw '-CameraScript, -FreezeSimulation, -CaptureEvery and -CaptureRange are restricted to diagnostic runs; full acceptance uses the scene camera.'
+}
+if ($ResetSimulationAt -gt 0 -and $DiagnosticPresents -eq 0)
+{
+    throw '-ResetSimulationAt is restricted to diagnostic runs; full acceptance runs the simulation uninterrupted.'
+}
+if ($ResetSimulationAt -gt 0 -and $ResetSimulationAt -ge $DiagnosticPresents)
+{
+    throw '-ResetSimulationAt must be less than -DiagnosticPresents so at least one frame follows the reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $EditorPaused)
+{
+    throw '-ResetSimulationAt cannot be combined with -EditorPaused: a Stopped editor has no simulation to reset.'
+}
+if ($ResetSimulationAt -gt 0 -and $CameraScript)
+{
+    throw '-ResetSimulationAt cannot be combined with -CameraScript: the reset restores the player camera the script drives.'
+}
+if ($ResetSimulationAt -gt 0 -and $FixedCaptureStep)
+{
+    throw '-ResetSimulationAt cannot be combined with -FixedCaptureStep: the reset zeroes scene time while the fixed capture clock follows the present count.'
 }
 if ($CameraStepUS -gt 0 -and -not $CameraScript)
 {
@@ -2819,9 +2848,11 @@ int main(int argc, char** argv)
         editorPaused = [bool]$EditorPaused
         serialViewRecording = [bool]$SerialViewRecording
         disableBindingCache = [bool]$DisableBindingCache
+        logicalCores = if ($LogicalCores -gt 0) { $LogicalCores } else { $null }
         cameraScript = if ($CameraScript) { $CameraScript } else { $null }
         cameraStepUS = if ($CameraStepUS -gt 0) { $CameraStepUS } else { $null }
         freezeSimulation = [bool]$FreezeSimulation
+        resetSimulationAt = if ($ResetSimulationAt -gt 0) { $ResetSimulationAt } else { $null }
         fixedCaptureStep = [bool]$FixedCaptureStep
         captureEvery = if ($CaptureEvery -gt 0) { $CaptureEvery } else { $null }
         captureRange = if ($CaptureRange) { $CaptureRange } else { $null }
@@ -2882,6 +2913,7 @@ int main(int argc, char** argv)
     if ($GpuScopeTimings) { $arguments += '--smokeGpuScopeTimings' }
     if ($SerialViewRecording) { $arguments += '--smokeSerialViewRecording' }
     if ($DisableBindingCache) { $arguments += '--smokeDisableBindingCache' }
+    if ($LogicalCores -gt 0) { $arguments += "--smokeLogicalCores=$LogicalCores" }
     if ($Music) { $arguments += '--smokeMusic' }
     if ($MSAASamples -ge 0) { $arguments += "--smokeMSAASamples=$MSAASamples" }
     $arguments += $script:ValidationArguments
@@ -2889,6 +2921,7 @@ int main(int argc, char** argv)
     if ($CameraScript) { $arguments += "--smokeCameraScript=$CameraScript" }
     if ($CameraStepUS -gt 0) { $arguments += "--smokeCameraStepUS=$CameraStepUS" }
     if ($FreezeSimulation) { $arguments += '--smokeFreezeSimulation' }
+    if ($ResetSimulationAt -gt 0) { $arguments += "--smokeResetSimulationAt=$ResetSimulationAt" }
     if ($FixedCaptureStep) { $arguments += '--smokeFixedCaptureStep' }
     if ($CaptureEvery -gt 0) { $arguments += "--smokeCaptureEvery=$CaptureEvery" }
     if ($CaptureRange) { $arguments += "--smokeCaptureRange=$CaptureRange" }

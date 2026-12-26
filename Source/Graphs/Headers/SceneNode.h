@@ -160,6 +160,8 @@ class SceneNode : public CachedResource
     virtual void saveToXML(const XML::Node& pt) const;
     /// Editor field values are kept until the node's postLoad(sgn) has registered its fields, then applied by finishPostLoad().
     virtual void loadFromXML(const XML::Node& pt);
+    /// False when pt was saved by another type of node or for another model
+    [[nodiscard]] virtual bool matchesXML( const XML::Node& pt ) const;
 
     EditorComponent* editorComponent() const noexcept { return _editorComponent.get(); }
 

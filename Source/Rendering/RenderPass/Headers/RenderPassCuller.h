@@ -67,7 +67,7 @@ enum class CullOptions : U16
     CULL_TERRAIN_NODES = toBit(11),
     CULL_TRANSLUCENT_NODES = toBit(12),
     CULL_TREE_NODES = toBit(13),
-    KEEP_ANY_SIZE_CASTERS = toBit(14), ///< Nodes flagged SHADOW_AT_ANY_SIZE pass the minimum size test
+    KEEP_ANY_SIZE_CASTERS = toBit(14), ///< Nodes flagged SHADOW_AT_ANY_SIZE, and containers that may hold one, pass the minimum size test
     DEFAULT_CULL_OPTIONS = CULL_AGAINST_CLIPPING_PLANES | CULL_AGAINST_FRUSTUM | CULL_AGAINST_LOD
 };
 DIVIDE_ENUM_FLAGS(CullOptions);
@@ -260,6 +260,11 @@ struct RenderPassCuller {
             return (flags & to_base( CullOptions::CULL_REFLECTION_TREES )) != 0u;
         }
         return dynamic && (flags & to_base( CullOptions::CULL_REFLECTION_DYNAMIC_OBJECTS )) != 0u;
+    }
+
+    [[nodiscard]] static constexpr bool KeepAnySize( const U16 flags, const bool isMarkedCaster, const bool isContainer ) noexcept
+    {
+        return (isMarkedCaster || isContainer) && (flags & to_base( CullOptions::KEEP_ANY_SIZE_CASTERS )) != 0u;
     }
 
     static void FrustumCull(const NodeCullParams& params, U16 cullFlags, const SceneGraph& sceneGraph, const SceneState& sceneState, PlatformContext& context, VisibleNodeList<>& nodesOut);

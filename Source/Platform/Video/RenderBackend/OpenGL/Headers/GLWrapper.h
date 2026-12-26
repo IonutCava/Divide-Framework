@@ -63,6 +63,11 @@ struct GLTextureBindQueue;
 
 FWD_DECLARE_MANAGED_STRUCT(SyncObject);
 
+namespace Attorney
+{
+    class GLAPITestAccess;
+}
+
 /// OpenGL implementation of the RenderAPIWrapper
 class GL_API final : public RenderAPIWrapper
 {
@@ -75,6 +80,7 @@ class GL_API final : public RenderAPIWrapper
     friend class glSamplerObject;
 
     friend struct GLStateTracker;
+    friend class Attorney::GLAPITestAccess;
 
 public:
     // Auto-delete locks older than this number of frames
@@ -268,7 +274,6 @@ private:
     bool _uniformContextFenceFailed{false};
     std::array<vector<gl46core::GLsync>, Config::MAX_FRAMES_IN_FLIGHT> _uniformContextFences;
 
-    void (*_setShaderCompilerThreads)(gl46core::GLuint) = nullptr;
     bool _meshShadersSupported{false};
     PushConstantsStruct _lastPushConstants{};
     gl46core::GLuint _dummyVAO{ GL_NULL_HANDLE };
