@@ -523,7 +523,7 @@ namespace Divide
         onKeyInternal(argInOut, false);
 
         bool ret = false;
-        if ( _imguiContext->IO.KeyCtrl )
+        if ( _imguiContext->IO.KeyCtrl && !Attorney::EditorGizmo::ModalDialogOpen( _parent ) )
         {
             TransformSettings settings = _parent.getTransformSettings();
             if (argInOut._key == Input::KeyCode::KC_T )
