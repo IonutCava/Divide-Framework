@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<import version="1">
+    <cardLoD maxScale="3" fullness="1.8">
+        <material>maple_leaves</material>
+    </cardLoD>
+</import>

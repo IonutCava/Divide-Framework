@@ -305,8 +305,8 @@
 				<maxAnisotropicFilteringLevel>2</maxAnisotropicFilteringLevel>
 				<splitLambda>0.970000029</splitLambda>
 				<splitCount>4</splitCount>
-				<treeShadowDistance>140</treeShadowDistance>
-				<treeShadowMaxCascade>2</treeShadowMaxCascade>
+				<treeShadowDistance>300</treeShadowDistance>
+				<treeShadowMaxCascade>3</treeShadowMaxCascade>
 				<treeWindMaxCascade>1</treeWindMaxCascade>
 			</csm>
 			<localSoftShadows>true</localSoftShadows>

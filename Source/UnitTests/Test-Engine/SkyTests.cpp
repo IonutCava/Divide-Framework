@@ -57,6 +57,15 @@ namespace Divide
             return t * t * ( 3.f - 2.f * t );
         }
 
+        using std::asin;
+        using std::exp;
+        using std::max;
+        using std::pow;
+        using std::sqrt;
+#define in
+#include "../../../Assets/Shaders/glsl/common/skyHorizon.cmn"
+#undef in
+
         [[nodiscard]] XML::Document MakeTunedSkyXML()
         {
             XML::Document input;
@@ -771,6 +780,32 @@ namespace Divide
                 darkest         = std::min( darkest, light );
                 CHECK( light < 1.3f * darkest );
             }
+        }
+    }
+
+    TEST_CASE( "The horizon's brightness between two sky light captures follows the sky shader", "[sky]" )
+    {
+        // Luminances of the clear sky at the horizon, at a right angle to the sun, from the sky shader's formulas with the default settings
+        struct Sample
+        {
+            F32 _altitude;
+            F32 _luminance;
+        };
+        constexpr std::array<Sample, 15> SAMPLES
+        {{
+            { 60.f, 0.3089f }, { 30.f, 0.2290f }, { 20.f, 0.1818f }, { 10.f, 0.1115f }, { 8.f, 0.0914f }, { 6.f, 0.0678f }, { 4.f, 0.0469f }, { 2.f, 0.0290f },
+            { 0.f, 0.0261f }, { -2.f, 0.0245f }, { -4.f, 0.0243f }, { -6.f, 0.0253f }, { -8.f, 0.0274f }, { -11.f, 0.0316f }, { -30.f, 0.0316f }
+        }};
+        for ( size_t i = 1u; i < SAMPLES.size(); ++i )
+        {
+            const Sample& captured = SAMPLES[i - 1u];
+            const Sample& current  = SAMPLES[i];
+            CAPTURE( captured._altitude, current._altitude );
+            const auto lightAt = []( const Sample& sample )
+            {
+                return skyHorizonLight( std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ sample._altitude } ).value ) );
+            };
+            CHECK( lightAt( current ) / lightAt( captured ) == Catch::Approx( current._luminance / captured._luminance ).epsilon( 0.03 ) );
         }
     }
 

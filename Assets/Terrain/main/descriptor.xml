@@ -340,13 +340,13 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
     <treeMesh8 scale="1.25" density="0.13" drawDistance="220" wind="false" ground="0.3" moss="0.9">Undergrowth/Rock/rock_boulder_02.gltf</treeMesh8>
     <treeMesh9 scale="1" density="0.16" drawDistance="70" wind="false" ground="0.05" moss="0.7">Undergrowth/Rock/rock_stones_01.gltf</treeMesh9>
     <treeMesh10 scale="1.3" density="0.06" drawDistance="120" wind="false" ground="0.12" moss="0.9">Undergrowth/Wood/fallen_log_01.gltf</treeMesh10>
-    <treeMesh11 scale="0.95" density="0.07" drawDistance="160">Trees/Maple/maple_sapling_01.gltf</treeMesh11>
-    <treeMesh12 scale="0.85" density="0.05" drawDistance="160">Trees/Oak/oak_young_01.gltf</treeMesh12>
-    <treeMesh13 scale="0.95" density="0.26" drawDistance="160">Trees/Oak/oak_bush_01.gltf</treeMesh13>
+    <treeMesh11 scale="0.95" density="0.07" drawDistance="300">Trees/Maple/maple_sapling_01.gltf</treeMesh11>
+    <treeMesh12 scale="0.85" density="0.05" drawDistance="300">Trees/Oak/oak_young_01.gltf</treeMesh12>
+    <treeMesh13 scale="0.95" density="0.26" drawDistance="300">Trees/Oak/oak_bush_01.gltf</treeMesh13>
     <!-- The forest's middle layer: shrubs, nettles, stumps and dead wood -->
-    <treeMesh14 scale="1.1" density="0.09" drawDistance="130">Undergrowth/Shrub/elder_shrub_01.gltf</treeMesh14>
-    <treeMesh15 scale="1.3" density="0.07" drawDistance="140">Undergrowth/Shrub/hawthorn_shrub_01.gltf</treeMesh15>
-    <treeMesh16 scale="1.1" density="0.06" drawDistance="130">Undergrowth/Shrub/laurel_shrub_01.gltf</treeMesh16>
+    <treeMesh14 scale="1.1" density="0.09" drawDistance="300">Undergrowth/Shrub/elder_shrub_01.gltf</treeMesh14>
+    <treeMesh15 scale="1.3" density="0.07" drawDistance="300">Undergrowth/Shrub/hawthorn_shrub_01.gltf</treeMesh15>
+    <treeMesh16 scale="1.1" density="0.06" drawDistance="300">Undergrowth/Shrub/laurel_shrub_01.gltf</treeMesh16>
     <treeMesh17 scale="1.1" density="0.12" drawDistance="50">Undergrowth/Shrub/nettle_clump_01.gltf</treeMesh17>
     <treeMesh18 scale="1.3" density="0.035" drawDistance="90" wind="false" ground="0.12" moss="0.9">Undergrowth/Wood/tree_stump_mossy_01.gltf</treeMesh18>
     <treeMesh19 scale="1.4" density="0.02" drawDistance="90" wind="false" ground="0.12" moss="0.8">Undergrowth/Wood/tree_stump_01.gltf</treeMesh19>

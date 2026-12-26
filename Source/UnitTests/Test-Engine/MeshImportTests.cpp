@@ -13,6 +13,7 @@
 #include "Geometry/Animations/Headers/GreyboxCharacter.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "Geometry/Animations/Headers/Skeleton.h"
+#include "Geometry/Importer/Headers/CardLoD.h"
 #include "Geometry/Importer/Headers/DVDConverter.h"
 #include "Geometry/Importer/Headers/MeshImporter.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
@@ -23,6 +24,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
+#include "Utility/Headers/XMLNode.h"
 
 #include <assimp/GltfMaterial.h>
 #include <assimp/Importer.hpp>
@@ -30,6 +32,8 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 #include <assimp/texture.h>
+
+#include <set>
 
 namespace Divide
 {
@@ -1753,6 +1757,361 @@ namespace Divide
         CHECK( subMesh._indices[0].size() == 8u * 8u * 6u );
         CHECK( subMesh._indices[1].empty() );
         CHECK( subMesh._vertices.size() == 9u * 9u );
+    }
+
+    namespace
+    {
+        constexpr U32 CARD_ROWS = 12u;
+
+        /// Upright square cards of different sizes on a grid, two triangles each. The triangles of a card share positions
+        /// and no vertices, so only welding by position finds the card.
+        Import::SubMeshData MakeCards( const U32 rows = CARD_ROWS )
+        {
+            Import::SubMeshData subMesh{};
+            for ( U32 card = 0u; card < rows * rows; ++card )
+            {
+                const float3 centre{ to_F32( card % rows ) * 10.f, to_F32( ( card * 5u ) % 23u ) * 10.f, to_F32( card / rows ) * 10.f };
+                const F32 halfSize = 0.5f + to_F32( ( card * 7u ) % 5u ) * 0.2f;
+                const F32 corners[6][2] = { { -1.f, -1.f }, { 1.f, -1.f }, { 1.f, 1.f }, { -1.f, -1.f }, { 1.f, 1.f }, { -1.f, 1.f } };
+                for ( const auto& corner : corners )
+                {
+                    Import::SubMeshVertex& vertex = subMesh._vertices.emplace_back();
+                    vertex.position.set( centre.x + corner[0] * halfSize, centre.y + corner[1] * halfSize, centre.z );
+                    vertex.normal.set( 0.f, 0.f, 1.f );
+                    subMesh._indices[0].push_back( to_U32( subMesh._indices[0].size() ) );
+                }
+            }
+            subMesh._lodCount = 1u;
+            return subMesh;
+        }
+
+        F32 LevelArea( const Import::SubMeshData& subMesh, const U8 lod )
+        {
+            F32 area = 0.f;
+            const vector<U32>& indices = subMesh._indices[lod];
+            for ( size_t i = 0u; i < indices.size(); i += 3u )
+            {
+                const float3& corner = subMesh._vertices[indices[i]].position;
+                area += Cross( subMesh._vertices[indices[i + 1u]].position - corner, subMesh._vertices[indices[i + 2u]].position - corner ).length() * 0.5f;
+            }
+            return area;
+        }
+
+        /// The grid cells of the cards a level draws. Cards scale about their centres, so a card stays in its cell.
+        std::set<U32> LevelCards( const Import::SubMeshData& subMesh, const U8 lod )
+        {
+            std::set<U32> cards;
+            for ( const U32 index : subMesh._indices[lod] )
+            {
+                const float3& position = subMesh._vertices[index].position;
+                cards.insert( to_U32( std::lround( position.x / 10.f ) ) + to_U32( std::lround( position.z / 10.f ) ) * CARD_ROWS );
+            }
+            return cards;
+        }
+    }
+
+    TEST_CASE( "Card levels are nested, keep the card area and leave LoD 0 alone", "[mesh_import][card_lod]" )
+    {
+        const Import::SubMeshData source  = MakeCards();
+        Import::SubMeshData subMesh       = source;
+        REQUIRE( Import::BuildCardLoDs( subMesh, 4.f ) == CARD_ROWS * CARD_ROWS );
+        REQUIRE( subMesh._lodCount == Import::MAX_LOD_LEVELS );
+
+        CHECK( subMesh._indices[0] == source._indices[0] );
+        for ( size_t i = 0u; i < source._vertices.size(); ++i )
+        {
+            REQUIRE( subMesh._vertices[i].position == source._vertices[i].position );
+        }
+
+        for ( U8 lod = 1u; lod < subMesh._lodCount; ++lod )
+        {
+            CAPTURE( lod );
+            const std::set<U32> finer = LevelCards( subMesh, lod - 1u );
+            const std::set<U32> coarser = LevelCards( subMesh, lod );
+            CHECK( coarser.size() == to_size( to_F32( CARD_ROWS * CARD_ROWS ) * Import::CARD_LOD_SHARES[lod] ) );
+            CHECK( std::ranges::includes( finer, coarser ) );
+            CHECK( LevelArea( subMesh, lod ) <= LevelArea( subMesh, 0u ) * 1.001f );
+            CHECK( LevelArea( subMesh, lod ) >= LevelArea( subMesh, 0u ) * 0.98f );
+
+            // No part of the crown thins out before the others
+            std::array<U32, 4> cardsPerQuarter{};
+            for ( const U32 card : coarser )
+            {
+                ++cardsPerQuarter[( card % CARD_ROWS < CARD_ROWS / 2u ? 0u : 1u ) + ( card / CARD_ROWS < CARD_ROWS / 2u ? 0u : 2u )];
+            }
+            CHECK( std::ranges::min( cardsPerQuarter ) * 6u >= coarser.size() );
+        }
+
+        Import::SubMeshData again = source;
+        REQUIRE( Import::BuildCardLoDs( again, 4.f ) == CARD_ROWS * CARD_ROWS );
+        for ( U8 lod = 1u; lod < subMesh._lodCount; ++lod )
+        {
+            CHECK( again._indices[lod] == subMesh._indices[lod] );
+        }
+    }
+
+    TEST_CASE( "Fullness adds card area level by level", "[mesh_import][card_lod]" )
+    {
+        constexpr F32 FULLNESS = 1.9f;
+        const Import::SubMeshData source = MakeCards();
+        Import::SubMeshData plain = source;
+        Import::SubMeshData full  = source;
+        REQUIRE( Import::BuildCardLoDs( plain, 4.f ) > 0u );
+        REQUIRE( Import::BuildCardLoDs( full, 4.f, FULLNESS ) > 0u );
+
+        CHECK( full._indices[0] == source._indices[0] );
+        const F32 sourceArea = LevelArea( source, 0u );
+        for ( U8 lod = 1u; lod < full._lodCount; ++lod )
+        {
+            CAPTURE( lod );
+            const std::set<U32> coarser = LevelCards( full, lod );
+            CHECK( std::ranges::includes( LevelCards( full, lod - 1u ), coarser ) );
+            CHECK( coarser.size() > LevelCards( plain, lod ).size() );
+            CHECK( LevelArea( full, lod ) > LevelArea( full, lod - 1u ) );
+        }
+        CHECK( LevelArea( full, full._lodCount - 1u ) == Catch::Approx( sourceArea * FULLNESS ).epsilon( 0.02 ) );
+
+        Import::SubMeshData fullest = source;
+        REQUIRE( Import::BuildCardLoDs( fullest, 4.f, Import::MAX_CARD_LOD_FULLNESS * 2.f ) > 0u );
+        CHECK( fullest._lodCount == Import::MAX_LOD_LEVELS );
+        CHECK( fullest._indices[1].size() < source._indices[0].size() );
+    }
+
+    TEST_CASE( "Cards grow no further than the cap and LoD 0's box allow", "[mesh_import][card_lod]" )
+    {
+        Import::SubMeshData subMesh = MakeCards();
+        const size_t sourceVertexCount = subMesh._vertices.size();
+        float3 boxMin{ F32_MAX };
+        float3 boxMax{ -F32_MAX };
+        for ( const Import::SubMeshVertex& vertex : subMesh._vertices )
+        {
+            boxMin = Min( boxMin, vertex.position );
+            boxMax = Max( boxMax, vertex.position );
+        }
+
+        REQUIRE( Import::BuildCardLoDs( subMesh, 1.f ) > 0u );
+        // At a cap of 1 every kept card keeps its size
+        const F32 cappedArea = LevelArea( subMesh, 3u );
+        CHECK( cappedArea < LevelArea( subMesh, 0u ) * 0.5f );
+
+        subMesh = MakeCards();
+        REQUIRE( Import::BuildCardLoDs( subMesh, 4.f ) > 0u );
+        CHECK( LevelArea( subMesh, 3u ) > cappedArea );
+        for ( size_t i = sourceVertexCount; i < subMesh._vertices.size(); ++i )
+        {
+            for ( U8 axis = 0u; axis < 3u; ++axis )
+            {
+                REQUIRE( subMesh._vertices[i].position[axis] >= boxMin[axis] - 1e-3f );
+                REQUIRE( subMesh._vertices[i].position[axis] <= boxMax[axis] + 1e-3f );
+            }
+        }
+    }
+
+    TEST_CASE( "A connected surface is not a card and keeps its simplified levels", "[mesh_import][card_lod]" )
+    {
+        UnweldedGrid grid = MakeUnweldedGrid( 64u );
+        Import::SubMeshData subMesh{};
+        DVDConverter::detail::OptimiseSubMeshGeometry( grid._indices, grid._vertices, subMesh );
+        const vector<U32> coarsest = subMesh._indices[Import::MAX_LOD_LEVELS - 1u];
+        const size_t vertexCount = subMesh._vertices.size();
+
+        CHECK( Import::BuildCardLoDs( subMesh, 3.f ) == 0u );
+        CHECK( subMesh._lodCount == Import::MAX_LOD_LEVELS );
+        CHECK( subMesh._indices[Import::MAX_LOD_LEVELS - 1u] == coarsest );
+        CHECK( subMesh._vertices.size() == vertexCount );
+    }
+
+    TEST_CASE( "A connected surface among cards keeps its simplified levels", "[mesh_import][card_lod]" )
+    {
+        constexpr size_t gridIndexCount = SQUARED( 64u ) * 6u;
+        const Import::SubMeshData cards = MakeCards();
+
+        for ( const size_t cardCount : { size_t{ 1u }, size_t{ CARD_ROWS * CARD_ROWS } } )
+        {
+            CAPTURE( cardCount );
+            UnweldedGrid mixed = MakeUnweldedGrid( 64u );
+            for ( size_t i = 0u; i < cardCount * 6u; ++i )
+            {
+                // Clear of the grid, which lies at a height of 0
+                Import::SubMeshVertex vertex = cards._vertices[i];
+                vertex.position.y += 10.f;
+                mixed._indices.push_back( to_U32( mixed._vertices.size() ) );
+                mixed._vertices.push_back( vertex );
+            }
+
+            Import::SubMeshData subMesh{};
+            DVDConverter::detail::OptimiseSubMeshGeometry( mixed._indices, mixed._vertices, subMesh );
+            REQUIRE( subMesh._lodCount == Import::MAX_LOD_LEVELS );
+
+            const auto surfaceIndexCount = [&subMesh]( const U8 lod )
+            {
+                return to_size( std::ranges::count_if( subMesh._indices[lod], [&subMesh]( const U32 index ) { return subMesh._vertices[index].position.y == 0.f; } ) );
+            };
+            std::array<size_t, Import::MAX_LOD_LEVELS> simplified{};
+            for ( U8 lod = 0u; lod < Import::MAX_LOD_LEVELS; ++lod )
+            {
+                simplified[lod] = surfaceIndexCount( lod );
+            }
+            REQUIRE( simplified[0] == gridIndexCount );
+            REQUIRE( simplified[3] < gridIndexCount / 2u );
+
+            CHECK( Import::BuildCardLoDs( subMesh, 3.f ) == cardCount );
+            REQUIRE( subMesh._lodCount == Import::MAX_LOD_LEVELS );
+            for ( U8 lod = 0u; lod < Import::MAX_LOD_LEVELS; ++lod )
+            {
+                CAPTURE( lod );
+                CHECK( surfaceIndexCount( lod ) == simplified[lod] );
+            }
+        }
+    }
+
+    TEST_CASE( "Flat cards far from the origin get levels", "[mesh_import][card_lod]" )
+    {
+        constexpr F32 HEIGHT       = 100.001f;
+        constexpr U32 CORNER_COUNT = 12u;
+        F32 heightSum = 0.f;
+        for ( U32 corner = 0u; corner < CORNER_COUNT; ++corner )
+        {
+            heightSum += HEIGHT;
+        }
+        // The average of equal heights rounds to just below them
+        REQUIRE( heightSum / to_F32( CORNER_COUNT ) < HEIGHT );
+
+        Import::SubMeshData subMesh{};
+        for ( U32 card = 0u; card < 64u; ++card )
+        {
+            for ( U32 corner = 0u; corner < CORNER_COUNT; ++corner )
+            {
+                const F32 angle = to_F32( corner ) / to_F32( CORNER_COUNT ) * M_PI_MUL_2_f;
+                const F32 x = to_F32( card % 8u ) + std::cos( angle ) * 0.3f;
+                const F32 z = to_F32( card / 8u ) + std::sin( angle ) * 0.3f;
+                subMesh._vertices.emplace_back().position.set( x * 0.125f, HEIGHT, z * 0.125f );
+            }
+            for ( U32 corner = 1u; corner + 1u < CORNER_COUNT; ++corner )
+            {
+                subMesh._indices[0].insert( subMesh._indices[0].end(), { card * CORNER_COUNT, card * CORNER_COUNT + corner, card * CORNER_COUNT + corner + 1u } );
+            }
+        }
+        subMesh._lodCount = 1u;
+
+        CHECK( Import::BuildCardLoDs( subMesh, 3.f ) == 64u );
+        CHECK( subMesh._lodCount == Import::MAX_LOD_LEVELS );
+        CHECK( std::ranges::all_of( subMesh._vertices, []( const Import::SubMeshVertex& vertex ) { return vertex.position.y == HEIGHT; } ) );
+    }
+
+    TEST_CASE( "Card settings change the geometry cache name only when they change the levels", "[mesh_import][card_lod][cooked_assets]" )
+    {
+        const auto read = []( const char* xml )
+        {
+            XML::Document document{ XML::KeyCase::INSENSITIVE };
+            REQUIRE( document.parse( xml, XML::Whitespace::TRIM, "cardLoD" ) );
+            return Import::ReadCardLoDSettings( document.root().child( "import" ), "cardLoD" );
+        };
+
+        CHECK( Import::CardLoDCacheSuffix( read( "<import version=\"1\"><scale>1</scale></import>" ) ).empty() );
+        CHECK( Import::CardLoDCacheSuffix( read( "<import version=\"1\"><cardLoD maxScale=\"2\"/></import>" ) ).empty() );
+
+        const Import::CardLoDSettings settings = read( "<import version=\"1\"><cardLoD maxScale=\"2\"><material>leaves</material><material>ivy</material></cardLoD></import>" );
+        REQUIRE( settings._materials.size() == 2u );
+        CHECK( settings._materials[0] == "ivy" );
+        CHECK( settings._materials[1] == "leaves" );
+        CHECK( settings._maxScale == 2.f );
+
+        const string suffix = Import::CardLoDCacheSuffix( settings );
+        CHECK_FALSE( suffix.empty() );
+        CHECK( suffix == Import::CardLoDCacheSuffix( read( "<import version=\"1\"><cardLoD maxScale=\"2\"><material>ivy</material><material>leaves</material><material>ivy</material></cardLoD></import>" ) ) );
+        CHECK( suffix != Import::CardLoDCacheSuffix( read( "<import version=\"1\"><cardLoD maxScale=\"3\"><material>ivy</material><material>leaves</material></cardLoD></import>" ) ) );
+        CHECK( suffix != Import::CardLoDCacheSuffix( read( "<import version=\"1\"><cardLoD maxScale=\"2\"><material>ivy</material></cardLoD></import>" ) ) );
+
+        const F32 fallbackScale = Import::CardLoDSettings{}._maxScale;
+        CHECK( read( "<import version=\"1\"><cardLoD maxScale=\"0.5\"><material>ivy</material></cardLoD></import>" )._maxScale == fallbackScale );
+        CHECK( read( "<import version=\"1\"><cardLoD maxScale=\"nan\"><material>ivy</material></cardLoD></import>" )._maxScale == fallbackScale );
+
+        const Import::CardLoDSettings plain = read( "<import version=\"1\"><cardLoD><material>ivy</material></cardLoD></import>" );
+        const Import::CardLoDSettings full  = read( "<import version=\"1\"><cardLoD fullness=\"1.5\"><material>ivy</material></cardLoD></import>" );
+        CHECK( plain._fullness == 1.f );
+        CHECK( full._fullness == 1.5f );
+        CHECK( Import::CardLoDCacheSuffix( plain ) != Import::CardLoDCacheSuffix( full ) );
+        CHECK( read( "<import version=\"1\"><cardLoD fullness=\"0.5\"><material>ivy</material></cardLoD></import>" )._fullness == 1.f );
+        CHECK( read( "<import version=\"1\"><cardLoD fullness=\"nan\"><material>ivy</material></cardLoD></import>" )._fullness == 1.f );
+        CHECK( read( "<import version=\"1\"><cardLoD fullness=\"3.5\"><material>ivy</material></cardLoD></import>" )._fullness == 1.f );
+    }
+
+    TEST_CASE( "Card settings leave the cache name of other import settings and the imported LoD 0 unchanged", "[mesh_import][card_lod][cooked_assets]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath modelDir = getTemporaryDirectory() / ResourcePath{ "divide-card-lod-" + std::to_string( suffix ) };
+        const ResourcePath cacheDir = getTemporaryDirectory() / ResourcePath{ "divide-card-lod-cache-" + std::to_string( suffix ) };
+        REQUIRE( createDirectory( modelDir ) == FileError::NONE );
+        REQUIRE( createDirectory( cacheDir ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            DIVIDE_UNUSED( removeDirectory( modelDir ) );
+            DIVIDE_UNUSED( removeDirectory( cacheDir ) );
+        };
+
+        string obj = "mtllib model.mtl\nvt 0 0\nvn 0 0 1\nusemtl leaves\n";
+        for ( U32 card = 0u; card < 16u; ++card )
+        {
+            const F32 x = to_F32( card ) * 3.3f;
+            obj += Util::StringFormat( "v {} 0 0\nv {} 0 0\nv {} 1 0\nf {}/1/1 {}/1/1 {}/1/1\n", x, x + 1.f, x, card * 3u + 1u, card * 3u + 2u, card * 3u + 3u );
+        }
+        constexpr const char* kMtl = "newmtl leaves\nKd 1 0 0\n";
+        REQUIRE( writeFile( modelDir, "model.obj", obj.c_str(), obj.size(), FileType::BINARY ) == FileError::NONE );
+        REQUIRE( writeFile( modelDir, "model.mtl", kMtl, std::strlen( kMtl ), FileType::BINARY ) == FileError::NONE );
+
+        const ResourcePath previousGeometryCache = Paths::g_geometryCacheLocation;
+        Paths::g_geometryCacheLocation = cacheDir;
+        SCOPE_EXIT
+        {
+            Paths::g_geometryCacheLocation = previousGeometryCache;
+        };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            context.terminate();
+        };
+        REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+
+        const auto import = [&context, &modelDir]( const char* settings )
+        {
+            if ( settings != nullptr )
+            {
+                REQUIRE( writeFile( modelDir, "model.obj.import.xml", settings, std::strlen( settings ), FileType::BINARY ) == FileError::NONE );
+            }
+            auto imported = std::make_unique<Import::ImportData>( modelDir, "model.obj" );
+            REQUIRE( MeshImporter::TestHooks::LoadMeshDataFromFile( context, *imported ) );
+            REQUIRE( imported->_subMeshData.size() == 1u );
+            return imported;
+        };
+
+        const auto plain = import( nullptr );
+        CHECK( plain->_cacheName.empty() );
+        const auto settingsOnly = import( "<import version=\"1\"><scale>1</scale></import>" );
+        CHECK( settingsOnly->_cacheName == "model.obj.normalized-v2-00000000-00000000-00000000-3f800000" );
+        const auto cards = import( "<import version=\"1\"><cardLoD><material>leaves</material></cardLoD></import>" );
+        CHECK( Import::FlatGeometryCacheFileName( *cards ) != Import::FlatGeometryCacheFileName( *settingsOnly ) );
+
+        const Import::SubMeshData& before = plain->_subMeshData.front();
+        const Import::SubMeshData& after  = cards->_subMeshData.front();
+        CHECK( before._lodCount == 1u );
+        CHECK( after._lodCount == Import::MAX_LOD_LEVELS );
+        CHECK( after._indices[0] == before._indices[0] );
+        CHECK( after._minPos == before._minPos );
+        CHECK( after._maxPos == before._maxPos );
+        REQUIRE( after._vertices.size() > before._vertices.size() );
+        for ( size_t i = 0u; i < before._vertices.size(); ++i )
+        {
+            REQUIRE( after._vertices[i].position == before._vertices[i].position );
+            REQUIRE( after._vertices[i].normal == before._vertices[i].normal );
+        }
     }
 
     namespace
