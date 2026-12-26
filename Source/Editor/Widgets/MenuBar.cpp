@@ -49,6 +49,8 @@ namespace Divide
 {
     namespace
     {
+        constexpr const char* COPYRIGHT_TEXT = "Copyright (c) 2018-2026 DIVIDE-Studio";
+
         template<size_t N, typename... Args>
         const char* FormatInto( char( &buffer )[N], fmt::format_string<Args...> format, Args&&... args )
         {
@@ -123,7 +125,7 @@ namespace Divide
 
         const string s_messages[] = {
             "Please wait while saving current scene! App may appear frozen or stuttery for up to 30 seconds ...",
-            "Saved scene succesfully",
+            "Saved scene successfully",
             "Failed to save the current scene"
         };
 
@@ -1132,7 +1134,7 @@ namespace Divide
             Util::PopBoldFont();
             ImGui::TextDisabled( "A C++23 game engine and editor" );
             ImGui::Spacing();
-            ImGui::TextUnformatted( "Copyright(c) 2018 DIVIDE - Studio" );
+            ImGui::TextUnformatted( COPYRIGHT_TEXT );
             ImGui::TextUnformatted( "Copyright(c) 2009 Ionut Cava" );
             ImGui::TextLinkOpenURL( "github.com/IonutCava/Divide-Framework", "https://github.com/IonutCava/Divide-Framework" );
             ImGui::Spacing();
@@ -2025,7 +2027,7 @@ namespace Divide
                     renderState.toggleOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME, temp );
                 }
                 temp = renderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_CUSTOM_PRIMITIVES );
-                if ( ImGui::MenuItem( "Render custom gismos", "", &temp ) )
+                if ( ImGui::MenuItem( "Render custom gizmos", "", &temp ) )
                 {
                     renderState.toggleOption( SceneRenderState::RenderOptions::RENDER_CUSTOM_PRIMITIVES, temp );
                 }
@@ -2115,7 +2117,7 @@ namespace Divide
             }
             ImGui::Separator();
 
-            ImGui::Text( "Copyright(c) 2018 DIVIDE - Studio" );
+            ImGui::TextUnformatted( COPYRIGHT_TEXT );
             ImGui::Text( "Copyright(c) 2009 Ionut Cava" );
             ImGui::EndMenu();
         }
