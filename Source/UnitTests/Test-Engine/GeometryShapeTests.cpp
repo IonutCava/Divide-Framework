@@ -77,7 +77,7 @@ namespace Divide
         CHECK( *loaded == edges );
     }
 
-    TEST_CASE( "Quads without usable saved edges keep their own", "[geometry][quad3d]" )
+    TEST_CASE( "Quad edges that enclose no area are not loaded", "[geometry][quad3d]" )
     {
         const auto loads = []( const std::string_view xml )
         {

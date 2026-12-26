@@ -176,6 +176,7 @@ class Scene : public Resource, public PlatformContextComponent {
         {
             // Largest members first to minimise padding.
             std::tm _timeOfDay{};
+            float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
             SimpleLocation _location = { 51.4545f, -2.5879f };
@@ -397,10 +398,10 @@ class Scene : public Resource, public PlatformContextComponent {
 
         /// Builds every scene XML file in memory. Reads live scene state, so call it on the main thread outside the
         /// scene update; XML::writeSnapshot() can then write the files on any thread.
-        [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
+        [[nodiscard]] virtual bool saveXML(const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
-        [[nodiscard]] bool         loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
+        [[nodiscard]] NodeLoadResult loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
         [[nodiscard]] virtual bool loadXML();
 
         [[nodiscard]] virtual bool load();
@@ -648,12 +649,12 @@ class SceneLoadSave {
         return scene->saveNodeToXML(node);
     }
 
-    static bool loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
+    static NodeLoadResult loadNodeFromXML(Scene* scene, SceneGraphNode* node, const bool rebaseDefault) {
         return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     
-    static bool saveXML(const Scene* scene, XML::SaveSnapshot& snapshotOut) {
-        return scene->saveXML(snapshotOut);
+    static bool saveXML(const Scene* scene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) {
+        return scene->saveXML(sceneName, snapshotOut);
     }
 
     friend class Divide::LoadSave;
