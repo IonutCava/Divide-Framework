@@ -16,6 +16,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -73,24 +74,38 @@ namespace Divide
 
     void SetNodeIndirectionIndex( RenderPackage& package, const bool uniformIndirection, const U32 indirectionIndex ) noexcept
     {
+        if ( uniformIndirection && indirectionIndex == NodeIndirectionData::INVALID_IDX )
+        {
+            DIVIDE_UNEXPECTED_CALL_MSG( "Instanced draw has no node indirection index" );
+        }
+
+        constexpr U64 INDEX_BINDING = _ID( "INDIRECT_DATA_IDX" );
+        const U32 newIndex = uniformIndirection ? indirectionIndex : NodeIndirectionData::INVALID_IDX;
+        if ( package.nodeIndirectionIndex() == newIndex )
+        {
+            // Every pass gets here for every node it draws, so only Debug builds read the uniforms again
+            if constexpr ( Config::Build::IS_DEBUG_BUILD )
+            {
+                DIVIDE_ASSERT( package.pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) == uniformIndirection,
+                               "A render package lost its node index. Recorded commands must use a copy of its uniforms, because merging them clears the source" );
+            }
+            return;
+        }
+
         if ( uniformIndirection )
         {
-            if ( indirectionIndex == NodeIndirectionData::INVALID_IDX )
-            {
-                DIVIDE_UNEXPECTED_CALL_MSG( "Instanced draw has no node indirection index" );
-            }
-            package.pushConstantsCmd()._uniformData->set( _ID( "INDIRECT_DATA_IDX" ), PushConstantType::UINT, indirectionIndex );
+            package.pushConstantsCmd()._uniformData->set( INDEX_BINDING, PushConstantType::UINT, indirectionIndex );
         }
         else
         {
-            package.pushConstantsCmd()._uniformData->remove( _ID( "INDIRECT_DATA_IDX" ) );
+            package.pushConstantsCmd()._uniformData->remove( INDEX_BINDING );
         }
+        package._nodeIndirectionIndex = newIndex;
     }
 
     RenderingComponent::RenderingComponent( SceneGraphNode* parentSGN, PlatformContext& context )
         : BaseComponentType<RenderingComponent, ComponentType::RENDERING>( parentSGN, context ),
         _gfxContext( context.gfx() ),
-        _config( context.config() ),
         _nodeType( parentSGN->getNode().type() )
     {
         _lodLevels.fill( 0u );
@@ -106,7 +121,6 @@ namespace Divide
         toggleRenderOption( RenderOptions::IS_VISIBLE, true );
 
         _showAxis = renderOptionEnabled( RenderOptions::RENDER_AXIS );
-        _receiveShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
         const auto registerRenderSwitch = [this]( const char* name, const char* tooltip, const RenderOptions option )
         {
             EditorComponentField field = {};
@@ -140,7 +154,7 @@ namespace Divide
             EditorComponentField occlusionCullField = {};
             occlusionCullField._name = "HiZ Occlusion Cull";
             occlusionCullField._data = &_occlusionCull;
-            occlusionCullField._type = EditorComponentFieldType::SWITCH_TYPE;
+            occlusionCullField._type = EditorComponentFieldType::PUSH_TYPE;
             occlusionCullField._basicType = PushConstantType::BOOL;
             occlusionCullField._readOnly = false;
             _editorComponent.registerField( MOV( occlusionCullField ) );
@@ -157,15 +171,7 @@ namespace Divide
             vaxisField._readOnly = false;
             _editorComponent.registerField( MOV( vaxisField ) );
         }
-        {
-            EditorComponentField receivesShadowsField = {};
-            receivesShadowsField._name = "Receives Shadows";
-            receivesShadowsField._data = &_receiveShadows;
-            receivesShadowsField._type = EditorComponentFieldType::SWITCH_TYPE;
-            receivesShadowsField._basicType = PushConstantType::BOOL;
-            receivesShadowsField._readOnly = false;
-            _editorComponent.registerField( MOV( receivesShadowsField ) );
-        }
+        registerRenderSwitch( "Receives Shadows", "Also applies to child nodes.", RenderOptions::RECEIVE_SHADOWS );
         if ( DrawsInWorldAO( _nodeType ) )
         {
             EditorComponentField worldAOField = {};
@@ -208,10 +214,6 @@ namespace Divide
                                            if ( field == "Show Debug Axis" )
                                            {
                                                toggleRenderOption( RenderOptions::RENDER_AXIS, _showAxis );
-                                           }
-                                           else if ( field == "Receives Shadows" )
-                                           {
-                                               toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, _receiveShadows );
                                            }
                                        } );
 
@@ -260,6 +262,7 @@ namespace Divide
                     }
                 }
             }
+            const bool receivesShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
             DestroyResource( _materialInstance );
             _materialInstance = newInstance;
             _emissiveOverride.reset();
@@ -267,6 +270,7 @@ namespace Divide
             ResourcePtr<Material> mat = Get(_materialInstance);
 
             DIVIDE_ASSERT( !mat->resourceName().empty() );
+            mat->properties().receivesShadows( receivesShadows );
 
             EditorComponentField materialField = {};
             materialField._name = "Material";
@@ -298,7 +302,7 @@ namespace Divide
 
             EditorComponentField renderLodField = {};
             renderLodField._name = "Lock LoD";
-            renderLodField._type = EditorComponentFieldType::SWITCH_TYPE;
+            renderLodField._type = EditorComponentFieldType::PUSH_TYPE;
             renderLodField._basicType = PushConstantType::BOOL;
             renderLodField._data = &_lodLockLevels[to_base( RenderStage::DISPLAY )].first;
             renderLodField._readOnly = false;
@@ -1035,21 +1039,7 @@ namespace Divide
         }
         bufferInOut.add( pkg->descriptorSetCmd() );
 
-        // The command runs after every local player's pass is recorded, and each pass prepares this package again,
-        // so it reads a copy taken now rather than the package's uniforms.
-        GFX::SendPushConstantsCommand pushConstants = pkg->pushConstantsCmd();
-        if ( pushConstants._uniformData != nullptr && pushConstants._uniformData->entries().empty() )
-        {
-            pushConstants._uniformData = nullptr;
-        }
-        else if ( pushConstants._uniformData != nullptr )
-        {
-            uniformSnapshots.record( GFXDevice::FrameCount(), *pushConstants._uniformData, [&pushConstants]( UniformData& snapshot )
-            {
-                pushConstants._uniformData = &snapshot;
-            } );
-        }
-        bufferInOut.add( pushConstants );
+        bufferInOut.add( RecordPushConstants( *pkg, uniformSnapshots, GFXDevice::FrameCount() ) );
 
         GFX::DrawCommand* drawCmd = bufferInOut.add<GFX::DrawCommand>();
 
@@ -1078,6 +1068,18 @@ namespace Divide
             g_renderPackageCount.fetch_add( 1u, std::memory_order_relaxed );
         }
         return package;
+    }
+
+    void RenderingComponent::setReflectionCallback( const RenderCallback& cbk )
+    {
+        _reflectionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
+    }
+
+    void RenderingComponent::setRefractionCallback( const RenderCallback& cbk )
+    {
+        _refractionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
     }
 
     bool RenderingComponent::updateReflection( const ReflectorType reflectorType,

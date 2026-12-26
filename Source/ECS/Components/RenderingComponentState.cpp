@@ -4,7 +4,6 @@
 #include "Headers/BoundsComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneGraph.h"
-#include "Core/Headers/Configuration.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
@@ -188,7 +187,7 @@ void RenderingComponent::copyParentRenderOptions()
     if ( parent != nullptr )
     {
         const RenderingComponent* source = parent->get<RenderingComponent>();
-        for ( const RenderOptions option : { RenderOptions::IS_VISIBLE, RenderOptions::CAST_SHADOWS } )
+        for ( const RenderOptions option : { RenderOptions::IS_VISIBLE, RenderOptions::CAST_SHADOWS, RenderOptions::RECEIVE_SHADOWS } )
         {
             // Again if another thread changed the parent in between
             do
@@ -230,6 +229,10 @@ EditorComponentField::UndoSetter RenderingComponent::makeRenderOptionUndoSetter(
 
 bool RenderingComponent::renderOptionEnabled(const RenderOptions option) const noexcept
 {
+    if (option == RenderOptions::RECEIVE_SHADOWS && _materialInstance != INVALID_HANDLE<Material>)
+    {
+        return Get(_materialInstance)->properties().receivesShadows(); // Saved with the material, so a loaded file changes it there
+    }
     return _renderMask & to_base(option);
 }
 
@@ -243,10 +246,6 @@ void RenderingComponent::onRenderOptionChanged(const RenderOptions option, const
     {
       case RenderOptions::RECEIVE_SHADOWS:
       {
-          if (state && !_config.rendering.shadowMapping.enabled) {
-              toggleRenderOption(RenderOptions::RECEIVE_SHADOWS, false);
-              return;
-          }
           if (_materialInstance != INVALID_HANDLE<Material>)
           {
               Get(_materialInstance)->properties().receivesShadows(state);

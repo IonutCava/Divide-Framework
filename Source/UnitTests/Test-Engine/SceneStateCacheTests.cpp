@@ -9,7 +9,9 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/SpotLightComponent.h"
 #include "Editor/Headers/Editor.h"
+#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
@@ -446,7 +448,8 @@ namespace Divide
             };
 
             const auto [name, option] = GENERATE( table<const char*, RenderOptions>( { { "Visible", RenderOptions::IS_VISIBLE },
-                                                                                       { "Casts Shadows", RenderOptions::CAST_SHADOWS } } ) );
+                                                                                       { "Casts Shadows", RenderOptions::CAST_SHADOWS },
+                                                                                       { "Receives Shadows", RenderOptions::RECEIVE_SHADOWS } } ) );
             CAPTURE( name );
             using States = std::array<bool, 5>;
             const auto states = [&nodes, option]()
@@ -1331,6 +1334,61 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "The rendering switches of a node with a material survive a save and load", "[scene_graph][editor][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            Scene scene{ context, project, SceneEntry{ ._name = "MaterialSwitchTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            Handle<Material> material = CreateResource( ResourceDescriptor<Material>{ "MaterialSwitchTest" } );
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( material );
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Body";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Body" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::RENDERING );
+            RenderingComponent& node = *graph.getRoot()->addChildNode( descriptor )->get<RenderingComponent>();
+
+            node.toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, false );
+            node.instantiateMaterial( material );
+            CHECK_FALSE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+            CHECK_FALSE( Get( node.getMaterialInstance() )->properties().receivesShadows() );
+
+            node.occlusionCull( false );
+            node.lockLoD( RenderStage::DISPLAY, 1u );
+            XML::Document file;
+            node.saveToXML( file.root() );
+
+            const auto reset = [&node]()
+            {
+                node.toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, true );
+                node.occlusionCull( true );
+                node.unlockLoD();
+            };
+            reset();
+            REQUIRE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+            node.loadFromXML( file.root() );
+            CHECK_FALSE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+            CHECK_FALSE( node.occlusionCull() );
+            CHECK( node.lodLocked( RenderStage::DISPLAY ) );
+
+            // Older files hold the shadow choice only in the material
+            reset();
+            const XML::Node component = file.root().firstChild();
+            REQUIRE( component.removeChild( component.child( Util::MakeXMLSafe( "Receives Shadows" ) ) ) );
+            node.loadFromXML( file.root() );
+            CHECK_FALSE( node.renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS ) );
+        } );
+    }
+
     TEST_CASE( "A scene has unsaved changes until a save that holds them succeeds", "[editor][scene_save]" )
     {
         if constexpr ( !Config::Build::ENABLE_EDITOR )
@@ -1414,6 +1472,37 @@ namespace Divide
                 CHECK( save() );
                 CHECK_FALSE( editor.unsavedSceneChanges() );
             }
+        } );
+    }
+
+    TEST_CASE( "A node loads its components through their own load step", "[scene_graph][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "ComponentLoadTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Lamp";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Lamp" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::SPOT_LIGHT );
+            SceneGraphNode& lamp = *graph.getRoot()->addChildNode( descriptor );
+            const SpotLightComponent& light = *lamp.get<SpotLightComponent>();
+
+            XML::Document file;
+            const XML::Node saved = file.root().appendChild( TypeUtil::ComponentTypeToString( ComponentType::SPOT_LIGHT ) );
+            saved.appendChild( Util::MakeXMLSafe( "Cutoff Angle" ) ).setValue( 40.f );
+            saved.appendChild( Util::MakeXMLSafe( "Outer Cutoff Angle" ) ).setValue( 20.f );
+            lamp.loadFromXML( file.root() );
+
+            // The spot light puts the angles of a file in order
+            CHECK( light.coneCutoffAngle().value == 20.f );
+            CHECK( light.outerConeCutoffAngle().value == 40.f );
         } );
     }
 
