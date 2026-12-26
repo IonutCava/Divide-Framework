@@ -89,7 +89,7 @@ namespace Divide
         template<typename Property, typename DrawValue>
         void propertyField( const FieldInfo& info, Property&& property, DrawValue&& drawValue );
         template<typename Value, typename DrawValue>
-        void renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue );
+        void renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* lockReason = nullptr );
 
         /// Call right after the value of a field is drawn
         void trackEdit( bool changed, bool active, const auto& makeRegisterUndo );
