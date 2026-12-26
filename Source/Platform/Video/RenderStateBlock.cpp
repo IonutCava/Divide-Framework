@@ -240,6 +240,19 @@ U32 ChangedFields( const RenderStateBlock& lhs, const RenderStateBlock& rhs ) no
     return ret;
 }
 
+U32 FieldAt( const RenderStateBlock& block, const void* const value ) noexcept
+{
+    U32 ret = 0u;
+    U32 bit = 1u;
+    ForEachField( [&block, &ret, &bit, address = static_cast<const Byte*>( value )]( const char*, const auto field )
+    {
+        const Byte* const first = reinterpret_cast<const Byte*>( &(block.*field) );
+        ret |= address >= first && address < first + sizeof( block.*field ) ? bit : 0u;
+        bit <<= 1u;
+    } );
+    return ret;
+}
+
 void CopyFields( const RenderStateBlock& source, const U32 fields, RenderStateBlock& destinationInOut ) noexcept
 {
     U32 bit = 1u;
