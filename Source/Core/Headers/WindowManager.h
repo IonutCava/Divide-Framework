@@ -122,6 +122,10 @@ public:
 
     static void ToggleRelativeMouseMode(const DisplayWindow* window, bool state) noexcept;
     static bool IsRelativeMouseMode(const DisplayWindow* window) noexcept;
+    /// Typed characters arrive as text events only while text input is on for the window. On some platforms this also
+    /// shows a screen keyboard or an input method, so keep it on only while a text field has focus.
+    /// Returns false if SDL refused the change, logging why when logFailure is set. Stopping on a missing window succeeds.
+    [[nodiscard]] static bool SetTextInput(const DisplayWindow* window, bool state, bool logFailure) noexcept;
 
     static bool SetCursorPosition(const DisplayWindow* window, I32 x, I32 y) noexcept;
     static void SnapCursorToCenter(const DisplayWindow* window);
