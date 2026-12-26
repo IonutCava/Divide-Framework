@@ -17,8 +17,8 @@ namespace Divide
             RenderStateBlock block = material->getOrCreateRenderStateBlock( pass );
             auto& field = std::invoke( property, block );
             field = static_cast<std::remove_reference_t<decltype( field )>>(value);
-            const U32 keptEdits = field == valueBefore ? editedBefore : 0u;
-            material->setRenderStateBlock( block, pass._stage, pass._passType, pass._variant, keptEdits );
+            const std::optional<U32> editedFields = field == valueBefore ? std::optional{ editedBefore } : std::nullopt;
+            material->setRenderStateBlock( block, pass._stage, pass._passType, pass._variant, editedFields );
         };
     }
 }

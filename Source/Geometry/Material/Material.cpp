@@ -1763,7 +1763,7 @@ namespace Divide
                                         const RenderStage                  stage,
                                         const RenderPassType               pass,
                                         const RenderStagePass::VariantType variant,
-                                        const U32                          keptEdits )
+                                        const std::optional<U32>           editedFields )
     {
         _coverageRevision.fetch_add(1u, std::memory_order_relaxed);
         _renderStatesUpdated = true;
@@ -1787,7 +1787,7 @@ namespace Divide
 
                     const RenderStagePass stagePass{ ._stage = crtStage, ._passType = crtPass, ._variant = crtVariant };
                     const U32 changed = ChangedFields( renderStateBlock, getOrCreateRenderStateBlock( stagePass ) );
-                    U32 fields        = changed & ( ChangedFields( renderStateBlock, computeRenderState( stagePass ) ) | keptEdits );
+                    U32 fields        = changed & editedFields.value_or( ChangedFields( renderStateBlock, computeRenderState( stagePass ) ) );
                     erase_if( _renderStateEdits, [stagePass, changed, &fields]( const RenderStateEdit& edit ) noexcept
                     {
                         const bool samePass = edit._stagePass == stagePass;
@@ -1799,7 +1799,7 @@ namespace Divide
                     {
                         _renderStateEdits.push_back( { renderStateBlock, fields, stagePass } );
                     }
-                    _defaultRenderStates[s][p][v] = { renderStateBlock, true };
+                    _defaultRenderStates[s][p][v] = {};
                 }
             }
         }
@@ -2482,7 +2482,7 @@ namespace Divide
             RenderStateEdit edit{};
             edit._stagePass._stage    = TypeUtil::StringToRenderStage( string{ editNode.attribute( "stage" ).value_or( "" ) }.c_str() );
             edit._stagePass._passType = TypeUtil::StringToRenderPassType( string{ editNode.attribute( "pass" ).value_or( "" ) }.c_str() );
-            edit._stagePass._variant  = static_cast<RenderStagePass::VariantType>(variant);
+            edit._stagePass._variant  = static_cast<RenderStagePass::VariantType>( variant );
             edit._fields              = LoadFromXML( editNode, edit._block );
             if ( edit._stagePass._stage != RenderStage::COUNT &&
                  edit._stagePass._passType != RenderPassType::COUNT &&
