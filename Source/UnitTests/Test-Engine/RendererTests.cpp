@@ -4106,6 +4106,108 @@ namespace Divide
         CHECK( outer < inner );
     }
 
+    TEST_CASE( "Command buffer batching joins the draws of neighbouring commands", "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        const std::array<PoolHandle, 2u> buffers{ PoolHandle{ 1u, 1u }, PoolHandle{ 2u, 1u } };
+        GFX::CommandBuffer commands;
+        GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( commands );
+        GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = &pipeline;
+
+        const auto addDraw = [&commands, &buffers]( const U32 offset, const U32 firstIndex ) -> GenericDrawCommand&
+        {
+            GenericDrawCommand& draw = GFX::EnqueueCommand<GFX::DrawCommand>( commands )->_drawCommands.emplace_back();
+            draw._sourceBuffers      = buffers.data();
+            draw._sourceBuffersCount = to_U16( buffers.size() );
+            draw._commandOffset      = offset;
+            draw._cmd.indexCount     = 3u;
+            draw._cmd.firstIndex     = firstIndex;
+            return draw;
+        };
+        const auto finish = [&commands]() -> const GFX::CommandBuffer::CommandList&
+        {
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( commands );
+            commands.batch();
+            CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+            return commands.commands();
+        };
+
+        // Past the size where the sort stops keeping equal elements in order
+        constexpr U32 drawCount = 64u;
+
+        SECTION( "contiguous offsets submitted out of order become one draw" )
+        {
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                // 37 shares no factor with the draw count, so every offset appears once
+                enableOption( addDraw( 100u + ( i * 37u ) % drawCount, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == 1u );
+            CHECK( draws.front()._commandOffset == 100u );
+            CHECK( draws.front()._drawCount == drawCount );
+        }
+
+        SECTION( "a gap in the offsets keeps the draws on each side apart" )
+        {
+            for ( const U32 offset : { 7u, 3u, 8u, 2u, 1u } )
+            {
+                enableOption( addDraw( offset, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == 2u );
+            CHECK( draws[0]._commandOffset == 1u );
+            CHECK( draws[0]._drawCount == 3u );
+            CHECK( draws[1]._commandOffset == 7u );
+            CHECK( draws[1]._drawCount == 2u );
+        }
+
+        SECTION( "draws do not join across another command" )
+        {
+            enableOption( addDraw( 2u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            enableOption( addDraw( 1u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            GFX::EnqueueCommand<GFX::SetScissorCommand>( commands )->_rect = { 0, 0, 16, 16 };
+            enableOption( addDraw( 4u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            enableOption( addDraw( 3u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 6u );
+            for ( const auto& [index, offset] : { std::pair{ 2u, 1u }, std::pair{ 4u, 3u } } )
+            {
+                REQUIRE( list[index]->type() == GFX::CommandType::DRAW_COMMANDS );
+                const auto& draws = list[index]->As<GFX::DrawCommand>()->_drawCommands;
+                REQUIRE( draws.size() == 1u );
+                CHECK( draws.front()._commandOffset == offset );
+                CHECK( draws.front()._drawCount == 2u );
+            }
+        }
+
+        SECTION( "direct draws keep their submission order" )
+        {
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                addDraw( 0u, i );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == drawCount );
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                CHECK( draws[i]._cmd.firstIndex == i );
+            }
+        }
+    }
+
     TEST_CASE( "Command buffer copies own readback callbacks independently", "[renderer][command_buffer]" )
     {
         auto payload = std::make_shared<U32>( 7u );
