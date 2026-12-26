@@ -35,6 +35,20 @@ namespace Divide
             };
         }
 
+        /// The vector types compare with a tolerance that would hide a small edit
+        template<typename Value>
+        [[nodiscard]] bool IsSame( const Value& lhs, const Value& rhs )
+        {
+            if constexpr ( requires { lhs._v; } )
+            {
+                return std::ranges::equal( lhs._v, rhs._v );
+            }
+            else
+            {
+                return lhs == rhs;
+            }
+        }
+
         template<typename Function>
         void ForEachSetting( Function&& function )
         {
@@ -176,7 +190,7 @@ namespace Divide
         U64 changes = 0u;
         ForEachSetting( [this, &changes, &properties = material.properties()]( const MaterialSetting setting, const auto access )
         {
-            if ( !( access( properties ) == access( _properties ) ) )
+            if ( !IsSame( access( properties ), access( _properties ) ) )
             {
                 changes |= MaterialSettingBit( setting );
             }
