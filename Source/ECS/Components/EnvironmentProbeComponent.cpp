@@ -41,43 +41,11 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
 {
     Scene& parentScene = sgn->sceneGraph()->parentScene();
 
-    EditorComponentField layerField = {};
-    layerField._name = "RT Layer index";
-    layerField._data = &_rtLayerIndex;
-    layerField._type = EditorComponentFieldType::PUSH_TYPE;
-    layerField._readOnly = true;
-    layerField._serialise = false;
-    layerField._basicType = PushConstantType::UINT;
-    layerField._basicTypeSize = PushConstantSize::WORD;
-
-    editorComponent().registerField(MOV(layerField));
-
-    EditorComponentField typeField = {};
-    typeField._name = "Is Local";
-    typeField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
-    {
-        *static_cast<bool*>(dataOut) = _probeType == ProbeType::TYPE_LOCAL;
-    };
-    typeField._dataSetter = [this](const void* data, [[maybe_unused]] void* user_data)
-    {
-        _probeType = *static_cast<const bool*>(data) ? ProbeType::TYPE_LOCAL : ProbeType::TYPE_INFINITE;
-    };
-    typeField._type = EditorComponentFieldType::PUSH_TYPE;
-    typeField._readOnly = false;
-    typeField._basicType = PushConstantType::BOOL;
-
-    editorComponent().registerField(MOV(typeField));
-
-    EditorComponentField bbField = {};
-    bbField._name = "Bounding Box";
-    bbField._data = &_refaabb;
-    bbField._type = EditorComponentFieldType::BOUNDING_BOX;
-    bbField._readOnly = false;
-    editorComponent().registerField(MOV(bbField));
+    LightingVolumeSettings::RegisterFields(editorComponent(), _settings, [this]() { updateBox(); });
 
     EditorComponentField updateRateField = {};
-    updateRateField._name = "Update Rate";
-    updateRateField._tooltip = "[0...TARGET_FPS]. Every Nth frame. 0 = disabled;";
+    updateRateField._name = "Reflection Update Rate";
+    updateRateField._tooltip = "Capture reflections every Nth frame. Only used by the On Rate update type";
     updateRateField._data = &_updateRate;
     updateRateField._type = EditorComponentFieldType::PUSH_TYPE;
     updateRateField._readOnly = false;
@@ -88,7 +56,8 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
     editorComponent().registerField(MOV(updateRateField));
 
     EditorComponentField updateTypeField = {};
-    updateTypeField._name = "Update Type";
+    updateTypeField._name = "Reflection Update Type";
+    updateTypeField._tooltip = "When to capture reflections again";
     updateTypeField._type = EditorComponentFieldType::DROPDOWN_TYPE;
     updateTypeField._basicType = PushConstantType::UINT;
     updateTypeField._readOnly = false;
@@ -108,31 +77,31 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
 
     editorComponent().registerField(MOV(updateTypeField));
 
-    EditorComponentField showBoxField = {};
-    showBoxField._name = "Show parallax correction AABB";
-    showBoxField._data = &_showParallaxAABB;
-    showBoxField._type = EditorComponentFieldType::PUSH_TYPE;
-    showBoxField._readOnly = false;
-    showBoxField._basicType = PushConstantType::BOOL;
-
-    editorComponent().registerField(MOV(showBoxField)); 
-
     EditorComponentField updateProbeNowButton = {};
-    updateProbeNowButton._name = "Update Now";
+    updateProbeNowButton._name = "Update Reflections Now";
+    updateProbeNowButton._tooltip = "Capture reflections again";
     updateProbeNowButton._type = EditorComponentFieldType::BUTTON;
     updateProbeNowButton._readOnly = false;
     editorComponent().registerField(MOV(updateProbeNowButton));
 
+    EditorComponentField showBoxField = {};
+    showBoxField._name = "Show Box";
+    showBoxField._tooltip = "Draw the box even when it is not selected";
+    showBoxField._data = &_showBox;
+    showBoxField._type = EditorComponentFieldType::PUSH_TYPE;
+    showBoxField._readOnly = false;
+    showBoxField._basicType = PushConstantType::BOOL;
+
+    editorComponent().registerField(MOV(showBoxField));
+
     editorComponent().onChangedCbk([this](std::string_view field) {
-        if (field == "Update Now") {
+        if (field == "Update Reflections Now") {
             dirty(true);
             queueRefresh();
-        } else {
-            const float3 pos = _parentSGN->get<TransformComponent>()->getWorldPosition();
-            setBounds(_refaabb._min + pos, _refaabb._max + pos);
         }
     });
 
+    updateBox();
     Attorney::SceneEnvironmentProbeComponent::registerProbe(&parentScene, this);
     enabled(true);
 }
@@ -168,7 +137,7 @@ SceneGraphNode* EnvironmentProbeComponent::findNodeToIgnore() const noexcept
 }
 
 bool EnvironmentProbeComponent::checkCollisionAndQueueUpdate(const BoundingSphere& sphere) noexcept {
-    if (!dirty() && updateType() == UpdateType::ON_DIRTY && _aabb.collision(sphere)) {
+    if (!dirty() && updateType() == UpdateType::ON_DIRTY && _box.distance(sphere._sphere.center) <= sphere._sphere.radius) {
         dirty(true);
     }
 
@@ -176,7 +145,9 @@ bool EnvironmentProbeComponent::checkCollisionAndQueueUpdate(const BoundingSpher
 }
 
 bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) {
-    if ( !enabled() || !dirty() )
+    constexpr F32 NEAR_PLANE = 0.01f;
+    const F32 farPlane = _box.halfExtents().length();
+    if ( !reflects() || !dirty() || farPlane <= NEAR_PLANE )
     {
         return false;
     }
@@ -227,8 +198,8 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
     SceneEnvironmentProbePool::TrackCapture( params, getGUID() );
     _context.gfx().generateCubeMap(params,
                                    rtLayerIndex(),
-                                   _aabb.getCenter(),
-                                   float2(0.01f, _aabb.getHalfExtent().length()),
+                                   _box.position(),
+                                   float2(NEAR_PLANE, farPlane),
                                    bufferInOut,
                                    memCmdInOut);
  
@@ -261,13 +232,30 @@ void EnvironmentProbeComponent::poolIndex(const U16 index) noexcept {
     _poolIndex = index;
 }
 
-void EnvironmentProbeComponent::setBounds(const float3& min, const float3& max) noexcept {
-    _aabb.set(min, max);
-    dirty( true );
+void EnvironmentProbeComponent::size(const float3& metres)
+{
+    if (_settings.size(metres))
+    {
+        updateBox();
+    }
 }
 
-void EnvironmentProbeComponent::setBounds(const float3& center, const F32 radius) noexcept {
-    _aabb.createFromSphere(center, radius);
+void EnvironmentProbeComponent::updateBox()
+{
+    const TransformComponent* transform = _parentSGN->get<TransformComponent>();
+    if (transform == nullptr)
+    {
+        return;
+    }
+    const quatf orientation = transform->getWorldOrientation();
+    const OBB box = LightingVolumeBox(_settings.size(), { ._orientation = orientation, ._translation = transform->getWorldPosition(), ._scale = transform->getWorldScale() });
+    // A broken transform keeps the last box
+    if ( !std::isfinite( box.halfExtents().length() + box.position().length() ) )
+    {
+        return;
+    }
+    _orientation = orientation;
+    _box = box;
     dirty( true );
 }
 
@@ -300,7 +288,7 @@ void EnvironmentProbeComponent::updateType(const UpdateType type) {
 
 F32 EnvironmentProbeComponent::distanceSqTo(const float3& pos) const noexcept
 {
-    return _aabb.getCenter().distanceSquared(pos);
+    return _box.position().distanceSquared(pos);
 }
 
 void EnvironmentProbeComponent::OnData(const ECS::CustomEvent& data)
@@ -309,8 +297,7 @@ void EnvironmentProbeComponent::OnData(const ECS::CustomEvent& data)
 
     if (data._type == ECS::CustomEvent::Type::TransformUpdated)
     {
-        const float3 pos = _parentSGN->get<TransformComponent>()->getWorldPosition();
-        setBounds(_refaabb._min + pos, _refaabb._max + pos);
+        updateBox();
     }
     else if (data._type == ECS::CustomEvent::Type::EntityFlagChanged)
     {
@@ -325,6 +312,7 @@ void EnvironmentProbeComponent::OnData(const ECS::CustomEvent& data)
 void EnvironmentProbeComponent::loadFromXML(const XML::Node& pt)
 {
     SGNComponent::loadFromXML(pt);
+    updateBox();
     dirty( true );
 }
 

@@ -35,7 +35,9 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "SGNComponent.h"
 
-#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
+#include "Core/Math/BoundingVolumes/Headers/OBB.h"
+#include "Core/Math/Headers/Quaternion.h"
+#include "Rendering/GlobalIllumination/Headers/LightingVolume.h"
 
 namespace Divide {
 
@@ -51,15 +53,11 @@ namespace GFX {
     struct MemoryBarrierCommand;
 } //namespace GFX
 
+/// A box with its own indirect light: probes for bounce light, a reflection capture, or both. Shown as "Lighting Volume" in
+/// the editor. The node's transform places, turns and scales the box.
 BEGIN_COMPONENT_EXT1(EnvironmentProbe, ComponentType::ENVIRONMENT_PROBE, GUIDWrapper)
 
 public:
-    enum class ProbeType : U8 {
-        TYPE_INFINITE = 0,
-        TYPE_LOCAL,
-        COUNT
-    };
-
     enum class UpdateType : U8 {
         ALWAYS = 0,
         ON_DIRTY,
@@ -80,13 +78,10 @@ public:
 
     /// Returns true if the probe was updated, false if skipped
     bool refresh(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
-    /// Checks if the given bounding sphere has collided with the probe's AABB and if so, mark it for update if required
+    /// Checks if the given bounding sphere has collided with the probe's box and if so, mark it for update if required
     bool checkCollisionAndQueueUpdate(const BoundingSphere& sphere) noexcept;
 
     void updateType(UpdateType type);
-
-    void setBounds(const float3& min, const float3& max) noexcept;
-    void setBounds(const float3& center, F32 radius) noexcept;
 
     void loadFromXML(const XML::Node& pt) override;
 
@@ -103,16 +98,20 @@ public:
 
     [[nodiscard]] bool enabled() const override;
                   void enabled(bool state) override;
+    [[nodiscard]] bool reflects() const { return enabled() && _settings.reflections(); }
 
     PROPERTY_R_IW(U16, rtLayerIndex, 0u);
-    PROPERTY_RW(bool, showParallaxAABB, false);
+    PROPERTY_RW(bool, showBox, false);
     PROPERTY_RW(bool, dirty, true);
     PROPERTY_RW(U8, updateRate, 1u);
     PROPERTY_R(UpdateType, updateType, UpdateType::ON_DIRTY);
 
     PROPERTY_R(U16, poolIndex, 0u);
 
-    inline const BoundingBox& getBounds() const noexcept { return _aabb; }
+    [[nodiscard]] const LightingVolumeSettings& settings() const noexcept { return _settings; }
+    [[nodiscard]] const OBB& box() const noexcept { return _box; } ///< In world space
+    [[nodiscard]] const quatf& orientation() const noexcept { return _orientation; }
+    void size(const float3& metres); ///< Before the node's scale
 protected:
     friend class SceneEnvironmentProbePool; //for poolIndex(U16)
     void poolIndex(U16 index) noexcept;
@@ -120,14 +119,15 @@ protected:
     void OnData(const ECS::CustomEvent& data) override;
 
     [[nodiscard]] SceneGraphNode* findNodeToIgnore() const noexcept;
+    void updateBox();
 
     U64 _lastCaptureFrame{ 0u };
 protected:
-    BoundingBox _aabb{ float3(-1), float3(1) };
-    BoundingBox _refaabb{ float3(-1), float3(1) };
+    OBB _box{};
+    quatf _orientation{};
+    LightingVolumeSettings _settings{};
 
     U8 _currentUpdateCall = 0u;
-    ProbeType _probeType = ProbeType::TYPE_LOCAL;
 
 private:
     bool _queueRefresh = true;

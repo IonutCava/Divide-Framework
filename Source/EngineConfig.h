@@ -318,6 +318,13 @@ namespace Decals
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
 } // namespace Decals
 
+namespace LightingVolumes
+{
+    /// Bounds of each axis of an authored box in metres, before the node's scale
+    constexpr F32 MIN_SIZE = 0.5f;
+    constexpr F32 MAX_SIZE = 1000.f;
+} // namespace LightingVolumes
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool

@@ -19,21 +19,19 @@ namespace Divide {
         Parent::PreUpdate(dt);
 
         for (EnvironmentProbeComponent* comp : _componentCache) {
-            if (comp->_drawImpostor || comp->showParallaxAABB()) {
-                const BoundingBox& aabb = comp->_aabb;
+            if (comp->_drawImpostor || comp->showBox()) {
                 {
                     IM::SphereDescriptor descriptor;
-                    descriptor.center = aabb.getCenter();
+                    descriptor.center = comp->_box.position();
                     descriptor.radius = 0.5f;
                     descriptor.colour = DefaultColours::BLUE_U8;
                     context().gfx().debugDrawSphere(comp->getGUID() + 0, descriptor);
                 }
                 {
-                    IM::BoxDescriptor descriptor;
-                    descriptor.min = aabb._min;
-                    descriptor.max = aabb._max;
+                    IM::OBBDescriptor descriptor;
+                    descriptor.box = comp->_box;
                     descriptor.colour = DefaultColours::BLUE_U8;
-                    context().gfx().debugDrawBox(comp->getGUID() + 1, descriptor);
+                    context().gfx().debugDrawOBB(comp->getGUID() + 1, descriptor);
                 }
             }
 

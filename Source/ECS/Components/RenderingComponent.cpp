@@ -1209,7 +1209,7 @@ namespace Divide
             F32 bestDistance = F32_MAX;
             for ( EnvironmentProbeComponent* probe : probePool->getLocked() )
             {
-                if ( probe->enabled() && probe->getBounds().containsPoint( position ) )
+                if ( probe->reflects() && probe->box().containsPoint( position ) )
                 {
                     const F32 distance = probe->distanceSqTo( position );
                     if ( distance < bestDistance )

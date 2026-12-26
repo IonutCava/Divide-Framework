@@ -37,7 +37,7 @@ namespace {
     // Published before recording workers start. Capture recording only changes the next pass's mapping.
     struct PublishedProbe
     {
-        BoundingBox _bounds;
+        OBB _box;
         U16 _layer;
     };
     fixed_vector<PublishedProbe, Config::MAX_REFLECTIVE_PROBES_PER_PASS, false> g_publishedProbes;
@@ -153,9 +153,9 @@ U16 SceneEnvironmentProbePool::SampleLayer( const float3& position ) noexcept
     F32 bestDistance = F32_MAX;
     for ( const PublishedProbe& probe : g_publishedProbes )
     {
-        if ( probe._bounds.containsPoint( position ) )
+        if ( probe._box.containsPoint( position ) )
         {
-            const F32 distance = probe._bounds.getCenter().distanceSquared( position );
+            const F32 distance = probe._box.position().distanceSquared( position );
             if ( distance < bestDistance )
             {
                 bestDistance = distance;
@@ -176,7 +176,7 @@ void SceneEnvironmentProbePool::publishProbeLayers( GFXDevice& context ) const
     size_t onDemandCount = 0u;
     for ( const EnvironmentProbeComponent* probe : getLocked() )
     {
-        if ( probe->enabled() )
+        if ( probe->reflects() )
         {
             if ( probe->updateType() != EnvironmentProbeComponent::UpdateType::ALWAYS )
             {
@@ -191,9 +191,9 @@ void SceneEnvironmentProbePool::publishProbeLayers( GFXDevice& context ) const
             if ( layer < enabled.size() )
             {
                 enabled[layer] = true;
-                const BoundingBox& bounds = probe->getBounds();
-                g_publishedProbes.push_back( PublishedProbe{ bounds, layer } );
-                data.probeData( layer, bounds.getCenter(), bounds.getHalfExtent() );
+                const OBB& box = probe->box();
+                g_publishedProbes.push_back( PublishedProbe{ box, layer } );
+                data.probeData( layer, box.position(), box.halfExtents(), probe->orientation() );
             }
         }
     }
@@ -205,7 +205,7 @@ void SceneEnvironmentProbePool::publishProbeLayers( GFXDevice& context ) const
     }
     for ( EnvironmentProbeComponent* probe : getLocked() )
     {
-        if ( probe->enabled() && ( restoreOnDemand || probe->updateType() == EnvironmentProbeComponent::UpdateType::ALWAYS ) &&
+        if ( probe->reflects() && ( restoreOnDemand || probe->updateType() == EnvironmentProbeComponent::UpdateType::ALWAYS ) &&
              s_filters.ownedLayer( probe->getGUID() ) == SkyProbeLayerIndex() )
         {
             probe->dirty( true );
