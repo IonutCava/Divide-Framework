@@ -114,6 +114,27 @@ ErrorCode SDL_API::initAudioAPI()
         // with fewer channels than a surround device makes positional sounds write past the end of its mix buffer.
         // Open in the device's own format, then reopen only to bring it within the Config::Audio limits.
         _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+
+        // A machine without a sound device plays in silence. SDL's dummy driver takes as long as a real device, so sounds
+        // still end when they should. A driver that was asked for by name must work, and is not replaced.
+        // SDL reads the hint when its audio subsystem starts. MIX_Init() does not start it, but MIX_CreateMixerDevice() does,
+        // and stops it again on failure. So the second call sees the new hint, unless other code keeps the subsystem running.
+        const char* requestedDriver = SDL_GetHint(SDL_HINT_AUDIO_DRIVER);
+        const bool silent = _soundMixer == nullptr && (requestedDriver == nullptr || requestedDriver[0] == '\0');
+        SCOPE_EXIT
+        {
+            if (silent)
+            {
+                SDL_ResetHint(SDL_HINT_AUDIO_DRIVER);
+            }
+        };
+        if (silent)
+        {
+            Console::warnfn(LOCALE_STR("SDL_NO_SOUND_DEVICE"), SDL_GetError());
+            SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+            _soundMixer = MIX_CreateMixerDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, nullptr);
+        }
+
         SDL_AudioSpec spec{};
         if (_soundMixer == nullptr || !MIX_GetMixerFormat(_soundMixer, &spec))
         {
