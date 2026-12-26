@@ -268,7 +268,8 @@ void RenderPassManager::render(const RenderParams& params)
     const Memory::ScopedAllocationTag allocTag{ Memory::AllocationPhase::RENDER_RECORDING };
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-    if (params._parentTimer != nullptr && !params._parentTimer->hasChildTimer(*_renderPassTimer))
+    // The pass timers are shared by every player pass, and a timer has one parent: the first player's render timer.
+    if (params._parentTimer != nullptr && params._playerPass == 0u && !params._parentTimer->hasChildTimer(*_renderPassTimer))
     {
         params._parentTimer->addChildTimer(*_renderPassTimer);
         params._parentTimer->addChildTimer(*_postFxRenderTimer);
