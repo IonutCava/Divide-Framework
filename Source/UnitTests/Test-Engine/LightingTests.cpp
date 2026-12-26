@@ -11,6 +11,7 @@
 #include "Core/Math/Headers/MathHelper.h"
 #include "Core/Math/Headers/Quaternion.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
@@ -2319,6 +2320,99 @@ namespace Divide
             }
         }
         CHECK((texel(120.f) - start).length() > 1.f);
+    }
+
+    TEST_CASE("A turning light keeps the shadow texels around a distant camera in place", "[lighting][shadows][cascade-cache]")
+    {
+        constexpr F32 resolution = 2048.f;
+        constexpr F32 cell = resolution / 16.f;
+        constexpr F32 radius = 15.f;
+        constexpr U32 steps = 200u;
+        constexpr F32 lightStepDegrees = 0.02f;
+
+        const auto direction = [](const U32 step)
+        {
+            const F32 hourAngle = Angle::to_RADIANS(Angle::DEGREES_F{20.f + lightStepDegrees * to_F32(step)}).value;
+            return Normalized(float3{std::sin(hourAngle), -0.8f * std::cos(hourAngle), 0.6f * std::cos(hourAngle)});
+        };
+        // Largest shift of the texel grid at the camera between two light steps. Whole cells do not count: they resample nothing.
+        const auto largestShift = [&](const float3& start, const float3& walkPerStep, CascadeGridAnchor* grid)
+        {
+            Camera camera{ "cascade-turning-light-test", Camera::Mode::STATIC };
+            F32 coverage = 0.f;
+            const auto texel = [&](const float3& eye, const float3& point, const U32 step)
+            {
+                const float3 position = ShadowMap::FitCascadeCamera(camera, float4{eye, radius}, direction(step), 0.f, to_U32(resolution), nullptr, coverage, 0.f, grid);
+                CHECK(position.distance(eye) >= radius);
+                return (ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix()) * float4{point, 1.f}).xy * resolution;
+            };
+
+            F32 largest = 0.f;
+            for (U32 step = 1u; step <= steps; ++step)
+            {
+                const float3 eye = start + walkPerStep * to_F32(step);
+                const float2 before = texel(eye, eye, step - 1u);
+                float2 shift = texel(eye, eye, step) - before;
+                shift.x -= std::round(shift.x / cell) * cell;
+                shift.y -= std::round(shift.y / cell) * cell;
+                largest = std::max(largest, shift.length());
+            }
+            return largest;
+        };
+
+        const float3 distant{400.f, 20.f, -300.f};
+        for (const float3& walk : {VECTOR3_ZERO, float3{0.3f, 0.f, 0.2f}, float3{-7.f, 0.5f, 11.f}})
+        {
+            CAPTURE(walk.x, walk.y, walk.z);
+            CascadeGridAnchor grid{};
+            CHECK(largestShift(distant, walk, nullptr) > 2.f);
+            CHECK(largestShift(distant, walk, &grid) < 0.25f);
+        }
+    }
+
+    TEST_CASE("The shadow grid only changes its anchor together with the light direction", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-anchor-test", Camera::Mode::STATIC };
+        const float3 first = Normalized(float3{0.56f, -0.66f, 0.5f});
+        const float3 second = Normalized(float3{0.56f, -0.65f, 0.5f});
+        const float4 point{560.f, 15.f, 280.f, 1.f};
+        CascadeGridAnchor grid{};
+        F32 coverage = 0.f;
+        const auto fit = [&](const F32 x, const float3& direction, CascadeGridAnchor* anchor)
+        {
+            static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{x, 15.f, 280.f, 64.f}, direction, 0.f, 2048u, nullptr, coverage, 0.f, anchor));
+            return camera.viewProjectionMatrix();
+        };
+        const auto texel = [&](const mat4<F32>& viewProjection)
+        {
+            return (ShadowMap::BiasedViewProjection(viewProjection) * point).xy * 2048.f;
+        };
+
+        // A light that never turned keeps the grid of the world origin.
+        for (const F32 x : {560.f, 540.f, 600.f})
+        {
+            const mat4<F32> plain = fit(x, first, nullptr);
+            const mat4<F32> anchored = fit(x, first, &grid);
+            CHECK(std::ranges::equal(plain.mat, anchored.mat));
+        }
+        CHECK(grid._point == VECTOR3_ZERO);
+
+        const mat4<F32> turned = fit(560.f, second, &grid);
+        const float3 anchor = grid._point;
+        CHECK(anchor.distance(float3{600.f, 15.f, 280.f}) < 64.f);
+
+        const float2 start = texel(turned);
+        for (U32 i = 1u; i <= 40u; ++i)
+        {
+            CAPTURE(i);
+            const float2 shift = texel(fit(560.f - to_F32(i), second, &grid)) - start;
+            CHECK(std::abs(shift.x - std::round(shift.x / 128.f) * 128.f) < 0.02f);
+            CHECK(std::abs(shift.y - std::round(shift.y / 128.f) * 128.f) < 0.02f);
+            CHECK(grid._point == anchor);
+        }
+        // Coming back reproduces the transform exactly, so the cached static shadows stay usable.
+        const mat4<F32> returned = fit(560.f, second, &grid);
+        CHECK(std::ranges::equal(returned.mat, turned.mat));
     }
 
     TEST_CASE("A near-vertical light keeps its basis across world coordinate precision changes", "[lighting][shadows][cascade-cache]")
