@@ -16,10 +16,16 @@ namespace Divide
     struct Ray;
     struct RayResult;
     struct SGNRayResult;
+    struct TrunkCollider;
 
     class PhysicsJoltRayTestAccess
     {
     public:
+        [[nodiscard]] static bool intersectTrunks( PhysicsJolt& backend,
+                                                   std::span<const TrunkCollider> trunks,
+                                                   const Ray& ray,
+                                                   RayResult& resultOut );
+
         struct ScratchStats
         {
             const void* _rayHitData = nullptr;

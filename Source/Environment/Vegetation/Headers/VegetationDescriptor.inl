@@ -133,6 +133,7 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 
     for ( U8 i = 0; i < descriptor.treeRotations.size(); ++i )
     {
+        Util::Hash_combine( hash, descriptor.trunkDimensions[i].x, descriptor.trunkDimensions[i].y );
         Util::Hash_combine( hash,
                             descriptor.treeRotations[i].x,
                             descriptor.treeRotations[i].y,

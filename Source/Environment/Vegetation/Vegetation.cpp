@@ -777,6 +777,8 @@ namespace Divide
             return;
         }
 
+        DropSubmergedTrunks( instance->_trunkColliders, sceneState.waterBodies() );
+
         instance->_drawState._grassInstanceCount = to_U32( instance->_grassCandidates.size() );
         instance->_drawState._treeInstanceCount = to_U32( instance->_treeCandidates.size() );
 
@@ -978,7 +980,6 @@ namespace Divide
             owner->setPreparationOwner( owner );
             // Package LoD picks the billboard-plane partition (6 → 3 → 2). The cull shader's per-instance
             // fade thins coverage at the visibility edge so chunks do not hard-cut.
-            sgn->get<BoundsComponent>()->collisionsEnabled( false );///< Grass collision detection should be handled in shaders (for now)
         }
 
         const U32 ID = sgn->dataFlag();
@@ -1524,7 +1525,7 @@ namespace Divide
         }
     };
 
-    VegetationInstance* Vegetation::findInstance( const U32 chunkID )
+    VegetationInstance* Vegetation::findInstance( const U32 chunkID ) const
     {
         {
             SharedLock<SharedMutex> r_lock( _instanceLock );
@@ -1575,6 +1576,39 @@ namespace Divide
         Get( _parent )->unregisterInstance( _chunk->id() );
     }
 
+    std::optional<TrunkCollider> BuildTrunkCollider( const VegetationData& placement, const float2 dimensions ) noexcept
+    {
+        // Trees stand upright and only spin about Y, which leaves an upright capsule unchanged
+        const float4& base       = placement._positionAndScale;
+        const F32     radius     = dimensions.x * base.w;
+        const F32     halfHeight = dimensions.y * base.w * 0.5f;
+        if ( radius <= 0.f || halfHeight <= radius || !std::isfinite( radius ) || !std::isfinite( halfHeight ) ||
+             !std::isfinite( base.x ) || !std::isfinite( base.z ) || !std::isfinite( base.y + 2.f * halfHeight ) )
+        {
+            return std::nullopt;
+        }
+        return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+    }
+
+    void DropSubmergedTrunks( vector<TrunkCollider>& trunks, const std::span<const WaterBodyData> waterBodies )
+    {
+        dvd_erase_if( trunks, [waterBodies]( const TrunkCollider& trunk )
+        {
+            float3 treeBase = trunk._centre;
+            treeBase.y -= trunk._halfCylinderHeight + trunk._radius;
+            return std::ranges::any_of( waterBodies, [&treeBase]( const WaterBodyData& water )
+            {
+                return PointInsideWater( water, treeBase );
+            } );
+        } );
+    }
+
+    std::span<const TrunkCollider> Vegetation::trunkColliders( const U32 chunkID ) const
+    {
+        const VegetationInstance* instance = findInstance( chunkID );
+        return instance != nullptr && instance->_initialized ? instance->trunkColliders() : std::span<const TrunkCollider>{};
+    }
+
     void VegetationInstance::computeTransforms()
     {
         ResourcePtr<Vegetation> parentPtr = Get(_parent);
@@ -1590,9 +1624,27 @@ namespace Divide
         {
             hasEnabledTrees |= parentPtr->_descriptor.treeDensities[i] > 0.f;
         }
-        if ( context().config().debug.renderFilter.treeInstances && hasEnabledTrees )
+        const bool renderTrees = context().config().debug.renderFilter.treeInstances;
+        const bool collide     = parentPtr->_descriptor.hasTrunkCollision();
+        if ( hasEnabledTrees && ( renderTrees || collide ) )
         {
             _treeCandidates = computeTransforms( true );
+            if ( collide )
+            {
+                const auto& dimensions = parentPtr->_descriptor.trunkDimensions;
+                _trunkColliders.reserve( _treeCandidates.size() );
+                for ( const VegetationData& entry : _treeCandidates )
+                {
+                    if ( const auto collider = BuildTrunkCollider( entry, dimensions[to_size( entry._data.x )] ) )
+                    {
+                        _trunkColliders.push_back( *collider );
+                    }
+                }
+            }
+            if ( !renderTrees )
+            {
+                _treeCandidates.clear();
+            }
         }
     }
 

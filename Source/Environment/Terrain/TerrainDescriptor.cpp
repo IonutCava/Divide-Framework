@@ -212,6 +212,17 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
                 return false;
             }
             AddVariableF( descriptor, Util::StringFormat( "treeDensity{}", j ), density );
+            F32 radius = treeMesh.attribute( "trunkRadius", 0.f );
+            F32 height = treeMesh.attribute( "trunkHeight", 0.f );
+            if ( ( radius != 0.f || height != 0.f ) &&
+                 ( !std::isfinite( radius ) || !std::isfinite( height ) || radius <= 0.f || height <= 2.f * radius ) )
+            {
+                Console::warnfn( "Ignoring invalid trunk dimensions for treeMesh{} in {}", j, terrainDescriptorPath.string().c_str() );
+                radius = 0.f;
+                height = 0.f;
+            }
+            AddVariableF( descriptor, Util::StringFormat( "trunkRadius{}", j ), radius );
+            AddVariableF( descriptor, Util::StringFormat( "trunkHeight{}", j ), height );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationX{}", j ), treeMesh.attribute( "rotate_x", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationY{}", j ), treeMesh.attribute( "rotate_y", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationZ{}", j ), treeMesh.attribute( "rotate_z", 0.0f ) );
