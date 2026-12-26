@@ -108,6 +108,7 @@ namespace Divide::RenderSmokeTest
             bool _skipCaptureFrame{ false };
             bool _frameCaptureTruncated{ false };
             bool _normalStop{ false };
+            bool _userQuit{ false };
         };
 
         struct LoadPresentStats
@@ -2177,6 +2178,15 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    void RecordUserQuit() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._userQuit = true;
+            Emit( "USER_QUIT presents=%u", State()._progress.presentCount() );
+        }
+    }
+
     bool Complete( const bool engineClean ) noexcept
     {
         AllocationTrackerSmokeAccess::ScopedUntracked untracked{};
@@ -2186,7 +2196,8 @@ namespace Divide::RenderSmokeTest
             return engineClean;
         }
 
-        const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        const RunOutcome outcome = ClassifyResult( engineClean, state._normalStop, state._progress.readyToStop(), state._userQuit );
+        const bool renderSuccess = outcome == RunOutcome::SUCCESS;
         if ( renderSuccess && state._pendingSceneChecks.load( std::memory_order_relaxed ) > 0u )
         {
             Fail( "scene_check", "a scene self-check (see the scene's log) was still pending when the run stopped", SCENE_CHECK_FAILURE_EXIT );
@@ -2225,7 +2236,8 @@ namespace Divide::RenderSmokeTest
         const std::string_view warmup = Warmup::FormatReport( Warmup::GetCounters().report(), warmupLine );
         Emit( "%.*s", to_I32( warmup.size() ), warmup.data() );
 
-        Emit( "RESULT status=%s presents=%u", success ? "success" : "failed", state._progress.presentCount() );
+        const char* const status = success ? "success" : outcome == RunOutcome::USER_CLOSED ? "user_closed" : "failed";
+        Emit( "RESULT status=%s presents=%u", status, state._progress.presentCount() );
 
         const std::filesystem::path resultPath = std::filesystem::path{ state._options._outputDirectory } / "result.txt";
         std::FILE* output = OpenSharedOutput( resultPath );
@@ -2237,7 +2249,7 @@ namespace Divide::RenderSmokeTest
 
         const bool baseWritten = std::fprintf( output, "run_id=%s\nstatus=%s\nbackend=%s\npresents=%u\ntarget=%u\ncapture=scene.png\nwindow_capture=%s\n",
                                                state._options._runID.c_str(),
-                                               success ? "success" : "failed",
+                                               status,
                                                state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
                                                state._progress.presentCount(),
                                                state._options._targetPresents,

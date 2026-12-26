@@ -8,6 +8,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/DisplayManager.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
@@ -373,6 +374,7 @@ namespace Divide
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
+                        RenderSmokeTest::RecordUserQuit();
                         context().app().RequestShutdown( clearCache && !readOnly );
                     }
                     ImGui::EndPopup();

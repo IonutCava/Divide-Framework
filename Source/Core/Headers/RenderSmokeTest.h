@@ -269,6 +269,23 @@ namespace Divide::RenderSmokeTest
         return engineClean && normalStop && ready;
     }
 
+    enum class RunOutcome : U8
+    {
+        SUCCESS = 0,
+        FAILED,
+        /// The user confirmed quitting before the target and the engine shut down cleanly
+        USER_CLOSED
+    };
+
+    [[nodiscard]] constexpr RunOutcome ClassifyResult( const bool engineClean, const bool normalStop, const bool ready, const bool userQuit ) noexcept
+    {
+        if ( IsSuccessfulResult( engineClean, normalStop, ready ) )
+        {
+            return RunOutcome::SUCCESS;
+        }
+        return engineClean && normalStop && userQuit ? RunOutcome::USER_CLOSED : RunOutcome::FAILED;
+    }
+
     class FirstFailureLatch
     {
     public:
@@ -554,6 +571,8 @@ namespace Divide::RenderSmokeTest
     void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
     void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
     void RecordAppStop( bool normalStop ) noexcept;
+    /// The user confirmed quitting from the editor. A run that then stops cleanly before its target reports user_closed.
+    void RecordUserQuit() noexcept;
     [[nodiscard]] bool Complete( bool engineClean ) noexcept;
 
     [[nodiscard]] std::FILE* BeginFailure( const char* kind ) noexcept;

@@ -139,8 +139,10 @@ ErrorCode Engine::RunInternal(const EngineCommandLine& commandLine)
 
         if ( RenderSmokeTest::Enabled() )
         {
-            RenderSmokeTest::RecordAppStop( result == AppStepResult::STOP );
-            if ( result != AppStepResult::STOP && errorCode == ErrorCode::NO_ERR )
+            // Clearing the cache on exit is a choice in the editor's Quit confirmation, so it is still a normal stop
+            const bool normalStop = result == AppStepResult::STOP || result == AppStepResult::STOP_CLEAR_CACHE;
+            RenderSmokeTest::RecordAppStop( normalStop );
+            if ( !normalStop && errorCode == ErrorCode::NO_ERR )
             {
                 errorCode = ErrorCode::RENDER_SMOKE_TEST_FAILED;
             }
