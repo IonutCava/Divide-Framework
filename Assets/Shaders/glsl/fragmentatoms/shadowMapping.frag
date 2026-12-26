@@ -122,6 +122,24 @@ vec2 sampleMomentsOverWidth(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float
     return textureGrad(layeredDepthMaps, coords, majorAxis * sqrt(max(majorSq, widthSq)), minorAxis * widthUV).rg;
 }
 
+// Places under a wide filter, in filter widths from its centre
+const vec2 CSM_FILTER_TAP_OFFSETS[CSM_FILTER_TAPS] = vec2[](
+    vec2(0.15f, 0.35f), vec2(0.35f, -0.15f), vec2(-0.15f, -0.35f), vec2(-0.35f, 0.15f)
+);
+
+// A single wide tap would magnify the texels of a coarse mip into visible blocks
+vec2 sampleMomentsOverPenumbra(in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float widthUV)
+{
+    bool widened;
+    vec2 moments = vec2(0.f);
+    for (int i = 0; i < CSM_FILTER_TAPS; ++i)
+    {
+        const vec3 tapCoords = vec3(coords.xy + CSM_FILTER_TAP_OFFSETS[i] * widthUV, coords.z);
+        moments += sampleMomentsOverWidth(tapCoords, uvDx, uvDy, 0.5f * widthUV, widened);
+    }
+    return moments / CSM_FILTER_TAPS;
+}
+
 // Length of the pixel footprint's major axis: the one sampleMomentsOverWidth filters along.
 float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
 {
@@ -137,11 +155,6 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, CSM_CASTER_DEPTH) uniform sampler2DArray laye
 #if !defined(DISABLE_WORLD_AO) && !defined(HAS_TRANSPARENCY)
 #define CSM_CASTER_CHECK_WIDE
 #endif
-
-// Places under a wide filter, in filter widths from its centre
-const vec2 CSM_CASTER_TAP_OFFSETS[CSM_CASTER_WIDE_TAPS] = vec2[](
-    vec2(0.15f, 0.35f), vec2(0.35f, -0.15f), vec2(-0.15f, -0.35f), vec2(-0.35f, 0.15f)
-);
 
 // Share of the 2x2 unfiltered caster depths around a texel position that lie in front of the receiver's plane
 float casterOcclusion(in vec2 texel, in vec2 centre, in float layer, in vec2 size, in float receiverDepth, in vec2 depthPerTexel)
@@ -175,11 +188,11 @@ float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 lightU, i
     const float centre = casterOcclusion(texel, texel, coords.z, size, receiverDepth, depthPerTexel);
 #if defined(CSM_CASTER_CHECK_WIDE)
     float occluded = centre;
-    for (int i = 0; i < CSM_CASTER_WIDE_TAPS; ++i)
+    for (int i = 0; i < CSM_FILTER_TAPS; ++i)
     {
-        occluded += casterOcclusion(texel + CSM_CASTER_TAP_OFFSETS[i] * filterTexels, texel, coords.z, size, receiverDepth, depthPerTexel);
+        occluded += casterOcclusion(texel + CSM_FILTER_TAP_OFFSETS[i] * filterTexels, texel, coords.z, size, receiverDepth, depthPerTexel);
     }
-    const float wideBound = mix(1.f, CSM_CASTER_WIDE_BOUND(occluded / (CSM_CASTER_WIDE_TAPS + 1)), roofed);
+    const float wideBound = mix(1.f, CSM_CASTER_WIDE_BOUND(occluded / (CSM_FILTER_TAPS + 1)), roofed);
 #else //CSM_CASTER_CHECK_WIDE
     const float wideBound = 1.f;
 #endif //CSM_CASTER_CHECK_WIDE
@@ -276,8 +289,7 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         {
             penumbraMetres = directionalPenumbraMetres(softness, coords, uvDx, uvDy, receiverDepth, sqrt(dot(depthGradient, depthGradient)),
                                                        uvPerMetre, maxPenumbraMetres, minVariance);
-            bool widened;
-            moments = sampleMomentsOverWidth(coords, uvDx, uvDy, penumbraMetres * uvPerMetre, widened);
+            moments = sampleMomentsOverPenumbra(coords, uvDx, uvDy, penumbraMetres * uvPerMetre);
             filterUV = max(filterUV, penumbraMetres * uvPerMetre);
         }
         else
