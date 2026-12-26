@@ -187,6 +187,16 @@ namespace Divide::Import
         {
             Console::warnfn( "Mesh import settings '{}': cardLoD maxScale must be at least 1. Using {}", source, settings._maxScale );
         }
+
+        const F32 fullness = cardLoD.attribute( "fullness", settings._fullness );
+        if ( std::isfinite( fullness ) && fullness >= 1.f && fullness <= MAX_CARD_LOD_FULLNESS )
+        {
+            settings._fullness = fullness;
+        }
+        else
+        {
+            Console::warnfn( "Mesh import settings '{}': cardLoD fullness must be from 1 to {}. Using {}", source, MAX_CARD_LOD_FULLNESS, settings._fullness );
+        }
         return settings;
     }
 
@@ -198,6 +208,10 @@ namespace Divide::Import
         }
 
         string suffix = Util::StringFormat( ".cards-v3-{:08x}", std::bit_cast<U32>( settings._maxScale ) );
+        if ( settings._fullness != 1.f )
+        {
+            suffix += Util::StringFormat( "-f{:08x}", std::bit_cast<U32>( settings._fullness ) );
+        }
         for ( const string& material : settings._materials )
         {
             // The length keeps two lists apart whose names join to the same text
@@ -206,7 +220,7 @@ namespace Divide::Import
         return suffix;
     }
 
-    size_t BuildCardLoDs( SubMeshData& subMesh, const F32 maxScale )
+    size_t BuildCardLoDs( SubMeshData& subMesh, const F32 maxScale, const F32 fullness )
     {
         const vector<U32>& lod0 = subMesh._indices[0];
         if ( lod0.empty() || subMesh._vertices.empty() )
@@ -319,15 +333,18 @@ namespace Divide::Import
         std::array<vector<U32>, MAX_LOD_LEVELS> levels{};
         vector<U32> others = otherTriangles( lod0 );
         vector<U32> copyOf( lod0VertexCount );
+        const F32 coarsestFullness = std::clamp( fullness, 1.f, MAX_CARD_LOD_FULLNESS );
         vector<F32> cardScale( pieceCount ); ///< Zero for a dropped card
         for ( U8 lod = 1u; lod < MAX_LOD_LEVELS; ++lod )
         {
-            const size_t firstCopy = subMesh._vertices.size();
+            const size_t firstCopy     = subMesh._vertices.size();
+            const F32    levelFullness = 1.f + ( coarsestFullness - 1.f ) * to_F32( lod ) / to_F32( MAX_LOD_LEVELS - 1u );
+            const F32    levelShare    = CARD_LOD_SHARES[lod] * levelFullness;
             std::fill( cardScale.begin(), cardScale.end(), 0.f );
             for ( size_t first = 0u; first < ranked.size(); first += CARD_GROUP_SIZE )
             {
                 const std::span<U32> group = groupAt( first );
-                const auto keptCards = group.first( to_size( std::ceil( to_F32( group.size() ) * CARD_LOD_SHARES[lod] ) ) );
+                const auto keptCards = group.first( to_size( std::ceil( to_F32( group.size() ) * levelShare ) ) );
                 const auto areaOf = [&cards]( const std::span<const U32> pieceList )
                 {
                     return std::accumulate( pieceList.begin(), pieceList.end(), 0.f, [&cards]( const F32 area, const U32 piece )
@@ -335,8 +352,9 @@ namespace Divide::Import
                         return area + cards[piece]._area;
                     } );
                 };
-                const F32 keptArea = areaOf( keptCards );
-                const F32 groupScale = keptArea > 0.f ? std::clamp( std::sqrt( areaOf( group ) / keptArea ), 1.f, maxScale ) : 1.f;
+                const F32 keptArea   = areaOf( keptCards );
+                const F32 wantedArea = areaOf( group ) * levelFullness;
+                const F32 groupScale = keptArea > 0.f ? std::clamp( std::sqrt( wantedArea / keptArea ), 1.f, maxScale ) : 1.f;
                 for ( const U32 piece : keptCards )
                 {
                     F32 scale = groupScale;

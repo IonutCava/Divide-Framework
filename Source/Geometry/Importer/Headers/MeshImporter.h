@@ -306,6 +306,7 @@ namespace Divide {
         {
             vector<string> _materials; ///< Sorted names of the materials whose submeshes are built from separate cards
             F32 _maxScale{3.f};        ///< Most a kept card may grow to stand in for the dropped ones
+            F32 _fullness{1.f};        ///< Card area of the coarsest level, as a multiple of LoD 0's
 
             [[nodiscard]] bool appliesTo( const std::string_view material ) const noexcept
             {
