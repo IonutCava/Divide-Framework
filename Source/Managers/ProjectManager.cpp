@@ -1135,7 +1135,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         static vector<SceneGraphNode*> allNodes = {};
-        activeProject()->getActiveScene()->sceneGraph()->getNodesByType( { SceneNodeType::TYPE_WATER, SceneNodeType::TYPE_SUBMESH, SceneNodeType::TYPE_SPHERE_3D, SceneNodeType::TYPE_BOX_3D, SceneNodeType::TYPE_QUAD_3D }, allNodes );
+        activeProject()->getActiveScene()->sceneGraph()->getNodesDrawingViews( allNodes );
 
         erase_if( allNodes,
                  []( SceneGraphNode* node ) noexcept ->  bool
@@ -1167,7 +1167,7 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         static vector<SceneGraphNode*> allNodes = {};
-        activeProject()->getActiveScene()->sceneGraph()->getNodesByType( { SceneNodeType::TYPE_WATER, SceneNodeType::TYPE_SUBMESH, SceneNodeType::TYPE_SPHERE_3D, SceneNodeType::TYPE_BOX_3D, SceneNodeType::TYPE_QUAD_3D }, allNodes );
+        activeProject()->getActiveScene()->sceneGraph()->getNodesDrawingViews( allNodes );
 
         erase_if( allNodes,
                  []( SceneGraphNode* node ) noexcept ->  bool

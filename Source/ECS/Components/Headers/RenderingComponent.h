@@ -263,8 +263,9 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] inline DrawCommands& drawCommands() noexcept { return _drawCommands; }
 
-    inline void setReflectionCallback(const RenderCallback& cbk) { _reflectionCallback = cbk; }
-    inline void setRefractionCallback(const RenderCallback& cbk) { _refractionCallback = cbk; }
+    /// An empty callback stops the node from drawing that view
+    void setReflectionCallback(const RenderCallback& cbk);
+    void setRefractionCallback(const RenderCallback& cbk);
 
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;

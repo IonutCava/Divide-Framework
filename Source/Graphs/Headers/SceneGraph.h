@@ -155,6 +155,11 @@ class SceneGraph final : NonCopyable,
         }
     }
 
+    /// Nodes with a reflection or refraction callback (RenderingComponent), so that finding them takes no walk over every submesh
+    void setNodeDrawsViews(SceneGraphNode* node, bool drawsViews);
+    /// Leaves out nodes the simulation removed
+    void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
+
     size_t getTotalNodeCount() const noexcept;
 
     void onNetworkSend(U32 frameCount);
@@ -244,6 +249,7 @@ class SceneGraph final : NonCopyable,
     IntersectionContainer _intersectionsCache;
     std::array<vector<SceneGraphNode*>, to_base(SceneNodeType::COUNT)> _nodesByType;
     hashMap<I64, SceneGraphNode*> _nodesByGUID;
+    vector<SceneGraphNode*> _nodesDrawingViews; ///< Guarded by _nodesByTypeLock
 
     mutable Mutex _nodeCreateMutex;
     mutable SharedMutex _nodesByTypeLock;
