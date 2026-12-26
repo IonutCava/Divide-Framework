@@ -817,6 +817,64 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Tree wood is darkest at the root and closes again under the crown", "[vegetation]" )
+    {
+        using glm::mix;
+        using glm::smoothstep;
+        using std::max;
+        using std::sqrt;
+
+        const auto distance = []( const F32 axisRatio, const F32 heightRatio )
+        {
+            return TREE_CANOPY_CORE_DISTANCE( axisRatio, TREE_CANOPY_RISE( heightRatio ) );
+        };
+        const auto wood = [&distance]( const F32 axisRatio, const F32 heightRatio )
+        {
+            return TREE_WOOD_VISIBILITY( heightRatio, distance( axisRatio, heightRatio ) );
+        };
+
+        const F32 root = wood( 0.f, 0.f );
+        const F32 open = wood( 0.f, TREE_TRUNK_ROOT_END );
+        const F32 underCrown = wood( 0.f, TREE_CANOPY_CORE_HEIGHT );
+        CHECK( root > 0.f );
+        CHECK( root < underCrown );
+        CHECK( underCrown < open );
+        // Roots that run on under the ground are as dark as the ones that meet it
+        CHECK( wood( 0.f, -1.f ) == root );
+
+        // Opens from the root to the clear trunk, then closes up to the core
+        F32 previous = root;
+        for ( I32 i = 1; i <= 10; ++i )
+        {
+            const F32 current = wood( 0.f, TREE_TRUNK_ROOT_END * to_F32( i ) * 0.1f );
+            CHECK( current >= previous );
+            previous = current;
+        }
+        for ( I32 i = 1; i <= 10; ++i )
+        {
+            const F32 current = wood( 0.f, mix( TREE_TRUNK_ROOT_END, TREE_CANOPY_CORE_HEIGHT, to_F32( i ) * 0.1f ) );
+            CHECK( current <= previous );
+            previous = current;
+        }
+
+        for ( const F32 heightRatio : { -1.f, 0.f, 0.05f, 0.3f, 0.5f, 0.8f, 1.f, 2.f } )
+        {
+            for ( const F32 axisRatio : { 0.f, 0.2f, 0.5f, 1.f, 1000.f } )
+            {
+                const F32 current = wood( axisRatio, heightRatio );
+                CHECK( std::isfinite( current ) );
+                CHECK( current > 0.f );
+                CHECK( current <= 1.f );
+                // Limbs that have left the trunk share the visibility of the leaves they carry
+                const F32 coreDistance = distance( axisRatio, heightRatio );
+                if ( coreDistance >= TREE_TRUNK_END )
+                {
+                    CHECK( current == Catch::Approx( TREE_CANOPY_VISIBILITY( coreDistance ) ) );
+                }
+            }
+        }
+    }
+
     TEST_CASE( "Tree canopy direction faces up at the crown, down at the root and away from the trunk", "[vegetation]" )
     {
         using glm::mix;

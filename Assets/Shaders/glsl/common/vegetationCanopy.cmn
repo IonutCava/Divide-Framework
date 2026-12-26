@@ -10,9 +10,10 @@
 
 // Height of the core on the trunk axis, as a fraction of the tree height.
 #define TREE_CANOPY_CORE_HEIGHT 0.5f
-// Share of the sky's light that still reaches the core. It also stands in for the light the ground and the trunks
-// around bounce back, which nothing else supplies: with the sky's own share alone, shaded bark goes black.
-#define TREE_CANOPY_CORE_VISIBILITY 0.45f
+// Share of the sky light that still reaches the core. The sky light holds dark ground below the horizon, so whatever faces
+// down is dim before this share applies: a low one darkens it twice. The share also leaves room for the light that leaves
+// and trunks pass on to each other, which nothing else supplies.
+#define TREE_CANOPY_CORE_VISIBILITY 0.75f
 // How much standing one canopy radius off the trunk opens the sky, next to rising from the core to the crown. The far
 // side of the canopy and the trees around it still hide the low sky from the outer leaves.
 #define TREE_CANOPY_SIDE_OPENING 0.5f
@@ -36,6 +37,27 @@
     sqrt((AXIS_RATIO) * (AXIS_RATIO) * (TREE_CANOPY_SIDE_OPENING * TREE_CANOPY_SIDE_OPENING) + (RISE) * (RISE))
 #define TREE_CANOPY_VISIBILITY(CORE_DISTANCE) \
     (TREE_CANOPY_CORE_VISIBILITY + (1.f - TREE_CANOPY_CORE_VISIBILITY) * smoothstep(TREE_CANOPY_OPEN_START, TREE_CANOPY_OPEN_END, (CORE_DISTANCE)))
+
+// Wood sees the sky and the lit ground around the tree from under the leaves, so the trunk has its own visibility up to
+// the core. It is open between the ground and the crown and closes towards both. As at the core, every share leaves room
+// for the light that leaves and trunks pass on to each other, so shaded bark stays readable.
+#define TREE_TRUNK_VISIBILITY 0.75f
+// Shares of that visibility left where the trunk meets the ground and where it enters the crown.
+#define TREE_TRUNK_ROOT_SHARE 0.4f
+#define TREE_TRUNK_CROWN_SHARE 0.8f
+// Heights, as fractions of the tree height, at which the trunk is clear of the ground and starts to enter the crown.
+#define TREE_TRUNK_ROOT_END 0.13f
+#define TREE_TRUNK_CROWN_START 0.2f
+#define TREE_TRUNK_SHARE(HEIGHT_RATIO) \
+    (mix(TREE_TRUNK_ROOT_SHARE, 1.f, smoothstep(0.f, TREE_TRUNK_ROOT_END, (HEIGHT_RATIO))) * \
+     mix(1.f, TREE_TRUNK_CROWN_SHARE, smoothstep(TREE_TRUNK_CROWN_START, TREE_CANOPY_CORE_HEIGHT, (HEIGHT_RATIO))))
+// Distances from the core between which wood goes from the trunk's visibility to the canopy's, as limbs reach out or up.
+#define TREE_TRUNK_START 0.1f
+#define TREE_TRUNK_END 0.3f
+// Sky visibility of wood at HEIGHT_RATIO up the tree. CORE_DISTANCE comes from TREE_CANOPY_CORE_DISTANCE.
+#define TREE_WOOD_VISIBILITY(HEIGHT_RATIO, CORE_DISTANCE) \
+    mix(TREE_TRUNK_VISIBILITY * TREE_TRUNK_SHARE(HEIGHT_RATIO), TREE_CANOPY_VISIBILITY(CORE_DISTANCE), \
+        smoothstep(TREE_TRUNK_START, TREE_TRUNK_END, (CORE_DISTANCE)))
 
 // Leaf cards face every way, and seen alone half of them turn from the sun. The canopy as a whole faces away from its
 // core: up at the crown, out at the sides and down underneath. Leaves take that direction for both of their faces and

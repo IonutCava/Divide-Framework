@@ -64,6 +64,9 @@ NodeTransformData fetchInputData()
     // Passes no light until the vertex shader that owns the mesh says otherwise
     VAR._vertexTransmission = 0.f;
 #endif //ENABLE_VERTEX_TRANSMISSION
+#if defined(ENABLE_VERTEX_TINT)
+    VAR._vertexTint = vec3(1.f);
+#endif //ENABLE_VERTEX_TINT
 
 #if defined(USE_GPU_SKINNING)
 

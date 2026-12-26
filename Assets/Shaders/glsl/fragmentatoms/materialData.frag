@@ -405,6 +405,9 @@ vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
 #if defined(USE_VERTEX_COLOUR)
     colour *= VAR._vertexColour;
 #endif //USE_VERTEX_COLOUR
+#if defined(ENABLE_VERTEX_TINT)
+    colour.rgb *= VAR._vertexTint;
+#endif //ENABLE_VERTEX_TINT
 
     return colour;
 }
