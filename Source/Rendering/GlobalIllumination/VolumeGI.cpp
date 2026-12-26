@@ -138,26 +138,29 @@ namespace Divide
                                      ( 1u << to_base( PerPassSlot::VISIBLE_INSTANCE_COUNTS ) ),
                                      _updatePipeline );
 
-        for ( size_t i = 0u; i < _debugShaders.size(); ++i )
+        if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            const bool world = i == 0u;
-            ShaderProgramDescriptor program{};
-            program._globalDefines.emplace_back( world ? "GI_DEBUG_WORLD" : "GI_DEBUG_PROBES" );
-            for ( const ShaderType type : { ShaderType::VERTEX, ShaderType::FRAGMENT } )
+            for ( size_t i = 0u; i < _debugShaders.size(); ++i )
             {
-                ShaderModuleDescriptor shaderModule{};
-                shaderModule._moduleType = type;
-                shaderModule._sourceFile = "giDebug.glsl";
-                program._modules.push_back( shaderModule );
-            }
-            _debugShaders[i] = load( world ? "giDebugWorld" : "giDebugProbes", program );
+                const bool world = i == 0u;
+                ShaderProgramDescriptor program{};
+                program._globalDefines.emplace_back( world ? "GI_DEBUG_WORLD" : "GI_DEBUG_PROBES" );
+                for ( const ShaderType type : { ShaderType::VERTEX, ShaderType::FRAGMENT } )
+                {
+                    ShaderModuleDescriptor shaderModule{};
+                    shaderModule._moduleType = type;
+                    shaderModule._sourceFile = "giDebug.glsl";
+                    program._modules.push_back( shaderModule );
+                }
+                _debugShaders[i] = load( world ? "giDebugWorld" : "giDebugProbes", program );
 
-            PipelineDescriptor pipeline{};
-            pipeline._shaderProgramHandle = _debugShaders[i];
-            pipeline._primitiveTopology = PrimitiveTopology::TRIANGLES;
-            pipeline._stateBlock._cullMode = CullMode::NONE;
-            pipeline._perPassBindingMask = world ? 0u : probesMask;
-            _debugPipelines[i]._pipeline = _context.gfx().newPipeline( pipeline );
+                PipelineDescriptor pipeline{};
+                pipeline._shaderProgramHandle = _debugShaders[i];
+                pipeline._primitiveTopology = PrimitiveTopology::TRIANGLES;
+                pipeline._stateBlock._cullMode = CullMode::NONE;
+                pipeline._perPassBindingMask = world ? 0u : probesMask;
+                _debugPipelines[i]._pipeline = _context.gfx().newPipeline( pipeline );
+            }
         }
 
         ShaderBufferDescriptor feedback{};
