@@ -20,6 +20,11 @@ namespace Divide::Attorney
             kernelInOut.updateLoopTiming();
         }
 
+        static void ApplyPause( Kernel& kernelInOut )
+        {
+            kernelInOut.applyPause();
+        }
+
         static void PresentStartupScene( Kernel& kernel )
         {
             kernel.onSplashScenePresented();
