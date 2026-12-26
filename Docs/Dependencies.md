@@ -222,6 +222,17 @@ arranges into plants and stands.
   [CC0](https://docs.ambientcg.com/license/)). The colour is desaturated and warmed, with the height in alpha. The
   surface map holds the OpenGL normal in red and green and the roughness in blue.
 
+## Ground decals
+
+The `forest_*` decals in `Assets/Decals` are made from scans released under CC0 by
+[ambientCG](https://docs.ambientcg.com/license/) and [Poly Haven](https://polyhaven.com/license).
+
+| Decal | Source |
+|---|---|
+| `forest_leaf_skirt`, `forest_leaf_pile` | [Leaf Set 012](https://ambientcg.com/a/LeafSet012), [Leaf Set 028](https://ambientcg.com/a/LeafSet028) and [Leaf Set 030](https://ambientcg.com/a/LeafSet030) (ambientCG), scattered leaf by leaf |
+| `forest_road_edge` | [Rocky Trail](https://polyhaven.com/a/rocky_trail) by Amal Kumar (Poly Haven), cut to loose stones and greyed |
+| `forest_twigs` | [Dry Branches Medium 01](https://polyhaven.com/a/dry_branches_medium_01) by Rico Cilliers (Poly Haven), seen from above |
+
 ## Greybox terrain textures
 
 - `Assets/Terrain/climates_{05k,1k,4k}/greybox_paving/` is placeholder paving for WarScene's building pad and road,

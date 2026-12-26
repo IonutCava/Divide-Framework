@@ -468,6 +468,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
         void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask);
         void flushDirtySceneData();
+        /// Gives the scattered decals near every active player a slot
+        void streamScatteredDecals();
         void resetWaterBodySlots();
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);

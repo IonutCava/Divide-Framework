@@ -32,6 +32,7 @@
 #ifndef DVD_VEGETATION_H_
 #define DVD_VEGETATION_H_
 
+#include "PlantFoot.h"
 #include "VegetationCensus.h"
 #include "VegetationDescriptor.h"
 
@@ -477,6 +478,8 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// Counts what the chunks placed, cell by cell over the terrain. Call once every chunk's trees and grass are
     /// placed and before any chunk's node loads, which releases the placed instances.
     void takeCensus();
+    /// Where the placed trees and undergrowth stand. Call when takeCensus can be called.
+    [[nodiscard]] vector<PlantFoot> plantFeet();
     /// Hands the shade of the placed trees' crowns to the terrain, the grass and the undergrowth
     void shadeGround();
     /// Where the terrain's vegetation stands as takeCensus counted it, or null before that

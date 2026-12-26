@@ -2010,8 +2010,28 @@ namespace Divide
         // Every node has loaded, so the components name every definition the scene starts with
         if ( DecalSystem* decals = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>() )
         {
+            Decals::DecalScatter& scatter = _decalPool->scatter();
+            vector<const Terrain*> terrains;
+            for ( const SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_TERRAIN ) )
+            {
+                const Terrain& terrain = node->getNode<Terrain>();
+                // Nodes can share a terrain, whose decals lie at fixed places in the world
+                if ( std::ranges::find( terrains, &terrain ) == terrains.end() )
+                {
+                    terrains.push_back( &terrain );
+                    scatter.add( terrain.groundDecals().definitions(), terrain.groundDecals().decals() );
+                }
+            }
+
             vector<Str<64>> definitionNames;
             decals->collectDefinitionNames( definitionNames );
+            for ( const Str<64>& name : scatter.definitionNames() )
+            {
+                if ( std::ranges::find( definitionNames, name ) == definitionNames.end() )
+                {
+                    definitionNames.push_back( name );
+                }
+            }
             _decalPool->loadDefinitions( definitionNames );
         }
 
@@ -2529,9 +2549,24 @@ namespace Divide
         {
             decals->syncToPool( *_decalPool );
         }
+        streamScatteredDecals();
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
+    }
+
+    void Scene::streamScatteredDecals()
+    {
+        std::array<float3, Config::MAX_LOCAL_PLAYER_COUNT> viewers{};
+        size_t viewerCount = 0u;
+        for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        {
+            if ( const Camera* camera = playerCamera( i ) )
+            {
+                viewers[viewerCount++] = camera->snapshot()._eye;
+            }
+        }
+        _decalPool->updateScatter( { viewers.data(), viewerCount } );
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )

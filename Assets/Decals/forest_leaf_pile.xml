@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<!-- A drift of fallen leaves. Made from the ambientCG scans LeafSet012, LeafSet028 and LeafSet030 (CC0) -->
+<version>1</version>
+<textures colour="forest_leaf_pile_colour.png" normal="forest_leaf_pile_normal.png" surface="forest_leaf_pile_surface.png"/>
+<sheet columns="1" rows="1"/>
+<channels>
+    <albedo strength="1" blend="ALPHA"/>
+    <normal strength="1" blend="ALPHA"/>
+    <roughness strength="1" blend="ALPHA"/>
+    <metalness strength="1" blend="ALPHA"/>
+    <occlusion strength="1" blend="ALPHA"/>
+    <emissive strength="0" blend="ALPHA"/>
+</channels>
+<angleFade start="55" end="78"/>
+<distanceFade start="28" end="42"/>
+<parallax scale="0" distance="0" minSteps="8" maxSteps="32"/>
+<sortPriority>3</sortPriority>
+<projectsOnto>1</projectsOnto>

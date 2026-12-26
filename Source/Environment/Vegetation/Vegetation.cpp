@@ -2446,6 +2446,27 @@ namespace Divide
         _census = MOV( census );
     }
 
+    vector<PlantFoot> Vegetation::plantFeet()
+    {
+        vector<PlantFoot> feet;
+        SharedLock<SharedMutex> r_lock( _instanceLock );
+        for ( const auto& [chunkID, instance] : _instances )
+        {
+            for ( const VegetationData& plant : instance->_treeCandidates )
+            {
+                const U32 mesh      = to_U32( plant._data.x );
+                const F32 meshScale = std::max( std::abs( _descriptor.treeScales[mesh] ), EPSILON_F32 );
+                feet.push_back( PlantFoot
+                {
+                    ._position = plant._positionAndScale.xyz,
+                    ._growth   = plant._positionAndScale.w / meshScale,
+                    ._mesh     = _descriptor.treeMeshNumbers[mesh]
+                } );
+            }
+        }
+        return feet;
+    }
+
     void Vegetation::shadeGround()
     {
         constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;

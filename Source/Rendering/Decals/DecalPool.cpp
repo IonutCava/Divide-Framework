@@ -145,11 +145,50 @@ namespace Divide
             DIVIDE_ASSERT( index == i, "DecalPool: the store rejected a loaded definition" );
         }
 
+        buildScatter();
+
         Console::printfn( "DecalPool: loaded [ {} ] decal definitions using [ {} / {} / {} ] colour, normal and surface layers",
                           _definitionAssets.size(),
                           files[to_base( Decals::TextureArray::COLOUR )].size(),
                           files[to_base( Decals::TextureArray::NORMAL )].size(),
                           files[to_base( Decals::TextureArray::SURFACE )].size() );
+    }
+
+    void DecalPool::buildScatter()
+    {
+        vector<Decals::ScatterDefinition> definitions;
+        definitions.reserve( _scatter.definitionNames().size() );
+        for ( const Str<64>& name : _scatter.definitionNames() )
+        {
+            const U16 index = findDefinition( name );
+            if ( index == Decals::INVALID_DEFINITION )
+            {
+                definitions.push_back( Decals::ScatterDefinition{} );
+                continue;
+            }
+            const F32 range = _definitionAssets[index]._definition._fadeEndDistance;
+            if ( range <= 0.f || range > Config::Decals::MAX_SCATTER_RANGE )
+            {
+                Console::warnfn( "DecalPool: scattered decal definition [ {} ] has no distance fade that ends within {} m, "
+                                 "so its decals pop in and out at that distance.",
+                                 name.c_str(), Config::Decals::MAX_SCATTER_RANGE );
+            }
+            definitions.push_back( Decals::ScatterDefinition{ ._range = range, ._index = index } );
+        }
+        _scatter.build( definitions );
+        if ( _scatter.size() > 0u )
+        {
+            Console::printfn( "DecalPool: scattered [ {} ] decals, up to [ {} ] near the viewers at a time",
+                              _scatter.size(), Config::Decals::MAX_SCATTERED_DECALS );
+        }
+    }
+
+    void DecalPool::updateScatter( const std::span<const float3> viewers )
+    {
+        if ( enabled() )
+        {
+            _scatter.update( *_store, viewers );
+        }
     }
 
     bool DecalPool::buildTextureArrays( const Decals::LayerFiles& files )
