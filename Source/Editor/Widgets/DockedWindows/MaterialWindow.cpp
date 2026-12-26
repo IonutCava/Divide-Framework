@@ -1048,7 +1048,8 @@ namespace Divide
         for ( U8 i = 0u; i < to_base( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot slot = static_cast<TextureSlot>( i );
-            field( { ._settings = MaterialSettingBit( slot ), ._label = IMAGE_NAMES[i] }, [this, &material, slot]
+            const char* tooltip = slot == TextureSlot::METALNESS ? "Without a roughness image, a colour image holds both: roughness in green, metallic in blue" : nullptr;
+            field( { ._settings = MaterialSettingBit( slot ), ._label = IMAGE_NAMES[i], ._tooltip = tooltip }, [this, &material, slot]
             {
                 if ( _scrollToImage == slot )
                 {
