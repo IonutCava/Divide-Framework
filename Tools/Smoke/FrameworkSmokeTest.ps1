@@ -1950,7 +1950,9 @@ exit $LASTEXITCODE
                         break
                     }
                 }
-                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60)
+                # Echoing a large teardown log can outlast the limit after the process has already exited
+                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60 -and
+                    -not $Owned.Process.HasExited)
                 {
                     $reason = 'shutdown_timeout'
                     $terminate = $true
