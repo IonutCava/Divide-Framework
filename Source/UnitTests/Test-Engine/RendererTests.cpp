@@ -2792,27 +2792,27 @@ namespace Divide
                zFunc, stencilFailOp, stencilPassOp, stencilZFailOp, stencilFunc, cullMode, fillMode,
                frontFaceCCW, scissorTestEnabled, depthTestEnabled, depthWriteEnabled, stencilEnabled,
                primitiveRestartEnabled, rasterizationEnabled] = changed;
-        colourWrite.b[2] = U8_ZERO;
-        zBias = 1.f;
-        zUnits = 2.f;
-        tessControlPoints = 3u;
-        stencilRef = 4u;
-        stencilMask = 5u;
-        stencilWriteMask = 6u;
-        zFunc = ComparisonFunction::GREATER;
-        stencilFailOp = StencilOperation::ZERO;
-        stencilPassOp = StencilOperation::REPLACE;
-        stencilZFailOp = StencilOperation::INCR;
-        stencilFunc = ComparisonFunction::ALWAYS;
-        cullMode = CullMode::FRONT;
-        fillMode = FillMode::WIREFRAME;
-        frontFaceCCW = !frontFaceCCW;
-        scissorTestEnabled = !scissorTestEnabled;
-        depthTestEnabled = !depthTestEnabled;
-        depthWriteEnabled = !depthWriteEnabled;
-        stencilEnabled = !stencilEnabled;
+        colourWrite.b[2]        = U8_ZERO;
+        zBias                   = 1.f;
+        zUnits                  = 2.f;
+        tessControlPoints       = 3u;
+        stencilRef              = 4u;
+        stencilMask             = 5u;
+        stencilWriteMask        = 6u;
+        zFunc                   = ComparisonFunction::GREATER;
+        stencilFailOp           = StencilOperation::ZERO;
+        stencilPassOp           = StencilOperation::REPLACE;
+        stencilZFailOp          = StencilOperation::INCR;
+        stencilFunc             = ComparisonFunction::ALWAYS;
+        cullMode                = CullMode::FRONT;
+        fillMode                = FillMode::WIREFRAME;
+        frontFaceCCW            = !frontFaceCCW;
+        scissorTestEnabled      = !scissorTestEnabled;
+        depthTestEnabled        = !depthTestEnabled;
+        depthWriteEnabled       = !depthWriteEnabled;
+        stencilEnabled          = !stencilEnabled;
         primitiveRestartEnabled = !primitiveRestartEnabled;
-        rasterizationEnabled = !rasterizationEnabled;
+        rasterizationEnabled    = !rasterizationEnabled;
 
         const U32 fields = ChangedFields( changed, RenderStateBlock{} );
         RenderStateBlock copied{};

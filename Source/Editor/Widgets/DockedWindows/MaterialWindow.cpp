@@ -1012,21 +1012,21 @@ namespace Divide
         ImGui::EndDisabled();
         ImGui::EndGroup();
         const bool active = ImGui::IsItemActive();
+        const auto undoSetter = RenderStateUndoSetter( &material, _stagePass, member );
         if ( changed )
         {
             material.setRenderStateBlock( block, _stagePass._stage, _stagePass._passType, _stagePass._variant );
         }
-        trackEdit( changed, active, [this, label, member, before]
+        trackEdit( changed, active, [this, label, member, before, undoSetter]
         {
-            return [this, label, member, before, pass = _stagePass]
+            return [this, label, member, before, undoSetter, pass = _stagePass]
             {
-                Material* edited = Get( _material );
                 UndoEntry<Value> undo{};
                 undo._name = label;
                 undo._oldVal = before;
-                undo._newVal = edited->getOrCreateRenderStateBlock( pass ).*member;
+                undo._newVal = Get( _material )->getOrCreateRenderStateBlock( pass ).*member;
                 undo._ownerGUID = _ownerGUID;
-                undo._dataSetter = RenderStateUndoSetter( edited, pass, member );
+                undo._dataSetter = undoSetter;
                 _parent.registerUndoEntry( undo );
             };
         } );

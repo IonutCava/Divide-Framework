@@ -1728,7 +1728,26 @@ namespace Divide
         return true;
     }
 
-    void Material::setRenderStateBlock( const RenderStateBlock& renderStateBlock, const RenderStage stage, const RenderPassType pass, const RenderStagePass::VariantType variant )
+    U32 Material::editedRenderStateFields( const RenderStagePass& renderStagePass ) const noexcept
+    {
+        U32 ret = 0u;
+        for ( const RenderStateEdit& edit : _renderStateEdits )
+        {
+            if ( edit._stagePass._stage == renderStagePass._stage &&
+                 edit._stagePass._passType == renderStagePass._passType &&
+                 edit._stagePass._variant == renderStagePass._variant )
+            {
+                ret |= edit._fields;
+            }
+        }
+        return ret;
+    }
+
+    void Material::setRenderStateBlock( const RenderStateBlock&            renderStateBlock,
+                                        const RenderStage                  stage,
+                                        const RenderPassType               pass,
+                                        const RenderStagePass::VariantType variant,
+                                        const U32                          keptEdits )
     {
         _coverageRevision.fetch_add(1u, std::memory_order_relaxed);
         _renderStatesUpdated = true;
@@ -1752,7 +1771,7 @@ namespace Divide
 
                     const RenderStagePass stagePass{ ._stage = crtStage, ._passType = crtPass, ._variant = crtVariant };
                     const U32 changed = ChangedFields( renderStateBlock, getOrCreateRenderStateBlock( stagePass ) );
-                    U32 fields = changed & ChangedFields( renderStateBlock, computeRenderState( stagePass ) );
+                    U32 fields        = changed & ( ChangedFields( renderStateBlock, computeRenderState( stagePass ) ) | keptEdits );
                     erase_if( _renderStateEdits, [stagePass, changed, &fields]( const RenderStateEdit& edit ) noexcept
                     {
                         const bool samePass = edit._stagePass == stagePass;
@@ -2415,8 +2434,8 @@ namespace Divide
         for ( const RenderStateEdit& edit : _renderStateEdits )
         {
             const XML::Node editNode = node.ensureChild( "RenderStateEdits" ).appendChild( "Edit" );
-            editNode.setAttribute( "stage", TypeUtil::RenderStageToString( edit._stagePass._stage ) );
-            editNode.setAttribute( "pass", TypeUtil::RenderPassTypeToString( edit._stagePass._passType ) );
+            editNode.setAttribute( "stage",   TypeUtil::RenderStageToString( edit._stagePass._stage ) );
+            editNode.setAttribute( "pass",    TypeUtil::RenderPassTypeToString( edit._stagePass._passType ) );
             editNode.setAttribute( "variant", to_U8( edit._stagePass._variant ) );
             SaveToXML( edit._block, editNode, edit._fields );
         }
@@ -2428,12 +2447,13 @@ namespace Divide
         // Older files hold every state the material had computed instead, under "RenderStates". Those are not edits.
         for ( const XML::Node editNode : node.child( "RenderStateEdits" ).children( "Edit" ) )
         {
-            RenderStateEdit edit{};
-            edit._stagePass._stage = TypeUtil::StringToRenderStage( string{ editNode.attribute( "stage" ).value_or( "" ) }.c_str() );
-            edit._stagePass._passType = TypeUtil::StringToRenderPassType( string{ editNode.attribute( "pass" ).value_or( "" ) }.c_str() );
             const U8 variant = editNode.attribute<U8>( "variant", to_U8( RenderStagePass::VariantType::COUNT ) );
-            edit._stagePass._variant = static_cast<RenderStagePass::VariantType>(variant);
-            edit._fields = LoadFromXML( editNode, edit._block );
+
+            RenderStateEdit edit{};
+            edit._stagePass._stage    = TypeUtil::StringToRenderStage( string{ editNode.attribute( "stage" ).value_or( "" ) }.c_str() );
+            edit._stagePass._passType = TypeUtil::StringToRenderPassType( string{ editNode.attribute( "pass" ).value_or( "" ) }.c_str() );
+            edit._stagePass._variant  = static_cast<RenderStagePass::VariantType>(variant);
+            edit._fields              = LoadFromXML( editNode, edit._block );
             if ( edit._stagePass._stage != RenderStage::COUNT &&
                  edit._stagePass._passType != RenderPassType::COUNT &&
                  variant < to_U8( RenderStagePass::VariantType::COUNT ) &&
