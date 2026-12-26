@@ -39,6 +39,7 @@
 #include "IntersectionRecord.h"
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/FrameListener.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 
 namespace ECS {
     class ECSEngine;
@@ -133,7 +134,7 @@ class SceneGraph final : NonCopyable,
 
     SceneGraphNode* createSceneGraphNode(PlatformContext& context, SceneGraph* sceneGraph, const SceneGraphNodeDescriptor& descriptor);
 
-    void destroySceneGraphNode(SceneGraphNode*& node, bool inPlace = true);
+    void destroySceneGraphNode(SceneGraphNode*& node);
     void addToDeleteQueue(I64 guid);
 
     // If this function returns true, the node was successfully removed (or queued for removal)
@@ -168,7 +169,7 @@ class SceneGraph final : NonCopyable,
 
     // Adds the hierarchy file and every node's file to snapshotOut.
     // A later save of any kind reads the result of the write, so let the write end first.
-    void saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
+    void saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
     void loadFromXML( const ResourcePath& assetsFile);
 
     ECSManager& GetECSManager() { return *_ecsManager; }
@@ -253,6 +254,8 @@ class SceneGraph final : NonCopyable,
     mutable Mutex _nodeEventLock;
     fixed_vector<SceneGraphNode*, 1024, true> _nodeEventQueue;
     fixed_vector<SceneGraphNode*, 1024, true> _processingNodeEvents;
+    /// Filled by the workers that drain node events, then handed to the light pool
+    MovedShadowCasters _movedShadowCasters;
     bool _processingNodeEventsActive = false;
     /// Set once per update before the event drain; workers only read it
     bool _measureUpdateStats = false;

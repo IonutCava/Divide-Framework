@@ -39,6 +39,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Core/Headers/PoolHandle.h"
 #include "Geometry/Material/Headers/MaterialEnums.h"
+#include "Platform/Video/Headers/NodeDrawCommands.h"
 #include "Platform/Video/Headers/RenderPackageTable.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
@@ -200,12 +201,6 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
            IS_VISIBLE = toBit(8)
        };
 
-       struct DrawCommands
-       {
-           GenericDrawCommandContainer _data;
-           mutable SharedMutex _dataLock;
-       };
-
    public:
     explicit RenderingComponent(SceneGraphNode* parentSGN, PlatformContext& context);
     ~RenderingComponent() override;
@@ -264,7 +259,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     /// Optional GPU-written instance count (one U32 at 'element' in 'buffer'). Indirect draws clamp their instance count to it after preparation.
     void setInstanceCountSource(ShaderBuffer* buffer, U32 element) noexcept { _instanceCountSource = buffer; _instanceCountElement = element; }
 
-    [[nodiscard]] inline DrawCommands& drawCommands() noexcept { return _drawCommands; }
+    [[nodiscard]] inline const NodeDrawCommands& drawCommands() const noexcept { return _drawCommands; }
 
     inline void setReflectionCallback(const RenderCallback& cbk) { _reflectionCallback = cbk; }
     inline void setRefractionCallback(const RenderCallback& cbk) { _refractionCallback = cbk; }
@@ -322,7 +317,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void clearDrawPackages();
     void updateReflectRefractDescriptors(bool reflectState, bool refractState);
 
-    [[nodiscard]] bool hasDrawCommands() noexcept;
+    [[nodiscard]] bool hasDrawCommands() const noexcept;
                   void retrieveDrawCommands(const RenderStagePass& stagePass, const U32 cmdOffset, DrawCommandContainer& cmdsInOut);
 
     /// Called after the parent node was rendered
@@ -386,7 +381,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     SharedMutex _renderPackagesLock;
 
-    DrawCommands _drawCommands;
+    NodeDrawCommands _drawCommands;
     std::pair<Handle<Texture>, SamplerDescriptor> _reflectionPlanar{INVALID_HANDLE<Texture>, {}};
     std::pair<Handle<Texture>, SamplerDescriptor> _refractionPlanar{INVALID_HANDLE<Texture>, {}};
     std::pair<Handle<Texture>, SamplerDescriptor> _reflectionCube{ INVALID_HANDLE<Texture>, {} };
@@ -412,8 +407,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     std::atomic<U8> _displayLoDLevel{ 0u };
     U8 _lodCounterGroup{ NO_LOD_COUNTER_GROUP };
     bool _selectionGizmoDirty{ true };
-    bool _updateReflection{ false };
-    bool _updateRefraction{ false };
+    std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
+    std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };
     U64 _materialCoverageRevision{0u};
     U64 _nodeCoverageRevision{0u};
@@ -518,16 +513,9 @@ class RenderingCompRenderBin
         return renderable->getDrawPackage(renderStagePass);
     }
 
-    [[nodiscard]] static size_t getStateHash( RenderingComponent* renderable, const RenderStagePass renderStagePass )
-    {
-        const RenderPackage& pkg = getDrawPackage( renderable, renderStagePass );
-        return pkg.pipelineCmd()._pipeline->stateHash();
-    }
-
     [[nodiscard]] static std::array<PoolHandle, 2u> getGeometrySortKey(RenderingComponent* renderable)
     {
-        SharedLock<SharedMutex> r_lock(renderable->_drawCommands._dataLock);
-        const auto& commands = renderable->_drawCommands._data;
+        const std::span<const GenericDrawCommand> commands = renderable->_drawCommands.commands();
         if (!commands.empty())
         {
             const GenericDrawCommand& command = commands.front();

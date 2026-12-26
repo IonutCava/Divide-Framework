@@ -1061,15 +1061,15 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COMPUTE, "#define COMP_ONLY_R ACCESS_R" );
         AppendToShaderHeader( ShaderType::COMPUTE, "#define COMP_ONLY_RW ACCESS_RW" );
 
-        AppendToShaderHeader( ShaderType::COUNT, "#define AND(a, b) (a * b)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define OR(a, b) min(a + b, 1.f)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define AND(a, b) ((a) * (b))" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define OR(a, b) min((a) + (b), 1.f)" );
 
-        AppendToShaderHeader( ShaderType::COUNT, "#define XOR(a, b) ((a + b) % 2)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define NOT(X) (1.f - X)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define Squared(X) (X * X)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define XOR(a, b) (((a) + (b)) % 2)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define NOT(X) (1.f - (X))" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define Squared(X) ((X) * (X))" );
         AppendToShaderHeader( ShaderType::COUNT, "#define Round(X) floor((X) + .5f)" );
         AppendToShaderHeader( ShaderType::COUNT, "#define Saturate(X) clamp(X, 0, 1)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define Mad(a, b, c) (a * b + c)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define Mad(a, b, c) ((a) * (b) + (c))" );
 
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_WATER_BODIES_COUNT " + Util::to_string( GLOBAL_WATER_BODIES_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_PROBE_COUNT " + Util::to_string( GLOBAL_PROBE_COUNT ) );
