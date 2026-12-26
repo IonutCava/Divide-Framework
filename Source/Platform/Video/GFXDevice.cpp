@@ -107,7 +107,6 @@ namespace Divide
 
         constexpr U32 GROUP_SIZE_AABB = OCCLUSION_CULL_GROUP_SIZE;
         constexpr U32 INSTANCE_COUNT_PATCH_GROUP_SIZE = 64u;
-        constexpr U32 MAX_INVOCATIONS_BLUR_SHADER_LAYERED = 4u;
         // HiZ reduction has no shared memory, so 16x16 (256 invocations) keeps occupancy good without needing 1024-invocation groups.
         constexpr U32 DEPTH_REDUCE_LOCAL_SIZE = 16u;
 
@@ -1329,98 +1328,25 @@ namespace Divide
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "blur.glsl";
             fragModule._variant = "Generic";
-            fragModule._defines.emplace_back("layer uint(PushData0[0].x)" );
-            fragModule._defines.emplace_back("size PushData0[0].yz");
             fragModule._defines.emplace_back("kernelSize int(PushData0[0].w)");
             fragModule._defines.emplace_back("verticalBlur uint(PushData0[1].x)");
-            {
-                ShaderProgramDescriptor shaderDescriptorSingle = {};
-                shaderDescriptorSingle._modules.push_back( blurVertModule );
-                shaderDescriptorSingle._modules.push_back( fragModule );
+            fragModule._defines.emplace_back("gaussianWeights uint(PushData0[1].z)");
 
-                ResourceDescriptor<ShaderProgram> blur( "BoxBlur_Single", shaderDescriptorSingle );
-                blur.waitForReady( false );
-                _blurBoxShaderSingle = CreateResource( blur, loadTasks );
+            ShaderProgramDescriptor shaderDescriptor = {};
+            shaderDescriptor._modules.push_back( blurVertModule );
+            shaderDescriptor._modules.push_back( fragModule );
 
-                PipelineDescriptor pipelineDescriptor;
-                pipelineDescriptor._stateBlock = get2DStateBlock();
-                pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
-                pipelineDescriptor._shaderProgramHandle = _blurBoxShaderSingle;
-                _blurBoxPipelineSingleCmd._pipeline = newPipeline( pipelineDescriptor );
-            }
-            {
-                ShaderProgramDescriptor shaderDescriptorLayered = {};
-                shaderDescriptorLayered._modules.push_back( blurVertModule );
-                shaderDescriptorLayered._modules.push_back( fragModule );
-                shaderDescriptorLayered._modules.back()._variant += ".Layered";
-                shaderDescriptorLayered._modules.back()._defines.emplace_back( "LAYERED" );
+            ResourceDescriptor<ShaderProgram> blur( "SeparableBlur", shaderDescriptor );
+            blur.waitForReady( false );
+            _blurShader = CreateResource( blur, loadTasks );
 
-                ResourceDescriptor<ShaderProgram> blur( "BoxBlur_Layered", shaderDescriptorLayered );
-                blur.waitForReady( false );
-                _blurBoxShaderLayered = CreateResource( blur, loadTasks );
-
-                PipelineDescriptor pipelineDescriptor;
-                pipelineDescriptor._stateBlock = get2DStateBlock();
-                pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
-                pipelineDescriptor._shaderProgramHandle = _blurBoxShaderLayered;
-                _blurBoxPipelineLayeredCmd._pipeline = newPipeline( pipelineDescriptor );
-            }
+            PipelineDescriptor pipelineDescriptor;
+            pipelineDescriptor._stateBlock = get2DStateBlock();
+            pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+            pipelineDescriptor._shaderProgramHandle = _blurShader;
+            _blurPipelineCmd._pipeline = newPipeline( pipelineDescriptor );
         }
         {
-            {
-                ShaderModuleDescriptor geomModule = {};
-                geomModule._moduleType = ShaderType::GEOMETRY;
-                geomModule._sourceFile = "blur.glsl";
-                geomModule._variant = "GaussBlur";
-
-                geomModule._defines.emplace_back( "verticalBlur uint(PushData0[1].x)" );
-                geomModule._defines.emplace_back( "layerCount int(PushData0[1].y)" );
-                geomModule._defines.emplace_back( "layerOffsetRead int(PushData0[1].z)" );
-                geomModule._defines.emplace_back( "layerOffsetWrite int(PushData0[1].w)" );
-
-                ShaderModuleDescriptor fragModule = {};
-                fragModule._moduleType = ShaderType::FRAGMENT;
-                fragModule._sourceFile = "blur.glsl";
-                fragModule._variant = "GaussBlur";
-
-                {
-                    ShaderProgramDescriptor shaderDescriptorSingle = {};
-                    shaderDescriptorSingle._modules.push_back( blurVertModule );
-                    shaderDescriptorSingle._modules.push_back( geomModule );
-                    shaderDescriptorSingle._modules.push_back( fragModule );
-                    shaderDescriptorSingle._globalDefines.emplace_back( "GS_MAX_INVOCATIONS 1" );
-
-                    ResourceDescriptor<ShaderProgram> blur( "GaussBlur_Single", shaderDescriptorSingle );
-                    blur.waitForReady( false );
-                    _blurGaussianShaderSingle = CreateResource( blur, loadTasks );
-
-                    PipelineDescriptor pipelineDescriptor;
-                    pipelineDescriptor._stateBlock = get2DStateBlock();
-                    pipelineDescriptor._shaderProgramHandle = _blurGaussianShaderSingle;
-                    pipelineDescriptor._primitiveTopology = PrimitiveTopology::POINTS;
-                    _blurGaussianPipelineSingleCmd._pipeline = newPipeline( pipelineDescriptor );
-                }
-                {
-                    ShaderProgramDescriptor shaderDescriptorLayered = {};
-                    shaderDescriptorLayered._modules.push_back( blurVertModule );
-                    shaderDescriptorLayered._modules.push_back( geomModule );
-                    shaderDescriptorLayered._modules.push_back( fragModule );
-                    shaderDescriptorLayered._modules.back()._variant += ".Layered";
-                    shaderDescriptorLayered._modules.back()._defines.emplace_back( "LAYERED" );
-                    shaderDescriptorLayered._globalDefines.emplace_back( Util::StringFormat( "GS_MAX_INVOCATIONS {}", MAX_INVOCATIONS_BLUR_SHADER_LAYERED ) );
-
-                    ResourceDescriptor<ShaderProgram> blur( "GaussBlur_Layered", shaderDescriptorLayered );
-                    blur.waitForReady( false );
-                    _blurGaussianShaderLayered = CreateResource( blur, loadTasks );
-
-                    PipelineDescriptor pipelineDescriptor;
-                    pipelineDescriptor._stateBlock = get2DStateBlock();
-                    pipelineDescriptor._shaderProgramHandle = _blurGaussianShaderLayered;
-                    pipelineDescriptor._primitiveTopology = PrimitiveTopology::POINTS;
-
-                    _blurGaussianPipelineLayeredCmd._pipeline = newPipeline( pipelineDescriptor );
-                }
-            }
             // Create an immediate mode rendering shader that simulates the fixed function pipeline
             _imShaders = std::make_unique<ImShaders>( loadTasks );
         }
@@ -1579,10 +1505,7 @@ namespace Divide
         DestroyResource( _instanceCountPatchProgram );
         DestroyResource(_displayShader );
         DestroyResource(_depthShader );
-        DestroyResource(_blurBoxShaderSingle );
-        DestroyResource(_blurBoxShaderLayered );
-        DestroyResource(_blurGaussianShaderSingle );
-        DestroyResource(_blurGaussianShaderLayered );
+        DestroyResource(_blurShader );
 
         _imShaders.reset();
         _gfxBuffers.reset( true, true );
@@ -2136,18 +2059,10 @@ namespace Divide
         }
     }
 
-    void GFX::RecordBlurDrawCommands( CommandBuffer& buffer,
-                                     PushConstantsStruct pushData,
-                                     const bool gaussian,
-                                     const U8 layerCount )
+    void GFX::RecordBlurDrawCommands( CommandBuffer& buffer, const PushConstantsStruct& pushData )
     {
-        const U8 loopCount = gaussian ? 1u : layerCount;
-        for ( U8 loop = 0u; loop < loopCount; ++loop )
-        {
-            pushData.data[0]._vec[0].x = gaussian ? 0.f : to_F32( loop );
-            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_fastData = pushData;
-            GFX::EnqueueCommand<GFX::DrawCommand>( buffer )->_drawCommands.emplace_back();
-        }
+        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_fastData = pushData;
+        GFX::EnqueueCommand<GFX::DrawCommand>( buffer )->_drawCommands.emplace_back();
     }
 
     void GFXDevice::blurTarget( RenderTargetHandle& blurSource,
@@ -2157,23 +2072,16 @@ namespace Divide
                                 const RTColourAttachmentSlot slot,
                                 const I32 kernelSize,
                                 const bool gaussian,
-                                const U8 layerCount,
                                 GFX::CommandBuffer& bufferInOut )
     {
         const auto& inputAttachment = blurSource._rt->getAttachment( att, slot );
         const auto& bufferAttachment = blurBuffer._rt->getAttachment( att, slot );
 
         PushConstantsStruct pushData{};
-        pushData.data[0]._vec[0].w = to_F32( kernelSize );
-        pushData.data[0]._vec[1].y = to_F32( layerCount );
-        pushData.data[0]._vec[1].z = 0.f;
-        pushData.data[0]._vec[1].w = 0.f;
-
+        pushData.data[0]._vec[0].w = to_F32( std::clamp( kernelSize, 0, Config::MAX_BLUR_KERNEL_SIZE ) );
+        pushData.data[0]._vec[1].z = gaussian ? 1.f : 0.f;
         {// Blur horizontally
-            pushData.data[0]._vec[0].x = 0.f;
             pushData.data[0]._vec[1].x = 0.f;
-            pushData.data[0]._vec[0].yz = float2( blurBuffer._rt->getResolution() );
-            pushData.data[0]._vec[2].xy.set( 1.f / blurBuffer._rt->getResolution().width, 1.f / blurBuffer._rt->getResolution().height );
 
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurBuffer._targetID;
@@ -2181,22 +2089,18 @@ namespace Divide
             renderPassCmd->_clearDescriptor[to_base(RTColourAttachmentSlot::SLOT_0)] = DEFAULT_CLEAR_ENTRY;
             renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
-            GFX::EnqueueCommand( bufferInOut, gaussian ? (layerCount > 1 ? _blurGaussianPipelineLayeredCmd : _blurGaussianPipelineSingleCmd)
-                                 : (layerCount > 1 ? _blurBoxPipelineLayeredCmd : _blurBoxPipelineSingleCmd) );
+            GFX::EnqueueCommand( bufferInOut, _blurPipelineCmd );
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, inputAttachment->texture(), inputAttachment->_descriptor._sampler );
 
-            GFX::RecordBlurDrawCommands( bufferInOut, pushData, gaussian, layerCount );
+            GFX::RecordBlurDrawCommands( bufferInOut, pushData );
 
             GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
         }
         {// Blur vertically
-            pushData.data[0]._vec[0].x = 0.f;
             pushData.data[0]._vec[1].x = 1.f;
-            pushData.data[0]._vec[0].yz = float2( blurTarget._rt->getResolution() );
-            pushData.data[0]._vec[2].xy.set( 1.0f / blurTarget._rt->getResolution().width, 1.0f / blurTarget._rt->getResolution().height );
 
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurTarget._targetID;
@@ -2209,7 +2113,7 @@ namespace Divide
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, bufferAttachment->texture(), bufferAttachment->_descriptor._sampler );
 
-            GFX::RecordBlurDrawCommands( bufferInOut, pushData, gaussian, layerCount );
+            GFX::RecordBlurDrawCommands( bufferInOut, pushData );
 
             GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
         }

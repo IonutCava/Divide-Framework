@@ -598,7 +598,6 @@ namespace Divide
                                              RTColourAttachmentSlot::SLOT_0,
                                              _blurKernelSize,
                                              true,
-                                             1,
                                              bufferInOut);
         }
 
@@ -743,7 +742,6 @@ namespace Divide
                                               RTColourAttachmentSlot::SLOT_0,
                                               _blurKernelSize,
                                               true,
-                                              1,
                                               bufferInOut );
         }
 

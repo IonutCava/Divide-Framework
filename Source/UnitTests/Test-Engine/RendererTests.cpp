@@ -2292,38 +2292,26 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Blur passes record their constants before every draw", "[render_smoke][blur]" )
+    TEST_CASE( "Blur passes record their constants before the draw", "[render_smoke][blur]" )
     {
-        for ( const bool gaussian : { false, true } )
+        for ( const F32 direction : { 0.f, 1.f } )
         {
-            for ( const U8 layers : { U8{ 1u }, U8{ 3u } } )
-            {
-                for ( const F32 direction : { 0.f, 1.f } )
-                {
-                    CAPTURE( gaussian, layers, direction );
-                    PushConstantsStruct pushData{};
-                    pushData.data[0]._vec[0].w = 7.f;
-                    pushData.data[0]._vec[1].x = direction;
-                    pushData.data[0]._vec[1].y = to_F32( layers );
+            CAPTURE( direction );
+            PushConstantsStruct pushData{};
+            pushData.data[0]._vec[0].w = 7.f;
+            pushData.data[0]._vec[1].x = direction;
+            pushData.data[0]._vec[1].z = 1.f;
 
-                    GFX::CommandBuffer commands;
-                    GFX::RecordBlurDrawCommands( commands, pushData, gaussian, layers );
-                    const size_t drawCount = gaussian ? 1u : to_size( layers );
-                    REQUIRE( commands.commands().size() == drawCount * 2u );
-                    for ( size_t draw = 0u; draw < drawCount; ++draw )
-                    {
-                        auto* constants = commands.commands()[draw * 2u];
-                        const auto* command = commands.commands()[draw * 2u + 1u];
-                        REQUIRE( constants->type() == GFX::CommandType::SEND_PUSH_CONSTANTS );
-                        REQUIRE( command->type() == GFX::CommandType::DRAW_COMMANDS );
-                        const PushConstantsStruct& recorded = constants->As<GFX::SendPushConstantsCommand>()->_fastData;
-                        CHECK( recorded.data[0]._vec[0].x == ( gaussian ? 0.f : to_F32( draw ) ) );
-                        CHECK( recorded.data[0]._vec[0].w == 7.f );
-                        CHECK( recorded.data[0]._vec[1].x == direction );
-                        CHECK( recorded.data[0]._vec[1].y == to_F32( layers ) );
-                    }
-                }
-            }
+            GFX::CommandBuffer commands;
+            GFX::RecordBlurDrawCommands( commands, pushData );
+            REQUIRE( commands.commands().size() == 2u );
+            auto* constants = commands.commands()[0];
+            REQUIRE( constants->type() == GFX::CommandType::SEND_PUSH_CONSTANTS );
+            REQUIRE( commands.commands()[1]->type() == GFX::CommandType::DRAW_COMMANDS );
+            const PushConstantsStruct& recorded = constants->As<GFX::SendPushConstantsCommand>()->_fastData;
+            CHECK( recorded.data[0]._vec[0].w == 7.f );
+            CHECK( recorded.data[0]._vec[1].x == direction );
+            CHECK( recorded.data[0]._vec[1].z == 1.f );
         }
     }
 

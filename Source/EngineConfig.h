@@ -605,6 +605,9 @@ constexpr U8 MAX_CLIP_DISTANCES = 3u;
 /// Value is capped between [0, GPU_MAX_DISTANCES - MAX_CLIP_DISTANCES)
 constexpr U8 MAX_CULL_DISTANCES = 1u;
 
+/// GFXDevice::blurTarget reaches at most this many texels to each side of a pixel, whatever the content asks for
+constexpr I32 MAX_BLUR_KERNEL_SIZE = 32;
+
 /// How many reflective objects with custom draw pass are we allowed to display on screen at the same time (e.g. Water, mirrors, etc)
 /// SSR and Environment mapping do not count towards this limit. Should probably be removed in the future.
 constexpr U8 MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
