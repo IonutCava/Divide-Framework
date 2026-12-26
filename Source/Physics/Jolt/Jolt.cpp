@@ -2860,6 +2860,7 @@ namespace Divide
             stateOut._appliedSettings = _settings;
 
             stateOut._groundState     = getParent().groundState();
+            stateOut._shapeChangeRejected = getParent().shapeChangeRejected();
 
             PhysicsCharacterContacts& contacts = stateOut._contacts;
             CharacterStateWriter writer(contacts._bytes);
@@ -2921,7 +2922,7 @@ namespace Divide
             }
 
             restoreRequest(state._velocity, requested);
-            publishShapeChangeRejected(!SameCharacterShape(requested, _settings));
+            publishShapeChangeRejected(state._shapeChangeRejected);
             publishAcceptedShape(_settings);
             publishCurrentState(state._velocity);
             writeBack();

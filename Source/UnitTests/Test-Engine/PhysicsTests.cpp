@@ -2019,6 +2019,18 @@ namespace Divide
                 CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
             }
 
+            SECTION("A height that was asked for but not tried yet is not refused after a restore")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                ApplyCommand(rig.controller(), { ._crouch = true });
+
+                PhysicsCharacterState waiting{};
+                REQUIRE(rig.controller().saveState(waiting));
+                REQUIRE(rig.controller().restoreState(waiting));
+                CHECK_FALSE(rig.controller().shapeChangeRejected());
+                CHECK(rig.controller().applySettings());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
             SECTION("Giving up a refused stand-up after a restore clears the refusal")
             {
                 PhysicsCharacterSettings crouched{};

@@ -42,6 +42,7 @@ struct PhysicsCharacterState
     PhysicsCharacterSettings _settings{};
     PhysicsCharacterSettings _appliedSettings{}; // its shape differs from _settings while a resize is blocked
     CharacterGroundState _groundState = CharacterGroundState::IN_AIR;
+    bool _shapeChangeRejected = false;
 
     /// Whether it carries contacts. Restoring it in the physics world that saved it then continues exactly as the character
     /// would have.
