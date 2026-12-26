@@ -168,11 +168,11 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     const U32 item = ImGui::GetID(fieldName.c_str());
     if constexpr(isSlider)
     {
-        ret = ImGui::DragScalar( fieldName.c_str(), data_type, &value, 0.1f, &minValue, &maxValue, format, readOnly ? ImGuiSliderFlags_NoInput : 0u ) || ret;
+        ret = Util::DragScalar( fieldName.c_str(), data_type, &value, 0.1f, &minValue, &maxValue, format, readOnly ? ImGuiSliderFlags_NoInput : 0u ) || ret;
     }
     else
     {
-        ret = ImGui::InputScalar( fieldName.c_str(), data_type, &value, step_ptr, step_fast_ptr, format, flags) || ret;
+        ret = Util::InputScalar( fieldName.c_str(), data_type, &value, step_ptr, step_fast_ptr, format, flags) || ret;
     }
 
     const bool wasActivated = ImGui::IsItemActivated();
@@ -484,7 +484,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
     {
         const string rowName = Util::StringFormat("##{}_{}", label, row);
         const U32 item = ImGui::GetID(rowName.c_str());
-        ret = ImGui::InputScalarN(rowName.c_str(), data_type, (void*)mat._vec[row]._v, num_rows, step, step_fast, parsedFormat, flags) || ret;
+        ret = Util::InputScalarN(rowName.c_str(), data_type, (void*)mat._vec[row]._v, num_rows, step, step_fast, parsedFormat, flags) || ret;
         if (ImGui::IsItemActivated()) edit.activatedItem = item;
         if (ImGui::IsItemDeactivated()) edit.deactivatedItem = item;
         edit.wasDeactivatedAfterEdit = ImGui::IsItemDeactivatedAfterEdit() || edit.wasDeactivatedAfterEdit;

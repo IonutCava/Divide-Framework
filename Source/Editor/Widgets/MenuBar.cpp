@@ -260,7 +260,7 @@ namespace Divide
                     static char buf[256];
                     ImGui::Text( "This will automatically load the newly created scene!\nWARNING: All unsaved changes will be lost!" );
                     ImGui::Text( "New Scene Name:" ); ImGui::SameLine();
-                    if ( ImGui::InputText( "##New Scene Name:", &buf[0], 254 ) )
+                    if ( Util::InputText( "##New Scene Name:", &buf[0], 254 ) )
                     {
 
                     }
@@ -306,7 +306,7 @@ namespace Divide
                 {
                     static char buf[256];
                     ImGui::Text( "Target Name:" ); ImGui::SameLine();
-                    if ( ImGui::InputText( "##Target Name:", &buf[0], 254 ) )
+                    if ( Util::InputText( "##Target Name:", &buf[0], 254 ) )
                     {
 
                     }
@@ -552,7 +552,7 @@ namespace Divide
 
                         static char buf[64];
                         ImGui::Text( "Name:" ); ImGui::SameLine();
-                        if ( ImGui::InputText( "##Name:", &buf[0], 61 ) )
+                        if ( Util::InputText( "##Name:", &buf[0], 61 ) )
                         {
                             g_nodeDescriptor._name = buf;
                         }
@@ -560,8 +560,8 @@ namespace Divide
                         switch ( _newPrimitiveType )
                         {
                             case SceneNodeType::TYPE_SPHERE_3D:
-                                ImGui::InputFloat( "Radius", &sphereRadius );
-                                ImGui::InputScalar( "Resolution", ImGuiDataType_U32, &resolution );
+                                Util::InputFloat( "Radius", &sphereRadius );
+                                Util::InputScalar( "Resolution", ImGuiDataType_U32, &resolution );
                                 break;
                             case SceneNodeType::TYPE_BOX_3D:
                                 Util::DrawVec<F32, 3, false>( ImGuiDataType_Float, "Side length", Util::FieldLabels, sides._v, false, false, 0.1f, 0.001f, 10000.f );
@@ -1268,7 +1268,7 @@ namespace Divide
 
         ImGui::SetCursorScreenPos( ImVec2( left + labelSize.x + labelGap, top ) );
         ImGui::SetNextItemWidth( comboWidth );
-        if ( ImGui::BeginCombo( "##UIScale", preview, ImGuiComboFlags_HeightLarge ) )
+        if ( Util::BeginCombo( "##UIScale", preview, ImGuiComboFlags_HeightLarge ) )
         {
             for ( size_t i = 0u; i < EditorUIScale::PRESETS.size(); ++i )
             {

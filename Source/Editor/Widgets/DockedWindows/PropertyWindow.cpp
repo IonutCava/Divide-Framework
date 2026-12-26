@@ -1045,7 +1045,7 @@ namespace Divide
                 std::array<char, 256> value{};
                 eastl::copy_n(previous.begin(), eastl::min(previous.size(), value.size() - 1u), value.begin());
                 ImGui::BeginDisabled(field._readOnly);
-                if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
+                if (Util::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
                 {
                     field.set(Str<256>{value.data()});
                     const Str<256> current = field.get<Str<256>>();
@@ -1082,7 +1082,7 @@ namespace Divide
                     ImGui::PushID( field._name.c_str() );
 
                     const U32 crtMode = field.get<U32>();
-                    ret = ImGui::BeginCombo( "", field.getDisplayName( crtMode ) );
+                    ret = Util::BeginCombo( "", field.getDisplayName( crtMode ) );
                     if ( ret )
                     {
                         for ( U32 n = entryStart; n < entryCount; ++n )
@@ -1589,7 +1589,7 @@ namespace Divide
         {
             const char* crtStageName = TypeUtil::RenderStageToString( currentStagePass._stage );
             const char* crtPassName = TypeUtil::RenderPassTypeToString( currentStagePass._passType );
-            if ( ImGui::BeginCombo( "Stage", crtStageName, ImGuiComboFlags_PopupAlignLeft ) )
+            if ( Util::BeginCombo( "Stage", crtStageName, ImGuiComboFlags_PopupAlignLeft ) )
             {
                 for ( U8 n = 0; n < to_U8( RenderStage::COUNT ); ++n )
                 {
@@ -1607,7 +1607,7 @@ namespace Divide
                 }
                 ImGui::EndCombo();
             }
-            if ( ImGui::BeginCombo( "PassType", crtPassName, ImGuiComboFlags_PopupAlignLeft ) )
+            if ( Util::BeginCombo( "PassType", crtPassName, ImGuiComboFlags_PopupAlignLeft ) )
             {
                 for ( U8 n = 0; n < to_U8( RenderPassType::COUNT ); ++n )
                 {
@@ -1628,14 +1628,14 @@ namespace Divide
 
             {
                 constexpr U8 min = 0u, max = to_U8( RenderStagePass::VariantType::COUNT ) - 1u;
-                ImGui::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
+                Util::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
             {
                 constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT ) - 1u;
-                ImGui::SliderScalar( "Pass", ImGuiDataType_U8, &currentStagePass._pass, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
+                Util::SliderScalar( "Pass", ImGuiDataType_U8, &currentStagePass._pass, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
 
-            ImGui::InputScalar( "Index", ImGuiDataType_U16, &currentStagePass._index, nullptr, nullptr, (hex ? "%08X" : nullptr), (hex ? ImGuiInputTextFlags_CharsHexadecimal : 0u) );
+            Util::InputScalar( "Index", ImGuiDataType_U16, &currentStagePass._index, nullptr, nullptr, (hex ? "%08X" : nullptr), (hex ? ImGuiInputTextFlags_CharsHexadecimal : 0u) );
         }
 
         RenderStateBlock stateBlock{};
@@ -1835,7 +1835,7 @@ namespace Divide
 
                 static UndoEntry<I32> cullUndo = {};
                 const char* crtMode = TypeUtil::CullModeToString( cMode );
-                if ( ImGui::BeginCombo( "Cull Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Cull Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( CullMode::COUNT ); ++n )
                     {
@@ -1868,7 +1868,7 @@ namespace Divide
                 static UndoEntry<I32> fillUndo = {};
                 FillMode fMode = stateBlock._fillMode;
                 const char* crtMode = TypeUtil::FillModeToString( fMode );
-                if ( ImGui::BeginCombo( "Fill Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Fill Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( FillMode::COUNT ); ++n )
                     {
@@ -1900,7 +1900,7 @@ namespace Divide
 
             U32 stencilReadMask = stateBlock._stencilMask;
             U32 stencilWriteMask = stateBlock._stencilWriteMask;
-            if ( ImGui::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilMask, stencilReadMask, "Stencil mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilMask ), undoOwnerGUID );
@@ -1909,7 +1909,7 @@ namespace Divide
                 changed = true;
             }
 
-            if ( ImGui::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilWriteMask, stencilWriteMask, "Stencil write mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilWriteMask ), undoOwnerGUID );
@@ -1920,7 +1920,7 @@ namespace Divide
             {
                 static UndoEntry<I32> depthUndo = {};
                 const char* crtMode = TypeUtil::ComparisonFunctionToString( stateBlock._zFunc );
-                if ( ImGui::BeginCombo( "Depth function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Depth function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ComparisonFunction::COUNT ); ++n )
                     {
@@ -1957,7 +1957,7 @@ namespace Divide
             StencilOperation sPassOp = stateBlock._stencilPassOp;
             ComparisonFunction sFunc = stateBlock._stencilFunc;
 
-            if ( ImGui::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilRef, stencilRef, "Stencil reference mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilRef ), undoOwnerGUID );
@@ -1967,7 +1967,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sFailOp );
-                if ( ImGui::BeginCombo( "Stencil fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -1998,7 +1998,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sZFailOp );
-                if ( ImGui::BeginCombo( "Stencil depth fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil depth fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -2029,7 +2029,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sPassOp );
-                if ( ImGui::BeginCombo( "Stencil pass op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil pass op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -2061,7 +2061,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::ComparisonFunctionToString( sFunc );
-                if ( ImGui::BeginCombo( "Stencil function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ComparisonFunction::COUNT ); ++n )
                     {
@@ -2172,7 +2172,7 @@ namespace Divide
             {
                 static UndoEntry<I32> modeUndo = {};
                 ImGui::PushItemWidth( 250 );
-                if ( ImGui::BeginCombo( "[Shading Mode]", crtModeName, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "[Shading Mode]", crtModeName, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ShadingMode::COUNT ); ++n )
                     {
@@ -2798,7 +2798,7 @@ namespace Divide
                     }
                     const TextureOperation crtOp = material->getTextureInfo( targetTex )._operation;
                     ImGui::Text( names[i] );
-                    if ( ImGui::BeginCombo( "", TypeUtil::TextureOperationToString( crtOp ), ImGuiComboFlags_PopupAlignLeft ) )
+                    if ( Util::BeginCombo( "", TypeUtil::TextureOperationToString( crtOp ), ImGuiComboFlags_PopupAlignLeft ) )
                     {
                         for ( U8 n = 0; n < to_U8( TextureOperation::COUNT ); ++n )
                         {
@@ -3055,7 +3055,7 @@ namespace Divide
             {
                 static UndoEntry<I32> reflectUndo = {};
                 const char* crtMode = TypeUtil::ReflectorTypeToString(reflectorType);
-                if (ImGui::BeginCombo("Reflection Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
+                if (Util::BeginCombo("Reflection Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
                 {
                     for (U8 n = 0; n < to_U8(ReflectorType::COUNT); ++n)
                     {
@@ -3094,7 +3094,7 @@ namespace Divide
             {
                 static UndoEntry<I32> refractUndo = {};
                 const char* crtMode = TypeUtil::RefractorTypeToString(refractorType);
-                if (ImGui::BeginCombo("Refraction Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
+                if (Util::BeginCombo("Refraction Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
                 {
                     for (U8 n = 0; n < to_U8(RefractorType::COUNT); ++n)
                     {

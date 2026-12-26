@@ -137,7 +137,7 @@ namespace Divide
             ImGui::Text( ICON_FK_SEARCH ); tooltip = tooltip || ImGui::IsItemHovered();
             ImGui::SameLine();
             ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 0, 0 ) );
-            _filter.Draw( "##Filter", 180 ); tooltip = tooltip || ImGui::IsItemHovered();
+            Util::DrawTextFilter( _filter, "##Filter", 180.f ); tooltip = tooltip || ImGui::IsItemHovered();
             if ( tooltip )
             {
                 ImGui::SetTooltip( "Search/Filter (\"incl,-excl\") (\"error\")" );
@@ -147,7 +147,7 @@ namespace Divide
             ImGui::SameLine();
             ImGui::SetNextItemWidth( 100 );
             U16 logSize = _logEntries;
-            ImGui::InputScalar( "##MaxLogEntries", ImGuiDataType_U16, &logSize, nullptr, nullptr, nullptr );
+            Util::InputScalar( "##MaxLogEntries", ImGuiDataType_U16, &logSize, nullptr, nullptr, nullptr );
             if ( ImGui::IsItemDeactivatedAfterEdit() && logSize != _logEntries)
             {
                 _logEntries = CLAMPED<U16>( logSize, 1u, g_maxLogEntries );
@@ -309,7 +309,7 @@ namespace Divide
         ImGui::Text( "Input:" ); ImGui::SameLine();
         // The input gives way to Auto-scroll, so both stay on the one row the log's height leaves free
         ImGui::SetNextItemWidth( -(autoScrollWidth + style.ItemSpacing.x) );
-        if ( ImGui::InputText( "##Input:",
+        if ( Util::InputText( "##Input:",
                                _inputBuf,
                                IM_ARRAYSIZE( _inputBuf ),
                                ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackHistory,

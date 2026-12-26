@@ -82,7 +82,7 @@ namespace
 
         beginOverride( "Function", settings._function, inherited._function );
         I32 function = to_I32( settings._function.value_or( inherited._function ) );
-        if ( ImGui::Combo( "##sceneFunction", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) ) )
+        if ( Util::Combo( "##sceneFunction", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) ) )
         {
             settings._function = static_cast<ToneMapFunction>( function );
         }
@@ -90,7 +90,16 @@ namespace
 
         beginOverride( "Manual factor", settings._manualExposureFactor, global.manualExposureFactor );
         F32 manual = settings._manualExposureFactor.value_or( global.manualExposureFactor );
-        if ( ImGui::DragFloat( "##sceneManual", &manual, 0.01f, 0.01f, 100.f, "%.3f", ImGuiSliderFlags_AlwaysClamp ) )
+        constexpr F32 MIN_FACTOR = 0.01f;
+        constexpr F32 MAX_FACTOR = 100.f;
+        if ( Util::DragScalar( "##sceneManual",                 //label
+                               ImGuiDataType_Float,             //dataType
+                               &manual,                         //data
+                               0.01f,                           //speed
+                               &MIN_FACTOR,                     //min
+                               &MAX_FACTOR,                     //max
+                               "%.3f",                          //format
+                               ImGuiSliderFlags_AlwaysClamp ) ) //flags
         {
             settings._manualExposureFactor = manual;
         }
@@ -147,7 +156,7 @@ namespace
 
         ImGui::PushItemWidth(170);
         {
-            if (ImGui::SliderFloat("##hidelabel", &edgeThreshold, 0.01f, 1.0f))
+            if (Util::SliderFloat("##hidelabel", &edgeThreshold, 0.01f, 1.0f))
             {
                 batch.edgeDetectionThreshold(edgeThreshold);
             }
@@ -171,7 +180,7 @@ namespace
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
                 // Ctrl+click text entry accepts "nan". No clamp: the shader uses any density above epsilon,
                 // and AlwaysClamp's 0.0001 minimum would raise a typed 0, which turns height fog off.
-                if ( ImGui::SliderFloat( "Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f" )
+                if ( Util::SliderFloat( "Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f" )
                      && std::isfinite( fogDensity ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
@@ -185,12 +194,12 @@ namespace
 
                 F32 fogScatter = activeSceneState->renderState().fogDetails()._colourSunScatter.a;
                 // Ctrl+click text entry accepts "nan", which AlwaysClamp passes through unchanged.
-                if ( ImGui::SliderFloat( "Fog Scatter",    //label
-                                         &fogScatter,      //v
-                                         0.f,              //v_min
-                                         1.f,              //v_max
-                                         "%.6f",           //format
-                                         SCATTER_FLAGS )   //flags
+                if ( Util::SliderFloat( "Fog Scatter",    //label
+                                        &fogScatter,      //value
+                                        0.f,              //min
+                                        1.f,              //max
+                                        "%.6f",           //format
+                                        SCATTER_FLAGS )   //flags
                      && std::isfinite( fogScatter ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
@@ -243,7 +252,7 @@ namespace
                 ImGui::AlignTextToFramePadding();
                 ImGui::Text("Quality level: "); ImGui::SameLine();
                 ImGui::PushID("quality_level_slider");
-                if (ImGui::SliderInt("##hidelabel", &level, 0, to_I32(PostAAPreRenderOperator::MaxQualityLevel(aaOp.useSMAA()))))
+                if (Util::SliderInt("##hidelabel", &level, 0, to_I32(PostAAPreRenderOperator::MaxQualityLevel(aaOp.useSMAA()))))
                 {
                     aaOp.postAAQualityLevel(to_U8(level));
                 }
@@ -286,19 +295,19 @@ namespace
             {
                 ssaoOp.genHalfRes(halfRes);
             }
-            if (ImGui::SliderFloat("Radius", &radius, 0.01f, 50.0f))
+            if (Util::SliderFloat("Radius", &radius, 0.01f, 50.0f))
             {
                 ssaoOp.radius(radius);
             }
-            if (ImGui::SliderFloat("Power", &power, 1.0f, 10.0f))
+            if (Util::SliderFloat("Power", &power, 1.0f, 10.0f))
             {
                 ssaoOp.power(power);
             }
-            if (ImGui::SliderFloat("Bias", &bias, 0.001f, 0.99f))
+            if (Util::SliderFloat("Bias", &bias, 0.001f, 0.99f))
             {
                 ssaoOp.bias(bias);
             }
-            if (ImGui::SliderFloat("Max Range (%)", &range, 0.001f, 100.f))
+            if (Util::SliderFloat("Max Range (%)", &range, 0.001f, 100.f))
             {
                 ssaoOp.maxRange(range * 0.01f);
             }
@@ -306,7 +315,7 @@ namespace
             {
                 ImGui::SetTooltip("100% - Far plane");
             }
-            if (ImGui::SliderFloat("Fade Start (%)", &fade, 0.001f, 100.f))
+            if (Util::SliderFloat("Fade Start (%)", &fade, 0.001f, 100.f))
             {
                 ssaoOp.fadeStart(fade * 0.01f);
             }
@@ -324,17 +333,17 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32 blurThreshold = ssaoOp.blurThreshold();
-            if (ImGui::SliderFloat("Blur threshold", &blurThreshold, 0.001f, 0.999f))
+            if (Util::SliderFloat("Blur threshold", &blurThreshold, 0.001f, 0.999f))
             {
                 ssaoOp.blurThreshold(blurThreshold);
             }
             F32 blurSharpness = ssaoOp.blurSharpness();
-            if (ImGui::SliderFloat("Blur sharpness", &blurSharpness, 0.001f, 128.0f))
+            if (Util::SliderFloat("Blur sharpness", &blurSharpness, 0.001f, 128.0f))
             {
                 ssaoOp.blurSharpness(blurSharpness);
             }
             I32 kernelSize = ssaoOp.blurKernelSize();
-            if (ImGui::SliderInt("Blur kernel size", &kernelSize, 0, 16))
+            if (Util::SliderInt("Blur kernel size", &kernelSize, 0, 16))
             {
                 ssaoOp.blurKernelSize(kernelSize);
             }
@@ -366,35 +375,35 @@ namespace
             U8&  binarySearchIterations = params.binarySearchIterations;
 
             bool dirty = false;
-            if (ImGui::SliderFloat("Max Distance", &maxDistance, 0.01f, 5000.0f))
+            if (Util::SliderFloat("Max Distance", &maxDistance, 0.01f, 5000.0f))
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Jitter Amount", &jitterAmount, 0.01f, 10.0f))
+            if (Util::SliderFloat("Jitter Amount", &jitterAmount, 0.01f, 10.0f))
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Stride", &stride, 1.0f, maxSteps))
+            if (Util::SliderFloat("Stride", &stride, 1.0f, maxSteps))
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Z Thickness", &zThickness, 0.01f, 10.0f))
+            if (Util::SliderFloat("Z Thickness", &zThickness, 0.01f, 10.0f))
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Strode Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
+            if (Util::SliderFloat("Strode Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Screen Edge Fade Start", &screenEdgeFadeStart, 0.01f, 1.0f))
+            if (Util::SliderFloat("Screen Edge Fade Start", &screenEdgeFadeStart, 0.01f, 1.0f))
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Eye fade start", &eyeFadeStart, 0.01f, 1.0f))
+            if (Util::SliderFloat("Eye fade start", &eyeFadeStart, 0.01f, 1.0f))
             {
                 dirty = true;
             }
-            if (ImGui::SliderFloat("Eye fade end", &eyeFadeEnd, eyeFadeStart, 1.0f))
+            if (Util::SliderFloat("Eye fade end", &eyeFadeEnd, eyeFadeStart, 1.0f))
             {
                 dirty = true;
             }
@@ -402,13 +411,13 @@ namespace
             constexpr U16 stepsMin = 1u; 
             constexpr U16 stepsMax = 1 << 15;
 
-            if (ImGui::SliderScalar("Max Steps", ImGuiDataType_U16, &maxSteps, &stepsMin, &stepsMax))
+            if (Util::SliderScalar("Max Steps", ImGuiDataType_U16, &maxSteps, &stepsMin, &stepsMax))
             {
                 dirty = true;
             } 
             constexpr U8 iterMin = 1u;
             constexpr U8 iterMax = 1 << 7;
-            if (ImGui::SliderScalar("Binary Search Iterations", ImGuiDataType_U8, &binarySearchIterations, &iterMin, &iterMax))
+            if (Util::SliderScalar("Binary Search Iterations", ImGuiDataType_U8, &binarySearchIterations, &iterMin, &iterMax))
             {
                 dirty = true;
             }
@@ -431,14 +440,14 @@ namespace
 
             ImGui::PushID("VolumetricScattering");
             bool dirty = false;
-            dirty = ImGui::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
-            dirty = ImGui::SliderFloat("Intensity", &params.intensity, 0.f, 10.f) || dirty;
-            dirty = ImGui::SliderFloat("Max Distance", &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f) || dirty;
-            dirty = ImGui::SliderScalar("Samples", ImGuiDataType_U8, &params.sampleCount, &VolumetricScattering::MIN_SAMPLE_COUNT, &VolumetricScattering::MAX_SAMPLE_COUNT) || dirty;
+            dirty = Util::SliderFloat("Anisotropy (g)", &params.anisotropy, -VolumetricScattering::MAX_ANISOTROPY, VolumetricScattering::MAX_ANISOTROPY) || dirty;
+            dirty = Util::SliderFloat("Intensity", &params.intensity, 0.f, 10.f) || dirty;
+            dirty = Util::SliderFloat("Max Distance", &params.maxDistance, VolumetricScattering::MIN_MAX_DISTANCE, 2000.f) || dirty;
+            dirty = Util::SliderScalar("Samples", ImGuiDataType_U8, &params.sampleCount, &VolumetricScattering::MIN_SAMPLE_COUNT, &VolumetricScattering::MAX_SAMPLE_COUNT) || dirty;
 
             constexpr const char* resolutionLabels[] = { "Full", "Half", "Quarter" };
             I32 resolutionIndex = params.resolutionScale <= 1u ? 0 : params.resolutionScale <= 2u ? 1 : 2;
-            if (ImGui::Combo("Resolution", &resolutionIndex, resolutionLabels, 3))
+            if (Util::Combo("Resolution", &resolutionIndex, resolutionLabels, 3))
             {
                 params.resolutionScale = to_U8(1u << resolutionIndex);
                 dirty = true;
@@ -463,14 +472,14 @@ namespace
            
             bool dirty = false;
             F32& focalLength = params.focalLength;
-            if (ImGui::SliderFloat("Focal Length (mm)", &focalLength, 0.0f, 100.0f))
+            if (Util::SliderFloat("Focal Length (mm)", &focalLength, 0.0f, 100.0f))
             {
                 dirty = true;
             }
 
             I32 crtStop = to_I32(TypeUtil::StringToFStops(params.fStop));
             const char* crtStopName = params.fStop.c_str();
-            if (ImGui::SliderInt("FStop", &crtStop, 0, to_base(FStops::COUNT) - 1, crtStopName))
+            if (Util::SliderInt("FStop", &crtStop, 0, to_base(FStops::COUNT) - 1, crtStopName))
             {
                 params.fStop = TypeUtil::FStopsToString(static_cast<FStops>(crtStop));
                 dirty = true;
@@ -487,12 +496,12 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32& focalDepth = params.focalDepth;
-            if (ImGui::SliderFloat("Focal Depth (m)", &focalDepth, 0.0f, 100.0f))
+            if (Util::SliderFloat("Focal Depth (m)", &focalDepth, 0.0f, 100.0f))
             {
                 dirty = true;
             }
             float2& focalPosition = params.focalPoint;
-            if (ImGui::SliderFloat2("Focal Position", focalPosition._v, 0.0f, 1.0f))
+            if (Util::SliderFloat2("Focal Position", focalPosition._v, 0.0f, 1.0f))
             {
                 dirty = true;
             }
@@ -515,22 +524,22 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32& ndofstart = params.ndofstart;
-            if (ImGui::SliderFloat("Near dof blur start", &ndofstart, 0.0f, 100.0f))
+            if (Util::SliderFloat("Near dof blur start", &ndofstart, 0.0f, 100.0f))
             {
                 dirty = true;
             }
             F32& ndofdist = params.ndofdist;
-            if (ImGui::SliderFloat("Near dof blur falloff distance", &ndofdist, 0.0f, 100.0f))
+            if (Util::SliderFloat("Near dof blur falloff distance", &ndofdist, 0.0f, 100.0f))
             {
                 dirty = true;
             }
             F32& fdofstart = params.fdofstart;
-            if (ImGui::SliderFloat("Far dof blur start", &fdofstart, 0.0f, 100.0f))
+            if (Util::SliderFloat("Far dof blur start", &fdofstart, 0.0f, 100.0f))
             {
                 dirty = true;
             }
             F32& fdofdist = params.fdofdist;
-            if (ImGui::SliderFloat("Far dof blur falloff distance", &fdofdist, 0.0f, 100.0f))
+            if (Util::SliderFloat("Far dof blur falloff distance", &fdofdist, 0.0f, 100.0f))
             {
                 dirty = true;
             }
@@ -548,12 +557,12 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32& vignout = params.vignout;
-            if (ImGui::SliderFloat("Vignetting outer border", &vignout, 0.0f, 100.0f))
+            if (Util::SliderFloat("Vignetting outer border", &vignout, 0.0f, 100.0f))
             {
                 dirty = true;
             }
             F32& vignin = params.vignin;
-            if (ImGui::SliderFloat("Vignetting inner border", &vignin, 0.0f, 100.0f))
+            if (Util::SliderFloat("Vignetting inner border", &vignin, 0.0f, 100.0f))
             {
                 dirty = true;
             }
@@ -587,12 +596,12 @@ namespace
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_BLOOM);
             BloomPreRenderOperator& bloomOp = static_cast<BloomPreRenderOperator&>(*op);
             F32 radius = bloomOp.filterRadius();
-            if (ImGui::SliderFloat("Filter Radius", &radius, 0.001f, 0.999f))
+            if (Util::SliderFloat("Filter Radius", &radius, 0.001f, 0.999f))
             {
                 bloomOp.filterRadius(radius);
             } 
             F32 strength = bloomOp.strength();
-            if (ImGui::SliderFloat("Strength", &strength, 0.001f, 0.999f))
+            if (Util::SliderFloat("Strength", &strength, 0.001f, 0.999f))
             {
                 bloomOp.strength(strength);
             }
@@ -606,12 +615,12 @@ namespace
                 ImGui::BeginDisabled();
             }
             F32 threshold = bloomOp.threshold();
-            if (ImGui::SliderFloat("Threshold", &threshold, 0.001f, 15.f))
+            if (Util::SliderFloat("Threshold", &threshold, 0.001f, 15.f))
             {
                 bloomOp.threshold(threshold);
             }
             F32 knee = bloomOp.knee();
-            if (ImGui::SliderFloat("Knee", &knee, 0.001f, 1.f))
+            if (Util::SliderFloat("Knee", &knee, 0.001f, 1.f))
             {
                 bloomOp.knee(knee);
             }
@@ -627,28 +636,28 @@ namespace
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_GOD_RAYS);
             GodRaysPreRenderOperator& godRaysOp = static_cast<GodRaysPreRenderOperator&>(*op);
             F32 density = godRaysOp.density();
-            if (ImGui::SliderFloat("Density", &density, 0.01f, 1.f))
+            if (Util::SliderFloat("Density", &density, 0.01f, 1.f))
             {
                 godRaysOp.density(density);
             }
             F32 decay = godRaysOp.decay();
-            if (ImGui::SliderFloat("Decay", &decay, 0.5f, 1.f))
+            if (Util::SliderFloat("Decay", &decay, 0.5f, 1.f))
             {
                 godRaysOp.decay(decay);
             }
             F32 weight = godRaysOp.weight();
-            if (ImGui::SliderFloat("Weight", &weight, 0.01f, 1.f))
+            if (Util::SliderFloat("Weight", &weight, 0.01f, 1.f))
             {
                 godRaysOp.weight(weight);
             }
             F32 exposure = godRaysOp.exposure();
-            if (ImGui::SliderFloat("Exposure", &exposure, 0.01f, 1.f))
+            if (Util::SliderFloat("Exposure", &exposure, 0.01f, 1.f))
             {
                 godRaysOp.exposure(exposure);
             }
             U8 samples = godRaysOp.sampleCount();
             constexpr U8 minSamples = 8u, maxSamples = 128u;
-            if (ImGui::SliderScalar("Sample Count", ImGuiDataType_U8, &samples, &minSamples, &maxSamples))
+            if (Util::SliderScalar("Sample Count", ImGuiDataType_U8, &samples, &minSamples, &maxSamples))
             {
                 godRaysOp.sampleCount(samples);
             }
@@ -660,13 +669,13 @@ namespace
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_MOTION_BLUR);
             MotionBlurPreRenderOperator& blurOP = static_cast<MotionBlurPreRenderOperator&>(*op);
             F32& velocity = _context.config().rendering.postFX.motionBlur.velocityScale;
-            if (ImGui::SliderFloat("Veclocity Scale", &velocity, 0.01f, 3.0f))
+            if (Util::SliderFloat("Veclocity Scale", &velocity, 0.01f, 3.0f))
             {
                 blurOP.parametersChanged();
                 _context.config().changed(true);
             }
             U8 samples = blurOP.maxSamples(); constexpr U8 min = 1u, max = 16u;
-            if (ImGui::SliderScalar("Max Samples", ImGuiDataType_U8, &samples, &min, &max))
+            if (Util::SliderScalar("Max Samples", ImGuiDataType_U8, &samples, &min, &max))
             {
                 blurOP.maxSamples(samples);
             }
@@ -688,16 +697,16 @@ namespace
             {
                 auto& global = _context.config().rendering.postFX.toneMap;
                 I32 function = to_I32( ResolveToneMap( _context.config(), {} )._function );
-                bool dirty = ImGui::Combo( "Function", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) );
+                bool dirty = Util::Combo( "Function", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) );
                 if ( dirty )
                 {
                     global.mappingFunction = Names::toneMapFunctions[function];
                 }
-                dirty |= ImGui::SliderFloat( "Manual exposure", &global.manualExposureFactor, 0.01f, 100.f );
+                dirty |= Util::SliderFloat( "Manual exposure", &global.manualExposureFactor, 0.01f, 100.f );
                 dirty |= ImGui::Checkbox( "Adaptive exposure", &global.adaptive );
-                dirty |= ImGui::SliderFloat( "Min Log Luminance", &global.minLogLuminance, -16.f, 0.f );
-                dirty |= ImGui::SliderFloat( "Max Log Luminance", &global.maxLogLuminance, 0.f, 16.f );
-                dirty |= ImGui::SliderFloat( "Tau", &global.tau, 0.1f, 2.f );
+                dirty |= Util::SliderFloat( "Min Log Luminance", &global.minLogLuminance, -16.f, 0.f );
+                dirty |= Util::SliderFloat( "Max Log Luminance", &global.maxLogLuminance, 0.f, 16.f );
+                dirty |= Util::SliderFloat( "Tau", &global.tau, 0.1f, 2.f );
                 if ( dirty )
                 {
                     _context.config().changed( true );
