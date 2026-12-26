@@ -1434,6 +1434,7 @@ namespace Divide
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "display.glsl";
             fragModule._defines.emplace_back( "convertToSRGB uint(PushData0[0].x)" );
+            fragModule._defines.emplace_back( "isUserInterface uint(PushData0[0].y)" );
 
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.push_back( vertModule );
@@ -1452,7 +1453,8 @@ namespace Divide
 
                 BlendingSettings& blendState = pipelineDescriptor._blendStates._settings[0];
                 blendState.enabled( true );
-                blendState.blendSrc( BlendProperty::SRC_ALPHA );
+                // For render targets that start out transparent: blending into one leaves its colour multiplied by its alpha
+                blendState.blendSrc( BlendProperty::ONE );
                 blendState.blendDest( BlendProperty::INV_SRC_ALPHA );
                 blendState.blendOp( BlendOperation::ADD );
                 _drawFSTexturePipelineBlendCmd._pipeline = newPipeline( pipelineDescriptor );
@@ -3241,11 +3243,11 @@ namespace Divide
 #pragma endregion
 
 #pragma region Drawing functions
-    void GFXDevice::drawTextureInViewport( const ImageView& texture, const SamplerDescriptor sampler, const Rect<I32>& viewport, const bool convertToSrgb, const bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut )
+    void GFXDevice::drawTextureInViewport( const ImageView& texture, const SamplerDescriptor sampler, const Rect<I32>& viewport, const bool convertToSrgb, const bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut )
     {
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Draw Texture In Viewport";
         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
-        GFX::EnqueueCommand( bufferInOut, drawToDepthOnly ? _drawFSDepthPipelineCmd : drawBlend ? _drawFSTexturePipelineBlendCmd : _drawFSTexturePipelineCmd );
+        GFX::EnqueueCommand( bufferInOut, drawToDepthOnly ? _drawFSDepthPipelineCmd : isUserInterface ? _drawFSTexturePipelineBlendCmd : _drawFSTexturePipelineCmd );
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
         DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
@@ -3255,7 +3257,9 @@ namespace Divide
 
         if ( !drawToDepthOnly )
         {
-            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0].x = convertToSrgb ? 1.f : 0.f;
+            auto& settings = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0];
+            settings.x = convertToSrgb ? 1.f : 0.f;
+            settings.y = isUserInterface ? 1.f : 0.f;
         }
 
         GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
