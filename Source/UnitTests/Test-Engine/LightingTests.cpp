@@ -14,6 +14,7 @@
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
 #include "Rendering/Lighting/Headers/SpotLightGeometry.h"
@@ -1555,6 +1556,98 @@ namespace Divide
         CHECK_FALSE(inside(0.f, 0.f, 0.f, -1.f));
         CHECK_FALSE(inside(nan, 0.5f, 0.5f, 1.f));
         CHECK_FALSE(inside(0.5f, 0.5f, 0.5f, nan));
+    }
+
+    TEST_CASE( "Moved shadow casters added by many threads all arrive once", "[lighting][shadows][threading]" )
+    {
+        constexpr U32 THREAD_COUNT       = 8u;
+        constexpr U32 CASTERS_PER_THREAD = 500u;
+        constexpr U32 CASTER_COUNT       = THREAD_COUNT * CASTERS_PER_THREAD;
+
+        MovedShadowCasters moved{};
+
+        // The second fill reuses the storage of the first one
+        for ( U32 fill = 0u; fill < 2u; ++fill )
+        {
+            moved.beginFill( CASTER_COUNT );
+            CHECK( moved.casters().empty() );
+            {
+                std::array<std::thread, THREAD_COUNT> threads;
+                for ( U32 thread = 0u; thread < THREAD_COUNT; ++thread )
+                {
+                    threads[thread] = std::thread( [&moved, thread]()
+                    {
+                        for ( U32 i = 0u; i < CASTERS_PER_THREAD; ++i )
+                        {
+                            const U32 id = thread * CASTERS_PER_THREAD + i;
+                            moved.add(
+                            {
+                                ._volume           = BoundingSphere{ float3{ to_F32( id ), 0.f, 0.f }, 1.f },
+                                ._isStatic         = id % 2u == 0u,
+                                ._poseInterpolates = id % 3u == 0u
+                            } );
+                        }
+                    } );
+                }
+                for ( std::thread& thread : threads )
+                {
+                    thread.join();
+                }
+            }
+
+            REQUIRE( moved.casters().size() == CASTER_COUNT );
+
+            vector<U32> arrivals( CASTER_COUNT, 0u );
+            for ( const MovedShadowCaster& caster : moved.casters() )
+            {
+                const U32 id = to_U32( caster._volume._sphere.center.x );
+                REQUIRE( id < CASTER_COUNT );
+                ++arrivals[id];
+                CHECK( caster._isStatic == ( id % 2u == 0u ) );
+                CHECK( caster._poseInterpolates == ( id % 3u == 0u ) );
+            }
+            CHECK( std::ranges::all_of( arrivals, []( const U32 count ) { return count == 1u; } ) );
+        }
+
+        // Fewer casters than before must not bring back old ones
+        moved.beginFill( 1u );
+        CHECK( moved.casters().empty() );
+    }
+
+    TEST_CASE( "Moved shadow casters refresh both the old and the new place", "[lighting][shadows]" )
+    {
+        struct Volume
+        {
+            BoundingSphere _volume;
+            bool _isStatic = false;
+        };
+
+        const BoundingSphere before{ float3{ 1.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere after{ float3{ 2.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere posed{ float3{ 3.f, 0.f, 0.f }, 1.f };
+
+        const std::array<MovedShadowCaster, 2u> casters
+        {
+            MovedShadowCaster{ ._volume = after, ._previousVolume = before, ._isStatic = true },
+            MovedShadowCaster{ ._volume = posed, ._poseInterpolates = true }
+        };
+
+        vector<Volume> pending{};
+        InterpolatingShadowCasters<vector<Volume>> interpolating{};
+        AppendMovedShadowCasters( pending, interpolating, casters );
+
+        REQUIRE( pending.size() == 3u );
+        CHECK( pending[0]._volume._sphere.center.x == 1.f );
+        CHECK( pending[0]._isStatic );
+        CHECK( pending[1]._volume._sphere.center.x == 2.f );
+        CHECK( pending[1]._isStatic );
+        CHECK( pending[2]._volume._sphere.center.x == 3.f );
+        CHECK_FALSE( pending[2]._isStatic );
+
+        // Only the caster whose pose interpolates is queued again for the next frame
+        interpolating.requeue( pending );
+        REQUIRE( pending.size() == 4u );
+        CHECK( pending[3]._volume._sphere.center.x == 3.f );
     }
 
     TEST_CASE("Cluster light budgets always resolve to a valid limit", "[lighting][clusters]")
