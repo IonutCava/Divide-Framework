@@ -34,7 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_GL_MEMORY_MANAGER_H_
 
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
-#include "glRetiredBlocks.h"
+#include "glChunkPool.h"
 
 namespace Divide {
 namespace GLUtil {
@@ -122,16 +122,11 @@ namespace GLMemory{
         [[nodiscard]] FORCE_INLINE GLMemoryType glMemoryType() const noexcept { return _memoryType; }
 
     private:
-        mutable Mutex _chunkAllocatorLock;
+        ChunkPool<Chunk, Block> _chunkPool;
         mutable Mutex _blockAllocatorLock;
-
-        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
-        ChunkAllocator_uptr _chunkAllocator{ nullptr };
-        vector<std::unique_ptr<Chunk>> _chunks;
-
         vector<Block> _blocks;
-        /// Guarded by _chunkAllocatorLock
-        RetiredBlocks<Block> _retiredBlocks;
+        ChunkAllocator_uptr _chunkAllocator{ nullptr };
+        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
     };
 } // namespace GLMemory
 
