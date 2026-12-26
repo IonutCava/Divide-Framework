@@ -751,26 +751,27 @@ exit $LASTEXITCODE
         return $true
     }
 
-    # CMake answers a File API query only when it configures. A query without a newer index is still unanswered.
-    function Test-MetadataReply([string] $BuildDirectory, [string] $Query)
+    function Get-CodeModelPath([string] $BuildDirectory)
     {
         $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
-        if (-not [IO.Directory]::Exists($reply)) { return $false }
-        $asked = [IO.File]::GetLastWriteTimeUtc($Query)
-        return @([IO.Directory]::GetFiles($reply, 'index-*.json') |
-                 Where-Object { [IO.File]::GetLastWriteTimeUtc($_) -ge $asked }).Count -gt 0
+        if (-not [IO.Directory]::Exists($reply)) { return $null }
+        $index = Get-ChildItem -LiteralPath $reply -Filter 'index-*.json' -File |
+                 Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+        if ($null -eq $index) { return $null }
+        $indexData = Get-Content -LiteralPath $index.FullName -Raw | ConvertFrom-Json
+        $codemodel = @($indexData.objects | Where-Object { $_.kind -eq 'codemodel' } | Select-Object -First 1)
+        if ($codemodel.Count -ne 1) { return $null }
+        $path = Join-Path $reply $codemodel[0].jsonFile
+        if (-not [IO.File]::Exists($path)) { return $null }
+        return $path
     }
 
     function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
     {
-        $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
-        $index = Get-ChildItem -LiteralPath $reply -Filter 'index-*.json' -File |
-                 Sort-Object LastWriteTimeUtc | Select-Object -Last 1
-        if ($null -eq $index) { throw 'CMake did not produce File API metadata.' }
-        $indexData = Get-Content -LiteralPath $index.FullName -Raw | ConvertFrom-Json
-        $codemodel = @($indexData.objects | Where-Object { $_.kind -eq 'codemodel' } | Select-Object -First 1)
-        if ($codemodel.Count -ne 1) { throw 'CMake codemodel is missing.' }
-        $model = Get-Content -LiteralPath (Join-Path $reply $codemodel[0].jsonFile) -Raw | ConvertFrom-Json
+        $modelPath = Get-CodeModelPath $BuildDirectory
+        if ($null -eq $modelPath) { throw 'CMake codemodel is missing.' }
+        $reply = Split-Path -Parent $modelPath
+        $model = Get-Content -LiteralPath $modelPath -Raw | ConvertFrom-Json
         $config = @($model.configurations | Where-Object { $_.name -eq $Configuration })
         if ($config.Count -ne 1) { throw "CMake $Configuration configuration is missing or ambiguous." }
         $target = @($config[0].targets | Where-Object { $_.name -eq $Name })
@@ -2736,7 +2737,7 @@ int main(int argc, char** argv)
     )
     if (-not $PreflightOnly)
     {
-        if (-not (Test-MetadataReply $buildDirectory $query) -or -not (Test-InstrumentedConfiguration $buildDirectory))
+        if ($null -eq (Get-CodeModelPath $buildDirectory) -or -not (Test-InstrumentedConfiguration $buildDirectory))
         {
             $buildLines += @(
                 ('cmake --preset ' + $script:ConfigurePreset + ' -DBUILD_TESTING_INTERNAL=ON -DRUN_TESTING_INTERNAL=OFF'),
