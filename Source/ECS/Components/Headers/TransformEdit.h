@@ -34,8 +34,9 @@ namespace Divide
 
         /// The node now has the transform from the scene file
         void onFileRead( U64 fileID ) noexcept;
-        /// The transform was collected for the scene file. The edit stays until onFileWriteEnd tells that the file has it
-        void onFileWriteStart( U64 fileID ) noexcept;
+        /// These values were collected for the scene file, which gets the defaults. They can differ from an edit that a game save
+        /// restored. The edit stays until onFileWriteEnd tells that the file has it
+        void onFileWriteStart( U64 fileID, const TransformValues& values ) noexcept;
         /// writtenFileID is the transform that the node's file has now, or 0 if this node's file was not written. It is another one
         /// than this node's if a node with the same file name was written later. The edit then stays.
         void onFileWriteEnd( U64 writtenFileID ) noexcept;
@@ -58,7 +59,7 @@ namespace Divide
         U64                              _fileID        = 0u;
         U64                              _pendingFileID = 0u;
         std::unique_ptr<TransformValues> _editedValues; ///< Null without an edit
-        bool                             _editedSinceWriteStart = false;
+        bool                             _writesEdit = false; ///< The write that has not ended yet has the edit
     };
 } //namespace Divide
 

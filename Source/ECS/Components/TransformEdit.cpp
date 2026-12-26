@@ -8,6 +8,15 @@
 
 namespace Divide
 {
+    namespace
+    {
+        /// Exact, unlike the comparison operator
+        [[nodiscard]] U64 FileIDOf( const TransformValues& values ) noexcept
+        {
+            return TransformEdit::FileID( values._translation, Angle::to_DEGREES( values._orientation.getEuler() ), values._scale );
+        }
+    }
+
     U64 TransformEdit::FileID( const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale ) noexcept
     {
         const std::array<F32, 9> values
@@ -29,7 +38,7 @@ namespace Divide
         {
             _editedValues = std::make_unique<TransformValues>( values );
         }
-        _editedSinceWriteStart = true;
+        _writesEdit = false;
     }
 
     void TransformEdit::onFileRead( const U64 fileID ) noexcept
@@ -38,10 +47,10 @@ namespace Divide
         _fileID = fileID;
     }
 
-    void TransformEdit::onFileWriteStart( const U64 fileID ) noexcept
+    void TransformEdit::onFileWriteStart( const U64 fileID, const TransformValues& values ) noexcept
     {
         _pendingFileID = fileID;
-        _editedSinceWriteStart = false;
+        _writesEdit = edited() && FileIDOf( *_editedValues ) == FileIDOf( values );
     }
 
     void TransformEdit::onFileWriteEnd( const U64 writtenFileID ) noexcept
@@ -49,12 +58,13 @@ namespace Divide
         if ( writtenFileID != 0u )
         {
             _fileID = writtenFileID;
-            if ( writtenFileID == _pendingFileID && !_editedSinceWriteStart )
+            if ( writtenFileID == _pendingFileID && _writesEdit )
             {
                 _editedValues.reset();
             }
         }
         _pendingFileID = 0u;
+        _writesEdit = false;
     }
 
     void TransformEdit::save( ByteBuffer& outputBuffer ) const

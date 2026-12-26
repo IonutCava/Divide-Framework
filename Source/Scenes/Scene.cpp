@@ -328,7 +328,18 @@ namespace Divide
                                     : TransformValues{};
     }
 
-    bool Scene::authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const
+    AuthoredTransform Scene::authoredTransform( const SceneGraphNode& node ) const
+    {
+        const TransformComponent* transform    = node.get<TransformComponent>();
+        const TransformValues     defaultValue = simulationDefaultTransform( node );
+        const TransformValues*    edit         =
+            transform != nullptr ? Attorney::TransformComponentScene::EditedValues( *transform ) : nullptr;
+        return { ._default = defaultValue, ._edit = edit != nullptr ? *edit : defaultValue };
+    }
+
+    bool Scene::authoredWorldTransform( const SceneGraphNode*                node,
+                                        TransformValues AuthoredTransform::* source,
+                                        TransformValues&                     worldOut ) const
     {
         if ( node == nullptr )
         {
@@ -336,7 +347,7 @@ namespace Divide
         }
 
         TransformValues           parentWorld{};
-        const bool                hasParent = authoredWorldTransform( node->parent(), parentWorld );
+        const bool                hasParent = authoredWorldTransform( node->parent(), source, parentWorld );
         const TransformComponent* transform = node->get<TransformComponent>();
         if ( transform == nullptr )
         {
@@ -344,7 +355,7 @@ namespace Divide
             return hasParent;
         }
 
-        const TransformValues local = simulationDefaultTransform( *node );
+        const TransformValues local = authoredTransform( *node ).*source;
         worldOut = hasParent
                        ? ComposeWorldTransform( local,
                                                 &parentWorld,
@@ -366,29 +377,36 @@ namespace Divide
             return;
         }
 
-        TransformValues oldParentWorld{};
-        TransformValues newParentWorld{};
-        const bool      hasOldParent = authoredWorldTransform( oldParent, oldParentWorld );
-        const bool      hasNewParent = authoredWorldTransform( node.parent(), newParentWorld );
-
-        const auto underNewParent = [transform, hasOldParent, hasNewParent, &oldParentWorld, &newParentWorld]( const TransformValues& local )
+        const auto tryKeepPlace = [this, &node, oldParent, transform]( const TransformValues&               local,
+                                                                       TransformValues AuthoredTransform::* source,
+                                                                       TransformValues&                     localOut ) -> bool
         {
-            TransformValues ret{};
-            const bool keepsPlace = TryReparentTransform( local,
-                                                          hasOldParent ? &oldParentWorld : nullptr,
-                                                          hasNewParent ? &newParentWorld : nullptr,
-                                                          transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
-                                                          ret );
-            return keepsPlace ? ret : Attorney::TransformComponentScene::PendingLocalValues( *transform );
+            TransformValues oldParentWorld{};
+            TransformValues newParentWorld{};
+            const bool      hasOldParent = authoredWorldTransform( oldParent, source, oldParentWorld );
+            const bool      hasNewParent = authoredWorldTransform( node.parent(), source, newParentWorld );
+            return TryReparentTransform( local,
+                                         hasOldParent ? &oldParentWorld : nullptr,
+                                         hasNewParent ? &newParentWorld : nullptr,
+                                         transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                         localOut );
         };
 
+        TransformValues values{};
         if ( _simulationBaseline.active() )
         {
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ), underNewParent( simulationDefaultTransform( node ) ) );
+            if ( !tryKeepPlace( simulationDefaultTransform( node ), &AuthoredTransform::_default, values ) )
+            {
+                values = Attorney::TransformComponentScene::PendingLocalValues( *transform );
+            }
+            rebaseSimulationDefault( node, to_base( TransformType::ALL ), values );
         }
-        if ( const TransformValues* editedValues = Attorney::TransformComponentScene::EditedValues( *transform ) )
+
+        // The live values can be simulated, so they never replace an edit
+        const TransformValues* edit = Attorney::TransformComponentScene::EditedValues( *transform );
+        if ( edit != nullptr && tryKeepPlace( *edit, &AuthoredTransform::_edit, values ) )
         {
-            Attorney::TransformComponentScene::OnEdited( *transform, underNewParent( *editedValues ) );
+            Attorney::TransformComponentScene::OnEdited( *transform, values );
         }
     }
 

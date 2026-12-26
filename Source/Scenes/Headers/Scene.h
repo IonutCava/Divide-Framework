@@ -330,6 +330,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
         void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
 
@@ -461,7 +462,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void               applySimulationReset();
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
-        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
+                                                   TransformValues AuthoredTransform::* source,
+                                                   TransformValues&                     worldOut ) const;
 
     protected:
         Project&         _parent;

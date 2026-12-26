@@ -43,9 +43,14 @@ namespace Divide
                 editor.onNodeTransformEdited( node, to_base( part ) );
             }
 
-            static void OnTransformRestored( const Editor& editor, const SceneGraphNode& node, const TransformType part, const TransformValues& defaultValues )
+            static void OnTransformRestored( const Editor& editor, const SceneGraphNode& node, const TransformType part, const AuthoredTransform& authored )
             {
-                editor.onNodeTransformRestored( node, to_base( part ), defaultValues );
+                editor.onNodeTransformRestored( node, to_base( part ), authored );
+            }
+
+            [[nodiscard]] static AuthoredTransform GetAuthoredTransform( const Editor& editor, const SceneGraphNode& node )
+            {
+                return editor.authoredTransform( node );
             }
         };
     }
@@ -1354,7 +1359,7 @@ namespace Divide
             SECTION( "The edit was undone" )
             {
                 transform.setScale( 1.f );
-                EditorTestAccess::OnTransformRestored( editor, node, TransformType::SCALE, authored );
+                EditorTestAccess::OnTransformRestored( editor, node, TransformType::SCALE, { ._default = authored, ._edit = authored } );
             }
 
             SECTION( "The node got another parent" )
@@ -1427,6 +1432,103 @@ namespace Divide
             TestScene nextScene{ context, project, { "ROOT", 0, false, { { "Crate", 0, false, { { "Lamp" } } } } } };
             nextScene.load( state );
             CHECK( nextScene.state( { 0u, 0u } ) == 4 );
+        } );
+    }
+
+    TEST_CASE( "An edit from the last game save stays in the saved state", "[editor][scene_save][transform_edit]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            TestScene lastScene{ context, project, description };
+            REQUIRE( files.save( lastScene ) );
+            lastScene.edit( lamp, 4 );
+            lastScene.edit( crate, 10 );
+            const ByteBuffer lastState = lastScene.save();
+
+            files.open( scene );
+            files.loadNode( scene, lamp );
+            Editor& editor = context.editor();
+            editor.setSimulationState( SimulationState::PLAYING );
+            editor.setSimulationState( SimulationState::PAUSED );
+            REQUIRE( scene.scene().simulationBaseline().active() );
+            scene.load( lastState );
+            REQUIRE( scene.state( lamp ) == 4 );
+            REQUIRE( scene.state( crate ) == 10 );
+
+            SceneGraphNode& node = scene.node( lamp );
+            TransformComponent& transform = *node.get<TransformComponent>();
+            const auto defaultState = [&scene, &node]() { return to_I32( scene.scene().simulationDefaultTransform( node )._translation.x ); };
+
+            SECTION( "A later edit is undone" )
+            {
+                const AuthoredTransform before = EditorTestAccess::GetAuthoredTransform( editor, node );
+                transform.setPosition( 5.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformEdited( editor, node, TransformType::TRANSLATION );
+                const AuthoredTransform after = EditorTestAccess::GetAuthoredTransform( editor, node );
+                REQUIRE( defaultState() == 5 );
+
+                transform.setPosition( 4.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformRestored( editor, node, TransformType::TRANSLATION, before );
+                CHECK( defaultState() == 0 );
+                TestScene undone{ context, project, description };
+                undone.load( scene.save() );
+                CHECK( undone.state( lamp ) == 4 );
+
+                transform.setPosition( 5.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformRestored( editor, node, TransformType::TRANSLATION, after );
+                CHECK( defaultState() == 5 );
+                TestScene redone{ context, project, description };
+                redone.load( scene.save() );
+                CHECK( redone.state( lamp ) == 5 );
+            }
+
+            SECTION( "The scene file gets the default" )
+            {
+                REQUIRE( files.save( scene ) );
+                const ByteBuffer state = scene.save();
+                TestScene nextScene{ context, project, description };
+                files.loadNode( nextScene, lamp );
+                CHECK( nextScene.state( lamp ) == 0 );
+                nextScene.load( state );
+                CHECK( nextScene.state( lamp ) == 4 );
+            }
+
+            SECTION( "The node gets a parent that was edited too" )
+            {
+                node.setParent( &scene.node( crate ), false, true );
+                CHECK( defaultState() == 0 );
+                TestScene nextScene{ context, project, { "ROOT", 0, false, { { "Crate", 0, false, { { "Lamp" } } } } } };
+                nextScene.load( scene.save() );
+                CHECK( nextScene.state( { 0u } ) == 10 );
+                CHECK( nextScene.state( { 0u, 0u } ) == -6 );
+            }
+
+            SECTION( "The place under the new parent is unknown" )
+            {
+                SceneGraphNode& parent = scene.node( crate );
+                TransformComponent& parentTransform = *parent.get<TransformComponent>();
+                TransformValues flat{};
+                flat._scale.x = 0.f;
+                TransformComponentTestAccess::Edit( parentTransform, flat );
+                // The game has changed both nodes since
+                parentTransform.setScale( 1.f );
+                transform.setPosition( 9.f, 0.f, 0.f );
+
+                node.setParent( &parent, false, true );
+                REQUIRE( node.parent() == &parent );
+                CHECK( EditorTestAccess::GetAuthoredTransform( editor, node )._edit._translation.x == 4.f );
+            }
         } );
     }
 }

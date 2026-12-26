@@ -263,9 +263,9 @@ namespace Attorney
         {
             comp._edit.onFileRead(TransformEdit::FileID(position, orientation, scale));
         }
-        static void onFileWriteStart(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
+        static void onFileWriteStart(TransformComponent& comp, const TransformValues& values, const vec3<Angle::DEGREES_F>& orientation) noexcept
         {
-            comp._edit.onFileWriteStart(TransformEdit::FileID(position, orientation, scale));
+            comp._edit.onFileWriteStart(TransformEdit::FileID(values._translation, orientation, values._scale), values);
         }
         friend class Divide::Editor;
         friend class Divide::EditorComponent;

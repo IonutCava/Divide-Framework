@@ -43,6 +43,14 @@ namespace Divide
                 _edit.onEdited( _values, to_U32( TransformType::ALL ) );
             }
 
+            /// Collects the node for the scene file, placed at x there
+            void startFileWrite( const F32 x )
+            {
+                TransformValues values{};
+                values._translation.x = x;
+                _edit.onFileWriteStart( FileIDAt( x ), values );
+            }
+
             /// Moves the node like physics does
             void moveTo( const F32 x ) { _values._translation.x = x; }
 
@@ -126,7 +134,7 @@ namespace Divide
         Session first{ FILE_X };
         first.editTo( EDITED_X );
         const ByteBuffer stateBeforeWrite = first.save();
-        first._edit.onFileWriteStart( FileIDAt( EDITED_X ) );
+        first.startFileWrite( EDITED_X );
 
         SECTION( "The file has the edit" )
         {
@@ -136,6 +144,13 @@ namespace Divide
 
             // The session ended before it saved its state again
             CHECK( Session{ EDITED_X, stateBeforeWrite }.x() == EDITED_X );
+        }
+
+        SECTION( "The file has the node's default instead" )
+        {
+            first.startFileWrite( FILE_X );
+            first._edit.onFileWriteEnd( first._edit.pendingFileID() );
+            CHECK( Session{ FILE_X, first.save() }.x() == EDITED_X );
         }
 
         SECTION( "The write failed" )
@@ -174,7 +189,7 @@ namespace Divide
 
         Session first{ FILE_X };
         first.editTo( EDITED_X );
-        first._edit.onFileWriteStart( FileIDAt( EDITED_X ) );
+        first.startFileWrite( EDITED_X );
         first._edit.onFileWriteEnd( FileIDAt( OTHER_X ) );
         CHECK( first._edit.edited() );
 

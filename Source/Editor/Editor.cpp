@@ -1146,13 +1146,13 @@ namespace Divide
 
         if ( TransformComponent* transform = node.get<TransformComponent>() )
         {
-            Attorney::TransformComponentEditor::onEdited( *transform, simulationDefaultTransform( node ), partsMask );
+            Attorney::TransformComponentEditor::onEdited( *transform, authoredTransform( node )._default, partsMask );
         }
     }
 
-    void Editor::onNodeTransformRestored( const SceneGraphNode&  node,
-                                          const U32              partsMask,
-                                          const TransformValues& defaultValues ) const
+    void Editor::onNodeTransformRestored( const SceneGraphNode&    node,
+                                          const U32                partsMask,
+                                          const AuthoredTransform& authored ) const
     {
         if ( _simulationState == SimulationState::PLAYING )
         {
@@ -1162,21 +1162,28 @@ namespace Divide
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
-            scene->rebaseSimulationDefault( node, partsMask, defaultValues );
+            scene->rebaseSimulationDefault( node, partsMask, authored._default );
         }
 
         if ( TransformComponent* transform = node.get<TransformComponent>() )
         {
-            Attorney::TransformComponentEditor::onEdited( *transform, simulationDefaultTransform( node ), partsMask );
+            TransformValues edit = authoredTransform( node )._edit;
+            CopyTransformParts( edit, authored._edit, partsMask );
+            Attorney::TransformComponentEditor::onEdited( *transform, edit, partsMask );
         }
     }
 
-    TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
+    AuthoredTransform Editor::authoredTransform( const SceneGraphNode& node ) const
     {
         const Scene* scene = activeSceneOrNull();
-        return scene != nullptr
-                   ? scene->simulationDefaultTransform( node )
-                   : Attorney::TransformComponentEditor::pendingLocalValues( *node.get<TransformComponent>() );
+        if ( scene != nullptr )
+        {
+            return scene->authoredTransform( node );
+        }
+
+        const TransformValues values =
+            Attorney::TransformComponentEditor::pendingLocalValues( *node.get<TransformComponent>() );
+        return { ._default = values, ._edit = values };
     }
 
     U32 Editor::simulationRun() const noexcept

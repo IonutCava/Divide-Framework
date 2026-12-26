@@ -192,7 +192,7 @@ namespace Divide {
                     entry.ensureChild("scale").setAttribute("y", scale.y);
                     entry.ensureChild("scale").setAttribute("z", scale.z);
 
-                    Attorney::TransformComponentEditor::onFileWriteStart(*transform, position, orientationEuler, scale);
+                    Attorney::TransformComponentEditor::onFileWriteStart(*transform, values, orientationEuler);
                 }break;
                 case EditorComponentFieldType::MATERIAL:
                 {
