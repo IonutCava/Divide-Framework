@@ -10,7 +10,7 @@ World AO records which points have static geometry between them and the sky stra
 
 ## Decision
 
-Keep world AO in its own depth-only target with one layer per [level](../../Source/EngineConfig.h). Every level is a top-down depth map centred on the camera with the same resolution and a larger extent than the one before. A lookup uses the finest level that contains the point and hands over to the next level near the border. Beyond the last level a point counts as open.
+Keep world AO in its own depth-only target with one layer per [level](../../Source/EngineConfig.h). Give every local player's view its own target, because players can be far apart. Every level is a top-down depth map centred on the camera with the same resolution and a larger extent than the one before. A lookup uses the finest level that contains the point and hands over to the next level near the border. Beyond the last level a point counts as open.
 
 Store depth and compare it in the [shader](../../Assets/Shaders/glsl/fragmentatoms/shadowMapping.frag). Interpolate the result of the comparison, never the depths. Test a wall at a point a fixed distance off its face, in metres, so that every level gives the same answer for the same wall.
 

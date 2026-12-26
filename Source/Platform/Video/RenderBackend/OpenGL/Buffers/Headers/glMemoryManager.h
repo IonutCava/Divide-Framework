@@ -34,6 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_GL_MEMORY_MANAGER_H_
 
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
+#include "glChunkPool.h"
 
 namespace Divide {
 namespace GLUtil {
@@ -47,7 +48,6 @@ namespace GLMemory{
         COUNT
     };
 
-    void OnFrameEnd(U64 frameCount);
     U32  TotalBufferCount();
 
     struct Block
@@ -113,20 +113,20 @@ namespace GLMemory{
                                      U32 flags,
                                      std::pair<bufferPtr, size_t> initialData,
                                      bool zeroRemainingData);
+        /// A pooled block becomes available again only once `releaseRetired` reports the next end-frame fence as signalled
         void deallocate(Block &block);
         void deallocate();
+        /// `completedFence` counts the end-frame fences that have signalled so far
+        void releaseRetired(U64 completedFence);
 
         [[nodiscard]] FORCE_INLINE GLMemoryType glMemoryType() const noexcept { return _memoryType; }
 
     private:
-        mutable Mutex _chunkAllocatorLock;
+        ChunkPool<Chunk, Block> _chunkPool;
         mutable Mutex _blockAllocatorLock;
-
-        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
-        ChunkAllocator_uptr _chunkAllocator{ nullptr };
-        vector<std::unique_ptr<Chunk>> _chunks;
-
         vector<Block> _blocks;
+        ChunkAllocator_uptr _chunkAllocator{ nullptr };
+        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
     };
 } // namespace GLMemory
 

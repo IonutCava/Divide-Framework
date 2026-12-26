@@ -75,10 +75,8 @@ NodeTransformData fetchInputData()
 
 #if defined(HAS_BONE_INDICE_ATTRIBUTE) 
     const uint boneCount = dvd_BoneCount( nodeData ); 
-    const uint dvd_CurrentAnimationFrame = dvd_AnimationFrame( nodeData );
-    const uint dvd_PreviousAnimationFrame = dvd_CurrentAnimationFrame > 0 ? dvd_CurrentAnimationFrame - 1 : 0;
-    dvd_CurrentAnimationOffset  = (boneCount * dvd_CurrentAnimationFrame); 
-    dvd_PreviousAnimationOffset = (boneCount * dvd_PreviousAnimationFrame);
+    dvd_CurrentAnimationOffset  = boneCount * dvd_AnimationFrame( nodeData );
+    dvd_PreviousAnimationOffset = boneCount * dvd_PrevAnimationFrame( nodeData );
     dvd_BoneIndices = inBoneIndiceData;
 #else //HAS_BONE_INDICE_ATTRIBUTE
     dvd_CurrentAnimationOffset = 0u;
@@ -95,7 +93,6 @@ NodeTransformData fetchInputData()
 vec4 computeData(in NodeTransformData data)
 {
     VAR._LoDLevel  = dvd_LoDLevel(data);
-    VAR._SelectionFlag = dvd_SelectionFlag(data);
     VAR._vertexW   = Transform(dvd_Vertex, data._transform);
     VAR._vertexWV  = dvd_ViewMatrix * VAR._vertexW;
 

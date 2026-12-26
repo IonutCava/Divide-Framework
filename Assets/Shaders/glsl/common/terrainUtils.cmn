@@ -6,6 +6,7 @@
 #if defined(FRAG_SHADER) || defined(TESS_EVAL_SHADER) || defined(GEOM_SHADER)
 // VAR._normalWV is in world-space!!!!
 #define _normalW _normalWV
+#define TERRAIN_SURFACE_NORMAL
 #define USE_CUSTOM_TEXTURE_OMR
 #define HAS_TBN
 #define NO_REFLECTIONS
@@ -29,7 +30,7 @@ uniform vec4 dvd_tessEye;
 #define WORLD_SCALE vec3(WORLD_SCALE_X, WORLD_SCALE_Y, WORLD_SCALE_Z)
 
 #if defined(FRAG_SHADER)
-#define GetBlend(UV) texture(texOpacityMap, UV)
+#define GetBlend(UV) (texture(texOpacityMap, UV) * TerrainChannelMask(int((UV).z)))
 #define GetCaustics(UV) texture(texSpecular, UV)
 #define GetHelpers(UV) texture(texMetalness, UV)
 #endif //FRAG_SHADER

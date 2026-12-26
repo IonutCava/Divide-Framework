@@ -5,7 +5,6 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "ECS/Components/Headers/NetworkingComponent.h"
 
-#include "Platform/File/Headers/FileManagement.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 
 #include <boost/asio/post.hpp>
@@ -48,6 +47,7 @@ namespace Divide::Networking
         catch (std::exception& e)
         {
             Console::errorfn(LOCALE_STR("CLIENT_EXCEPTION"), e.what());
+            _connection.reset();
             return false;
         }
 
@@ -94,6 +94,9 @@ namespace Divide::Networking
         }
 
         _connection.reset();
+        _fileReceiver.reset();
+        _isUnrequestedFileLogged = false;
+        _isReceiveLimitLogged = false;
     }
 
 
@@ -130,10 +133,14 @@ namespace Divide::Networking
             return;
         }
 
-        while (!_messagesIn.empty())
+        // Packets that arrive from now on wait for the next update, so a server that keeps sending cannot hold this one up
+        const size_t messageCount = _messagesIn.count();
+        for (size_t i = 0u; i < messageCount; ++i)
         {
             NetworkPacket msg = _messagesIn.pop_front()._msg;
+            _connection->onPacketTaken();
             receiveMessage(msg);
+            _connection->onPacketHandled(msg);
         }
 
         if (!_heartbeatStarted)
@@ -212,12 +219,20 @@ namespace Divide::Networking
                 D64 timeClient = 0., timeServer = 0.;
                 msg >> timeClient;
                 msg >> timeServer;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_PONG"), timeClient, timeServer);
             } break;
             case OPCodes::SMSG_MSG:
             {
                 U32 srcID{0u};
                 msg >> srcID;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_MSG"), srcID);
             } break;
             case OPCodes::SMSG_ENTITY_UPDATE:
@@ -228,6 +243,10 @@ namespace Divide::Networking
                 msg >> srcID;
                 msg >> targetGUID;
                 msg >> frameCount;
+                if ( msg.isMalformed() )
+                {
+                    break;
+                }
                 Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_ENTITY_UPDATE"), targetGUID, srcID, frameCount);
                 NetworkingComponent* comp = NetworkingComponent::GetReceiver(targetGUID);
                 if ( comp != nullptr )
@@ -238,30 +257,80 @@ namespace Divide::Networking
             } break;
             case OPCodes::SMSG_SEND_FILE:
             {
-                ResourcePath filePath;
-                string fileName;
-                vector<Byte> fileData;
-                bool flag{false};
-
-                msg >> flag;
-                msg >> filePath;
-                msg >> fileName;
-                if ( flag )
-                {
-                    msg >> fileData;
-                    Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_FILE_DATA"), filePath.string(), fileName, fileData.size() );
-                    if (writeFile(filePath, fileName, fileData.data(), fileData.size(), FileType::BINARY) != FileError::NONE)
-                    {
-                        Console::errorfn(LOCALE_STR("CLIENT_FAIL_SAVE_FILE"), filePath.string(), fileName, fileData.size());
-                    }
-                }
-                else
-                {
-                    Console::printfn(LOCALE_STR("CLIENT_ON_RECEIVE_FILE_DATA_ERROR"), filePath.string(), fileName);
-                }
-
+                receiveFile(msg);
             } break;
         };
+    }
+
+    void Client::receiveFile(NetworkPacket& msg)
+    {
+        U32 requestID{ 0u };
+        bool flag{ false };
+        string folder;
+        string fileName;
+        msg >> requestID;
+        msg >> flag;
+        msg >> folder;
+        msg >> fileName;
+        if ( msg.isMalformed() )
+        {
+            return;
+        }
+
+        TransferPath path;
+        const FileTransferError requestError = _fileReceiver.takeRequest( requestID, folder, fileName, path );
+
+        // Everything in the packet is up to the server, so nothing below logs its text: only names that this client asked for
+        if ( requestError != FileTransferError::NONE )
+        {
+            if ( !_isUnrequestedFileLogged )
+            {
+                _isUnrequestedFileLogged = true;
+                Console::errorfn( LOCALE_STR( "CLIENT_UNREQUESTED_FILE" ), Names::fileTransferError[to_base( requestError )] );
+            }
+            return;
+        }
+
+        if ( !flag )
+        {
+            Console::printfn( LOCALE_STR( "CLIENT_ON_RECEIVE_FILE_DATA_ERROR" ), path._folder, path._fileName );
+            return;
+        }
+
+        // The data is stored straight from the packet, so a wrong size from the server never reserves memory or reads past the end
+        FileTransferError storeError = FileTransferError::MALFORMED_REPLY;
+        U32 fileBytes{ 0u };
+        if ( msg.body().bufferSize() >= sizeof( fileBytes ) )
+        {
+            msg >> fileBytes;
+            const ByteBuffer& body = msg.body();
+            if ( body.bufferSize() == fileBytes )
+            {
+                storeError = _fileReceiver.store( path, { body.contents() + body.rpos(), fileBytes } );
+            }
+        }
+
+        if ( storeError == FileTransferError::SESSION_LIMIT_REACHED || storeError == FileTransferError::RECEIVED_FOLDER_FULL )
+        {
+            if ( !_isReceiveLimitLogged )
+            {
+                _isReceiveLimitLogged = true;
+                Console::errorfn( LOCALE_STR( "CLIENT_RECEIVE_LIMIT_REACHED" ), Names::fileTransferError[to_base( storeError )] );
+            }
+            return;
+        }
+
+        if ( storeError != FileTransferError::NONE )
+        {
+            Console::errorfn( LOCALE_STR( "CLIENT_FAIL_SAVE_FILE" ),
+                              path._folder,
+                              path._fileName,
+                              fileBytes,
+                              Names::fileTransferError[to_base( storeError )] );
+            return;
+        }
+
+        Console::printfn( LOCALE_STR( "CLIENT_ON_RECEIVE_FILE_DATA" ), path._folder, path._fileName, fileBytes );
     }
 
     void Client::sendMessage(const NetworkPacket& msg)
@@ -270,11 +339,39 @@ namespace Divide::Networking
         _connection->send(msg);
     }
 
-    void Client::requestFile(const ResourcePath& path, const string& name)
+    bool Client::requestFile(const ResourcePath& path, const string& name)
     {
+        if ( !isConnected() )
+        {
+            return false;
+        }
+
+        // Names the narrow encoding cannot represent are refused, not converted
+        const std::u8string folder = path.fileSystemPath().generic_u8string();
+
+        FileRequest request;
+        const FileTransferError error = _fileReceiver.request( std::string_view{ reinterpret_cast<const char*>( folder.data() ), folder.size() },
+                                                               name,
+                                                               request );
+        if ( error != FileTransferError::NONE )
+        {
+            Console::errorfn( LOCALE_STR( "CLIENT_FAIL_REQUEST_FILE" ), Names::fileTransferError[to_base( error )] );
+            return false;
+        }
+
         NetworkPacket msg{OPCodes::CMSG_REQUEST_FILE};
-        msg << path;
-        msg << name;
+        msg << request._id;
+        msg << _sceneID;
+        msg << request._path._folder;
+        msg << request._path._fileName;
+        _connection->expectFile();
         send(msg);
+        return true;
+    }
+
+    void Client::sceneFolder( const ResourcePath& folder, const U64 sceneID )
+    {
+        _sceneID = sceneID;
+        _fileReceiver.sceneFolder( folder );
     }
 } //namespace Divide::Networking

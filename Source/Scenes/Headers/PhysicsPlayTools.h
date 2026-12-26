@@ -112,6 +112,7 @@ namespace Divide
         void frameStarted();
         void endPlayer(PlayerIndex idx);
         void endAll();
+        void onSimulationReset();
 
         /// Spawned nodes that still exist, including live grenades
         [[nodiscard]] U32 spawnedCount() const noexcept { return _spawnedCount; }

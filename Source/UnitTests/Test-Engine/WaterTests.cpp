@@ -7,6 +7,9 @@
 #include "Environment/Water/Headers/Water.h"
 #include "Scenes/Headers/SceneState.h"
 
+#define SKY_SATURATE(X) WaterTestSaturate((X))
+#include "../../../Assets/Shaders/glsl/common/skyTwilight.cmn"
+
 #define WATER_SATURATE(X) WaterTestSaturate((X))
 #define WATER_SMOOTHSTEP(LO, HI, X) WaterTestSmoothStep((LO), (HI), (X))
 #include "../../../Assets/Shaders/glsl/common/waterComposite.cmn"
@@ -112,18 +115,18 @@ namespace Divide
 
     TEST_CASE( "Water fog and highlights dim continuously from daylight to moonlight", "[water][render_smoke]" )
     {
-        const F32 noon = WATER_NIGHT_WEIGHT( 1.f );
+        const F32 noon = SKY_NIGHT_WEIGHT( 1.f );
         CHECK( WATER_DAYLIGHT( noon ) == 1.f );
         CHECK( WATER_MOONLIGHT( noon ) == 0.f );
 
-        const F32 midnight = WATER_NIGHT_WEIGHT( -1.f );
+        const F32 midnight = SKY_NIGHT_WEIGHT( -1.f );
         CHECK( WATER_DAYLIGHT( midnight ) == 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) > 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) < 0.1f );
 
         // The sky already blends towards day before sunrise. A fully fogged
         // horizon must stay as dark as the rest of the night until sunrise.
-        REQUIRE( WATER_DAYLIGHT( WATER_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
+        REQUIRE( WATER_DAYLIGHT( SKY_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
         CHECK( WATER_FOG_LIGHT( -0.08f ) == WATER_FOG_LIGHT( -1.f ) );
         CHECK( WATER_FOG_LIGHT( 0.f ) == WATER_MOONLIGHT( midnight ) );
         CHECK( WATER_FOG_LIGHT( 0.01f ) > WATER_FOG_LIGHT( 0.f ) );
@@ -366,6 +369,20 @@ namespace Divide
 
         // A wider shore moves the mid-band.
         CHECK( AccumulateUnderwater( { water }, 0.75f, 1.5f ).x == Catch::Approx( 0.5f ).margin( 0.001f ) );
+    }
+
+    TEST_CASE( "Caustics stay under the waterline", "[water][render_smoke]" )
+    {
+        const auto reach = []( const F32 y ) noexcept { return UNDERWATER_CAUSTICS_REACH( 2.f, -3.f, y, UNDERWATER_SHORELINE_WIDTH ); };
+
+        // The wet shoreline band above the surface gets none
+        CHECK( reach( 2.f ) == 0.f );
+        CHECK( reach( 2.f + UNDERWATER_SHORELINE_WIDTH * 0.25f ) == 0.f );
+
+        CHECK( reach( 2.f - UNDERWATER_CAUSTICS_FADE_IN * 0.5f ) == Catch::Approx( 0.5f ).margin( 0.001f ) );
+        CHECK( reach( 2.f - UNDERWATER_CAUSTICS_FADE_IN ) == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( reach( -3.f ) == Catch::Approx( 1.f ).margin( 0.001f ) );
+        CHECK( reach( -3.f - UNDERWATER_SHORELINE_WIDTH ) == Catch::Approx( 0.f ).margin( 0.001f ) );
     }
 
     TEST_CASE( "Underwater blend fades out below the water bottom without a seam", "[water][render_smoke]" )

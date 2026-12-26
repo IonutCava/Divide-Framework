@@ -128,8 +128,12 @@ class Kernel final : public Input::InputAggregatorInterface,
         /// InputConsumerType::COUNT unlocks all input consumers
         void unlockInputFromConsumer(InputConsumerType type);
 
+        /// Pauses or resumes the simulation, through the editor while it is open
+        void togglePause();
+
         PROPERTY_RW(LoopTimingData, timingData);
         PROPERTY_RW(bool, keepAlive, true);
+        PROPERTY_RW(bool, paused, false); // By the pause key; an open editor keeps its own state
         /// Startup selects whether this session can read and write personal settings, saves and screenshots.
         PROPERTY_R( bool, userDataEnabled, false );
         PROPERTY_R(FrameStatus, frameStatus);
@@ -168,6 +172,7 @@ class Kernel final : public Input::InputAggregatorInterface,
         void restoreMainWindowGeometry();
         void hideMainWindowForHandoff() noexcept;
         void revealMainWindowAfterHandoff() noexcept;
+        void applyPause() noexcept;
         void warmupSplashUntilSceneReady();
         [[nodiscard]] ErrorCode loadStartupSceneBehindSplash();
         bool presentLoadingFrame();
@@ -312,6 +317,8 @@ namespace Attorney
         static void scenePresented(Kernel& kernel) noexcept {
             kernel.onSplashScenePresented();
         }
+
+        [[nodiscard]] static bool AcceptIncompleteFrame( Kernel& kernel );
 
         friend class Divide::GFXDevice;
         friend class Divide::RenderPassManager;

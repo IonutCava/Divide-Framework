@@ -105,10 +105,14 @@ class PlatformContext final : private NonCopyable, private NonMovable
         [[nodiscard]] Networking::Client& client() noexcept { return *_client; }
         [[nodiscard]] const Networking::Client& client() const noexcept { return *_client; }
 
-        [[nodiscard]] Networking::Server& server() noexcept { return *_server; }
-        [[nodiscard]] const Networking::Server& server() const noexcept { return *_server; }
+        /// Null in somebody else's game and in a game that started without its port
+        [[nodiscard]] Networking::Server* server() noexcept { return _server.get(); }
+        [[nodiscard]] const Networking::Server* server() const noexcept { return _server.get(); }
 
-        [[nodiscard]] ErrorCode init(const std::string_view serverIPAddress);
+        [[nodiscard]] ErrorCode init(const std::string_view serverIPAddress, bool allowRemoteConnections);
+
+        /// Limits file transfers to the folder of the scene that is now active
+        void onChangeScene(const ResourcePath& sceneFolder, U64 sceneID);
 
         void close();
         void update();

@@ -9,6 +9,7 @@
 namespace Divide
 {
 class CharacterControllerSystem;
+class SceneGraph;
 
 /// Moves its node by collision sweeps. The engine moves and collides; game code owns movement policy and writes velocity()
 /// from the fixed simulation step.
@@ -26,6 +27,9 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
         [[nodiscard]] const PhysicsCharacterSettings& settings() const noexcept { return _settings; }
         /// Applied, sanitized, at the next frame start
         void settings(const PhysicsCharacterSettings& value) noexcept { _settings = value; }
+        /// The settings in effect: the shape the world last accepted, or the requested settings before the first sync.
+        /// Lags settings() until the next frame start, and keeps the previous shape while a resize is rejected.
+        [[nodiscard]] const PhysicsCharacterSettings& appliedSettings() const noexcept { return _hasAcceptedShape ? _acceptedShape : _settings; }
 
         [[nodiscard]] CharacterGroundState groundState() const noexcept { return _groundState; }
         /// On ground or on steep ground
@@ -50,6 +54,15 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
                 comp._submergedFraction = submergedFraction;
                 comp._groundState = groundState;
             }
+            static void ResetPublishedState( CharacterControllerComponent& comp ) noexcept
+            {
+                publishState( comp,                         //comp
+                              VECTOR3_ZERO,                 //velocity
+                              CharacterGroundState::IN_AIR, //groundState
+                              VECTOR3_ZERO,                 //groundNormal
+                              VECTOR3_ZERO,                 //groundVelocity
+                              0.f );                        //submergedFraction
+            }
             static void publishShapeChangeRejected(CharacterControllerComponent& comp, const bool rejected) noexcept
             {
                 comp._shapeChangeRejected = rejected;
@@ -71,6 +84,7 @@ BEGIN_COMPONENT(CharacterController, ComponentType::CHARACTER_CONTROLLER)
             {
                 comp._character.reset(character);
             }
+            friend class Divide::SceneGraph;
             friend class Divide::PhysicsCharacter;
             friend class Divide::CharacterControllerSystem;
         };
