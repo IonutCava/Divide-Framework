@@ -74,6 +74,7 @@ struct ProbeData
     // (w == 1) - enabled
     float4 _positionW = VECTOR4_ZERO;
     float4 _halfExtents = VECTOR4_ZERO;
+    float4 _orientation{ 0.f, 0.f, 0.f, 1.f }; ///< Quaternion
 };
 
 struct FogDetails

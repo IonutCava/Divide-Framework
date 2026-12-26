@@ -534,7 +534,8 @@ namespace Divide
         // always keep transforms open by default for convenience
         const bool fieldAlwaysOpen = comp->componentType() == ComponentType::TRANSFORM || comp->componentType() == ComponentType::COUNT;
 
-        const string fieldNameStr = fieldWasOpen ? Util::StringFormat( "{} ({})", comp->name().c_str(), _lockedComponent._parentSGN->name().c_str() ) : comp->name().c_str();
+        const char* title = comp->componentType() == ComponentType::ENVIRONMENT_PROBE ? "LIGHTING VOLUME" : comp->name().c_str();
+        const string fieldNameStr = fieldWasOpen ? Util::StringFormat( "{} ({})", title, _lockedComponent._parentSGN->name().c_str() ) : title;
         const char* fieldName = fieldNameStr.c_str();
         const U64 fieldHash = _ID( fieldName );
         if ( !isLockedField )
@@ -1135,7 +1136,7 @@ namespace Divide
                 float3 halfExtent = bb.getHalfExtent();
                 float3 bbCenter = bb.getCenter();
                 // Child undo must share the parent owner (component cleanup) and notify
-                // under the parent field name (e.g. probe setBounds via onChangedCbk).
+                // under the parent field name.
                 const auto wireBoundingChild = [&field]( EditorComponentField& child )
                 {
                     child._undoOwnerGUID = field._undoOwnerGUID;
