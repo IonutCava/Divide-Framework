@@ -180,7 +180,7 @@ namespace
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
                 // Ctrl+click text entry accepts "nan". No clamp: the shader uses any density above epsilon,
                 // and AlwaysClamp's 0.0001 minimum would raise a typed 0, which turns height fog off.
-                if ( Util::SliderFloat( "Fog Density B", &fogDensity, 0.0001f, 0.25f, "%.6f" )
+                if ( Util::SliderFloat( "Fog Density", &fogDensity, 0.0001f, 0.25f, "%.6f" )
                      && std::isfinite( fogDensity ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
@@ -669,7 +669,7 @@ namespace
             PreRenderOperator* op = batch.getOperator(FilterType::FILTER_MOTION_BLUR);
             MotionBlurPreRenderOperator& blurOP = static_cast<MotionBlurPreRenderOperator&>(*op);
             F32& velocity = _context.config().rendering.postFX.motionBlur.velocityScale;
-            if (Util::SliderFloat("Veclocity Scale", &velocity, 0.01f, 3.0f))
+            if (Util::SliderFloat("Velocity Scale", &velocity, 0.01f, 3.0f))
             {
                 blurOP.parametersChanged();
                 _context.config().changed(true);

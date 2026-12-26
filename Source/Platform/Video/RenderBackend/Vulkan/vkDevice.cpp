@@ -277,6 +277,7 @@ namespace Divide
                 vkb::PhysicalDeviceSelector(instance)
                         .set_minimum_version( 1, Config::MINIMUM_VULKAN_MINOR_VERSION )
                         .set_surface( targetSurface )
+                        .require_present( true ) // The instance is headless for vk-bootstrap, which turns this off
                         .prefer_gpu_device_type( vkb::PreferredDeviceType::discrete )
                         .set_required_features( vk10features )
                         .set_required_features_11( vk11features )
