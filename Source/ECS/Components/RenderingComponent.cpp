@@ -107,7 +107,35 @@ namespace Divide
 
         _showAxis = renderOptionEnabled( RenderOptions::RENDER_AXIS );
         _receiveShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
-        _castsShadows = renderOptionEnabled( RenderOptions::CAST_SHADOWS );
+        const auto registerRenderSwitch = [this]( const char* name, const char* tooltip, const RenderOptions option )
+        {
+            EditorComponentField field = {};
+            field._name                  = name;
+            field._tooltip               = tooltip;
+            field._type                  = EditorComponentFieldType::PUSH_TYPE;
+            field._basicType             = PushConstantType::BOOL;
+            field._dataGetter            = [this, option]( void* dataOut, [[maybe_unused]] void* userData )
+            {
+                *static_cast<bool*>( dataOut ) = renderOptionEnabled( option );
+            };
+            field._dataSetter            = [this, option]( const void* data, [[maybe_unused]] void* userData )
+            {
+                const bool state = *static_cast<const bool*>( data );
+                if ( _editorComponent.loading() )
+                {
+                    loadRenderOption( option, state );
+                }
+                else
+                {
+                    toggleRenderOption( option, state );
+                }
+            };
+            field._undoDataSetterFactory = [this, option]( [[maybe_unused]] const void* oldValue, const void* newValue )
+            {
+                return makeRenderOptionUndoSetter( option, *static_cast<const bool*>( newValue ) );
+            };
+            _editorComponent.registerField( MOV( field ) );
+        };
         {
             EditorComponentField occlusionCullField = {};
             occlusionCullField._name = "HiZ Occlusion Cull";
@@ -117,6 +145,9 @@ namespace Divide
             occlusionCullField._readOnly = false;
             _editorComponent.registerField( MOV( occlusionCullField ) );
         }
+        registerRenderSwitch( "Visible",
+                              "Also applies to child nodes. A hidden node casts no shadow and keeps its collision.",
+                              RenderOptions::IS_VISIBLE );
         {
             EditorComponentField vaxisField = {};
             vaxisField._name = "Show Debug Axis";
@@ -171,28 +202,16 @@ namespace Divide
             };
             _editorComponent.registerField(MOV(worldAOField));
         }
-        {
-            EditorComponentField castsShadowsField = {};
-            castsShadowsField._name = "Casts Shadows";
-            castsShadowsField._data = &_castsShadows;
-            castsShadowsField._type = EditorComponentFieldType::SWITCH_TYPE;
-            castsShadowsField._basicType = PushConstantType::BOOL;
-            castsShadowsField._readOnly = false;
-            _editorComponent.registerField( MOV( castsShadowsField ) );
-        }
+        registerRenderSwitch( "Casts Shadows", "Also applies to child nodes.", RenderOptions::CAST_SHADOWS );
         _editorComponent.onChangedCbk( [this]( const std::string_view field )
                                        {
-                                           if ( field == "Show Axis" )
+                                           if ( field == "Show Debug Axis" )
                                            {
                                                toggleRenderOption( RenderOptions::RENDER_AXIS, _showAxis );
                                            }
                                            else if ( field == "Receives Shadows" )
                                            {
                                                toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, _receiveShadows );
-                                           }
-                                           else if ( field == "Casts Shadows" )
-                                           {
-                                               toggleRenderOption( RenderOptions::CAST_SHADOWS, _castsShadows );
                                            }
                                        } );
 
@@ -315,6 +334,11 @@ namespace Divide
 
     void RenderingComponent::updateReflectRefractDescriptors(const bool reflectState, const bool refractState )
     {
+        if ( _updateReflection == reflectState && _updateRefraction == refractState )
+        {
+            return;
+        }
+
         LockGuard<SharedMutex> w_lock( _renderPackagesLock );
         _updateReflection = reflectState;
         _updateRefraction = refractState;
@@ -384,16 +408,7 @@ namespace Divide
             rebuildDrawCommands( true );
         }
 
-        const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-        SharedLock<SharedMutex> r_lock( children._lock );
-        const U32 childCount = children._count;
-        for ( U32 i = 0u; i < childCount; ++i )
-        {
-            if ( children._data[i]->HasComponents( ComponentType::RENDERING ) )
-            {
-                children._data[i]->get<RenderingComponent>()->rebuildMaterial();
-            }
-        }
+        ForEachChildRenderable( *_parentSGN, []( RenderingComponent& child ) { child.rebuildMaterial(); } );
     }
 
     void RenderingComponent::setIndexBufferElementOffset(const size_t indexOffset) noexcept
@@ -409,10 +424,9 @@ namespace Divide
         }
     }
 
-    bool RenderingComponent::hasDrawCommands() noexcept
+    bool RenderingComponent::hasDrawCommands() const noexcept
     {
-        SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-        return !_drawCommands._data.empty();
+        return !_drawCommands.commands().empty();
     }
 
     float3 RenderingComponent::getEmissive() const
@@ -471,14 +485,15 @@ namespace Divide
         }
 
 
-        SceneGraphNode* parent = _parentSGN->parent();
-        if ( parent != nullptr && !parent->hasFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED ) )
+        // Imported model hierarchies put transform-only nodes between a mesh and its submeshes: pass over them to the nearest ancestor that renders
+        SceneGraphNode* ancestor = ClaimPostRenderAncestor( _parentSGN->parent(),
+                                                            GFXDevice::FrameCount(),
+                                                            []( const SceneGraphNode& node ) { return node.parent(); },
+                                                            []( SceneGraphNode& node ) -> U64& { return Attorney::SceneGraphNodeComponent::postRenderFrame( &node ); },
+                                                            []( const SceneGraphNode& node ) { return node.HasComponents( ComponentType::RENDERING ); } );
+        if ( ancestor != nullptr )
         {
-            parent->setFlag( SceneGraphNode::Flags::PARENT_POST_RENDERED );
-            if ( parent->HasComponents( ComponentType::RENDERING ) )
-            {
-                parent->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
-            }
+            ancestor->get<RenderingComponent>()->postRender( sceneRenderState, renderStagePass, bufferInOut );
         }
     }
 
@@ -681,51 +696,35 @@ namespace Divide
                                       sceneRenderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_GEOMETRY );
             const bool drawWireframe = renderOptionEnabled( RenderOptions::RENDER_WIREFRAME ) &&
                                        sceneRenderState.isEnabledOption( SceneRenderState::RenderOptions::RENDER_WIREFRAME );
+            _drawCommands.setRenderOptions( drawGeometry, drawWireframe );
+            hasCommands = _drawCommands.buildOnce( [this]( GenericDrawCommandContainer& commandsOut )
             {
-                LockGuard<SharedMutex> w_lock( _drawCommands._dataLock );
-                if ( _drawCommands._data.empty() )
+                _parentSGN->getNode().buildDrawCommands( _parentSGN, commandsOut );
+                for ( const GenericDrawCommand& cmd : commandsOut )
                 {
-                    CmdRenderOptions drawCmdOptions{};
-                    if ( drawGeometry )
-                    {
-                        drawCmdOptions |= CmdRenderOptions::RENDER_GEOMETRY;
-                    }
-                    if ( drawWireframe )
-                    {
-                        drawCmdOptions |= CmdRenderOptions::RENDER_WIREFRAME;
-                    }
+                    isInstanced( RequiresInstancedIndirection( isInstanced(), false, cmd._cmd.instanceCount ) );
+                }
 
-                    _parentSGN->getNode().buildDrawCommands( _parentSGN, _drawCommands._data );
-                    for ( GenericDrawCommand& cmd : _drawCommands._data )
+                // Before other passes can see the commands
+                if ( isInstanced() && _materialInstance != INVALID_HANDLE<Material> )
+                {
+                    ResourcePtr<Material> materialInstance = Get( _materialInstance );
+                    if ( materialInstance != nullptr )
                     {
-                        enableOptions( cmd, drawCmdOptions );
-                        isInstanced( RequiresInstancedIndirection( isInstanced(), false, cmd._cmd.instanceCount ) );
+                        materialInstance->properties().isInstanced( true );
                     }
                 }
-                else
-                {
-                    for ( GenericDrawCommand& cmd : _drawCommands._data )
-                    {
-                        setOption( cmd, CmdRenderOptions::RENDER_GEOMETRY, drawGeometry );
-                        setOption( cmd, CmdRenderOptions::RENDER_WIREFRAME, drawWireframe );
-                    }
-                }
-                hasCommands = !_drawCommands._data.empty();
+            } );
 
-                if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
+            if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
+            {
+                material = Get( _materialInstance );
+                if ( material == nullptr )
                 {
-                    material = Get( _materialInstance );
-                    if ( material == nullptr )
-                    {
-                        return false;
-                    }
-
-                    if ( isInstanced() )
-                    {
-                        material->properties().isInstanced( true );
-                    }
-                    needsNewShader = material->properties().needsNewShader();
+                    return false;
                 }
+
+                needsNewShader = material->properties().needsNewShader();
             }
 
             if ( needsNewShader )
@@ -755,8 +754,7 @@ namespace Divide
         }
         else
         {
-            SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-            hasCommands = !_drawCommands._data.empty();
+            hasCommands = hasDrawCommands();
             if ( hasCommands && _materialInstance != INVALID_HANDLE<Material> )
             {
                 material = Get( _materialInstance );
@@ -887,7 +885,7 @@ namespace Divide
                 }
             }
 
-            if ( !IsDepthPass( renderStagePass ) )
+            if ( !IsDepthPass( renderStagePass ) && ( _updateReflection || _updateRefraction ) )
             {
                 SharedLock<SharedMutex> r_lock( _renderPackagesLock );
                 const auto updateBinding = [](DescriptorSet& targetSet, const PerDrawSlot slot, DescriptorSetBindingData& data )
@@ -1004,9 +1002,10 @@ namespace Divide
         const auto& [offset, count] = _lodIndexOffsets[std::min( pkg.lodLevel(), to_U8( _lodIndexOffsets.size() - 1 ) )];
         const bool autoIndex = offset != 0u || count != 0u;
 
-        SharedLock<SharedMutex> r_lock2( _drawCommands._dataLock );
-        const GenericDrawCommandContainer& commands = pkg.drawCommandsOverride() != nullptr
-            ? *pkg.drawCommandsOverride() : _drawCommands._data;
+        const GenericDrawCommandContainer* const commandsOverride = pkg.drawCommandsOverride();
+        const std::span<const GenericDrawCommand> commands = commandsOverride != nullptr
+                                                                 ? std::span<const GenericDrawCommand>{ commandsOverride->data(), commandsOverride->size() }
+                                                                 : _drawCommands.commands();
         for ( const GenericDrawCommand& gCmd : commands )
         {
             IndirectIndexedDrawCommand& iCmd = cmdsInOut.emplace_back(gCmd._cmd);
@@ -1024,21 +1023,42 @@ namespace Divide
         }
     }
 
-    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut )
+    void RenderingComponent::getCommandBuffer( RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* const pipelineOverride )
     {
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::DRAW_COMMANDS };
         bufferInOut.add( GetCommandBuffer( *pkg ) );
-        bufferInOut.add( pkg->pipelineCmd() );
+        GFX::BindPipelineCommand* pipelineCmd = bufferInOut.add( pkg->pipelineCmd() );
+        if ( pipelineOverride != nullptr )
+        {
+            pipelineCmd->_pipeline = pipelineOverride;
+        }
         bufferInOut.add( pkg->descriptorSetCmd() );
-        bufferInOut.add( pkg->pushConstantsCmd() );
+
+        // The command runs after every local player's pass is recorded, and each pass prepares this package again,
+        // so it reads a copy taken now rather than the package's uniforms.
+        GFX::SendPushConstantsCommand pushConstants = pkg->pushConstantsCmd();
+        if ( pushConstants._uniformData != nullptr && pushConstants._uniformData->entries().empty() )
+        {
+            pushConstants._uniformData = nullptr;
+        }
+        else if ( pushConstants._uniformData != nullptr )
+        {
+            uniformSnapshots.record( GFXDevice::FrameCount(), *pushConstants._uniformData, [&pushConstants]( UniformData& snapshot )
+            {
+                pushConstants._uniformData = &snapshot;
+            } );
+        }
+        bufferInOut.add( pushConstants );
 
         GFX::DrawCommand* drawCmd = bufferInOut.add<GFX::DrawCommand>();
 
+        if ( pkg->drawCommandsOverride() != nullptr )
         {
-            SharedLock<SharedMutex> r_lock( _drawCommands._dataLock );
-            drawCmd->_drawCommands = pkg->drawCommandsOverride() != nullptr
-                                                                  ? *pkg->drawCommandsOverride()
-                                                                  : _drawCommands._data;
+            drawCmd->_drawCommands = *pkg->drawCommandsOverride();
+        }
+        else
+        {
+            _drawCommands.copyTo( drawCmd->_drawCommands );
         }
 
         U32 startOffset = pkg->drawCmdOffset();

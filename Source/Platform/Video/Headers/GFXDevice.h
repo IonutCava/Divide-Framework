@@ -418,6 +418,7 @@ public:  // GPU interface
     bool setScissor(const Rect<I32>& scissor);
     bool setScissor( I32 x, I32 y, I32 width, I32 height );
     void setDepthRange(float2 depthRange);
+    /// Updates previousFrameData. Shaders get the matrix through GFX::SetPreviousViewProjectionCommand.
     void setPreviousViewProjectionMatrix( PlayerIndex player, const mat4<F32>& prevViewMatrix, const mat4<F32> prevProjectionMatrix );
 
     void setCameraSnapshot(PlayerIndex index, const CameraSnapshot& snapshot) noexcept;
@@ -516,7 +517,9 @@ public:
     [[nodiscard]] Pipeline*             newPipeline(const PipelineDescriptor& descriptor);
 
     // Render the texture using a custom viewport
-    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
+    /// isUserInterface lays an interface over the target: sRGB colours already multiplied by alpha, as rendering into a cleared,
+    /// transparent target leaves them. The result is linear, so it needs a target that stores or later converts to sRGB.
+    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut);
 
     /// The destination may be the source render target.
     void blurTarget(RenderTargetHandle& blurSource,
@@ -544,6 +547,8 @@ public:
     PROPERTY_RW(bool, enableOcclusionCulling, true);
     /// Whether the last frameEnded() presented to the window. frameEnded()'s result reports frame success, not presentation.
     PROPERTY_R_IW(bool, lastFramePresented, false);
+    void noteIncompleteFrame() noexcept;
+    void noteBindFailed( std::atomic_bool* failure = nullptr ) noexcept;
     PROPERTY_R_IW(U32, frameDrawCalls, 0u);
     PROPERTY_R_IW(U32, frameDrawCallsPrev, 0u);
     PROPERTY_R_IW(uint4, lastCullCount, VECTOR4_ZERO);     ///< X = culled items HiZ, Y = culled items overflow, Z = baseInstance == 0 count, W = skipped cull count
@@ -617,6 +622,7 @@ protected:
     [[nodiscard]] const RenderAPIWrapper& getAPIImpl() const { return *_api; }
 
 private:
+    [[nodiscard]] bool executeQueuedCommandBuffers( DisplayWindow& window );
     /// Upload draw related data to the GPU (view & projection matrices, viewport settings, etc)
     [[nodiscard]] bool uploadGPUBlock();
     void resizeGPUBlocks(size_t targetSizeCam, size_t targetSizeCullCounter);
@@ -635,6 +641,8 @@ private:
     std::unique_ptr<UniformUploadArena> _uniformUploadArena;
     UniformUploadFailurePolicy _uniformUploadFailurePolicy{};
     bool _displayStageDrawSubmittedThisFrame = false;
+    bool _incompleteFrame = false;
+    std::atomic_bool* _passBindFailure{ nullptr };
 
     std::unique_ptr<ShaderComputeQueue> _shaderComputeQueue;
 
