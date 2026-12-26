@@ -282,6 +282,10 @@ namespace Attorney
         {
             return comp._edit.pendingFileID();
         }
+        [[nodiscard]] static bool edited(const TransformComponent& comp) noexcept
+        {
+            return comp._edit.edited();
+        }
         
         [[nodiscard]] static bool prepareParentChange(const TransformComponent& comp, const SceneGraphNode* oldParent,
                                                       const SceneGraphNode* newParent, TransformValues& localOut)
