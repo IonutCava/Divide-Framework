@@ -545,6 +545,14 @@ class Material final : public CachedResource {
         bool _isSet{false};
     };
 
+    struct CachedResourceBindings
+    {
+        /// Needs the texture lock
+        ResourceBindingHandle _bindings{};
+        /// The record that _bindings refers to. A package that holds this one is up to date, which it can check without the lock.
+        std::atomic<const ResourceBindingSet*> _currentRecord{ nullptr };
+    };
+
     StatePassesPerStage<ShaderProgramInfo> _shaderInfo{};
     /// Display colour programs with the material debug views compiled in, built the first time a view needs them
     StateVariantsPerPass<ShaderProgramInfo> _debugShaderInfo{};
@@ -560,10 +568,12 @@ class Material final : public CachedResource {
 
     std::array<TextureInfo, to_base(TextureSlot::COUNT)> _textures;
     /// [pass][fallback slots: none, albedo and opacity, plus normal map][texture visibility]
-    std::array<std::array<std::array<ResourceBindingHandle, 2u>, 3u>, 4u> _resourceBindings{};
+    std::array<std::array<std::array<CachedResourceBindings, 2u>, 3u>, 4u> _resourceBindings{};
 
     size_t _shaderAttributesHash{ 0u };
     std::atomic<U64> _coverageRevision{1u};
+    /// GUID of the albedo texture, or I64_LOWEST without one. Render bins sort by it and read it without the texture lock.
+    std::atomic<I64> _albedoSortKey{ I64_LOWEST };
     /// Offset of the material's block in ExtensionPool(), 0 when it has none
     std::atomic<U32> _extensionOffset{ 0u };
     /// Value of s_shaderEpoch that this material's shaders were requested for
