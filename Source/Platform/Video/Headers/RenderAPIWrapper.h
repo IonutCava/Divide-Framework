@@ -314,6 +314,8 @@ protected:
 
     virtual bool setViewportInternal(const Rect<I32>& newViewport) = 0;
     virtual bool setScissorInternal(const Rect<I32>& newScissor) = 0;
+    /// A mirrored view (see Camera::IsMirroredView) reverses on-screen winding, so front faces swap with back faces until this is set
+    virtual void setFrontFaceFlipped( bool flipped ) = 0;
 
     virtual void onThreadCreated( const size_t threadIndex, const std::thread::id& threadID ) = 0;
 
