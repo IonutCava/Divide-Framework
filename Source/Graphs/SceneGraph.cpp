@@ -533,6 +533,7 @@ namespace Divide
                           return node && node->getGUID() == guid;
                       } );
             _nodesByGUID.erase( guid );
+            erase( _nodesDrawingViews, oldNode );
         }
         if ( !isRoot )
         {
@@ -1114,6 +1115,26 @@ namespace Divide
     {
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         return _nodesByType[to_base( type )];
+    }
+
+    void SceneGraph::setNodeDrawsViews( SceneGraphNode* node, const bool drawsViews )
+    {
+        LockGuard<SharedMutex> w_lock( _nodesByTypeLock );
+        if ( !drawsViews )
+        {
+            erase( _nodesDrawingViews, node );
+        }
+        else if ( std::ranges::find( _nodesDrawingViews, node ) == _nodesDrawingViews.end() )
+        {
+            _nodesDrawingViews.push_back( node );
+        }
+    }
+
+    void SceneGraph::getNodesDrawingViews( vector<SceneGraphNode*>& nodesOut ) const
+    {
+        SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
+        nodesOut = _nodesDrawingViews;
+        erase_if( nodesOut, []( const SceneGraphNode* node ) noexcept { return node->simulationRemoved(); } );
     }
 
     ECS::EntityManager* SceneGraph::GetEntityManager()

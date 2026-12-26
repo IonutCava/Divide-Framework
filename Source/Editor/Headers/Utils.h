@@ -204,6 +204,71 @@ namespace Util {
     [[nodiscard]] bool IsPushedTooltip();
     const char* PushedToolTip();
 
+    // ImGui fields with their text centred
+    bool InputText(const char* label,
+                   char* buffer,
+                   size_t bufferSize,
+                   ImGuiInputTextFlags flags = 0,
+                   ImGuiInputTextCallback callback = nullptr,
+                   void* userData = nullptr);
+    bool InputScalar(const char* label,
+                     ImGuiDataType dataType,
+                     void* data,
+                     const void* step = nullptr,
+                     const void* stepFast = nullptr,
+                     const char* format = nullptr,
+                     ImGuiInputTextFlags flags = 0);
+    bool InputScalarN(const char* label,
+                      ImGuiDataType dataType,
+                      void* data,
+                      I32 components,
+                      const void* step = nullptr,
+                      const void* stepFast = nullptr,
+                      const char* format = nullptr,
+                      ImGuiInputTextFlags flags = 0);
+    bool InputFloat(const char* label,
+                    F32* value,
+                    F32 step = 0.f,
+                    F32 stepFast = 0.f,
+                    const char* format = "%.3f",
+                    ImGuiInputTextFlags flags = 0);
+    bool DragScalar(const char* label,
+                    ImGuiDataType dataType,
+                    void* data,
+                    F32 speed,
+                    const void* min,
+                    const void* max,
+                    const char* format,
+                    ImGuiSliderFlags flags = 0);
+    bool SliderScalar(const char* label,
+                      ImGuiDataType dataType,
+                      void* data,
+                      const void* min,
+                      const void* max,
+                      const char* format = nullptr,
+                      ImGuiSliderFlags flags = 0);
+    bool SliderFloat(const char* label,
+                     F32* value,
+                     F32 min,
+                     F32 max,
+                     const char* format = "%.3f",
+                     ImGuiSliderFlags flags = 0);
+    bool SliderFloat2(const char* label,
+                      F32 values[2],
+                      F32 min,
+                      F32 max,
+                      const char* format = "%.3f",
+                      ImGuiSliderFlags flags = 0);
+    bool SliderInt(const char* label,
+                   I32* value,
+                   I32 min,
+                   I32 max,
+                   const char* format = "%d",
+                   ImGuiSliderFlags flags = 0);
+    bool DrawTextFilter(ImGuiTextFilter& filter, const char* label, F32 width = 0.f);
+    bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags flags = 0);
+    bool Combo(const char* label, I32* selection, const char* const items[], I32 itemCount);
+
     void CenterNextWindow();
     void OpenCenteredPopup(const char* name, ImGui::ImGuiPopupFlags popup_flags = 0);
     void PrintColouredText(const std::string_view text, const ImVec4& colour);
