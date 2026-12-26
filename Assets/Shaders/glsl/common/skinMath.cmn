@@ -1,0 +1,21 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _SKIN_MATH_CMN_
+#define _SKIN_MATH_CMN_
+
+// Shared by the skinning shader and the C++ unit tests, so it is written in the subset both languages accept.
+// A skin transform is passed as the three columns of its linear part.
+
+// -1 when the transform mirrors, 1 otherwise. A flattened transform counts as not mirrored.
+float SkinOrientation(const vec3 x, const vec3 y, const vec3 z)
+{
+    return dot(cross(x, y), z) < 0.f ? -1.f : 1.f;
+}
+
+// Not normalised. Same direction as the inverse transpose, but it needs no division, so it also holds for a flattened transform.
+vec3 SkinNormal(const vec3 x, const vec3 y, const vec3 z, const vec3 normal)
+{
+    return (cross(y, z) * normal.x + cross(z, x) * normal.y + cross(x, y) * normal.z) * SkinOrientation(x, y, z);
+}
+
+#endif //_SKIN_MATH_CMN_

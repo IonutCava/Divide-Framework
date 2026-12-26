@@ -13,6 +13,8 @@ struct DualQuaternion
 
 #else //USE_DUAL_QUAT_SKINNING
 
+#include "skinMath.cmn"
+
 #define transform_t mat4
 #endif //USE_DUAL_QUAT_SKINNING
 
@@ -94,12 +96,27 @@ void applyBoneTransforms(in uint animationOffset)
 // The display pre-pass writes the normals G-buffer that main-pass lighting reads, so it needs skinned normals too.
 #if !defined(DEPTH_PASS) || (defined(PRE_PASS) && defined(MAIN_DISPLAY_PASS))
 
+#if !defined(USE_DUAL_QUAT_SKINNING)
+    // Unlike a dual quaternion, a matrix can scale, shear or mirror, which normals and the bitangent do not follow like positions
+    const mat3 skin = dvd_BoneWeight.x * mat3(transformMatrix[0]) +
+                      dvd_BoneWeight.y * mat3(transformMatrix[1]) +
+                      dvd_BoneWeight.z * mat3(transformMatrix[2]) +
+                      dvd_BoneWeight.w * mat3(transformMatrix[3]);
+#endif //!USE_DUAL_QUAT_SKINNING
+
 #if defined(HAS_NORMAL_ATTRIBUTE)
+#if defined(USE_DUAL_QUAT_SKINNING)
         dvd_Normal = TRANSFORM_VECTOR( vec4(dvd_Normal.xyz, 0.f), transformMatrix ).xyz;
+#else //USE_DUAL_QUAT_SKINNING
+        dvd_Normal = SkinNormal( skin[0], skin[1], skin[2], dvd_Normal );
+#endif //USE_DUAL_QUAT_SKINNING
 #endif //HAS_NORMAL_ATTRIBUTE
 
 #if defined(ENABLE_TBN) && defined(HAS_TANGENT_ATTRIBUTE)
         dvd_Tangent = TRANSFORM_VECTOR( vec4(dvd_Tangent.xyz, 0.f), transformMatrix ).xyz;
+#if !defined(USE_DUAL_QUAT_SKINNING)
+        dvd_TangentSign *= SkinOrientation( skin[0], skin[1], skin[2] );
+#endif //!USE_DUAL_QUAT_SKINNING
 #endif //ENABLE_TBN && HAS_TANGENT_ATTRIBUTE
 
 #endif //!DEPTH_PASS || (PRE_PASS && MAIN_DISPLAY_PASS)
