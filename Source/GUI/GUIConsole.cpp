@@ -124,7 +124,7 @@ bool GUIConsole::Handle_TextSubmitted(const CEGUI::EventArgs& /*e*/) {
     if (_inputHistory.size() > CEGUI_MAX_CONSOLE_ENTRIES) {
         _inputHistory.pop_front();
     }
-    _inputHistoryIndex = (I16)_inputHistory.size() - 1;
+    _inputHistoryIndex = (I16)_inputHistory.size();
     return true;
 }
 

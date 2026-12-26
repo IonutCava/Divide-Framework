@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/TextInputRequests.h"
+#include "Platform/Input/Headers/AutoKeyRepeat.h"
 
 namespace Divide
 {
@@ -92,5 +93,37 @@ namespace Divide
         sdl._refuses = false;
         requests.update( InputConsumerType::GUI, 0u, sdl );
         CHECK_FALSE( sdl._isOn[MAIN_WINDOW] );
+    }
+
+    namespace
+    {
+        struct CountingRepeat final : Input::AutoRepeatKey
+        {
+            void repeatKey( const Input::KeyEvent& evt ) override { _repeated.push_back( evt._key ); }
+
+            vector<Input::KeyCode> _repeated;
+        };
+    }
+
+    TEST_CASE( "A held key repeats until it is released itself", "[input][text-input]" )
+    {
+        constexpr U64 PAST_INITIAL_DELAY_US = 350'000u;
+        Input::KeyEvent shift{ nullptr, 0u };
+        shift._key = Input::KeyCode::KC_LSHIFT;
+        Input::KeyEvent backspace{ nullptr, 0u };
+        backspace._key = Input::KeyCode::KC_BACK;
+
+        CountingRepeat repeat;
+        repeat.begin( shift );
+        repeat.begin( backspace );
+        repeat.end( shift );
+        repeat.update( PAST_INITIAL_DELAY_US );
+        REQUIRE_FALSE( repeat._repeated.empty() );
+        CHECK( repeat._repeated.back() == Input::KeyCode::KC_BACK );
+
+        repeat._repeated.clear();
+        repeat.end( backspace );
+        repeat.update( PAST_INITIAL_DELAY_US );
+        CHECK( repeat._repeated.empty() );
     }
 } // namespace Divide
