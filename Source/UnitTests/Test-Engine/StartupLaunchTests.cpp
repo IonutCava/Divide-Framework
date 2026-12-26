@@ -1,12 +1,15 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Core/Headers/Application.h"
 #include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/EngineCommandLine.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/StartupLaunch.h"
 #include "ProjectManager/SceneLaunch.h"
+#include "KernelTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 
 #include <array>
 #include <fstream>
@@ -65,6 +68,32 @@ namespace Divide
             }
 
             std::filesystem::path _root;
+        };
+
+        /// A scratch folder with the Default project's template scene and a project without scenes
+        struct ScratchProjects
+        {
+            ScratchProjects()
+            {
+                Paths::g_projectsLocation = _root._path;
+                REQUIRE( createDirectory( _templates / "Default" ) == FileError::NONE );
+                WriteBinary( _templates / "Default", "assets.xml", "assets" );
+                WriteBinary( _templates, "Default.xml", "template" );
+                REQUIRE( createDirectory( _scenes ) == FileError::NONE );
+            }
+
+            ~ScratchProjects()
+            {
+                Paths::g_projectsLocation = _previous;
+            }
+
+            [[nodiscard]] bool create( const char* name ) const { return Project::CreateNewScene( SceneEntry{ ._name = name }, _project ); }
+
+            const ResourcePath       _previous  = Paths::g_projectsLocation;
+            const TemporaryDirectory _root{ "divide-projects" };
+            const ResourcePath       _templates = _root._path / "Default" / "Scenes";
+            const ResourcePath       _scenes    = _root._path / "Game" / "Scenes";
+            const ProjectID          _project{ ._name = "Game" };
         };
 
         const SceneCandidate* Find( const SceneDiscovery& discovery, const std::string_view name )
@@ -524,6 +553,108 @@ namespace Divide
         SECTION( "a project without scenes is an error" )
         {
             CHECK_FALSE( ChooseScene( std::nullopt, {}, "Alpha", "Default" )._index.has_value() );
+        }
+    }
+
+    TEST_CASE( "Creating a scene keeps existing files and leaves nothing behind when it fails", "[startup_launch]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScratchProjects projects;
+
+        SECTION( "a project without a template uses the Default project's" )
+        {
+            REQUIRE( projects.create( "Foo" ) );
+            CHECK( ReadBinary( projects._scenes, "Foo.xml" ) == "template" );
+            CHECK( ReadBinary( projects._scenes / "Foo", "assets.xml" ) == "assets" );
+        }
+        SECTION( "a scene file without its folder" )
+        {
+            WriteBinary( projects._scenes, "Foo.xml", "mine" );
+            CHECK_FALSE( projects.create( "Foo" ) );
+            CHECK( ReadBinary( projects._scenes, "Foo.xml" ) == "mine" );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
+        }
+        SECTION( "a scene folder without its file" )
+        {
+            REQUIRE( createDirectory( projects._scenes / "Foo" ) == FileError::NONE );
+            WriteBinary( projects._scenes / "Foo", "assets.xml", "mine" );
+            CHECK_FALSE( projects.create( "Foo" ) );
+            CHECK( ReadBinary( projects._scenes / "Foo", "assets.xml" ) == "mine" );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
+        }
+        SECTION( "a name that is not a plain folder name" )
+        {
+            REQUIRE( projects.create( "Foo" ) );
+            const std::string tooLong( MAX_NAME_BYTES - std::string_view{ ".xml" }.size() + 1u, 'x' );
+            for ( const char* name : { "", ".", "..", "../Foo", "a/b", "a\\b", "a/../Foo", "a\\..\\Foo", "C:Foo", "C:\\Foo", "Bar.", "Bar ", tooLong.c_str() } )
+            {
+                INFO( "name: " << name );
+                CHECK_FALSE( projects.create( name ) );
+                CHECK( numberOfFilesInDirectory( projects._scenes ) == 1u );
+            }
+            CHECK_FALSE( entryExists( projects._scenes / "a" ) );
+            CHECK( ReadBinary( projects._scenes, "Foo.xml" ) == "template" );
+            CHECK( ReadBinary( projects._scenes / "Foo", "assets.xml" ) == "assets" );
+        }
+        SECTION( "a template without its file" )
+        {
+            REQUIRE( deleteFile( projects._templates, "Default.xml" ) == FileError::NONE );
+            CHECK_FALSE( projects.create( "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
+        }
+        SECTION( "a template folder that cannot be copied in full" )
+        {
+            WriteBinary( projects._templates, "target.txt", "target" );
+            if ( createSymlink( projects._templates / "target.txt", projects._templates / "Default" / "link.txt" ) != FileError::NONE )
+            {
+                SKIP( "This machine cannot create symbolic links" );
+            }
+            REQUIRE( deleteFile( projects._templates, "target.txt" ) == FileError::NONE );
+            CHECK_FALSE( projects.create( "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
+        }
+    }
+
+    TEST_CASE( "A new scene is listed once, with the script setting of its project", "[startup_launch]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScratchProjects projects;
+        WriteBinary( projects._root._path / "Game", Config::PROJECT_CONFIG_FILE_NAME, "<config><sceneScripts><scene>Foo</scene></sceneScripts></config>" );
+        REQUIRE( projects.create( "Foo" ) );
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            kernel.platformContext().terminate();
+        };
+        Project project{ *kernel.projectManager(), projects._project };
+        REQUIRE( project.getSceneEntries().size() == 1u );
+
+        REQUIRE( removeDirectory( projects._scenes / "Foo" ) == FileError::NONE );
+        REQUIRE( deleteFile( projects._scenes, "Foo.xml" ) == FileError::NONE );
+        for ( const char* name : { "Foo", "Plain Name" } )
+        {
+            REQUIRE( project.switchScene( SwitchSceneTarget{ ._targetScene = SceneEntry{ ._name = name }, ._createIfNotExist = true } ) );
+        }
+
+        const SceneEntries& entries = project.getSceneEntries();
+        REQUIRE( entries.size() == 2u );
+        const size_t foo = entries[0]._name == "Foo" ? 0u : 1u;
+        CHECK( entries[foo]._name == "Foo" );
+        CHECK( entries[foo]._scriptEnabled );
+        CHECK( entries[1u - foo]._name == "Plain Name" );
+        CHECK_FALSE( entries[1u - foo]._scriptEnabled );
+
+        for ( const char* name : { "../Scenes/Foo", "..\\Scenes\\Foo", "../../Default/Scenes/Default" } )
+        {
+            INFO( "name: " << name );
+            CHECK_FALSE( project.switchScene( SwitchSceneTarget{ ._targetScene = SceneEntry{ ._name = name }, ._createIfNotExist = true } ) );
         }
     }
 
