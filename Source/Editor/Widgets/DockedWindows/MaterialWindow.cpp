@@ -31,7 +31,10 @@ namespace Divide
         constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal image", "Parallax", "Parallax occlusion", "None" };
         static_assert( std::size( BUMP_METHOD_NAMES ) == to_base( BumpMethod::COUNT ) + 1u );
 
-        constexpr const char* OPERATION_NAMES[] = { "Not used", "Multiply", "Add", "Subtract", "Divide", "Smooth add", "Signed add", "Decal", "Replace", "None" };
+        constexpr const char* OPERATION_NAMES[] =
+        {
+            "Not used", "Multiply", "Add", "Subtract", "Divide", "Smooth add", "Signed add", "Decal", "Replace", "None"
+        };
         static_assert( std::size( OPERATION_NAMES ) == to_base( TextureOperation::COUNT ) + 1u );
         constexpr const char* FIXED_IMAGES = "This object has its own shaders, which use the images in their own way";
 
