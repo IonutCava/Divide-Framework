@@ -46,8 +46,7 @@ namespace Divide
         struct Emitter
         {
             float3 _centre;
-            /// The area seen from direction d is about _quarterArea + dot( _halfFacing, d )
-            float3 _halfFacing;
+            float3 _halfFacing; ///< The area seen from direction d is about _quarterArea + dot( _halfFacing, d )
             F32 _radius{ 0.f };
             F32 _quarterArea{ 0.f };
             U32 _surface{ 0u };

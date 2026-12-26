@@ -12,7 +12,7 @@ Some compute work needs only data that is ready when the frame starts, and only 
 
 The frame's commands can hold compute regions, each between a [begin and an end command](../../Source/Platform/Video/Headers/Commands.inl). The end only closes the recording. A later wait command is the join: graphics work after it runs once the regions have finished, and work before it runs beside them. A frame joins once, and a region recorded after that runs in place.
 
-A region waits on the GPU for every earlier graphics frame. It may therefore read what the CPU wrote for this frame and what the GPU finished in earlier frames, but nothing this frame's graphics work produces. Until the join, graphics work must not touch what the region writes. The swapchain image is acquired after the join, so nothing before the join may draw to it.
+A region waits on the GPU for every earlier graphics frame. It may therefore read what the CPU wrote straight into mapped memory for this frame and what the GPU finished in earlier frames, but nothing this frame's graphics work produces. That includes staging copies, so a buffer that is created or filled through one is ready for regions from the next frame on. Until the join, graphics work must not touch what the region writes. The swapchain image is acquired after the join, so nothing before the join may draw to it.
 
 Regions read and write buffers. Image layout changes stay on the graphics queue. A buffer used by a region says so when it is created, and both queue families then share it. A pipeline used in a region lists the pass slots it needs, so that its layout leaves out images owned by graphics.
 

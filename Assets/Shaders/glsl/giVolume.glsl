@@ -121,7 +121,9 @@ uint packOffset(in vec3 offset)
 
 uvec4 packAxis(in vec3 positive, in vec3 negative, in uint metadata)
 {
-    return uvec4(packHalf2x16(positive.rg), packHalf2x16(negative.rg), packHalf2x16(vec2(positive.b, negative.b)), metadata);
+    const vec3 a = min(positive, vec3(65504.f));
+    const vec3 b = min(negative, vec3(65504.f));
+    return uvec4(packHalf2x16(a.rg), packHalf2x16(b.rg), packHalf2x16(vec2(a.b, b.b)), metadata);
 }
 
 //--------------------------------------------- Lights ---------------------------------------------

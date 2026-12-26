@@ -64,6 +64,11 @@ namespace Divide
             return to_U32( Util::GetAlignmentCorrected( count * sizeof( uint4 ), alignment ) / sizeof( uint4 ) );
         }
 
+        [[nodiscard]] U64 MaxProbeElements() noexcept
+        {
+            return GFXDevice::GetDeviceInformation()._maxSizeBytesSSBO / sizeof( uint4 );
+        }
+
         void Barrier( GFX::CommandBuffer& bufferInOut, ShaderBuffer& buffer, const BufferSyncUsage usage )
         {
             GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_bufferLocks.emplace_back( BufferLock
@@ -133,26 +138,29 @@ namespace Divide
                                      ( 1u << to_base( PerPassSlot::VISIBLE_INSTANCE_COUNTS ) ),
                                      _updatePipeline );
 
-        for ( size_t i = 0u; i < _debugShaders.size(); ++i )
+        if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            const bool world = i == 0u;
-            ShaderProgramDescriptor program{};
-            program._globalDefines.emplace_back( world ? "GI_DEBUG_WORLD" : "GI_DEBUG_PROBES" );
-            for ( const ShaderType type : { ShaderType::VERTEX, ShaderType::FRAGMENT } )
+            for ( size_t i = 0u; i < _debugShaders.size(); ++i )
             {
-                ShaderModuleDescriptor shaderModule{};
-                shaderModule._moduleType = type;
-                shaderModule._sourceFile = "giDebug.glsl";
-                program._modules.push_back( shaderModule );
-            }
-            _debugShaders[i] = load( world ? "giDebugWorld" : "giDebugProbes", program );
+                const bool world = i == 0u;
+                ShaderProgramDescriptor program{};
+                program._globalDefines.emplace_back( world ? "GI_DEBUG_WORLD" : "GI_DEBUG_PROBES" );
+                for ( const ShaderType type : { ShaderType::VERTEX, ShaderType::FRAGMENT } )
+                {
+                    ShaderModuleDescriptor shaderModule{};
+                    shaderModule._moduleType = type;
+                    shaderModule._sourceFile = "giDebug.glsl";
+                    program._modules.push_back( shaderModule );
+                }
+                _debugShaders[i] = load( world ? "giDebugWorld" : "giDebugProbes", program );
 
-            PipelineDescriptor pipeline{};
-            pipeline._shaderProgramHandle = _debugShaders[i];
-            pipeline._primitiveTopology = PrimitiveTopology::TRIANGLES;
-            pipeline._stateBlock._cullMode = CullMode::NONE;
-            pipeline._perPassBindingMask = world ? 0u : probesMask;
-            _debugPipelines[i]._pipeline = _context.gfx().newPipeline( pipeline );
+                PipelineDescriptor pipeline{};
+                pipeline._shaderProgramHandle = _debugShaders[i];
+                pipeline._primitiveTopology = PrimitiveTopology::TRIANGLES;
+                pipeline._stateBlock._cullMode = CullMode::NONE;
+                pipeline._perPassBindingMask = world ? 0u : probesMask;
+                _debugPipelines[i]._pipeline = _context.gfx().newPipeline( pipeline );
+            }
         }
 
         ShaderBufferDescriptor feedback{};
@@ -313,7 +321,7 @@ namespace Divide
         probes.unlockProbeList();
 
         std::ranges::sort( _requests, {}, &Request::_priority );
-        const U64 maxElements = GFXDevice::GetDeviceInformation()._maxSizeBytesSSBO / sizeof( uint4 );
+        const U64 maxElements = MaxProbeElements();
         U64 elements = LightingVolumeBlock::SKY_ELEMENTS;
         U32 probeCount = 0u;
         size_t kept = 0u;
@@ -525,14 +533,27 @@ namespace Divide
                 continue;
             }
             // Make room for the volumes that are still loading too, because every probe starts again.
-            U32 elements = LightingVolumeBlock::SKY_ELEMENTS;
+            const auto totalElements = [this]()
+            {
+                U32 elements = LightingVolumeBlock::SKY_ELEMENTS;
+                for ( const Volume& other : _volumes )
+                {
+                    elements += std::max( BlockElements( other._wanted._layout ), other._field != nullptr ? BlockElements( other._lit._layout ) : 0u );
+                }
+                return elements;
+            };
+            // The limit counts boxes as authored now, so one that was just made smaller goes dark if its old probes do not fit
+            const bool overLimit = totalElements() > MaxProbeElements();
             for ( Volume& other : _volumes )
             {
-                elements += std::max( BlockElements( other._wanted._layout ), other._field != nullptr ? BlockElements( other._lit._layout ) : 0u );
+                if ( overLimit && BlockElements( other._lit._layout ) > BlockElements( other._wanted._layout ) )
+                {
+                    other._field.reset();
+                }
                 other._firstElement = NO_ELEMENT;
                 Restart( other );
             }
-            createProbeBuffer( elements );
+            createProbeBuffer( totalElements() );
             for ( Volume& other : _volumes )
             {
                 if ( waits( other ) && !place( other ) )
