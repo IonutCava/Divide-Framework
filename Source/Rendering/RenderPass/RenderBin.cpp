@@ -10,6 +10,8 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Platform/Video/Headers/Pipeline.h"
+#include "Platform/Video/Headers/RenderPackage.h"
 #include "Utility/Headers/Localization.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
@@ -146,10 +148,11 @@ namespace Divide
         RenderBinItem& item = _renderBinStack[itemIndex];
         item._distanceToCameraSq = minDistToCameraSq;
         item._renderable = sgn->get<RenderingComponent>();
+        item._package = &Attorney::RenderingCompRenderBin::getDrawPackage( item._renderable, renderStagePass );
 
         // Sort by state hash depending on the current rendering stage
         // Save the render state hash value for sorting
-        item._stateHash = Attorney::RenderingCompRenderBin::getStateHash( item._renderable, renderStagePass );
+        item._stateHash = item._package->pipelineCmd()._pipeline->stateHash();
 
         const Handle<Material> nodeMaterial = item._renderable->getMaterialInstance();
         if ( nodeMaterial != INVALID_HANDLE<Material>)
@@ -158,18 +161,15 @@ namespace Divide
         }
     }
 
-    void RenderBin::populateRenderQueue( const RenderStagePass stagePass, RenderQueuePackages& queueInOut ) const
+    void RenderBin::populateRenderQueue( RenderQueuePackages& queueInOut ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         const U32 binSize = getBinSize();
         for ( U32 i = 0u; i < binSize; ++i )
         {
-            RenderingComponent* rComp = _renderBinStack[i]._renderable;
-            queueInOut.push_back( {
-                rComp,
-                &Attorney::RenderingCompRenderBin::getDrawPackage( rComp, stagePass )
-            } );
+            const RenderBinItem& item = _renderBinStack[i];
+            queueInOut.push_back( { item._renderable, item._package } );
         }
     }
 

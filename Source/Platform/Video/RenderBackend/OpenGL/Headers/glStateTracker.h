@@ -129,6 +129,8 @@ namespace Divide {
         /// Change the current viewport area. Redundancy check is performed in GFXDevice class
         bool setViewport(const Rect<I32>& viewport);
         bool setViewport(const I32 x, const I32 y, const I32 width, const I32 height) { return setViewport({ x, y, width, height }); }
+        /// See RenderAPIWrapper::setFrontFaceFlipped
+        bool setFrontFaceFlipped( bool flipped );
         bool setClearColour(const FColour4& colour);
         bool setClearColour(const UColour4& colour) { return setClearColour(Util::ToFloatColour(colour)); }
         bool setClearDepth(F32 value);
@@ -138,6 +140,7 @@ namespace Divide {
         bool setAlphaToCoverage(bool state);
         bool setDepthWrite(bool state);
         bool setStencilWriteMask(U32 mask);
+        bool setColourWrite(P32 mask);
 
         [[nodiscard]] gl46core::GLuint getBoundTextureHandle(U8 slot) const noexcept;
         [[nodiscard]] gl46core::GLuint getBoundSamplerHandle(U8 slot) const noexcept;
@@ -186,6 +189,7 @@ namespace Divide {
         gl46core::GLuint _activeShaderProgramHandle{ 0u };
         gl46core::GLuint _activeShaderPipelineHandle{ 0u };
         bool _alphaToCoverageEnabled{ false };
+        bool _frontFaceFlipped{ false };
         BlendingSettings _blendPropertiesGlobal;
         gl46core::GLboolean _blendEnabledGlobal{ gl46core::GL_FALSE };
 
@@ -214,6 +218,10 @@ namespace Divide {
         VAOBindings _vaoBufferData;
         eastl::queue<std::pair<gl46core::GLsync, U64>> _endFrameFences;
         std::atomic<U64> _lastSyncedFrameNumber{ 0u };
+        /// How many end-frame fences were created and how many of those have signalled. Unlike frame numbers, which a failed frame
+        /// leaves unchanged for its retry, each count belongs to one fence.
+        std::atomic<U64> _endFrameFencesCreated{ 0u };
+        U64 _endFrameFencesCompleted = 0u;
 
         size_t _attributeHash{ 0u };
 
