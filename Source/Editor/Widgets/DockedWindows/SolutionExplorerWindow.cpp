@@ -263,15 +263,21 @@ namespace Divide {
             const bool isHovered = sgn->hasFlag(SceneGraphNode::Flags::HOVERED);
 
             const bool isRoot = sgn->parent() == nullptr;
+            const bool isActive = sgn->hasFlag( SceneGraphNode::Flags::ACTIVE );
+            ImGui::PushStyleColor( ImGuiCol_Text, ImGui::GetStyleColorVec4( isActive ? ImGuiCol_Text : ImGuiCol_TextDisabled ) );
             const bool nodeOpen = ImGui::TreeNodeEx((void*)(intptr_t)sgn->getGUID(),
                                                     node_flags,
-                                                    "%s [%d] %s %s %s",
+                                                    "%s %s %s %s",
                                                     icon == nullptr ? ICON_FK_QUESTION : icon,
-                                                    nodeIDX,
                                                     sgn->name().c_str(), 
                                                     (modifierPressed && !isRoot) ? ICON_FK_CHECK_SQUARE_O : "",
                                                     (wasSelected ? ICON_FK_CHEVRON_CIRCLE_LEFT : isHovered ? ICON_FK_CHEVRON_LEFT : ""));
-            
+            ImGui::PopStyleColor();
+            if ( !isRoot && ImGui::IsItemHovered( ImGuiHoveredFlags_DelayNormal ) )
+            {
+                ImGui::SetTooltip( "Child %d of %s%s", nodeIDX, sgn->parent()->name().c_str(), isActive ? "" : "\nHidden" );
+            }
+
             if (!secondaryView && wasSelected)
             {
                 drawContextMenu(sgn);
@@ -404,9 +410,6 @@ namespace Divide {
         {
             if ( sceneValid )
             {
-
-                ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, ImGui::GetFontSize() * 3); // Increase spacing to differentiate leaves from expanded contents.
-
                 // UI-only group: the cameras are not scene graph nodes and the group never changes the scene graph.
                 std::array<Camera*, 2u + Config::MAX_LOCAL_PLAYER_COUNT> cameras{};
                 size_t cameraCount = 0u;
@@ -442,7 +445,6 @@ namespace Divide {
                     SceneGraphNode* root = activeScene->sceneGraph()->getRoot();
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
                 }
-                ImGui::PopStyleVar();
             }
 
             ImGui::TreePop();
@@ -1301,9 +1303,7 @@ namespace Divide {
 
                 if (ImGui::BeginChild("SceneGraph", ImVec2(0, 400), true, 0))
                 {
-                    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, ImGui::GetFontSize() * 3); // Increase spacing to differentiate leaves from expanded contents.
                     printSceneGraphNode(projectManager, root, 0, true, true, false);
-                    ImGui::PopStyleVar();
 
                     ImGui::EndChild();
                 }
