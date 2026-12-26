@@ -1,0 +1,177 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Divide undergrowth builder",
+  "copyright": "Poly Haven, CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "source": "https://polyhaven.com/a/rock_moss_set_02",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "changes": "Rocks 08, 09 and 12 of the set, scaled down and grouped, simplified, moved to stand on the ground; roughness packed into an occlusion, roughness and metalness texture."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "rock_stones_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "rock_stones_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "rock_moss",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "rock_moss_baseColor.jpg"
+  },
+  {
+   "uri": "rock_moss_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "rock_moss_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 478,
+   "type": "VEC3",
+   "min": [
+    -0.8547254800796509,
+    -0.05000000074505806,
+    -0.7926042675971985
+   ],
+   "max": [
+    0.8075386881828308,
+    0.26755499839782715,
+    0.9023546576499939
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 478,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 478,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 478,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 2130,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 5736,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 5736,
+   "byteLength": 5736,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 11472,
+   "byteLength": 7648,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19120,
+   "byteLength": 3824,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 22944,
+   "byteLength": 4260,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 27204,
+   "uri": "rock_stones_01.bin"
+  }
+ ]
+}

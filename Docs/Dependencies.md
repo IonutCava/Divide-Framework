@@ -97,6 +97,10 @@ as JPEG. The leaves in the birch leaf texture are darkened to two thirds and des
 by a fifth, in linear light, so they sit with the oak and maple leaves. The bark and twigs
 in the same texture are unchanged.
 
+The young maple, the young oak and the bush of the terrain's undergrowth come from the same oak and maple packs. The bush
+is ten copies of the oak pack's saplings grouped into one mesh, with the trunks cut below the leaves and the leaf cards
+enlarged.
+
 The packs' bark textures are replaced by maps made from these scans, all
 [CC0](https://creativecommons.org/publicdomain/zero/1.0/):
 
@@ -121,6 +125,21 @@ The oaks with ivy (`*_ivy.gltf`) share the bare oaks' geometry and add ivy of ou
 maps are composed from two [CC0](https://creativecommons.org/publicdomain/zero/1.0/) ambientCG leaf scans,
 [Leaf Set 017](https://ambientcg.com/a/LeafSet017) and [Leaf Set 029](https://ambientcg.com/a/LeafSet029): the leaves are
 darkened and layered into seven clusters. The stems beside them are generated.
+
+## WarScene rocks and fallen wood
+
+The models in `Assets/Models/Undergrowth/` are made from three Poly Haven models, all
+[CC0](https://polyhaven.com/license):
+
+| Models | Source | Authors |
+|---|---|---|
+| `rock_boulder_01`, `rock_boulder_02`, `rock_stones_01` | [Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02) | Kless Gyzen |
+| `fallen_log_01`, trunk | [Dead Tree Trunk 02](https://polyhaven.com/a/dead_tree_trunk_02) | Jenelle van Heerden, Rico Cilliers |
+| `fallen_log_01`, branches | [Dry Branches Medium 01](https://polyhaven.com/a/dry_branches_medium_01) | Rico Cilliers |
+
+The meshes are simplified to between 700 and 1,800 triangles and stand on the ground. The stones are three rocks of the
+set scaled down and grouped, and the branches are scaled up and laid around the trunk. The textures are the sources' 1k
+maps with OpenGL normals. The rocks ship no occlusion map, so theirs is full.
 
 ## Grass card textures
 
