@@ -85,6 +85,38 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Clouds travel with the scene wind", "[sky]" )
+    {
+        SECTION( "The offset moves along the wind at the cloud speed" )
+        {
+            const float2 offset = AdvanceCloudOffset( VECTOR2_ZERO, float2{ 3.f, -4.f }, 2.f, 10.f, 0.5f );
+            CHECK( offset.x == Catch::Approx( 6.f ) );
+            CHECK( offset.y == Catch::Approx( -8.f ) );
+        }
+        SECTION( "No wind direction, speed or time keeps the clouds still" )
+        {
+            const float2 start{ 12.f, -7.f };
+            CHECK( AdvanceCloudOffset( start, VECTOR2_ZERO, 1.f, 30.f, 1.f ) == start );
+            CHECK( AdvanceCloudOffset( start, float2{ 1.f, 0.f }, 0.f, 30.f, 1.f ) == start );
+            CHECK( AdvanceCloudOffset( start, float2{ 1.f, 0.f }, 1.f, 30.f, 0.f ) == start );
+        }
+        SECTION( "The offset wraps where the cloud pattern repeats" )
+        {
+            constexpr F32 period = Config::Sky::CLOUD_PATTERN_PERIOD_METRES;
+            const float2 offset = AdvanceCloudOffset( float2{ period - 1.f, -(period - 1.f) }, float2{ 1.f, -1.f }, 1.f, 3.f * std::numbers::sqrt2_v<F32>, 1.f );
+            CHECK( offset.x == Catch::Approx( 2.f ).margin( 0.01f ) );
+            CHECK( offset.y == Catch::Approx( -2.f ).margin( 0.01f ) );
+        }
+        SECTION( "Their shape changes with time, whatever the wind, and wraps with the pattern" )
+        {
+            constexpr F32 period = Config::Sky::CLOUD_PATTERN_PERIOD_METRES;
+            CHECK( AdvanceCloudShape( 100.f, 15.f, 2.f ) == Catch::Approx( 130.f ) );
+            CHECK( AdvanceCloudShape( 100.f, 0.f, 2.f ) == 100.f );
+            CHECK( AdvanceCloudShape( 100.f, 15.f, 0.f ) == 100.f );
+            CHECK( AdvanceCloudShape( period - 1.f, 3.f, 1.f ) == Catch::Approx( 2.f ).margin( 0.01f ) );
+        }
+    }
+
     TEST_CASE( "Sky settings in scene XML apply when loaded before the node's post-load", "[sky][scene_loading]" )
     {
         platformInitRunListener::PlatformInit();
