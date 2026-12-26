@@ -56,10 +56,13 @@ namespace
         return 1;
     }
 
+    constexpr D64 WHOLE_STEP_TOLERANCE = 1e-3; // of a bake step: hides rounding, too small to see
+
     /// Clip time of baked frame N. The bake and the skeleton lines share it so both land on the same keys at key boundaries.
-    [[nodiscard]] D64 BakedFrameTime(const U32 frameIndex) noexcept
+    [[nodiscard]] D64 BakedFrameTime(const AnimEvaluator& clip, const U32 frameIndex) noexcept
     {
-        return (frameIndex + 1u) / to_D64(ANIMATION_TICKS_PER_SECOND);
+        const bool isStart = clip.lastFrameIsStart() && frameIndex + 1u == clip.frameCount();
+        return isStart ? 0.0 : (frameIndex + 1u) / to_D64(ANIMATION_TICKS_PER_SECOND);
     }
 
     void CollectLocalTransforms(const Bone& bone, vector<mat4<F32>>& transformsOut)
@@ -157,20 +160,19 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
         }
 
         AnimEvaluator* crtAnimation = _animations[i].get();
-        const D64 duration = crtAnimation->duration();
-        const D64 tickStep = crtAnimation->ticksPerSecond() / ANIMATION_TICKS_PER_SECOND;
-        U32 frameCount = 0u;
-        for (D64 ticks = 0; ticks < duration; ticks += tickStep)
+        const D64 steps = crtAnimation->duration() * ANIMATION_TICKS_PER_SECOND / crtAnimation->ticksPerSecond();
+        const D64 wholeSteps = std::round(steps);
+        const bool lastFrameIsStart = wholeSteps >= 1.0 && std::abs(steps - wholeSteps) < WHOLE_STEP_TOLERANCE;
+        const U32 frameCount = to_U32(lastFrameIsStart ? wholeSteps : std::ceil(steps));
+        vector<BoneMatrices>& bakedFrames = crtAnimation->transformMatrices();
+        bakedFrames.assign(frameCount, BoneMatrices(_skeletonDepthCache, MAT4_IDENTITY));
+        Attorney::AnimEvaluatorSceneAnimator::frameCount(*crtAnimation, frameCount, lastFrameIsStart);
+        for (U32 frame = 0u; frame < frameCount; ++frame)
         {
-            calculate(i, BakedFrameTime(frameCount));
-
-            BoneMatrices& transformMatrices = crtAnimation->transformMatrices().emplace_back();
-            transformMatrices.resize(_skeletonDepthCache, MAT4_IDENTITY);
-            UpdateTransformContainer(_skeleton, transformMatrices);
-            ++frameCount;
+            calculate(i, BakedFrameTime(*crtAnimation, frame));
+            UpdateTransformContainer(_skeleton, bakedFrames[frame]);
         }
 
-        Attorney::AnimEvaluatorSceneAnimator::frameCount(*crtAnimation, frameCount);
         _maximumAnimationFrames = std::max(frameCount, _maximumAnimationFrames);
         _skeletonLines[i].resize(frameCount, -1);
 
@@ -206,26 +208,18 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
 
 U32 SceneAnimator::bakedFrameNear( const U32 animationIndex, const D64 seconds ) const
 {
-    // Of a step. Far below any visible movement and far above rounding errors.
-    constexpr D64 SAME_POSE = 1e-3;
-
     const AnimEvaluator& clip = animationByIndex( animationIndex );
-    U32 lastFrame             = std::max( clip.frameCount(), 1u ) - 1u;
-    U32 startFrame            = 0u;
-    // Baked frames start one step into the clip, so the last one can lie past its end. In a clip of whole steps that is its
-    // start again, which no other frame shows.
-    while ( lastFrame > 0u && BakedFrameTime( lastFrame ) * clip.ticksPerSecond() >= clip.duration() )
-    {
-        const D64 past = BakedFrameTime( lastFrame ) - clip.duration() / clip.ticksPerSecond();
-        if ( past * ANIMATION_TICKS_PER_SECOND < SAME_POSE )
-        {
-            startFrame = lastFrame;
-        }
-        --lastFrame;
-    }
+    // The last baked frame lies at the clip's end, where it is the start again, or past it
+    const U32 lastFrame  = std::max( clip.frameCount(), 2u ) - 2u;
+    const U32 startFrame = clip.lastFrameIsStart() ? clip.frameCount() - 1u : 0u;
 
     const D64 step = std::round( seconds * ANIMATION_TICKS_PER_SECOND );
     return step >= 1.0 ? to_U32( std::min( step - 1.0, to_D64( lastFrame ) ) ) : startFrame;
+}
+
+const mat4<F32>& SceneAnimator::rootBindTransform() const noexcept
+{
+    return _bindLocalTransforms.empty() ? MAT4_IDENTITY : _bindLocalTransforms.front();
 }
 
 void SceneAnimator::buildFlatAnimationData()
@@ -345,7 +339,7 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
         // The pose baked into frame N, evaluated from the bind pose like the bake, so the lines match the skinned mesh
         size_t transformIndex = 0u;
         RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);
-        calculate(animationIndex, BakedFrameTime(frameIndex));
+        calculate(animationIndex, BakedFrameTime(*_animations[animationIndex], frameIndex));
         CreateSkeleton(_skeleton, MAT4_IDENTITY, lines);
         transformIndex = 0u;
         RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);

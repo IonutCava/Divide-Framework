@@ -1139,6 +1139,71 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A held clip keeps its times when the playback speed changes", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        HeldClipFixture fixture{ 2.f };
+        const D64 importedSpeed = fixture._animator.animationSpeed( 0u );
+        for ( const D64 factor : { 0.5, 1.0, 2.0 } )
+        {
+            INFO( "speed factor " << factor );
+            fixture._animator.adjustAnimationSpeedTo( 0u, importedSpeed * factor );
+            CHECK( fixture.frameAt( 0.f ) == 39u );
+            CHECK( fixture.frameAt( 1.f ) == 19u );
+            CHECK( fixture.frameAt( 5.f ) == 38u );
+        }
+    }
+
+    TEST_CASE( "A clip of whole bake steps has its exact start despite rounding", "[animation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        // 82 bake steps, but ( 82 / 20.0 ) * 30 is slightly less than 123
+        constexpr D64 DURATION_TICKS = 123.0;
+        constexpr U32 START_FRAME    = 81u;
+        aiAnimation animation;
+        animation.mName           = aiString( "slide" );
+        animation.mTicksPerSecond = 30.0;
+        animation.mDuration       = DURATION_TICKS;
+        animation.mNumChannels    = 1u;
+        animation.mChannels       = new aiNodeAnim*[1]{};
+        aiNodeAnim* channel       = new aiNodeAnim();
+        animation.mChannels[0]    = channel;
+        channel->mNodeName        = aiString( "slider" );
+        channel->mNumPositionKeys = 2u;
+        channel->mPositionKeys    = new aiVectorKey[2]{ aiVectorKey( 0.0, aiVector3D( 0.f ) ), aiVectorKey( DURATION_TICKS, aiVector3D( 1.f, 0.f, 0.f ) ) };
+        channel->mNumRotationKeys = 1u;
+        channel->mRotationKeys    = new aiQuatKey[1]{ aiQuatKey( 0.0, aiQuaternion() ) };
+        channel->mNumScalingKeys  = 1u;
+        channel->mScalingKeys     = new aiVectorKey[1]{ aiVectorKey( 0.0, aiVector3D( 1.f ) ) };
+
+        Bone_uptr root  = std::make_unique<Bone>( "slide_scene", nullptr );
+        Bone* slider    = new Bone( "slider", root.get() );
+        slider->_boneID = 0u;
+
+        vector<std::unique_ptr<AnimEvaluator>> clips;
+        clips.emplace_back( std::make_unique<AnimEvaluator>( &animation, 0u ) );
+
+        Application app;
+        PlatformContext context{ app };
+        SceneAnimator animator{ false };
+        Attorney::SceneAnimatorTestAccess::RegisterAnimations( animator, MOV( clips ) );
+        REQUIRE( animator.init( context, MOV( root ) ) );
+        REQUIRE( animator.frameCount( 0u ) == START_FRAME + 1u );
+
+        const auto bakedX = [&animator]( const D64 seconds )
+        {
+            return animator.transformMatrices( 0u, animator.bakedFrameNear( 0u, seconds ) )[0].getRow( 3 ).x;
+        };
+        CHECK( bakedX( 0.0 ) == 0.f );
+        CHECK( bakedX( 2.05 ) == Catch::Approx( 0.5f ) );
+        CHECK( bakedX( 4.1 ) == Catch::Approx( 81.f / 82.f ) );
+        CHECK( animator.skeletonLines( 0u, START_FRAME ).back()._positionEnd.x == 0.f );
+    }
+
     TEST_CASE( "A held clip that is no whole number of bake steps starts one step in", "[animation]" )
     {
         platformInitRunListener::PlatformInit();

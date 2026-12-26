@@ -92,10 +92,9 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     void resetTimers(D64 parentTimeStamp) noexcept;
 
     /// Stops playing and shows the baked pose nearest to this time of the current clip, from the next drawn frame on.
-    /// Never wraps: a time after the clip shows the last baked pose before its end, up to one bake step short of it.
-    /// A time before the clip, or one that is not a number, shows its start.
-    /// A clip that is not a whole number of bake steps long starts with the pose one step in.
-    /// Needs an animator: before setAnimator it only stops the playback, and the time is not remembered.
+    /// The time counts at the clip's imported speed, whatever its playback speed is now.
+    /// Never wraps: a time after the clip shows its last baked pose, a time before it or NaN its first.
+    /// Before setAnimator it only stops the playback, and the time is not remembered.
     /// Selecting another clip drops the hold: the new clip waits at its first frame until something plays or holds it.
     /// Only for this component: every submesh needs its own call. Shadow maps follow with the next scene update.
     /// playAnimations( true ) goes on from where the clock stood before the hold, not from the held pose.
@@ -141,11 +140,14 @@ BEGIN_COMPONENT(Animation, ComponentType::ANIMATION)
     /// Should be identical for all nodes of the same level with the same parent
     PROPERTY_R(D64, parentTimeStamp, 0.);
 
+    U32 _simulationStartAnimationIndex = U32_MAX;
+
     bool _playAnimations = true;
     bool _frameTicked = false;
 
     bool _animationStateChanged = false;
     bool _resyncAllSiblings = false;
+    bool _animationChangeIsLocal = false; ///< Set by a simulation reset, which handles every sibling itself
 
     static bool s_globalAnimationState;
 END_COMPONENT(Animation)

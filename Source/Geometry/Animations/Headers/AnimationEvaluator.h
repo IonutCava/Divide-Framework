@@ -118,6 +118,7 @@ class AnimEvaluator
     PROPERTY_R_IW(string, name, "");
     PROPERTY_R(bool, hasScaling, false);
     PROPERTY_R(U32, frameCount, 0u);
+    PROPERTY_R(bool, lastFrameIsStart, false); // the last baked frame shows time zero
 
     [[nodiscard]] inline ShaderBuffer* boneBuffer() const { return _boneBuffer.get(); }
     [[nodiscard]] inline const vector<AnimationChannel>& channels() const noexcept { return _channels; }
@@ -136,11 +137,12 @@ namespace Attorney
 {
     class AnimEvaluatorSceneAnimator
     {
-        static void frameCount(AnimEvaluator& animation, const U32 frameCount)
+        static void frameCount(AnimEvaluator& animation, const U32 frameCount, const bool lastFrameIsStart)
         {
             DIVIDE_ASSERT(frameCount == animation._transformMatrices.size());
 
             animation._frameCount = frameCount;
+            animation._lastFrameIsStart = lastFrameIsStart;
         }
 
         friend class Divide::SceneAnimator;

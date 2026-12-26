@@ -4,7 +4,7 @@
 [![macOS arm64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-arm64.yml?branch=master&label=macOS%20arm64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
 [![macOS x64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-x86_64.yml?branch=master&label=macOS%20x64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
-# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Sponsor](https://img.shields.io/github/sponsors/IonutCava?label=Sponsor&logo=githubsponsors)](https://github.com/sponsors/IonutCava)
 
 Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
 
@@ -50,7 +50,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 | :---: | :---: |
 | ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley-v2b.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
 | **Rectangular area light & contact-hardening shadows** | **Global illumination · Sealed room** *(experimental)* |
-| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room.webp) |
+| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room-v2.webp) |
 | **glTF 2.0 PBR ("A Beautiful Game")** | **TestPBR · Metallic & roughness chart** |
 | ![glTF PBR camera orbit](https://divide-studio.co.uk/images/divide_framework/showcase-camera-orbit.webp) | ![TestPBR materials](https://divide-studio.co.uk/images/divide_framework/showcase-testpbr.webp) |
 | **God rays · Sponza** | **Volumetric lighting · Sponza** |
@@ -247,6 +247,7 @@ Vendored library revisions, licenses, overlay port patches, and legacy asset pro
 * **Jolt Physics:** https://github.com/jrouwe/JoltPhysics
 * **Luau:** https://luau.org
 * **Recast & Detour (RecastNavigation):** https://github.com/recastnavigation/recastnavigation
+* **LZ4** (navigation tile cache compression): https://github.com/lz4/lz4
 * **cppGOAP** (Prylis Inc.): https://github.com/cpowell/cppGOAP
 * **CurlNoise:** https://github.com/rajabala/CurlNoise
 * **Tileable Volume Noise:** https://github.com/sebh/TileableVolumeNoise
