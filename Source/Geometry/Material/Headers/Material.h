@@ -304,6 +304,7 @@ class Material final : public CachedResource {
         U8 _importedUvSet{0u};
         bool _srgb{false};
         bool _useInGeometryPasses{false}; ///< Setting this to false will fallback to auto-usage selection (e.g. opacity tex will be used for alpha testing in shadow passes)
+        bool _hadTexture{false}; ///< The model or the scene's code may set the texture again on the next load, so an empty slot is saved as emptied
     };
 
     /// UV sets a texture can sample (TEXCOORD and TEXCOORD1)
@@ -363,6 +364,9 @@ class Material final : public CachedResource {
     void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);
     /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
     void captureImportedUVMappings();
+
+    /// How to load an image file for the slot
+    [[nodiscard]] TextureDescriptor textureDescriptor( TextureSlot textureUsageSlot, bool srgb ) const;
 
     /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
     [[nodiscard]] static MaterialExtensionPool& ExtensionPool() noexcept;

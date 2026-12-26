@@ -884,6 +884,40 @@ FileError copyFile(const ResourcePath& sourcePath, const std::string_view source
     return ret;
 }
 
+FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& folder, string& nameInOut )
+{
+    const FileNameAndPath file = splitPathToNameAndLocation( source );
+    string content;
+    if ( const FileError error = readFile( file._path, file._fileName.c_str(), FileType::BINARY, content ); error != FileError::NONE )
+    {
+        return error;
+    }
+    if ( const FileError error = createDirectory( folder ); error != FileError::NONE )
+    {
+        return error;
+    }
+
+    const std::filesystem::path wanted{ nameInOut.c_str() };
+    const string stem = wanted.stem().string().c_str();
+    const string extension = wanted.extension().string().c_str();
+    const std::span<const Byte> bytes{ reinterpret_cast<const Byte*>( content.data() ), content.size() };
+    for ( U32 number = 1u;; ++number )
+    {
+        const FileError error = writeNewFile( folder, nameInOut, bytes );
+        if ( error != FileError::FILE_CREATE_ERROR || !entryExists( folder / nameInOut ) )
+        {
+            return error;
+        }
+
+        string existing;
+        if ( readFile( folder, nameInOut, FileType::BINARY, existing ) == FileError::NONE && existing == content )
+        {
+            return FileError::NONE;
+        }
+        nameInOut = Util::StringFormat( "{}_{}{}", stem, number, extension );
+    }
+}
+
 FileError copyDirectoryInternal( const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite )
 {
     if (!pathExists(sourcePath))

@@ -129,6 +129,41 @@ TEST_CASE( "createNewFile claims a path only when nothing already exists", "[fil
     CHECK( contents == "owned" );
 }
 
+TEST_CASE( "copyFileIntoFolder keeps the files that are already there", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-copy-into-folder" );
+    const ResourcePath& directory = temporary._path;
+    const ResourcePath folder = directory / "assets" / "images";
+    REQUIRE( createDirectory( directory / "other" ) == FileError::NONE );
+    WriteText( directory, "leaf.txt", "first" );
+    WriteText( directory / "other", "leaf.txt", "second" );
+
+    string name = "leaf.txt";
+    REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name ) == FileError::NONE );
+    CHECK( name == "leaf.txt" );
+
+    // The same content again needs no second copy
+    REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name ) == FileError::NONE );
+    CHECK( name == "leaf.txt" );
+    CHECK( numberOfFilesInDirectory( folder ) == 1u );
+
+    for ( U32 i = 0u; i < 2u; ++i )
+    {
+        name = "leaf.txt";
+        REQUIRE( copyFileIntoFolder( directory / "other" / "leaf.txt", folder, name ) == FileError::NONE );
+        CHECK( name == "leaf_1.txt" );
+    }
+    CHECK( numberOfFilesInDirectory( folder ) == 2u );
+    string contents;
+    REQUIRE( readFile( folder, "leaf.txt", FileType::BINARY, contents ) == FileError::NONE );
+    CHECK( contents == "first" );
+    REQUIRE( readFile( folder, "leaf_1.txt", FileType::BINARY, contents ) == FileError::NONE );
+    CHECK( contents == "second" );
+
+    CHECK( copyFileIntoFolder( directory / "missing.txt", folder, name ) == FileError::FILE_NOT_FOUND );
+}
+
 TEST_CASE( "writeNewFile never replaces a file or writes through a link", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();

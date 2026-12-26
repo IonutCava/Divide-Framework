@@ -231,4 +231,69 @@ namespace Divide
         ResourceCache::OnFrameStart();
         CHECK( ResourceCache::Inspect( image )._state == ResourceState::RES_UNKNOWN );
     }
+
+    TEST_CASE( "Image slots come back from a scene file as they were saved", "[materials][resources][xml]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const TemporaryDirectory folder{ "divide-material-images" };
+        REQUIRE( createDirectory( folder._path / "Editor" ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = folder._path;
+        SCOPE_EXIT { Paths::g_xmlDataLocation = previousXML; };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        constexpr TextureSlot SLOT = TextureSlot::NORMALMAP;
+        WriteBinary( folder._path, "image.pgm", "P5\n2 2\n255\nABCD" );
+        const auto newMaterial = [&folder]( const char* name, const bool withImage )
+        {
+            auto material = std::make_unique<Material>( ResourceDescriptor<Material>{ name } );
+            if ( withImage )
+            {
+                ResourceDescriptor<Texture> descriptor{ "image.pgm", material->textureDescriptor( SLOT, false ) };
+                descriptor.assetLocation( folder._path );
+                descriptor.assetName( "image.pgm" );
+                REQUIRE( material->setTexture( SLOT, descriptor, {}, TextureOperation::MULTIPLY ) );
+            }
+            return material;
+        };
+        const auto withImage = newMaterial( "images-with", true );
+        const auto emptied = newMaterial( "images-emptied", true );
+        const auto neverSet = newMaterial( "images-never-set", false );
+        REQUIRE( emptied->setTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        const XML::Document savedWithImage = SavedMaterial( *withImage );
+        const XML::Document savedEmptied = SavedMaterial( *emptied );
+        const XML::Document savedNeverSet = SavedMaterial( *neverSet );
+        const Handle<Texture> image = withImage->getTexture( SLOT );
+
+        // The model or the scene's code sets the image again before the file is read
+        const auto reloaded = newMaterial( "images-reloaded", true );
+        reloaded->loadFromXML( savedNeverSet.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == image );
+        reloaded->loadFromXML( savedEmptied.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == INVALID_HANDLE<Texture> );
+        CHECK( SavedMaterial( *reloaded ).toString( XML::Indent::TAB ) == savedEmptied.toString( XML::Indent::TAB ) );
+
+        // The file asks for the texture that the material had, with the same settings
+        reloaded->loadFromXML( savedWithImage.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == image );
+
+        // Stop also takes away an image that was set since
+        reloaded->restoreFromXML( savedNeverSet.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == INVALID_HANDLE<Texture> );
+    }
 } //namespace Divide

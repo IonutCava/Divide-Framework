@@ -475,6 +475,7 @@ namespace Divide
                 cloneMat->_textures[i]._importedUvSet = texInfo._importedUvSet;
                 cloneMat->_textures[i]._importedUvTransform = texInfo._importedUvTransform;
             }
+            cloneMat->_textures[i]._hadTexture = texInfo._hadTexture;
         }
 
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
@@ -665,6 +666,7 @@ namespace Divide
         texInfo._srgb = hasTexture && resource->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB;
         texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
         texInfo._ptr = texture;
+        texInfo._hadTexture |= hasTexture;
         _extensionsDirty.store( true, std::memory_order_release );
 
         if ( textureUsageSlot == TextureSlot::METALNESS ||
@@ -770,6 +772,20 @@ namespace Divide
             texInfo._importedUvSet = texInfo._uvSet;
             texInfo._importedUvTransform = texInfo._uvTransform;
         }
+    }
+
+    TextureDescriptor Material::textureDescriptor( const TextureSlot textureUsageSlot, const bool srgb ) const
+    {
+        const bool alphaIsOpacity = textureUsageSlot == TextureSlot::UNIT0 ||
+                                    textureUsageSlot == TextureSlot::UNIT1 ||
+                                    textureUsageSlot == TextureSlot::OPACITY;
+        TextureDescriptor descriptor{};
+        descriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._packing = srgb ? GFXImagePacking::NORMALIZED_SRGB : GFXImagePacking::NORMALIZED;
+        descriptor._textureOptions._isNormalMap = textureUsageSlot == TextureSlot::NORMALMAP;
+        descriptor._textureOptions._alphaChannelTransparency = alphaIsOpacity;
+        descriptor._textureOptions._alphaCutoff = alphaIsOpacity ? properties().alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
+        return descriptor;
     }
 
     bool Material::usesTextureTransforms() const noexcept
@@ -2389,6 +2405,15 @@ namespace Divide
         {
             properties().inheritDecalLayerMask();
         }
+
+        for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
+        {
+            const TextureSlot slot = static_cast<TextureSlot>( i );
+            if ( !node.child( "texture" ).child( TypeUtil::TextureSlotToString( slot ) ) )
+            {
+                setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+            }
+        }
     }
 
     void Material::loadFromXML( const XML::Node& node )
@@ -2454,7 +2479,11 @@ namespace Divide
             const TextureSlot usage = static_cast<TextureSlot>(i);
 
             Handle<Texture> tex = getTexture( usage );
-            if ( tex != INVALID_HANDLE<Texture> )
+            if ( tex == INVALID_HANDLE<Texture> && _textures[i]._hadTexture )
+            {
+                node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) ).ensureChild( "emptied" ).setValue( true );
+            }
+            else if ( tex != INVALID_HANDLE<Texture> )
             {
                 const Texture* texture = Get(tex);
 
@@ -2519,7 +2548,11 @@ namespace Divide
                 continue;
             }
 
-            if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "name" ).valid() )
+            if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "emptied" ).value<bool>( false ) )
+            {
+                setTexture( usage, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+            }
+            else if ( textureNode.child( "name" ).valid() )
             {
 
                 const std::string texName{ textureNode.child("name").text() };
@@ -2549,7 +2582,7 @@ namespace Divide
                     if ( const std::optional<F32> rotationDegrees = transformNode.child( "rotationDegrees" ).tryValue<F32>();
                          rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
                     {
-                        uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
+                        uvTransform._rotation = RotationFromDegrees( *rotationDegrees );
                     }
                     // Absent space keeps the current space so AssimpBake imports stay AssimpBake when only numbers change
                     if ( const std::string_view space = transformNode.child( "space" ).textOr( {} ); !space.empty() )
@@ -2589,17 +2622,10 @@ namespace Divide
 
                     _textures[to_base( usage )]._useInGeometryPasses = useInGeometryPasses;
 
-                    ResourceDescriptor<Texture> texture( texName );
+                    ResourceDescriptor<Texture> texture( texName, textureDescriptor( usage, srgb ) );
                     texture.assetName( texName.c_str() );
                     texture.assetLocation( texPath );
                     texture.waitForReady( true );
-
-                    TextureDescriptor& texDesc = texture._propertyDescriptor;
-                    texDesc._texType = TextureType::TEXTURE_2D_ARRAY;
-                    if ( srgb )
-                    {
-                        texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
-                    }
 
                     if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
                     {

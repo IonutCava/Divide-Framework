@@ -14,6 +14,7 @@ namespace Divide
         static bool g_isBoldButtonPushed = false;
         static bool g_isNarrowLabelWidthPushed = false;
         static const char* g_pushedTooltip = "";
+        constexpr const char* IMAGE_FILE_PAYLOAD = "ImageFile";
 
         [[nodiscard]] constexpr bool HoldsFloatingPointValues( const PushConstantType type ) noexcept
         {
@@ -1168,6 +1169,31 @@ namespace Divide
                 ImGui::MarkItemEdited( ImGui::GetItemID() );
             }
             return changed;
+        }
+
+        void DragImageFile( const ResourcePath& file )
+        {
+            if ( ImGui::BeginDragDropSource() )
+            {
+                const string path = file.string();
+                ImGui::SetDragDropPayload( IMAGE_FILE_PAYLOAD, path.c_str(), path.size() + 1u );
+                ImGui::TextUnformatted( path.c_str() );
+                ImGui::EndDragDropSource();
+            }
+        }
+
+        ResourcePath DroppedImageFile()
+        {
+            ResourcePath file;
+            if ( ImGui::BeginDragDropTarget() )
+            {
+                if ( const ImGuiPayload* payload = ImGui::AcceptDragDropPayload( IMAGE_FILE_PAYLOAD ) )
+                {
+                    file = ResourcePath{ static_cast<const char*>( payload->Data ) };
+                }
+                ImGui::EndDragDropTarget();
+            }
+            return file;
         }
 
         void CenterNextWindow( const ImGuiCond condition )

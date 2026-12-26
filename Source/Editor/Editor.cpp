@@ -88,6 +88,20 @@ namespace Divide
             return descriptor._packing == GFXImagePacking::NORMALIZED && !IsRenderTargetAttachment( descriptor );
         }
 
+        /// The shader reads a flat texture, so an array shows its first layer
+        void SetImGuiTexture( DescriptorSetBindingData& data, const Handle<Texture> texture, const SamplerDescriptor& sampler )
+        {
+            const Texture* tex = texture != INVALID_HANDLE<Texture> ? Get( texture ) : nullptr;
+            if ( tex != nullptr && tex->descriptor()._texType == TextureType::TEXTURE_2D_ARRAY )
+            {
+                Set( data, tex->getView( TextureType::TEXTURE_2D, { 0u, tex->mipCount() }, { 0u, 1u } ), sampler );
+            }
+            else
+            {
+                Set( data, texture == INVALID_HANDLE<Texture> ? Texture::DefaultTexture2D() : texture, sampler );
+            }
+        }
+
         [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
         {
             return value <= 0.04045f ? value / 12.92f : std::pow( (value + 0.055f) / 1.055f, 2.4f );
@@ -1447,6 +1461,7 @@ namespace Divide
             _optionsWindow->update( deltaTimeUS );
 
             static_cast<ContentExplorerWindow*>(_dockedWindows[to_base( WindowType::ContentExplorer )].get())->update( deltaTimeUS );
+            materialWindow()->update();
 
             auto& sMgr = _context.kernel().projectManager();
             const bool scenePaused = (simulationPaused() && _stepQueue == 0);
@@ -2124,7 +2139,7 @@ namespace Divide
 
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, (tex == INVALID_HANDLE<Texture> ? Texture::DefaultTexture2D() : tex), _editorSampler );
+                            SetImGuiTexture( binding._data, tex, _editorSampler );
                         }
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );

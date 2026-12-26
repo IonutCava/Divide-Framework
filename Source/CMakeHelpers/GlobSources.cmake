@@ -336,6 +336,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/Headers/EditorOptionsWindow.h
                            Editor/Widgets/Headers/Gizmo.h
                            Editor/Widgets/Headers/ImGuiExtensions.h
+                           Editor/Widgets/Headers/MaterialImagePicker.h
                            Editor/Widgets/Headers/MenuBar.h
                            Editor/Widgets/Headers/StatusBar.h
 )
@@ -347,6 +348,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/EditorOptionsWindow.cpp
                    Editor/Widgets/Gizmo.cpp
                    Editor/Widgets/ImGuiExtensions.cpp
+                   Editor/Widgets/MaterialImagePicker.cpp
                    Editor/Widgets/MenuBar.cpp
                    Editor/Widgets/StatusBar.cpp
                    Editor/Widgets/DockedWindows/ContentExplorerWindow.cpp

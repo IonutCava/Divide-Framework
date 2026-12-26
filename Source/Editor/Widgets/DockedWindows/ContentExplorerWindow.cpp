@@ -3,6 +3,7 @@
 #include "Headers/ContentExplorerWindow.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/PlatformContext.h"
@@ -320,6 +321,7 @@ namespace Divide {
                             _previewTexture = tex;
                             previewTexture = true;
                         }
+                        Util::DragImageFile( _selectedDir->_path / file._path );
                     }
                     else if (format != GeometryFormat::COUNT)
                     {

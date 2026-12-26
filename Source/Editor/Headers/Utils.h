@@ -278,6 +278,11 @@ namespace Util {
     bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags flags = 0);
     bool Combo(const char* label, I32* selection, const char* const items[], I32 itemCount);
 
+    /// Lets the user drag the last item as this image file
+    void DragImageFile(const ResourcePath& file);
+    /// The image file that was dropped on the last item in this frame. Empty if there is none
+    [[nodiscard]] ResourcePath DroppedImageFile();
+
     void CenterNextWindow( ImGuiCond condition = ImGuiCond_Always );
     void OpenCenteredPopup(const char* name, ImGui::ImGuiPopupFlags popup_flags = 0);
     void PrintColouredText(const std::string_view text, const ImVec4& colour);

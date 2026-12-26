@@ -72,6 +72,8 @@ namespace Divide
 
     /// The rotation in degrees, as the editor and material XML show it
     [[nodiscard]] F32 RotationDegrees( const UVTransform& transform ) noexcept;
+    /// The value to store as _rotation
+    [[nodiscard]] F32 RotationFromDegrees( F32 degrees ) noexcept;
 
     /// Assimp's glTF importer stores KHR_texture_transform as an aiUVTransform with the rotation negated and the translation
     /// rewritten for a rotation about (0.5, 0.5) in V-flipped space. This recovers the authored offset, rotation and scale.
