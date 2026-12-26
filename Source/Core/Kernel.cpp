@@ -712,8 +712,6 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         idle(false, 0u, evt._time._app._deltaTimeUS );
         // Nothing is drawn while minimised: wait for the next window event instead of spinning the loop
         SDLEventManager::waitForEvents( Config::Window::MINIMIZED_EVENT_WAIT_MS );
-        // The events arrived while waiting
-        _mainThreadTimings.inputRead( SDL_GetTicksNS() );
         return true;
     }
 

@@ -104,6 +104,23 @@ namespace Divide
             CHECK( report._inputAge._p99MS == Catch::Approx( 40.f ) );
         }
 
+        SECTION( "catch-up ticks share the input read before the first tick" )
+        {
+            timings.inputRead( 10u * MS );
+            timings.inputUsed();
+            timings.frameDrawn( 5u );
+
+            timings.inputRead( 20u * MS );
+            timings.inputUsed();
+            timings.inputUsed();
+            timings.frameDrawn( 6u );
+
+            timings.gpuFinished( 6u, 45u * MS );
+            const MainThreadTimings::Report report = timings.report();
+            REQUIRE( report._inputAgeCount == 1u );
+            CHECK( report._inputAge._medianMS == Catch::Approx( 25.f ) );
+        }
+
         SECTION( "a frame without a simulation tick still shows the input of the last tick" )
         {
             timings.inputRead( 10u * MS );
