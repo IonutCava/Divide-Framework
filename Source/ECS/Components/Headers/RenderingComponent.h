@@ -503,12 +503,6 @@ class RenderingCompRenderBin
         return renderable->getDrawPackage(renderStagePass);
     }
 
-    [[nodiscard]] static size_t getStateHash( RenderingComponent* renderable, const RenderStagePass renderStagePass )
-    {
-        const RenderPackage& pkg = getDrawPackage( renderable, renderStagePass );
-        return pkg.pipelineCmd()._pipeline->stateHash();
-    }
-
     [[nodiscard]] static std::array<PoolHandle, 2u> getGeometrySortKey(RenderingComponent* renderable)
     {
         SharedLock<SharedMutex> r_lock(renderable->_drawCommands._dataLock);
