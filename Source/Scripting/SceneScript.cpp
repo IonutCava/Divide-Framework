@@ -29,9 +29,10 @@ SceneScript::SceneScript( const ResourcePath& sceneDirectory, SceneGraph* graph 
             _update = script.findFunction( "updateScene" );
         };
         _script.onReload( resolveUpdate );
-        if ( _script.eval() )
+        if ( _bindings.evaluateBody( _script ) )
         {
             resolveUpdate( _script );
+            _evaluated = true;
         }
     }
 }
