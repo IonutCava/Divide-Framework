@@ -53,6 +53,14 @@ namespace {
         return std::asin(fo) + M_PI_DIV_2;
     }
 
+    // Height of the light as a share of its height at `fullDegrees`
+    F32 HeightShare( const Angle::RADIANS_F altitude, const float3& travelDirection, const F32 fullDegrees ) noexcept
+    {
+        // A rotated parent can put the light lower than the sky's sun, or vice versa.
+        const F32 height = std::min( std::sin( altitude.value ), -travelDirection.y );
+        return std::clamp( height / std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ fullDegrees } ).value ), 0.f, 1.f );
+    }
+
     Angle::RADIANS_D FNsun(const D64 d, Angle::DEGREES_D& RA, Angle::RADIANS_D& delta, Angle::RADIANS_D& L) noexcept
     {
         //   mean longitude of the Sun
@@ -114,23 +122,39 @@ std::tm MakeSunDateTime( const SimpleDate date, const SimpleTime time ) noexcept
     ret.tm_mday = CLAMPED<U8>( date._day, 1u, daysInMonth[month - 1u] );
     ret.tm_hour = std::min<U8>( time._hour, 23u );
     ret.tm_min = std::min<U8>( time._minutes, 59u );
-    ret.tm_isdst = -1;
     return ret;
 }
 
-time_t NormalizeSunDateTime( std::tm& dateTime ) noexcept
+void NormalizeSunDateTime( std::tm& dateTime ) noexcept
 {
-    auto ret = mktime( &dateTime );
-    DIVIDE_UNUSED( ret );
+    auto ret = TimeGM( &dateTime );
     dateTime.tm_year = Config::DayNight::SUN_YEAR - 1900;
-    return mktime( &dateTime );
+    ret = TimeGM( &dateTime );
+    DIVIDE_UNUSED( ret );
+}
+
+D64 SunPosition::UTCOffsetHours( const Angle::DEGREES_F longitude ) noexcept
+{
+    constexpr D64 degreesPerHour = 15.0;
+    return std::round( to_D64( longitude ) / degreesPerHour );
+}
+
+bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept
+{
+    using namespace Config::DayNight;
+    static const F32 s_lowSunMinHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_MIN_DEGREES } ).value );
+    static const F32 s_lowSunMaxHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_MAX_DEGREES } ).value );
+    static const F32 s_step       = 2.f * std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_SUN_STEP_DEGREES } ).value * 0.5f );
+    static const F32 s_lowSunStep = 2.f * std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ SKY_LIGHT_LOW_SUN_STEP_DEGREES } ).value * 0.5f );
+
+    const bool lowSun = sunDirection.y > s_lowSunMinHeight && sunDirection.y < s_lowSunMaxHeight;
+    return capturedSunDirection.distanceSquared( sunDirection ) > SQUARED( lowSun ? s_lowSunStep : s_step );
 }
 
 void SunClock::set( const SimpleDate date, const SimpleTime time ) noexcept
 {
     _dateTime = MakeSunDateTime( date, time );
-    const time_t ret = NormalizeSunDateTime( _dateTime );
-    DIVIDE_UNUSED( ret );
+    NormalizeSunDateTime( _dateTime );
     _secondFraction = 0.0;
     _pending = 0.0;
 }
@@ -144,13 +168,15 @@ bool SunClock::advance( const D64 seconds ) noexcept
         return false;
     }
 
-    const D64 passed = _secondFraction + _pending;
+    // The clock can speed up while time is pending. What does not fit into this move waits for the next
+    const D64 longestMove = std::max( SUN_STEP_SECONDS, std::abs( seconds ) );
+    const D64 move = std::clamp( _pending, -longestMove, longestMove );
+    const D64 passed = _secondFraction + move;
     const D64 wholeSeconds = std::floor( passed );
     _secondFraction = passed - wholeSeconds;
-    _pending = 0.0;
+    _pending -= move;
     _dateTime.tm_sec += to_I32( wholeSeconds );
-    const time_t ret = NormalizeSunDateTime( _dateTime );
-    DIVIDE_UNUSED( ret );
+    NormalizeSunDateTime( _dateTime );
     return true;
 }
 
@@ -166,21 +192,7 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
     const I32 day = dateTime.tm_mday;
     const D64 h = dateTime.tm_hour + dateTime.tm_min / 60.0 + (dateTime.tm_sec + secondsAfter) / 3600.0;
 
-    std::tm tm_copy = dateTime;
-    const time_t tt = TimeGM(&tm_copy); // Use timegm for UTC
-
-#if defined(IS_MACOS_BUILD)
-    std::tm localTime{};
-    if (localtime_r(&tt, &localTime) == nullptr)
-    {
-        throw std::runtime_error("Unable to determine local time zone offset");
-    }
-    const auto tzone = static_cast<D64>(localTime.tm_gmtoff) / 3600.0;
-#else //IS_MACOS_BUILD
-    const auto tp = std::chrono::system_clock::from_time_t(tt);
-    const auto* tz = std::chrono::current_zone();
-    const auto tzone = tz->get_info( tp ).offset.count() / 3600.0;
-#endif //IS_MACOS_BUILD
+    const D64 tzone = UTCOffsetHours(longitude);
 
     const auto UT = h - tzone;	// universal time
 
@@ -236,7 +248,7 @@ SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle
         altmax = 180.0 - altmax; //to express as degrees from the N horizon
     }
 
-    // The times are in the machine's time zone, so a place far east or west of it has them on the day before or after
+    // The times are in the place's time zone, and near the date line they can fall on the day before or after
     const auto wrapToDay = [](const D64 hours) noexcept
     {
         D64 wrapped = std::fmod(hours, 24.0);
@@ -286,10 +298,12 @@ void Sun::SetLocation(const Angle::DEGREES_F longitude, const Angle::DEGREES_F l
     }
 }
 
-void Sun::SetDate(struct tm &dateTime, const D64 secondsAfter) noexcept
+void Sun::SetDate(const struct tm &dateTime, const D64 secondsAfter) noexcept
 {
-    const time_t t1 = mktime(&_dateTime);
-    const time_t t2 = mktime(&dateTime);
+    std::tm current = _dateTime;
+    std::tm next = dateTime;
+    const time_t t1 = TimeGM(&current);
+    const time_t t2 = TimeGM(&next);
 
     if (t1 == -1 || t1 != t2 || _secondsAfterDateTime != secondsAfter)
     {
@@ -301,9 +315,12 @@ void Sun::SetDate(struct tm &dateTime, const D64 secondsAfter) noexcept
 
 F32 Sun::LightVisibility( const Angle::RADIANS_F altitude, const float3& travelDirection ) noexcept
 {
-    // A rotated parent can put the light lower than the sky's sun, or vice versa.
-    static const F32 fadeHeight = std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ Config::DayNight::SUN_FADE_END_DEGREES } ).value );
-    return std::clamp( std::min( std::sin( altitude.value ), -travelDirection.y ) / fadeHeight, 0.f, 1.f );
+    return HeightShare( altitude, travelDirection, Config::DayNight::SUN_FADE_END_DEGREES );
+}
+
+F32 Sun::AmbientShare( const Angle::RADIANS_F altitude, const float3& travelDirection ) noexcept
+{
+    return SQUARED( HeightShare( altitude, travelDirection, Config::DayNight::AMBIENT_FADE_START_DEGREES ) );
 }
 
 SimpleTime Sun::GetTimeOfDay() const noexcept
