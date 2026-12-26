@@ -161,6 +161,7 @@ namespace Divide
 
     LightPool::~LightPool()
     {
+        Time::ProfileTimer::removeTimer( _shadowPassTimer );
         ShadowMap::reset();
 
         LockGuard<SharedMutex> w_lock( _lightLock );
