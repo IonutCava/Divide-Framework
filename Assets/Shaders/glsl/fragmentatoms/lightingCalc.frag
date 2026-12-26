@@ -73,6 +73,23 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
     }
     return result;
 }
+
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+// A thin surface sends more of the light it passes on towards a viewer who faces the light than to the sides: this many
+// times the share it passes in every direction, in a lobe this tight around the light's direction.
+#define TRANSMISSION_FORWARD_GAIN 4.5f
+#define TRANSMISSION_FORWARD_POWER 6.f
+
+// Light that crosses a thin surface, such as a leaf, and leaves it on the far side. The vertex stage gives the share
+// passed in every direction. The surface is lit from either side, so the normal plays no part. radiance is the light
+// that reaches the surface, shadows included.
+vec3 getTransmittedLight(in PBRMaterial material, in vec3 lightVec, in vec3 V, in vec3 radiance)
+{
+    const float forward = pow(Saturate(dot(-V, lightVec)), TRANSMISSION_FORWARD_POWER);
+    return material._diffuseColour * radiance * (VAR._vertexTransmission * (1.f + TRANSMISSION_FORWARD_GAIN * forward) * INV_M_PI);
+}
+#endif //ENABLE_VERTEX_TRANSMISSION
+
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -139,6 +156,10 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const int shadowIndex = light._options.y;
         const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), N, positionDx, positionDy) : 1.f;
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+        // Sunlight only: the local lights do not pass through
+        radianceIn += getTransmittedLight(material, lightVec, V, light._colour.rgb * shadowMultiplier);
+#endif //ENABLE_VERTEX_TRANSMISSION
     }
 
     const LightGrid grid = lightGrid[GetClusterIndex(gl_FragCoord)];
