@@ -73,18 +73,33 @@ namespace Divide
 
     void SetNodeIndirectionIndex( RenderPackage& package, const bool uniformIndirection, const U32 indirectionIndex ) noexcept
     {
+        if ( uniformIndirection && indirectionIndex == NodeIndirectionData::INVALID_IDX )
+        {
+            DIVIDE_UNEXPECTED_CALL_MSG( "Instanced draw has no node indirection index" );
+        }
+
+        constexpr U64 INDEX_BINDING = _ID( "INDIRECT_DATA_IDX" );
+        const U32 newIndex = uniformIndirection ? indirectionIndex : NodeIndirectionData::INVALID_IDX;
+        if ( package.nodeIndirectionIndex() == newIndex )
+        {
+            // Every pass gets here for every node it draws, so only Debug builds read the uniforms again
+            if constexpr ( Config::Build::IS_DEBUG_BUILD )
+            {
+                DIVIDE_ASSERT( package.pushConstantsCmd()._uniformData->contains( INDEX_BINDING ) == uniformIndirection,
+                               "A render package lost its node index. Recorded commands must use a copy of its uniforms, because merging them clears the source" );
+            }
+            return;
+        }
+
         if ( uniformIndirection )
         {
-            if ( indirectionIndex == NodeIndirectionData::INVALID_IDX )
-            {
-                DIVIDE_UNEXPECTED_CALL_MSG( "Instanced draw has no node indirection index" );
-            }
-            package.pushConstantsCmd()._uniformData->set( _ID( "INDIRECT_DATA_IDX" ), PushConstantType::UINT, indirectionIndex );
+            package.pushConstantsCmd()._uniformData->set( INDEX_BINDING, PushConstantType::UINT, indirectionIndex );
         }
         else
         {
-            package.pushConstantsCmd()._uniformData->remove( _ID( "INDIRECT_DATA_IDX" ) );
+            package.pushConstantsCmd()._uniformData->remove( INDEX_BINDING );
         }
+        package._nodeIndirectionIndex = newIndex;
     }
 
     RenderingComponent::RenderingComponent( SceneGraphNode* parentSGN, PlatformContext& context )
@@ -1046,21 +1061,7 @@ namespace Divide
         }
         bufferInOut.add( pkg->descriptorSetCmd() );
 
-        // The command runs after every local player's pass is recorded, and each pass prepares this package again,
-        // so it reads a copy taken now rather than the package's uniforms.
-        GFX::SendPushConstantsCommand pushConstants = pkg->pushConstantsCmd();
-        if ( pushConstants._uniformData != nullptr && pushConstants._uniformData->entries().empty() )
-        {
-            pushConstants._uniformData = nullptr;
-        }
-        else if ( pushConstants._uniformData != nullptr )
-        {
-            uniformSnapshots.record( GFXDevice::FrameCount(), *pushConstants._uniformData, [&pushConstants]( UniformData& snapshot )
-            {
-                pushConstants._uniformData = &snapshot;
-            } );
-        }
-        bufferInOut.add( pushConstants );
+        bufferInOut.add( RecordPushConstants( *pkg, uniformSnapshots, GFXDevice::FrameCount() ) );
 
         GFX::DrawCommand* drawCmd = bufferInOut.add<GFX::DrawCommand>();
 
