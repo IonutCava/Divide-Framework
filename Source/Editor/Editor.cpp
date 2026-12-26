@@ -947,6 +947,10 @@ namespace Divide
         processInput(false);
         releaseIsolatedMouseButtons();
         onUnloadActiveScene();
+        for ( ; !_queuedModelSpawns.empty(); _queuedModelSpawns.pop() )
+        {
+            DestroyResource( _queuedModelSpawns.front()._mesh );
+        }
 
         if ( _context.kernel().userDataEnabled() )
         {
@@ -1904,7 +1908,7 @@ namespace Divide
                  size.x > 0 && size.y > 0 && size != _nodePreviewRTHandle._rt->getResolution() )
             {
                 _nodePreviewRTHandle._rt->resize( size.x, size.y );
-                ResizePerspectiveCamera( *_nodePreviewCamera, to_F32( size.x ) / size.y );
+                NodePreviewWindow::ResizeCamera( *_nodePreviewCamera, to_F32( size.x ) / size.y );
             }
         }
 
@@ -3508,23 +3512,15 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        static bool showModal = false;
-        static QueueModelSpawn modelSpawn;
         static bool uniformScaling = true;
         using ReturnTypeOfName = std::remove_cvref_t<std::invoke_result_t<decltype(&Resource::resourceName), Resource>>;
         static char inputBuf[ReturnTypeOfName::kMaxSize + 2] = {};
 
-        if ( !showModal )
+        if ( _queuedModelSpawns.empty() || !_queuedModelSpawns.front()._showModal )
         {
-            if ( _queuedModelSpawns.empty() || !_queuedModelSpawns.front()._showModal )
-            {
-                return;
-            }
-            modelSpawn = _queuedModelSpawns.front();
-            _queuedModelSpawns.pop();
-            showModal = true;
-            modelSpawn._showModal = false;
+            return;
         }
+        QueueModelSpawn& modelSpawn = _queuedModelSpawns.front();
 
         Util::OpenCenteredPopup( "Spawn Entity" );
         if ( ImGui::BeginPopupModal( "Spawn Entity", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
@@ -3576,10 +3572,10 @@ namespace Divide
             }
 
             ImGui::Separator();
-            if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
+            const bool cancelled = Util::CancelButton( "Cancel", ImVec2( 120, 0 ) );
+            if ( cancelled )
             {
                 ImGui::CloseCurrentPopup();
-                showModal = false;
                 inputBuf[0] = '\0';
             }
 
@@ -3588,10 +3584,15 @@ namespace Divide
             if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
             {
                 ImGui::CloseCurrentPopup();
-                showModal = false;
                 inputBuf[0] = '\0';
 
-                _queuedModelSpawns.push(modelSpawn);
+                modelSpawn._showModal = false;
+            }
+
+            if ( cancelled )
+            {
+                DestroyResource( modelSpawn._mesh );
+                _queuedModelSpawns.pop();
             }
 
             ImGui::EndPopup();

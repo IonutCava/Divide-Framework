@@ -443,7 +443,6 @@ namespace Divide
             update();
             update();
 
-            // The attached node shows that each step does mark a change
             const bool detached = GENERATE( false, true );
             CAPTURE( detached );
 

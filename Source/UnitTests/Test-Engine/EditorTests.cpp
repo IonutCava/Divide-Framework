@@ -727,7 +727,7 @@ namespace Divide
     TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )
     {
         Camera camera{ "preview-input-camera-test", Camera::Mode::ORBIT };
-        camera.setProjection( 60.f, 1.f, float2{ 0.1f, 1000.f } );
+        camera.setProjection( 1.f, 60.f, float2{ 0.1f, 1000.f } );
         camera.lookAt( float3{ 2.f, 3.f, 8.f }, VECTOR3_ZERO, WORLD_Y_AXIS );
         const float3 centre{ -7.f, 4.f, 2.f };
         NodePreviewWindow::UpdateCamera( camera, centre, 2.f, true );
@@ -761,6 +761,29 @@ namespace Divide
         CHECK( camera.curRadius() == camera.minRadius() );
         NodePreviewWindow::ZoomCamera( camera, -10000 );
         CHECK( camera.curRadius() == camera.maxRadius() );
+    }
+
+    TEST_CASE( "Node Preview fits its subject at every panel shape and keeps the zoom", "[editor][camera]" )
+    {
+        constexpr F32 radius = 2.f;
+        const float3 centre{ -7.f, 4.f, 2.f };
+        Camera camera{ "preview-resize-camera-test", Camera::Mode::ORBIT };
+        camera.setProjection( 1.f, 60.f, float2{ 0.1f, 1000.f } );
+        NodePreviewWindow::UpdateCamera( camera, centre, radius, true );
+        const F32 zoom  = GENERATE( 0.5f, 1.f, 10.f );
+        const F32 start = camera.curRadius();
+        camera.curRadius( start * zoom );
+
+        for ( const F32 aspectRatio : { 3.f, 0.4f, 1.f, 8.f, 1.f } )
+        {
+            CAPTURE( zoom, aspectRatio );
+            NodePreviewWindow::ResizeCamera( camera, aspectRatio );
+            NodePreviewWindow::UpdateCamera( camera, centre, radius, false );
+            const F32 halfAngle = Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ).value * 0.5f;
+            CHECK( camera.curRadius() * std::sin( halfAngle ) == Catch::Approx( radius * 1.1f * zoom ).epsilon( 0.001f ) );
+            CHECK( camera.snapshot()._zPlanes.max >= camera.curRadius() + radius );
+        }
+        CHECK( camera.curRadius() == Catch::Approx( start * zoom ).epsilon( 0.001f ) );
     }
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )

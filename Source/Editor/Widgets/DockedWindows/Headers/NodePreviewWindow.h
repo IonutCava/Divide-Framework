@@ -46,6 +46,8 @@ namespace Divide
 
         void drawInternal() override;
         static void UpdateCamera( Camera& camera, const float3& centre, F32 radius, bool frameSubject );
+        /// Keeps the subject the same size relative to the narrower side of the view
+        static void ResizeCamera( Camera& camera, F32 aspectRatio );
         static void OrbitCamera( Camera& camera, F32 xRel, F32 yRel ) noexcept;
         static void ZoomCamera( Camera& camera, I32 ticks ) noexcept;
 

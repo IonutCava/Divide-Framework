@@ -7,6 +7,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 
 #include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/RenderResolution.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Platform/Headers/DisplayWindow.h"
@@ -19,6 +20,11 @@ namespace Divide
 {
     namespace
     {
+        [[nodiscard]] F32 SinHalfFittingAngle( const Camera& camera )
+        {
+            return std::sin( Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ) * 0.5f );
+        }
+
         void DrawEmptyPreviewMessage( const Rect<I32>& imageRect )
         {
             if ( imageRect.z <= 0 || imageRect.w <= 0 )
@@ -59,8 +65,7 @@ namespace Divide
     {
         if ( frameSubject && radius > EPSILON_F32 )
         {
-            const auto halfAngle = Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ) * 0.5f;
-            const F32  distance  = radius * 1.1f / std::sin( halfAngle );
+            const F32 distance = radius * 1.1f / SinHalfFittingAngle( camera );
             camera.minRadius( radius * 0.1f );
             camera.maxRadius( distance * 10.f );
             camera.curRadius( distance );
@@ -69,6 +74,17 @@ namespace Divide
         camera.curRadius( std::clamp( camera.curRadius(), camera.minRadius(), camera.maxRadius() ) );
         camera.setEye( centre - camera.viewMatrix().getForwardDirection() * camera.curRadius() );
         camera.updateLookAt();
+    }
+
+    void NodePreviewWindow::ResizeCamera( Camera& camera, const F32 aspectRatio )
+    {
+        const F32 previous  = SinHalfFittingAngle( camera );
+        ResizePerspectiveCamera( camera, aspectRatio );
+        const F32 scale     = previous / SinHalfFittingAngle( camera );
+        const F32 farChange = camera.maxRadius() * ( scale - 1.f );
+        camera.curRadius( camera.curRadius() * scale );
+        camera.maxRadius( camera.maxRadius() * scale );
+        camera.setProjection( camera.snapshot()._fov, camera.snapshot()._zPlanes + float2{ 0.f, farChange } );
     }
 
     void NodePreviewWindow::OrbitCamera( Camera& camera, const F32 xRel, const F32 yRel ) noexcept
