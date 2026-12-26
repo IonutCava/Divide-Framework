@@ -96,10 +96,10 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
 
 #if !defined(PRE_PASS)
 // The colour that hides the edges of the planar targets in the distance
-vec3 waterDistanceColour(in vec3 cameraToPoint, in float sunHeight, in vec3 sunGlow)
+vec3 waterDistanceColour( in vec3 cameraToPoint, in float sunHeight, in vec3 sunGlow )
 {
-    const vec4 horizon = getHorizonSky(cameraToPoint);
-    if (horizon.a > 0.f)
+    const vec4 horizon = _underwater == 0 ? getHorizonSky( cameraToPoint ) : vec4( 0.f );
+    if ( horizon.a > 0.f )
     {
         return horizon.rgb;
     }
@@ -108,7 +108,7 @@ vec3 waterDistanceColour(in vec3 cameraToPoint, in float sunHeight, in vec3 sunG
     // Without fog the land goes dark at night, and so does the water.
     const vec3 nightFogColour = dvd_fogDetails._colourAndDensity.a > 0.f ? dvd_fogDetails._colourAndDensity.rgb
                                                                          : _waterDistanceFogColour * WATER_NIGHT_FLOOR;
-    return mix(nightFogColour, _waterDistanceFogColour, SKY_HAZE_LIGHT(sunHeight)) + sunGlow;
+    return mix( nightFogColour, _waterDistanceFogColour, SKY_HAZE_LIGHT( sunHeight ) ) + sunGlow;
 }
 #endif //!PRE_PASS
 
@@ -254,11 +254,11 @@ void main()
     const float moonlight = WATER_MOONLIGHT(nightWeight);
 
 #if defined(NO_FOG)
-    vec3 outColour = surfaceColour;
+    vec3 outColour     = surfaceColour;
     const vec3 sunGlow = vec3( 0.f );
 #else //NO_FOG
-    const Haze haze = getHaze();
-    vec3 outColour = ApplyHaze( surfaceColour, haze );
+    const Haze haze    = getHaze();
+    vec3 outColour     = ApplyHaze( surfaceColour, haze );
     const vec3 sunGlow = haze.sunGlow;
 #endif //NO_FOG
 
