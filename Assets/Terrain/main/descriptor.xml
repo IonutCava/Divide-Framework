@@ -50,6 +50,58 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
 -->
 <groundVariation patchSize="60" dryness="0.8" brightness="0.3"/>
 
+<!--
+groundDecals lays decals (Assets/Decals) on the ground. <plants> gives them to the treeMesh numbers it lists, and their sizes and
+offsets grow with the plant. <edge> follows the outline of what channelMask paints in a map, and a positive offset lies off the paint.
+brightness scales the decal's colour, and lies well above one because the terrain's own colour textures are lit without sRGB decoding.
+share is the part of the plants or edge sites that get the decal. Sizes, offsets, spacing and depth are in metres.
+-->
+<groundDecals>
+    <plants meshes="1 5">
+        <decal name="forest_leaf_skirt" sizeMin="3.2" sizeMax="3.8" offsetMax="0.25" brightnessMin="2.6" brightnessMax="3.6"/>
+        <decal name="forest_leaf_pile" share="0.85" sizeMin="1.2" sizeMax="2.1" offsetMin="0.8" offsetMax="1.3" brightnessMin="2.4" brightnessMax="3.8"/>
+        <decal name="forest_leaf_pile" share="0.5" sizeMin="1" sizeMax="1.7" offsetMin="0.9" offsetMax="1.6" brightnessMin="2.4" brightnessMax="3.8"/>
+    </plants>
+    <plants meshes="2 6">
+        <decal name="forest_leaf_skirt" sizeMin="4" sizeMax="4.7" offsetMax="0.3" brightnessMin="2.6" brightnessMax="3.6"/>
+        <decal name="forest_leaf_pile" share="0.85" sizeMin="1.2" sizeMax="2.1" offsetMin="1.05" offsetMax="1.55" brightnessMin="2.4" brightnessMax="3.8"/>
+        <decal name="forest_leaf_pile" share="0.5" sizeMin="1" sizeMax="1.7" offsetMin="1.15" offsetMax="1.85" brightnessMin="2.4" brightnessMax="3.8"/>
+    </plants>
+    <plants meshes="3">
+        <decal name="forest_leaf_skirt" share="0.8" sizeMin="1.9" sizeMax="2.4" offsetMax="0.15" brightnessMin="2.6" brightnessMax="3.6"/>
+        <decal name="forest_leaf_pile" share="0.85" sizeMin="1.2" sizeMax="2.1" offsetMin="0.5" offsetMax="1" brightnessMin="2.4" brightnessMax="3.8"/>
+        <decal name="forest_leaf_pile" share="0.5" sizeMin="1" sizeMax="1.7" offsetMin="0.6" offsetMax="1.3" brightnessMin="2.4" brightnessMax="3.8"/>
+    </plants>
+    <plants meshes="4">
+        <decal name="forest_leaf_skirt" sizeMin="2.6" sizeMax="3.1" offsetMax="0.2" brightnessMin="2.6" brightnessMax="3.6"/>
+        <decal name="forest_leaf_pile" share="0.85" sizeMin="1.2" sizeMax="2.1" offsetMin="0.65" offsetMax="1.15" brightnessMin="2.4" brightnessMax="3.8"/>
+        <decal name="forest_leaf_pile" share="0.5" sizeMin="1" sizeMax="1.7" offsetMin="0.75" offsetMax="1.45" brightnessMin="2.4" brightnessMax="3.8"/>
+    </plants>
+    <plants meshes="1 2 3 4 5 6">
+        <decal name="forest_leaf_pile" share="0.3" sizeMin="0.9" sizeMax="1.7" offsetMin="1.8" offsetMax="3.6" brightnessMin="2.2" brightnessMax="3.4"/>
+        <decal name="forest_twigs" share="0.35" sizeMin="1" sizeMax="1.7" offsetMin="1.2" offsetMax="3.2" brightnessMin="2" brightnessMax="3.2"/>
+    </plants>
+    <plants meshes="7 8">
+        <decal name="forest_leaf_pile" share="0.6" sizeMin="1.4" sizeMax="2.3" offsetMin="0.9" offsetMax="1.4" brightnessMin="2.2" brightnessMax="3.4"/>
+    </plants>
+    <plants meshes="9">
+        <decal name="forest_leaf_pile" share="0.12" sizeMin="1" sizeMax="1.6" offsetMin="0.3" offsetMax="0.8" brightnessMin="2.2" brightnessMax="3.4"/>
+    </plants>
+    <plants meshes="18 19">
+        <decal name="forest_leaf_pile" share="0.9" sizeMin="1" sizeMax="1.7" offsetMin="0.4" offsetMax="0.7" brightnessMin="2.2" brightnessMax="3.4"/>
+        <decal name="forest_leaf_pile" share="0.4" sizeMin="0.9" sizeMax="1.5" offsetMin="0.5" offsetMax="1" brightnessMin="2.2" brightnessMax="3.4"/>
+    </plants>
+    <plants meshes="10 20">
+        <decal name="forest_leaf_pile" share="0.8" sizeMin="1.4" sizeMax="2.4" offsetMin="0.4" offsetMax="1.3" brightnessMin="2.2" brightnessMax="3.6"/>
+        <decal name="forest_leaf_pile" share="0.5" sizeMin="1.2" sizeMax="2" offsetMin="0.6" offsetMax="1.8" brightnessMin="2.2" brightnessMax="3.6"/>
+        <decal name="forest_twigs" share="0.4" sizeMin="1" sizeMax="1.6" offsetMin="1" offsetMax="2" brightnessMin="2" brightnessMax="3.2"/>
+    </plants>
+    <edge map="alpha_maps_Alpha1.png" channelMask="8" threshold="0.5">
+        <decal name="forest_road_edge" alongEdge="true" spacing="1.1" share="0.9" sizeMin="1.2" sizeMax="2.6" offsetMin="-0.5" offsetMax="0.7" brightnessMin="1.4" brightnessMax="3"/>
+        <decal name="forest_twigs" spacing="11" share="0.5" sizeMin="1" sizeMax="1.5" offsetMin="-0.2" offsetMax="1.2" brightnessMin="2.8" brightnessMax="3.8"/>
+    </edge>
+</groundDecals>
+
 <!-- cameraPush bends nearby grass away from the active camera and lets it spring back (bend angle in degrees, spring frequency in Hz). All values are editable per vegetation node in the editor. -->
 <vegetation cameraPush="true" cameraPushRadius="1.75" cameraPushBendAngle="70" cameraPushHeight="4" cameraPushSpringFrequency="2" cameraPushSpringDamping="0.35">
     <vegetationTextureLocation>Assets/MiscImages</vegetationTextureLocation>

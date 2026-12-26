@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<!-- Small dead twigs, seen from above. Drawn from the Poly Haven model Dry Branches Medium 01 (CC0) -->
+<version>1</version>
+<textures colour="forest_twigs_colour.png" normal="forest_twigs_normal.png" surface="forest_twigs_surface.png"/>
+<sheet columns="1" rows="1"/>
+<channels>
+    <albedo strength="1" blend="ALPHA"/>
+    <normal strength="1" blend="ALPHA"/>
+    <roughness strength="1" blend="ALPHA"/>
+    <metalness strength="1" blend="ALPHA"/>
+    <occlusion strength="1" blend="ALPHA"/>
+    <emissive strength="0" blend="ALPHA"/>
+</channels>
+<angleFade start="55" end="78"/>
+<distanceFade start="18" end="28"/>
+<parallax scale="0" distance="0" minSteps="8" maxSteps="32"/>
+<sortPriority>4</sortPriority>
+<projectsOnto>1</projectsOnto>

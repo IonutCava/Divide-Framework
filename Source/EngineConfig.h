@@ -293,6 +293,11 @@ namespace Decals
     constexpr U32 MAX_TRANSIENT_DECALS = 1024u;
     /// Visible-list capacity of one view
     constexpr U32 MAX_VISIBLE_DECALS_PER_VIEW = 1024u;
+    /// Most decals of a scene's scattered set that have a slot at once. They share the authored slots.
+    constexpr U32 MAX_SCATTERED_DECALS    = 512u;
+    constexpr F32 SCATTER_CELL_SIZE       = 16.f; // metres
+    constexpr F32 SCATTER_UPDATE_DISTANCE = 2.f;  // metres a viewer moves before slots change hands
+    constexpr F32 MAX_SCATTER_RANGE       = 80.f; // metres
     /// Upper bound of the per-cluster decal slice
     constexpr U32 MAX_DECALS_PER_CLUSTER = 32u;
     /// One candidate word per row and per column, one bit per retained decal.
@@ -316,6 +321,7 @@ namespace Decals
     constexpr F32 MAX_AUTHORED_SIZE = 1000.f;
 
     static_assert(MAX_TRANSIENT_DECALS < MAX_ACTIVE_DECALS);
+    static_assert(MAX_SCATTERED_DECALS < MAX_ACTIVE_DECALS - MAX_TRANSIENT_DECALS);
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
 } // namespace Decals
 
@@ -389,6 +395,8 @@ namespace Terrain
     constexpr F32 MAX_RELIEF_DEPTH = 0.25f;
     /// Narrowest height range a layer can stretch over its relief. Tighter ranges amplify the steps of 8-bit height maps
     constexpr F32 MIN_RELIEF_HEIGHT_RANGE = 0.05f;
+    /// Upward part of the ground's normal below which it is too steep for loose cover to lie on (35 degrees)
+    constexpr F32 GROUND_DECAL_MIN_NORMAL_Y = 0.82f;
 } // namespace Terrain
 
 namespace Vegetation

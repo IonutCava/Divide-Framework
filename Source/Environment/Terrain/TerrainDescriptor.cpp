@@ -374,6 +374,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         }
 
         descriptor._groundVariation = ReadGroundVariation( descTree, terrainDescriptorPath.string() );
+        descriptor._groundDecals = ReadGroundDecals( descTree, terrainDescriptorPath.string() );
 
         const XML::Node alphaMaps = descTree.child( "alphaMaps" );
         AddVariableF( descriptor, "parallaxSelfShadow", alphaMaps.attribute( "parallaxSelfShadow", false ) ? 1.f : 0.f );
@@ -596,6 +597,19 @@ F32 ReadGrassHeightScale( const XML::Node& layerNode, const std::string_view sou
                                   Config::Vegetation::GRASS_MIN_HEIGHT_SCALE,
                                   Config::Vegetation::GRASS_MAX_HEIGHT_SCALE,
                                   source );
+}
+
+vector<U8> TreeMeshNumbers( const TerrainDescriptor& descriptor )
+{
+    vector<U8> numbers;
+    for ( U8 i = 0u; i < MAX_VEGETATION_TREE_MESHES; ++i )
+    {
+        if ( !GetVariable( descriptor, Util::StringFormat( "treeMesh{}", i + 1u ) ).empty() )
+        {
+            numbers.push_back( i );
+        }
+    }
+    return numbers;
 }
 
 GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor )

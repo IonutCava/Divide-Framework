@@ -10,6 +10,7 @@
 #define DVD_DECAL_POOL_H_
 
 #include "DecalStore.h"
+#include "DecalScatter.h"
 #include "DecalDefinitionAsset.h"
 
 #include "Scenes/Headers/SceneComponent.h"
@@ -71,6 +72,10 @@ public:
     [[nodiscard]] Decals::DecalStore& store() noexcept { return *_store; }
     [[nodiscard]] const Decals::DecalStore& store() const noexcept { return *_store; }
 
+    /// Add to it while the scene loads: loadDefinitions builds it
+    [[nodiscard]] Decals::DecalScatter& scatter() noexcept { return _scatter; }
+    void updateScatter( std::span<const float3> viewers );
+
     /// Reads the named descriptors from Paths::g_decalsLocation, adds their definitions to the store and builds the texture
     /// arrays from their textures. Call it once, at scene load and off the frame thread, because cold texture cooks wait.
     /// A missing or broken descriptor becomes a placeholder definition and a missing texture the engine's missing-texture
@@ -111,8 +116,10 @@ private:
 
     /// False when an array with layers could not be built. An array without layers stays invalid and binds the default array.
     [[nodiscard]] bool buildTextureArrays( const Decals::LayerFiles& files );
+    void buildScatter();
 
     std::unique_ptr<Decals::DecalStore> _store;
+    Decals::DecalScatter _scatter;
     ShaderBuffer_uptr _recordBuffer;
     /// Index-aligned with the store's definitions table
     vector<Decals::DefinitionAsset> _definitionAssets;

@@ -275,6 +275,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void onEditorChange(std::string_view field);
 
      void createVegetation( PlatformContext& context, TerrainMapImages& maps );
+     /// Works out where the ground decals of the terrain's descriptor lie. Call once every chunk is placed.
+     void layGroundDecals( PlatformContext& context, TerrainMapImages& maps );
      /// Bakes the ground colour map from the blend maps and the average of each albedo layer. Logs and leaves the map
      /// invalid on failure.
      void bakeGroundColourMap( PlatformContext& context,
@@ -288,6 +290,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      [[nodiscard]] bool loadResources( PlatformContext& context, TerrainMapImages& maps );
 
      PROPERTY_R(TessellationParams, tessParams);
+     /// Kept because every scene that shows the terrain takes a copy
+     PROPERTY_R(GroundDecals, groundDecals);
 
    protected:
      friend class ResourceCache;

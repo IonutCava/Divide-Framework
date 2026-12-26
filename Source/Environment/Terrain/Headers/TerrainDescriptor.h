@@ -35,6 +35,7 @@
 
 #include "Utility/Headers/XMLParser.h"
 #include "Core/Resources/Headers/Resource.h"
+#include "Environment/Terrain/Headers/GroundDecals.h"
 #include "Environment/Vegetation/Headers/VegetationPlacementRules.h"
 #include "Environment/Vegetation/Headers/VegetationSurface.h"
 #include "Environment/Vegetation/Headers/VegetationWind.h"
@@ -159,6 +160,7 @@ struct PropertyDescriptor<Terrain>
     GrassClutter         _grassClutter{};
     /// The descriptor's `<placement>` element, or rules that are off without one
     VegetationPlacementRules _vegetationPlacement{};
+    GroundDecalRules     _groundDecals{};
     GrassWindSettings    _grassWind{};
     TreeWindSettings     _treeWind{};
     std::array<TreeSurfaceSettings, MAX_VEGETATION_TREE_MESHES> _treeSurfaces{};
@@ -233,6 +235,8 @@ void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, std::string_v
 [[nodiscard]] GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, std::string_view source );
 /// Logs once for a surface map that only some billboards or cards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
+/// The number, counted from zero, of each `<treeMeshN>` that names a mesh
+[[nodiscard]] vector<U8> TreeMeshNumbers( const TerrainDescriptor& descriptor );
 
 void AddVariable( TerrainDescriptor& descriptor, std::string_view name, std::string_view value );
 [[nodiscard]] string GetVariable( const TerrainDescriptor& descriptor, std::string_view name );
