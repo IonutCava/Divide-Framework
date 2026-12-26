@@ -564,6 +564,62 @@ namespace Divide
         CHECK( MaterialTestAccess::FallbackSlots( extraColourProgram ) == 0u );
     }
 
+    TEST_CASE( "Passes that blend a see-through material keep pixels below its alpha cutoff", "[materials][shader]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application      app;
+        Kernel           kernel{ EngineCommandLine{}, app };
+
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
+
+        Handle<Material> handle = CreateResource( ResourceDescriptor<Material>{ "blend-below-cutoff-test" } );
+        SCOPE_EXIT
+        {
+            DestroyResource( handle );
+        };
+        REQUIRE( handle != INVALID_HANDLE<Material> );
+        Material& material = *Get( handle );
+        material.ignoreXMLData( true );
+        material.setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+        material.properties().shadingMode( ShadingMode::PBR_MR );
+        material.properties().baseColour( FColour4{ 1.f, 1.f, 1.f, Config::ALPHA_DISCARD_THRESHOLD * 0.5f } );
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE( material.hasTransparency() );
+
+        const auto discards = [&material]( const RenderStage stage, const RenderPassType pass )
+        {
+            ShaderProgramDescriptor program = MaterialProgram( "customVertex.glsl", "material.glsl" );
+            MaterialTestAccess::ComputeShaderDefines( material, program, { stage, pass } );
+            return std::ranges::any_of( program._modules, []( const ShaderModuleDescriptor& module )
+            {
+                return std::ranges::any_of( module._defines, []( const ModuleDefine& define ) { return define._define == "USE_ALPHA_DISCARD"; } );
+            } );
+        };
+        CHECK_FALSE( discards( RenderStage::DISPLAY, RenderPassType::OIT_PASS ) );
+        CHECK_FALSE( discards( RenderStage::NODE_PREVIEW, RenderPassType::TRANSPARENCY_PASS ) );
+        CHECK( discards( RenderStage::DISPLAY, RenderPassType::PRE_PASS ) );
+    }
+
     TEST_CASE( "A material without a normal map packs no bump method", "[materials][shader]" )
     {
         Material material{ ResourceDescriptor<Material>{ "material-bump-pack-test" } };
