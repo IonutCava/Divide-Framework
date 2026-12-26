@@ -66,6 +66,19 @@ layout(location = ATTRIB_FREE_START + 4) in flat vec3 _planeAxisV;
 #include "waterComposite.cmn"
 #include "valueNoise.cmn"
 
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS)
+// The lower a wave turns the reflected ray towards the flat surface, the more the screen-space march finds the water itself or
+// skims past everything the planar reflection shows, so fade it from full on calm water to none for a ray into the surface.
+vec3 waterSSR(in float roughness, in vec3 reflectionColour, in vec3 viewWV, in vec3 normalWV)
+{
+    const vec3 flatNormalWV = normalize(VAR._normalWV);
+    const float rayRise = dot(reflect(-viewWV, normalWV), flatNormalWV);
+    const float calmRayRise = max(dot(viewWV, flatNormalWV), M_EPSILON);
+    const float weight = smoothstep(0.f, 1.f, rayRise / calmRayRise);
+    return weight > 0.f ? mix(reflectionColour, ApplySSR(roughness, reflectionColour), weight) : reflectionColour;
+}
+#endif
+
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(SKIP_REFLECT_REFRACT) && defined(USE_PLANAR_REFRACTOR)
 #define WATER_FOAM_ENABLED
 
@@ -209,7 +222,7 @@ void main()
     {
         vec3 reflectionColour = textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy).rgb;
 #if defined(MAIN_DISPLAY_PASS)
-        reflectionColour = ApplySSR(waterRoughness, reflectionColour);
+        reflectionColour = waterSSR(waterRoughness, reflectionColour, viewWV, normalWV);
 #endif
         const float cosine = Saturate(dot(incident, normalW));
         const float fresnel = WATER_FRESNEL(cosine);
@@ -226,7 +239,7 @@ void main()
     }
     surfaceColour = textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy).rgb;
 #if defined(MAIN_DISPLAY_PASS)
-    surfaceColour = ApplySSR(waterRoughness, surfaceColour);
+    surfaceColour = waterSSR(waterRoughness, surfaceColour, viewWV, normalWV);
 #endif
 #else
     const vec4 baseColour = dvd_BaseColour(data);
