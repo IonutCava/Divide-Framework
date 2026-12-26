@@ -667,7 +667,7 @@ namespace Divide
         const F32 lineHeight = ImGui::GetTextLineHeightWithSpacing();
         if ( _recipients.empty() )
         {
-            ImGui::TextUnformatted( "No other object in this scene started with this material." );
+            ImGui::TextUnformatted( "No other object started with this material, or the others are all unique." );
         }
         else if ( _applicable == 0u )
         {
