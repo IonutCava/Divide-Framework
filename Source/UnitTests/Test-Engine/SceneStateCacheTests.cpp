@@ -10,6 +10,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Editor/Headers/Editor.h"
+#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
@@ -518,6 +519,46 @@ namespace Divide
                 REQUIRE( spawned->simulationSpawned() );
                 CHECK_FALSE( spawned->get<RenderingComponent>()->renderOptionEnabled( option ) );
             }
+        } );
+    }
+
+    TEST_CASE( "Every node has a material of its own, also when names repeat", "[scene_graph][materials]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            Scene scene{ context, project, SceneEntry{ ._name = "OwnMaterialTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addCrate = [&graph]() -> Material&
+            {
+                const Handle<TransformNode> crate = CreateResource( ResourceDescriptor<TransformNode>{ "Crate" } );
+                if ( Get( crate )->getMaterialTemplate() == INVALID_HANDLE<Material> )
+                {
+                    Get( crate )->setMaterialTemplate( CreateResource( ResourceDescriptor<Material>{ "CrateMaterial" } ) );
+                }
+
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Crate";
+                descriptor._nodeHandle    = FromHandle( crate );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::RENDERING );
+                const SceneGraphNode* node = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                return *Get( node->get<RenderingComponent>()->getMaterialInstance() );
+            };
+
+            Material& edited = addCrate();
+            edited.properties().roughness( 0.25f );
+            const Material& other = addCrate();
+            CHECK( edited.properties().roughness() == 0.25f );
+
+            edited.properties().roughness( 0.75f );
+            CHECK( other.properties().roughness() != 0.75f );
         } );
     }
 
