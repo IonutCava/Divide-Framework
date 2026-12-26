@@ -4621,6 +4621,18 @@ namespace Divide
                                                 { 0u, 0u }, range ) );
     }
 
+    TEST_CASE( "Only a request for every layer covers a whole texture", "[renderer][texture]" )
+    {
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, ALL_LAYERS } ) );
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, 8u } ) );
+        CHECK( Texture::CoversAllLayers( 1u, { 0u, 1u } ) );
+        // The first layer alone must leave the rest of the array untouched.
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 7u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 3u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 1u, ALL_LAYERS } ) );
+    }
+
     TEST_CASE( "RenderTarget attachment descriptors stay clean across resize and MSAA transitions", "[render_smoke][render_target]" )
     {
         TextureDescriptor baseTex{};
