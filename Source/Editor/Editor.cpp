@@ -2397,8 +2397,13 @@ namespace Divide
                 return false;
             }
             ProjectManager* projectManager = _context.kernel().projectManager().get();
-            return projectManager->activeProject()->getActiveScene()->getCurrentSelection()._selectionCount > 0u &&
-                   projectManager->resetSelection( 0, false );
+            if ( projectManager->activeProject()->getActiveScene()->getCurrentSelection()._selectionCount == 0u )
+            {
+                return false;
+            }
+            const bool cleared = projectManager->resetSelection( 0, false ); // Locked nodes stay selected
+            DIVIDE_UNUSED( cleared );
+            return true;
         }
 
         const auto tool = eastl::find( std::cbegin( TOOL_KEYS ), std::cend( TOOL_KEYS ), key._key );
