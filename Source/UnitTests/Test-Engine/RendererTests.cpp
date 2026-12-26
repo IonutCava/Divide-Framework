@@ -583,10 +583,10 @@ namespace Divide
         pool.deallocateBuffer( stale );
         CHECK( stale == INVALID_HANDLE<GFX::CommandBuffer> );
 
-        Handle<GFX::CommandBuffer> first = pool.allocateBuffer( "First live buffer", 1u );
+        Handle<GFX::CommandBuffer> first  = pool.allocateBuffer( "First live buffer", 1u );
         Handle<GFX::CommandBuffer> second = pool.allocateBuffer( "Second live buffer", 1u );
 
-        const GFX::CommandBuffer* firstBuffer = pool.get( first );
+        const GFX::CommandBuffer* firstBuffer  = pool.get( first );
         const GFX::CommandBuffer* secondBuffer = pool.get( second );
         REQUIRE( firstBuffer != nullptr );
         REQUIRE( secondBuffer != nullptr );

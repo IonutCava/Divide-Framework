@@ -51,7 +51,8 @@ class CommandBufferPool
 
     [[nodiscard]] Handle<CommandBuffer> allocateBuffer( const char* name, size_t reservedCmdCount );
     void deallocateBuffer(Handle<CommandBuffer>& handle );
-    /// Returns nullptr if the handle is stale or invalid. Never blocks.
+    /// Returns nullptr for a free slot or a mismatched generation. Never blocks.
+    /// Discard copies on return. The 8-bit generation can match a later allocation after 256 reuses.
     [[nodiscard]] CommandBuffer* get( Handle<CommandBuffer> handle ) const noexcept;
 
     void reset() noexcept;
