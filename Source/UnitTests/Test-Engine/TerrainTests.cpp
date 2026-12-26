@@ -1165,6 +1165,8 @@ namespace Divide
             shaded.grassWind._lean = 10.f;
             shaded.grassWind._gustHighlight = 0.1f;
             shaded.treeWind._sway = 0.01f;
+            shaded.grassPlacement._upright = 0.9f;
+            shaded.grassPlacement._tuft = 0.8f;
             CHECK( VegetationGrassPlacementHash( shaded ) == placed );
         }
 
@@ -1740,6 +1742,8 @@ namespace Divide
             CHECK( settings._clumpVariation == 0.f );
             CHECK( settings._leanDegrees == 0.f );
             CHECK( settings._density == 1.f );
+            CHECK( settings._upright == 0.f );
+            CHECK( settings._tuft == 0.f );
             CHECK( settings._patchSize == Catch::Approx( defaults._patchSize ) );
             CHECK( GrassPlacementMaxScale( settings ) == Catch::Approx( Config::Vegetation::GRASS_MAX_DENSITY_SCALE ) );
             CHECK( ReadVegetationPlacementSeed( node.root(), "test" ) == 0u );
@@ -1754,6 +1758,8 @@ namespace Divide
             UnitTests::PutXML( node.root(), "grassPlacement@clumpVariation", 0.125f );
             UnitTests::PutXML( node.root(), "grassPlacement@lean", 6.f );
             UnitTests::PutXML( node.root(), "grassPlacement@density", 1.5f );
+            UnitTests::PutXML( node.root(), "grassPlacement@upright", 0.75f );
+            UnitTests::PutXML( node.root(), "grassPlacement@tuft", 0.25f );
             const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
             CHECK( settings._jitter == Catch::Approx( 0.5f ) );
             CHECK( settings._patchSize == Catch::Approx( 12.f ) );
@@ -1761,6 +1767,8 @@ namespace Divide
             CHECK( settings._clumpVariation == Catch::Approx( 0.125f ) );
             CHECK( settings._leanDegrees == Catch::Approx( 6.f ) );
             CHECK( settings._density == Catch::Approx( 1.5f ) );
+            CHECK( settings._upright == Catch::Approx( 0.75f ) );
+            CHECK( settings._tuft == Catch::Approx( 0.25f ) );
         }
 
         SECTION( "Values out of range are clamped and unreadable ones keep the default" )
@@ -1772,6 +1780,8 @@ namespace Divide
             UnitTests::PutXML( node.root(), "grassPlacement@clumpVariation", "some" );
             UnitTests::PutXML( node.root(), "grassPlacement@lean", 80.f );
             UnitTests::PutXML( node.root(), "grassPlacement@density", 0.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@upright", 2.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@tuft", -1.f );
             const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
             CHECK( settings._jitter == 0.f );
             CHECK( settings._patchSize == Catch::Approx( Config::Vegetation::GRASS_MIN_PATCH_SIZE ) );
@@ -1779,6 +1789,8 @@ namespace Divide
             CHECK( settings._clumpVariation == Catch::Approx( defaults._clumpVariation ) );
             CHECK( settings._leanDegrees == Catch::Approx( Config::Vegetation::GRASS_MAX_LEAN_DEGREES ) );
             CHECK( settings._density == Catch::Approx( Config::Vegetation::GRASS_MIN_DENSITY ) );
+            CHECK( settings._upright == 1.f );
+            CHECK( settings._tuft == 0.f );
         }
 
         SECTION( "The placement seed is a whole number a terrain variable holds exactly" )
@@ -2108,6 +2120,33 @@ namespace Divide
             const GrassGroundBlendSettings late = ReadGrassGroundBlend( lateStart.root(), "test" );
             CHECK( late._tintEnd == Catch::Approx( 1.f ) );
         }
+    }
+
+    TEST_CASE( "Ground variation is off by default, clamps its values and reads each layer's shares", "[terrain][serialization]" )
+    {
+        XML::Document plain;
+        const GroundVariationSettings off = ReadGroundVariation( plain.root(), "test" );
+        CHECK( off._dryness == Catch::Approx( 0.f ) );
+        CHECK( off._brightness == Catch::Approx( 0.f ) );
+        CHECK( off._layerDryness[0].x == Catch::Approx( 1.f ) );
+        CHECK( off._layerBrightness[0].x == Catch::Approx( 1.f ) );
+
+        XML::Document node;
+        UnitTests::PutXML( node.root(), "groundVariation@patchSize", 0.f );
+        UnitTests::PutXML( node.root(), "groundVariation@dryness", 0.5f );
+        UnitTests::PutXML( node.root(), "groundVariation@brightness", 3.f );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@material", 1 );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@channel", 2 );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@dryness", 0.25f );
+        UnitTests::PutXML( node.root(), "alphaMaps.tileFactor@brightness", 0.5f );
+        const GroundVariationSettings settings = ReadGroundVariation( node.root(), "test" );
+        CHECK( settings._patchSize == Catch::Approx( Config::Terrain::GROUND_VARIATION_MIN_PATCH_SIZE ) );
+        CHECK( settings._dryness == Catch::Approx( 0.5f ) );
+        CHECK( settings._brightness == Catch::Approx( 1.f ) );
+        CHECK( settings._layerDryness[1].z == Catch::Approx( 0.25f ) );
+        CHECK( settings._layerBrightness[1].z == Catch::Approx( 0.5f ) );
+        CHECK( settings._layerDryness[1].y == Catch::Approx( 1.f ) );
+        CHECK( settings._layerDryness[0].z == Catch::Approx( 1.f ) );
     }
 
     TEST_CASE( "Grass coverage counts only the channels a layer's mask selects", "[vegetation]" )

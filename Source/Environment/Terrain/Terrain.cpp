@@ -224,7 +224,8 @@ struct TerrainMapImages
 namespace
 {
     /// Reads the images a terrain's placement rules name. An exclusion source whose image cannot be read excludes
-    /// nothing, and a terrain whose forest mask cannot be read places its trees as if it had no forest.
+    /// nothing, a rock map whose image cannot be read paints no rock, and a terrain whose forest mask cannot be read
+    /// places its trees as if it had no forest.
     [[nodiscard]] VegetationPlacementMaps LoadPlacementMaps( PlatformContext& context,
                                                              TerrainMapImages& maps,
                                                              const ResourcePath& terrainLocation,
@@ -260,6 +261,22 @@ namespace
                 ._trees          = exclusion._trees,
                 ._grass          = exclusion._grass
             } );
+        }
+
+        // Unlike the maps above, rock on its own changes nothing: its images are read only for a rule that answers to it
+        if ( rules.readsRock() )
+        {
+            placementMaps._rocks.reserve( rules._rocks.size() );
+            for ( const PlacementRockMap& rock : rules._rocks )
+            {
+                std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, rock._file );
+                if ( image == nullptr )
+                {
+                    Console::errorfn( "Terrain [ {} ] cannot read its rock map [ {} ]. Vegetation grows as if the map painted no rock.", terrainName, rock._file );
+                    continue;
+                }
+                placementMaps._rocks.push_back( PlacementRockImage{ ._image = MOV( image ), ._channelMask = rock._channelMask } );
+            }
         }
         return placementMaps;
     }
@@ -1259,7 +1276,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.chunkSize = getQuadtree().targetChunkDimension();
     DIVIDE_ASSERT( vegDetails.chunkSize > 0u );
 
-    for ( I32 i = 1; i < 5; ++i )
+    for ( size_t i = 1u; i <= MAX_VEGETATION_TREE_MESHES; ++i )
     {
         string currentMesh = GetVariable( _descriptor, Util::StringFormat( "treeMesh{}", i ) );
         if ( !currentMesh.empty() )
@@ -1299,6 +1316,8 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassPlacement._clumpVariation = GetVariableF( _descriptor, "grassPlacementClumpVariation" );
     vegDetails.grassPlacement._leanDegrees    = GetVariableF( _descriptor, "grassPlacementLean" );
     vegDetails.grassPlacement._density        = GetVariableF( _descriptor, "grassPlacementDensity" );
+    vegDetails.grassPlacement._upright        = GetVariableF( _descriptor, "grassPlacementUpright" );
+    vegDetails.grassPlacement._tuft           = GetVariableF( _descriptor, "grassPlacementTuft" );
     vegDetails.placementSeed = to_U32( GetVariableF( _descriptor, "vegetationPlacementSeed" ) );
     vegDetails.placementRules = _descriptor._vegetationPlacement;
 
@@ -1793,6 +1812,10 @@ void Terrain::prepareRender(SceneGraphNode* sgn,
     uniforms->set(_ID("dvd_underwaterShorelineWidth"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterShorelineWidth" ));
     uniforms->set(_ID("dvd_underwaterShallowFade"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterShallowFade" ));
     uniforms->set(_ID("dvd_underwaterTileScale"), PushConstantType::FLOAT, GetVariableF( _descriptor, "underwaterTileScale" ));
+    const GroundVariationSettings& groundVariation = _descriptor._groundVariation;
+    uniforms->set(_ID("dvd_groundVariation"), PushConstantType::VEC4, groundVariation.shaderValue());
+    uniforms->set(_ID("dvd_groundLayerDryness"), PushConstantType::VEC4, groundVariation._layerDryness.data(), _descriptor._textureLayers);
+    uniforms->set(_ID("dvd_groundLayerBrightness"), PushConstantType::VEC4, groundVariation._layerBrightness.data(), _descriptor._textureLayers);
     if ( _coverageTint.a > 0.f )
     {
         // Past any distance a scene draws, so an unset fade leaves the ground untinted without overflowing in the shader

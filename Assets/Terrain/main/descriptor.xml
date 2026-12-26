@@ -29,12 +29,23 @@ levelled to a plane and the road's cross-slope is levelled in the heightfield. R
 buildings and road surfaces.
 -->
 <alphaMaps file="alpha_maps.xml">
-	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f"/> -->
+	<!--<tileFactor material="0...8" channel="0...3" s="1.0 ... 255.0" t="1.0f ... 255.0f" dryness="0.0 ... 1.0" brightness="0.0 ... 1.0"/> -->
 	<tileFactor material="0" channel="0" s="1.5" t="1.5"/>
-	<tileFactor material="0" channel="2" s="2" t="2"/> 
-	<tileFactor material="0" channel="3" s="1.5" t="1.5"/> 
-	<tileFactor material="1" channel="1" s="1.5" t="1.5"/> 
+	<tileFactor material="0" channel="2" s="2" t="2" dryness="0.1" brightness="0.7"/>
+	<tileFactor material="0" channel="3" s="1.5" t="1.5" dryness="0" brightness="0"/>
+	<tileFactor material="1" channel="0" s="1" t="1" dryness="0.1"/>
+	<tileFactor material="1" channel="1" s="1.5" t="1.5" dryness="0.1" brightness="0.7"/>
+	<tileFactor material="1" channel="2" s="1" t="1" dryness="0.1"/>
 </alphaMaps>
+
+<!--
+Large patches of drier, lusher, darker and lighter ground, so distant ground does not read as one flat colour. patchSize is
+the size of the largest patches in metres, dryness (0 to 1) how far they turn dry or lush and brightness (0 to 1) how much
+lighter or darker they get. The grass follows the same patches. A tileFactor's own dryness and brightness (0 to 1, 1 when
+absent) are the shares its layer takes. Layers that grow grass take all of it, as the grass does, so the two stay matched.
+Rock, pebbles and sand get lighter and darker but keep their hue, and paving stays as it is.
+-->
+<groundVariation patchSize="60" dryness="0.8" brightness="0.3"/>
 
 <!-- cameraPush bends nearby grass away from the active camera and lets it spring back (bend angle in degrees, spring frequency in Hz). All values are editable per vegetation node in the editor. -->
 <vegetation cameraPush="true" cameraPushRadius="1.75" cameraPushBendAngle="70" cameraPushHeight="4" cameraPushSpringFrequency="2" cameraPushSpringDamping="0.35">
@@ -58,14 +69,16 @@ buildings and road surfaces.
     pattern (0.25 to 4, 1 when absent): low grass hides less ground per clump, and more clumps cost draw time and memory.
     A billboard's or clutter card's scale times its texture's filled height is roughly its height in metres on flat ground.
     A heightScale attribute on a billboard or clutter card (0.25 to 2, 1 when absent) multiplies that height and leaves
-    the clump's width to the scale, for lower grass that still hides the ground.
+    the clump's width to the scale, for lower grass that still hides the ground. On steep ground, upright (0 to 1, 0 when
+    absent) turns blades from the ground's normal towards straight up with their feet still on the slope, and tuft (0 to
+    1, 0 when absent) draws clumps together into narrow tufts, which follow the ground where a wide card would bridge it.
     A placementSeed attribute on the vegetation element (a whole number, 0 when absent) picks another
     layout of grass and trees. The same seed always gives the same layout.
     Each grass billboard and clutter card can add a sheen: a soft highlight where the sun grazes its blades. sheen is the
     share of that light it returns (0 to 1, none when absent), sheenRoughness (0.3 to 1) widens the highlight and sheenTint
     (0 to 1) takes it from the sun's colour towards the blade's own.
     -->
-    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2"/>
+    <grassPlacement jitter="0.15" patchSize="9" patchVariation="0.15" clumpVariation="0.05" lean="8" density="2" upright="0.9" tuft="0.8"/>
     <!--
     Placement by rules (Docs/Decisions/0040). The water level keeps the lake bed bare. The forest mask is a painted
     hint of where forest is wanted (a draft, to be repainted): its edge fades over blur metres, wanders by wobble and
@@ -74,7 +87,7 @@ buildings and road surfaces.
     2 m or spacing times the sum of their crown radii. Each treeRule says where the Nth tree mesh below grows, how large
     (as multiples of its scale), its crown radius in metres, which also shades the grass, and how strongly it gathers in
     stands of its own: oaks hold the forest's heart, maples prefer damp ground and birches stand in groves by the edge.
-    The grass thins on steep ground, at the waterline and under crowns, and stays full size on gentle slopes. Each
+    The grass thins on steep ground, on rock, at the waterline and under crowns, and stays full size on gentle slopes. Each
     grassRule says where the Nth billboard or clutter card below does well: tall and mixed grass in the open, flowers in
     clearings, weeds along the forest's edge, and the last two cards, the understory and the litter, under the trees.
     -->
@@ -83,6 +96,9 @@ buildings and road surfaces.
         <!-- GREYBOX: nothing grows on the greybox paving (Alpha1 alpha) and tree trunks keep 3 m clear of it. Under its
              soft edge the grass layers are painted down, so the grass thins towards the road. -->
         <exclusion channelMask="8" threshold="0.5" trunkClearance="3">alpha_maps_Alpha1.png</exclusion>
+        <!-- The cliff layer, the pebbles and the grey cliffs: grass thins and shortens as they take over the ground -->
+        <rock channelMask="4">alpha_maps_Alpha1.png</rock>
+        <rock channelMask="3">alpha_maps_Alpha2.png</rock>
         <forest blur="16" wobble="10" wobbleSize="70" clearings="0.9" clearingSize="110" habitatPush="14">forest_mask.png</forest>
         <trees cellSize="6" spacing="0.49"/>
         <treeRule mesh="1" crownRadius="8" clump="0.25" clumpSize="110" sizeMin="0.55" sizeMax="1.05">
@@ -109,11 +125,27 @@ buildings and road surfaces.
             <habitat field="wetness" zeroBelow="0" fullFrom="0.4" weight="0.6"/>
             <size field="edge" zeroBelow="-6" fullFrom="16"/>
         </treeRule>
+        <!-- The oaks in ivy like the same ground as the bare ones. They clump by themselves, so ivy gathers in parts of the
+             wood and is rare in others. -->
+        <treeRule mesh="5" crownRadius="8" clump="0.25" clumpSize="110" sizeMin="0.55" sizeMax="1.05">
+            <habitat field="slope" fullTo="7" zeroAbove="13"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2.5"/>
+            <habitat field="edge" zeroBelow="-4" fullFrom="16" weight="0.85"/>
+            <size field="edge" zeroBelow="-6" fullFrom="18"/>
+        </treeRule>
+        <treeRule mesh="6" crownRadius="8.5" clump="0.25" clumpSize="90" sizeMin="0.55" sizeMax="1.05">
+            <habitat field="slope" fullTo="7" zeroAbove="13"/>
+            <habitat field="height" zeroBelow="0.6" fullFrom="2.5"/>
+            <habitat field="edge" zeroBelow="-10" fullFrom="8" weight="0.7"/>
+            <size field="edge" zeroBelow="-8" fullFrom="16"/>
+        </treeRule>
         <grass sizeMin="0.55">
             <density field="slope" fullTo="26" zeroAbove="44"/>
             <density field="height" zeroBelow="0.2" fullFrom="1"/>
             <density field="canopy" fullTo="0.1" zeroAbove="0.9" weight="0.7"/>
+            <density field="rock" fullTo="0.35" zeroAbove="0.9"/>
             <size field="slope" fullTo="16" zeroAbove="42"/>
+            <size field="rock" fullTo="0.15" zeroAbove="0.8"/>
             <size field="canopy" fullTo="0.15" zeroAbove="0.9" weight="0.5"/>
         </grass>
         <grassRule billboard="2"><habitat field="canopy" fullTo="0.15" zeroAbove="0.6"/></grassRule>
@@ -165,9 +197,12 @@ buildings and road surfaces.
     <!-- Tree meshes are in metres with Y up and the trunk base at the origin. The scales bring oaks to about 14-19 m,
          birches to 10-13 m and maples to 12-16 m, before the size a treeRule gives each tree. Density weighs each mesh in the
          mix on ground it likes. Clumping multiplies that weight by far more, so the birches' small density still gives
-         them the hearts of their groves, about one tree in seven. -->
-    <treeMesh1 scale="0.72" density="3" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_large_02.gltf</treeMesh1>
-    <treeMesh2 scale="0.95" density="3.5" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01.gltf</treeMesh2>
+         them the hearts of their groves, about one tree in eight. -->
+    <treeMesh1 scale="0.72" density="2" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_large_02.gltf</treeMesh1>
+    <treeMesh2 scale="0.95" density="2.3" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01.gltf</treeMesh2>
     <treeMesh3 scale="1.1" density="0.012" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Birch/birch_03.gltf</treeMesh3>
     <treeMesh4 scale="0.87" density="1.3" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Maple/maple_large_03.gltf</treeMesh4>
+    <!-- The same two oaks with ivy up their trunks. Across the terrain a little over a third of the oaks have it. -->
+    <treeMesh5 scale="0.72" density="1" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_large_02_ivy.gltf</treeMesh5>
+    <treeMesh6 scale="0.95" density="1.2" rotate_x="0" rotate_y="0" rotate_z="0">Trees/Oak/oak_big_01_ivy.gltf</treeMesh6>
 </vegetation>

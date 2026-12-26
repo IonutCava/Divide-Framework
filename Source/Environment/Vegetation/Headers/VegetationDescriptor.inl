@@ -141,6 +141,8 @@ inline GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNod
     settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, Config::Vegetation::GRASS_MAX_CLUMP_VARIATION );
     settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, Config::Vegetation::GRASS_MAX_LEAN_DEGREES );
     settings._density        = read( "density", settings._density, Config::Vegetation::GRASS_MIN_DENSITY, Config::Vegetation::GRASS_MAX_DENSITY );
+    settings._upright        = read( "upright", settings._upright, 0.f, 1.f );
+    settings._tuft           = read( "tuft", settings._tuft, 0.f, 1.f );
     return settings;
 }
 
@@ -235,12 +237,14 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         Util::Hash_combine( hash, descriptor.treeMap->fullPath());
     }
 
-    for ( U8 i = 0; i < descriptor.treeRotations.size(); ++i )
+    for ( size_t i = 0u; i < MAX_VEGETATION_TREE_MESHES; ++i )
     {
         Util::Hash_combine( hash,
                             descriptor.treeRotations[i].x,
                             descriptor.treeRotations[i].y,
-                            descriptor.treeRotations[i].z
+                            descriptor.treeRotations[i].z,
+                            descriptor.treeScales[i],
+                            descriptor.treeDensities[i]
         );
     }
 
@@ -269,18 +273,12 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassPlacement._clumpVariation,
                         descriptor.grassPlacement._leanDegrees,
                         descriptor.grassPlacement._density,
+                        descriptor.grassPlacement._upright,
+                        descriptor.grassPlacement._tuft,
                         descriptor.placementSeed,
                         descriptor.billboardTextureArray,
                         descriptor.billboardNormalArray,
                         descriptor.billboardORMArray,
-                        descriptor.treeScales.x,
-                        descriptor.treeScales.y,
-                        descriptor.treeScales.z,
-                        descriptor.treeScales.w,
-                        descriptor.treeDensities.x,
-                        descriptor.treeDensities.y,
-                        descriptor.treeDensities.z,
-                        descriptor.treeDensities.w,
                         descriptor.grassScales.x,
                         descriptor.grassScales.y,
                         descriptor.grassScales.z,
