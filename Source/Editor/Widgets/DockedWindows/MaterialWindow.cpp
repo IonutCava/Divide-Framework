@@ -998,19 +998,20 @@ namespace Divide
     }
 
     template<typename Value, typename DrawValue>
-    void MaterialWindow::renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue )
+    void MaterialWindow::renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* const lockReason )
     {
         Material& material = *Get( _material );
         ImGui::PushID( label );
-        DrawLabel( label, nullptr, false );
+        DrawLabel( label, lockReason, false );
         RenderStateBlock block = material.getOrCreateRenderStateBlock( _stagePass );
         const Value before = block.*member;
         ImGui::BeginGroup();
         ImGui::SetNextItemWidth( -FLT_MIN );
-        ImGui::BeginDisabled( _locked );
+        ImGui::BeginDisabled( _locked || lockReason != nullptr );
         const bool changed = drawValue( block.*member );
         ImGui::EndDisabled();
         ImGui::EndGroup();
+        Tooltip( lockReason );
         const bool active = ImGui::IsItemActive();
         const auto undoSetter = RenderStateUndoSetter( &material, _stagePass, member );
         if ( changed )
@@ -1048,6 +1049,9 @@ namespace Divide
             return EnumCombo( value, TypeUtil::StencilOperationToString );
         };
 
+        // See RenderPassExecutor::ConfigureOITCoverageMark
+        const char* const stencilLock = _stagePass._passType == RenderPassType::OIT_PASS ? "The renderer sets the stencil itself in this pass" : nullptr;
+
         renderStateField( "Cull mode", &RenderStateBlock::_cullMode, []( CullMode& value )
         {
             return EnumCombo( value, TypeUtil::CullModeToString );
@@ -1082,14 +1086,14 @@ namespace Divide
         renderStateField( "Depth bias slope", &RenderStateBlock::_zBias, []( F32& value ) { return DragField( value, 0.05f, 0.f, 1000.f ); } );
         renderStateField( "Depth bias units", &RenderStateBlock::_zUnits, []( F32& value ) { return DragField( value, 0.5f, 0.f, 65536.f ); } );
         renderStateField( "Scissor test", &RenderStateBlock::_scissorTestEnabled, Toggle );
-        renderStateField( "Stencil test", &RenderStateBlock::_stencilEnabled, Toggle );
-        renderStateField( "Stencil function", &RenderStateBlock::_stencilFunc, compare );
-        renderStateField( "Stencil reference", &RenderStateBlock::_stencilRef, mask );
-        renderStateField( "Stencil mask", &RenderStateBlock::_stencilMask, mask );
-        renderStateField( "Stencil write mask", &RenderStateBlock::_stencilWriteMask, mask );
-        renderStateField( "Stencil fail", &RenderStateBlock::_stencilFailOp, stencil );
-        renderStateField( "Stencil depth fail", &RenderStateBlock::_stencilZFailOp, stencil );
-        renderStateField( "Stencil pass", &RenderStateBlock::_stencilPassOp, stencil );
+        renderStateField( "Stencil test", &RenderStateBlock::_stencilEnabled, Toggle, stencilLock );
+        renderStateField( "Stencil function", &RenderStateBlock::_stencilFunc, compare, stencilLock );
+        renderStateField( "Stencil reference", &RenderStateBlock::_stencilRef, mask, stencilLock );
+        renderStateField( "Stencil mask", &RenderStateBlock::_stencilMask, mask, stencilLock );
+        renderStateField( "Stencil write mask", &RenderStateBlock::_stencilWriteMask, mask, stencilLock );
+        renderStateField( "Stencil fail", &RenderStateBlock::_stencilFailOp, stencil, stencilLock );
+        renderStateField( "Stencil depth fail", &RenderStateBlock::_stencilZFailOp, stencil, stencilLock );
+        renderStateField( "Stencil pass", &RenderStateBlock::_stencilPassOp, stencil, stencilLock );
     }
 
     void MaterialWindow::drawImagePreview( const Material& material )
