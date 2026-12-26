@@ -29,6 +29,7 @@
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
@@ -300,6 +301,10 @@ void RenderPassManager::render(const RenderParams& params)
     const CameraSnapshot& prevSnapshot = _context.getCameraSnapshot(params._playerPass);
     _context.setPreviousViewProjectionMatrix( params._playerPass, prevSnapshot._viewMatrix, prevSnapshot._projectionMatrix);
 
+    if ( params._playerPass == 0u )
+    {
+        ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
+    }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
 
     Handle<GFX::CommandBuffer> skyLightRenderBufferHandle = GFX::AllocateCommandBuffer( "Sky Light" );

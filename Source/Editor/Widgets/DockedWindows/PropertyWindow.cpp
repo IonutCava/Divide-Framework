@@ -1624,8 +1624,8 @@ namespace Divide
                 ImGui::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
             {
-                constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT );
-                ImGui::SliderScalar( "Pass", ImGuiDataType_U16, &currentStagePass._pass, &min, &max );
+                constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT ) - 1u;
+                ImGui::SliderScalar( "Pass", ImGuiDataType_U8, &currentStagePass._pass, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
 
             ImGui::InputScalar( "Index", ImGuiDataType_U16, &currentStagePass._index, nullptr, nullptr, (hex ? "%08X" : nullptr), (hex ? ImGuiInputTextFlags_CharsHexadecimal : 0u) );
