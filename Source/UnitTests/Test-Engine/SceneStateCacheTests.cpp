@@ -953,6 +953,34 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A copy saves its state unless the original's file turned that off", "[scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const TestNode description{ "ROOT", 0, false, {} };
+            TestScene scene{ context, project, description };
+            scene.scene().state()->saveLoadDisabled( true );
+
+            const auto copySavesState = [&scene]()
+            {
+                XML::SaveSnapshot copy;
+                REQUIRE( LoadSave::snapshotSceneXML( &scene.scene(), "Copy", copy ) );
+                const auto file = std::ranges::find( copy._files, "Copy.xml", &XML::FileSnapshot::_fileName );
+                REQUIRE( file != copy._files.end() );
+                return LoadSavedStateEnabled( file->_document.root() );
+            };
+            CHECK_FALSE( copySavesState() );
+
+            const I64 previousDefault = Scene::DEFAULT_SCENE_GUID;
+            SCOPE_EXIT
+            {
+                Scene::DEFAULT_SCENE_GUID = previousDefault;
+            };
+            Scene::DEFAULT_SCENE_GUID = scene.scene().getGUID();
+            CHECK( copySavesState() );
+        } );
+    }
+
     TEST_CASE( "Opening the editor removes only its own moves from the saved state", "[scene_graph][scene_save][transform_edit]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
