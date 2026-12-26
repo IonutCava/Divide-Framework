@@ -110,6 +110,7 @@ namespace Divide
         std::ranges::replace( name, ',', '_' );
         const std::shared_ptr<Import>& import = _imports.emplace_back( std::make_shared<Import>() );
         import->_target = wanted;
+        import->_target._isCopy = true;
         import->_file = file;
         import->_asset = FileNameAndPath{ ._fileName = name, ._path = Paths::g_texturesLocation };
         _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue(
@@ -185,9 +186,18 @@ namespace Divide
         }
         const Image image = *it;
         _loading.erase( it );
-        if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED && !Get( image._texture )->isPlaceholder() )
+        if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED )
         {
-            return image;
+            const Texture& texture = *Get( image._texture );
+            if ( !texture.isPlaceholder() )
+            {
+                return image;
+            }
+            if ( image._isCopy )
+            {
+                const FileError error = deleteFile( texture.assetLocation(), texture.assetName().c_str() );
+                DIVIDE_UNUSED( error );
+            }
         }
         Release( image );
         _problem = LOAD_PROBLEM;

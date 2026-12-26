@@ -23,6 +23,7 @@ namespace Divide
             U32 _slotRevision{ 0u }; ///< Of the material's slot when the file was chosen
             TextureSlot _slot{ TextureSlot::COUNT };
             bool _wasInCache{ false }; ///< Somebody else started loading the texture
+            bool _isCopy{ false }; ///< The file was copied into the project for this
         };
 
         explicit MaterialImagePicker( PlatformContext& context );
