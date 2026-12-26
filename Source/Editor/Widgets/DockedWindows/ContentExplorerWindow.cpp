@@ -398,6 +398,11 @@ namespace Divide {
         {
             ImGui::BeginChild("Contents", ImVec2(0, -1), true, ImGuiWindowFlags_HorizontalScrollbar);
 
+            if ( imguiContext.IO.MouseClickedCount[ImGuiMouseButton_Left] == 1u )
+            {
+                _clickedModel = nullptr;
+            }
+
             if (_selectedDir != nullptr)
             {
                 const bool searching = _filter.IsActive();
