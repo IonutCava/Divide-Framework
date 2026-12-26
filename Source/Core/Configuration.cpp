@@ -105,6 +105,7 @@ void Configuration::readValues()
     GET_PARAM(debug.renderFilter.treeInstances);
     GET_PARAM(debug.renderFilter.grassInstances);
     GET_PARAM(language);
+    GET_PARAM(allowRemoteConnections);
     GET_PARAM(startupProject);
     GET_PARAM(runtime.title);
     GET_PARAM(runtime.enableEditor);
@@ -223,10 +224,8 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     GET_PARAM(rendering.postFX.volumetricScattering.sampleCount);
     GET_PARAM(rendering.postFX.volumetricScattering.maxDistance);
-    GET_PARAM(rendering.postFX.volumetricScattering.density);
     GET_PARAM(rendering.postFX.volumetricScattering.anisotropy);
     GET_PARAM(rendering.postFX.volumetricScattering.intensity);
-    GET_PARAM(rendering.postFX.volumetricScattering.useSceneFog);
     GET_PARAM(rendering.postFX.volumetricScattering.temporal);
     GET_PARAM(rendering.postFX.ssao.enable);
     GET_PARAM(rendering.postFX.ssao.UseHalfResolution);
@@ -314,6 +313,7 @@ void Configuration::writeValues() const
     PUT_PARAM(debug.renderFilter.treeInstances);
     PUT_PARAM(debug.renderFilter.grassInstances);
     PUT_PARAM(language);
+    PUT_PARAM(allowRemoteConnections);
     PUT_PARAM(startupProject);
     PUT_PARAM(runtime.title);
     PUT_PARAM(runtime.enableEditor);
@@ -431,10 +431,8 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     PUT_PARAM(rendering.postFX.volumetricScattering.sampleCount);
     PUT_PARAM(rendering.postFX.volumetricScattering.maxDistance);
-    PUT_PARAM(rendering.postFX.volumetricScattering.density);
     PUT_PARAM(rendering.postFX.volumetricScattering.anisotropy);
     PUT_PARAM(rendering.postFX.volumetricScattering.intensity);
-    PUT_PARAM(rendering.postFX.volumetricScattering.useSceneFog);
     PUT_PARAM(rendering.postFX.volumetricScattering.temporal);
     PUT_PARAM(rendering.postFX.ssao.enable);
     PUT_PARAM(rendering.postFX.ssao.UseHalfResolution);

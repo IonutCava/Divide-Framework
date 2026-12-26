@@ -75,9 +75,7 @@ namespace Divide
         CameraPool s_cameraPool;
         SharedMutex s_cameraPoolLock;
 
-        /// getEuler() reads pitch in [-180, 180] and yaw in [-90, 90]. Past a quarter turn of yaw it describes the same
-        /// orientation with pitch and roll a half turn away, which the yaw and roll limits would "correct" with a
-        /// half-turn flip. Returns the equivalent angles with pitch in [-90, 90].
+        /// The Euler angles with pitch, instead of yaw, kept in [-90, 90]
         [[nodiscard]] vec3<Angle::DEGREES_F> LimitEuler( const quatf& orientation ) noexcept
         {
             vec3<Angle::DEGREES_F> euler = Angle::to_DEGREES( orientation.getEuler() );
@@ -608,8 +606,7 @@ namespace Divide
 
     Angle::DEGREES_F Camera::getHorizontalFoV() const noexcept
     {
-        const Angle::RADIANS_F halfFoV = Angle::to_RADIANS( _data._fov ) * 0.5f;
-        return Angle::to_DEGREES(Angle::RADIANS_F(2.0f * std::atan( tan( halfFoV ) * _data._aspectRatio )));
+        return Angle::to_HorizontalFoV( _data._fov, to_D64( _data._aspectRatio ) );
     }
 
     void Camera::setRotation( const Angle::DEGREES_F yaw, const Angle::DEGREES_F pitch, const Angle::DEGREES_F roll ) noexcept
@@ -735,8 +732,7 @@ namespace Divide
 
                 if (_pitchLimits._enabled)
                 {
-                    // The view's elevation, not the Euler pitch: that turns about the world X axis and only matches the
-                    // elevation while facing -Z. Positive pitch looks down.
+                    // Positive pitch looks down
                     const F32 forwardY = CLAMPED((worldForwardAxis() * _data._orientation).y, -1.f, 1.f);
                     const Angle::DEGREES_F pitch = -Angle::to_DEGREES(Angle::RADIANS_F{ std::asin(forwardY) }).value;
                     _rotationAccumulator.pitch = std::max(_pitchLimits._limits.min - pitch, _rotationAccumulator.pitch);

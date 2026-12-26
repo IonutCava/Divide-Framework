@@ -59,6 +59,7 @@ class RenderQueue;
 class SceneGraphNode;
 class ParticleEmitter;
 class RenderPassExecutor;
+class UniformDataSnapshots;
 class SceneEnvironmentProbePool;
 class EnvironmentProbeComponent;
 
@@ -79,6 +80,28 @@ namespace Attorney
     class RenderingCompRenderPassExecutor;
     class RenderingComponentSGN;
     class RenderingCompOITTestAccess;
+}
+
+/// Returns the nearest ancestor for which renders() is true, or nullptr if there is none or this frame's walk already passed through here.
+/// Every node on the way is stamped with the frame, so siblings share one walk however many frames pass between simulation ticks.
+template<typename Node, typename GetParent, typename GetFrameStamp, typename Renders>
+[[nodiscard]] Node* ClaimPostRenderAncestor( Node* ancestor, const U64 frame, const GetParent& getParent, const GetFrameStamp& getFrameStamp, const Renders& renders )
+{
+    for ( ; ancestor != nullptr; ancestor = getParent( *ancestor ) )
+    {
+        U64& stamp = getFrameStamp( *ancestor );
+        if ( stamp == frame )
+        {
+            return nullptr;
+        }
+        stamp = frame;
+        if ( renders( *ancestor ) )
+        {
+            return ancestor;
+        }
+    }
+
+    return nullptr;
 }
 
 struct RenderParams
@@ -126,6 +149,20 @@ struct RenderCbkParams
 using RenderCallback = DELEGATE<bool, RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&>;
 
 using DrawCommandContainer = vector<IndirectIndexedDrawCommand>;
+
+/// Visits the nearest matching node on every branch below the given one. tryVisit returns false for nodes to look below,
+/// such as the transform nodes an imported model has between its root and its submeshes.
+template<typename Node, typename ForEachChild, typename TryVisit>
+void VisitNearestDescendants(const Node& node, const ForEachChild& forEachChild, const TryVisit& tryVisit)
+{
+    forEachChild(node, [&](Node& child)
+    {
+        if (!tryVisit(child))
+        {
+            VisitNearestDescendants(child, forEachChild, tryVisit);
+        }
+    });
+}
 
 BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPass;
@@ -255,7 +292,10 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
 
-                  void           getCommandBuffer(RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut);
+    /// Calls back with the nearest renderable node on every branch below the given one
+    static void ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback);
+
+                  void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
     [[nodiscard]] U8             getLoDLevelInternal(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
 
@@ -515,9 +555,14 @@ class RenderingCompRenderPassExecutor
         renderable->_indirectionData._materialIDX = materialIDX;
     }
 
-    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut)
+    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr)
     {
-        renderable->getCommandBuffer(pkg, bufferInOut);
+        renderable->getCommandBuffer(pkg, uniformSnapshots, bufferInOut, pipelineOverride);
+    }
+
+    [[nodiscard]] static RenderPackage& getDrawPackage(RenderingComponent* renderable, const RenderStagePass& stagePass)
+    {
+        return renderable->getDrawPackage(stagePass);
     }
 
     friend class Divide::RenderPassExecutor;

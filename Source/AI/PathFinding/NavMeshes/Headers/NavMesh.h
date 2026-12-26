@@ -129,6 +129,12 @@ struct NavMeshSnapshot
     U64 _configHash = 0u;
     U64 _geometryHash = 0u;
     bool _cacheValid = true;
+    /// A region edit failed, so its region may hold old or missing tiles. Saving stays blocked and the next edit
+    /// runs a full rebuild, which publishes a new snapshot.
+    bool _needsFullRebuild = false;
+    /// A tile commit failed part-way, so some tiles are missing or stale. Crowds are not attached to this snapshot.
+    /// Written and read under NavigationMesh::_navigationMeshLock.
+    bool _incomplete = false;
     /// Only populated when NavigationMeshConfig::getKeepInterResults() was enabled for the build
     rcContourSet* _contourSet = nullptr;
     rcPolyMesh* _polyMesh = nullptr;
@@ -163,6 +169,9 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent {
     /// changedBounds (world space), expanded by the tile border. Blocking: call outside per-frame scene updates.
     /// The caller must keep crowds and queries from using this mesh until it returns.
     /// Falls back to a full tiled rebuild if the geometry no longer fits the tile grid.
+    /// Both overloads may publish changes outside changedBounds. After an earlier edit failed, the call rebuilds the
+    /// whole captured geometry instead, so it also repairs the earlier region. A failed tile commit during the call
+    /// also triggers that full rebuild. Success always means the requested edit is in the published mesh.
     bool rebuildRegion(SceneGraphNode* sgn, const BoundingBox& changedBounds);
     /// Rebuilds tiles overlapping changedBounds using a scene geometry snapshot previously captured on the main thread.
     /// Safe to run on a worker without dereferencing sgn or scene-graph components.
@@ -187,6 +196,8 @@ class NavigationMesh : public GUIDWrapper, public PlatformContextComponent {
     [[nodiscard]] NavMeshSnapshotPtr getSnapshot() const noexcept;
     [[nodiscard]] float3 getExtents() const noexcept;
     [[nodiscard]] bool isReady() const noexcept { return getSnapshot() != nullptr; }
+    /// Ready, and no failed edit left the published mesh with missing or stale tiles. Crowds attach only then.
+    [[nodiscard]] bool isComplete() const noexcept;
     [[nodiscard]] bool isFullBuildInProgress() const noexcept
     {
         return _fullBuildInProgress.load(std::memory_order_acquire) ||
