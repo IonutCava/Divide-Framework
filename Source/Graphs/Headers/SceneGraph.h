@@ -51,6 +51,7 @@ class SceneGraphNode;
 namespace XML
 {
     struct SaveSnapshot;
+    struct WrittenNode;
 }
 
 struct Ray;
@@ -63,6 +64,7 @@ namespace Attorney
     class SceneGraphSGN;
     class SceneGraphBoundsComponent;
     class SceneGraphRigidBodyComponent;
+    class SceneGraphTestAccess;
 };
 
 struct SceneGraphNodeDescriptor;
@@ -90,6 +92,7 @@ class SceneGraph final : NonCopyable,
     friend class Attorney::SceneGraphSGN;
     friend class Attorney::SceneGraphBoundsComponent;
     friend class Attorney::SceneGraphRigidBodyComponent;
+    friend class Attorney::SceneGraphTestAccess;
 
    public:
     explicit SceneGraph(Scene& parentScene);
@@ -131,11 +134,12 @@ class SceneGraph final : NonCopyable,
 
     SceneGraphNode* createSceneGraphNode(PlatformContext& context, SceneGraph* sceneGraph, const SceneGraphNodeDescriptor& descriptor);
 
-    void destroySceneGraphNode(SceneGraphNode*& node, bool inPlace = true);
+    void destroySceneGraphNode(SceneGraphNode*& node);
     void addToDeleteQueue(I64 guid);
 
     // If this function returns true, the node was successfully removed (or queued for removal)
-    bool removeNode(I64 guid);
+    bool removeNode( I64 guid, bool permanent = false );
+    void restoreSimulationNodes();
     bool removeNode(SceneGraphNode* node);
     // If this function returns true, nodes of the specified type were successfully removed (or queued for removal)
     bool removeNodesByType(SceneNodeType nodeType);
@@ -158,11 +162,14 @@ class SceneGraph final : NonCopyable,
 
     void postLoad();
 
-    bool saveNodeToXML(const SceneGraphNode* node) const;
-    bool loadNodeFromXML( const ResourcePath& assetsFile, SceneGraphNode* node) const;
+    bool saveNodeToXML(const SceneGraphNode* node);
+    [[nodiscard]] NodeLoadResult loadNodeFromXML( const ResourcePath& assetsFile,
+                                                  SceneGraphNode*     node,
+                                                  bool&               transformLoadedOut );
 
     // Adds the hierarchy file and every node's file to snapshotOut.
-    void saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut ) const;
+    // A later save of any kind reads the result of the write, so let the write end first.
+    void saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
     void loadFromXML( const ResourcePath& assetsFile);
 
     ECSManager& GetECSManager() { return *_ecsManager; }
@@ -173,8 +180,9 @@ class SceneGraph final : NonCopyable,
     ECS::ComponentManager* GetComponentManager();
     ECS::ComponentManager* GetComponentManager() const;
 
-    bool saveCache(ByteBuffer& outputBuffer) const;
+    bool saveCache(ByteBuffer& outputBuffer);
     bool loadCache(ByteBuffer& inputBuffer);
+    [[nodiscard]] bool dropSavedTransformEdits(ByteBuffer& bufferInOut) const;
 
     ECS::ECSEngine& GetECSEngine() noexcept { return _ecsEngine; }
     const ECS::ECSEngine& GetECSEngine() const noexcept { return _ecsEngine; }
@@ -192,7 +200,13 @@ class SceneGraph final : NonCopyable,
 
    protected:
     void onNodeMoved(const SceneGraphNode& node);
+    void processRemovals();
+    void restoreChildren( SceneGraphNode& parent );
+    void setSubtreeRemoved( SceneGraphNode& node, bool removed );
+    /// The node still has its components
     void onNodeDestroy(SceneGraphNode* oldNode);
+    /// The components are gone. Runs last, because anything before it can still queue an event for the node.
+    void onNodeDestroyed(SceneGraphNode* oldNode);
     void onNodeAdd(SceneGraphNode* newNode, bool reparented = false);
     void onNodeUpdated(const SceneGraphNode& node);
     /// A shader finished compiling: probes, world AO and shadow maps may need to redraw the node. Nothing moved, so no collision or spatial work.
@@ -254,6 +268,11 @@ class SceneGraph final : NonCopyable,
 
     void logUpdateStats();
 
+    /// Tells every node whether its file from the last saveToXML snapshot was written
+    void finishSceneFileWrite();
+    /// See XML::SaveSnapshot::_writtenNodes. Null if no write is left to finish
+    std::shared_ptr<const vector<XML::WrittenNode>> _writtenNodes;
+
     mutable Mutex _nodeParentChangeLock;
     fixed_vector<SceneGraphNode*, 256, true> _nodeParentChangeQueue;
 };
@@ -270,9 +289,9 @@ class SceneGraphSGN
         sceneGraph->onNodeAdd(newNode, reparented);
     }
 
-    static void onNodeDestroy(Divide::SceneGraph* sceneGraph, SceneGraphNode* oldNode)
+    static void onNodeDestroyed(Divide::SceneGraph* sceneGraph, SceneGraphNode* oldNode)
     {
-        sceneGraph->onNodeDestroy(oldNode);
+        sceneGraph->onNodeDestroyed(oldNode);
     }
 
     static void onNodeMoved(Divide::SceneGraph* sceneGraph, const SceneGraphNode& node)
