@@ -449,6 +449,45 @@ namespace Divide
         CHECK( lowered( swappedSaved ) == lowered( originalSaved ) );
     }
 
+    TEST_CASE( "The server address survives an XML round trip", "[xml][configuration]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory = getTemporaryDirectory() / Util::StringFormat<string>( "divide-server-address-{}", suffix );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        constexpr std::string_view SHARED = "<config><serverAddress>192.0.2.7</serverAddress></config>";
+        REQUIRE( writeFile( directory, "Config.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
+
+        Configuration loaded{};
+        REQUIRE( XML::loadFromXML( loaded, directory, "Config.xml" ) );
+        CHECK( loaded.serverAddress == "192.0.2.7" );
+
+        loaded.serverAddress = "host.example";
+        REQUIRE( XML::saveToXML( loaded, directory, "saved.xml" ) );
+        Configuration saved{};
+        REQUIRE( XML::loadFromXML( saved, directory, "saved.xml" ) );
+        CHECK( saved.serverAddress == "host.example" );
+
+        // Joining a host is a personal setting, so it must also reach the user's own file
+        const ResourcePath personal = directory / "UserData";
+        Configuration settings{};
+        REQUIRE( settings.loadSettings( directory, personal, "Config.xml" ) );
+        settings.serverAddress = "198.51.100.3";
+        settings.changed( true );
+        settings.save();
+        Configuration next{};
+        REQUIRE( next.loadSettings( directory, personal, "Config.xml" ) );
+        CHECK( next.serverAddress == "198.51.100.3" );
+    }
+
     TEST_CASE( "Every XML serializer has round-trip coverage", "[xml][coverage]" )
     {
         platformInitRunListener::PlatformInit();
