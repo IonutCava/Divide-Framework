@@ -611,7 +611,8 @@ namespace Divide
             const LightType type = light->getLightType();
             const U32 typeIndex = to_U32( type );
 
-            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f )
+            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f &&
+                 ( light->sgn() == nullptr || !light->sgn()->simulationRemoved() ) )
             {
                 const bool isDir = type == LightType::DIRECTIONAL;
                 const LightContribution output = contribution( *light );

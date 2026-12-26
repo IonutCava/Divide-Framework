@@ -90,6 +90,7 @@ RenderPassManager::~RenderPassManager()
         DestroyResource( shader );
     }
     DestroyResource( _gbufferResolveShader );
+    DestroyResource( _highlightFillShader );
 }
 
 void RenderPassManager::postInit()
@@ -132,8 +133,16 @@ void RenderPassManager::postInit()
 
         _gbufferResolveShader = CreateResource(shaderResolveDesc);
     }
+    {
+        ResourceDescriptor<ShaderProgram> highlightFillDesc( "HighlightFillShader" );
+        ShaderProgramDescriptor& shaderDescriptor = highlightFillDesc._propertyDescriptor;
+        shaderDescriptor._modules.push_back( vertModule );
+        shaderDescriptor._modules.emplace_back( ShaderType::FRAGMENT, "display.glsl", "HighlightFill" );
 
-    RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader );
+        _highlightFillShader = CreateResource( highlightFillDesc );
+    }
+
+    RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader, _highlightFillShader );
 }
 
 void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& pool, Task* parentTask)

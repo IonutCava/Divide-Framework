@@ -194,6 +194,7 @@ namespace XML
         /// TransformEdit::FileID of the transform in the file, or 0 without one
         U64 _transformFileID{ 0u };
         Backup _backup{ Backup::NONE };
+        bool _transformEdited{ false }; ///< The node's file does not have this transform yet
     };
 
     /// A scene graph node whose file was written, for it or for another node with the same file name
@@ -215,10 +216,18 @@ namespace XML
         std::shared_ptr<vector<WrittenNode>> _writtenNodes = std::make_shared<vector<WrittenNode>>();
     };
 
+    enum class WriteResult : U8
+    {
+        /// A backup copy failed for another reason than a missing source, or a file could not be written
+        FAILED = 0u,
+        /// Every file was written, but one has the transform of another node with the same file name instead of an edited one
+        EDIT_REPLACED,
+        COMPLETE
+    };
+
     // File I/O only; safe on any thread. Creates the directories, then writes the files in order, reporting each
-    // non-empty progress message first. A file whose required backup source is missing is skipped. Returns false if a
-    // backup copy fails for another reason or a file cannot be written.
-    [[nodiscard]] bool writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback );
+    // non-empty progress message first. A file whose required backup source is missing is skipped.
+    [[nodiscard]] WriteResult writeSnapshot( const SaveSnapshot& snapshot, const DELEGATE<void, std::string_view>& msgCallback );
     /// Child Functions
     void loadDefaultKeyBindings( const ResourcePath& file, const Scene* scene );
     void loadMusicPlaylist( const ResourcePath& scenePath, const Str<64>& fileName, Scene* scene, [[maybe_unused]] const Configuration& config );
