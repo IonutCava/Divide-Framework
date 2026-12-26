@@ -1061,7 +1061,7 @@ namespace Divide
         NOP();
     }
 
-    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node, const bool inPlace )
+    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node )
     {
         if ( node )
         {
@@ -1081,14 +1081,7 @@ namespace Divide
             // The components go before the node's destructor runs
             onNodeDestroy( node );
 
-            if ( inPlace )
-            {
-                GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
-            }
-            else
-            {
-                GetEntityManager()->DestroyEntity( node->GetEntityID() );
-            }
+            GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
             node = nullptr;
         }
     }
