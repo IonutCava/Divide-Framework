@@ -327,7 +327,6 @@ namespace Attorney
         {
             return comp.pendingLocalValues();
         }
-        /// Null without an edit
         [[nodiscard]] static const TransformValues* EditedValues( const TransformComponent& comp ) noexcept
         {
             return comp._edit.editedValues();

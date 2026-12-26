@@ -1625,20 +1625,32 @@ namespace Divide
                 CHECK( nextScene.state( { 0u, 0u } ) == -6 );
             }
 
-            SECTION( "The place under the new parent is unknown" )
+            SECTION( "The node stays where it is if its place under the new parent is unknown" )
             {
                 SceneGraphNode& parent = scene.node( crate );
                 TransformComponent& parentTransform = *parent.get<TransformComponent>();
                 TransformValues flat{};
                 flat._scale.x = 0.f;
-                TransformComponentTestAccess::Edit( parentTransform, flat );
+                const bool isDefaultFlat = GENERATE( false, true );
+                CAPTURE( isDefaultFlat );
+                if ( isDefaultFlat )
+                {
+                    scene.scene().rebaseSimulationDefault( parent, to_base( TransformType::SCALE ), flat );
+                }
+                else
+                {
+                    TransformComponentTestAccess::Edit( parentTransform, flat );
+                }
                 // The game has changed both nodes since
                 parentTransform.setScale( 1.f );
                 transform.setPosition( 9.f, 0.f, 0.f );
 
                 node.setParent( &parent, false, true );
-                REQUIRE( node.parent() == &parent );
-                CHECK( EditorTestAccess::GetAuthoredTransform( editor, node )._edit._translation.x == 4.f );
+                CHECK( node.parent() == &scene.node( {} ) );
+                CHECK( defaultState() == 0 );
+                TestScene nextScene{ context, project, description };
+                nextScene.load( scene.save() );
+                CHECK( nextScene.state( lamp ) == 4 );
             }
         } );
     }

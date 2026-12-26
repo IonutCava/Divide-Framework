@@ -58,7 +58,7 @@ namespace Divide
         /// The transform in the scene file, or 0 if the file has none for this node or could not be read
         U64                              _fileID        = 0u;
         U64                              _pendingFileID = 0u;
-        std::unique_ptr<TransformValues> _editedValues; ///< Null without an edit
+        std::unique_ptr<TransformValues> _editedValues;
         bool                             _writesEdit = false; ///< The write that has not ended yet has the edit
     };
 } //namespace Divide

@@ -326,8 +326,12 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebaseSimulationDefault( const SceneGraphNode&  node,
                                       U32                    transformPartsMask,
                                       const TransformValues& values );
-        /// Keeps the authored world pose, whatever the simulation did to either parent
-        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// Local values that keep the node's authored places under another parent, whatever the simulation did to either parent.
+        /// False if there are none, for example because that parent has a scale of zero
+        [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                                         const SceneGraphNode& newParent,
+                                                         AuthoredTransform&    authoredOut ) const;
+        void onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
         [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;

@@ -364,49 +364,50 @@ namespace Divide
         return true;
     }
 
-    void Scene::rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent )
+    bool Scene::tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                              const SceneGraphNode& newParent,
+                                              AuthoredTransform&    authoredOut ) const
+    {
+        const TransformComponent* transform = node.get<TransformComponent>();
+        if ( transform == nullptr )
+        {
+            return true;
+        }
+
+        authoredOut = authoredTransform( node );
+        const auto tryKeepPlace = [this, &node, &newParent, transform, &authoredOut]( TransformValues AuthoredTransform::* source ) -> bool
+        {
+            const TransformValues local = authoredOut.*source;
+
+            TransformValues oldParentWorld{};
+            TransformValues newParentWorld{};
+            const bool      hasOldParent = authoredWorldTransform( node.parent(), source, oldParentWorld );
+            const bool      hasNewParent = authoredWorldTransform( &newParent, source, newParentWorld );
+            return TryReparentTransform( local,
+                                         hasOldParent ? &oldParentWorld : nullptr,
+                                         hasNewParent ? &newParentWorld : nullptr,
+                                         transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                         authoredOut.*source );
+        };
+
+        const bool hasEdit = Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr;
+        return ( !_simulationBaseline.active() || tryKeepPlace( &AuthoredTransform::_default ) ) &&
+               ( !hasEdit || tryKeepPlace( &AuthoredTransform::_edit ) );
+    }
+
+    void Scene::onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored )
     {
         if ( _context.hasEditor() )
         {
             _context.editor().onNodeReparented( node );
         }
 
+        rebaseSimulationDefault( node, to_base( TransformType::ALL ), authored._default );
+
         TransformComponent* transform = node.get<TransformComponent>();
-        if ( transform == nullptr )
+        if ( transform != nullptr && Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr )
         {
-            return;
-        }
-
-        const auto tryKeepPlace = [this, &node, oldParent, transform]( const TransformValues&               local,
-                                                                       TransformValues AuthoredTransform::* source,
-                                                                       TransformValues&                     localOut ) -> bool
-        {
-            TransformValues oldParentWorld{};
-            TransformValues newParentWorld{};
-            const bool      hasOldParent = authoredWorldTransform( oldParent, source, oldParentWorld );
-            const bool      hasNewParent = authoredWorldTransform( node.parent(), source, newParentWorld );
-            return TryReparentTransform( local,
-                                         hasOldParent ? &oldParentWorld : nullptr,
-                                         hasNewParent ? &newParentWorld : nullptr,
-                                         transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
-                                         localOut );
-        };
-
-        TransformValues values{};
-        if ( _simulationBaseline.active() )
-        {
-            if ( !tryKeepPlace( simulationDefaultTransform( node ), &AuthoredTransform::_default, values ) )
-            {
-                values = Attorney::TransformComponentScene::PendingLocalValues( *transform );
-            }
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ), values );
-        }
-
-        // The live values can be simulated, so they never replace an edit
-        const TransformValues* edit = Attorney::TransformComponentScene::EditedValues( *transform );
-        if ( edit != nullptr && tryKeepPlace( *edit, &AuthoredTransform::_edit, values ) )
-        {
-            Attorney::TransformComponentScene::OnEdited( *transform, values );
+            Attorney::TransformComponentScene::OnEdited( *transform, authored._edit );
         }
     }
 
