@@ -306,11 +306,12 @@ class SceneGraphSGN
         sceneGraph->onNodeSpatialChange(node, poseInterpolates);
     }
 
+    /// Call it once per drain request, so that a node is queued at most once and never needs a search
     static void onNodeEvent(Divide::SceneGraph* sceneGraph, SceneGraphNode* node)
     {
         LockGuard<Mutex> w_lock(sceneGraph->_nodeEventLock);
-        insert_unique(sceneGraph->_nodeEventQueue, node);
-    } 
+        sceneGraph->_nodeEventQueue.push_back(node);
+    }
     
     static void onNodeParentChange(Divide::SceneGraph* sceneGraph, SceneGraphNode* node)
     {

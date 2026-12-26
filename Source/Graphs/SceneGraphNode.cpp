@@ -1758,7 +1758,10 @@ void SceneGraphNode::SendEvent(ECS::CustomEvent&& event)
     if (_sceneGraph != nullptr)
     {
         _events.push(MOV(event));
-        Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        if (_events.requestDrain())
+        {
+            Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        }
     }
 }
 
