@@ -61,4 +61,17 @@ namespace Divide
             camera.updateLookAt();
         }
     }
+
+    inline void FitSavedCamera( Camera& camera, const Camera& view )
+    {
+        const auto& state = camera.snapshot();
+        const bool hasUsableShape = state._isOrthoCamera || state._aspectRatio > 0.f;
+        if ( !hasUsableShape )
+        {
+            camera.setProjection( view.snapshot()._aspectRatio, view.snapshot()._fov, state._zPlanes );
+            camera.updateLookAt();
+            return;
+        }
+        ResizePerspectiveCamera( camera, view.snapshot()._aspectRatio );
+    }
 }

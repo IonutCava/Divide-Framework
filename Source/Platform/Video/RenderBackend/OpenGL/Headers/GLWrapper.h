@@ -63,6 +63,11 @@ struct GLTextureBindQueue;
 
 FWD_DECLARE_MANAGED_STRUCT(SyncObject);
 
+namespace Attorney
+{
+    class GLAPITestAccess;
+}
+
 /// OpenGL implementation of the RenderAPIWrapper
 class GL_API final : public RenderAPIWrapper
 {
@@ -75,6 +80,7 @@ class GL_API final : public RenderAPIWrapper
     friend class glSamplerObject;
 
     friend struct GLStateTracker;
+    friend class Attorney::GLAPITestAccess;
 
 public:
     // Auto-delete locks older than this number of frames
@@ -82,6 +88,7 @@ public:
 
 public:
     GL_API(GFXDevice& context);
+    ~GL_API() override;
 
 private:
     /// Try and create a valid OpenGL context taking in account the specified command line arguments
@@ -164,6 +171,11 @@ public:
 
     [[nodiscard]] static gl46core::GLsync CreateFenceSync();
     static void DestroyFenceSync( gl46core::GLsync& sync);
+    /// Waits until every command of the calling context is complete, so other contexts can use the objects it created
+    /// or changed. Expensive: a worker calls it once per new buffer chunk and once per texture upload. Never call it
+    /// while holding a lock that the main thread takes. Returns false if the fence could not be created or the wait
+    /// failed.
+    [[nodiscard]] static bool CompleteForOtherContexts();
 
 protected:
     static ShaderResult BindPipeline(GFXDevice& context, const Pipeline& pipeline);
@@ -263,7 +275,6 @@ private:
     bool _uniformContextFenceFailed{false};
     std::array<vector<gl46core::GLsync>, Config::MAX_FRAMES_IN_FLIGHT> _uniformContextFences;
 
-    void (*_setShaderCompilerThreads)(gl46core::GLuint) = nullptr;
     bool _meshShadersSupported{false};
     PushConstantsStruct _lastPushConstants{};
     gl46core::GLuint _dummyVAO{ GL_NULL_HANDLE };
