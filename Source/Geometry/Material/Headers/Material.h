@@ -517,6 +517,8 @@ class Material final : public CachedResource {
 
     [[nodiscard]] bool acceptsXML( const XML::Node& node ) const;
     void loadXMLData( const XML::Node& node );
+    /// Saved or edited states must still pair a depth-first cutout's depth and colour passes
+    void matchAlphaTestedDepthPass( RenderStagePass renderStagePass, RenderStateBlock& blockInOut );
     void saveRenderStatesToXML( const XML::Node& node ) const;
     void loadRenderStatesFromXML( const XML::Node& node );
 

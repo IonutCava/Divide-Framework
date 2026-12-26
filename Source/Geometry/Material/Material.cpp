@@ -1825,11 +1825,7 @@ namespace Divide
                 }
                 else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
                 {
-                    if ( hasAlphaTestedDepthPass( renderStagePass._stage ) )
-                    {
-                        // Its colour pass tests for equal depth without back-face culling
-                        ret._cullMode = CullMode::NONE;
-                    }
+                    NOP();
                 }
                 else //DEPTH
                 {
@@ -1869,7 +1865,36 @@ namespace Divide
             isSet = true;
         }
 
+        if ( hasAlphaTestedDepthPass( renderStagePass._stage ) )
+        {
+            matchAlphaTestedDepthPass( renderStagePass, ret );
+        }
+
         return ret;
+    }
+
+    void Material::matchAlphaTestedDepthPass( const RenderStagePass renderStagePass, RenderStateBlock& blockInOut )
+    {
+        if ( renderStagePass._passType == RenderPassType::MAIN_PASS )
+        {
+            if ( blockInOut._zFunc != ComparisonFunction::EQUAL || blockInOut._depthWriteEnabled )
+            {
+                blockInOut._zFunc = ComparisonFunction::EQUAL;
+                blockInOut._depthWriteEnabled = false;
+            }
+        }
+        else if ( renderStagePass._passType == RenderPassType::PRE_PASS )
+        {
+            RenderStagePass colourPass = renderStagePass;
+            colourPass._passType = RenderPassType::MAIN_PASS;
+
+            const CullMode cullMode = getOrCreateRenderStateBlock( colourPass )._cullMode;
+            if ( blockInOut._cullMode != cullMode || !blockInOut._depthWriteEnabled )
+            {
+                blockInOut._cullMode = cullMode;
+                blockInOut._depthWriteEnabled = true;
+            }
+        }
     }
 
     bool Material::usesAlphaToCoverage( const RenderStagePass renderStagePass ) const noexcept

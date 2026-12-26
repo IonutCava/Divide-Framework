@@ -1527,6 +1527,55 @@ namespace Divide
         CHECK( blended._zFunc == ComparisonFunction::EQUAL );
     }
 
+    TEST_CASE( "Saved and edited render states keep depth-first cutouts paired", "[materials][alpha_test]" )
+    {
+        const RenderStagePass depthPass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        REQUIRE( HasAlphaTestedDepthPass( colourPass._stage ) );
+
+        RenderStateBlock singlePass{};
+        singlePass._zFunc = ComparisonFunction::LEQUAL;
+        singlePass._depthWriteEnabled = true;
+        singlePass._cullMode = CullMode::NONE;
+
+        RenderStateBlock culledDepth = singlePass;
+        culledDepth._depthWriteEnabled = false;
+        culledDepth._cullMode = CullMode::BACK;
+
+        Material saved{ ResourceDescriptor<Material>{ "alpha-tested-single-pass-test" } };
+        saved.setRenderStateBlock( singlePass, colourPass._stage, colourPass._passType );
+        saved.setRenderStateBlock( culledDepth, depthPass._stage, depthPass._passType );
+
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        saved.saveToXML( savedMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "alpha-tested-single-pass-load-test" } };
+        loaded.loadFromXML( savedMaterial );
+        CHECK( loaded.getOrCreateRenderStateBlock( colourPass ) == singlePass );
+        CHECK( loaded.getOrCreateRenderStateBlock( depthPass ) == culledDepth );
+
+        loaded.properties().alphaTested( true );
+        loaded.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+        auto ret = loaded.update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE( loaded.hasAlphaTestedDepthPass( colourPass._stage ) );
+
+        const auto checkPaired = [&loaded, depthPass, colourPass]()
+        {
+            const RenderStateBlock depth = loaded.getOrCreateRenderStateBlock( depthPass );
+            const RenderStateBlock colour = loaded.getOrCreateRenderStateBlock( colourPass );
+            CHECK( depth._depthWriteEnabled );
+            CHECK( depth._cullMode == colour._cullMode );
+            CHECK_FALSE( colour._depthWriteEnabled );
+            CHECK( colour._zFunc == ComparisonFunction::EQUAL );
+        };
+        checkPaired();
+
+        loaded.setRenderStateBlock( singlePass, colourPass._stage, colourPass._passType );
+        checkPaired();
+    }
+
     TEST_CASE( "Alpha-tested material state survives XML round trips", "[materials][alpha_test]" )
     {
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-xml-test" } };
