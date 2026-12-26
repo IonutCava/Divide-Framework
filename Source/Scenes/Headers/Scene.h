@@ -398,7 +398,7 @@ class Scene : public Resource, public PlatformContextComponent {
 
         /// Builds every scene XML file in memory. Reads live scene state, so call it on the main thread outside the
         /// scene update; XML::writeSnapshot() can then write the files on any thread.
-        [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
+        [[nodiscard]] virtual bool saveXML(const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
         [[nodiscard]] NodeLoadResult loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
@@ -656,8 +656,8 @@ class SceneLoadSave {
         return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     
-    static bool saveXML(const Scene* scene, XML::SaveSnapshot& snapshotOut) {
-        return scene->saveXML(snapshotOut);
+    static bool saveXML(const Scene* scene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) {
+        return scene->saveXML(sceneName, snapshotOut);
     }
 
     friend class Divide::LoadSave;

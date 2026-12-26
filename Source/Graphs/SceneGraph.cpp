@@ -1396,11 +1396,9 @@ namespace Divide
         }
     };
 
-    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
+    void SceneGraph::saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {
         finishSceneFileWrite();
-
-        const ResourcePath sceneLocation = Scene::GetSceneFullPath(parentScene());
 
         {
             XML::FileSnapshot& file = snapshotOut._files.emplace_back();
@@ -1415,7 +1413,8 @@ namespace Divide
         }
 
         Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
-        _writtenNodes = snapshotOut._writtenNodes;
+        const bool isOwnLocation = sceneLocation == Scene::GetSceneFullPath( parentScene() );
+        _writtenNodes = isOwnLocation ? snapshotOut._writtenNodes : std::make_shared<const vector<XML::WrittenNode>>();
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )

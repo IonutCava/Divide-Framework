@@ -305,6 +305,10 @@ namespace Divide::StartupLaunch
             {
                 scene._issue = xmlError != FileError::NONE ? "Cannot read " + Utf8Name( xmlName ) + ": " + Names::fileError[to_base( xmlError )] : "Missing " + Utf8Name( xmlName );
             }
+            else if ( fileIsEmpty( ResourcePath{ scenesRoot / xmlName } ) )
+            {
+                scene._issue = Utf8Name( xmlName ) + " is empty";
+            }
             else
             {
                 scene._launchable = true;

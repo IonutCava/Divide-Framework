@@ -168,7 +168,7 @@ class SceneGraph final : NonCopyable,
 
     // Adds the hierarchy file and every node's file to snapshotOut.
     // A later save of any kind reads the result of the write, so let the write end first.
-    void saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
+    void saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut );
     void loadFromXML( const ResourcePath& assetsFile);
 
     ECSManager& GetECSManager() { return *_ecsManager; }
