@@ -91,6 +91,22 @@ RenderPassManager::~RenderPassManager()
     }
     DestroyResource( _gbufferResolveShader );
     DestroyResource( _highlightFillShader );
+
+    for ( Time::ProfileTimer* timer : _processCommandBufferTimer )
+    {
+        Time::ProfileTimer::removeTimer( *timer );
+    }
+
+    for ( Time::ProfileTimer* timer : { _renderPassTimer,
+                                        _buildCommandBufferTimer,
+                                        _processGUIDisplayTimer,
+                                        _processGUISceneTimer,
+                                        _flushCommandBufferTimer,
+                                        _postFxRenderTimer,
+                                        _blitToDisplayTimer } )
+    {
+        Time::ProfileTimer::removeTimer( *timer );
+    }
 }
 
 void RenderPassManager::postInit()
