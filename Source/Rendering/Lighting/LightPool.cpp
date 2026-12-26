@@ -757,7 +757,7 @@ namespace Divide
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
             0u );
 
-        crtData._ambientColour.rgb = SceneAmbientColour( view._lights );
+        crtData._ambientColour.rgb = SceneAmbientColour( view._lights, _lightingFrame );
 
         {
             PROFILE_SCOPE( "LightPool::UploadLightDataToGPU", Profiler::Category::Graphics );

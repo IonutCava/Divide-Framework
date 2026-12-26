@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "LightingFrame.h"
 #include "Core/Math/Headers/MathVectors.h"
 #include "Platform/Video/Headers/RenderAPIEnums.h"
 
@@ -42,14 +43,15 @@ namespace Divide
     }
 
     template<typename Lights>
-    [[nodiscard]] FColour3 SceneAmbientColour(const Lights& uploadedLights) noexcept
+    [[nodiscard]] FColour3 SceneAmbientColour( const Lights& uploadedLights, const LightingFrame& frame ) noexcept
     {
         // Directional lights precede all local lights, whose order depends on the eye.
-        if (uploadedLights.empty() || uploadedLights.front()->getLightType() != LightType::DIRECTIONAL)
+        if ( uploadedLights.empty() || uploadedLights.front()->getLightType() != LightType::DIRECTIONAL )
         {
             return FColour3{ 0.f };
         }
-        return 0.05f * uploadedLights.front()->getDiffuseColour();
+        const auto* light = uploadedLights.front();
+        return 0.05f * frame.ambientScale( light->getGUID() ) * light->getDiffuseColour();
     }
 
     template<typename Properties, typename Lights>

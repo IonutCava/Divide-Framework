@@ -1618,12 +1618,18 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Only the first uploaded directional light contributes scene ambient", "[lighting][lights][render_smoke]")
+    TEST_CASE( "Only the first uploaded directional light contributes scene ambient", "[lighting][lights][render_smoke]" )
     {
         struct TestLight
         {
             LightType _type;
             FColour3 _colour;
+            I64 _guid = 0;
+
+            [[nodiscard]] I64 getGUID() const noexcept
+            {
+                return _guid;
+            }
 
             [[nodiscard]] LightType getLightType() const noexcept
             {
@@ -1639,14 +1645,20 @@ namespace Divide
         const TestLight orange{ LightType::POINT, { 1.f, 0.5f, 0.f } };
         const TestLight cyan{ LightType::POINT, { 0.f, 1.f, 1.f } };
         const TestLight spot{ LightType::SPOT, { 0.5f, 0.f, 1.f } };
-        const TestLight sun{ LightType::DIRECTIONAL, { 1.f, 0.5f, 0.25f } };
-        const TestLight moon{ LightType::DIRECTIONAL, { 0.f, 0.f, 1.f } };
+        const TestLight sun{ LightType::DIRECTIONAL, { 1.f, 0.5f, 0.25f }, 1 };
+        const TestLight moon{ LightType::DIRECTIONAL, { 0.f, 0.f, 1.f }, 2 };
 
-        CHECK(SceneAmbientColour(std::array<const TestLight*, 0>{}) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &orange, &cyan, &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &cyan, &orange, &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &sun, &moon, &orange }) == FColour3{ 0.05f, 0.025f, 0.0125f });
+        LightingFrame frame{};
+        CHECK( SceneAmbientColour( std::array<const TestLight*, 0>{}, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &orange, &cyan, &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &cyan, &orange, &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &sun, &moon, &orange }, frame ) == FColour3{ 0.05f, 0.025f, 0.0125f } );
+
+        frame._modulatedLightGUID = sun.getGUID();
+        frame._ambientScale = 0.5f;
+        CHECK( SceneAmbientColour( std::array{ &sun, &moon }, frame ) == FColour3{ 0.025f, 0.0125f, 0.00625f } );
+        CHECK( SceneAmbientColour( std::array{ &moon, &sun }, frame ) == FColour3{ 0.f, 0.f, 0.05f } );
     }
 
     TEST_CASE("Light uploads never reserve past the configured capacity", "[lighting][lights]")
