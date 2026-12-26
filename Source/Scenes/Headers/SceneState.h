@@ -272,6 +272,7 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
     PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
+    PROPERTY_RW(bool, physicsPlayToolsEnabled, false); ///< Editor builds only
 
 protected:
     SceneRenderState _renderState;
