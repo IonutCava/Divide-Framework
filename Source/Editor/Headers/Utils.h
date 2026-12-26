@@ -126,11 +126,7 @@ namespace Util {
                                      bool boldLabel = true); // The bold font has no icons
 
     const char* GetFormat(ImGuiDataType dataType, const char* input, bool hex);
-    struct ScalarText
-    {
-        char _text[64]{};
-    };
-    [[nodiscard]] ScalarText FormatScalar( ImGuiDataType dataType, const void* data, const char* format );
+    [[nodiscard]] string FormatFieldValue(ImGuiDataType dataType, const void* value, const char* format);
     bool colourInput4(Editor& parent, EditorComponentField& field);
     bool colourInput3(Editor& parent, EditorComponentField& field);
 

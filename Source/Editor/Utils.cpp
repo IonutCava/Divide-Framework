@@ -289,16 +289,16 @@ namespace Divide
             ImGui::Columns( 2 );
             ImGui::SetColumnWidth( 0, g_isNarrowLabelWidthPushed ? LabelColumnWidthNarrow : LabelColumnWidth );
             ImGui::PushFont( boldFont, 0.f );
-            ImGui::Text( label );
+            ImGui::TextUnformatted( label );
             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
                 if ( Util::IsPushedTooltip() )
                 {
-                    ImGui::SetTooltip( Util::PushedToolTip() );
+                    ImGui::SetTooltip( "%s", Util::PushedToolTip() );
                 }
                 else
                 {
-                    ImGui::SetTooltip( label );
+                    ImGui::SetTooltip( "%s", label );
                 }
             }
 
@@ -788,25 +788,21 @@ namespace Divide
         }
 
 
-        ScalarText FormatScalar( const ImGuiDataType dataType, const void* data, const char* format )
-        {
-            ScalarText ret{};
-            ImGui::DataTypeFormatString( ret._text, to_I32( std::size( ret._text ) ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
-            return ret;
-        }
-
         const char* GetFormat( ImGuiDataType dataType, const char* input, const bool hex )
         {
             if ( input == nullptr || strlen( input ) == 0 )
             {
-                const auto unsignedType = [dataType]()
+                switch ( dataType )
                 {
-                    return dataType == ImGuiDataType_U8 || dataType == ImGuiDataType_U16 || dataType == ImGuiDataType_U32 || dataType == ImGuiDataType_U64;
-                };
-
-                return dataType == ImGuiDataType_Float ? "%.3f"
-                    : dataType == ImGuiDataType_Double ? "%.6f"
-                    : hex ? "%08X" : (unsignedType() ? "%u" : "%d");
+                    case ImGuiDataType_Float:  return "%.3f";
+                    case ImGuiDataType_Double: return "%.6f";
+                    case ImGuiDataType_S64:    return hex ? "%016llX" : "%lld";
+                    case ImGuiDataType_U64:    return hex ? "%016llX" : "%llu";
+                    case ImGuiDataType_U8:
+                    case ImGuiDataType_U16:
+                    case ImGuiDataType_U32:    return hex ? "%08X" : "%u";
+                    default:                   return hex ? "%08X" : "%d";
+                }
             }
 
             return input;
@@ -906,6 +902,15 @@ namespace Divide
                 }
             };
 
+            using ScalarText = std::array<char, 64>;
+
+            [[nodiscard]] ScalarText FormatScalar( const ImGuiDataType dataType, const void* data, const char* format )
+            {
+                ScalarText text{};
+                ImGui::DataTypeFormatString( text.data(), to_I32( text.size() ), dataType, data, format != nullptr ? format : ImGui::DataTypeGetInfo( dataType )->PrintFmt );
+                return text;
+            }
+
             template<typename Function>
             [[nodiscard]] bool DrawComponents( const char* label, const I32 components, Function&& drawComponent )
             {
@@ -939,6 +944,11 @@ namespace Divide
             }
         }
 
+        string FormatFieldValue( const ImGuiDataType dataType, const void* value, const char* format )
+        {
+            return FormatScalar( dataType, value, format ).data();
+        }
+
         bool InputText( const char* label,
                         char* buffer,
                         const size_t bufferSize,
@@ -964,7 +974,7 @@ namespace Divide
                           const ImGuiInputTextFlags flags )
         {
             const F32 stepButtonsWidth = step != nullptr ? (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x) * 2.f : 0.f;
-            const ScopedCentredText centred( label, FormatScalar( dataType, data, format )._text, ImGui::CalcItemWidth() - stepButtonsWidth );
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() - stepButtonsWidth );
             return ImGui::InputScalar( label,    //label
                                        dataType, //data_type
                                        data,     //p_data
@@ -1021,7 +1031,7 @@ namespace Divide
                          const char* format,
                          const ImGuiSliderFlags flags )
         {
-            const ScopedCentredText centred( label, FormatScalar( dataType, data, format )._text, ImGui::CalcItemWidth() );
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
             return ImGui::DragScalar( label,    //label
                                       dataType, //data_type
                                       data,     //p_data
@@ -1040,7 +1050,7 @@ namespace Divide
                            const char* format,
                            const ImGuiSliderFlags flags )
         {
-            const ScopedCentredText centred( label, FormatScalar( dataType, data, format )._text, ImGui::CalcItemWidth() );
+            const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
             return ImGui::SliderScalar( label,    //label
                                         dataType, //data_type
                                         data,     //p_data

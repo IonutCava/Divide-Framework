@@ -957,6 +957,7 @@ namespace Divide
         // tree.glsl works out how much of the sky each vertex sees through the canopy (vegetationCanopy.cmn). That stands
         // in for the top-down sky test, which resolves roofs and has no trees in its map.
         material->addShaderDefine( "USE_VERTEX_OCCLUSION" );
+        material->addShaderDefine( "USE_VERTEX_TINT" );
         material->addShaderDefine( ShaderType::FRAGMENT, "DISABLE_WORLD_AO" );
         if ( material->hasTransparency() )
         {
@@ -1030,6 +1031,7 @@ namespace Divide
             nodeDescriptor._componentMask = normalMask;
             nodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
             nodeDescriptor._serialize = false;
+            nodeDescriptor._persistOnReset = true;
             nodeDescriptor._instanceCount = range._count;
             nodeDescriptor._nodeHandle = FromSharedHandle( crtMesh );
             Util::StringFormatTo( nodeDescriptor._name, "Trees_chunk_{}_species_{}", ID, meshID );
