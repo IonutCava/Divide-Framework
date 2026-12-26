@@ -258,6 +258,8 @@ namespace Divide
 
     std::atomic<U32> Material::s_shaderEpoch{ 0u };
     std::atomic_bool Material::s_debugViewActive{ false };
+    std::atomic_bool Material::s_hasDebugViews{ false };
+    std::atomic<U32> Material::s_debugViewEpoch{ 0u };
     bool Material::s_debugViewRequired = false;
     MaterialExtensionPool Material::s_extensionPool;
 
@@ -294,6 +296,37 @@ namespace Divide
         return true;
     }
 
+    bool Material::ShownOnOneMaterial( const MaterialDebugFlag flag ) noexcept
+    {
+        return DrawnByMaterialShaders( flag ) && flag != MaterialDebugFlag::VOLUMETRIC_SCATTERING;
+    }
+
+    void Material::ClearDebugViews() noexcept
+    {
+        s_debugViewEpoch.fetch_add( 1u, std::memory_order_relaxed );
+        s_hasDebugViews.store( false, std::memory_order_relaxed );
+    }
+
+    bool Material::HasDebugViews() noexcept
+    {
+        return s_hasDebugViews.load( std::memory_order_relaxed );
+    }
+
+    void Material::debugView( const MaterialDebugFlag flag ) noexcept
+    {
+        _debugView = ShownOnOneMaterial( flag ) ? flag : MaterialDebugFlag::COUNT;
+        _debugViewEpoch = s_debugViewEpoch.load( std::memory_order_relaxed );
+        if ( _debugView != MaterialDebugFlag::COUNT )
+        {
+            s_hasDebugViews.store( true, std::memory_order_relaxed );
+        }
+    }
+
+    MaterialDebugFlag Material::debugView() const noexcept
+    {
+        return _debugViewEpoch == s_debugViewEpoch.load( std::memory_order_relaxed ) ? _debugView : MaterialDebugFlag::COUNT;
+    }
+
     void Material::SelectDebugView( const MaterialDebugFlag flag ) noexcept
     {
         s_debugViewActive.store( DrawnByMaterialShaders( flag ), std::memory_order_relaxed );
@@ -302,7 +335,7 @@ namespace Divide
     bool Material::usesDebugProgram( const RenderStagePass stagePass ) const noexcept
     {
         return _debugViewPrograms &&
-               s_debugViewActive.load( std::memory_order_relaxed ) &&
+               (s_debugViewActive.load( std::memory_order_relaxed ) || debugView() != MaterialDebugFlag::COUNT) &&
                stagePass._stage == RenderStage::DISPLAY &&
                !IsDepthPass( stagePass );
     }
@@ -2050,7 +2083,7 @@ namespace Divide
         dataOut._data.z = Util::PACK_UNORM4x8( to_U8( bumpMethod ),
                                                to_U8( properties().shadingMode() ),
                                                0u,
-                                               0u );
+                                               to_U8( debugView() ) );
         dataOut._data.w = bestProbeID;
         dataOut._factors.set( properties().normalScale(), properties().occlusionStrength(), properties().alphaCutoff(),
                               std::bit_cast<F32>( _extensionOffset.load( std::memory_order_acquire ) ) );

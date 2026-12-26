@@ -2377,6 +2377,85 @@ namespace Divide
         CHECK( mainInfo._shaderCompStage.load() == ShaderBuildStage::READY );
     }
 
+    TEST_CASE( "A debug view of one material leaves the others alone", "[materials][startup]" )
+    {
+        Material shown{ ResourceDescriptor<Material>{ "single-view-test" } };
+        Material other{ ResourceDescriptor<Material>{ "no-view-test" } };
+        U32 ret = shown.update( 0u );
+        ret |= other.update( 0u );
+        DIVIDE_UNUSED( ret );
+        SCOPE_EXIT
+        {
+            Material::ClearDebugViews();
+        };
+
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const RenderStagePass prePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const Handle<ShaderProgram> mainHandle{ ._generation = 0u, ._index = 0u };
+        const Handle<ShaderProgram> debugHandle{ ._generation = 0u, ._index = 1u };
+        const std::array<ShaderProgramInfo*, 6u> slots
+        {
+            &MaterialTestAccess::Slot( shown, colourPass ),
+            &MaterialTestAccess::Slot( shown, prePass ),
+            &MaterialTestAccess::Slot( other, colourPass ),
+            &MaterialTestAccess::Slot( other, prePass ),
+            &MaterialTestAccess::DebugSlot( shown, colourPass ),
+            &MaterialTestAccess::DebugSlot( other, colourPass )
+        };
+        SCOPE_EXIT
+        {
+            for ( ShaderProgramInfo* const slot : slots )
+            {
+                slot->_shaderRef = INVALID_HANDLE<ShaderProgram>;
+            }
+        };
+        for ( size_t i = 0u; i < slots.size(); ++i )
+        {
+            slots[i]->_shaderRef = i < 4u ? mainHandle : debugHandle;
+            slots[i]->_shaderCompStage = ShaderBuildStage::READY;
+        }
+
+        const auto packedView = []( Material& material )
+        {
+            NodeMaterialData data{};
+            material.getData( 0u, data );
+            return data._data.z >> 24u;
+        };
+
+        CHECK_FALSE( Material::HasDebugViews() );
+        CHECK( packedView( shown ) == to_base( MaterialDebugFlag::COUNT ) );
+
+        shown.debugView( MaterialDebugFlag::ROUGHNESS );
+        CHECK( Material::HasDebugViews() );
+        CHECK( packedView( shown ) == to_base( MaterialDebugFlag::ROUGHNESS ) );
+        CHECK( shown.getProgramHandle( colourPass ) == debugHandle );
+        CHECK( shown.getProgramHandle( prePass ) == mainHandle );
+        CHECK( packedView( other ) == to_base( MaterialDebugFlag::COUNT ) );
+        CHECK( other.getProgramHandle( colourPass ) == mainHandle );
+
+        // Views that need the whole picture turn the material's view off instead
+        for ( const MaterialDebugFlag view : { MaterialDebugFlag::SSR, MaterialDebugFlag::VOLUMETRIC_SCATTERING } )
+        {
+            shown.debugView( MaterialDebugFlag::ROUGHNESS );
+            shown.debugView( view );
+            CHECK( shown.debugView() == MaterialDebugFlag::COUNT );
+            CHECK( shown.getProgramHandle( colourPass ) == mainHandle );
+        }
+
+        shown.debugView( MaterialDebugFlag::NORMALS );
+        other.debugView( MaterialDebugFlag::ALBEDO );
+        Material::ClearDebugViews();
+        CHECK_FALSE( Material::HasDebugViews() );
+        CHECK( packedView( shown ) == to_base( MaterialDebugFlag::COUNT ) );
+        CHECK( shown.getProgramHandle( colourPass ) == mainHandle );
+        CHECK( other.getProgramHandle( colourPass ) == mainHandle );
+
+        // A cleared material can show a view again
+        shown.debugView( MaterialDebugFlag::NORMALS );
+        CHECK( shown.debugView() == MaterialDebugFlag::NORMALS );
+        CHECK( other.debugView() == MaterialDebugFlag::COUNT );
+    }
+
     TEST_CASE( "A smoke run in a view waits while the main program builds, before its debug program is requested", "[materials][startup]" )
     {
         Material material{ ResourceDescriptor<Material>{ "required-view-test" } };

@@ -265,6 +265,10 @@ void main(void) {
     const int nSamples = clamp(int(speed), 1, dvd_maxSamples);
 
     _outColour = texture(texScreen, screenTexCoords);
+    if (IsDebugPixel(_outColour.a))
+    {
+        return;
+    }
 
     for (int i = 1; i < nSamples; ++i) {
         const vec2 offset = velocity * (float(i) / float(nSamples - 1) - 0.5f);

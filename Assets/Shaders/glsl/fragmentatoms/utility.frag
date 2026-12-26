@@ -18,6 +18,10 @@ vec3 WorldSpacePos(in vec2 texCoords, in float depthIn, in mat4 invProjMatrix, i
     return (invView * vec4( ViewSpacePos( texCoords, depthIn, invProjMatrix ), 1.f)).xyz;
 }
 
+// Screen alpha of the pixels that show a material debug view. Fog, bloom, blur and tone mapping leave them as they are.
+#define DEBUG_PIXEL_ALPHA -1.f
+#define IsDebugPixel(ALPHA) ((ALPHA) < 0.f)
+
 #define Luminance(RGB) max(dot((RGB), vec3(0.299f, 0.587f, 0.114f)), 0.0001f)
 #define LevelOfGrey(C) vec4(C.rgb * vec3(0.299f, 0.587f, 0.114f), C.a)
 

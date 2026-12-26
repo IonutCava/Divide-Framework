@@ -218,6 +218,63 @@ namespace Divide
             ImGui::PopID();
             return ret;
         }
+
+        /// A tool, not a scene edit: nothing to undo and nothing to save
+        void DrawDebugViewList( const MaterialDebugFlag sceneView, Material& material )
+        {
+            const bool supported = material.debugViewPrograms();
+            const bool available = supported && sceneView == MaterialDebugFlag::COUNT;
+            const MaterialDebugFlag crtView = material.debugView();
+            const bool shown = available && crtView != MaterialDebugFlag::COUNT;
+
+            ImGui::BeginDisabled( !available );
+            if ( shown )
+            {
+                ImGui::PushStyleColor( ImGuiCol_Text, Util::ThemeColours::Current()._paused );
+            }
+            const bool open = Util::BeginCombo( "Debug view", TypeUtil::MaterialDebugFlagToString( crtView ), ImGuiComboFlags_HeightLarge );
+            if ( shown )
+            {
+                ImGui::PopStyleColor();
+            }
+            if ( open )
+            {
+                // COUNT comes first: it turns the view off
+                for ( U8 i = 0u; i <= to_U8( MaterialDebugFlag::COUNT ); ++i )
+                {
+                    const MaterialDebugFlag view = i == 0u ? MaterialDebugFlag::COUNT : static_cast<MaterialDebugFlag>(i - 1u);
+                    if ( view != MaterialDebugFlag::COUNT && !Material::ShownOnOneMaterial( view ) )
+                    {
+                        continue;
+                    }
+
+                    const bool isSelected = view == crtView;
+                    if ( ImGui::Selectable( TypeUtil::MaterialDebugFlagToString( view ), isSelected ) )
+                    {
+                        material.debugView( view );
+                    }
+                    if ( isSelected )
+                    {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                const char* tooltip = "Shows this material alone in a debug view. Never saved.";
+                if ( !supported )
+                {
+                    tooltip = "The shaders of this material have no debug views.";
+                }
+                else if ( !available )
+                {
+                    tooltip = "Debug > BRDF Settings shows a view on the whole scene. Turn it off first.";
+                }
+                ImGui::SetTooltip( "%s", tooltip );
+            }
+            ImGui::EndDisabled();
+        }
     }
 
     PropertyWindow::PropertyWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor )
@@ -1573,6 +1630,8 @@ namespace Divide
         {
             return false;
         }
+
+        DrawDebugViewList( _context.gfx().materialDebugFlag(), *material );
 
         if ( readOnly )
         {

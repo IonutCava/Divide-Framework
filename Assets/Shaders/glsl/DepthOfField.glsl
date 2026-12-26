@@ -17,6 +17,8 @@ Martins
 
 -- Fragment
 
+#include "utility.frag"
+
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texLinearDepth;
 
@@ -185,6 +187,13 @@ float vignette(in vec2 coord) {
 
 void main() 
 {
+    const vec4 screenColour = texture(texScreen, VAR._texCoord);
+    if (IsDebugPixel(screenColour.a))
+    {
+        _colourOut = screenColour;
+        return;
+    }
+
     //scene depth calculation
 #if defined(USE_DEPTH_BLUR)
     const float depth = bdepth(VAR._texCoord);
@@ -225,7 +234,7 @@ void main()
 
     // calculation of final color
 
-    vec3 col = texture(texScreen, VAR._texCoord).rgb;
+    vec3 col = screenColour.rgb;
 
     if (blur >= 0.05f)  {
         float s = 1.0f;
