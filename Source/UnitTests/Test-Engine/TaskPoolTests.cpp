@@ -938,6 +938,39 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A render stage that released its dependents early does not release them again when it ends", "[threading][render_stage]" )
+    {
+        constexpr U8 reflection = to_base( RenderStage::REFLECTION );
+        constexpr U8 refraction = to_base( RenderStage::REFRACTION );
+        constexpr U8 display = to_base( RenderStage::DISPLAY );
+
+        RenderStageSchedule schedule{};
+        REQUIRE( schedule.addDependency( display, reflection ) );
+        REQUIRE( schedule.addDependency( display, refraction ) );
+
+        // The second frame checks that nothing is left over from the first.
+        for ( U8 frame = 0u; frame < 2u; ++frame )
+        {
+            schedule.prepare();
+            U32 displayEnqueued = 0u;
+            const auto enqueue = [&displayEnqueued]( const U8 stage )
+            {
+                CHECK( stage == display );
+                ++displayEnqueued;
+            };
+
+            schedule.complete( reflection, enqueue );
+            // Without the guard this would count for the refraction stage, and the display stage would start too soon.
+            schedule.complete( reflection, enqueue );
+            CHECK( displayEnqueued == 0u );
+
+            schedule.complete( refraction, enqueue );
+            CHECK( displayEnqueued == 1u );
+            schedule.complete( refraction, enqueue );
+            CHECK( displayEnqueued == 1u );
+        }
+    }
+
     TEST_CASE( "Render-stage submission order respects dependencies regardless of stage index", "[threading][render_stage]" )
     {
         constexpr U8 shadow = to_base( RenderStage::SHADOW );
