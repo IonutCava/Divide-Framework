@@ -301,6 +301,18 @@ namespace Divide {
             U8 _boneCount{0u};
         };
 
+        /// Which submeshes get card levels past LoD 0 (CardLoD.h). Naming no material leaves every submesh to the simplifier.
+        struct CardLoDSettings
+        {
+            vector<string> _materials; ///< Sorted names of the materials whose submeshes are built from separate cards
+            F32 _maxScale{3.f};        ///< Most a kept card may grow to stand in for the dropped ones
+
+            [[nodiscard]] bool appliesTo( const std::string_view material ) const noexcept
+            {
+                return std::find( _materials.begin(), _materials.end(), material ) != _materials.end();
+            }
+        };
+
         struct ImportData
         {
             ImportData(ResourcePath modelPath, const std::string_view modelName) noexcept
@@ -320,6 +332,7 @@ namespace Divide {
             string _cacheName;
             /// Read from the import settings at every load; tags do not change geometry, so they are not cached
             Animation::HitVolumeTable _hitVolumes;
+            CardLoDSettings _cardLoD; ///< Part of the cache name
             vector<SubMeshData> _subMeshData;
             /// Every file the importer opened, relative to the model directory
             vector<string> _sourceFiles;

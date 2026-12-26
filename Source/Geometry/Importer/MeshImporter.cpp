@@ -2,6 +2,7 @@
 
 #include "Headers/MeshImporter.h"
 #include "Headers/DVDConverter.h"
+#include "Headers/CardLoD.h"
 
 #include "Geometry/Animations/Headers/AnimationUtils.h"
 #include "Geometry/Material/Headers/SurfaceHeight.h"
@@ -746,6 +747,8 @@ namespace Import
                 std::bit_cast<U32>( dataOut._importRotationDegrees.y ),
                 std::bit_cast<U32>( dataOut._importRotationDegrees.z ),
                 std::bit_cast<U32>( dataOut._importScale ) );
+            dataOut._cardLoD = Import::ReadCardLoDSettings( settings, settingsPath.string() );
+            dataOut._cacheName += Import::CardLoDCacheSuffix( dataOut._cardLoD );
 
             if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
             {
@@ -976,6 +979,11 @@ namespace Import
             {
                 Attorney::MeshImporter::addSubMesh(*mesh, tempSubMeshHandle, subMeshData._index);
                 Attorney::SubMeshMesh::setParentMesh( *tempSubMesh, mesh );
+                if ( tempMeshData._cardLoD.appliesTo( subMeshData._material.name() ) )
+                {
+                    // Dropped cards show up close, so a box that holds many instances goes by its nearest one
+                    tempSubMesh->renderState().useBoundsCenterForLoD( false );
+                }
 
                 for (U8 lod = 0u, j = 0u; lod < subMeshData._lodCount; ++lod)
                 {
