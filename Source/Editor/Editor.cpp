@@ -17,6 +17,7 @@
 #include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/PostFXWindow.h"
+#include "Editor/Widgets/DockedWindows/Headers/MaterialWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h"
@@ -841,6 +842,9 @@ namespace Divide
         descriptor.name = ICON_FK_PENCIL_SQUARE_O " Property Explorer";
         _dockedWindows[to_base( WindowType::Properties )] = std::make_unique<PropertyWindow>( *this, _context, descriptor );
 
+        descriptor.name = ICON_FK_PAINT_BRUSH " Material";
+        _dockedWindows[to_base( WindowType::Material )] = std::make_unique<MaterialWindow>( *this, _context, descriptor );
+
         const F32 bottomHeight = std::max( 120.f, (to_F32( renderResolution.height ) - 550.f - 3.f) * 0.5f );
         descriptor.position = ImVec2( 0, to_F32( renderResolution.height ) - bottomHeight - 3.f );
         descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ), bottomHeight );
@@ -1605,7 +1609,8 @@ namespace Divide
             ._preview     = windowName( WindowType::NodePreview ),
             ._scene       = windowName( WindowType::SceneView ),
             ._diagnostics = windowName( WindowType::Diagnostics ),
-            ._dayNight    = windowName( WindowType::DayNight )
+            ._dayNight    = windowName( WindowType::DayNight ),
+            ._material    = windowName( WindowType::Material )
         };
         DockedWindow::UpdateLayout( dockspace_id, workRect.GetSize(), layoutWindows, std::exchange( _resetLayout, false ) );
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
@@ -2806,11 +2811,12 @@ namespace Divide
     bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
     {
         // Edits made while the files are written are not in them
-        const auto onFinished = [this, edits = _sceneEdits, finishCallback]( const bool saved )
+        const auto onFinished = [this, edits = _sceneEdits, looks = materialWindow().looksToSave(), finishCallback]( const bool saved )
         {
             if ( saved )
             {
                 _savedSceneEdits = std::max( _savedSceneEdits, edits );
+                materialWindow().onSceneSaved( looks );
             }
             if ( finishCallback )
             {
@@ -3386,6 +3392,11 @@ namespace Divide
     BoundingSphere Editor::teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const
     {
         return Attorney::ProjectManagerCameraAccessor::moveCameraToNode( _context.kernel().projectManager().get(), camera, sgn );
+    }
+
+    MaterialWindow& Editor::materialWindow() const
+    {
+        return static_cast<MaterialWindow&>( *_dockedWindows[to_base( WindowType::Material )] );
     }
 
     void Editor::onRemoveComponent( const EditorComponent& comp ) const

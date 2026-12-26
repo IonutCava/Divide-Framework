@@ -71,16 +71,14 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
         [[nodiscard]] bool processField(EditorComponentField& field);
         [[nodiscard]] bool processBasicField(EditorComponentField& field);
         [[nodiscard]] bool processTransform(TransformComponent* transform, bool readOnly, bool hex);
-        [[nodiscard]] bool processMaterial(Material* material, bool readOnly, bool hex, I64 undoOwnerGUID);
+        /// The material itself is edited in the MaterialWindow
+        void drawMaterialCard(I64 nodeGUID, Material& material);
 
     private:
         struct LockedComponent {
             EditorComponent* _editorComp = nullptr;
             SceneGraphNode* _parentSGN = nullptr;
         } _lockedComponent;
-
-        Handle<Texture> _previewTexture = INVALID_HANDLE<Texture>;
-        
 };
 
 } //namespace Divide

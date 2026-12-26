@@ -325,6 +325,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/Utils.h
                            Editor/Headers/Utils.inl
                            Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h
+                           Editor/Widgets/DockedWindows/Headers/MaterialWindow.h
                            Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h
                            Editor/Widgets/DockedWindows/Headers/OutputWindow.h
                            Editor/Widgets/DockedWindows/Headers/PostFXWindow.h
@@ -349,6 +350,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/MenuBar.cpp
                    Editor/Widgets/StatusBar.cpp
                    Editor/Widgets/DockedWindows/ContentExplorerWindow.cpp
+                   Editor/Widgets/DockedWindows/MaterialWindow.cpp
                    Editor/Widgets/DockedWindows/NodePreviewWindow.cpp
                    Editor/Widgets/DockedWindows/OutputWindow.cpp
                    Editor/Widgets/DockedWindows/PostFXWindow.cpp
