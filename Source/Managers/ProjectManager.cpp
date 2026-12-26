@@ -620,6 +620,10 @@ namespace Divide
             LightPool::DestroyStaticData();
             Console::printfn( LOCALE_STR( "STOP_SCENE_MANAGER" ) );
             _recast.reset();
+            for ( Time::ProfileTimer* timer : _sceneGraphCullTimers )
+            {
+                Time::ProfileTimer::removeTimer( *timer );
+            }
             _init = false;
         }
     }
