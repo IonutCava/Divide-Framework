@@ -999,6 +999,124 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Data maps keep the source texels whatever the texture cache holds", "[image_data][dds_cache][terrain][vegetation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const bool upperLeftOrigin = GENERATE( false, true );
+        INFO( "Upper left origin: " << upperLeftOrigin );
+        ImageTools::OnStartup( upperLeftOrigin );
+        SCOPE_EXIT
+        {
+            ImageTools::OnStartup( false );
+        };
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
+                                                ( "divide-data-map-" + std::to_string( suffix ) );
+        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
+        const ResourcePath path{ directory.string() };
+        const ResourcePath cacheDirectory = ImageTools::DDSCache::CacheDirectory( path );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( path );
+            DIVIDE_UNUSED( removeError );
+            const FileError removeCacheError = removeDirectory( cacheDirectory );
+            DIVIDE_UNUSED( removeCacheError );
+        };
+
+        Application app;
+        PlatformContext context{ app };
+        TaskPool& pool = context.taskPool( ImageTools::DDSCache::ConversionPool() );
+        REQUIRE( pool.init( 1u ) );
+        SCOPE_EXIT
+        {
+            pool.shutdown();
+        };
+
+        // A top-down 32-bit TGA. Every channel holds unrelated noise, which block compression cannot keep
+        constexpr U16 extent = 16u;
+        constexpr size_t headerSize = 18u;
+        std::vector<U8> file( headerSize + to_size( extent ) * extent * 4u, 0u );
+        file[2]  = 2u;
+        file[12] = to_U8( extent );
+        file[14] = to_U8( extent );
+        file[16] = 32u;
+        file[17] = 0x28u;
+        std::vector<U8> expected( file.size() - headerSize, 0u );
+        std::mt19937 generator{ 7u };
+        for ( U16 y = 0u; y < extent; ++y )
+        {
+            const U16 row = upperLeftOrigin ? y : to_U16( extent - 1u - y );
+            for ( U16 x = 0u; x < extent; ++x )
+            {
+                U8* bgra = &file[headerSize + (to_size( y ) * extent + x) * 4u];
+                U8* rgba = &expected[(to_size( row ) * extent + x) * 4u];
+                for ( U8 channel = 0u; channel < 4u; ++channel )
+                {
+                    rgba[channel] = to_U8( generator() & 0xFFu );
+                }
+                bgra[0] = rgba[2];
+                bgra[1] = rgba[1];
+                bgra[2] = rgba[0];
+                bgra[3] = rgba[3];
+            }
+        }
+        REQUIRE( writeFile( path, "map.tga", file.data(), file.size(), FileType::BINARY ) == FileError::NONE );
+
+        const auto checkLoad = [&]()
+        {
+            ImageTools::ImageData map;
+            REQUIRE( map.loadDataMap( context, path, "map.tga" ) );
+            REQUIRE( map.layerCount() == 1u );
+            CHECK( map.format() == GFXImageFormat::RGBA );
+            CHECK( map.dataType() == GFXDataFormat::UNSIGNED_BYTE );
+            REQUIRE( map.dimensions( 0u ) == vec3<U16>( extent, extent, 1u ) );
+            REQUIRE( map.imageLayers().front().getMip( 0u )->_size == expected.size() );
+            CHECK( std::memcmp( map.data( 0u, 0u ), expected.data(), expected.size() ) == 0 );
+        };
+
+        SECTION( "Without an entry, then from the entry that load wrote" )
+        {
+            U64 sourceHash = 0u;
+            REQUIRE( SourceIndex::ContentHash( path / "map.tga", sourceHash ) );
+            const string entryName = ImageTools::UncompressedCacheFileName( "map.tga",            //sourceName
+                                                                            false,                //srgb
+                                                                            !upperLeftOrigin,     //flipRows
+                                                                            false,                //alphaChannelTransparency
+                                                                            GFXDataFormat::COUNT, //requestedFormat
+                                                                            0u,                   //refWidth
+                                                                            0u,                   //refHeight
+                                                                            sourceHash );         //sourceHash
+            REQUIRE_FALSE( fileExists( cacheDirectory / entryName ) );
+            checkLoad();
+            REQUIRE( fileExists( cacheDirectory / entryName ) );
+            checkLoad();
+        }
+
+        SECTION( "With the lossy entry of the same source as a texture" )
+        {
+            ImageTools::ImportOptions options{};
+            options._alphaChannelTransparency = false;
+            options._waitForDDSConversion     = true;
+            ImageTools::ImageData texture;
+            REQUIRE( texture.loadFromFile( context,     //context
+                                           false,       //srgb
+                                           0u,          //refWidth
+                                           0u,          //refHeight
+                                           path,        //path
+                                           "map.tga",   //name
+                                           options ) ); //options
+            REQUIRE( texture.format() == GFXImageFormat::BC7 );
+            const vector<U8>& lossyTexels = texture.imageLayers().front().decompressedData();
+            REQUIRE( lossyTexels.size() == expected.size() );
+            REQUIRE( std::memcmp( lossyTexels.data(), expected.data(), expected.size() ) != 0 );
+
+            checkLoad();
+            checkLoad();
+        }
+    }
+
     TEST_CASE( "Texture alpha inspection combines layers and validates cached source data", "[image_data][texture][render_smoke]" )
     {
         platformInitRunListener::PlatformInit();
