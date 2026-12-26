@@ -155,6 +155,7 @@ namespace Divide
         RenderPassExecutor::OITCompositionShaders _oitCompositionShaders =
             create_array<to_base( RenderPassExecutor::OITCompositionVariant::COUNT )>( INVALID_HANDLE<ShaderProgram> );
         Handle<ShaderProgram> _gbufferResolveShader = INVALID_HANDLE<ShaderProgram>;
+        Handle<ShaderProgram> _highlightFillShader = INVALID_HANDLE<ShaderProgram>;
 
         struct RenderPassData
         {
