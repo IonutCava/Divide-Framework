@@ -162,7 +162,7 @@ private:
     [[nodiscard]] U32 activeFilterMask() const noexcept
     {
         const U32 cameraDepthOfField = _depthOfFieldOverridden ? (1u << to_U32(FilterType::FILTER_DEPTH_OF_FIELD)) : 0u;
-        return _filterStack | _overrideFilterStack | cameraDepthOfField;
+        return (_filterStack | _overrideFilterStack | cameraDepthOfField) & ~_preRenderBatch.failedFilters();
     }
 
     PreRenderBatch _preRenderBatch;
