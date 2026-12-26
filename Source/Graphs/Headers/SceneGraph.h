@@ -39,6 +39,7 @@
 #include "IntersectionRecord.h"
 #include "Scenes/Headers/SceneComponent.h"
 #include "Core/Headers/FrameListener.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 
 namespace ECS {
     class ECSEngine;
@@ -155,6 +156,10 @@ class SceneGraph final : NonCopyable,
         }
     }
 
+    void setNodeDrawsViews(SceneGraphNode* node, bool drawsViews);
+    /// In the order they were listed, which decides who gets a render target. Leaves out nodes the simulation removed
+    void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
+
     size_t getTotalNodeCount() const noexcept;
 
     void onNetworkSend(U32 frameCount);
@@ -244,6 +249,7 @@ class SceneGraph final : NonCopyable,
     IntersectionContainer _intersectionsCache;
     std::array<vector<SceneGraphNode*>, to_base(SceneNodeType::COUNT)> _nodesByType;
     hashMap<I64, SceneGraphNode*> _nodesByGUID;
+    vector<SceneGraphNode*> _nodesDrawingViews; ///< Guarded by _nodesByTypeLock
 
     mutable Mutex _nodeCreateMutex;
     mutable SharedMutex _nodesByTypeLock;
@@ -253,6 +259,8 @@ class SceneGraph final : NonCopyable,
     mutable Mutex _nodeEventLock;
     fixed_vector<SceneGraphNode*, 1024, true> _nodeEventQueue;
     fixed_vector<SceneGraphNode*, 1024, true> _processingNodeEvents;
+    /// Filled by the workers that drain node events, then handed to the light pool
+    MovedShadowCasters _movedShadowCasters;
     bool _processingNodeEventsActive = false;
     /// Set once per update before the event drain; workers only read it
     bool _measureUpdateStats = false;

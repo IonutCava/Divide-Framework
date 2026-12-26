@@ -867,6 +867,7 @@ namespace Divide
                 }
                 CEGUI::CEGUIRenderer::destroy( *_ceguiRenderer );
                 _ceguiRenderer = nullptr;
+                _ceguiResolution = {};
             }
 
             DestroyResource(_textRenderShader);
@@ -892,9 +893,20 @@ namespace Divide
             return;
         }
 
+        // As in GFXDevice::onResolutionChange: a minimised window reports no size
+        const vec2<U16> resolution( params.width, params.height );
+        if ( resolution.width < 1u || resolution.height < 1u || resolution == _ceguiResolution )
+        {
+            return;
+        }
+
         if ( _ceguiRenderer != nullptr )
         {
+            _ceguiResolution = resolution;
+
             const CEGUI::Sizef windowSize( params.width, params.height );
+            // The GUI context draws into this target, not into the renderer's default one
+            _renderTextureTarget->declareRenderSize( windowSize );
             CEGUI::System::getSingleton().notifyDisplaySizeChanged( windowSize );
             if ( _rootSheet )
             {
