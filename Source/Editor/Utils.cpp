@@ -289,16 +289,16 @@ namespace Divide
             ImGui::Columns( 2 );
             ImGui::SetColumnWidth( 0, g_isNarrowLabelWidthPushed ? LabelColumnWidthNarrow : LabelColumnWidth );
             ImGui::PushFont( boldFont, 0.f );
-            ImGui::Text( label );
+            ImGui::TextUnformatted( label );
             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
                 if ( Util::IsPushedTooltip() )
                 {
-                    ImGui::SetTooltip( Util::PushedToolTip() );
+                    ImGui::SetTooltip( "%s", Util::PushedToolTip() );
                 }
                 else
                 {
-                    ImGui::SetTooltip( label );
+                    ImGui::SetTooltip( "%s", label );
                 }
             }
 

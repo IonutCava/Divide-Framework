@@ -242,7 +242,7 @@ namespace Divide
                 Util::OpenCenteredPopup( "Error!" );
                 if ( ImGui::BeginPopupModal( "Error!", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::Text( _errorMsg.c_str() );
+                    ImGui::TextUnformatted( _errorMsg.c_str() );
                     if ( ImGui::Button( "Ok" ) )
                     {
                         ImGui::CloseCurrentPopup();
@@ -1928,7 +1928,7 @@ namespace Divide
                     }
                     else
                     {
-                        ImGui::Text( TypeUtil::LightTypeToString( type ) );
+                        ImGui::TextUnformatted( TypeUtil::LightTypeToString( type ) );
                     }
                 }
                 if ( ImGui::BeginMenu( "Shadow enabled" ) )

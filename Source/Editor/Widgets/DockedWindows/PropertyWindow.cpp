@@ -196,7 +196,7 @@ namespace Divide
             }
             if ( tex != INVALID_HANDLE<Texture> && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip( Util::StringFormat( "Preview texture : {}", Get(tex)->assetName()).c_str() );
+                ImGui::SetTooltip( "%s", Util::StringFormat( "Preview texture : {}", Get(tex)->assetName()).c_str() );
             }
             if ( readOnly )
             {
@@ -1317,7 +1317,7 @@ namespace Divide
 
         if ( !skipAutoTooltip() && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
         {
-            ImGui::SetTooltip( field._tooltip.empty() ? field._name.c_str() : field._tooltip.c_str() );
+            ImGui::SetTooltip( "%s", field._tooltip.empty() ? field._name.c_str() : field._tooltip.c_str() );
         }
 
         return ret;
@@ -1675,7 +1675,7 @@ namespace Divide
                         ImGui::Separator();
                         for ( const auto& [text, appendPrefix] : module._defines )
                         {
-                            ImGui::Text( text.c_str() );
+                            ImGui::TextUnformatted( text.c_str() );
                         }
                         if ( ImGui::Button( "Open Source File" ) )
                         {
@@ -1699,7 +1699,7 @@ namespace Divide
                         ImGui::Separator();
                         for ( const auto& [text, appendPrefix] : descriptor._globalDefines )
                         {
-                            ImGui::Text( text.c_str() );
+                            ImGui::TextUnformatted( text.c_str() );
                         }
                     }
                 }
@@ -2279,7 +2279,7 @@ namespace Divide
                     }
                     else
                     {
-                        ImGui::SetTooltip( Util::StringFormat( "Preview texture : {}", Get(detailTex)->assetName() ).c_str() );
+                        ImGui::SetTooltip( "%s", Util::StringFormat( "Preview texture : {}", Get(detailTex)->assetName() ).c_str() );
                     }
                     skipAutoTooltip( true );
                 }
@@ -2315,7 +2315,7 @@ namespace Divide
                     }
                     else
                     {
-                        ImGui::SetTooltip( Util::StringFormat( "Preview texture : {}", Get(normalTex)->assetName() ).c_str() );
+                        ImGui::SetTooltip( "%s", Util::StringFormat( "Preview texture : {}", Get(normalTex)->assetName() ).c_str() );
                     }
                     skipAutoTooltip( true );
                 }
@@ -2797,7 +2797,7 @@ namespace Divide
                         ImGui::BeginDisabled();
                     }
                     const TextureOperation crtOp = material->getTextureInfo( targetTex )._operation;
-                    ImGui::Text( names[i] );
+                    ImGui::TextUnformatted( names[i] );
                     if ( ImGui::BeginCombo( "", TypeUtil::TextureOperationToString( crtOp ), ImGuiComboFlags_PopupAlignLeft ) )
                     {
                         for ( U8 n = 0; n < to_U8( TextureOperation::COUNT ); ++n )
@@ -3179,17 +3179,17 @@ namespace Divide
                 }
                 ImGui::SameLine();
                 ImGui::PushFont( boldFont, 0.f );
-                ImGui::Text( name );
+                ImGui::TextUnformatted( name );
                 ImGui::PopFont();
                 if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                 {
                     if ( Util::IsPushedTooltip() )
                     {
-                        ImGui::SetTooltip( Util::PushedToolTip() );
+                        ImGui::SetTooltip( "%s", Util::PushedToolTip() );
                     }
                     else
                     {
-                        ImGui::SetTooltip( name );
+                        ImGui::SetTooltip( "%s", name );
                     }
                     skipAutoTooltip( true );
                 }
@@ -3451,7 +3451,7 @@ namespace Divide
             default:
             case PushConstantType::COUNT:
             {
-                ImGui::Text( name );
+                ImGui::TextUnformatted( name );
             }break;
         }
         Util::PopTooltip();
