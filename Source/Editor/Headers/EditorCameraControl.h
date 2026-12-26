@@ -27,7 +27,8 @@ namespace Divide
             NONE = 0,
             LOOK, ///< Turns the camera and lets the fly keys move it
             ORBIT,
-            PAN
+            PAN,
+            COUNT
         };
 
         [[nodiscard]] static bool IsFlyKey( Input::KeyCode key ) noexcept;
@@ -56,10 +57,9 @@ namespace Divide
       private:
         void frame( Camera& camera, const BoundingSphere& bounds, const float3& forward );
 
+        std::array<int2, to_base( Drag::COUNT )> _movedPixels{}; ///< Since the last update, by the drag it belongs to
         float3 _velocity{ VECTOR3_ZERO };
         F32 _speedShownSeconds{ 0.f };
-        I32 _xPixels{ 0 };
-        I32 _yPixels{ 0 };
         U16 _heldKeys{ 0u };
     };
 

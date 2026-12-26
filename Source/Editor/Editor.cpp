@@ -2375,6 +2375,7 @@ namespace Divide
 
         if ( bounds )
         {
+            _frameSceneSeconds = 0.f;
             _cameraControl.frame( *_editorCamera, *bounds );
         }
         else
@@ -3540,6 +3541,7 @@ namespace Divide
         }
         else
         {
+            _frameSceneSeconds = 0.f;
             _cameraControl.frame( *_editorCamera, SceneGraph::GetBounds( sgn ) );
         }
     }
