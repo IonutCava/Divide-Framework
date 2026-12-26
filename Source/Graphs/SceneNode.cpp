@@ -251,6 +251,11 @@ void SceneNode::loadFromXML(const XML::Node& pt)
     _pendingEditorXML->root().appendCopy( block );
 }
 
+bool SceneNode::matchesXML( [[maybe_unused]] const XML::Node& pt ) const
+{
+    return true;
+}
+
 void SceneNode::finishPostLoad()
 {
     LockGuard<Mutex> lock( _editorXMLLock );

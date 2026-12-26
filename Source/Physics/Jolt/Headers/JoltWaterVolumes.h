@@ -25,6 +25,7 @@ public:
     /// non-finite corner or a zero extent on any axis.
     bool update(U32 slot, const BoundingBox& worldBounds, const PhysicsFluidSettings& settings) noexcept;
     void setActive(U32 slot, bool state) noexcept;
+    void setShown( U32 slot, bool state ) noexcept;
 
     /// One tick of buoyancy and drag for the bodies that pass the filters; returns how many bodies received an impulse
     U32 applyBuoyancy(JPH::PhysicsSystem& physics,
@@ -44,7 +45,7 @@ public:
         {
             if (volume.applies())
             {
-                fn(volume._min, volume._max);
+                fn( volume._min, volume._max, volume._shown );
             }
         }
     }
@@ -61,6 +62,7 @@ private:
         bool _inUse = false;
         bool _active = false;
         bool _valid = false;
+        bool _shown = false; ///< Debug draw
         bool _wakePending = false;
 
         [[nodiscard]] bool applies() const noexcept { return _inUse && _active && _valid; }
