@@ -348,7 +348,7 @@ void SceneGraphNode::ChildContainer::restore()
 {
     while ( _count < _data.size() )
     {
-        const U32 index = std::min( _count, _data[_count]->_removedIndex );
+        const U32 index = std::min( _count.load(), _data[_count]->_removedIndex );
         std::rotate( _data.begin() + index, _data.begin() + _count, _data.begin() + _count + 1 );
         ++_count;
     }
