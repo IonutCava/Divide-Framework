@@ -351,6 +351,7 @@ void RenderPassManager::render(const RenderParams& params)
             const auto& renderState = Attorney::ProjectManagerRenderPass::renderState( projectManager );
             _context.getRenderer().postFX().apply( params._playerPass, cam->snapshot(), renderState.toneMapSettings(), *postFXCmdBuffer );
         }
+        _context.getRenderer().volumeGI().drawDebugView( cam->snapshot(), *postFXCmdBuffer );
         {
             PROFILE_SCOPE("In-game GUI overlays", Profiler::Category::Scene);
             const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };

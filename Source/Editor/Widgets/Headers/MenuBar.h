@@ -75,6 +75,7 @@ namespace Divide
         F32 drawDiagnosticsControl( F32 leftLimit, F32 rightLimit ) const;
         void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
+        void createLightingVolume() const;
 
         void saveAndDrawModalPopup( const SceneEntry& targetScene );
 
@@ -87,6 +88,7 @@ namespace Divide
         bool _closePopup = false;
         bool _savePopup = false;
         bool _aboutPopup = false;
+        bool _newLightingVolume = false;
         SceneNodeType _newPrimitiveType = SceneNodeType::COUNT;
         DebugObject _debugObject = DebugObject::COUNT;
         
