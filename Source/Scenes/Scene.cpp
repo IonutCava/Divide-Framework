@@ -498,7 +498,7 @@ namespace Divide
             }
         }
 
-        if constexpr ( Config::Build::ENABLE_EDITOR )
+        if ( physicsToolsAvailable() )
         {
             _physicsPlayTools->frameStarted();
         }
@@ -617,16 +617,15 @@ namespace Divide
         return result;
     }
 
-    bool Scene::saveXML( XML::SaveSnapshot& snapshotOut ) const
+    bool Scene::saveXML( const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut ) const
     {
         const ResourcePath assetsFile{ "assets.xml" };
 
-        Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_START" ), resourceName().c_str() );
+        Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_START" ), sceneName.c_str() );
 
-        const Str<256>& sceneName = resourceName();
         const Str<256> sceneSaveFile = sceneName + ".xml";
         const ResourcePath scenesLocation = GetSceneRootFolder( parent() );
-        const ResourcePath sceneLocation = GetSceneFullPath( *this );
+        const ResourcePath sceneLocation = scenesLocation / sceneName;
 
         snapshotOut._directories.emplace_back( sceneLocation / Paths::g_nodesSaveLocation );
 
@@ -653,6 +652,7 @@ namespace Divide
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
 
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
+            pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
             for ( U8 i = 0u; i < playerCount(); ++i )
             {
@@ -734,7 +734,7 @@ namespace Divide
                                               : _dayNightData._speedFactor );
         }
 
-        sceneGraph()->saveToXML( assetsFile, snapshotOut );
+        sceneGraph()->saveToXML( sceneLocation, assetsFile, snapshotOut );
 
         {
             //ToDo: Save music data :)
@@ -784,6 +784,7 @@ namespace Divide
         state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
 
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
+        state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
@@ -1658,7 +1659,7 @@ namespace Divide
 
         const auto physicsToolsToggle = [this]( const InputParams params )
         {
-            if constexpr ( Config::Build::ENABLE_EDITOR )
+            if ( physicsToolsAvailable() )
             {
                 const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
                 PhysicsPlayTools::PlayerState& player = _physicsPlayTools->player( idx );
@@ -1671,7 +1672,10 @@ namespace Divide
         };
         const auto physicsToolsToggleMode = [this]( const InputParams params )
         {
-            _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
+            if ( physicsToolsAvailable() )
+            {
+                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
+            }
         };
         const auto physicsToolsSpawn = [this]( const InputParams params, const PhysicsPlayTools::SpawnShape shape )
         {
@@ -1988,6 +1992,7 @@ namespace Divide
         updateCameraControls( idx );
         state()->renderState().renderPass( idx );
         state()->playerPass( idx );
+        updatePlayerCamera( idx );
 
         Camera* activeCamera = playerCamera( idx );
         activeCamera->updateLookAt();
@@ -2445,7 +2450,7 @@ namespace Divide
 
         _lightPool->onSimulationTick();
         updateSceneStateInternal( deltaTimeUS );
-        if constexpr ( Config::Build::ENABLE_EDITOR )
+        if ( physicsToolsAvailable() )
         {
             // After game logic, so a drag overrides the velocity the game wrote for a held character
             _physicsPlayTools->fixedUpdate( deltaTimeUS );
@@ -2466,6 +2471,10 @@ namespace Divide
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )
+    {
+    }
+
+    void Scene::updatePlayerCamera( [[maybe_unused]] const PlayerIndex idx )
     {
     }
 
@@ -2715,6 +2724,16 @@ namespace Divide
                 }
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setPosition( sunPosition );
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
+            }
+
+            if ( updateSun || updateProbes )
+            {
+                const float3 toSun = _dayNightData._skyInstance->getSunDirection();
+                if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
+                {
+                    _dayNightData._skyLightSunDirection = toSun;
+                    SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
+                }
             }
 
             if ( updateProbes && _envProbePool != nullptr )
@@ -3025,6 +3044,11 @@ namespace Divide
         return false;
     }
 
+    bool Scene::physicsToolsAvailable() const
+    {
+        return Config::Build::ENABLE_EDITOR && state()->physicsPlayToolsEnabled();
+    }
+
     bool Scene::physicsToolsOwnMouse( const PlayerIndex idx ) const
     {
         if constexpr( Config::Build::ENABLE_EDITOR )
@@ -3046,6 +3070,10 @@ namespace Divide
     {
         if constexpr( Config::Build::ENABLE_EDITOR )
         {
+            if ( !physicsToolsAvailable() )
+            {
+                return false;
+            }
             const Editor& editor = _context.editor();
             return !editor.running() || editor.windowFocusState()._hoveredScenePreview;
         }
@@ -3222,7 +3250,9 @@ namespace Divide
         if ( const Light* sun = _dayNightData._sunLight )
         {
             frame._modulatedLightGUID = sun->getGUID();
-            frame._intensityScale = Sun::LightVisibility( getCurrentSunDetails().altitude, sun->directionCache() );
+            const Angle::RADIANS_F altitude = getCurrentSunDetails().altitude;
+            frame._intensityScale = Sun::LightVisibility( altitude, sun->directionCache() );
+            frame._ambientScale   = Sun::AmbientShare( altitude, sun->directionCache() );
         }
         return frame;
     }

@@ -4,7 +4,7 @@
 [![macOS arm64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-arm64.yml?branch=master&label=macOS%20arm64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
 [![macOS x64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-x86_64.yml?branch=master&label=macOS%20x64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
-# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Sponsor](https://img.shields.io/github/sponsors/IonutCava?label=Sponsor&logo=githubsponsors)](https://github.com/sponsors/IonutCava)
 
 Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
 
@@ -81,7 +81,7 @@ See the [component map](Docs/Architecture/index.md) for source locations, the [g
 * **Particles & animation:** particle emitters/generators and flat-skeleton skeletal animation with sampled clips and joint bounds
 
 ### Simulation, Physics, Scripting, AI & Audio
-* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools (grab, drag, poke, spawn, grenades)
+* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools for scenes that opt in (grab, drag, poke, spawn, grenades)
 * **Scripting (Luau):** project-authorised fixed-step scene scripts, keyframed camera tracks/animators, and PostFX fade bindings
 * **AI & navigation:** Recast/Detour navigation meshes, tiled navmesh caching, crowd simulation, and a GOAP planner
 * **Audio & networking:** spatialized audio via SDL3_mixer (FLAC, Vorbis, FluidSynth) and OpenAL Soft backends; client/server networking over Boost.Asio
