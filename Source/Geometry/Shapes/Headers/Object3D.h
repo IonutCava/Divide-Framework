@@ -102,6 +102,7 @@ DEFINE_NODE_BASE_TYPE(Object3D, SceneNodeType::COUNT)
 
     void saveToXML(const XML::Node& pt) const override;
     void loadFromXML(const XML::Node& pt)  override;
+    [[nodiscard]] bool matchesXML( const XML::Node& pt ) const override;
 
     PROPERTY_R_IW(bool, playAnimationsOverride, false);
 
