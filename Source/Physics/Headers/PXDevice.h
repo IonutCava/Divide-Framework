@@ -88,7 +88,11 @@ public:
     [[nodiscard]] PhysicsAPIWrapper& getImpl() { DIVIDE_ASSERT(_api != nullptr); return *_api; }
     [[nodiscard]] const PhysicsAPIWrapper& getImpl() const { DIVIDE_ASSERT(_api != nullptr); return *_api; }
 
-    PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
+    PhysicsQueryStatus intersect( const Ray& intersectionRay,
+                                  float2 range,
+                                  vector<SGNRayResult>& intersectionsOut,
+                                  PhysicsRayQueryScratch& scratch,
+                                  PhysicsQueryScope scope = PhysicsQueryScope::DEFAULT ) const override;
 
     [[nodiscard]] bool frameStarted( const FrameEvent& evt ) override;
     [[nodiscard]] bool frameEnded( const FrameEvent& evt ) noexcept override;

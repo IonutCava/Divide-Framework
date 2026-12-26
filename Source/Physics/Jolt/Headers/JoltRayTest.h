@@ -225,6 +225,8 @@ namespace Divide
             /// Slope rising towards +Z, in degrees (a rotation about the world X axis)
             F32 _pitchDegrees = 0.f;
             bool _dynamic = false;
+            /// Puts a dynamic box on the debris layer
+            bool _debris = false;
         };
 
         struct CharacterProbeSetup

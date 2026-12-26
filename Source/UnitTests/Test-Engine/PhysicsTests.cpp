@@ -41,7 +41,7 @@ namespace Divide
             void frameEndedInternal(U64 stepUS) override { _writeBackUS = stepUS; }
             PhysicsAsset* createRigidActor(SceneGraphNode*, RigidBodyComponent&) override { return nullptr; }
             bool supportsRigidActor(const SceneGraphNode*) const override { return false; }
-            PhysicsQueryStatus intersect(const Ray&, float2, vector<SGNRayResult>&, PhysicsRayQueryScratch&) const override { return PhysicsQueryStatus::UNAVAILABLE; }
+            PhysicsQueryStatus intersect(const Ray&, float2, vector<SGNRayResult>&, PhysicsRayQueryScratch&, PhysicsQueryScope) const override { return PhysicsQueryStatus::UNAVAILABLE; }
         };
     }
 

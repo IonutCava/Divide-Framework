@@ -46,6 +46,9 @@ class SceneGraph;
         GROUP_RAGDOL,
         GROUP_VEHICLE,
         GROUP_IGNORE,
+        /// Simulated like GROUP_DYNAMIC, but only static bodies and water affect it. No other body, character, collision
+        /// callback or default query notices it, so nothing that matters to a simulation may depend on it.
+        GROUP_DEBRIS,
         GROUP_COUNT
     };
 
@@ -76,6 +79,9 @@ class SceneGraph;
 
         /// Write-back generation in which the simulation last moved this node's body; 0 without a body
         [[nodiscard]] U64 simulationMoveGeneration() const noexcept;
+        /// Whether a scene ray should test this node's bounds. Active colliders answer through the physics query instead
+        /// unless includeActiveColliders is set, and debris is never picked.
+        [[nodiscard]] bool isPickedByBounds( bool includeActiveColliders ) const noexcept;
         [[nodiscard]] bool hasActiveCollider() const noexcept { return _rigidBody != nullptr && _rigidBody->isInWorld(); }
         /// Backend handle of the node's dynamic body while it is in the world, or U32_MAX
         [[nodiscard]] U32 dynamicBodyHandle() const noexcept { return hasActiveCollider() ? _rigidBody->dynamicBodyHandle() : U32_MAX; }
