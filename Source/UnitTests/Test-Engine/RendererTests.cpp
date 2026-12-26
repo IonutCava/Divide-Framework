@@ -2442,6 +2442,62 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Highlighted nodes have main pass draw commands whatever their bin", "[renderer][render_queue][highlight]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        constexpr size_t BIN_COUNT = to_base( RenderBinType::COUNT );
+        constexpr RenderStagePass mainPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+
+        // Two nodes per bin: a plain one, then a highlighted one
+        std::array<RenderPackage, BIN_COUNT * 2u> packages{};
+        VisibleNodeList<> nodes{};
+        nodes.reserveForAppend( packages.size() );
+        for ( size_t i = 0u; i < packages.size(); ++i )
+        {
+            VisibleNode node{};
+            node._distanceToCameraSq = to_F32( i );
+            node._binType            = static_cast<RenderBinType>( i / 2u );
+            node._highlightChannel   = i % 2u == 1u ? Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL : Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+            nodes.append( node );
+        }
+
+        DrawCommandContainer commands{};
+        const auto retrieve = [&]( const VisibleNode& node, const U32 baseOffset )
+        {
+            const U32 nodeIndex = to_U32( node._distanceToCameraSq );
+            packages[nodeIndex].drawCmdOffset( baseOffset + to_U32( commands.size() ) );
+            commands.emplace_back().indexCount = nodeIndex;
+        };
+        const U32 startOffset = Tracker::CollectCommands( 64u, 3u, commands, [&]( const U32 baseOffset )
+        {
+            const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( mainPass );
+            for ( size_t i = 0u; i < nodes.size(); ++i )
+            {
+                if ( drawnBins.includes( nodes.node( i )._binType ) )
+                {
+                    retrieve( nodes.node( i ), baseOffset );
+                }
+            }
+            RenderPassExecutor::VisitHighlightOnlyNodes( nodes, mainPass, [&]( const VisibleNode& node ) { retrieve( node, baseOffset ); } );
+        }, [] { return size_t{ 0u }; } );
+
+        // One command per node: only the plain translucent node goes without
+        CHECK( commands.size() == packages.size() - 1u );
+        for ( size_t i = 0u; i < packages.size(); ++i )
+        {
+            CAPTURE( i );
+            const U32 offset = packages[i].drawCmdOffset();
+            if ( i == to_base( RenderBinType::TRANSLUCENT ) * 2u )
+            {
+                CHECK( offset == RenderPackage::INVALID_CMD_OFFSET );
+                continue;
+            }
+            REQUIRE( offset != RenderPackage::INVALID_CMD_OFFSET );
+            REQUIRE( offset - startOffset < commands.size() );
+            CHECK( commands[offset - startOffset].indexCount == i );
+        }
+    }
+
     TEST_CASE( "Material readiness polls every required render pass", "[renderer][render_queue][startup]" )
     {
         VisibleNode node{};

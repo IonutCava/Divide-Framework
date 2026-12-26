@@ -96,9 +96,9 @@ struct NodeCullParams {
 struct VisibleNode {
     SceneGraphNode* _node = nullptr;
     F32 _distanceToCameraSq = 0.f;
-    /// Set when the main pass draw is prepared. Later passes of the same view use it too, because draw commands only exist
-    /// for the passes that draw this bin, and the material can change in between.
+    // Both are set when the main pass draw is prepared and kept for the whole view, because its draw commands depend on them
     RenderBinType _binType = RenderBinType::COUNT;
+    U8 _highlightChannel = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
     bool _materialReady = true;
     bool _drawPrepared = false;
 

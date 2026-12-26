@@ -83,6 +83,11 @@ namespace Divide
                    !node.hasFlag( SceneGraphNode::Flags::VEGETATION_TREE );
         }
 
+        [[nodiscard]] constexpr bool DrawsHighlights( const RenderStage stage, const bool doPrePass ) noexcept
+        {
+            return stage == RenderStage::DISPLAY && doPrePass;
+        }
+
         template<typename DataContainer>
         using ExecutorBuffer = RenderPassExecutor::ExecutorBuffer<DataContainer>;
 
@@ -1080,6 +1085,19 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL_MSG( "Indirect command pass index exceeds its stage buffer" );
         }
         const U16 stageIndex = passIndex / _laneCount;
+        const auto retrieveNodeCommands = [&]( RenderingComponent& rComp, const U32 startOffset )
+        {
+            const size_t firstCommand = _drawCommands.size();
+            Attorney::RenderingCompRenderPass::retrieveDrawCommands( rComp, stagePass, startOffset, _drawCommands );
+            const auto [countSource, countElement] = Attorney::RenderingCompRenderPass::instanceCountSource( rComp );
+            if ( countSource != nullptr )
+            {
+                for ( size_t i = firstCommand; i < _drawCommands.size(); ++i )
+                {
+                    _instanceCountPatches.push_back( { countSource, to_U32( i ), countElement } );
+                }
+            }
+        };
         const auto retrieveCommands = [&]( const U32 startOffset )
         {
             const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( stagePass );
@@ -1092,16 +1110,7 @@ namespace Divide
 
                 for ( RenderingComponent* rComp : _sortedQueues[binIndex] )
                 {
-                    const size_t firstCommand = _drawCommands.size();
-                    Attorney::RenderingCompRenderPass::retrieveDrawCommands( *rComp, stagePass, startOffset, _drawCommands );
-                    const auto [countSource, countElement] = Attorney::RenderingCompRenderPass::instanceCountSource( *rComp );
-                    if ( countSource != nullptr )
-                    {
-                        for ( size_t i = firstCommand; i < _drawCommands.size(); ++i )
-                        {
-                            _instanceCountPatches.push_back( { countSource, to_U32( i ), countElement } );
-                        }
-                    }
+                    retrieveNodeCommands( *rComp, startOffset );
                 }
             }
         };
@@ -1121,6 +1130,13 @@ namespace Divide
                 PROFILE_SCOPE( "buildDrawCommands - retrieve draw commands: MAIN_PASS", Profiler::Category::Scene );
                 stagePass._passType = RenderPassType::MAIN_PASS;
                 retrieveCommands( startOffset );
+                if ( DrawsHighlights( _stage, doPrePass ) )
+                {
+                    VisitHighlightOnlyNodes( _visibleNodesCache, stagePass, [&]( const VisibleNode& node )
+                    {
+                        retrieveNodeCommands( *node._node->get<RenderingComponent>(), startOffset );
+                    } );
+                }
             }
             if ( doOITPass )
             {
@@ -1300,6 +1316,7 @@ namespace Divide
         }
 
         RenderStagePass stagePass = params._stagePass;
+        const bool drawsHighlights = DrawsHighlights( _stage, doPrePass );
         const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
         {
             std::atomic_bool pendingShader{ false };
@@ -1338,6 +1355,10 @@ namespace Divide
                          } ) )
                     {
                         node._binType = RenderQueue::getBinForNode( node._node, rComp->getMaterialInstance() );
+                        if ( drawsHighlights && SupportsOutline( *node._node ) )
+                        {
+                            node._highlightChannel = SelectionComponent::ActiveHighlightChannel( *node._node );
+                        }
                         _renderQueue->addNodeToQueue( node._node,               //sgn
                                                       stagePass,                //stagePass
                                                       node._distanceToCameraSq, //minDistToCameraSq
@@ -1877,25 +1898,20 @@ namespace Divide
         _highlightDraws.clear();
         for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
         {
-            const SceneGraphNode* sgn = _visibleNodesCache.node( i )._node;
-            if ( !SupportsOutline( *sgn ) )
-            {
-                continue;
-            }
-            const U8 channel = SelectionComponent::ActiveHighlightChannel( *sgn );
+            const VisibleNode& node = _visibleNodesCache.node( i );
+            const U8 channel = node._highlightChannel;
             if ( channel == Config::Stencil::NO_HIGHLIGHT_CHANNEL )
             {
                 continue;
             }
-            RenderingComponent* rComp = sgn->get<RenderingComponent>();
+            RenderingComponent* rComp = node._node->get<RenderingComponent>();
             if ( !HasBackedPerNodeSlots( rComp ) )
             {
                 continue;
             }
 
             // Only the opaque bins prepare pre-pass packages
-            const RenderBinType binType = RenderQueue::getBinForNode( sgn, rComp->getMaterialInstance() );
-            const bool isOpaque = binType != RenderBinType::ALPHA_TESTED && binType != RenderBinType::TRANSLUCENT;
+            const bool isOpaque = node._binType != RenderBinType::ALPHA_TESTED && node._binType != RenderBinType::TRANSLUCENT;
             RenderStagePass stagePass = params._stagePass;
             stagePass._passType = RenderPassType::PRE_PASS;
             if ( !isOpaque || !rComp->drawState( stagePass ) )
@@ -2349,7 +2365,7 @@ namespace Divide
 #   pragma endregion
 
 #   pragma region HIGHLIGHT_PASS
-        if ( _stage == RenderStage::DISPLAY && doPrePass )
+        if ( DrawsHighlights( _stage, doPrePass ) )
         {
             highlightPass( params, camSnapshot, *target, bufferInOut, memCmdInOut );
         }

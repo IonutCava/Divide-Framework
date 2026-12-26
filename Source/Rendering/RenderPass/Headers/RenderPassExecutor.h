@@ -36,6 +36,7 @@
 #include "NodeBufferedData.h"
 #include "RenderPass.h"
 #include "RenderBin.h"
+#include "RenderQueue.h"
 #include "Core/Headers/RingBuffer.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Platform/Video/Headers/RenderPackage.h"
@@ -378,6 +379,21 @@ public:
             }
             while ( i < owners.size() && owners[i].first == owner );
             callback( *owner, prepared );
+        }
+    }
+
+    /// Visits the highlighted nodes in bins that the pass skips. Outlines draw them with that pass's packages.
+    template<typename Callback>
+    static void VisitHighlightOnlyNodes( const VisibleNodeList<>& nodes, const RenderStagePass stagePass, Callback&& callback )
+    {
+        const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( stagePass );
+        for ( size_t i = 0u; i < nodes.size(); ++i )
+        {
+            const VisibleNode& node = nodes.node( i );
+            if ( node._highlightChannel != Config::Stencil::NO_HIGHLIGHT_CHANNEL && !drawnBins.includes( node._binType ) )
+            {
+                callback( node );
+            }
         }
     }
 
