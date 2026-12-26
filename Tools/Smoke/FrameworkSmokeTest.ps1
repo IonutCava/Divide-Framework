@@ -780,16 +780,27 @@ exit $LASTEXITCODE
         return $true
     }
 
-    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    function Get-CodeModelPath([string] $BuildDirectory)
     {
         $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
+        if (-not [IO.Directory]::Exists($reply)) { return $null }
         $index = Get-ChildItem -LiteralPath $reply -Filter 'index-*.json' -File |
                  Sort-Object LastWriteTimeUtc | Select-Object -Last 1
-        if ($null -eq $index) { throw 'CMake did not produce File API metadata.' }
+        if ($null -eq $index) { return $null }
         $indexData = Get-Content -LiteralPath $index.FullName -Raw | ConvertFrom-Json
         $codemodel = @($indexData.objects | Where-Object { $_.kind -eq 'codemodel' } | Select-Object -First 1)
-        if ($codemodel.Count -ne 1) { throw 'CMake codemodel is missing.' }
-        $model = Get-Content -LiteralPath (Join-Path $reply $codemodel[0].jsonFile) -Raw | ConvertFrom-Json
+        if ($codemodel.Count -ne 1) { return $null }
+        $path = Join-Path $reply $codemodel[0].jsonFile
+        if (-not [IO.File]::Exists($path)) { return $null }
+        return $path
+    }
+
+    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    {
+        $modelPath = Get-CodeModelPath $BuildDirectory
+        if ($null -eq $modelPath) { throw 'CMake codemodel is missing.' }
+        $reply = Split-Path -Parent $modelPath
+        $model = Get-Content -LiteralPath $modelPath -Raw | ConvertFrom-Json
         $config = @($model.configurations | Where-Object { $_.name -eq $Configuration })
         if ($config.Count -ne 1) { throw "CMake $Configuration configuration is missing or ambiguous." }
         $target = @($config[0].targets | Where-Object { $_.name -eq $Name })
@@ -2686,8 +2697,7 @@ exit $LASTEXITCODE
 
     $query = Join-Path $buildDirectory '.cmake\api\v1\query\client-divide-smoke\codemodel-v2'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $query)) | Out-Null
-    $queryCreated = -not [IO.File]::Exists($query)
-    if ($queryCreated) { [IO.File]::WriteAllText($query, '') }
+    if (-not [IO.File]::Exists($query)) { [IO.File]::WriteAllText($query, '') }
 
     $probe = Join-Path $attempt 'VulkanRecoveryProbe.exe'
     $fixture = Join-Path $attempt 'DebuggerFixture.exe'
@@ -2758,7 +2768,7 @@ int main(int argc, char** argv)
     )
     if (-not $PreflightOnly)
     {
-        if ($queryCreated -or -not (Test-InstrumentedConfiguration $buildDirectory))
+        if ($null -eq (Get-CodeModelPath $buildDirectory) -or -not (Test-InstrumentedConfiguration $buildDirectory))
         {
             $buildLines += @(
                 ('cmake --preset ' + $script:ConfigurePreset + ' -DBUILD_TESTING_INTERNAL=ON -DRUN_TESTING_INTERNAL=OFF'),
