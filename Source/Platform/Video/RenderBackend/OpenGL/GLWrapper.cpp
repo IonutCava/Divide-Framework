@@ -168,16 +168,7 @@ namespace Divide
             GPUBuffer::Handle _handle{ GPUBuffer::INVALID_HANDLE };
             glGPUBuffer* _buffer{ nullptr };
             size_t _offset{ 0u };
-
-            bool operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept;
         };
-
-        FORCE_INLINE bool GLBufferActiveBindConfiguration::operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept
-        {
-            return BufferBindConfig::operator==(rhs) &&
-                   _handle == rhs._handle &&
-                   _offset == rhs._offset;
-        }
 
         void CheckSmokeGLError( const char* operation )
         {
@@ -315,6 +306,11 @@ namespace Divide
         _context( context ),
         _swapBufferTimer( Time::ADD_TIMER( "Swap Buffer Timer" ) )
     {
+    }
+
+    GL_API::~GL_API()
+    {
+        Time::ProfileTimer::removeTimer( _swapBufferTimer );
     }
 
     ErrorCode GL_API::initRenderingAPI( [[maybe_unused]] I32 argc, [[maybe_unused]] char** argv, Configuration& config )
@@ -513,23 +509,23 @@ namespace Divide
         // Maximum number of colour attachments per framebuffer
         GLUtil::getGLValue( gl46core::GL_MAX_COLOR_ATTACHMENTS, deviceInformation._maxRTColourAttachments );
 
-        _setShaderCompilerThreads = nullptr;
+        void (*setShaderCompilerThreads)( gl46core::GLuint ) = nullptr;
         if ( SDL_GL_ExtensionSupported( "GL_KHR_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_KHR );
         }
         else if ( SDL_GL_ExtensionSupported( "GL_ARB_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_ARB );
         }
-        if ( _setShaderCompilerThreads != nullptr )
+        if ( setShaderCompilerThreads != nullptr )
         {
-            _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
+            setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
         // Compiling ahead of the first bind only pays when the driver compiles on its own threads
-        glShader::EnableEarlyCompiles( _setShaderCompilerThreads != nullptr &&
+        glShader::EnableEarlyCompiles( setShaderCompilerThreads != nullptr &&
                                        deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
@@ -996,6 +992,39 @@ namespace Divide
         return mustWait && gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u ) == gl46core::GL_TIMEOUT_EXPIRED;
     }
 
+    void GL_API::CompleteEndFrameFence()
+    {
+        auto& sync = s_stateTracker._endFrameFences.front();
+        s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
+        ++s_stateTracker._endFrameFencesCompleted;
+        for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
+        {
+            allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
+        }
+        DestroyFenceSync( sync.first );
+        s_stateTracker._endFrameFences.pop();
+    }
+
+    bool GL_API::WaitForEndFrameFences()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // The wait can only flush the fences from the context that created them
+        if ( !Runtime::isMainThread() ||
+             SDL_GL_GetCurrentContext() != GLUtil::s_glMainRenderWindow->userData()._glContext )
+        {
+            return false;
+        }
+
+        bool completed = false;
+        while ( !s_stateTracker._endFrameFences.empty() && WaitForUniformFence( s_stateTracker._endFrameFences.front().first ) )
+        {
+            CompleteEndFrameFence();
+            completed = true;
+        }
+        return completed;
+    }
+
     bool GL_API::frameStarted()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -1049,14 +1078,7 @@ namespace Divide
             if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED ||
                  ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && mustWait && WaitForUniformFence( sync.first ) ) )
             {
-                s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
-                ++s_stateTracker._endFrameFencesCompleted;
-                for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
-                {
-                    allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
-                }
-                DestroyFenceSync( sync.first );
-                s_stateTracker._endFrameFences.pop();
+                CompleteEndFrameFence();
             }
             else if ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && !mustWait )
             {
@@ -1311,6 +1333,10 @@ namespace Divide
         {
             return false;
         }
+        if ( isEnabledOption( cmd, CmdRenderOptions::RENDER_INDIRECT ) && !s_stateTracker._hasDrawIndirectBuffer ) [[unlikely]]
+        {
+            return false;
+        }
 
         if ( cmd._sourceBuffersCount == 0u )
         {
@@ -1352,10 +1378,6 @@ namespace Divide
         gl46core::GLenum indexFormat = gl46core::GL_NONE;
         U32 firstIndex = cmd._cmd.firstIndex;
 
-        // Because this can only happen on the main thread, try and avoid costly lookups for hot-loop drawing
-        thread_local GLBufferActiveBindConfiguration s_lastVB = {};
-        thread_local GLBufferActiveBindConfiguration s_lastIB = {};
-
         for ( size_t i = 0u; i < cmd._sourceBuffersCount; ++i )
         {
             GLBufferActiveBindConfiguration activeConfig{};
@@ -1366,6 +1388,10 @@ namespace Divide
             activeConfig._buffer = static_cast<glGPUBuffer*>(buffer);
             glBufferImpl* impl = activeConfig._buffer->_internalBuffer.get();
             DIVIDE_GPU_ASSERT(impl != nullptr, "GL_API::Draw - GPU buffer has no internal implementation!");
+            if ( !impl->hasPersistentMapping() ) [[unlikely]]
+            {
+                return false;
+            }
 
             const size_t elementSizeInBytes = impl->_params._elementSize;
             activeConfig._bindIdx = activeConfig._buffer->_bindConfig._bindIdx;
@@ -1380,26 +1406,17 @@ namespace Divide
             
             if ( impl->_params._usageType == BufferUsageType::VERTEX_BUFFER )
             {
-                if ( s_lastVB != activeConfig )
-                {
-                    s_lastVB = activeConfig;
-                    DIVIDE_EXPECTED_CALL
-                    (
-                        GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
-                                                           impl->getBufferHandle(),
-                                                           activeConfig._offset,
-                                                           activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
-                    );
-                }
+                DIVIDE_EXPECTED_CALL
+                (
+                    GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
+                                                       impl->getBufferHandle(),
+                                                       activeConfig._offset,
+                                                       activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
+                );
             }
             else if ( impl->_params._usageType == BufferUsageType::INDEX_BUFFER )
             {
                 DIVIDE_GPU_ASSERT(activeConfig._buffer->firstIndexOffsetCount() != GPUBuffer::INVALID_INDEX_OFFSET);
-
-                if (s_lastIB != activeConfig)
-                {
-                    s_lastIB = activeConfig;
-                }
 
                 DIVIDE_GPU_ASSERT(!hasIndexBuffer, "GL_API::Draw - Multiple index buffers bound!");
                 hasIndexBuffer = true;
@@ -1550,6 +1567,8 @@ namespace Divide
 
                         s_stateTracker.setClearColour( crtCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )]._colour );
                         const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
+                        const P32 previousColourWrite = s_stateTracker.getActiveState()._colourWrite;
+                        s_stateTracker.setColourWrite( P32_FLAGS_TRUE );
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
                             s_stateTracker.setClearDepth( ToDeviceDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r ) );
@@ -1558,6 +1577,7 @@ namespace Divide
                         }
                         gl46core::glClear( mask );
                         s_stateTracker.setDepthWrite( previousDepthWrite );
+                        s_stateTracker.setColourWrite( previousColourWrite );
                     }
                     PushDebugMessage( _context.context().config(), crtCmd->_name.c_str(), SCREEN_TARGET_ID );
                 }
@@ -2153,10 +2173,9 @@ namespace Divide
             }
         }
 
-        if ( _setShaderCompilerThreads != nullptr )
-        {
-            _setShaderCompilerThreads( 0xFFFFFFFF );
-        }
+        // Do not set the shader compiler thread count here. Only the main thread compiles and new contexts already ask for the maximum.
+        // NVIDIA rebuilds one process-wide thread list for each call, without a lock. With threaded optimization these calls run later on driver
+        // threads, where our mutex no longer covers them, and one frees the list while another still reads it.
     }
 
     /// Reset as much of the GL default state as possible within the limitations given
@@ -2516,6 +2535,12 @@ namespace Divide
     bool GL_API::setScissorInternal( const Rect<I32>& scissor )
     {
         return s_stateTracker.setScissor( scissor );
+    }
+
+    void GL_API::setFrontFaceFlipped( const bool flipped )
+    {
+        auto ret = s_stateTracker.setFrontFaceFlipped( flipped );
+        DIVIDE_UNUSED( ret );
     }
 
     ShaderResult GL_API::BindPipeline(GFXDevice& context, const Pipeline& pipeline )
@@ -2915,6 +2940,37 @@ namespace Divide
         s_fenceSyncCounter[s_LockFrameLifetime - 1u].fetch_sub(1u, std::memory_order_relaxed);
         gl46core::glDeleteSync( sync );
         sync = nullptr;
+    }
+
+    bool GL_API::CompleteForOtherContexts()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        gl46core::GLsync fence = CreateFenceSync();
+        if ( fence == nullptr )
+        {
+            Console::errorfn( "OpenGL: failed to create the fence that hands objects to other contexts" );
+            return false;
+        }
+
+        gl46core::glFlush();
+        constexpr gl46core::GLuint64 WAIT_TIMEOUT_NS = 30'000'000'000ull;
+        const gl46core::GLenum result = gl46core::glClientWaitSync( fence,
+                                                                    gl46core::SyncObjectMask::GL_NONE_BIT,
+                                                                    WAIT_TIMEOUT_NS );
+        const bool isComplete = result == gl46core::GL_ALREADY_SIGNALED || result == gl46core::GL_CONDITION_SATISFIED;
+        if ( isComplete )
+        {
+            // The fence bounds the wait. Finish is what establishes completion for objects shared with other contexts.
+            gl46core::glFinish();
+        }
+        else
+        {
+            Console::errorfn( "OpenGL: the wait before handing objects to other contexts failed (status {})",
+                              to_U32( result ) );
+        }
+        DestroyFenceSync( fence );
+        return isComplete;
     }
 
     RenderTarget_uptr GL_API::newRenderTarget( const RenderTargetDescriptor& descriptor ) const
