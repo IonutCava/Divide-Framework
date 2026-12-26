@@ -2120,7 +2120,7 @@ namespace Divide
                     batch.edgeDetectionMethod( PreRenderBatch::EdgeDetectionMethod::COUNT );
                 }
 
-                for ( U8 i = 0; i < to_U8( PreRenderBatch::EdgeDetectionMethod::COUNT ) + 1; ++i )
+                for ( U8 i = 0; i < to_U8( PreRenderBatch::EdgeDetectionMethod::COUNT ); ++i )
                 {
                     const PreRenderBatch::EdgeDetectionMethod method = static_cast<PreRenderBatch::EdgeDetectionMethod>(i);
 
