@@ -1136,6 +1136,11 @@ namespace Divide
             return;
         }
 
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform );
+        }
+
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
@@ -1150,6 +1155,11 @@ namespace Divide
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
+        }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform );
         }
 
         Scene* scene = activeSceneOrNull();
