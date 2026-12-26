@@ -81,7 +81,7 @@ See the [component map](Docs/Architecture/index.md) for source locations, the [g
 * **Particles & animation:** particle emitters/generators and flat-skeleton skeletal animation with sampled clips and joint bounds
 
 ### Simulation, Physics, Scripting, AI & Audio
-* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools (grab, drag, poke, spawn, grenades)
+* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools for scenes that opt in (grab, drag, poke, spawn, grenades)
 * **Scripting (Luau):** project-authorised fixed-step scene scripts, keyframed camera tracks/animators, and PostFX fade bindings
 * **AI & navigation:** Recast/Detour navigation meshes, tiled navmesh caching, crowd simulation, and a GOAP planner
 * **Audio & networking:** spatialized audio via SDL3_mixer (FLAC, Vorbis, FluidSynth) and OpenAL Soft backends; client/server networking over Boost.Asio

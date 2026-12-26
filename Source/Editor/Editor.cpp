@@ -88,24 +88,28 @@ namespace Divide
             return descriptor._packing == GFXImagePacking::NORMALIZED && !IsRenderTargetAttachment( descriptor );
         }
 
-        /// The UI shader reads array textures and cube faces through its array sampler
         [[nodiscard]] bool IsLayeredTexture( const TextureType type ) noexcept
         {
-            return IsArrayTexture( type ) || IsCubeTexture( type );
+            return type == TextureType::TEXTURE_2D_ARRAY || IsCubeTexture( type );
+        }
+
+        [[nodiscard]] bool HasPreview( const TextureType type ) noexcept
+        {
+            return type == TextureType::TEXTURE_2D || IsLayeredTexture( type );
         }
 
         /// The flat sampler of the UI shader. An array shows its first layer there
         void SetImGuiTexture( DescriptorSetBindingData& data, const Handle<Texture> texture, const SamplerDescriptor& sampler )
         {
             const Texture* tex = texture != INVALID_HANDLE<Texture> ? Get( texture ) : nullptr;
-            const TextureType type = tex != nullptr ? tex->descriptor()._texType : TextureType::TEXTURE_2D;
-            if ( tex != nullptr && type == TextureType::TEXTURE_2D_ARRAY )
+            const TextureType type = tex != nullptr ? tex->descriptor()._texType : TextureType::COUNT;
+            if ( type == TextureType::TEXTURE_2D_ARRAY )
             {
                 Set( data, tex->getView( TextureType::TEXTURE_2D, { 0u, tex->mipCount() }, { 0u, 1u } ), sampler );
             }
             else
             {
-                Set( data, tex == nullptr || IsLayeredTexture( type ) ? Texture::DefaultTexture2D() : texture, sampler );
+                Set( data, type == TextureType::TEXTURE_2D ? texture : Texture::DefaultTexture2D(), sampler );
             }
         }
 
@@ -1269,7 +1273,6 @@ namespace Divide
 
             _context.config().save();
             playerState.overrideCamera( nullptr );
-            sceneGizmoEnabled( false );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
             if ( !_context.kernel().projectManager()->resetSelection( 0, true ) )
@@ -1290,8 +1293,7 @@ namespace Divide
                 setSimulationPaused( true );
             }
             playerState.overrideCamera( editorCamera() );
-            sceneGizmoEnabled( true );
-            activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
+            activeScene->state()->renderState().toggleOption( SceneRenderState::RenderOptions::SELECTION_GIZMO, simulationPaused() );
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->init();
       
             if ( !_axisGizmo )
@@ -1526,14 +1528,12 @@ namespace Divide
                     {
                         activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
                     }
-                    sceneGizmoEnabled( true );
                 }
                 else
                 {
                     allGizmosEnabled = activeScene->state()->renderState().isEnabledOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
                     activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
                     activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
-                    sceneGizmoEnabled( false );
                 }
             }
 
@@ -1745,16 +1745,16 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        const bool infiniteGridEnabled = stage == RenderStage::NODE_PREVIEW
-                                                ? infiniteGridEnabledNode()
-                                                : infiniteGridEnabledScene();
-
-        if ( !sceneGizmoEnabled() && !infiniteGridEnabled )
+        if ( !running() || !_isScenePaused )
         {
             return;
         }
 
-        if ( running() && infiniteGridEnabled && _infiniteGridPrimitive && _isScenePaused )
+        const bool infiniteGridEnabled = stage == RenderStage::NODE_PREVIEW
+                                                ? infiniteGridEnabledNode()
+                                                : infiniteGridEnabledScene();
+
+        if ( infiniteGridEnabled && _infiniteGridPrimitive )
         {
             _infiniteGridPrimitive->getCommandBuffer( bufferInOut, memCmdInOut );
         }
@@ -2976,7 +2976,6 @@ namespace Divide
             DIVIDE_ASSERT( data->_cmdBuffer != nullptr );
             GFX::CommandBuffer& buffer = *(data->_cmdBuffer);
 
-            // The draw loop binds the texture. Only pick the sampler that reads it.
             const Texture* tex = data->_texture != INVALID_HANDLE<Texture> ? Get( data->_texture ) : nullptr;
             const bool isArrayTexture = tex != nullptr && IsLayeredTexture( tex->descriptor()._texType );
 
@@ -3011,6 +3010,10 @@ namespace Divide
 
             g_modalTextureData._texture = tex;
             g_modalTextureData._isDepthTexture = IsDepthTexture( texPtr->descriptor()._packing );
+            if ( !HasPreview( texPtr->descriptor()._texType ) )
+            {
+                ImGui::Text( "No preview for %s textures", Names::textureType[to_base( texPtr->descriptor()._texType )] );
+            }
             
             const U8 numChannels = NumChannels( texPtr->descriptor()._baseFormat );
 
