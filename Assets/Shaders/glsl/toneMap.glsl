@@ -15,6 +15,9 @@ layout(location = 0) out vec4 _colourOut;
 // LUMINANCE_WEIGHTS in ToneMapSettings.cpp.
 #define GRADE_LUMINANCE_WEIGHTS vec3(0.2126729f, 0.7151522f, 0.0721750f)
 
+// The curves square their input, which would overflow to NaN. Beyond this bound a larger input no longer changes the image.
+#define TONEMAP_MAX_INPUT 1000000.f
+
 float Reinhard(float x) {
     return x / (1.0f + x);
 }
@@ -191,17 +194,13 @@ vec3 FitDisplayRange(in vec3 colour, in float luminance)
 // SOFTWARE.
 vec3 tonemapACESPerChannel(in vec3 colour)
 {
-    const float ACES_FIT_MAX_INPUT = 1000000.f;
-
     vec3 working;
     working.r = dot(vec3(0.59719f, 0.35458f, 0.04823f), colour);
     working.g = dot(vec3(0.07600f, 0.90834f, 0.01566f), colour);
     working.b = dot(vec3(0.02840f, 0.13383f, 0.83777f), colour);
 
-    // Not part of BakingLab: both quadratics below square their input, so extreme exposure and grading settings
-    // overflow them to infinity and the fit to NaN. At this bound the fit is within one part in a million of its
-    // limit, so the cap changes nothing visible and smaller inputs are untouched.
-    working = min(working, vec3(ACES_FIT_MAX_INPUT));
+    // Not part of BakingLab
+    working = min(working, vec3(TONEMAP_MAX_INPUT));
 
     const vec3 numerator = working * (working + 0.0245786f) - 0.000090537f;
     const vec3 denominator = working * (0.983729f * working + 0.4329510f) + 0.238081f;
@@ -217,6 +216,8 @@ vec3 tonemapACESPerChannel(in vec3 colour)
 
 float tonemapLuminance(in float luminance)
 {
+    luminance = min(luminance, TONEMAP_MAX_INPUT);
+
     if (mappingFunction == REINHARD)
     {
         return Reinhard(luminance);
