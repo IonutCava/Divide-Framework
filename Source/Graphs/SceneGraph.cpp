@@ -1109,8 +1109,11 @@ namespace Divide
     void SceneGraph::setNodeDrawsViews( SceneGraphNode* node, const bool drawsViews )
     {
         LockGuard<SharedMutex> w_lock( _nodesByTypeLock );
-        erase( _nodesDrawingViews, node );
-        if ( drawsViews )
+        if ( !drawsViews )
+        {
+            erase( _nodesDrawingViews, node );
+        }
+        else if ( std::ranges::find( _nodesDrawingViews, node ) == _nodesDrawingViews.end() )
         {
             _nodesDrawingViews.push_back( node );
         }

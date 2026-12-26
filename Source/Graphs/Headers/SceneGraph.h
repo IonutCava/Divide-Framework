@@ -155,9 +155,8 @@ class SceneGraph final : NonCopyable,
         }
     }
 
-    /// Nodes with a reflection or refraction callback (RenderingComponent), so that finding them takes no walk over every submesh
     void setNodeDrawsViews(SceneGraphNode* node, bool drawsViews);
-    /// Leaves out nodes the simulation removed
+    /// In the order they were listed, which decides who gets a render target. Leaves out nodes the simulation removed
     void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
 
     size_t getTotalNodeCount() const noexcept;

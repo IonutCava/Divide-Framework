@@ -1244,9 +1244,15 @@ namespace Divide
             SECTION( "Until its last callback is cleared" )
             {
                 mirror->get<RenderingComponent>()->setReflectionCallback( {} );
-                CHECK( std::ranges::count( listed(), mirror ) == 1 );
+                CHECK( listed() == Nodes{ mirror, glass } );
                 mirror->get<RenderingComponent>()->setRefractionCallback( {} );
                 CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "In the same order when a callback is replaced" )
+            {
+                mirror->get<RenderingComponent>()->setRefractionCallback( draw );
+                CHECK( listed() == Nodes{ mirror, glass } );
             }
 
             SECTION( "Until it is destroyed" )
