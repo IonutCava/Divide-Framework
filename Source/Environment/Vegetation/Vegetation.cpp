@@ -311,6 +311,7 @@ namespace Divide
         windAnimationField._type = EditorComponentFieldType::SWITCH_TYPE;
         windAnimationField._basicType = PushConstantType::BOOL;
         windAnimationField._readOnly = false;
+        windAnimationField._serialise = false;
         _editorComponent->registerField( MOV( windAnimationField ) );
 
         EditorComponentField cameraPushField = {};
@@ -740,11 +741,13 @@ namespace Divide
     void Vegetation::saveSettingsToXML( const XML::Node& pt ) const
     {
         _cameraPush.saveToXML( pt );
+        pt.ensureChild( "vegetation" ).ensureChild( "windAnimation" ).setValue( _windAnimation );
     }
 
     void Vegetation::loadSettingsFromXML( const XML::Node& pt )
     {
         _cameraPush.loadFromXML( pt );
+        _windAnimation = pt.child( "vegetation" ).child( "windAnimation" ).value( _windAnimation );
     }
 
     void Vegetation::postLoad( SceneGraphNode* sgn )
