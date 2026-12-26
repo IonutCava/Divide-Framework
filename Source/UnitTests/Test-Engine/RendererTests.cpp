@@ -2818,6 +2818,8 @@ namespace Divide
         RenderStateBlock copied{};
         CopyFields( changed, fields, copied );
         CHECK( copied == changed );
+        CHECK( FieldAt( changed, &colourWrite.b[3] ) == FieldAt( changed, &colourWrite ) );
+        CHECK( FieldAt( changed, &cullMode ) == ChangedFields( RenderStateBlock{ ._cullMode = CullMode::FRONT }, RenderStateBlock{} ) );
 
         XML::Document tree;
         const XML::Node state = tree.root().appendChild( "state" );
