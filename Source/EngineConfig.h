@@ -304,6 +304,7 @@ namespace Decals
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
     constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    constexpr U8 VEGETATION_LAYER_MASK = 2u; // trunks and rocks, unless their material sets one
     /// Layer width and height of the colour, normal and surface arrays. Every source image is resized to its array's size.
     constexpr U16 COLOUR_ARRAY_SIZE = 1024u;
     constexpr U16 NORMAL_ARRAY_SIZE = 1024u;
