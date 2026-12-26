@@ -120,6 +120,26 @@ Kernel::Kernel(const EngineCommandLine& commandLine, Application& parentApp)
 Kernel::~Kernel()
 {
     DIVIDE_ASSERT(projectManager() == nullptr && renderPassManager() == nullptr, "Kernel destructor: not all resources have been released properly!");
+
+    for (Time::ProfileTimer* timer : _renderTimer)
+    {
+        Time::ProfileTimer::removeTimer(*timer);
+    }
+
+    for (Time::ProfileTimer* timer : { &_appLoopTimerMain,
+                                       &_appLoopTimerInternal,
+                                       &_frameTimer,
+                                       &_appIdleTimer,
+                                       &_appScenePass,
+                                       &_sceneUpdateTimer,
+                                       &_sceneUpdateLoopTimer,
+                                       &_cameraMgrTimer,
+                                       &_flushToScreenTimer,
+                                       &_preRenderTimer,
+                                       &_postRenderTimer })
+    {
+        Time::ProfileTimer::removeTimer(*timer);
+    }
 }
 
 void Kernel::startSplashScreen()
@@ -269,19 +289,40 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
         g_printTimer = g_printTimerBase;
     }
 
-    if constexpr(Config::Build::ENABLE_EDITOR) 
-    {
-        const bool freezeLoopTime = _platformContext.editor().inEditMode() && _platformContext.editor().stepQueue() == 0u;
-        _timingData.freezeGameTime(freezeLoopTime);
-        _platformContext.app().mainLoopPaused(freezeLoopTime);
-
-    }
+    applyPause();
 
     if ( ( _splashPresenting.load( std::memory_order_acquire ) && !_splashScenePresented ) ||
          RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
     {
         _timingData.freezeGameTime( true );
     }
+}
+
+void Kernel::applyPause() noexcept
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        const Editor& editor = _platformContext.editor();
+        const bool freezeLoopTime = _paused || ( editor.inEditMode() && editor.stepQueue() == 0u );
+        _timingData.freezeGameTime( freezeLoopTime );
+        _platformContext.app().mainLoopPaused( freezeLoopTime );
+    }
+}
+
+void Kernel::togglePause()
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        Editor& editor = _platformContext.editor();
+        if ( editor.running() )
+        {
+            Attorney::EditorKernel::simulationPaused( editor, !editor.simulationPaused() );
+            return;
+        }
+    }
+
+    _paused = !_paused;
+    _timingData.freezeGameTime( _paused );
 }
 
 void Kernel::updateLoopTiming()

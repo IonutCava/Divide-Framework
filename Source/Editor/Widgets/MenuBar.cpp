@@ -285,7 +285,10 @@ namespace Divide
                         }
                         else if ( !Util::CompareIgnoreCase( newScene._name.c_str(), Config::DEFAULT_SCENE_NAME ) )
                         {
-                            DIVIDE_EXPECTED_CALL( Attorney::EditorGeneralWidget::switchScene( _context.editor(), newScene, true ) );
+                            if ( !Attorney::EditorGeneralWidget::switchScene( _context.editor(), newScene, true ) )
+                            {
+                                _errorMsg.append( "Failed to create the scene! Check the logs for errors! \n" );
+                            }
                         }
                         else
                         {
@@ -1210,6 +1213,7 @@ namespace Divide
                     static UndoEntry<I32> undo = {};
                     undo._type = PushConstantType::INT;
                     undo._name = "Theme Selection";
+                    undo._editsScene = false;
                     undo._oldVal = selection;
                     undo._newVal = theme._selection;
                     undo._dataSetter = [this]( const I32& data )

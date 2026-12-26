@@ -606,19 +606,15 @@ namespace Divide
         return sceneGraph()->saveNodeToXML( node );
     }
 
-    bool Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
+    NodeLoadResult Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
     {
         bool transformLoaded = false;
-        if ( !sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded ) )
-        {
-            return false;
-        }
-
+        const NodeLoadResult result = sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded );
         if ( rebaseDefault && transformLoaded )
         {
             rebaseSimulationDefault( *node, to_U32( TransformType::ALL ) );
         }
-        return true;
+        return result;
     }
 
     bool Scene::saveXML( XML::SaveSnapshot& snapshotOut ) const
@@ -1517,9 +1513,9 @@ namespace Divide
             state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( {255u, MoveDirection::NONE} );
         };
 
-        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params ) noexcept
+        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params )
         {
-            _context.kernel().timingData().freezeGameTime( !_context.kernel().timingData().freezeGameTime() );
+            _context.kernel().togglePause();
         };
 
         const auto takeScreenShot = [this]( [[maybe_unused]] const InputParams params )
