@@ -53,7 +53,7 @@ namespace Divide
         public:
         static bool loadScene( Scene* activeScene );
         // Reads live scene state, so call it on the main thread outside the scene update.
-        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut );
+        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut );
         // Reads live scene state, so call it on the main thread outside the scene update. Leaves dataOut empty when
         // the scene has saving disabled.
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
@@ -167,6 +167,8 @@ namespace Divide
       public:
          [[nodiscard]] static bool CreateNewProject( const ProjectID& projectID );
          [[nodiscard]] static bool CreateNewScene( const SceneEntry& scene, const ProjectID& projectID );
+         /// A name for the files of a new scene that works on every platform
+         [[nodiscard]] static bool IsValidSceneName( std::string_view name );
 
       public:
 
@@ -196,6 +198,10 @@ namespace Divide
         void drainSceneLoad();
 
         [[nodiscard]] inline const SceneEntries& getSceneEntries() const noexcept { return _sceneEntries; }
+        /// Lists the scenes on disk again, with the script setting of the project
+        void readSceneEntries();
+        /// Looks at what is on disk now and ignores case
+        [[nodiscard]] bool isSceneNameTaken( std::string_view name ) const;
         [[nodiscard]] inline const ProjectStartupSceneConfig& startupSceneConfig() const noexcept { return _startupSceneConfig; }
 
         [[nodiscard]] inline ProjectManager& parent() noexcept { return _parentManager; }
@@ -221,7 +227,6 @@ namespace Divide
             bool _unloadPrevious = false;
         };
 
-        void readSceneEntries();
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
         /// The part of setActiveScene that brings back the scene's saved state
@@ -305,6 +310,8 @@ namespace Divide
 
         /// msgCallback runs on the thread that writes the files, finishCallback on the main thread
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
+        /// Writes the open scene with its unsaved edits as a new scene of the project. The open scene stays open and unsaved
+        [[nodiscard]] bool saveActiveSceneCopy( const SceneEntry& copy, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
 
         /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open
         [[nodiscard]] bool sceneSaveCacheEnabled() const;
@@ -388,6 +395,7 @@ namespace Divide
     private:
         /// Null while the startup scene is still loading or no project is active. Event listeners reachable from the SDL pump must use this.
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
+        void startSaveTask( TaskPriority priority, DELEGATE<bool>&& write, const DELEGATE<void, bool>& finishCallback );
 
     private:
         bool _init = false;

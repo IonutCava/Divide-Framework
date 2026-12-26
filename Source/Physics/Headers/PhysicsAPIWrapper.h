@@ -219,7 +219,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     explicit PhysicsAPIWrapper( PlatformContext& context );
 
     [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
-    virtual void debugDraw(const float3&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&) {}
+    /// Draws every collider, or only those of the components that ask for it
+    virtual void debugDraw( const float3&, [[maybe_unused]] bool allColliders, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) {}
 
     /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
     [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
