@@ -94,6 +94,24 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
 }
 #endif //WATER_FOAM_ENABLED
 
+#if !defined(PRE_PASS)
+// The colour that hides the edges of the planar targets in the distance
+vec3 waterDistanceColour(in vec3 cameraToPoint, in float sunHeight, in vec3 sunGlow)
+{
+    const vec4 horizon = getHorizonSky(cameraToPoint);
+    if (horizon.a > 0.f)
+    {
+        return horizon.rgb;
+    }
+
+    // As the sun sinks it takes the colour of the fog on the land there.
+    // Without fog the land goes dark at night, and so does the water.
+    const vec3 nightFogColour = dvd_fogDetails._colourAndDensity.a > 0.f ? dvd_fogDetails._colourAndDensity.rgb
+                                                                         : _waterDistanceFogColour * WATER_NIGHT_FLOOR;
+    return mix(nightFogColour, _waterDistanceFogColour, SKY_HAZE_LIGHT(sunHeight)) + sunGlow;
+}
+#endif //!PRE_PASS
+
 void main()
 {
 #if !defined(PRE_PASS)
@@ -235,18 +253,20 @@ void main()
     const float daylight = WATER_DAYLIGHT(nightWeight);
     const float moonlight = WATER_MOONLIGHT(nightWeight);
 
-    // Hides the edges of the planar targets in the distance. As the sun sinks it takes the colour of the fog on the land there.
-    const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));
-    // Without fog the land goes dark at night, and so does the water.
-    const vec3 nightFogColour = dvd_fogDetails._colourAndDensity.a > 0.f ? dvd_fogDetails._colourAndDensity.rgb
-                                                                         : _waterDistanceFogColour * WATER_NIGHT_FLOOR;
-    const vec3 fogColour = mix( nightFogColour, _waterDistanceFogColour, SKY_HAZE_LIGHT( sunDirection.y ) );
 #if defined(NO_FOG)
-    vec3 outColour = mix( surfaceColour, fogColour, fogDensity );
+    vec3 outColour = surfaceColour;
+    const vec3 sunGlow = vec3( 0.f );
 #else //NO_FOG
     const Haze haze = getHaze();
-    vec3 outColour = mix( ApplyHaze( surfaceColour, haze ), fogColour + haze.sunGlow, fogDensity );
+    vec3 outColour = ApplyHaze( surfaceColour, haze );
+    const vec3 sunGlow = haze.sunGlow;
 #endif //NO_FOG
+
+    const float distanceFade = smoothstep( _fogStartEndDistances.x, _fogStartEndDistances.y, length( VAR._vertexWV ) );
+    if ( distanceFade > 0.f )
+    {
+        outColour = mix( outColour, waterDistanceColour( VAR._vertexW.xyz - dvd_CameraPosition, sunDirection.y, sunGlow ), distanceFade );
+    }
 
     // Opposing sun and moon reflections share a cosine with opposite signs.
     const float specular = dot(reflect(-sunDirection, normalW), incident);

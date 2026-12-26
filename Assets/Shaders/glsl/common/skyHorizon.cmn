@@ -1,0 +1,24 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _SKY_HORIZON_CMN_
+#define _SKY_HORIZON_CMN_
+
+#include "skyTwilight.cmn"
+
+#define SKY_HORIZON_LEAST_LIGHT 0.001f
+
+// Brightness of the clear sky at the horizon beside the sun, whose height is the sine of its altitude. Follows the sky shader
+// with its default settings. Two values of it tell how much the horizon has changed between two heights of the sun.
+float skyHorizonLight( in float sunHeight )
+{
+    const float litHeight   = SKY_LIT_SUN_HEIGHT( sunHeight );
+    const float sunEnergy   = 1000.f * ( 1.f - exp( -asin( litHeight ) ) ) * SKY_AFTERGLOW( sunHeight );
+    const float lowSun      = pow( 1.f - litHeight, 5.f );
+    const float scattered   = pow( sunEnergy, 1.5f ) * ( 1.f - lowSun + lowSun * sqrt( 0.000515f * sunEnergy ) );
+    const float daylight    = 0.11f * pow( 0.000677f * scattered, SKY_LIGHT_POWER( sunHeight ) );
+    const float nightWeight = SKY_NIGHT_WEIGHT( sunHeight );
+    const float nightlight  = 0.032f;
+    return max( daylight * ( 1.f - nightWeight ) + nightlight * nightWeight, SKY_HORIZON_LEAST_LIGHT );
+}
+
+#endif //_SKY_HORIZON_CMN_

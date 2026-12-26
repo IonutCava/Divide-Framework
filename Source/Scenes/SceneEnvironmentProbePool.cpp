@@ -688,7 +688,7 @@ void SceneEnvironmentProbePool::UpdateSkyLight(GFXDevice& context, GFX::CommandB
         params._clearDescriptorPrePass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
 
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
-        params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLUE, true };
+        params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { FColour4{ DefaultColours::BLUE.rgb, 0.f }, true }; // Alpha 0: no sky
 
         params._targetDescriptorPrePass._bindFailure  = &g_skyFailed;
         params._targetDescriptorMainPass._bindFailure = &g_skyFailed;

@@ -38,6 +38,7 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
 
 #include "sceneData.cmn"
 #include "skyGround.cmn"
+#include "skyHorizon.cmn"
 #include "skyTwilight.cmn"
 #include "utility.frag"
 #include "output.frag"
@@ -559,6 +560,7 @@ void main()
     // Guess work based on what "looks right"
     const float lerpValue = SKY_NIGHT_WEIGHT( sunDirection.y );
     const vec3 rayDirection = normalize(VAR._vertexW.xyz - dvd_CameraPosition);
+    float horizonLight = 1.f; // In the sky light: how bright its horizon is, for getHorizonSky
 
 #if defined(MAIN_DISPLAY_PASS)
     vec3 ret = vec3(0.f);
@@ -597,6 +599,7 @@ void main()
     if (dvd_IsSkyLightCapture)
     {
         const float nightStrength = mix(1.f, dvd_NightSkyLight, lerpValue);
+        horizonLight = skyHorizonLight(sunDirection.y) * nightStrength;
         ret *= nightStrength;
         if (rayDirection.y < 0.f)
         {
@@ -605,7 +608,7 @@ void main()
     }
 #endif //MAIN_DISPLAY_PASS
 
-    writeScreenColour(vec4(ret, 1.f), vec3( 0.f ), VAR._normalWV);
+    writeScreenColour(vec4(ret, horizonLight), vec3( 0.f ), VAR._normalWV);
 }
 
 -- Fragment.PrePass
