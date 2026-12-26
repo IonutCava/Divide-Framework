@@ -213,8 +213,7 @@ namespace Divide
     {
         U32 _staticMask  = 0u;
         U32 _dynamicMask = 0u;
-        /// Layers to redraw only if the view they are drawn from has changed since they were last drawn.
-        U32 _viewMask    = 0u;
+        U32 _viewMask    = 0u; ///< Layers to redraw only if the view they are drawn from has changed since they were last drawn
 
         [[nodiscard]] constexpr U32 updateMask() const noexcept
         {
@@ -285,13 +284,14 @@ namespace Divide
         /// allowBuild lets the caller spread the cache writes of several layers over consecutive refreshes.
         [[nodiscard]] ShadowStaticCacheAction plan( const ShadowStaticCacheKey& key, const bool staticDirty, const bool allowBuild ) noexcept
         {
+            const bool repeated = _hasRequested && _requested == key;
+            _requested    = key;
+            _hasRequested = true;
             if ( !needsRefresh( key, staticDirty ) )
             {
                 return ShadowStaticCacheAction::REUSE;
             }
-            const bool build = !staticDirty && _hasRequested && _requested == key && allowBuild;
-            _requested    = key;
-            _hasRequested = true;
+            const bool build = !staticDirty && repeated && allowBuild;
             // A bypass leaves the cached base untouched, so it stays good for the view it was built from unless
             // a static caster changed. A build rewrites it and complete() says when it is whole.
             if ( staticDirty || build )
@@ -361,16 +361,13 @@ namespace Divide
             return ShadowLayerFlagMask( _dynamicCascades );
         }
 
-        /// Cascades that skipped a caster still waiting for its shader
-        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _pendingCascades{};
-        /// Cascades that drew at least one dynamic caster in this refresh
-        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _dynamicCascades{};
-        /// A light without cascades skipped a caster still waiting for its shader
-        bool _hasPendingCasters = false;
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _pendingCascades{}; ///< Skipped a caster still waiting for its shader
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _dynamicCascades{}; ///< Drew at least one dynamic caster in this refresh
+        bool _hasPendingCasters = false; ///< A light without cascades skipped a caster still waiting for its shader
     };
 
-    /// The layers to redraw when dynamic casters move. reached are the layers the casters overlap now. Where they were
-    /// before is unknown, so every layer that holds a dynamic caster's shadow is redrawn as well.
+    /// The layers to redraw when dynamic casters move. reached are the layers the casters overlap. Any layer that holds
+    /// a dynamic caster's shadow may hold an old one of theirs, so it is redrawn as well.
     [[nodiscard]] constexpr U32 ShadowLayersForMovedCasters( const U32 reached, const U32 holdingDynamic ) noexcept
     {
         return reached | holdingDynamic;
@@ -455,10 +452,10 @@ namespace Divide
 
     template<typename Queue, typename Bounds>
     void AppendShadowVolumeChange(Queue& pending, const Bounds& previous, const bool previousStatic,
-                                  const Bounds& current, const bool currentStatic)
+                                  const Bounds& current, const bool currentStatic, const bool shadowAtAnySize)
     {
-        pending.push_back({ previous, previousStatic });
-        pending.push_back({ current, currentStatic });
+        pending.push_back({ previous, previousStatic, shadowAtAnySize });
+        pending.push_back({ current, currentStatic, shadowAtAnySize });
     }
 
     template<typename Layers, typename Owner>

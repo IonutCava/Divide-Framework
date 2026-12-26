@@ -55,6 +55,7 @@ namespace Names {
 class Light;
 class DirectionalLightComponent;
 class BoundingBox;
+class BoundingSphere;
 class Camera;
 struct CameraSnapshot;
 class ShadowMapInfo;
@@ -208,6 +209,11 @@ NOINITVTABLE_CLASS(ShadowMap)
     [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds,
                                                      U8 cascade,
                                                      bool shadowAtAnySize = false ) noexcept;
+    // Mask of the cascades that draw a caster. shadowMatrices holds one BiasedViewProjection per cascade.
+    [[nodiscard]] static U32 CascadesReachedBy( std::span<const mat4<F32>> shadowMatrices,
+                                                std::span<const F32> splitEnds,
+                                                const BoundingSphere& caster,
+                                                bool shadowAtAnySize ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.

@@ -181,6 +181,23 @@ namespace Divide
         return shadowAtAnySize && band._drawsMarkedCasters ? 0.f : band._minExtent;
     }
 
+    U32 ShadowMap::CascadesReachedBy( const std::span<const mat4<F32>> shadowMatrices,
+                                      const std::span<const F32> splitEnds,
+                                      const BoundingSphere& caster,
+                                      const bool shadowAtAnySize ) noexcept
+    {
+        U32 reached = 0u;
+        for ( U8 i = 0u; i < shadowMatrices.size(); ++i )
+        {
+            const F32 minCasterExtent = CascadeMinCasterExtent( splitEnds, i, shadowAtAnySize );
+            if ( CSMCasterReachesCascade( shadowMatrices[i], caster._sphere.center, caster._sphere.radius, minCasterExtent ) )
+            {
+                reached |= 1u << i;
+            }
+        }
+        return reached;
+    }
+
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
                                                 const F32 halfDepth, const F32 step ) noexcept
     {

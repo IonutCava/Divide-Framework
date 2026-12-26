@@ -45,7 +45,7 @@ namespace Divide
     {
         /// The cascades a moved dynamic caster now reaches, judged against the views they were last drawn from.
         /// A cascade whose view moves this frame is redrawn for that reason anyway.
-        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster ) noexcept
+        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster, const bool shadowAtAnySize ) noexcept
         {
             const U8 cascadeCount = std::min( light.csmSplitCount(), Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
             std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
@@ -53,16 +53,7 @@ namespace Divide
             {
                 splitEnds[i] = light.getShadowFloatValues( i );
             }
-            U32 reached = 0u;
-            for ( U8 i = 0u; i < cascadeCount; ++i )
-            {
-                const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), cascadeCount }, i );
-                if ( CSMCasterReachesCascade( light.getShadowVPMatrix( i ), caster._sphere.center, caster._sphere.radius, minCasterExtent ) )
-                {
-                    reached |= 1u << i;
-                }
-            }
-            return reached;
+            return ShadowMap::CascadesReachedBy( { light.getShadowProperties()._lightVP.data(), cascadeCount }, { splitEnds.data(), cascadeCount }, caster, shadowAtAnySize );
         }
 
         /// intensity: the light's contribution after scene modulation (LightPool::contribution).
@@ -261,12 +252,12 @@ namespace Divide
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const bool shadowAtAnySize )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        _movedSceneVolumes.push_back( { volume , staticSource } );
+        _movedSceneVolumes.push_back( { volume, staticSource, shadowAtAnySize } );
     }
 
     void LightPool::onVolumesMoved( const std::span<const MovedShadowCaster> casters )
@@ -289,12 +280,12 @@ namespace Divide
     }
 
     void LightPool::onVolumeChanged( const BoundingSphere& previous, const bool previousStatic,
-                                     const BoundingSphere& current, const bool currentStatic )
+                                     const BoundingSphere& current, const bool currentStatic, const bool shadowAtAnySize )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic );
+        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic, shadowAtAnySize );
     }
 
     void LightPool::invalidateShadowLayers(const BoundingSphere& volume, const U32 layerMask, const LightType lightType,
@@ -302,7 +293,7 @@ namespace Divide
     {
         DIVIDE_ASSERT(layerMask != 0u);
         LockGuard<SharedMutex> w_lock(_movedSceneVolumesLock);
-        _movedSceneVolumes.push_back({volume, false, layerMask, lightType, influenceBounds});
+        _movedSceneVolumes.push_back({ ._volume = volume, ._layerMask = layerMask, ._lightType = lightType, ._influenceBounds = influenceBounds });
     }
 
     //ToDo: Generate shadow maps in parallel - Ionut
@@ -892,7 +883,7 @@ namespace Divide
                     }
                     else if ( light->getLightType() == LightType::DIRECTIONAL )
                     {
-                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume );
+                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume, volume._shadowAtAnySize );
                         dynamicCasterMoved = true;
                     }
                     else

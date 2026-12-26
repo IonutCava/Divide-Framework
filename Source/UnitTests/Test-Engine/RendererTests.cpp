@@ -1597,7 +1597,19 @@ namespace Divide
             CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
         }
         CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::REUSE );
-        // Unless a static caster changed while the view was away.
+        // Views that take turns never ask for the same base twice in a row, even if one of them is cached.
+        for ( U32 step = 0u; step < 2u; ++step )
+        {
+            CAPTURE( step );
+            CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+            CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::REUSE );
+        }
+        // Once one of them stays, its base replaces the cached one.
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, key, false, true ) == ShadowStaticCacheAction::BUILD );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BYPASS );
+        CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BUILD );
+        // A static caster that changes while a view is away spoils that view's base.
         CHECK( refresh( cache, key, true, true ) == ShadowStaticCacheAction::BYPASS );
         CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BYPASS );
         CHECK( refresh( cache, cachedKey, false, true ) == ShadowStaticCacheAction::BUILD );
@@ -1710,6 +1722,24 @@ namespace Divide
         // A caster too small for the cascade's size cull never draws into it.
         CHECK_FALSE( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 2.5f ) );
         CHECK( CSMCasterReachesCascade( shadowMatrix, float3{ 0.f, 0.f, 0.f }, 1.f, 2.f ) );
+
+        // One cascade per size band, all with the same footprint, so only the caster's size decides.
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        std::array<mat4<F32>, std::size( bands )> shadowMatrices{};
+        std::array<F32, std::size( bands )>       splitEnds{};
+        U32 drawsMarked = 0u;
+        for ( size_t i = 0u; i < std::size( bands ); ++i )
+        {
+            shadowMatrices[i] = shadowMatrix;
+            splitEnds[i]      = i + 1u < std::size( bands ) ? bands[i + 1u]._fromDistance : F32_MAX;
+            drawsMarked      |= bands[i]._drawsMarkedCasters ? 1u << i : 0u;
+        }
+        const BoundingSphere tiny{ float3{ 0.f, 0.f, 0.f }, bands[0]._minExtent * 0.25f };
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, false ) == 0u );
+        // Cascades that draw marked casters at any size have to follow one that moves.
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, tiny, true ) == drawsMarked );
+        const BoundingSphere outside{ float3{ 20.f, 0.f, 0.f }, 1.f };
+        CHECK( ShadowMap::CascadesReachedBy( shadowMatrices, splitEnds, outside, true ) == 0u );
     }
 
     TEST_CASE("CSM cached bounds preserve static and dynamic scene-fit coverage", "[renderer][shadow][render_smoke]")
@@ -1868,7 +1898,7 @@ namespace Divide
     {
         const BoundingSphere source{float3{0.f}, 500.f};
         const BoundingSphere influence{float3{0.f}, 100.f};
-        LightPool::MovingVolume request{source, false, 1u, LightType::POINT, influence};
+        LightPool::MovingVolume request{ ._volume = source, ._layerMask = 1u, ._lightType = LightType::POINT, ._influenceBounds = influence };
         CHECK(request.affectsLight(LightType::POINT, BoundingSphere{float3{109.f, 0.f, 0.f}, 10.f}));
         CHECK_FALSE(request.affectsLight(LightType::POINT, BoundingSphere{float3{111.f, 0.f, 0.f}, 10.f}));
         CHECK_FALSE(request.affectsLight(LightType::SPOT, BoundingSphere{float3{0.f}, 10.f}));

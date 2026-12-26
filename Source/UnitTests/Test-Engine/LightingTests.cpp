@@ -1620,6 +1620,7 @@ namespace Divide
         {
             BoundingSphere _volume;
             bool _isStatic = false;
+            bool _shadowAtAnySize = false;
         };
 
         const BoundingSphere before{ float3{ 1.f, 0.f, 0.f }, 1.f };
@@ -1629,7 +1630,7 @@ namespace Divide
         const std::array<MovedShadowCaster, 2u> casters
         {
             MovedShadowCaster{ ._volume = after, ._previousVolume = before, ._isStatic = true },
-            MovedShadowCaster{ ._volume = posed, ._poseInterpolates = true }
+            MovedShadowCaster{ ._volume = posed, ._shadowAtAnySize = true, ._poseInterpolates = true }
         };
 
         vector<Volume> pending{};
@@ -1643,11 +1644,14 @@ namespace Divide
         CHECK( pending[1]._isStatic );
         CHECK( pending[2]._volume._sphere.center.x == 3.f );
         CHECK_FALSE( pending[2]._isStatic );
+        CHECK_FALSE( pending[1]._shadowAtAnySize );
+        CHECK( pending[2]._shadowAtAnySize );
 
         // Only the caster whose pose interpolates is queued again for the next frame
         interpolating.requeue( pending );
         REQUIRE( pending.size() == 4u );
         CHECK( pending[3]._volume._sphere.center.x == 3.f );
+        CHECK( pending[3]._shadowAtAnySize );
     }
 
     TEST_CASE("Cluster light budgets always resolve to a valid limit", "[lighting][clusters]")
@@ -1888,6 +1892,7 @@ namespace Divide
         {
             BoundingSphere _volume;
             bool _staticSource;
+            bool _shadowAtAnySize;
         };
         const BoundingSphere oldVolume{ float3{ 0.f, 0.f, 0.f }, 1.f };
         const BoundingSphere newVolume{ float3{ 100.f, 0.f, 0.f }, 1.f };
@@ -1897,12 +1902,13 @@ namespace Divide
         ShadowMovementBatch batch;
 
         const auto active = batch.begin(pending.size());
-        AppendShadowVolumeChange(pending, oldVolume, true, newVolume, false);
+        AppendShadowVolumeChange(pending, oldVolume, true, newVolume, false, true);
         CHECK(active._count == 0u);
         CHECK(batch.finish(pending.size()) == 0u);
         REQUIRE(pending.size() == 2u);
         CHECK(pending[0]._staticSource);
         CHECK_FALSE(pending[1]._staticSource);
+        CHECK(pending[1]._shadowAtAnySize);
         CHECK(ShadowVolumeAffectsLight(false, pending[0]._volume, oldLight));
         CHECK_FALSE(ShadowVolumeAffectsLight(false, pending[1]._volume, oldLight));
         CHECK_FALSE(ShadowVolumeAffectsLight(false, pending[0]._volume, newLight));

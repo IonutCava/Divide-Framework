@@ -14,6 +14,7 @@ namespace Divide
         BoundingSphere _volume;
         std::optional<BoundingSphere> _previousVolume{}; ///< Set if the bounds changed: shadows also have to leave the old place
         bool _isStatic         = false;
+        bool _shadowAtAnySize  = false; ///< SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE
         bool _poseInterpolates = false; ///< The rendered pose changes on every frame until the next simulation tick
     };
 
@@ -59,12 +60,12 @@ namespace Divide
         {
             if ( caster._previousVolume.has_value() )
             {
-                pending.push_back( { *caster._previousVolume, caster._isStatic } );
+                pending.push_back( { *caster._previousVolume, caster._isStatic, caster._shadowAtAnySize } );
             }
-            pending.push_back( { caster._volume, caster._isStatic } );
+            pending.push_back( { caster._volume, caster._isStatic, caster._shadowAtAnySize } );
             if ( caster._poseInterpolates )
             {
-                interpolating.casterMoved( { caster._volume, caster._isStatic } );
+                interpolating.casterMoved( { caster._volume, caster._isStatic, caster._shadowAtAnySize } );
             }
         }
     }

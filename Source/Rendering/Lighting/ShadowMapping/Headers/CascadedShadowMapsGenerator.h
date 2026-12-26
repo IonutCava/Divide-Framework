@@ -82,8 +82,7 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
     {
         ShadowStaticCacheState _state{};
         ShadowStaticCacheKey _pendingKey{};
-        /// What the layer's shadow map was last drawn from. A view-only request skips the layer while this still matches.
-        ShadowStaticCacheKey _drawnKey{};
+        ShadowStaticCacheKey _drawnKey{}; ///< What the layer was last drawn from. A view-only request skips it while this still matches
         ShadowCasterBounds _staticBounds{};
         ShadowCasterBounds* _combinedBounds = nullptr;
         bool* _pendingOut = nullptr;

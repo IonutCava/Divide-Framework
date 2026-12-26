@@ -196,7 +196,8 @@ namespace Divide
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
             pool->onVolumeChanged( previous, previousStatic, bounds->getBoundingSphere(),
-                                   node.usageContext() == NodeUsageContext::NODE_STATIC );
+                                   node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                   node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) );
         }
     }
 
@@ -321,7 +322,9 @@ namespace Divide
         if ( bComp != nullptr && IsShadowCaster( node ) )
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-            pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC );
+            pool->onVolumeMoved( bComp->getBoundingSphere(),
+                                 node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                 node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) );
         }
     }
 
@@ -347,6 +350,7 @@ namespace Divide
                     ._volume           = bComp->getBoundingSphere(),
                     ._previousVolume   = previousVolume,
                     ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
+                    ._shadowAtAnySize  = node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ),
                     ._poseInterpolates = poseInterpolates
                 } );
             }
@@ -510,7 +514,8 @@ namespace Divide
             {
                 LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
                 pool->onVolumeMoved( bounds->getBoundingSphere(),
-                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
+                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC,
+                                     oldNode->hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) );
             }
         }
 
