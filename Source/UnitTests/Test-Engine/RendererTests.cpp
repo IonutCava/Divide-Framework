@@ -9,6 +9,7 @@
 #include "Core/Headers/RingBuffer.h"
 #include "GUI/Headers/FontVertexFormat.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
+#include "ECS/Components/Headers/SelectionComponent.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glDescriptorUpdate.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glStateTracker.h"
@@ -1085,6 +1086,42 @@ namespace Divide
         // Without LoD partitions every level draws the node's own command.
         CHECK( RenderingComponent::DrawnLoDLevel( LoDOffsets{}, 2u ) == 0u );
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
+    }
+
+    TEST_CASE( "Render settings reach submeshes below transform-only nodes", "[renderer][scene_graph]" )
+    {
+        struct Node
+        {
+            vector<Node*> _children;
+            I32 _visits = 0;
+            bool _renders = false;
+        };
+
+        Node nested{ ._renders = true };
+        Node submesh{ ._children = { &nested }, ._renders = true };
+        Node bone{ ._children = { &submesh } };
+        Node armature{ ._children = { &bone } };
+        Node direct{ ._renders = true };
+        const Node mesh{ ._children = { &armature, &direct }, ._renders = true };
+
+        VisitNearestDescendants( mesh,
+                                 []( const Node& parent, const auto& visitChild )
+                                 {
+                                     for ( Node* child : parent._children )
+                                     {
+                                         visitChild( *child );
+                                     }
+                                 },
+                                 []( Node& child )
+                                 {
+                                     child._visits += child._renders ? 1 : 0;
+                                     return child._renders;
+                                 } );
+
+        CHECK( submesh._visits == 1 );
+        CHECK( direct._visits == 1 );
+        // The submesh passes the setting on itself, so the walk must not reach past it
+        CHECK( nested._visits == 0 );
     }
 
     TEST_CASE( "Submesh siblings post-render their mesh once every frame", "[renderer][scene_graph]" )
@@ -2468,6 +2505,106 @@ namespace Divide
         CHECK( composite._stencilPassOp == StencilOperation::KEEP );
     }
 
+    TEST_CASE( "Highlight outlines surround marked nodes in any draw order", "[renderer][highlight][stencil]" )
+    {
+        const auto draw = []( const RenderStateBlock& state, U32& stencil )
+        {
+            REQUIRE( state._stencilEnabled );
+            const U32 ref = state._stencilRef & state._stencilMask;
+            const U32 current = stencil & state._stencilMask;
+            const bool pass = state._stencilFunc == ComparisonFunction::GREATER ? ref > current
+                            : state._stencilFunc == ComparisonFunction::GEQUAL  ? ref >= current
+                                                                                : ref == current;
+            if ( pass && state._stencilPassOp == StencilOperation::REPLACE )
+            {
+                stencil = (stencil & ~state._stencilWriteMask) | (state._stencilRef & state._stencilWriteMask);
+            }
+            return pass;
+        };
+        const auto filled = [&draw]( U32 stencil )
+        {
+            U8 result = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+            for ( U8 channel = 1u; channel < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++channel )
+            {
+                RenderStateBlock fill{};
+                RenderPassExecutor::ConfigureHighlightFill( fill, channel );
+                if ( draw( fill, stencil ) )
+                {
+                    CHECK( result == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+                    result = channel;
+                }
+            }
+            return result;
+        };
+
+        for ( const U32 initial : { 0x00u, 0x05u, 0x80u, 0x8Fu } )
+        {
+            CHECK( filled( initial ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+            for ( U8 low = 1u; low < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++low )
+            {
+                for ( U8 high = low; high < Config::Stencil::HIGHLIGHT_CHANNEL_COUNT; ++high )
+                {
+                    std::array<RenderStateBlock, 2> marks{};
+                    std::array<RenderStateBlock, 2> outlines{};
+                    RenderPassExecutor::ConfigureHighlightMark( marks[0], low );
+                    RenderPassExecutor::ConfigureHighlightMark( marks[1], high );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[0], low );
+                    RenderPassExecutor::ConfigureHighlightOutline( outlines[1], high );
+
+                    for ( const size_t first : { 0u, 1u } )
+                    {
+                        const size_t second = 1u - first;
+
+                        U32 inside = initial;
+                        draw( marks[first], inside );
+                        draw( marks[second], inside );
+                        draw( outlines[first], inside );
+                        draw( outlines[second], inside );
+                        CHECK( filled( inside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 edges = initial;
+                        draw( outlines[first], edges );
+                        draw( outlines[second], edges );
+                        CHECK( filled( edges ) == high );
+
+                        U32 higherInside = initial;
+                        draw( marks[1], higherInside );
+                        draw( outlines[first], higherInside );
+                        draw( outlines[second], higherInside );
+                        CHECK( filled( higherInside ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 interleaved = initial;
+                        draw( marks[first], interleaved );
+                        draw( outlines[first], interleaved );
+                        draw( marks[second], interleaved );
+                        draw( outlines[second], interleaved );
+                        CHECK( filled( interleaved ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+
+                        U32 lateMark = initial;
+                        draw( outlines[first], lateMark );
+                        draw( marks[second], lateMark );
+                        CHECK( filled( lateMark ) == ((first == 1u && high > low) ? high : Config::Stencil::NO_HIGHLIGHT_CHANNEL) );
+
+                        for ( const U32 result : { inside, edges, higherInside, interleaved, lateMark } )
+                        {
+                            CHECK( (result & Config::Stencil::GAME_BITS_MASK) == (initial & Config::Stencil::GAME_BITS_MASK) );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Selection outranks hover and hover outranks team outlines", "[renderer][highlight]" )
+    {
+        constexpr U8 TEAM = Config::Stencil::TEAM_HIGHLIGHT_CHANNEL_COUNT;
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, Config::Stencil::NO_HIGHLIGHT_CHANNEL ) == Config::Stencil::NO_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( false, false, TEAM ) == TEAM );
+        CHECK( SelectionComponent::PickHighlightChannel( false, true, TEAM ) == Config::Stencil::HOVER_HIGHLIGHT_CHANNEL );
+        CHECK( SelectionComponent::PickHighlightChannel( true, true, TEAM ) == Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL );
+    }
+
     TEST_CASE( "Vulkan MSAA state defaults to per-pixel shading", "[render_smoke][pipeline][msaa]" )
     {
         constexpr std::array<VkSampleCountFlagBits, 4> sampleCounts{{ VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_2_BIT,
@@ -2535,8 +2672,7 @@ namespace Divide
         const Pipeline baseline{ descriptor };
         VKRenderingSignature rendering{};
         rendering._sampleCount = 1u;
-        const VKPipelineCacheKey dynamicKey = VKPipelineCacheKey::From( baseline, rendering, true );
-        const VKPipelineCacheKey staticKey = VKPipelineCacheKey::From( baseline, rendering, false );
+        const VKPipelineCacheKey baseKey = VKPipelineCacheKey::From( baseline, rendering );
 
         std::array<PipelineDescriptor, 18u> dynamicStates;
         dynamicStates.fill( descriptor );
@@ -2563,23 +2699,20 @@ namespace Divide
             CAPTURE( i );
             const Pipeline changed{ dynamicStates[i] };
             CHECK( changed.stateHash() != baseline.stateHash() );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) == dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) == staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) == baseKey );
         }
 
         PipelineDescriptor changedColour = descriptor;
         changedColour._stateBlock._colourWrite.b[0] = false;
         const Pipeline colourPipeline{ changedColour };
         CHECK( colourPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( colourPipeline, rendering ) != baseKey );
 
         PipelineDescriptor changedBlend = descriptor;
         changedBlend._blendStates._settings[0].enabled( true );
         const Pipeline blendPipeline{ changedBlend };
         CHECK( blendPipeline.stateHash() != baseline.stateHash() );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, true ) == dynamicKey );
-        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering, false ) != staticKey );
+        CHECK( VKPipelineCacheKey::From( blendPipeline, rendering ) != baseKey );
 
         std::array<PipelineDescriptor, 7u> bakedStates;
         bakedStates.fill( descriptor );
@@ -2595,14 +2728,13 @@ namespace Divide
         {
             CAPTURE( i );
             const Pipeline changed{ bakedStates[i] };
-            CHECK( VKPipelineCacheKey::From( changed, rendering, true ) != dynamicKey );
-            CHECK( VKPipelineCacheKey::From( changed, rendering, false ) != staticKey );
+            CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
         rendering._depthFormat = VK_FORMAT_D32_SFLOAT;
-        CHECK( VKPipelineCacheKey::From( baseline, rendering, true ) != dynamicKey );
+        CHECK( VKPipelineCacheKey::From( baseline, rendering ) != baseKey );
     }
 
     TEST_CASE( "Vulkan stencil state is reissued across disable and enable transitions", "[render_smoke][pipeline]" )
@@ -6588,18 +6720,6 @@ namespace Divide
         rhs._fastData.computeFlags();
         CHECK( GFX::Merge( &lhs, &rhs ) );
         CHECK( lhs._fastData == before );
-    }
-
-    TEST_CASE( "Optional Vulkan dynamic state requires every consumed feature", "[vulkan_features]" )
-    {
-        for ( U8 mask = 0; mask < 8; ++mask )
-        {
-            VkPhysicalDeviceExtendedDynamicState3FeaturesEXT features{};
-            features.extendedDynamicState3ColorBlendEnable = (mask & 1u) != 0u;
-            features.extendedDynamicState3ColorBlendEquation = (mask & 2u) != 0u;
-            features.extendedDynamicState3ColorWriteMask = (mask & 4u) != 0u;
-            CHECK( VKDevice::HasRequiredDynamicState3Features( features ) == (mask == 7u) );
-        }
     }
 
     TEST_CASE( "Partial push constants preserve previously supplied slots", "[push_constants]" )

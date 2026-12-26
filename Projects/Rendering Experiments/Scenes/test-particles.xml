@@ -13,5 +13,5 @@
     </Player_Cam_0>
 </camera>
 <dayNight enabled="false">
-    <timeOfDay hour="14" minute="30" timeFactor="1" />
+    <timeOfDay hour="13" minute="30" timeFactor="1" />
 </dayNight>

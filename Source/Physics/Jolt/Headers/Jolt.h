@@ -74,6 +74,7 @@ public:
     [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
     [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
     void applySceneSettings(const PhysicsSceneSettings& settings) override;
+    void               resetSimulationState() override;
 
     [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
 
@@ -144,7 +145,7 @@ private:
     std::unique_ptr<JoltShapeCache> _shapeCache;
     std::unique_ptr<JPH::JobSystemThreadPool> _threadPool;
     std::unique_ptr<JPH::PhysicsSystem> _physicsSystem;
-    std::unique_ptr<JPH::TempAllocatorImpl> _allocator;
+    std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> _allocator;
     std::unique_ptr<JoltDebugRenderer> _debugRenderer;
     U32 _maxBodies = 0u;
     U32 _maxBodyPairs = 0u;
