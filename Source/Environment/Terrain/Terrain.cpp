@@ -1433,6 +1433,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
             vegDetails.treeDensities[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDensity{}", i ) );
             vegDetails.treeDrawDistances[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDrawDistance{}", i ) );
             vegDetails.treeSways[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeSways{}", i ) ) > 0.5f;
+            vegDetails.treeSurfaces[meshIndex] = _descriptor._treeSurfaces[i - 1u];
             vegDetails.treeRotations[meshIndex].set(
                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationX{}", i ) ),
                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationY{}", i ) ),
@@ -1443,6 +1444,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
 
     vegDetails.grassWind = _descriptor._grassWind;
     vegDetails.treeWind  = _descriptor._treeWind;
+    vegDetails.treeMoss  = _descriptor._treeMoss;
     vegDetails.grassCameraPush._enabled = GetVariableF( _descriptor, "grassCameraPush" ) > 0.5f;
     vegDetails.grassCameraPush._radius = GetVariableF( _descriptor, "grassCameraPushRadius" );
     vegDetails.grassCameraPush._bendAngle = GetVariableF( _descriptor, "grassCameraPushBendAngle" );

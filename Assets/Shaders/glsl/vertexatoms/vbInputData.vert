@@ -67,6 +67,9 @@ NodeTransformData fetchInputData()
 #if defined(ENABLE_VERTEX_TINT)
     VAR._vertexTint = vec3(1.f);
 #endif //ENABLE_VERTEX_TINT
+#if defined(ENABLE_ANCHORED_POSITION)
+    VAR._anchoredPosition = vec4( 0.f );
+#endif //ENABLE_ANCHORED_POSITION
 
 #if defined(USE_GPU_SKINNING)
 

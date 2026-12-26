@@ -177,6 +177,40 @@ inline GrassWindSettings ReadGrassWind( const XML::Node& vegetationNode, const s
     return settings;
 }
 
+inline TreeSurfaceSettings ReadTreeSurface( const XML::Node& treeMeshNode, const std::string_view source )
+{
+    const auto read = [&treeMeshNode, source]( const char* name, const F32 maxValue )
+    {
+        return ClampVegetationTuning( name,                                                              //name
+                                      ReadVegetationTuning( treeMeshNode.attribute( name ), name, 0.f ), //value
+                                      0.f,                                                               //fallback
+                                      0.f,                                                               //minValue
+                                      maxValue,                                                          //maxValue
+                                      source );                                                          //source
+    };
+
+    TreeSurfaceSettings settings{};
+    settings._groundHeight = read( "ground", Config::Vegetation::TREE_MAX_GROUND_BLEND_HEIGHT );
+    settings._moss         = read( "moss", 1.f );
+    return settings;
+}
+
+inline TreeMossSettings ReadTreeMoss( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node moss = vegetationNode.child( "treeMoss" );
+
+    TreeMossSettings settings{};
+    settings._colourMap  = string{ moss.text() };
+    settings._surfaceMap = string{ moss.attribute( "surface" ).value_or( "" ) };
+    settings._tileSize   = ClampVegetationTuning( "tile",                                                                       //name
+                                                  ReadVegetationTuning( moss.attribute( "tile" ), "tile", settings._tileSize ), //value
+                                                  settings._tileSize,                                                           //fallback
+                                                  Config::Vegetation::TREE_MIN_MOSS_TILE_SIZE,                                  //minValue
+                                                  F32_MAX,                                                                      //maxValue
+                                                  source );                                                                     //source
+    return settings;
+}
+
 inline TreeWindSettings ReadTreeWind( const XML::Node& vegetationNode, const std::string_view source )
 {
     const XML::Node wind = vegetationNode.child( "treeWind" );
@@ -247,9 +281,12 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                             descriptor.treeScales[i],
                             descriptor.treeDensities[i],
                             descriptor.treeDrawDistances[i],
-                            descriptor.treeSways[i]
+                            descriptor.treeSways[i],
+                            descriptor.treeSurfaces[i]._groundHeight,
+                            descriptor.treeSurfaces[i]._moss
         );
     }
+    Util::Hash_combine( hash, descriptor.treeMoss._colourMap, descriptor.treeMoss._surfaceMap, descriptor.treeMoss._tileSize );
 
     HashVegetationWind( hash, descriptor.grassWind, descriptor.treeWind );
     Util::Hash_combine( hash,

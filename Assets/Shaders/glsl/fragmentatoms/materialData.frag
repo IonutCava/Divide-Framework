@@ -120,6 +120,15 @@ float getTransmission(in NodeMaterialData matData) {
 #include "bumpMapping.frag"
 #endif //COMPUTE_TBN
 
+#if defined(ENABLE_ANCHORED_POSITION)
+#include "groundedSurface.frag"
+#else //ENABLE_ANCHORED_POSITION
+#define groundedAlbedo(ALBEDO) ALBEDO
+#define groundedRoughness(ROUGHNESS) ROUGHNESS
+#define groundedNormalWV(NORMAL) NORMAL
+#define groundedSheen() 1.f
+#endif //ENABLE_ANCHORED_POSITION
+
 #if !defined(NO_SSAO)
 DESCRIPTOR_SET_RESOURCE(PER_PASS, SSAO_SAMPLE) uniform sampler2D texSSAO;
 #endif //NO_SSAO
@@ -322,7 +331,7 @@ float getRoughness(in NodeMaterialData matData, in vec2 uv, in float normalVaria
 #else  //SHADING_MODE_PBR_SG
     vec3 OMR = dvd_OMR(matData);
     getTextureOMR(dvd_UsePackedOMR(matData), vec3(uv, 0), dvd_TexOperationsB(matData).xyz, OMR.rgb);
-    roughness = OMR.b;
+    roughness = groundedRoughness(OMR.b);
 #endif //SHADING_MODE_PBR_SG
     roughness = mix(roughness, 1.f, normalVariation);
 
@@ -354,7 +363,7 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
 #if defined(SHADING_MODE_PBR_SG)
     float roughness = SpecularGlossinessRoughness( matData, material._specular );
 #else //SHADING_MODE_PBR_SG
-    float roughness = OMR.b;
+    float roughness = groundedRoughness( OMR.b );
 #endif //SHADING_MODE_PBR_SG
 #if defined( SHADE_RELIEF_NORMALS )
     roughness = mix( roughness, 1.f, g_reliefNormalVariation );
@@ -400,6 +409,8 @@ PBRMaterial initMaterialProperties(in NodeMaterialData matData, in vec3 albedo, 
     material._diffuseColour = mix(albedoIn * (1.f - dielectricSpecularMax), black, material._metallic);
     material._F0 = mix(dielectricSpecular, albedoIn, material._metallic);
     material._F90 = mix(dielectricSpecularFactor, 1.f, material._metallic);
+    material._F0 *= groundedSheen();
+    material._F90 *= groundedSheen();
 #endif //SHADING_MODE_PBR_SG
 
     return material;
@@ -439,6 +450,7 @@ vec4 getTextureColour(in NodeMaterialData data, in vec3 uv) {
 #if defined(ENABLE_VERTEX_TINT)
     colour.rgb *= VAR._vertexTint;
 #endif //ENABLE_VERTEX_TINT
+    colour.rgb = groundedAlbedo(colour.rgb);
 
     return colour;
 }
@@ -537,7 +549,7 @@ vec3 getNormalWV(in NodeMaterialData data, in vec3 uv, out float normalVariation
 #elif defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
     return normalize(normalWV) * (2.f * float(gl_FrontFacing) - 1.f);
 #else
-    return normalize(normalWV) * (dvd_IsDoubleSided(data) ? (2.f * float(gl_FrontFacing) - 1.f) : 1.f);
+    return groundedNormalWV(normalize(normalWV) * (dvd_IsDoubleSided(data) ? (2.f * float(gl_FrontFacing) - 1.f) : 1.f));
 #endif
 #endif
 }

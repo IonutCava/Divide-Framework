@@ -379,6 +379,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
                                 Environment/Vegetation/Headers/VegetationPlacement.h
                                 Environment/Vegetation/Headers/VegetationPlacementRules.h
                                 Environment/Vegetation/Headers/VegetationTreePlacement.h
+                                Environment/Vegetation/Headers/VegetationSurface.h
                                 Environment/Vegetation/Headers/VegetationWind.h
                                 Environment/Water/Headers/Water.h
 )

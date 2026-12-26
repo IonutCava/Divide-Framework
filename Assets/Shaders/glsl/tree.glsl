@@ -172,6 +172,17 @@ void bendNormalToCanopy(in vec3 vertex, in float cullRadius, in float treeHeight
 }
 #endif //TREE_CANOPY_LEAVES && !SHADOW_PASS
 
+// In metres. Expects dvd_Vertex turned but not yet scaled.
+float heightAboveGround(in VegetationData data, in float scale)
+{
+    if (data.data.w > 0.f) {
+        return dvd_Vertex.y * scale;
+    }
+    // Solids are modelled upright
+    const vec3 up = rotate_vertex_position(vec3(0.f, 1.f, 0.f), data.orientationQuad);
+    return (dot(dvd_Vertex.xyz, up) + data.data.w) * scale;
+}
+
 void main(void){
 
     const NodeTransformData nodeData = fetchInputData();
@@ -200,9 +211,7 @@ void main(void){
 #if defined(ENABLE_VERTEX_OCCLUSION)
     // Taken where the leaf grows: before the scale that hides a culled instance and before the wind carries it off.
     if (isSolid) {
-        // Solids are modelled upright
-        const vec3 up = rotate_vertex_position(vec3(0.f, 1.f, 0.f), data.orientationQuad);
-        VAR._vertexOcclusion = GROUND_CONTACT_OPENNESS((dot(dvd_Vertex.xyz, up) + data.data.w) * scale);
+        VAR._vertexOcclusion = GROUND_CONTACT_OPENNESS(heightAboveGround(data, scale));
     } else {
         VAR._vertexOcclusion = treeCanopyVisibility(dvd_Vertex.xyz, data.data.y, data.data.w);
     }
@@ -211,6 +220,9 @@ void main(void){
 #if defined(ENABLE_VERTEX_TINT)
     VAR._vertexTint = instanceTint(dvd_Vertex.xyz, data.positionAndScale.xyz, data.data.w, isSolid);
 #endif //ENABLE_VERTEX_TINT
+#if defined(ENABLE_ANCHORED_POSITION)
+    VAR._anchoredPosition = vec4( dvd_Vertex.xyz * scale + data.positionAndScale.xyz, heightAboveGround( data, scale ) );
+#endif //ENABLE_ANCHORED_POSITION
 #if defined(ENABLE_VERTEX_TRANSMISSION)
     VAR._vertexTransmission = isSolid ? 0.f : treeLeafTransmission(dvd_Vertex.xyz, data.data.y, data.data.w);
 #endif //ENABLE_VERTEX_TRANSMISSION
