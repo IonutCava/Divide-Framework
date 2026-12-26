@@ -619,6 +619,14 @@ namespace
                     }
                     pushedPass = false;
                 } break;
+                case CommandType::BEGIN_ASYNC_COMPUTE:
+                case CommandType::WAIT_ASYNC_COMPUTE:
+                {
+                    if ( pushedPass )
+                    {
+                        return { ErrorType::MISSING_END_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->type())] };
+                    }
+                } break;
                 case CommandType::BEGIN_GPU_QUERY:
                 {
                     if ( pushedQuery )
