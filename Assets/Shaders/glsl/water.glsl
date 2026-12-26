@@ -109,11 +109,13 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
 
     const uint probeID = dvd_ProbeIndex(data);
     vec3 irradiance = dvd_AmbientColour.rgb;
-    if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
+    const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
+    if ( probeID != SKY_LIGHT_LAYER_IDX || getWorldAO( positionDx, positionDy ) >= 1.f )
     {
-        const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         irradiance = textureLod(texEnvIrradiance, vec4(normalW, float(probeID)), 0.f).rgb;
     }
+    const vec4 volumeLight = getVolumeLight( VAR._vertexW.xyz, normalW );
+    irradiance = irradiance * volumeLight.a + volumeLight.rgb;
 
     const vec3 indirect = irradiance * material._diffuseColour;
     return min(getLightContribution(material, normalWV, viewWV, dvd_ReceivesShadows(data), positionDx, positionDy, indirect), vec3(MAX_LIT_RADIANCE));

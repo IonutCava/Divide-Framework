@@ -195,6 +195,10 @@ struct Configuration final : XML::IXMLSerializable {
             U8 parallaxQuality = 2u;
             bool enabled = true;
         } decals = {};
+        struct GlobalIllumination
+        {
+            U8 quality = 3u; ///< 0 = off, 1 = low, 2 = medium, 3 = high. Applies after a restart
+        } globalIllumination = {};
         bool enableFog = true;
         F32 fogDensity = 0.01f;
         F32 fogScatter = 0.01f;

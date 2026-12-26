@@ -12,6 +12,7 @@
 #include "lightingDefaults.vert"
 #include "vegetationWind.cmn"
 #include "vegetationCameraPush.cmn"
+#include "giVertex.cmn"
 
 VegetationData GrassData(in uint instanceID) {
     return grassData[dvd_InstanceDataOffset + instanceID];
@@ -83,6 +84,9 @@ void main() {
 
     VAR._vertexWV = dvd_ViewMatrix * VAR._vertexW;
     computeLightVectors(QuaternionDot(bendRotation, data.orientationQuad), vec3(scale));
+#if defined(GI_LIT_PER_VERTEX)
+    computeVertexGI(VAR._vertexW.xyz, VAR._normalWV);
+#endif //GI_LIT_PER_VERTEX
 
     const vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;
     gl_Position = clipPosition;

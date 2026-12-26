@@ -1,0 +1,28 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#ifndef _GI_CAPTURE_CMN_
+#define _GI_CAPTURE_CMN_
+
+// Fixed capture directions. A probe first looks around with 3x3 texels per face, then again with GI_FINE x GI_FINE.
+const int GI_COARSE = 3;
+
+// The sky light table at the start of the probe buffer: one colour per direction, coarse first
+const int GI_SKY_FINE = 6 * GI_COARSE * GI_COARSE;
+const int GI_SKY_ELEMENTS = GI_SKY_FINE + 6 * GI_FINE * GI_FINE;
+
+vec3 faceVector(in int face, in vec2 uv)
+{
+    const vec3 v = vec3(uv, (face & 1) == 0 ? 1.f : -1.f);
+    return face < 2 ? v.zxy : face < 4 ? v.yzx : v;
+}
+
+vec2 faceUV(in ivec2 texel, in int width)
+{
+    return (vec2(texel) + .5f) * (2.f / float(width)) - 1.f;
+}
+
+vec2 faceUV(in int t, in int width)
+{
+    return faceUV(ivec2(t % width, t / width), width);
+}
+
+#endif //_GI_CAPTURE_CMN_

@@ -71,6 +71,7 @@ Pipeline* SceneEnvironmentProbePool::s_pipelineCalcPrefiltered = nullptr;
 Pipeline* SceneEnvironmentProbePool::s_pipelineCalcIrradiance = nullptr;
 bool SceneEnvironmentProbePool::s_debuggingSkyLight = false;
 bool SceneEnvironmentProbePool::s_skyLightNeedsRefresh = true;
+U32 SceneEnvironmentProbePool::s_skyLightRevision = 0u;
 bool SceneEnvironmentProbePool::s_skyLightStale = false;
 bool SceneEnvironmentProbePool::s_lutTextureDirty = true;
 
@@ -1143,6 +1144,7 @@ void SceneEnvironmentProbePool::redrawIfContentRevised() noexcept
             {
                 skyFilterFinished = true;
                 skyFilterRetried  = s_filters.pending( sky );
+                s_skyLightRevision += skyFilterRetried ? 0u : 1u;
             }
         }
     }
@@ -1215,6 +1217,11 @@ bool SceneEnvironmentProbePool::DebuggingSkyLight() noexcept
 void SceneEnvironmentProbePool::DebuggingSkyLight(const bool state) noexcept
 {
     s_debuggingSkyLight = state;
+}
+
+U32 SceneEnvironmentProbePool::SkyLightRevision() noexcept
+{
+    return s_skyLightRevision;
 }
 
 bool SceneEnvironmentProbePool::SkyLightNeedsRefresh() noexcept

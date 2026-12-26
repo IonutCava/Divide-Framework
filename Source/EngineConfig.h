@@ -320,6 +320,8 @@ namespace Decals
 
 namespace LightingVolumes
 {
+    /// Volumes one frame can light with. The smaller one wins where they overlap.
+    constexpr U32 MAX_ACTIVE_VOLUMES = 8u;
     /// A larger box gets wider probe spacing instead
     constexpr U32 MAX_PROBES_PER_VOLUME = 16384u;
     /// Bounds of each axis of an authored box in metres, before the node's scale
@@ -335,8 +337,12 @@ namespace LightingVolumes
     constexpr U32 MAX_TRIANGLES_PER_VOLUME = 32'704u;
     /// Small lights kept per volume. Every probe update visits all of them
     constexpr U32 MAX_EMITTERS_PER_VOLUME = 256u;
+    /// All volumes together. Farther ones wait. 600 elements of 16 bytes each, so this takes about 315 MB
+    constexpr U32 MAX_PROBES = 32768u;
     /// Directions a probe looks in along each edge of a cube face
     constexpr U32 CAPTURE_WIDTH = 14u;
+    /// Frames of probe update results kept for the CPU. A power of two
+    constexpr U32 FEEDBACK_RECORDS = 8u;
 } // namespace LightingVolumes
 
 namespace Navigation

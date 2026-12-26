@@ -1,0 +1,25 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#ifndef _GI_VERTEX_CMN_
+#define _GI_VERTEX_CMN_
+
+// Dense, thin geometry that opts in with GI_VERTEX_RECEIVER looks diffuse GI up once per vertex, for both of its sides,
+// and interpolates it. Probes are much farther apart than the vertices, so its pixels gain nothing from their own lookup.
+#if defined(GI_ENABLED) && defined(GI_VERTEX_RECEIVER) && defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(SHADOW_PASS)
+#define GI_LIT_PER_VERTEX
+#if defined(VERT_SHADER)
+layout(location = ATTRIB_FREE_START + 3) out vec3 _giFront;
+layout(location = ATTRIB_FREE_START + 4) out vec3 _giBack;
+
+#include "giVolumes.cmn"
+
+void computeVertexGI(in vec3 positionW, in vec3 normalWV)
+{
+    giDiffuseSides(positionW, normalize(mat3(dvd_InverseViewMatrix) * normalWV), true, _giFront, _giBack);
+}
+#elif defined(FRAG_SHADER)
+layout(location = ATTRIB_FREE_START + 3) in vec3 _giFront;
+layout(location = ATTRIB_FREE_START + 4) in vec3 _giBack;
+#endif
+#endif
+
+#endif //_GI_VERTEX_CMN_

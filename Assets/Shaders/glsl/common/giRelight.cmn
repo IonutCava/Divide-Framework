@@ -1,0 +1,453 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#ifndef _GI_RELIGHT_CMN_
+#define _GI_RELIGHT_CMN_
+
+// The relight phase of giVolume.glsl. A probe averages its directions over several steps, because a few per step are
+// enough for light that barely changes. It blends towards complete sets only, so that steady light stays still.
+
+// Smoothed steps a probe remembers
+const uint GI_AGE_LIMIT = 31u;
+// Steps between updates once the lights have been still for a while
+const int GI_IDLE_PERIOD = 4;
+const uint GI_IDLE_AFTER = 240u;
+// The summed cosine weight of all directions of a coarse capture
+const float GI_LOBE_WEIGHT_COARSE = 6.8111832f;
+
+uint probeAge(in uvec4 z)
+{
+    return bitfieldExtract(z.w, 16, 8);
+}
+
+// Half the patch of surface that one captured texel covers, along each axis of the texel, and the sides where it goes on
+vec3 patchU = vec3(0.f), patchV = vec3(0.f);
+uint patchSides = 0u;
+
+vec3 patchStep(in vec3 h, in vec3 normal, in int face, in vec2 uv, in vec2 to)
+{
+    const vec3 v = faceVector(face, uv + to);
+    const float slope = dot(v, normal), limit = .5f * length(h);
+    if (abs(slope) < 1e-3f)
+    {
+        return vec3(0.f);
+    }
+    const vec3 d = v * (dot(h, normal) / slope) - h;
+    return d * min(1.f, limit / max(length(d), 1e-4f));
+}
+
+// The lit share of the patch. A single test would miss or overstate a small patch of sun.
+float patchSun(in vec3 p, in mat3 basis)
+{
+    float lit = 0.f;
+    for (int k = 0; k < 9; ++k)
+    {
+        int u = k % 3 - 1, v = k / 3 - 1;
+        // Beyond the end of a surface the test would reach the far side of a wall.
+        if (u != 0 && (patchSides & (u < 0 ? 1u : 2u)) == 0u) u = 0;
+        if (v != 0 && (patchSides & (v < 0 ? 4u : 8u)) == 0u) v = 0;
+        lit += sunVisibility(p + patchU * (float(u) * .667f) + patchV * (float(v) * .667f), basis);
+    }
+    return lit / 9.f;
+}
+
+// Direct light on a surface from one lamp, before visibility
+float lampLight(in Light l, in vec3 normal, in vec3 dir, in float range)
+{
+    const vec3 axis = mat3(PushData0) * l._directionWV.xyz;
+    if (l._TYPE != LIGHT_OMNIDIRECTIONAL || l._colour.w <= 0.f)
+    {
+        return max(0.f, dot(normal, dir)) * (l._TYPE == LIGHT_SPOT ? spotAttenuation(l, range, dot(-dir, normalize(axis)))
+                                                                   : pointAttenuation(range, l._positionWV.w));
+    }
+    // A rectangle. Match the direct light's quadrature, with one visibility test at its centre.
+    const float height = -dot(axis, dir) * range;
+    if (height <= 1e-5f || range >= l._positionWV.w)
+    {
+        return 0.f;
+    }
+    vec3 halfU, halfV;
+    rectangleAxes(l, halfU, halfV);
+    const mat3 worldToView = transpose(mat3(PushData0));
+    const vec3 centre = worldToView * (dir * range);
+    const vec3 n = worldToView * normal;
+    const vec4 angles = rectangleAngles(l, centre, halfU, halfV, height);
+    float light = 0.f;
+    for (int i = 0; i < 4; ++i)
+    {
+        const vec2 quadrant = vec2(i % 2, i / 2) - .5f;
+        light += angles[i] * max(0.f, dot(n, normalize(centre + quadrant.x * halfU + quadrant.y * halfV)));
+    }
+    const float rangeSq = Squared(l._positionWV.w);
+    return light * (1.f - smoothstep(.64f * rangeSq, rangeSq, range * range));
+}
+
+// The light that arrives at one side of a captured surface
+vec3 arrivingLight(in vec3 hit, in vec3 normal, in int previous, in bool history)
+{
+    const vec3 p = hit + normal * .018f;
+    vec3 incident = vec3(0.f);
+    if (DIRECTIONAL_LIGHT_COUNT > 0u)
+    {
+        const Light sun = dvd_LightSource[0];
+        const vec3 axis = normalize(mat3(PushData0) * sun._directionWV.xyz);
+        const float ndl = max(0.f, dot(normal, -axis));
+        if (ndl > 0.f)
+        {
+            incident += sun._colour.rgb * (ndl * INV_M_PI) * patchSun(p, sunBasis(axis));
+        }
+    }
+    const int lamps = lightCount() - int(DIRECTIONAL_LIGHT_COUNT);
+    for (int k = 0; k < lamps; ++k)
+    {
+        const Light l = giLight(k + int(DIRECTIONAL_LIGHT_COUNT));
+        const vec3 delta = lampPosition(l) - p;
+        const float range = max(.001f, length(delta));
+        const float light = lampLight(l, normal, delta / range, range);
+        if (light > 0.f)
+        {
+            incident += l._colour.rgb * (light * INV_M_PI) * lampVisibility(-delta, k);
+        }
+    }
+    // The light the probes held before supplies every further bounce.
+    return history ? incident + giVolumeLight(giVolumeIndex, previous, hit, normal) : incident;
+}
+
+// How much of an emitter the probe sees, from the four captured texels around its direction
+float emitterVisibility(in int base, in int width, in vec3 delta)
+{
+    const vec3 size = abs(delta);
+    const float depth = max(size.x, max(size.y, size.z));
+    const int axis = size.x == depth ? 0 : size.y == depth ? 1 : 2;
+    const int face = 2 * axis + (delta[axis] < 0.f ? 1 : 0);
+    const vec2 uv = (axis == 0 ? delta.yz : axis == 1 ? delta.zx : delta.xy) / depth;
+    const vec2 texel = clamp((uv * .5f + .5f) * float(width) - .5f, vec2(0.f), vec2(float(width) - 1.f));
+    const ivec2 low = min(ivec2(texel), ivec2(width - 2));
+    const vec2 f = texel - vec2(low);
+    float open = 0.f;
+    for (int k = 0; k < 4; ++k)
+    {
+        const ivec2 t = low + ivec2(k & 1, k >> 1);
+        const vec2 w = mix(1.f - f, f, vec2(k & 1, k >> 1));
+        const uvec2 data = captured(base, face * width * width + t.x + width * t.y);
+        const float hit = float(data.x >> 16u) / 1023.f;
+        bool blocked = false;
+        // An emitter does not hide itself.
+        if (data.x != 0u && hit < depth - .1f && giCapturedEmission(int(data.x & 65535u)))
+        {
+            // Only a surface with the emitter behind it is in the way, not one that runs towards it.
+            blocked = dot(delta - faceVector(face, faceUV(t, width)) * hit, normalize(unpackSnorm4x8(data.y).xyz)) < -.05f;
+        }
+        open += blocked ? 0.f : w.x * w.y;
+    }
+    return open;
+}
+
+// Direct light of the small glowing surfaces, as cosine-weighted mean radiance per lobe
+void giEmitterLight(in vec3 p, in int base, in int width, inout mat3 positive, inout mat3 negative)
+{
+    const int end = int(field[0]) - 1;
+    const int count = int(field[end]);
+    for (int j = 0; j < count; ++j)
+    {
+        const int i = end - GI_EMITTER_WORDS * (j + 1);
+        const vec4 sphere = uintBitsToFloat(uvec4(field[i], field[i + 1], field[i + 2], field[i + 3]));
+        const vec4 shape = uintBitsToFloat(uvec4(field[i + 4], field[i + 5], field[i + 6], field[i + 7]));
+        const vec3 delta = sphere.xyz - p;
+        const float square = dot(delta, delta);
+        const vec3 dir = delta * inversesqrt(max(square, 1e-6f));
+        // Projected area towards the probe over the area of a sphere's cross-section at that distance
+        const float area = max(0.f, shape.w - dot(shape.xyz, dir));
+        const float share = area / (M_PI * (square + .5f * sphere.w * sphere.w) + area);
+        if (square < 1e-6f || share < 1e-5f)
+        {
+            continue;
+        }
+        vec3 light = giEmission(int(field[i + 8])) * share;
+        if (max(light.r, max(light.g, light.b)) < 2e-4f)
+        {
+            continue;
+        }
+        light *= emitterVisibility(base, width, delta);
+        positive += outerProduct(light, max(dir, vec3(0.f)));
+        negative += outerProduct(light, max(-dir, vec3(0.f)));
+    }
+}
+
+// The lamps' reach at a probe. A large change drops the probe's long memory.
+float lampSignal(in vec3 p)
+{
+    float power = 0.f;
+    const int count = lightCount();
+    for (int j = int(DIRECTIONAL_LIGHT_COUNT); j < count; ++j)
+    {
+        const Light l = giLight(j);
+        const float reach = distance(p, lampPosition(l)) / max(l._positionWV.w + giSpacing, .001f);
+        power += max(l._colour.r, max(l._colour.g, l._colour.b)) * (1.f - smoothstep(0.f, 1.f, reach));
+    }
+    return power / (1.f + power);
+}
+
+// The lowest bits of a probe's share mask. It holds 56: 32 in one word and 24 above the pending count in another.
+uvec2 shareBits(in int count)
+{
+    return uvec2(count < 32 ? (1u << count) - 1u : ~0u, count > 32 ? (1u << (count - 32)) - 1u : 0u);
+}
+
+// Tells the CPU how much capture work this step wanted and did.
+void publishPlan()
+{
+    if ((GI_OPTIONS & GI_CAPTURING) == 0u || gl_GlobalInvocationID.x != 0u)
+    {
+        return;
+    }
+    uint firstLooks = 0u;
+    for (int b = 0; b < GI_RINGS; ++b)
+    {
+        firstLooks += planCount(b);
+    }
+    giFeedback[GI_UPDATE & (GI_FEEDBACK_RECORDS - 1u)] = uvec4(GI_UPDATE, firstLooks - planCount(GI_PLAN_FIRST_LOOKS), planCount(GI_PLAN_GRANTED), planCount(GI_PLAN_WANTED));
+}
+
+void relightProbe()
+{
+    publishPlan();
+    const int probe = int(gl_GlobalInvocationID.x);
+    if (probe >= giProbeCount)
+    {
+        return;
+    }
+    const int current = GI_HISTORY + (GI_STEP & 1) * 3 * giProbeCount;
+    const int previous = GI_HISTORY + (1 - (GI_STEP & 1)) * 3 * giProbeCount;
+
+    // Track the sun in world space, so that camera motion alone does not look like a moving sun.
+    vec4 sun = vec4(0.f);
+    if (DIRECTIONAL_LIGHT_COUNT > 0u)
+    {
+        sun = vec4(mat3(PushData0) * dvd_LightSource[0]._directionWV.xyz, length(dvd_LightSource[0]._colour.rgb));
+    }
+    const vec4 lastSun = GI_STEP > 0 ? uintBitsToFloat(giProbes[GI_SUN_RECORDS + 1 - (GI_STEP & 1)]) : sun;
+    const bool movingSun = distance(sun.xyz, lastSun.xyz) > .001f || abs(sun.w - lastSun.w) > .01f;
+    if (probe == 0)
+    {
+        giProbes[GI_SUN_RECORDS + (GI_STEP & 1)] = floatBitsToUint(sun);
+    }
+
+    const ivec3 cell = probeCell(probe);
+    const uint key = giKey(cell);
+    const int dst = current + 3 * probe;
+    const int src = previous + 3 * probe;
+    const int base = captureBase(probe);
+    const uvec4 header = giProbes[base];
+    const bool valid = GI_STEP > 0 && giProbes[src].w == key;
+    if (header.w != captureKey(cell))
+    {
+        // The surfaces it saw are gone. Hold the light until it has looked again.
+        for (int a = 0; a < 3; ++a)
+        {
+            giProbes[dst + a] = valid ? giProbes[src + a] : uvec4(0u, 0u, 0u, 1u);
+        }
+        return;
+    }
+    if (header.z == 2u)
+    {
+        giProbes[dst] = uvec4(0u);
+        return;
+    }
+
+    const int width = (header.x & 255u) == uint(GI_FINE) ? GI_FINE : GI_COARSE;
+    const vec3 p = giPlace(giVolumeIndex, cell) + giOffset(header.x, giSpacing);
+    float signal = lampSignal(p);
+    const float previousSignal = valid ? unpackUnorm4x8(giProbes[src + 2].w).w : signal;
+    const bool relight = abs(previousSignal - signal) > .03f;
+    // Slow motion accumulates against the last response.
+    if (!relight)
+    {
+        signal = previousSignal;
+    }
+    const bool refined = header.z != 0u && header.y == uint(GI_STEP);
+    const int period = uint(GI_STEP) - giProbes[GI_LIGHT_CHANGE].x > GI_IDLE_AFTER ? GI_IDLE_PERIOD : 1;
+    if (valid && !relight && !refined && period > 1 && (probe + GI_STEP) % period != 0)
+    {
+        for (int a = 0; a < 3; ++a)
+        {
+            giProbes[dst + a] = giProbes[src + a];
+        }
+        return;
+    }
+
+    // Split the directions into equal shares and look at one per step, in a scattered order.
+    const int area = width * width;
+    const int texels = 6 * area;
+    const int budget = GI_RAYS * area / (GI_COARSE * GI_COARSE);
+    const int shares = (texels + budget - 1) / budget;
+    const int share = (GI_STEP / period + int(key % uint(shares))) % shares;
+    // A new coarse probe looks at everything at once. That is less work than one share of a fine probe.
+    const bool entire = !valid && width == GI_COARSE;
+    const int start = entire ? 0 : share * texels / shares;
+    const int rays = entire ? texels : (share + 1) * texels / shares - start;
+
+    mat3 positive = mat3(0.f), negative = mat3(0.f);
+    vec3 positiveWeight = vec3(0.f), negativeWeight = vec3(0.f);
+    for (int k = 0; k < rays; ++k)
+    {
+        const int pixel = ((start + k) * (width == GI_FINE ? 113 : 23)) % texels;
+        const int face = pixel / area;
+        const vec2 uv = faceUV(pixel % area, width);
+        const vec3 v = faceVector(face, uv);
+        const float inv = inversesqrt(dot(v, v));
+        const vec3 r = v * inv;
+        // Correct for the solid angles that centre and corner texels cover.
+        const float omega = inv * inv * inv;
+        const uvec2 data = captured(base, pixel);
+        vec3 light = vec3(0.f);
+        if (data.x != 0u)
+        {
+            const int surface = int(data.x & 65535u);
+            const vec3 h = p + v * (float(data.x >> 16u) / 1023.f);
+            const vec3 normal = normalize(unpackSnorm4x8(data.y).xyz);
+            patchSides = data.y >> 24u;
+            patchU = patchStep(h - p, normal, face, uv, vec2(1.f / float(width), 0.f));
+            patchV = patchStep(h - p, normal, face, uv, vec2(0.f, 1.f / float(width)));
+            light = arrivingLight(h, normal, previous, GI_STEP > 0) * giAlbedo(surface);
+            if (giCapturedEmission(surface))
+            {
+                light += giEmission(surface);
+            }
+        }
+        else
+        {
+            light = uintBitsToFloat(giProbes[(width == GI_FINE ? GI_SKY_FINE : 0) + pixel].rgb);
+        }
+        const vec3 towards = max(r, vec3(0.f)) * omega, away = max(-r, vec3(0.f)) * omega;
+        positive += outerProduct(light, towards);
+        negative += outerProduct(light, away);
+        positiveWeight += towards;
+        negativeWeight += away;
+    }
+
+    // The set being gathered, then the last complete one
+    const int gathered = GI_CYCLES + 6 * probe;
+    const uvec4 set[3] = uvec4[3](giProbes[gathered], giProbes[gathered + 1], giProbes[gathered + 2]);
+    const bool keep = valid && !refined && set[0].w == key;
+    // Zero before the first complete set. Above one, the light changed and the history stays short for that many sets.
+    uint pending = keep ? set[2].w & 255u : 0u;
+    const bool settled = pending != 0u;
+    uvec2 mask = keep ? uvec2(set[1].w, set[2].w >> 8u) : uvec2(0u);
+    const uvec2 shareBit = shareBits(share + 1) ^ shareBits(share);
+    const float whole = width == GI_FINE ? GI_LOBE_WEIGHT_FINE : GI_LOBE_WEIGHT_COARSE;
+    const bool fresh = (mask & shareBit) == uvec2(0u);
+    mat3 setPositive = mat3(0.f), setNegative = mat3(0.f), oldPositive = mat3(0.f), oldNegative = mat3(0.f);
+    for (int a = 0; a < 3; ++a)
+    {
+        if (mask != uvec2(0u))
+        {
+            setPositive[a] = giFace(set[a], true);
+            setNegative[a] = giFace(set[a], false);
+        }
+        if (fresh)
+        {
+            setPositive[a] += positive[a] / whole;
+            setNegative[a] += negative[a] / whole;
+        }
+        if (valid)
+        {
+            const uvec4 data = giProbes[src + a];
+            oldPositive[a] = giFace(data, true);
+            oldNegative[a] = giFace(data, false);
+        }
+    }
+    const uvec2 allShares = shareBits(shares);
+    mask |= entire ? allShares : shareBit;
+    const bool full = mask == allShares;
+    if (full)
+    {
+        pending = max(pending, 2u) - 1u;
+        if (settled)
+        {
+            // Measure against the smoothed light too, or a dark probe beside bright ones never settles.
+            vec3 change = vec3(0.f), light = vec3(0.f);
+            for (int a = 0; a < 3; ++a)
+            {
+                const uvec4 last = giProbes[gathered + 3 + a];
+                const vec3 lastPositive = giFace(last, true), lastNegative = giFace(last, false);
+                change = max(change, max(abs(setPositive[a] - lastPositive), abs(setNegative[a] - lastNegative)));
+                light = max(light, max(max(setPositive[a], lastPositive), max(setNegative[a], lastNegative)));
+                light = max(light, max(oldPositive[a], oldNegative[a]));
+            }
+            // This set may mix old and new light. Wait for a clean one and one more to blend towards it.
+            if (max(change.r, max(change.g, change.b)) > .1f * max(light.r, max(light.g, light.b)))
+            {
+                pending = 3u;
+            }
+        }
+    }
+    if (full)
+    {
+        mask = uvec2(0u);
+    }
+    const uint state[3] = uint[3](key, mask.x, mask.y << 8u | pending);
+    for (int a = 0; a < 3; ++a)
+    {
+        if (full)
+        {
+            giProbes[gathered + 3 + a] = packAxis(setPositive[a], setNegative[a], 0u);
+        }
+        giProbes[gathered + a] = packAxis(setPositive[a], setNegative[a], state[a]);
+    }
+
+    // The light to blend towards: the complete set, or this step's share until there is one
+    if (full)
+    {
+        positive = setPositive;
+        negative = setNegative;
+    }
+    else if (settled)
+    {
+        for (int a = 0; a < 3; ++a)
+        {
+            const uvec4 last = giProbes[gathered + 3 + a];
+            positive[a] = giFace(last, true);
+            negative[a] = giFace(last, false);
+        }
+    }
+    else
+    {
+        // A share can miss a whole side. Preserve what is known of it.
+        for (int a = 0; a < 3; ++a)
+        {
+            positive[a] = positiveWeight[a] > .001f ? positive[a] / positiveWeight[a] : oldPositive[a];
+            negative[a] = negativeWeight[a] > .001f ? negative[a] / negativeWeight[a] : oldNegative[a];
+        }
+    }
+
+    const bool changing = movingSun || (GI_OPTIONS & GI_NEW_SKY) != 0u;
+    uint age = valid ? min(changing ? uint(max(2, 8 / period)) : GI_AGE_LIMIT, 1u + probeAge(giProbes[src + 2])) : 1u;
+    if (relight || pending > 1u)
+    {
+        age = min(age, 3u);
+    }
+    // One share of a finer view is a poor guess. Keep the finished coarse light until the first complete set, then fade.
+    const bool held = valid && !full && !settled && probeAge(giProbes[src + 2]) >= min(uint(shares), GI_AGE_LIMIT);
+    if (full && !settled)
+    {
+        age = min(age, 4u);
+    }
+    if (held)
+    {
+        age = max(age, uint(shares));
+    }
+    const float rate = held ? 0.f : 1.f / float(age);
+
+    mat3 emitterPositive = mat3(0.f), emitterNegative = mat3(0.f);
+    giEmitterLight(p, base, width, emitterPositive, emitterNegative);
+    const uint metadata[3] = uint[3](key, 0u, uint(signal * 255.f + .5f) << 24u | age << 16u);
+    for (int a = 0; a < 3; ++a)
+    {
+        const vec3 newPositive = positive[a] + emitterPositive[a];
+        const vec3 newNegative = negative[a] + emitterNegative[a];
+        giProbes[dst + a] = packAxis(valid ? mix(oldPositive[a], newPositive, rate) : newPositive,
+                                     valid ? mix(oldNegative[a], newNegative, rate) : newNegative,
+                                     metadata[a]);
+    }
+}
+
+#endif //_GI_RELIGHT_CMN_

@@ -41,6 +41,10 @@ TEST_CASE( "Lighting volume fields round-trip through scene XML", "[lighting-vol
     LightingVolumeSettings::RegisterFields( component, settings, [&changes]() { ++changes; } );
 
     REQUIRE( settings.size( { 46.f, 23.f, 24.f } ) );
+    REQUIRE( settings.edgeFade( 3.f ) );
+    REQUIRE( settings.probeSpacing( 0.75f ) );
+    REQUIRE( settings.minimumLight( 0.25f ) );
+    REQUIRE( settings.globalIllumination( false ) );
     REQUIRE( settings.reflections( true ) );
     const LightingVolumeSettings authored = settings;
 
@@ -50,11 +54,11 @@ TEST_CASE( "Lighting volume fields round-trip through scene XML", "[lighting-vol
     settings = LightingVolumeSettings{};
     Attorney::EditorComponentTestAccess::Load( component, tree.root() );
     CHECK( settings == authored );
-    CHECK( changes == 2u );
+    CHECK( changes == 6u );
 
     // Loading the same values again changes nothing, so the light is not rebuilt
     Attorney::EditorComponentTestAccess::Load( component, tree.root() );
-    CHECK( changes == 2u );
+    CHECK( changes == 6u );
 }
 
 TEST_CASE( "Lighting volume settings reject values a box cannot use", "[lighting-volume]" )

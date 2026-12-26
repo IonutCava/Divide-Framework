@@ -2,6 +2,8 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/LightPool.h"
+#include "Rendering/GlobalIllumination/Headers/VolumeGI.h"
+#include "Rendering/Headers/Renderer.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
@@ -651,6 +653,7 @@ namespace Divide
                 temp._position.set( isDir ? VECTOR3_ZERO : (viewMatrix * float4( light->positionCache(), 1.0f )).xyz, light->range() );
                 temp._direction.set( isOmni ? VECTOR3_ZERO : (viewMatrix * float4( light->directionCache(), 0.0f )).xyz, isSpot ? std::cos( Angle::to_RADIANS( spot->coneCutoffAngle() ) ) : 0.f );
                 // The shadow slot (y) is assigned by the shadow pass, which may still be recording: see patchShadowIndices.
+                temp._options.w = light->castsShadows() ? 1 : 0;
                 temp._options.xyz = { typeIndex, -1,
                                       isSpot ? std::bit_cast<I32>( spot->coneSlantHeight() ) : 0 };
 
@@ -664,7 +667,7 @@ namespace Divide
                         temp._diffuse.set( tempColour * point.rectangle()._radiance, halfSize.x );
                         temp._direction.set( (viewMatrix * float4( point.emitterNormal(), 0.f )).xyz, halfSize.y );
                         temp._options.z = std::bit_cast<I32>( Util::PACK_HALF2x16( right.x, right.y ) );
-                        temp._options.w = std::bit_cast<I32>( right.z );
+                        temp._options.w |= std::bit_cast<I32>( right.z ) & ~1;
                     }
                 }
                 ++lightCount[typeIndex];
@@ -734,6 +737,7 @@ namespace Divide
             descriptor._ringBufferLength = (Config::MAX_FRAMES_IN_FLIGHT + 1u) * Config::MAX_LOCAL_PLAYER_COUNT;
             descriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
             descriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
+            descriptor._asyncCompute = stage == RenderStage::DISPLAY && _context.gfx().getRenderer().volumeGI().usesAsyncCompute();
             descriptor._elementCount = lightCapacity;
             descriptor._elementSize = sizeof( LightProperties );
             Util::StringFormatTo( descriptor._name, "LIGHT_DATA_{}_VIEW_{}", stageIndex, _usedViewLightData[stageIndex] - 1u );
@@ -750,6 +754,7 @@ namespace Divide
             descriptor._usageType = BufferUsageType::CONSTANT_BUFFER;
             descriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
             descriptor._elementCount = 1u;
+            descriptor._asyncCompute = stage == RenderStage::DISPLAY && _context.gfx().getRenderer().volumeGI().usesAsyncCompute();
             descriptor._elementSize = sizeof( SceneData );
             Util::StringFormatTo( descriptor._name, "LIGHT_SCENE_{}_VIEW_{}", stageIndex, _usedViewLightData[stageIndex] - 1u );
             view._sceneBuffer = _context.gfx().newShaderBuffer( descriptor );
@@ -761,11 +766,12 @@ namespace Divide
         const U32 totalLightCount = uploadLightList( stage, sortedLights, cameraSnapshot._viewMatrix, view );
 
         SceneData& crtData = view._scene;
+        const U32 volumeCount = _context.gfx().getRenderer().volumeGI().volumesForStage( stage, crtData._lightingVolumes );
         crtData._globalData.set(
             _activeLightCount[stageIndex][to_base( LightType::DIRECTIONAL )],
             _activeLightCount[stageIndex][to_base( LightType::POINT )],
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
-            0u );
+            volumeCount );
 
         crtData._ambientColour.rgb = SceneAmbientColour( view._lights, _lightingFrame );
 

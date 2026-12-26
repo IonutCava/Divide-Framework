@@ -134,6 +134,10 @@
 			<visibleCap>1024</visibleCap>
 			<parallaxQuality>2</parallaxQuality>
 		</decals>
+		<!-- Bounce light inside lighting volumes. quality: 0 off, 1 low, 2 medium, 3 high. Restart to apply. -->
+		<globalIllumination>
+			<quality>3</quality>
+		</globalIllumination>
 		<enableFog>true</enableFog>
 		<fogDensity>0.0700000003</fogDensity>
 		<fogScatter>0.00700000022</fogScatter>
