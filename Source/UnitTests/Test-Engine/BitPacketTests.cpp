@@ -18,6 +18,18 @@ namespace Divide
             COUNT
         };
 
+        enum FixedSwitch : U8
+        {
+            FIXED_OFF = 0u,
+            FIXED_ON
+        };
+
+        enum UnfixedSwitch
+        {
+            UNFIXED_OFF = 0,
+            UNFIXED_ON
+        };
+
         using Metres  = Wire::Fixed<-1024, 1024, 4096>;
         using Percent = Wire::Ranged<0, 100>;
 
@@ -212,6 +224,8 @@ namespace Divide
     static_assert( !Wire::WireType<Wire::Ranged<-1, 1>, U32> );
     static_assert( !Wire::WireType<Wire::Ranged<0, 2>, bool> );
     static_assert( !Wire::WireType<Wire::Raw<9>, Fruit> );
+    static_assert( Wire::WireType<Wire::Raw<2>, FixedSwitch> );
+    static_assert( !Wire::WireType<Wire::Raw<2>, UnfixedSwitch> );
     static_assert( !Wire::WireType<Wire::Raw<8>, F32> );
 
     static_assert( OffsetCode( 5u, 3, 100u ) == 8u );

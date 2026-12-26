@@ -57,8 +57,12 @@ namespace Divide::Networking
             using Type = std::underlying_type_t<Value>;
         };
 
+        /// An enum without a fixed underlying type cannot hold every value of that type
+        template<typename Value>
+        concept HasFixedType = !std::is_enum_v<Value> || requires { Value{ std::underlying_type_t<Value>{} }; };
+
         template<typename Value, I64 Min, I64 Max, typename Limits = std::numeric_limits<typename StorageOf<Value>::Type>>
-        concept HoldsRange = Limits::is_integer && static_cast<I64>( Limits::min() ) <= Min &&
+        concept HoldsRange = HasFixedType<Value> && Limits::is_integer && static_cast<I64>( Limits::min() ) <= Min &&
                              ( Max < 0 || static_cast<U64>( Limits::max() ) >= static_cast<U64>( Max ) );
 
         /// Whole numbers, enums and booleans from Min to Max, both included
