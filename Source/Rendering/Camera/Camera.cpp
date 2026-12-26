@@ -592,8 +592,7 @@ namespace Divide
 
     Angle::DEGREES_F Camera::getHorizontalFoV() const noexcept
     {
-        const Angle::RADIANS_F halfFoV = Angle::to_RADIANS( _data._fov ) * 0.5f;
-        return Angle::to_DEGREES(Angle::RADIANS_F(2.0f * std::atan( tan( halfFoV ) * _data._aspectRatio )));
+        return Angle::to_HorizontalFoV( _data._fov, to_D64( _data._aspectRatio ) );
     }
 
     void Camera::setRotation( const Angle::DEGREES_F yaw, const Angle::DEGREES_F pitch, const Angle::DEGREES_F roll ) noexcept
@@ -898,6 +897,12 @@ namespace Divide
         const float2 winSpace = (ndcSpace + 1.0f) * 0.5f * winSize;
 
         return winOffset + winSpace;
+    }
+
+    bool Camera::IsMirroredView( const mat4<F32>& viewMatrix ) noexcept
+    {
+        // mat4::det() is the determinant of the rotation and scale part
+        return viewMatrix.det() < 0.f;
     }
 
     mat4<F32> Camera::LookAt( const float3& eye, const float3& target, const float3& up ) noexcept
