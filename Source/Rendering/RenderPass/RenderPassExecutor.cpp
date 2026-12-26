@@ -47,7 +47,7 @@ namespace Divide
     namespace
     {
         // Use to partition parallel jobs
-        constexpr U32 g_nodesPerPrepareDrawPartition = 16u;
+        constexpr U32 g_nodesPerPrepareDrawPartition = 64u;
         U64 g_nodePreparationEpoch = 0u;
 
         const std::array<float4, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> HIGHLIGHT_COLOURS
@@ -1009,62 +1009,29 @@ namespace Divide
 
         const D64 interpFactor = GFXDevice::FrameInterpolationFactor();
 
-        TaskPool& pool = _context.context().taskPool( TaskPoolType::RENDERER );
-        TaskGroup updateTasks( pool );
         {
-            PROFILE_SCOPE( "buildDrawCommands - process nodes: Transforms", Profiler::Category::Scene );
+            PROFILE_SCOPE( "buildDrawCommands - process nodes: Transforms and materials", Profiler::Category::Scene );
 
+            TaskPool& pool = _context.context().taskPool( TaskPoolType::RENDERER );
             U32& nodeCount = *passData._lastNodeCount;
             nodeCount = 0u;
             for ( RenderBin::SortedQueue& queue : _sortedQueues )
             {
-                const U32 queueSize = to_U32( queue.size() );
-                if ( queueSize > g_nodesPerPrepareDrawPartition )
+                const ParallelForDescriptor descriptor
                 {
-                    const U32 midPoint = queueSize / 2;
-                    updateTasks.enqueue( [this, index, interpFactor, &queue, midPoint]( const Task& )
-                                        {
-                                            parseTransformRange( queue, 0u, midPoint, index, interpFactor );
-                                        } );
-                    updateTasks.enqueue( [this, index, interpFactor, &queue, midPoint, queueSize]( const Task& )
-                                        {
-                                            parseTransformRange(queue, midPoint, queueSize, index, interpFactor );
-                                        } );
-                }
-                else
+                    ._iterCount = to_U32( queue.size() ),
+                    ._partitionSize = Config::NODE_DATA_PARTITION_SIZE,
+                    ._priority = TaskPriority::DONT_CARE
+                };
+
+                Parallel_For( pool, descriptor, [this, index, interpFactor, &queue]( const U32 start, const U32 end )
                 {
-                    parseTransformRange(queue, 0u, queueSize, index, interpFactor );
-                }
-                nodeCount += queueSize;
+                    parseTransformRange( queue, start, end, index, interpFactor );
+                    parseMaterialRange( queue, start, end );
+                } );
+
+                nodeCount += descriptor._iterCount;
             }
-        }
-        {
-            PROFILE_SCOPE( "buildDrawCommands - process nodes: Materials", Profiler::Category::Scene );
-            for ( RenderBin::SortedQueue& queue : _sortedQueues )
-            {
-                const U32 queueSize = to_U32( queue.size() );
-                if ( queueSize > g_nodesPerPrepareDrawPartition )
-                {
-                    const U32 midPoint = queueSize / 2;
-                    updateTasks.enqueue( [this, &queue, midPoint]( const Task& )
-                                        {
-                                            parseMaterialRange( queue, 0u, midPoint );
-                                        } );
-                    updateTasks.enqueue( [this, &queue, midPoint, queueSize]( const Task& )
-                                        {
-                                            parseMaterialRange( queue, midPoint, queueSize );
-                                        } );
-                }
-                else
-                {
-                    parseMaterialRange( queue, 0u, queueSize );
-                }
-            }
-        }
-        if ( !updateTasks.empty() )
-        {
-            PROFILE_SCOPE( "buildDrawCommands - process nodes: Waiting for tasks to finish", Profiler::Category::Scene );
-            updateTasks.wait();
         }
 
         RenderStagePass stagePass = params._stagePass;

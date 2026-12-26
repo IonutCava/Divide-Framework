@@ -188,9 +188,6 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        // How many elements should a render bin contain before we decide that sorting should happen on a separate thread
-        constexpr U32 k_threadBias = 64u;
-
         TaskPool& pool = parent().platformContext().taskPool( TaskPoolType::RENDERER );
         if ( targetBinType != RenderBinType::COUNT )
         {
@@ -199,34 +196,12 @@ namespace Divide
         }
         else
         {
-            TaskGroup sortTasks( pool );
-            for (U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i)
-            {
-                RenderBin& renderBin = _renderBins[i];
-                const RenderBinType rbType = static_cast<RenderBinType>(i);
-
-                if ( renderBin.getBinSize() > k_threadBias )
-                {
-                    const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, rbType ) : renderOrder;
-                    sortTasks.enqueue( [&pool, &renderBin, rbType, sortOrder]( const Task& )
-                    {
-                        renderBin.sort( pool, rbType, sortOrder );
-                    } );
-                }
-            }
-
             for ( U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i )
             {
-                RenderBin& renderBin = _renderBins[i];
-                if ( renderBin.getBinSize() <= k_threadBias )
-                {
-                    const RenderBinType rbType = static_cast<RenderBinType>(i);
-                    const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, rbType ) : renderOrder;
-                    renderBin.sort( pool, rbType, sortOrder );
-                }
+                const RenderBinType rbType = static_cast<RenderBinType>(i);
+                const RenderingOrder sortOrder = renderOrder == RenderingOrder::COUNT ? getSortOrder( stagePass, rbType ) : renderOrder;
+                _renderBins[i].sort( pool, rbType, sortOrder );
             }
-
-            sortTasks.wait();
         }
     }
 
