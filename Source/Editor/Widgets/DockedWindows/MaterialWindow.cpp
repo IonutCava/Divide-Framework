@@ -636,6 +636,7 @@ namespace Divide
             return;
         }
 
+        ImGui::BeginDisabled( _locked );
         const string all = Util::StringFormat( "All {} selected objects", _recipients.size() );
         if ( ImGui::Selectable( Util::StringFormat( "Only {}", nodeName( _targetNode ) ).c_str() ) )
         {
@@ -645,6 +646,7 @@ namespace Divide
         {
             applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, _recipients );
         }
+        ImGui::EndDisabled();
         ImGui::EndPopup();
     }
 
