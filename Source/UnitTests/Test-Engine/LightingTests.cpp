@@ -2475,19 +2475,20 @@ namespace Divide
         }
 
         // Two players far apart draw in turns
-        const auto largestSharedShift = [&](CascadeGridAnchor& firstGrid, CascadeGridAnchor& secondGrid)
+        const auto largestShiftOfTwo = [&](const PlayerIndex firstPlayer, const PlayerIndex secondPlayer)
         {
             F32 largest = 0.f;
             Camera camera{ "cascade-two-views-test", Camera::Mode::STATIC };
             const std::array<float3, 2u> eyes{ distant, float3{-350.f, 10.f, 420.f} };
-            const std::array<CascadeGridAnchor*, 2u> grids{ &firstGrid, &secondGrid };
+            const std::array<PlayerIndex, 2u> players{ firstPlayer, secondPlayer };
+            CascadeGridAnchors grids{};
             std::array<float2, 2u> previous{};
             for (U32 step = 0u; step <= steps; ++step)
             {
                 for (size_t view = 0u; view < eyes.size(); ++view)
                 {
                     F32 coverage = 0.f;
-                    const float3 position = ShadowMap::FitCascadeCamera(camera, float4{eyes[view], radius}, direction(step), 0.f, to_U32(resolution), nullptr, coverage, 0.f, grids[view]);
+                    const float3 position = ShadowMap::FitCascadeCamera(camera, float4{eyes[view], radius}, direction(step), 0.f, to_U32(resolution), nullptr, coverage, 0.f, &grids.at(players[view], 0u));
                     CHECK(position.distance(eyes[view]) >= radius);
                     const float2 texel = (ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix()) * float4{eyes[view], 1.f}).xy * resolution;
                     float2 shift = texel - previous[view];
@@ -2500,11 +2501,9 @@ namespace Divide
             }
             return largest;
         };
-        CascadeGridAnchor first{};
-        CascadeGridAnchor second{};
-        CHECK(largestSharedShift(first, second) < 0.25f);
-        CascadeGridAnchor shared{};
-        CHECK(largestSharedShift(shared, shared) > 0.25f);
+        CHECK(largestShiftOfTwo(0u, 1u) < 0.25f);
+        CHECK(largestShiftOfTwo(0u, 0u) > 0.25f);
+        CHECK(BuildShadowRefreshPlan(4u, 0u, false, false, false, 1u)._player == 1u);
     }
 
     TEST_CASE("The shadow grid only changes its anchor together with the light direction", "[lighting][shadows][cascade-cache]")

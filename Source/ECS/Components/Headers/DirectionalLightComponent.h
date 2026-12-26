@@ -51,7 +51,7 @@ BEGIN_COMPONENT_EXT1(DirectionalLight, ComponentType::DIRECTIONAL_LIGHT, Light)
 
     [[nodiscard]] vector<ShadowCasterBounds>& cascadeBoundsFeedback() noexcept { return _cascadeBoundsFeedback; }
     [[nodiscard]] F32& cascadeRadius(const U8 split) noexcept { return _cascadeRadii[split]; }
-    [[nodiscard]] CascadeGridAnchor& cascadeGrid(const PlayerIndex player, const U8 split) noexcept { return _cascadeGrids[player][split]; }
+    [[nodiscard]] CascadeGridAnchor& cascadeGrid(const PlayerIndex player, const U8 split) noexcept { return _cascadeGrids.at(player, split); }
 
     PROPERTY_RW(U8, csmSplitCount, 3u);
     /// CSM extra back up distance for light position
@@ -87,7 +87,7 @@ protected:
     friend class LightPool;
     ShadowDirectionalSettingsState<Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _shadowDirectionalSettings;
     vector<ShadowCasterBounds> _cascadeBoundsFeedback;
-    std::array<std::array<CascadeGridAnchor, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT>, Config::MAX_LOCAL_PLAYER_COUNT> _cascadeGrids{};
+    CascadeGridAnchors _cascadeGrids;
     std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _cascadeRadii{};
 END_COMPONENT(DirectionalLight);
 
