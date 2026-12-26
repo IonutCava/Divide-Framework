@@ -670,6 +670,8 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/RenderAPIEnums.h
                              Platform/Video/Headers/RenderAPIWrapper.h
                              Platform/Video/Headers/RenderPackage.h
+                             Platform/Video/Headers/NodeDrawCommands.h
+                             Platform/Video/Headers/NodeDrawCommands.inl
                              Platform/Video/Headers/RenderPackageTable.h
                              Platform/Video/Headers/RenderStagePass.h
                              Platform/Video/Headers/RenderStateBlock.h
@@ -772,6 +774,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/GraphicsResource.cpp
                      Platform/Video/IMPrimitive.cpp
                      Platform/Video/LockManager.cpp
+                     Platform/Video/NodeDrawCommands.cpp
                      Platform/Video/Pipeline.cpp
                      Platform/Video/PushConstants.cpp
                      Platform/Video/RenderPackage.cpp
@@ -1061,6 +1064,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
                         UnitTests/Test-Engine/RendererTests.cpp
+                        UnitTests/Test-Engine/NodeDrawCommandsTests.cpp
                         UnitTests/Test-Engine/RenderPackageTableTests.cpp
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
