@@ -129,6 +129,17 @@ namespace Divide
         CHECK_FALSE( target.properties().doubleSided() );
     }
 
+    TEST_CASE( "The look of a material tells even the smallest edit of a colour", "[materials][material_appearance]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "appearance-small-edit" } };
+        const MaterialAppearance look{ material };
+        material.properties().ambient( FColour3{ 1e-8f, 0.f, 0.f } );
+        CHECK( look.changedSettings( material ) == MaterialSettingBit( MaterialSetting::AMBIENT ) );
+
+        look.applyTo( material );
+        CHECK( material.properties().ambient().r == 0.f );
+    }
+
     TEST_CASE( "Applying a look that a material already has changes nothing", "[materials][material_appearance]" )
     {
         Material source{ ResourceDescriptor<Material>{ "equal-source" } };

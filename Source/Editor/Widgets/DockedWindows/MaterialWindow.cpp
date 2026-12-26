@@ -362,15 +362,22 @@ namespace Divide
         if ( selectionChanged )
         {
             _selection.assign( selected.data(), selected.data() + selected.size() );
+            _targetsOutdated = true;
         }
-        if ( _pinned && materialOwner( _targetNode ) != nullptr )
+        const bool hasTarget = materialOwner( _targetNode ) != nullptr;
+        if ( _pinned && hasTarget )
         {
             return;
         }
 
         _pinned = false;
-        if ( selectionChanged || materialOwner( _targetNode ) == nullptr )
+        // The parts of a new model may still be loading
+        constexpr D64 SECONDS_PER_SEARCH = 0.5;
+        const bool searchAgain = !hasTarget && !_selection.empty() && ImGui::GetTime() - _lastSearch >= SECONDS_PER_SEARCH;
+        if ( _targetsOutdated || searchAgain )
         {
+            _targetsOutdated = false;
+            _lastSearch = ImGui::GetTime();
             _targets = selectedOwners();
             if ( std::ranges::find( _targets, _targetNode ) == _targets.end() )
             {
@@ -562,6 +569,10 @@ namespace Divide
         if ( _locked )
         {
             ImGui::TextColored( Util::ThemeColours::Current()._paused, ICON_FK_LOCK " Editing locked while playing. Pause or stop to edit." );
+        }
+        if ( material.ignoreXMLData() )
+        {
+            ImGui::TextWrapped( "This object sets up its material itself. Your changes are not saved with the scene." );
         }
         ImGui::Separator();
     }

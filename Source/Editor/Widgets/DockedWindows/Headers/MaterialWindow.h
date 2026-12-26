@@ -115,11 +115,13 @@ namespace Divide
         U64 _changedSinceSave{ 0u };
         U64 _applicable{ 0u }; ///< The settings in which a recipient differs
         U64 _chosen{ 0u };
+        D64 _lastSearch{ 0.0 }; ///< When _targets were last looked up
         Handle<Material> _material{ INVALID_HANDLE<Material> };
         RenderStagePass _stagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         TextureSlot _previewedImage{ TextureSlot::COUNT };
         TextureSlot _scrollToImage{ TextureSlot::COUNT };
         bool _pinned{ false };
+        bool _targetsOutdated{ false }; ///< The selection changed since they were looked up
         bool _locked{ false }; ///< While the game runs
     };
 } //namespace Divide
