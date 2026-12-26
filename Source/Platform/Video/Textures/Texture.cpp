@@ -360,6 +360,11 @@ namespace Divide
         return true;
     }
 
+    bool Texture::CoversAllLayers( const U16 textureLayers, const SubRange requested ) noexcept
+    {
+        return requested._offset == 0u && requested._count >= textureLayers;
+    }
+
     bool Texture::loadInternal()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
