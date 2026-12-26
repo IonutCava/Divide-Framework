@@ -120,6 +120,26 @@ Kernel::Kernel(const EngineCommandLine& commandLine, Application& parentApp)
 Kernel::~Kernel()
 {
     DIVIDE_ASSERT(projectManager() == nullptr && renderPassManager() == nullptr, "Kernel destructor: not all resources have been released properly!");
+
+    for (Time::ProfileTimer* timer : _renderTimer)
+    {
+        Time::ProfileTimer::removeTimer(*timer);
+    }
+
+    for (Time::ProfileTimer* timer : { &_appLoopTimerMain,
+                                       &_appLoopTimerInternal,
+                                       &_frameTimer,
+                                       &_appIdleTimer,
+                                       &_appScenePass,
+                                       &_sceneUpdateTimer,
+                                       &_sceneUpdateLoopTimer,
+                                       &_cameraMgrTimer,
+                                       &_flushToScreenTimer,
+                                       &_preRenderTimer,
+                                       &_postRenderTimer })
+    {
+        Time::ProfileTimer::removeTimer(*timer);
+    }
 }
 
 void Kernel::startSplashScreen()

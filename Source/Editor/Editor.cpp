@@ -225,6 +225,8 @@ namespace Divide
     {
         close();
         g_windowManager = nullptr;
+        Time::ProfileTimer::removeTimer( _editorUpdateTimer );
+        Time::ProfileTimer::removeTimer( _editorRenderTimer );
     }
 
     void Editor::idle() noexcept
