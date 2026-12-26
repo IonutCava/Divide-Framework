@@ -90,6 +90,8 @@ namespace Divide
         U64 _revision = 0u;
         std::array<F32, 2> _center{};
         std::array<F32, 2> _height{};
+        /// See SceneRenderState::worldAOCeiling
+        F32 _ceiling = F32_MAX;
         U32 _renderMask = 0u;
     };
 
@@ -111,6 +113,13 @@ namespace Divide
         return WorldAOLevelExtent(level) * 0.5f;
     }
 
+    // Vertical span a level renders, bottom then top. The margin leaves room for casters outside the static height range, and a
+    // ceiling cuts into it. A ceiling below the ground would leave nothing to render, so it stops there.
+    [[nodiscard]] constexpr std::array<F32, 2> WorldAOVerticalSpan(const WorldAOCacheKey& key, const F32 margin) noexcept
+    {
+        return { key._height[0] - margin, std::clamp(key._ceiling, key._height[0], key._height[1] + margin) };
+    }
+
     // Level centres sit on whole texels, so a recentred level rasterises unmoved geometry onto the same texels.
     [[nodiscard]] inline std::array<F32, 2> WorldAOSnapCenter(const std::array<F32, 2>& center, const U8 level) noexcept
     {
@@ -124,7 +133,7 @@ namespace Divide
         {
             return !_valid || pendingCasters || key._sceneGUID != _key._sceneGUID ||
                    key._revision != _key._revision || !ShadowValuesEqual(key._height, _key._height, SHADOW_DISTANCE_TOLERANCE) ||
-                   key._renderMask != _key._renderMask ||
+                   key._renderMask != _key._renderMask || key._ceiling != _key._ceiling ||
                    std::abs(key._center[0] - _key._center[0]) >= recenterDistance ||
                    std::abs(key._center[1] - _key._center[1]) >= recenterDistance;
         }
