@@ -66,23 +66,6 @@ namespace Divide
             }
         }
 
-        void ForEachInstance( const Handle<Material> root, const auto& function )
-        {
-            Material* material = Get( root );
-            if ( material == nullptr )
-            {
-                return;
-            }
-
-            function( root, *material );
-            material->lockInstancesForRead();
-            for ( const Handle<Material> instance : material->getInstancesLocked() )
-            {
-                ForEachInstance( instance, function );
-            }
-            material->unlockInstancesForRead();
-        }
-
         void Tooltip( const char* text )
         {
             if ( text != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled ) )
@@ -211,25 +194,13 @@ namespace Divide
 
     void MaterialWindow::onRemoveComponent( const EditorComponent& comp )
     {
-        _pruneSavedLooks = _pruneSavedLooks || comp.componentType() == ComponentType::RENDERING;
-        if ( comp.getGUID() == _ownerGUID )
+        const I64 guid = comp.getGUID();
+        if ( guid == _ownerGUID )
         {
             _pendingEdit = {};
             showMaterial( nullptr );
         }
-    }
-
-    void MaterialWindow::backgroundUpdateInternal()
-    {
-        if ( !std::exchange( _pruneSavedLooks, false ) )
-        {
-            return;
-        }
-
-        erase_if( _savedLooks, []( const SavedLook& saved )
-        {
-            return !IsLoaded( saved._material );
-        } );
+        erase_if( _savedLooks, [guid]( const SavedLook& saved ) { return saved._ownerGUID == guid; } );
     }
 
     void MaterialWindow::editMaterial( const I64 nodeGUID )
@@ -251,7 +222,8 @@ namespace Divide
         {
             if ( IsLoaded( saved._material ) )
             {
-                looks.push_back( { ._look = std::make_shared<const MaterialAppearance>( *Get( saved._material ) ), ._material = saved._material } );
+                SavedLook& look = looks.emplace_back( saved );
+                look._look = std::make_shared<const MaterialAppearance>( *Get( saved._material ) );
             }
         }
         return looks;
@@ -259,12 +231,12 @@ namespace Divide
 
     void MaterialWindow::onSceneSaved( const vector<SavedLook>& looks )
     {
-        for ( const SavedLook& look : looks )
+        for ( SavedLook& saved : _savedLooks )
         {
-            const auto it = std::ranges::find( _savedLooks, look._material, &SavedLook::_material );
-            if ( it != _savedLooks.end() )
+            const auto it = std::ranges::find( looks, saved._material, &SavedLook::_material );
+            if ( it != looks.end() )
             {
-                it->_look = look._look;
+                saved._look = it->_look;
             }
         }
     }
@@ -277,6 +249,27 @@ namespace Divide
     RenderingComponent* MaterialWindow::materialOwner( const I64 nodeGUID ) const
     {
         return MaterialOwner( activeScene().sceneGraph()->findNode( nodeGUID ) );
+    }
+
+    vector<RenderingComponent*> MaterialWindow::sharingOwners() const
+    {
+        vector<RenderingComponent*> owners;
+        const SceneGraph& sceneGraph = *activeScene().sceneGraph();
+        const Handle<Material> baseMaterial = Get( _material )->baseMaterial();
+        if ( baseMaterial == INVALID_HANDLE<Material> )
+        {
+            return owners;
+        }
+
+        for ( SceneGraphNode* node : sceneGraph.getNodesByType( sceneGraph.findNode( _targetNode )->getNode().type() ) )
+        {
+            RenderingComponent* owner = MaterialOwner( node );
+            if ( owner != nullptr && owner->getMaterialInstance() != _material && Get( owner->getMaterialInstance() )->baseMaterial() == baseMaterial )
+            {
+                owners.push_back( owner );
+            }
+        }
+        return owners;
     }
 
     void MaterialWindow::updateTarget()
@@ -328,6 +321,7 @@ namespace Divide
         }
         _pendingEdit = {};
         _before.reset();
+        _saved.reset();
         _material = material;
         _ownerGUID = ownerGUID;
         _previewedImage = TextureSlot::COUNT;
@@ -343,19 +337,18 @@ namespace Divide
         }
     }
 
-    MaterialWindow::SavedLook& MaterialWindow::savedLook( const Handle<Material> material )
+    MaterialWindow::Look MaterialWindow::savedLook( const RenderingComponent& owner )
     {
-        const auto it = std::ranges::find( _savedLooks, material, &SavedLook::_material );
-        if ( it != _savedLooks.end() )
+        const Handle<Material> material = owner.getMaterialInstance();
+        const I64 ownerGUID = owner.editorComponent().getGUID();
+        const auto it = std::ranges::find( _savedLooks, ownerGUID, &SavedLook::_ownerGUID );
+        SavedLook& saved = it != _savedLooks.end() ? *it : _savedLooks.emplace_back( SavedLook{ ._ownerGUID = ownerGUID } );
+        if ( saved._material != material )
         {
-            return *it;
+            saved._material = material;
+            saved._look = std::make_shared<const MaterialAppearance>( *Get( material ) );
         }
-
-        return _savedLooks.emplace_back( SavedLook
-        {
-            ._look = std::make_shared<const MaterialAppearance>( *Get( material ) ),
-            ._material = material
-        } );
+        return saved._look;
     }
 
     void MaterialWindow::rememberState()
@@ -372,7 +365,8 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
         updateTarget();
-        showMaterial( materialOwner( _targetNode ) );
+        RenderingComponent* owner = materialOwner( _targetNode );
+        showMaterial( owner );
         if ( _material == INVALID_HANDLE<Material> )
         {
             ImGui::TextWrapped( "Select an object that has a material to edit it here." );
@@ -385,7 +379,8 @@ namespace Divide
             rememberState();
         }
         _pendingEdit._drawn = false;
-        _changedSinceSave = savedLook( _material )._look->changedSettings( material );
+        _saved = savedLook( *owner );
+        _changedSinceSave = _saved->changedSettings( material );
 
         const bool playing = !_parent.simulationPaused();
         ImGui::PushID( to_I32( _targetNode ) );
@@ -477,7 +472,7 @@ namespace Divide
         ImGui::BeginDisabled( playing || _changedSinceSave == 0u );
         if ( ImGui::Button( REVERT ) )
         {
-            applyLook( "Revert material", *savedLook( _material )._look, MaterialAppearance::ALL_SETTINGS );
+            applyLook( "Revert material", *_saved, MaterialAppearance::ALL_SETTINGS );
         }
         ImGui::EndDisabled();
         Tooltip( "Bring back the material as it was at the last save" );
@@ -555,14 +550,13 @@ namespace Divide
 
     void MaterialWindow::applyToInstances( const U64 settings )
     {
-        const Material& source = *Get( _material );
-        const MaterialAppearance look{ source };
-        ForEachInstance( source.baseMaterial(), [this, &look, settings]( const Handle<Material> handle, Material& instance )
+        const MaterialAppearance look{ *Get( _material ) };
+        for ( const RenderingComponent* owner : sharingOwners() )
         {
-            auto& ret = savedLook( handle ); // As it was before this change
+            auto ret = savedLook( *owner );
             DIVIDE_UNUSED( ret );
-            look.applyTo( instance, settings );
-        } );
+            look.applyTo( *Get( owner->getMaterialInstance() ), settings );
+        }
         Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
     }
 
@@ -595,7 +589,7 @@ namespace Divide
         ImGui::BeginDisabled( !changedSinceSave );
         if ( ImGui::SmallButton( ICON_FK_UNDO ) )
         {
-            applyLook( info._label, *savedLook( _material )._look, info._settings );
+            applyLook( info._label, *_saved, info._settings );
         }
         ImGui::EndDisabled();
         Tooltip( "Back to the last saved value" );

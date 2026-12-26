@@ -23,6 +23,7 @@ namespace Divide
         struct SavedLook
         {
             Look _look;
+            I64 _ownerGUID{ -1 }; ///< The rendering component
             Handle<Material> _material{ INVALID_HANDLE<Material> };
         };
 
@@ -39,7 +40,6 @@ namespace Divide
 
     protected:
         void drawInternal() override;
-        void backgroundUpdateInternal() override;
 
     private:
         /// A change that still goes on, such as a slider drag. It gets one undo entry when it ends
@@ -60,6 +60,8 @@ namespace Divide
 
         [[nodiscard]] Scene& activeScene() const;
         [[nodiscard]] RenderingComponent* materialOwner( I64 nodeGUID ) const;
+        /// The other objects in the scene that started with the same material
+        [[nodiscard]] vector<RenderingComponent*> sharingOwners() const;
         void updateTarget();
         void showMaterial( RenderingComponent* owner );
 
@@ -89,7 +91,8 @@ namespace Divide
         void registerLookUndo( const char* name, U64 settings );
         void applyLook( const char* name, const MaterialAppearance& look, U64 settings );
         void applyToInstances( U64 settings );
-        [[nodiscard]] SavedLook& savedLook( Handle<Material> material );
+        /// The look at the last save. Keeps the current one if there is none yet, so call it before a change
+        Look savedLook( const RenderingComponent& owner );
 
     private:
         vector<SavedLook> _savedLooks;
@@ -97,6 +100,7 @@ namespace Divide
         vector<I64> _targets; ///< The nodes with materials in the selection
         PendingEdit _pendingEdit;
         Look _before; ///< The material before the pending edit
+        Look _saved;
         I64 _targetNode{ -1 };
         I64 _ownerGUID{ -1 }; ///< The rendering component of the target, which owns the undo entries
         U64 _changedSinceSave{ 0u };
@@ -105,7 +109,6 @@ namespace Divide
         TextureSlot _previewedImage{ TextureSlot::COUNT };
         TextureSlot _scrollToImage{ TextureSlot::COUNT };
         bool _pinned{ false };
-        bool _pruneSavedLooks{ false };
     };
 } //namespace Divide
 
