@@ -39,7 +39,7 @@ float sampleWorldAOLevel(in int level, in vec2 uv, in float depth)
     const vec2 base = floor(texel);
     const vec2 f = texel - base;
     // Gathered at the corner the four texels share, so the footprint always matches the weights. Order: (0,1) (1,1) (1,0) (0,0).
-    const vec4 depths = textureGather(worldAODepthMaps, vec3((base + 1.f) / WORLD_AO_RESOLUTION, level));
+    const vec4 depths = LIGHT_DEPTH_FROM_DEVICE(textureGather(worldAODepthMaps, vec3((base + 1.f) / WORLD_AO_RESOLUTION, level)));
     const vec4 visible = step(vec4(depth), depths);
     const vec2 rows = visible.wx + (visible.zy - visible.wx) * f.x;
     return rows.x + (rows.y - rows.x) * f.y;

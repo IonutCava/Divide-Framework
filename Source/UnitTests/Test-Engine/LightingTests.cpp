@@ -21,6 +21,7 @@
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Platform/Video/Headers/CubeFaces.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
@@ -807,7 +808,8 @@ namespace Divide
             REQUIRE( clip.w > 0.f );
             CHECK( result.x == Catch::Approx( 0.5f * ( clip.x + clip.w ) ).margin( 0.0001f ) );
             CHECK( result.y == Catch::Approx( 0.5f * ( clip.y + clip.w ) ).margin( 0.0001f ) );
-            CHECK( result.z == Catch::Approx( clip.z ).margin( 0.0001f ) );
+            const F32 forwardDepth = ToDeviceDepth( clip.z / clip.w );
+            CHECK( result.z == Catch::Approx( clip.w * forwardDepth ).margin( 0.0001f ) );
             CHECK( result.w == Catch::Approx( clip.w ).margin( 0.0001f ) );
         }
 
@@ -2251,7 +2253,7 @@ namespace Divide
             const float4 clip = dynamicVP * point;
             CHECK(receiver.x == Catch::Approx(clip.x * 0.5f + 0.5f).margin(1e-5f));
             CHECK(receiver.y == Catch::Approx(clip.y * 0.5f + 0.5f).margin(1e-5f));
-            CHECK(receiver.z == clip.z);
+            CHECK(receiver.z == Catch::Approx(ToDeviceDepth(clip.z)).margin(1e-5f));
         }
         CHECK(farLayer.needsRefresh(fit(3400.f, 16.f), false));
         CHECK(farLayer.needsRefresh(fit(3400.f), true));
@@ -2496,8 +2498,8 @@ namespace Divide
             static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{VECTOR3_ZERO, radius}, float3{0.f, 0.f, -1.f},
                                                          -70.f, 2048u, &casters, coverage));
             const mat4<F32>& vp = camera.viewProjectionMatrix();
-            const F32 front = (vp * float4{casters._max, 1.f}).z;
-            const F32 back = (vp * float4{casters._min, 1.f}).z;
+            const F32 front = ToDeviceDepth((vp * float4{casters._max, 1.f}).z);
+            const F32 back = ToDeviceDepth((vp * float4{casters._min, 1.f}).z);
             CHECK(front >= 0.f);
             CHECK(front < back);
             CHECK(back <= 1.f);

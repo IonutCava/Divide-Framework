@@ -1040,7 +1040,7 @@ namespace Divide
             environmentDescriptorPlanar._mipMappingState = MipMappingState::MANUAL;
 
             TextureDescriptor depthDescriptorPlanar{};
-            depthDescriptorPlanar._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorPlanar._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorPlanar._baseFormat = GFXImageFormat::RED;
             depthDescriptorPlanar._packing = GFXImagePacking::DEPTH;
             depthDescriptorPlanar._mipMappingState = MipMappingState::OFF;
@@ -1102,7 +1102,7 @@ namespace Divide
 
             TextureDescriptor depthDescriptorCube{};
             depthDescriptorCube._texType = TextureType::TEXTURE_CUBE_ARRAY;
-            depthDescriptorCube._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorCube._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorCube._baseFormat = GFXImageFormat::RED;
             depthDescriptorCube._packing = GFXImagePacking::DEPTH;
 
@@ -1501,6 +1501,7 @@ namespace Divide
         const D64 startupShadersQueuedUS = Time::App::ElapsedMicroseconds();
         WAIT_FOR_CONDITION( loadTasks.load() == 0 );
         const D64 startupShadersEndUS = Time::App::ElapsedMicroseconds();
+        Console::printfn( "Depth convention: {}", Config::Depth::REVERSE_Z ? "reversed" : "forward" );
         Console::printfn( "Startup shaders: queued in {:.2f} ms, waited {:.2f} ms, total {:.2f} ms",
                           ( startupShadersQueuedUS - startupShadersBeginUS ) / 1000.,
                           ( startupShadersEndUS - startupShadersQueuedUS ) / 1000.,
@@ -3300,14 +3301,11 @@ namespace Divide
             };
 
             DebugView_ptr HiZ = std::make_shared<DebugView>();
-            HiZ->_shader = _renderTargetDraw;
+            HiZ->_shader = _previewDepthMapShader;
             HiZ->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.HI_Z )->getAttachment( RTAttachmentType::COLOUR ) );
             HiZ->_name = "Hierarchical-Z";
             HiZ->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.f );
-            HiZ->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
-            HiZ->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+            HiZ->_shaderData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( Camera::s_minNearZ, _context.config().runtime.cameraViewDistance ) );
             HiZ->_cycleMips = true;
 
             DebugView_ptr DepthPreview = std::make_shared<DebugView>();
