@@ -43,8 +43,7 @@ class MainThreadTimings final : NonCopyable
     struct Summary
     {
         F32 _medianMS{ 0.f };
-        /// 99% of the samples are at or below this
-        F32 _p99MS{ 0.f };
+        F32 _p99MS{ 0.f }; ///< 99% of the samples are at or below this
     };
 
     struct Report
@@ -53,8 +52,7 @@ class MainThreadTimings final : NonCopyable
         Summary _frame{};
         Summary _inputAge{};
         U32 _frameCount{ 0u };
-        /// Zero unless performance statistics are on and the render API can place GPU timestamps on the CPU clock
-        U32 _inputAgeCount{ 0u };
+        U32 _inputAgeCount{ 0u }; ///< Zero unless performance statistics are on and the render API can place GPU timestamps on the CPU clock
     };
 
     /// Ends the previous frame, if there is one, and starts the next.
@@ -87,8 +85,7 @@ class MainThreadTimings final : NonCopyable
     struct FrameInput
     {
         U64 _frameNumber{ 0u };
-        /// Zero once the frame's input age is known
-        U64 _readNS{ 0u };
+        U64 _readNS{ 0u }; ///< Zero once the frame's input age is known
     };
 
     std::array<History, to_base( MainThreadPhase::COUNT )> _phaseHistory{};

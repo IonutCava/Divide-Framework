@@ -2073,6 +2073,7 @@ namespace Divide
         _passTimestampCounts[slot] = 0u;
         frameNumberOut = _passTimestampFrames[slot];
         _passTimestampFrames[slot] = frameNumber;
+        _lastRecordingStartNS = std::exchange( _recordingStartsNS[slot], SDL_GetTicksNS() );
         _lastFrameEndResolved = false;
         if ( count == 0u )
         {
@@ -2118,7 +2119,7 @@ namespace Divide
             return ticks > 0;
         } );
         frameNumberOut = _lastFrameEndNumber;
-        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks );
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks, _lastRecordingStartNS );
     }
 
     void GL_API::initDescriptorSets()

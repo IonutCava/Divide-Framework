@@ -433,6 +433,7 @@ namespace Divide {
             }
             frame._passTimestampCount = 0u;
             frame._passTimestampFrame = frameNumber;
+            frame._recordingStartNS   = SDL_GetTicksNS();
         }
         else
         {
@@ -564,6 +565,7 @@ namespace Divide {
             _lastPassTimestampCount = passCount;
             _lastPassTimestampFrame = frame._passTimestampFrame;
             _lastFrameEndTicks      = timestamps[1];
+            _lastRecordingStartNS   = frame._recordingStartNS;
             _lastFrameEndResolved   = true;
         }
     }
@@ -601,7 +603,7 @@ namespace Divide {
             return _device.readGPUClock( ticksOut );
         } );
         frameNumberOut = _lastPassTimestampFrame;
-        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks );
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks, _lastRecordingStartNS );
     }
 
     vkb::Swapchain& VKSwapChain::getSwapChain() noexcept

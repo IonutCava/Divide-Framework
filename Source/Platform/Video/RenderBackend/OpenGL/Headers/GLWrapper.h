@@ -272,10 +272,11 @@ private:
     std::array<std::array<gl46core::GLuint, GPU_PASS_TIMESTAMP_CAPACITY>, GL_PASS_TIMESTAMP_FRAMES> _passTimestampQueries{};
     std::array<U32, GL_PASS_TIMESTAMP_FRAMES> _passTimestampCounts{};
     std::array<U64, GL_PASS_TIMESTAMP_FRAMES> _passTimestampFrames{};
+    std::array<U64, GL_PASS_TIMESTAMP_FRAMES> _recordingStartsNS{};
     GPUClock _gpuClock{};
-    /// Last pass timestamp of _lastFrameEndNumber. Valid while _lastFrameEndResolved is set.
-    U64 _lastFrameEndTicks{0u};
+    U64 _lastFrameEndTicks{0u};    ///< Last pass timestamp of _lastFrameEndNumber. Valid while _lastFrameEndResolved is set.
     U64 _lastFrameEndNumber{0u};
+    U64 _lastRecordingStartNS{0u}; ///< CPU time before that frame wrote its first timestamp
     bool _lastFrameEndResolved{false};
     bool _passTimestampQueriesCreated{false};
     bool _screenPassRecorded{false};

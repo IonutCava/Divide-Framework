@@ -164,21 +164,153 @@ namespace Divide
         clock.setup( 0u, 1.f );
         clock.refresh( 0u, readTicks );
         CHECK( reads == 0u );
-        CHECK( clock.toCPUTimeNS( 1'000u ) == 0u );
+        CHECK( clock.toCPUTimeNS( 1'000u, 0u ) == 0u );
 
         // A failed reading leaves the clock unknown, and the next frame tries again
         clock.setup( 64u, 1.f );
         clock.refresh( 9u, []( U64& ) noexcept { return false; } );
-        CHECK( clock.toCPUTimeNS( 1'000u ) == 0u );
+        CHECK( clock.toCPUTimeNS( 1'000u, 0u ) == 0u );
 
         clock.refresh( 10u, readTicks );
         const U32 readsPerRefresh = reads;
         CHECK( readsPerRefresh > 0u );
-        CHECK( clock.toCPUTimeNS( 1'000u ) > 0u );
+        CHECK( clock.toCPUTimeNS( 1'000u, 0u ) > 0u );
 
         clock.refresh( 10u + GPUClock::REFRESH_INTERVAL_FRAMES - 1u, readTicks );
         CHECK( reads == readsPerRefresh );
         clock.refresh( 10u + GPUClock::REFRESH_INTERVAL_FRAMES, readTicks );
         CHECK( reads == readsPerRefresh * 2u );
+    }
+
+    namespace
+    {
+        constexpr U64 SECOND = 1'000u * MS;
+        /// A 36-bit counter at 1 ns per tick wraps every 68.7 s, and only half of that can be told apart
+        constexpr U64 WRAP_NS = 1ull << 36u;
+
+        /// A GPU counter and a CPU clock that run in step but start apart
+        struct FakeClocks
+        {
+            static constexpr U64 GPU_OFFSET = 7u * SECOND;
+
+            U64 _mask{ U64_MAX };
+            U64 _nowNS{ 100u * SECOND };
+            U32 _reads{ 0u };
+            bool _canRead{ true };
+
+            [[nodiscard]] U64 ticksAt( const U64 cpuNS ) const noexcept
+            {
+                return ( cpuNS + GPU_OFFSET ) & _mask;
+            }
+
+            void refresh( GPUClock& clock, const U64 frameNumber )
+            {
+                clock.refresh( frameNumber,
+                               [this]( U64& ticksOut ) noexcept
+                               {
+                                   ++_reads;
+                                   ticksOut = ticksAt( _nowNS );
+                                   return _canRead;
+                               },
+                               [this]() noexcept { return _nowNS; } );
+            }
+        };
+    }
+
+    TEST_CASE( "A pause does not misplace the timestamps of a wrapping GPU counter", "[time][gpu_clock]" )
+    {
+        FakeClocks clocks{ ._mask = WRAP_NS - 1u };
+        GPUClock clock;
+        clock.setup( 36u, 1.f );
+        clocks.refresh( clock, 10u );
+        const U64 pauseStartNS    = clocks._nowNS;
+        const U32 readsPerRefresh = clocks._reads;
+
+        const U64 pauseNS = GENERATE( 20u * SECOND, 40u * SECOND, WRAP_NS, WRAP_NS + 5u * SECOND, 3u * WRAP_NS );
+        CAPTURE( pauseNS );
+        clocks._nowNS += pauseNS;
+
+        SECTION( "a frame drawn after the pause is placed with a new reading" )
+        {
+            const U64 finishedNS = clocks._nowNS + 8u * MS;
+            clocks._nowNS += 10u * MS;
+            clocks.refresh( clock, 12u );
+            CHECK( clocks._reads == readsPerRefresh * 2u );
+            CHECK( clock.toCPUTimeNS( clocks.ticksAt( finishedNS ), pauseStartNS + pauseNS ) == finishedNS );
+        }
+
+        SECTION( "a frame from before the pause has no known time" )
+        {
+            clocks.refresh( clock, 12u );
+            CHECK( clock.toCPUTimeNS( clocks.ticksAt( pauseStartNS + 5u * MS ), pauseStartNS ) == 0u );
+        }
+
+        SECTION( "nothing is placed with the old reading when the GPU clock cannot be read again" )
+        {
+            clocks._canRead = false;
+            clocks.refresh( clock, 12u );
+            CHECK( clock.toCPUTimeNS( clocks.ticksAt( clocks._nowNS ), clocks._nowNS ) == 0u );
+
+            clocks._canRead = true;
+            clocks.refresh( clock, 13u );
+            CHECK( clock.toCPUTimeNS( clocks.ticksAt( clocks._nowNS ), clocks._nowNS ) == clocks._nowNS );
+        }
+    }
+
+    TEST_CASE( "A wrongly wrapped timestamp does not become an input age", "[time][gpu_clock][main_thread_timings]" )
+    {
+        FakeClocks clocks{ ._mask = WRAP_NS - 1u };
+        GPUClock clock;
+        clock.setup( 36u, 1.f );
+        clocks.refresh( clock, 5u );
+
+        MainThreadTimings timings;
+        const U64 readNS = clocks._nowNS;
+        timings.inputRead( readNS );
+        timings.inputUsed();
+        timings.frameDrawn( 5u );
+        const U64 ticks = clocks.ticksAt( readNS + 12u * MS );
+
+        // The nearest wrap lies after the input was read, so only the frame's age gives the mistake away
+        clocks._nowNS += 40u * SECOND;
+        const GPUClock::Reading reading{ ._gpuTicks = clocks.ticksAt( clocks._nowNS ), ._cpuNS = clocks._nowNS };
+        REQUIRE( GPUClock::ToCPUTimeNS( reading, ticks, 36u, 1.f ) > readNS + 60u * SECOND );
+
+        clocks.refresh( clock, 6u );
+        CHECK( clock.toCPUTimeNS( ticks, readNS ) == 0u );
+        timings.gpuFinished( 5u, clock.toCPUTimeNS( ticks, readNS ) );
+        CHECK( timings.report()._inputAgeCount == 0u );
+
+        // The next frame is measured as usual
+        timings.inputRead( clocks._nowNS );
+        timings.inputUsed();
+        timings.frameDrawn( 6u );
+        timings.gpuFinished( 6u, clock.toCPUTimeNS( clocks.ticksAt( clocks._nowNS + 12u * MS ), clocks._nowNS ) );
+        const MainThreadTimings::Report report = timings.report();
+        REQUIRE( report._inputAgeCount == 1u );
+        CHECK( report._inputAge._medianMS == Catch::Approx( 12.f ) );
+    }
+
+    TEST_CASE( "A 64-bit GPU counter keeps timestamps from before a pause", "[time][gpu_clock]" )
+    {
+        FakeClocks clocks;
+        GPUClock clock;
+        clock.setup( 64u, 1.f );
+        clocks.refresh( clock, 10u );
+        const U64 pauseStartNS    = clocks._nowNS;
+        const U32 readsPerRefresh = clocks._reads;
+
+        clocks._nowNS += GPUClock::REFRESH_INTERVAL_NS - 1u;
+        clocks.refresh( clock, 11u );
+        CHECK( clocks._reads == readsPerRefresh );
+
+        // The clocks drift apart during a pause, so it is read again
+        clocks._nowNS += 3'600u * SECOND;
+        const U64 finishedNS = pauseStartNS + 5u * MS;
+        clocks._canRead = GENERATE( true, false );
+        clocks.refresh( clock, 12u );
+        CHECK( clocks._reads > readsPerRefresh );
+        CHECK( clock.toCPUTimeNS( clocks.ticksAt( finishedNS ), pauseStartNS ) == finishedNS );
+        CHECK( clock.toCPUTimeNS( clocks.ticksAt( clocks._nowNS ), clocks._nowNS ) == clocks._nowNS );
     }
 }
