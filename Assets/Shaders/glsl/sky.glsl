@@ -43,6 +43,8 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
 #include "utility.frag"
 #include "output.frag"
 
+#define SKY_LEAST_NIGHT_STRENGTH 0.01f // At 0 the sky light would read as a scene without a sky
+
 #if !defined(NO_ATMOSPHERE)
 #define CLOUD_TEXTURE( SAMPLER, UV ) texture( SAMPLER, UV )
 #include "clouds.cmn"
@@ -598,8 +600,8 @@ void main()
     vec3 ret = atmosphereColour(rayDirection, lerpValue);
     if (dvd_IsSkyLightCapture)
     {
-        const float nightStrength = mix(1.f, dvd_NightSkyLight, lerpValue);
-        horizonLight = skyHorizonLight(sunDirection.y) * nightStrength;
+        const float nightStrength = max( mix( 1.f, dvd_NightSkyLight, lerpValue ), SKY_LEAST_NIGHT_STRENGTH );
+        horizonLight = skyHorizonLight( sunDirection.y ) * nightStrength;
         ret *= nightStrength;
         if (rayDirection.y < 0.f)
         {

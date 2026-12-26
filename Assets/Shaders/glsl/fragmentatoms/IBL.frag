@@ -69,19 +69,19 @@ struct IBLGradients
 #define HORIZON_SAMPLE_HEIGHT 0.01f // Just clear of the ground in the sky light
 #define HORIZON_SAMPLE_SPREAD 0.035f // So far apart that only one of the two samples can meet the sun's disc
 
-vec4 getSkyLightAtHorizon(in vec2 headingXZ)
+vec4 getSkyLightAtHorizon( in vec2 headingXZ )
 {
-    return textureLod(texEnvPrefiltered, vec4(headingXZ.x, HORIZON_SAMPLE_HEIGHT, headingXZ.y, float(SKY_LIGHT_LAYER_IDX)), 0.f);
+    return textureLod( texEnvPrefiltered, vec4( headingXZ.x, HORIZON_SAMPLE_HEIGHT, headingXZ.y, float( SKY_LIGHT_LAYER_IDX ) ), 0.f );
 }
 
 // rgb: colour of the visible sky at the horizon behind a point. a: 0 in a scene without a sky, else 1
-vec4 getHorizonSky(in vec3 cameraToPoint)
+vec4 getHorizonSky( in vec3 cameraToPoint )
 {
-    const vec2 heading = normalize(cameraToPoint.xz);
-    const vec2 aside = HORIZON_SAMPLE_SPREAD * vec2(-heading.y, heading.x);
-    const vec4 horizon = min(getSkyLightAtHorizon(heading - aside), getSkyLightAtHorizon(heading + aside));
+    const vec2 heading = normalize( cameraToPoint.xz );
+    const vec2 aside   = HORIZON_SAMPLE_SPREAD * vec2( -heading.y, heading.x );
+    const vec4 horizon = min( getSkyLightAtHorizon( heading - aside ), getSkyLightAtHorizon( heading + aside ) );
     // The sky light is captured now and then, and a scene can make it brighter at night than the visible sky
-    return horizon.a > 0.f ? vec4(horizon.rgb * (skyHorizonLight(-GetSunFWDDirection().y) / horizon.a), 1.f) : vec4(0.f);
+    return horizon.a > 0.f ? vec4( horizon.rgb * ( skyHorizonLight( -GetSunFWDDirection().y ) / horizon.a ), 1.f ) : vec4( 0.f );
 }
 
 #define IsProbeEnabled(P) (uint(P._positionW.w) == 1u)
