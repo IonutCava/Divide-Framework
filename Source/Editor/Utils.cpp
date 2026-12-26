@@ -808,6 +808,13 @@ namespace Divide
             return input;
         }
 
+        string FormatFieldValue( const ImGuiDataType dataType, const void* value, const char* format )
+        {
+            char buffer[64]{};
+            ImGui::DataTypeFormatString( buffer, IM_ARRAYSIZE( buffer ), dataType, value, format );
+            return buffer;
+        }
+
         template<typename Colour>
         bool colourInputField( Editor& parent, EditorComponentField& field )
         {

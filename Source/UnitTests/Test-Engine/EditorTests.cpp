@@ -611,12 +611,11 @@ namespace Divide
         const auto checkRoundTrip = []( const ImGuiDataType dataType, const auto value, const bool hex, const char* expected )
         {
             const char* format = Util::GetFormat( dataType, "", hex );
-            char buffer[64]{};
-            ImGui::DataTypeFormatString( buffer, IM_ARRAYSIZE( buffer ), dataType, &value, format );
-            CHECK( std::string_view{ buffer } == expected );
+            const string text = Util::FormatFieldValue( dataType, &value, format );
+            CHECK( text == expected );
 
             std::remove_const_t<decltype( value )> parsed{};
-            ImGui::DataTypeApplyFromText( buffer, dataType, &parsed, format );
+            ImGui::DataTypeApplyFromText( text.c_str(), dataType, &parsed, format );
             CHECK( parsed == value );
         };
 
@@ -625,6 +624,8 @@ namespace Divide
         checkRoundTrip( ImGuiDataType_U64, U64{ 1u } << 32u, true, "0000000100000000" );
         checkRoundTrip( ImGuiDataType_S64, std::numeric_limits<I64>::lowest(), false, "-9223372036854775808" );
         checkRoundTrip( ImGuiDataType_S64, I64{ 1 } << 32, true, "0000000100000000" );
+        checkRoundTrip( ImGuiDataType_S64, I64{ -1 }, true, "FFFFFFFFFFFFFFFF" );
+        checkRoundTrip( ImGuiDataType_S32, I32{ -1 }, true, "FFFFFFFF" );
         checkRoundTrip( ImGuiDataType_U32, U32_MAX, false, "4294967295" );
         checkRoundTrip( ImGuiDataType_S32, std::numeric_limits<I32>::lowest(), false, "-2147483648" );
 

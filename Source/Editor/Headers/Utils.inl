@@ -121,24 +121,6 @@ inline void RegisterFieldUndo(Editor& editor, const EditorComponentField& field,
     editor.registerUndoEntry(undo);
 }
 
-/// Widens a field value to the argument type that GetFormat's conversions expect
-template<typename T>
-[[nodiscard]] constexpr auto ToFormatArgument(const T value) noexcept
-{
-    if constexpr (std::is_floating_point_v<T>)
-    {
-        return static_cast<D64>(value);
-    }
-    else if constexpr (sizeof(T) == sizeof(ImU64))
-    {
-        return static_cast<std::conditional_t<std::is_signed_v<T>, ImS64, ImU64>>(value);
-    }
-    else
-    {
-        return value;
-    }
-}
-
 template<typename T, bool isSlider>
 inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
                                         const char* label,
@@ -177,9 +159,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        // format is the field's printf-style ImGui format, so prefix it and let ImGui print the value.
-        const string resetFormat = Util::StringFormat( "Reset to {}", format );
-        ImGui::SetTooltip( resetFormat.c_str(), ToFormatArgument( resetValue ) );
+        ImGui::SetTooltip( "Reset to %s", FormatFieldValue( data_type, &resetValue, format ).c_str() );
     }
 
     ImGui::SameLine();
@@ -207,7 +187,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(format, ToFormatArgument(value));
+        ImGui::SetTooltip("%s", FormatFieldValue(data_type, &value, format).c_str());
     }
 
     if (readOnly)

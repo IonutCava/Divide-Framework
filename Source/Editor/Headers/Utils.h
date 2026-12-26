@@ -123,6 +123,7 @@ namespace Util {
                                      const char* format = "%.2f");
 
     const char* GetFormat(ImGuiDataType dataType, const char* input, bool hex);
+    [[nodiscard]] string FormatFieldValue(ImGuiDataType dataType, const void* value, const char* format);
     bool colourInput4(Editor& parent, EditorComponentField& field);
     bool colourInput3(Editor& parent, EditorComponentField& field);
 
