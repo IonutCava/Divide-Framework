@@ -183,6 +183,10 @@ void DivideDtCrowd::calcVel(F32* velocity, const F32* position, const F32* targe
 }
 
 void DivideDtCrowd::setMoveTarget(const float3& position, const bool adjust) {
+    if (!isValidNavMesh()) {
+        return;
+    }
+
     // Find nearest point on navmesh and set move request to that location.
     const dtNavMeshQuery& navquery = *_snapshot->_navQuery;
 
@@ -211,6 +215,10 @@ void DivideDtCrowd::setMoveTarget(const float3& position, const bool adjust) {
 
 void DivideDtCrowd::setMoveTarget(const I32 agentID, const float3& position, const bool adjust) {
     // TODO extract common method
+    if (!isValidNavMesh()) {
+        return;
+    }
+
     // Find nearest point on navmesh and set move request to that location.
     const dtNavMeshQuery& navquery = *_snapshot->_navQuery;
     dtCrowd* crowd = _crowd;

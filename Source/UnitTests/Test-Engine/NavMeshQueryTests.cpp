@@ -154,4 +154,27 @@ namespace Divide::AI::Navigation
         CHECK( crowd->addAgent( position, 2.f, 8.f ) == 3 );
         CHECK( crowd->getNbAgents() == capacity );
     }
+
+    TEST_CASE( "A crowd on a mesh without a query leaves its agents without a target", "[ai][navmesh]" )
+    {
+        const auto snapshot = std::const_pointer_cast<NavMeshSnapshot>( UnitTests::MakeGridNavMesh( ORIGIN, CELL_METRES, CELLS, IsLeftHalf ) );
+        const auto crowd = std::make_unique<DivideDtCrowd>( snapshot, UnitTests::TEST_AGENT_RADIUS, UnitTests::TEST_AGENT_HEIGHT );
+        const float3 start{ ORIGIN.x + 4.f, 0.f, ORIGIN.y + 4.f };
+        const float3 target{ ORIGIN.x + 8.f, 0.f, ORIGIN.y + 8.f };
+        const I32 agent = crowd->addAgent( start, 2.f, 8.f );
+        REQUIRE( agent == 0 );
+
+        dtNavMeshQuery* const query = std::exchange( snapshot->_navQuery, nullptr );
+        CHECK_FALSE( crowd->isValidNavMesh() );
+        for ( const bool adjust : { false, true } )
+        {
+            crowd->setMoveTarget( target, adjust );
+            crowd->setMoveTarget( agent, target, adjust );
+            CHECK( crowd->getAgent( agent )->targetState == DT_CROWDAGENT_TARGET_NONE );
+        }
+
+        snapshot->_navQuery = query;
+        crowd->setMoveTarget( agent, target, false );
+        CHECK( crowd->getAgent( agent )->targetState == DT_CROWDAGENT_TARGET_REQUESTING );
+    }
 } // namespace Divide::AI::Navigation
