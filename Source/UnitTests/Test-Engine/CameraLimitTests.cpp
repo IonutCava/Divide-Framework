@@ -146,5 +146,51 @@ namespace Divide
             CHECK( first * second < 0.f );
             CHECK( std::abs( ElevationDegrees( *camera ) ) < 0.1f );
         }
+        SECTION( "Yaw limits stop at the same heading while looking up or down" )
+        {
+            Camera* camera = CreateLimitedCamera( "<yawLimits enabled=\"true\" min=\"-160\" max=\"160\" />" );
+            SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+            for ( const F32 pitch : { 60.f, -120.f } )
+            {
+                CAPTURE( pitch );
+                TurnInOneDegreeSteps( *camera, 140.f, 0.f );
+                TurnInOneDegreeSteps( *camera, 0.f, pitch );
+                const F32 inside = std::abs( HeadingDegrees( *camera ) );
+                CHECK( inside == Catch::Approx( 140.f ).margin( 0.5f ) );
+                CHECK( std::abs( ElevationDegrees( *camera ) ) == Catch::Approx( 60.f ).margin( 0.5f ) );
+
+                TurnInOneDegreeSteps( *camera, 40.f, 0.f );
+                CHECK( std::abs( HeadingDegrees( *camera ) ) == Catch::Approx( 160.f ).margin( 1.f ) );
+                TurnInOneDegreeSteps( *camera, -160.f, 0.f );
+                CHECK( std::abs( HeadingDegrees( *camera ) ) < 1.f );
+            }
+        }
+        SECTION( "Roll limits hold on each side while turned and tilted" )
+        {
+            Camera* camera = CreateLimitedCamera( "<rollLimits enabled=\"true\" min=\"-30\" max=\"45\" />" );
+            SCOPE_EXIT { Camera::DestroyCamera( camera ); };
+
+            TurnInOneDegreeSteps( *camera, 140.f, 0.f );
+            TurnInOneDegreeSteps( *camera, 0.f, 40.f );
+            const auto rollDegrees = [camera]()
+            {
+                const F32 sine = -Right( *camera ).y / std::cos( Angle::to_RADIANS( Angle::DEGREES_F{ ElevationDegrees( *camera ) } ).value );
+                return Angle::to_DEGREES( Angle::RADIANS_F{ std::asin( CLAMPED( sine, -1.f, 1.f ) ) } ).value;
+            };
+            const auto roll = [camera]( const F32 step )
+            {
+                for ( U32 i = 0u; i < 100u; ++i )
+                {
+                    camera->rotate( Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ step } );
+                    auto updated = camera->updateLookAt();
+                    DIVIDE_UNUSED( updated );
+                }
+            };
+            roll( 1.f );
+            CHECK( rollDegrees() == Catch::Approx( 45.f ).margin( 1.f ) );
+            roll( -1.f );
+            CHECK( rollDegrees() == Catch::Approx( -30.f ).margin( 1.f ) );
+        }
     }
 } // namespace Divide
