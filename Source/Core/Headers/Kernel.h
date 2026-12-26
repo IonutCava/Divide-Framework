@@ -202,6 +202,9 @@ class Kernel final : public Input::InputAggregatorInterface,
         };
 
         [[nodiscard]] bool acceptsInput( const InputInterfacePair& consumer ) const noexcept;
+        /// Moves the event to rendering resolution pixels for the GUI and the scene. An open editor needs window units and
+        /// converts the event itself before passing it on.
+        void convertMousePosition( Input::MouseEvent& eventInOut ) const noexcept;
 
         fixed_vector<InputInterfacePair, to_base(InputConsumerType::COUNT), true> _inputConsumers{};
         InputConsumerLock _inputConsumerLock{};

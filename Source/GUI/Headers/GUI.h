@@ -179,6 +179,8 @@ class GUI final : public GUIInterface,
         Pipeline* _textRenderPipeline{nullptr};
         Handle<ShaderProgram> _textRenderShader = INVALID_HANDLE<ShaderProgram>;
         Handle<ShaderProgram> _ceguiRenderShader = INVALID_HANDLE<ShaderProgram>;
+        /// The rendering resolution CEGUI is laid out for; zero until the first resolution change
+        vec2<U16> _ceguiResolution{};
     };
 
 };  // namespace Divide
