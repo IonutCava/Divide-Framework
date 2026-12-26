@@ -129,6 +129,44 @@ namespace Divide
         CHECK( material.getOrCreateRenderStateBlock( selected )._fillMode == FillMode::SOLID );
     }
 
+    TEST_CASE( "Undo of a render state keeps an earlier edit that has the computed value by now", "[editor][undo][materials]" )
+    {
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-undo" } };
+        UndoManager history( 2u );
+        const auto edit = [&material, &history, pass]( const CullMode mode )
+        {
+            RenderStateBlock state = material.getOrCreateRenderStateBlock( pass );
+            UndoEntry<I32> entry;
+            entry._oldVal     = to_I32( state._cullMode );
+            entry._newVal     = to_I32( mode );
+            entry._dataSetter = RenderStateUndoSetter( &material, pass, &RenderStateBlock::_cullMode );
+            state._cullMode   = mode;
+            material.setRenderStateBlock( state, pass._stage, pass._passType, pass._variant );
+            history.registerUndoEntry( entry );
+        };
+        const auto cullMode = [&material, pass]( const bool doubleSided )
+        {
+            material.properties().doubleSided( doubleSided );
+            material.clearRenderStates();
+            return material.getOrCreateRenderStateBlock( pass )._cullMode;
+        };
+
+        REQUIRE( cullMode( false ) == CullMode::BACK );
+        edit( CullMode::NONE );
+        REQUIRE( cullMode( true ) == CullMode::NONE );
+        edit( CullMode::FRONT );
+        REQUIRE( history.Undo() );
+        CHECK( cullMode( false ) == CullMode::NONE );
+
+        // Without an earlier edit nothing stays
+        REQUIRE( history.Undo() );
+        CHECK( material.editedRenderStateFields( pass ) == 0u );
+        CHECK( cullMode( false ) == CullMode::BACK );
+        REQUIRE( history.Redo() );
+        CHECK( cullMode( false ) == CullMode::NONE );
+    }
+
     TEST_CASE("Undo and redo retain capacity and discard superseded history", "[editor][undo]")
     {
         UndoManager history(2u);
