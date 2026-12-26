@@ -364,9 +364,7 @@ void ParticleEmitter::prepareRender(SceneGraphNode* sgn,
         ParticleUpload& upload = getUpload(frame, sort ? &axis : nullptr);
         if (!upload._commandsPrepared)
         {
-            RenderingComponent::DrawCommands& cmds = rComp.drawCommands();
-            SharedLock<SharedMutex> lock(cmds._dataLock);
-            upload._commands = cmds._data;
+            rComp.drawCommands().copyTo(upload._commands);
             for (GenericDrawCommand& cmd : upload._commands)
             {
                 cmd._cmd.instanceCount = count;

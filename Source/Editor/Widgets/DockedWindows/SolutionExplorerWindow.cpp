@@ -161,12 +161,6 @@ namespace Divide {
             }
             ImGui::Separator();
 
-            bool physicsDebugDraw = context().pfx().debugDrawEnabled();
-            if (ImGui::Checkbox("Physics colliders", &physicsDebugDraw))
-            {
-                context().pfx().debugDrawEnabled(physicsDebugDraw);
-            }
-
             if (ImGui::Selectable(ICON_FK_LOCATION_ARROW"  Go To")) {
                 goToNode(sgn);
             }
