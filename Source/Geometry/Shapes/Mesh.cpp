@@ -28,6 +28,30 @@ string TransformNodeName( const MeshNodeData& parent, const size_t childIndex )
     return Util::StringFormat<string>( "{}_{}", parent._name, childIndex );
 }
 
+mat4<F32> ModelNodeTransform( const MeshNodeData& rootNode, const SceneAnimator* animator )
+{
+    if ( animator == nullptr )
+    {
+        return rootNode._transform;
+    }
+
+    return animator->rootBindTransform().getInverse() * rootNode._transform;
+}
+
+mat4<F32> ModelChildTransform( const mat4<F32>& transform, const bool hasSkinnedMesh, mat4<F32>& rigidTransformInOut )
+{
+    const mat4<F32> rigidTransform = transform * rigidTransformInOut;
+    if ( !hasSkinnedMesh )
+    {
+        rigidTransformInOut = MAT4_IDENTITY;
+        return rigidTransform;
+    }
+
+    // Nothing below a node scaled to zero is visible, and its transform has no inverse
+    rigidTransformInOut = transform.det() == 0.f ? MAT4_IDENTITY : rigidTransform * transform.getInverse();
+    return transform;
+}
+
 Mesh::Mesh(const ResourceDescriptor<Mesh>& descriptor )
     : Object3D(descriptor, GetSceneNodeType<Mesh>() )
 {
@@ -83,7 +107,20 @@ SceneAnimator* Mesh::getAnimator() const noexcept
     return _animator.get();
 }
 
-SceneGraphNode* Mesh::addSubMeshNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, const U32 meshIndex)
+bool Mesh::hasSkinnedMesh( const MeshNodeData& node ) const
+{
+    const auto isSkinned = [this]( const U32 meshIndex )
+    {
+        return Get( _subMeshList[meshIndex]._mesh )->boneCount() > 0u;
+    };
+    const auto isChildSkinned = [this]( const MeshNodeData& child )
+    {
+        return hasSkinnedMesh( child );
+    };
+    return std::ranges::any_of( node._meshIndices, isSkinned ) || std::ranges::any_of( node._children, isChildSkinned );
+}
+
+SceneGraphNode* Mesh::addSubMeshNode( SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, const U32 meshIndex, const mat4<F32>& rigidTransform )
 {
     constexpr U32 normalMask = to_base(ComponentType::NAVIGATION) |
                                to_base(ComponentType::TRANSFORM) |
@@ -121,15 +158,15 @@ SceneGraphNode* Mesh::addSubMeshNode(SceneGraphNode* rootMeshNode, SceneGraphNod
     Util::StringFormatTo( subMeshDescriptor._name, "{}_{}", rootMeshNode->name().c_str(), meshIndex );
 
     SceneGraphNode* subMeshNode = parentNode->addChildNode(subMeshDescriptor);
-    subMeshNode->get<TransformComponent>()->setTransforms( MAT4_IDENTITY );
+    subMeshNode->get<TransformComponent>()->setTransforms( subMesh->boneCount() > 0u ? MAT4_IDENTITY : rigidTransform );
     return subMeshNode;
 }
 
-void Mesh::processNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, const MeshNodeData& node)
+void Mesh::processNode( SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode, const MeshNodeData& node, const mat4<F32>& rigidTransform )
 {
     for (const U32 idx : node._meshIndices)
     {
-        addSubMeshNode(rootMeshNode, parentNode, idx);
+        addSubMeshNode( rootMeshNode, parentNode, idx, rigidTransform );
     }
 
     if (!node._children.empty())
@@ -152,9 +189,12 @@ void Mesh::processNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode,
 
             SceneGraphNode* targetSGN = parentNode;
             targetSGN = parentNode->addChildNode(tempNodeDescriptor);
-            targetSGN->get<TransformComponent>()->setTransforms(it._transform);
 
-            processNode(rootMeshNode, targetSGN, it);
+            const bool isSkinned = _animator != nullptr && hasSkinnedMesh( it );
+            mat4<F32> childRigidTransform = rigidTransform;
+            targetSGN->get<TransformComponent>()->setTransforms( ModelChildTransform( it._transform, isSkinned, childRigidTransform ) );
+
+            processNode( rootMeshNode, targetSGN, it, childRigidTransform );
         }
     }
 }
@@ -162,8 +202,8 @@ void Mesh::processNode(SceneGraphNode* rootMeshNode, SceneGraphNode* parentNode,
 /// After we loaded our mesh, we need to add submeshes as children nodes
 void Mesh::postLoad(SceneGraphNode* sgn)
 {
-    sgn->get<TransformComponent>()->setTransforms(_nodeStructure._transform);
-    processNode(sgn, sgn, _nodeStructure);
+    sgn->get<TransformComponent>()->setTransforms( ModelNodeTransform( _nodeStructure, _animator.get() ) );
+    processNode( sgn, sgn, _nodeStructure, _animator != nullptr ? _animator->rootBindTransform() : MAT4_IDENTITY );
 
     if (_animator)
     {
