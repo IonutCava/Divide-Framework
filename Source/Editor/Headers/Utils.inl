@@ -159,7 +159,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Reset to {}", Util::StringFormat(format, resetValue).c_str());
+        ImGui::SetTooltip( "Reset to %s", FormatFieldValue( data_type, &resetValue, format ).c_str() );
     }
 
     ImGui::SameLine();
@@ -187,7 +187,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(format, value);
+        ImGui::SetTooltip("%s", FormatFieldValue(data_type, &value, format).c_str());
     }
 
     if (readOnly)
@@ -461,7 +461,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
 
     if (Util::IsPushedTooltip() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(Util::PushedToolTip());
+        ImGui::SetTooltip("%s", Util::PushedToolTip());
     }
     const T cStep = static_cast<T>(stepIn * 100);
     const void* step = IS_ZERO(stepIn) ? nullptr : (void*)&stepIn;
@@ -526,7 +526,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
             }
         }
 
-        ImGui::SetTooltip((matrixText + tooltip).c_str());
+        ImGui::SetTooltip("%s", (matrixText + tooltip).c_str());
         if (copyToClipboard)
         {
             SetClipboardText(matrixText.c_str());
