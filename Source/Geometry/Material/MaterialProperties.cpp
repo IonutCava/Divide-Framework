@@ -329,6 +329,8 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("normalScale").setValue(normalScale());
 
+    node.ensureChild("occlusion").setValue(occlusion());
+
     node.ensureChild("occlusionStrength").setValue(occlusionStrength());
 
     node.ensureChild("alphaCutoff").setValue(alphaCutoff());
@@ -434,6 +436,8 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
 
     normalScale(node.child("normalScale").value<F32>(normalScale()));
+
+    occlusion(node.child("occlusion").value<F32>(occlusion()));
 
     occlusionStrength(node.child("occlusionStrength").value<F32>(occlusionStrength()));
 

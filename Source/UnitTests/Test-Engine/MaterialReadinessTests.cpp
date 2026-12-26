@@ -1910,6 +1910,20 @@ namespace Divide
         CHECK( loaded.properties().specGloss().y == Catch::Approx( 0.7f ) );
     }
 
+    TEST_CASE( "A material's own occlusion survives an XML round trip", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "occlusion-xml-test" } };
+        material.properties().occlusion( 0.25f );
+
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "occlusion-xml-load-test" } };
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.properties().occlusion() == Catch::Approx( 0.25f ) );
+    }
+
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
     {
         for ( const bool alphaTested : { false, true } )
