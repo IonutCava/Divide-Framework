@@ -12,6 +12,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
+#include "Scenes/Headers/Scene.h"
 
 #include <cstdarg>
 #include <cinttypes>
@@ -287,6 +288,7 @@ namespace Divide::RenderSmokeTest
         bool hasMidFrameAllocs = false;
         bool hasCameraScript = false;
         bool hasCameraStep = false;
+        bool    hasResetSimulation = false;
         bool hasCaptureEvery = false;
         bool hasCaptureRange = false;
         bool hasBestPractices = false;
@@ -620,6 +622,19 @@ namespace Divide::RenderSmokeTest
                 options._cameraStepUS = stepUS;
                 hasCameraStep = true;
             }
+            else if ( argument.starts_with( "--smokeResetSimulationAt=" ) )
+            {
+                sawOption   = true;
+                U32 present = 0u;
+                if ( hasResetSimulation ||
+                     !ParseCount( argument.substr( std::string_view{ "--smokeResetSimulationAt=" }.size() ), present ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeResetSimulationAt option";
+                    return ParseResult::ERROR;
+                }
+                options._resetSimulationAtPresent = present;
+                hasResetSimulation                = true;
+            }
             else if ( argument.starts_with( "--smokeFixedCaptureStep" ) )
             {
                 sawOption = true;
@@ -818,6 +833,33 @@ namespace Divide::RenderSmokeTest
             return ParseResult::ERROR;
         }
 
+        if ( hasResetSimulation )
+        {
+            if ( options._resetSimulationAtPresent == 0u ||
+                 options._resetSimulationAtPresent >= options._targetPresents )
+            {
+                errorOut = "--smokeResetSimulationAt must be greater than 0 and less than --smokeFrames";
+                return ParseResult::ERROR;
+            }
+            if ( options._pausedEditor )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeEditorPaused";
+                return ParseResult::ERROR;
+            }
+            // The reset restores the player camera, so the script's timeline and the capture metadata would stop matching the image
+            if ( hasCameraScript )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeCameraScript";
+                return ParseResult::ERROR;
+            }
+            // Reset zeroes scene time, while the fixed capture clock still follows the present count
+            if ( options._fixedCaptureStep )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeFixedCaptureStep";
+                return ParseResult::ERROR;
+            }
+        }
+
         if ( hasCaptureEvery || hasCaptureRange )
         {
             FrameCaptureRange& range = options._frameCapture;
@@ -893,8 +935,9 @@ namespace Divide::RenderSmokeTest
 
     void Progress::reset( const U32 targetPresents, const bool requireWindowCapture ) noexcept
     {
-        _targetPresents = targetPresents;
-        _requireWindowCapture = requireWindowCapture;
+        _targetPresents          = targetPresents;
+        _requireWindowCapture    = requireWindowCapture;
+        _simulationResetConsumed = false;
         _presentCount.store( 0u );
         _sceneReady.store( false );
         _sceneFrame.store( false );
@@ -903,6 +946,17 @@ namespace Divide::RenderSmokeTest
         _captureComplete.store( false );
         _windowCaptureComplete.store( false );
         _failed.store( false );
+    }
+
+    bool Progress::consumeSimulationReset( const U32 atPresent ) noexcept
+    {
+        if ( atPresent == 0u || _simulationResetConsumed || presentCount() < atPresent )
+        {
+            return false;
+        }
+
+        _simulationResetConsumed = true;
+        return true;
     }
 
     void Progress::markSceneReady() noexcept
@@ -2007,6 +2061,32 @@ namespace Divide::RenderSmokeTest
     U64 CameraStepUS() noexcept
     {
         return State()._options._cameraStepUS;
+    }
+
+    void ReportSimulationReset( const Divide::Scene& scene )
+    {
+        if ( Enabled() )
+        {
+            constexpr std::string_view FORMAT =
+                "[SimulationReset] captured={} rebased={} restored={} memoryBytes={} captureMs={} resetMs={}";
+            const auto& stats = scene.simulationBaseline().stats();
+            Console::printfn( FORMAT,                    //format
+                              stats._capturedTransforms, //args
+                              stats._rebasedTransforms,  //args
+                              stats._restoredTransforms, //args
+                              stats._memoryBytes,        //args
+                              stats._captureMS,          //args
+                              stats._resetMS );          //args
+        }
+    }
+
+    void OnSceneFrameStart( Divide::Scene& scene )
+    {
+        Runtime& state = State();
+        if ( state._progress.consumeSimulationReset( state._options._resetSimulationAtPresent ) )
+        {
+            scene.requestSimulationReset();
+        }
     }
 
     void ReportCameraScriptStart( const size_t keyCount, const U64 durationUS ) noexcept

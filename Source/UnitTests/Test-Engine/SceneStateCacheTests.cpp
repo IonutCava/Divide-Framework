@@ -8,21 +8,41 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
+#include "Editor/Headers/Editor.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Geometry/Shapes/Predefined/Headers/Box3D.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
+#include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneStateCache.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/PlatformRuntime.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
+#include "Utility/Headers/XMLNode.h"
 
 namespace Divide
 {
+    namespace Attorney
+    {
+        class EditorTestAccess
+        {
+          public:
+            [[nodiscard]] static bool SaveScene( Editor& editorInOut, const DELEGATE<void, std::string_view>& onMessage, const DELEGATE<void, bool>& onFinished )
+            {
+                return editorInOut.saveSceneChanges( onMessage, onFinished );
+            }
+        };
+    }
+
     namespace
     {
+        using Attorney::EditorTestAccess;
         using Attorney::TransformComponentTestAccess;
 
         /// Position of a child at each level, from the root down
@@ -80,6 +100,22 @@ namespace Divide
                     node = node->getChildren()._data[index];
                 }
                 return *node;
+            }
+
+            /// Adds a node under the root. Shapes get no material
+            template<typename T>
+            [[nodiscard]] T& add( const char* name )
+            {
+                ResourceDescriptor<T> resource{ name };
+                resource.flag( true );
+                const Handle<T> handle = CreateResource( resource );
+
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( handle );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                REQUIRE( graph().getRoot()->addChildNode( descriptor ) != nullptr );
+                return *Get( handle );
             }
 
             [[nodiscard]] I32 state( const NodePath path )
@@ -224,7 +260,7 @@ namespace Divide
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
                 REQUIRE( _manager.saveActiveScene( toCache, true, {}, [&written]( const bool result ) { written = result; } ) );
-                ManagerAccess::WaitForSave( _manager );
+                waitForSave();
                 return written;
             }
 
@@ -247,7 +283,7 @@ namespace Divide
                 bool written = false;
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
                 const bool started = _manager.saveActiveScene( true, false, {}, [&written]( const bool result ) { written = result; } );
-                ManagerAccess::WaitForSave( _manager );
+                waitForSave();
                 return started && written;
             }
 
@@ -257,10 +293,15 @@ namespace Divide
                 return ManagerAccess::SaveNode( _manager, scene.node( path ) );
             }
 
-            void loadNode( TestScene& scene, const NodePath path )
+            void open( TestScene& scene )
+            {
+                ManagerAccess::OpenScene( _manager, scene.scene() );
+            }
+
+            void loadNode( TestScene& scene, const NodePath path, const NodeLoadResult expected = NodeLoadResult::COMPLETE )
             {
                 ManagerAccess::SetActiveScene( _manager, scene.scene() );
-                REQUIRE( ManagerAccess::LoadNode( _manager, scene.node( path ) ) );
+                REQUIRE( ManagerAccess::LoadNode( _manager, scene.node( path ) ) == expected );
             }
 
             /// Does what the end of a frame does after a save. The program can stop at any time after that
@@ -270,7 +311,22 @@ namespace Divide
                 ManagerAccess::SaveQueuedState( _manager );
             }
 
-            void waitForSave() { ManagerAccess::WaitForSave( _manager ); }
+            /// Also runs the callback of the save
+            void waitForSave()
+            {
+                ManagerAccess::WaitForSave( _manager );
+                _pool.waitForAllTasks( true );
+            }
+
+            /// Opens the editor on the scene while an autosave of its state waits behind another task
+            void openEditorDuringSave( TestScene& scene )
+            {
+                ManagerAccess::SetActiveScene( _manager, scene.scene() );
+                Task* blocker = CreateTask( []( const Task& ) { std::this_thread::sleep_for( std::chrono::milliseconds( 250 ) ); } );
+                _pool.enqueue( *blocker, TaskPriority::HIGH );
+                REQUIRE( _manager.saveActiveScene( true, true ) );
+                _manager.dropSavedTransformEdits( scene.scene() );
+            }
 
             /// Asks the file system. Both nodes must have been saved
             [[nodiscard]] static bool haveOneFile( TestScene& scene, const NodePath lhs, const NodePath rhs )
@@ -342,6 +398,127 @@ namespace Divide
             };
             return TestNode{ "ROOT", state( 1 ), false, { robot( "Robot1", 10 ), robot( "Robot2", 20 ), { "Lamp", state( 30 ) } } };
         }
+    }
+
+    TEST_CASE( "A render switch changes the nodes below it, but its undo and its file keep their own values", "[scene_graph][editor][serialisation]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+
+            Scene scene{ context, project, SceneEntry{ ._name = "RenderSwitchTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const bool renders, const bool saved = true )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._serialize     = saved;
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | (renders ? to_base( ComponentType::RENDERING ) : 0u);
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* model = addNode( *graph.getRoot(), "Model", true );
+            SceneGraphNode* body  = addNode( *model, "Body", true );
+            SceneGraphNode* bone  = addNode( *model, "Bone", false );
+            SceneGraphNode* grass = addNode( *model, "Grass", false, false );
+            const std::array<RenderingComponent*, 5> nodes
+            {
+                model->get<RenderingComponent>(),
+                body->get<RenderingComponent>(),
+                addNode( *body, "Hand", true )->get<RenderingComponent>(),
+                addNode( *bone, "Sleeve", true )->get<RenderingComponent>(),
+                addNode( *grass, "Chunk", true )->get<RenderingComponent>()
+            };
+
+            const auto [name, option] = GENERATE( table<const char*, RenderOptions>( { { "Visible", RenderOptions::IS_VISIBLE },
+                                                                                       { "Casts Shadows", RenderOptions::CAST_SHADOWS } } ) );
+            CAPTURE( name );
+            using States = std::array<bool, 5>;
+            const auto states = [&nodes, option]()
+            {
+                States ret{};
+                std::ranges::transform( nodes, ret.begin(), [option]( const RenderingComponent* node ) { return node->renderOptionEnabled( option ); } );
+                return ret;
+            };
+            constexpr States BODY_OFF{ true, false, true, true, true };
+            constexpr States ALL_OFF{};
+            nodes[1]->toggleRenderOption( option, false, false );
+            REQUIRE( states() == BODY_OFF );
+
+            vector<EditorComponentField>& fields = nodes[0]->editorComponent().fields();
+            const auto field = std::ranges::find_if( fields, [name]( const EditorComponentField& it ) { return it._name == name; } );
+            REQUIRE( field != fields.end() );
+
+            SECTION( "Undo and redo" )
+            {
+                constexpr bool OLD_VALUE = true;
+                constexpr bool NEW_VALUE = false;
+                const EditorComponentField::UndoSetter undoSetter = field->_undoDataSetterFactory( &OLD_VALUE, &NEW_VALUE );
+                field->set<bool>( NEW_VALUE );
+                CHECK( states() == ALL_OFF );
+                undoSetter( &OLD_VALUE );
+                CHECK( states() == BODY_OFF );
+                undoSetter( &NEW_VALUE );
+                CHECK( states() == ALL_OFF );
+            }
+
+            SECTION( "Loading" )
+            {
+                XML::Document file;
+                nodes[0]->toggleRenderOption( option, false, false );
+                nodes[0]->saveToXML( file.root() );
+                nodes[0]->toggleRenderOption( option, true, false );
+                nodes[0]->loadFromXML( file.root() );
+                CHECK( states() == States{ false, false, true, true, false } );
+            }
+
+            SECTION( "Loading a file without the switch" )
+            {
+                XML::Document file;
+                nodes[0]->toggleRenderOption( option, false, false );
+                nodes[0]->saveToXML( file.root() );
+                const XML::Node component = file.root().firstChild();
+                REQUIRE( component.removeChild( component.child( Util::MakeXMLSafe( name ) ) ) );
+                nodes[0]->loadFromXML( file.root() );
+                CHECK( states() == States{ false, false, true, true, true } );
+            }
+
+            SECTION( "The node itself changes before the nodes below it" )
+            {
+                std::thread edit;
+                {
+                    // The edit cannot reach the children while this is held
+                    LockGuard<SharedMutex> lock( model->getChildren()._lock );
+                    edit = std::thread( [node = nodes[0], option]() { node->toggleRenderOption( option, false ); } );
+                    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+                    while ( nodes[0]->renderOptionEnabled( option ) && std::chrono::steady_clock::now() < deadline )
+                    {
+                        std::this_thread::yield();
+                    }
+                    CHECK_FALSE( nodes[0]->renderOptionEnabled( option ) );
+                }
+                edit.join();
+                CHECK( states() == ALL_OFF );
+            }
+
+            SECTION( "Nodes added later" )
+            {
+                nodes[0]->toggleRenderOption( option, false, false );
+                CHECK( addNode( *bone, "Shoe", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
+                CHECK_FALSE( addNode( *grass, "Tree", true )->get<RenderingComponent>()->renderOptionEnabled( option ) );
+
+                scene.simulationBaseline().begin( 1u );
+                SceneGraphNode* spawned = addNode( *bone, "Spawned", true );
+                REQUIRE( spawned->simulationSpawned() );
+                CHECK_FALSE( spawned->get<RenderingComponent>()->renderOptionEnabled( option ) );
+            }
+        } );
     }
 
     TEST_CASE( "The saved state of a scene graph returns to the nodes it came from", "[scene_graph][serialisation]" )
@@ -596,7 +773,7 @@ namespace Divide
 
             SECTION( "Both are saved" )
             {
-                REQUIRE( files.save( scene ) );
+                REQUIRE( files.save( scene ) != isOneFile );
             }
 
             SECTION( "Only the other node is saved" )
@@ -607,7 +784,7 @@ namespace Divide
 
             SECTION( "The other node is gone before the end of the save is noticed" )
             {
-                REQUIRE( files.save( scene ) );
+                REQUIRE( files.save( scene ) != isOneFile );
                 scene.remove( last );
                 description._children.pop_back();
             }
@@ -662,6 +839,79 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "Opening the editor removes only its own moves from the saved state", "[scene_graph][scene_save][transform_edit]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+            static constexpr std::array<const char*, 2> SAVES{ "current_save.sav", "save.bak" };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            const ResourcePath folder = Scene::GetSceneDataPath( scene.scene(), Paths::g_saveLocation );
+            const auto readSaves = [&folder]()
+            {
+                std::array<ByteBuffer, 2> saves;
+                for ( size_t i = 0u; i < SAVES.size(); ++i )
+                {
+                    REQUIRE( saves[i].loadFromFile( folder, SAVES[i], 0u ) );
+                }
+                return saves;
+            };
+            const auto checkNextGame = [&]()
+            {
+                TestScene nextScene{ context, project, description };
+                files.loadNode( nextScene, lamp );
+                files.loadNode( nextScene, crate );
+                CHECK( LoadSave::loadScene( &nextScene.scene() ) );
+                CHECK( nextScene.state( lamp ) == 0 );
+                CHECK( nextScene.state( crate ) == 0 );
+            };
+
+            scene.edit( lamp, 5 );
+            scene.edit( crate, 6 );
+            REQUIRE( files.save( scene, true ) );
+            REQUIRE( files.save( scene, true ) );
+            const std::array<ByteBuffer, 2> before = readSaves();
+
+            SECTION( "The next game starts from the scene file" )
+            {
+                files.openEditorDuringSave( scene );
+                checkNextGame();
+
+                scene.edit( lamp, 0 );
+                scene.edit( crate, 0 );
+                REQUIRE( files.save( scene ) );
+                checkNextGame();
+
+                ByteBuffer damaged = readSaves()[0];
+                damaged.put( damaged.wpos() / 2u, static_cast<Byte>( to_U8( damaged[damaged.wpos() / 2u] ) ^ 0x10u ) );
+                REQUIRE( damaged.dumpToFile( folder, SAVES[0] ) );
+                checkNextGame();
+            }
+
+            SECTION( "Everything else stays the same byte for byte" )
+            {
+                files.openEditorDuringSave( scene );
+                const std::array<ByteBuffer, 2> after = readSaves();
+                constexpr size_t STATE_OFFSET = sizeof( SceneStateCache::VERSION ) + 2u * sizeof( U64 );
+                for ( size_t i = 0u; i < SAVES.size(); ++i )
+                {
+                    REQUIRE( after[i].wpos() == before[i].wpos() );
+                    size_t changedBytes = 0u;
+                    for ( size_t position = STATE_OFFSET; position < after[i].wpos(); ++position )
+                    {
+                        changedBytes += after[i][position] != before[i][position] ? 1u : 0u;
+                    }
+                    CHECK( changedBytes == 2u );
+                }
+            }
+        } );
+    }
+
     TEST_CASE( "The last save on quit waits for a save that still writes", "[scene_graph][scene_save]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -706,6 +956,89 @@ namespace Divide
             {
                 files.loadNode( scene, lamp );
                 CHECK( scene.state( lamp ) == 5 );
+            }
+        } );
+    }
+
+    TEST_CASE( "Loading a shape from its file restores the saved size", "[scene_graph][scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            };
+
+            const NodePath shape = { 0u };
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, TestNode{ "ROOT" } };
+            REQUIRE( files.save( scene ) );
+
+            SECTION( "Box" )
+            {
+                Box3D& box = scene.add<Box3D>( "Shape" );
+                box.setHalfExtent( { 1.f, 2.f, 3.f } );
+                REQUIRE( files.saveNode( scene, shape ) );
+                box.setHalfExtent( { 4.f, 5.f, 6.f } );
+                files.loadNode( scene, shape );
+                CHECK( box.getHalfExtent() == float3{ 1.f, 2.f, 3.f } );
+            }
+
+            SECTION( "Sphere" )
+            {
+                Sphere3D& sphere = scene.add<Sphere3D>( "Shape" );
+                sphere.setRadius( 2.f );
+                sphere.setResolution( 8u );
+                REQUIRE( files.saveNode( scene, shape ) );
+                sphere.setRadius( 3.f );
+                sphere.setResolution( 32u );
+                sphere.rebuildDrawCommands( false );
+                files.loadNode( scene, shape );
+                CHECK( sphere.radius() == 2.f );
+                CHECK( sphere.resolution() == 8u );
+                CHECK( sphere.rebuildDrawCommands() );
+            }
+
+            SECTION( "Quad" )
+            {
+                constexpr Quad3DGeometry::Edges SAVED{ ._left = -1.f, ._bottom = -2.f, ._right = 3.f, ._top = 4.f };
+                Quad3D& quad = scene.add<Quad3D>( "Shape" );
+                quad.edges( SAVED );
+                REQUIRE( files.saveNode( scene, shape ) );
+                quad.edges( {} );
+                files.loadNode( scene, shape );
+                CHECK( quad.edges() == SAVED );
+
+                const XML::Document withoutArea;
+                Quad3DGeometry::SaveEdges( { ._left = 1.f, ._bottom = 0.f, ._right = 1.f, ._top = 2.f }, withoutArea.root() );
+                quad.loadFromXML( withoutArea.root() );
+                CHECK( quad.edges() == SAVED );
+
+                const XML::Document withoutSize;
+                quad.loadFromXML( withoutSize.root() );
+                CHECK( quad.edges() == Quad3DGeometry::Edges{} );
+            }
+
+            SECTION( "The file belongs to a removed node of another type" )
+            {
+                const bool isBox = GENERATE( true, false );
+                CAPTURE( isBox );
+                if ( isBox )
+                {
+                    DIVIDE_UNUSED( scene.add<Box3D>( "Shape" ) );
+                }
+                else
+                {
+                    DIVIDE_UNUSED( scene.add<TransformNode>( "Shape" ) );
+                }
+                REQUIRE( files.saveNode( scene, shape ) );
+                scene.remove( shape );
+
+                Sphere3D& sphere = scene.add<Sphere3D>( "Shape" );
+                sphere.setRadius( 3.f );
+                files.loadNode( scene, shape, NodeLoadResult::COMPONENTS_ONLY );
+                CHECK( sphere.radius() == 3.f );
             }
         } );
     }
@@ -828,5 +1161,143 @@ namespace Divide
             CHECK( SceneStateCache::OpenFile( file, version ) == SceneStateCache::OpenResult::OTHER_VERSION );
             CHECK( version == 1u );
         }
+    }
+
+    TEST_CASE( "A scene has unsaved changes until a save that holds them succeeds", "[editor][scene_save]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp      = { 0u };
+            const NodePath otherLamp = { 1u };
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, TestNode{ "ROOT", 0, false, { { "Lamp" }, { "Lamp" } } } };
+            REQUIRE( files.save( scene ) );
+
+            Editor& editor = context.editor();
+            const auto edit = [&editor]( const bool editsScene )
+            {
+                UndoEntry<I32> entry{};
+                entry._dataSetter = []( const I32& ) {};
+                entry._editsScene = editsScene;
+                editor.registerUndoEntry( entry );
+            };
+            const auto save = [&editor, &files]( const DELEGATE<void>& whileWriting = {} )
+            {
+                std::atomic_bool blocked{ whileWriting != nullptr };
+                bool             saved = false;
+                REQUIRE( EditorTestAccess::SaveScene( editor,
+                                                      [&blocked]( std::string_view ) { blocked.wait( true ); },
+                                                      [&saved]( const bool result ) { saved = Runtime::isMainThread() && result; } ) );
+                if ( whileWriting )
+                {
+                    whileWriting();
+                    blocked.store( false );
+                    blocked.notify_all();
+                }
+                files.waitForSave();
+                return saved;
+            };
+
+            edit( false );
+            REQUIRE( editor.Undo() );
+            CHECK_FALSE( editor.unsavedSceneChanges() );
+            edit( true );
+            REQUIRE( editor.unsavedSceneChanges() );
+
+            SECTION( "Undo and redo change the saved scene" )
+            {
+                CHECK( save() );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+                REQUIRE( editor.Undo() );
+                CHECK( editor.unsavedSceneChanges() );
+                CHECK( save() );
+                REQUIRE( editor.Redo() );
+                CHECK( editor.unsavedSceneChanges() );
+            }
+
+            SECTION( "An edit made while the files are written is not in them" )
+            {
+                CHECK( save( [&edit]() { edit( true ); } ) );
+                CHECK( editor.unsavedSceneChanges() );
+                CHECK( save() );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+            }
+
+            SECTION( "A file cannot be written" )
+            {
+                files.whileBlocked( scene, lamp, [&save]()
+                {
+                    CHECK_FALSE( save() );
+                } );
+                CHECK( editor.unsavedSceneChanges() );
+            }
+
+            SECTION( "Another node with the same file name replaces a move" )
+            {
+                scene.edit( lamp, 5 );
+                CHECK_FALSE( save() );
+                CHECK( editor.unsavedSceneChanges() );
+                CHECK_FALSE( save() );
+                scene.edit( otherLamp, 5 );
+                CHECK( save() );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+            }
+        } );
+    }
+
+    TEST_CASE( "A scene opens with unsaved changes only if its saved state has an edit", "[editor][scene_save]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp = { 0u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" } } };
+            const bool     edited = GENERATE( false, true );
+            CAPTURE( edited );
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            if ( edited )
+            {
+                scene.edit( lamp, 5 );
+            }
+            REQUIRE( files.save( scene, true ) );
+
+            Editor& editor = context.editor();
+            editor.registerUndoEntry( UndoEntry<I32>{} );
+            REQUIRE( editor.unsavedSceneChanges() );
+
+            TestScene nextScene{ context, project, description };
+            files.loadNode( nextScene, lamp );
+            files.open( nextScene );
+            CHECK( editor.unsavedSceneChanges() == edited );
+            CHECK( nextScene.state( lamp ) == ( edited ? 5 : 0 ) );
+
+            // The active scene is opened again
+            editor.registerUndoEntry( UndoEntry<I32>{} );
+            files.open( nextScene );
+            CHECK( editor.unsavedSceneChanges() );
+            nextScene.edit( lamp, 6 );
+            REQUIRE( EditorTestAccess::SaveScene( editor, {}, {} ) );
+            files.waitForSave();
+            REQUIRE_FALSE( editor.unsavedSceneChanges() );
+            files.open( nextScene );
+            CHECK_FALSE( editor.unsavedSceneChanges() );
+
+            // The saved edit is older than the scene's files now
+            TestScene lastScene{ context, project, description };
+            files.loadNode( lastScene, lamp );
+            files.open( lastScene );
+            CHECK_FALSE( editor.unsavedSceneChanges() );
+            CHECK( lastScene.state( lamp ) == 6 );
+        } );
     }
 }

@@ -301,7 +301,7 @@ namespace Divide
     Mutex ShadowMap::s_shadowMapUsageLock;
     std::array<ShadowMap::LayerLifetimeMask, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapLifetime;
     std::array<std::unique_ptr<ShadowMapGenerator>, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapGenerators;
-    std::unique_ptr<WorldAOGenerator> ShadowMap::s_worldAOGenerator;
+    std::array<std::unique_ptr<WorldAOGenerator>, Config::MAX_LOCAL_PLAYER_COUNT> ShadowMap::s_worldAOGenerators;
 
     vector<DebugView_ptr> ShadowMap::s_debugViews;
     std::array<RenderTargetHandle, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMaps;
@@ -425,11 +425,11 @@ namespace Divide
         {
             generator.reset();
         }
-        s_worldAOGenerator.reset();
+        s_worldAOGenerators = {};
         // World AO renders in the shadow stage, which only runs while shadow mapping is enabled.
         if ( settings.enabled )
         {
-            s_worldAOGenerator = std::make_unique<WorldAOGenerator>( context );
+            s_worldAOGenerators[0] = std::make_unique<WorldAOGenerator>( context, PlayerIndex{ 0u } );
         }
 
         for ( U8 i = 0; i < to_U8( ShadowType::COUNT ); ++i )
@@ -608,7 +608,7 @@ namespace Divide
         {
             generator.reset();
         }
-        s_worldAOGenerator.reset();
+        s_worldAOGenerators = {};
     }
 
     void ShadowMap::reset()
@@ -644,7 +644,7 @@ namespace Divide
         }
     }
 
-    void ShadowMap::bindShadowMaps( GFX::CommandBuffer& bufferInOut )
+    void ShadowMap::bindShadowMaps( const PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut )
     {
         constexpr std::array<PerFrameSlot, to_base( ShadowType::COUNT )> shadowBindSlots
         {
@@ -676,9 +676,9 @@ namespace Divide
             }
         }
 
-        if ( s_worldAOGenerator != nullptr )
+        if ( const auto& generator = s_worldAOGenerators[playerPass]; generator != nullptr )
         {
-            RTAttachment* worldAODepth = s_worldAOGenerator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
+            RTAttachment* worldAODepth = generator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
             DescriptorSetBinding& worldAOBinding = AddBinding( *cmd, PerFrameSlot::WORLD_AO, ShaderStageVisibility::FRAGMENT );
             Set( worldAOBinding._data, worldAODepth->texture(), worldAODepth->_descriptor._sampler );
         }
@@ -870,10 +870,28 @@ namespace Divide
         }
     }
 
-    const WorldAOLevelData& ShadowMap::generateWorldAO( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    void ShadowMap::updateWorldAOViews( GFXDevice& context, const U8 localPlayerCount )
     {
-        DIVIDE_ASSERT( s_worldAOGenerator != nullptr, "World AO needs shadow mapping enabled when the shadow maps are created." );
-        return s_worldAOGenerator->generate( key, bufferInOut, memCmdInOut );
+        // Without a first one, shadow mapping was off when the shadow maps were created
+        for ( PlayerIndex i = 1u; i < s_worldAOGenerators.size() && s_worldAOGenerators[0] != nullptr; ++i )
+        {
+            auto& generator = s_worldAOGenerators[i];
+            if ( i >= localPlayerCount )
+            {
+                generator.reset();
+            }
+            else if ( generator == nullptr )
+            {
+                generator = std::make_unique<WorldAOGenerator>( context, i );
+            }
+        }
+    }
+
+    const WorldAOLevelData& ShadowMap::generateWorldAO( const PlayerIndex playerPass, const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        const auto& generator = s_worldAOGenerators[playerPass];
+        DIVIDE_ASSERT( generator != nullptr, "World AO needs shadow mapping enabled when the shadow maps are created." );
+        return generator->generate( key, bufferInOut, memCmdInOut );
     }
 
     const RenderTargetHandle& ShadowMap::getShadowMap( const LightType type )

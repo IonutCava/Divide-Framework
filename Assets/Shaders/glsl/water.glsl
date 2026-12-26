@@ -7,13 +7,22 @@
 #include "lightingDefaults.vert"
 
 layout(location = ATTRIB_FREE_START + 0) out flat int _underwater;
-layout(location = ATTRIB_FREE_START + 1) out vec4 _vertexWVP;
-layout(location = ATTRIB_FREE_START + 2) out flat vec2 _windUV;
+layout(location = ATTRIB_FREE_START + 1) out flat vec2 _windUV;
+layout(location = ATTRIB_FREE_START + 2) out flat vec3 _planeCentreW;
+layout(location = ATTRIB_FREE_START + 3) out flat vec3 _planeAxisU;
+layout(location = ATTRIB_FREE_START + 4) out flat vec3 _planeAxisV;
+
+// Its dot product with an offset from the plane's centre, in world space, is the change in that texture coordinate
+vec3 planeAxis(in vec3 edgeCentreW, in float edgeCoord)
+{
+    const vec3 toEdgeW = edgeCentreW - _planeCentreW;
+    return toEdgeW * ((edgeCoord - 0.5f) / dot(toEdgeW, toEdgeW));
+}
 
 void main(void)
 {
     const NodeTransformData data = fetchInputData();
-    _vertexWVP = computeData(data);
+    const vec4 vertexWVP = computeData(data);
     setClipPlanes();
     computeLightVectors(data);
 
@@ -25,15 +34,21 @@ void main(void)
     const float windLength = length(windUV);
     _windUV = windLength > M_EPSILON ? windUV * (dvd_windDetails.w / windLength) : vec2(0.f);
 
+    _planeCentreW = Transform(vec4(0.f, 0.f, 0.f, 1.f), data._transform).xyz;
+    _planeAxisU = planeAxis(Transform(vec4(dvd_Vertex.x, 0.f, 0.f, 1.f), data._transform).xyz, VAR._texCoord.x);
+    _planeAxisV = planeAxis(Transform(vec4(0.f, 0.f, dvd_Vertex.z, 1.f), data._transform).xyz, VAR._texCoord.y);
+
     _underwater = dvd_CameraPosition.y < VAR._vertexW.y ? 1 : 0;
-    gl_Position = _vertexWVP;
+    gl_Position = vertexWVP;
 }
 
 -- Fragment
 
 layout(location = ATTRIB_FREE_START + 0) in flat int _underwater;
-layout(location = ATTRIB_FREE_START + 1) in vec4 _vertexWVP;
-layout(location = ATTRIB_FREE_START + 2) in flat vec2 _windUV;
+layout(location = ATTRIB_FREE_START + 1) in flat vec2 _windUV;
+layout(location = ATTRIB_FREE_START + 2) in flat vec3 _planeCentreW;
+layout(location = ATTRIB_FREE_START + 3) in flat vec3 _planeAxisU;
+layout(location = ATTRIB_FREE_START + 4) in flat vec3 _planeAxisV;
 
 #define NO_OMR_TEX
 #define NO_ENV_MAPPING
@@ -50,6 +65,19 @@ layout(location = ATTRIB_FREE_START + 2) in flat vec2 _windUV;
 #include "skyTwilight.cmn"
 #include "waterComposite.cmn"
 #include "valueNoise.cmn"
+
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS)
+// The lower a wave turns the reflected ray towards the flat surface, the more the screen-space march finds the water itself or
+// skims past everything the planar reflection shows, so fade it from full on calm water to none for a ray into the surface.
+vec3 waterSSR(in float roughness, in vec3 reflectionColour, in vec3 viewWV, in vec3 normalWV)
+{
+    const vec3 flatNormalWV = normalize(VAR._normalWV);
+    const float rayRise = dot(reflect(-viewWV, normalWV), flatNormalWV);
+    const float calmRayRise = max(dot(viewWV, flatNormalWV), M_EPSILON);
+    const float weight = smoothstep(0.f, 1.f, rayRise / calmRayRise);
+    return weight > 0.f ? mix(reflectionColour, ApplySSR(roughness, reflectionColour), weight) : reflectionColour;
+}
+#endif
 
 #if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(SKIP_REFLECT_REFRACT) && defined(USE_PLANAR_REFRACTOR)
 #define WATER_FOAM_ENABLED
@@ -92,6 +120,30 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
 }
 #endif //WATER_FOAM_ENABLED
 
+vec2 waterScreenUV()
+{
+    return (gl_FragCoord.xy - dvd_ViewPort.xy) / dvd_ViewPort.zw;
+}
+
+// Interpolating across a quad this large is off by a few pixels that change whenever the camera moves, so follow the view ray instead
+vec3 waterPositionW()
+{
+    const vec2 ndc = 2.f * waterScreenUV() - 1.f;
+    const vec2 rayWV = (ndc + dvd_ProjectionMatrix[2].xy) / vec2(dvd_ProjectionMatrix[0][0], dvd_ProjectionMatrix[1][1]);
+    const vec3 rayW = mat3(dvd_InverseViewMatrix) * vec3(rayWV, -1.f);
+    const vec3 planeNormalW = cross(_planeAxisU, _planeAxisV);
+    const float planeDistance = dot(planeNormalW, _planeCentreW - dvd_CameraPosition);
+    const float raySlope = dot(planeNormalW, rayW);
+    const bool perspective = dvd_ProjectionMatrix[2][3] != 0.f;
+    return perspective && planeDistance * raySlope > 0.f ? dvd_CameraPosition + rayW * (planeDistance / raySlope) : VAR._vertexW.xyz;
+}
+
+vec2 waterTexCoord(in vec3 positionW)
+{
+    const vec3 offsetW = positionW - _planeCentreW;
+    return vec2(dot(_planeAxisU, offsetW), dot(_planeAxisV, offsetW)) + 0.5f;
+}
+
 void main()
 {
 #if !defined(PRE_PASS)
@@ -104,8 +156,9 @@ void main()
     // Two normal map layers cross at right angles while both drift downwind. Sampling ahead of a point moves the pattern back, hence the minus.
     const vec2 drift = _windUV * (MSToSeconds(dvd_GameTimeMS) * 0.05f);
     const vec2 across = vec2(-drift.y, drift.x);
-    const vec2 uvNormal0 = (VAR._texCoord * _noiseTile) - (drift + across);
-    const vec2 uvNormal1 = (VAR._texCoord * _noiseTile) - (drift - across);
+    const vec2 texCoord = waterTexCoord(waterPositionW()) * _noiseTile;
+    const vec2 uvNormal0 = texCoord - (drift + across);
+    const vec2 uvNormal1 = texCoord - (drift - across);
 
     const vec3 normal0 = getNormalMap(texNormalMap, vec3(uvNormal0, 0));
     const vec3 normal1 = getNormalMap(texNormalMap, vec3(uvNormal1, 0));
@@ -130,7 +183,7 @@ void main()
     const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
     const vec3 incident = normalize(dvd_CameraPosition - VAR._vertexW.xyz);
 
-    const vec2 waterUV = clamp(0.5f * Homogenize(_vertexWVP).xy + 0.5f, vec2(0.001f), vec2(0.999f));
+    const vec2 waterUV = clamp(waterScreenUV(), vec2(0.001f), vec2(0.999f));
 #if !defined(SKIP_REFLECT_REFRACT) && (defined(USE_PLANAR_REFLECTOR) || defined(USE_PLANAR_REFRACTOR))
     const vec2 waveOffset = WATER_WAVE_OFFSET(normalWV.xy, normalize(VAR._normalWV).xy, _noiseFactor);
     const vec2 distortedUV = clamp(waterUV + waveOffset, vec2(0.001f), vec2(0.999f));
@@ -169,7 +222,7 @@ void main()
     {
         vec3 reflectionColour = textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy).rgb;
 #if defined(MAIN_DISPLAY_PASS)
-        reflectionColour = ApplySSR(waterRoughness, reflectionColour);
+        reflectionColour = waterSSR(waterRoughness, reflectionColour, viewWV, normalWV);
 #endif
         const float cosine = Saturate(dot(incident, normalW));
         const float fresnel = WATER_FRESNEL(cosine);
@@ -186,7 +239,7 @@ void main()
     }
     surfaceColour = textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy).rgb;
 #if defined(MAIN_DISPLAY_PASS)
-    surfaceColour = ApplySSR(waterRoughness, surfaceColour);
+    surfaceColour = waterSSR(waterRoughness, surfaceColour, viewWV, normalWV);
 #endif
 #else
     const vec4 baseColour = dvd_BaseColour(data);
@@ -203,7 +256,8 @@ void main()
         const float foamEdge = textureLod(texRefract, waterUV, 0.f).a;
         if (foamEdge > 0.f)
         {
-            foam = WATER_FOAM(foamEdge, waterFoamNoise(VAR._vertexW.xz), _foamIntensity);
+            const vec3 positionW = waterPositionW();
+            foam = WATER_FOAM(foamEdge, waterFoamNoise(positionW.xz), _foamIntensity);
         }
         if (foam > 0.f)
         {
@@ -225,14 +279,6 @@ void main()
         }
     }
 #endif //MATERIAL_DEBUG_VIEWS
-    if (VAR._SelectionFlag != SELECTION_FLAG_NONE)
-    {
-        const vec3 selectionColours[4] = vec3[](
-            vec3(1.f, 0.f, 0.f), vec3(0.75f, 0.25f, 0.f),
-            vec3(0.f, 1.f, 0.f), vec3(0.f, 0.75f, 0.25f)
-        );
-        surfaceColour = mix(selectionColours[VAR._SelectionFlag - 1u], surfaceColour, smoothstep(0.25f, 0.45f, NdotV));
-    }
 #endif
 
     const vec3 sunDirection = -GetSunFWDDirection();
