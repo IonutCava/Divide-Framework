@@ -28,20 +28,11 @@ void main()
 //ref: https://github.com/clayjohn/realtime_clouds
 //ref: https://github.com/clayjohn/godot-volumetric-cloud-demo/tree/main
 
-#define USE_GLOBAL_INIT 0
-
 #if !defined(PRE_PASS)
 layout(early_fragment_tests) in;
 #endif //!PRE_PASS
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
-
-#if !defined(NO_ATMOSPHERE)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler3D perlworlnoise;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2DArray weathermap;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_4) uniform sampler3D worlnoise;
-DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_9 ) uniform sampler2DArray curl;
-#endif //NO_ATMOSPHERE
 
 #define NO_POST_FX
 
@@ -49,17 +40,14 @@ DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_9 ) uniform sampler2DArray curl;
 #include "utility.frag"
 #include "output.frag"
 
+#if !defined(NO_ATMOSPHERE)
+#define CLOUD_TEXTURE( SAMPLER, UV ) texture( SAMPLER, UV )
+#include "clouds.cmn"
+#endif //NO_ATMOSPHERE
+
 #define UP_DIR WORLD_Y_AXIS
 
-#if USE_GLOBAL_INIT
-    float sky_b_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.x;//bottom of cloud layer
-    float sky_t_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.y;//top of cloud layer
-    vec3 sunDirection = -GetSunFWDDirection();
-#else //USE_GLOBAL_INIT
-    float sky_b_radius;
-    float sky_t_radius;
-    vec3 sunDirection;
-#endif //USE_GLOBAL_INIT
+vec3 sunDirection;
 
 // optical length at zenith for molecules
 #define rayleigh_zenith_size 8.4e3
@@ -212,71 +200,6 @@ vec3 atmosphere( in vec3 eye_dir )
 }
 
 #if !defined(NO_ATMOSPHERE)
-float GetHeightFractionForPoint( float inPosition )
-{
-    return Saturate( (inPosition - sky_b_radius) / (sky_t_radius - sky_b_radius));
-}
-
-vec4 mixGradients( float cloudType )
-{
-    const vec4 STRATUS_GRADIENT = vec4( 0.02f, 0.05f, 0.09f, 0.11f );
-    const vec4 STRATOCUMULUS_GRADIENT = vec4( 0.02f, 0.2f, 0.48f, 0.625f );
-    const vec4 CUMULUS_GRADIENT = vec4( 0.01f, 0.0625f, 0.78f, 1.0f );
-    float stratus = 1.0f - clamp( cloudType * 2.0f, 0.0, 1.0 );
-    float stratocumulus = 1.0f - abs( cloudType - 0.5f ) * 2.0f;
-    float cumulus = clamp( cloudType - 0.5f, 0.0, 1.0 ) * 2.0f;
-    return STRATUS_GRADIENT * stratus + STRATOCUMULUS_GRADIENT * stratocumulus + CUMULUS_GRADIENT * cumulus;
-}
-
-float densityHeightGradient( float heightFrac, float cloudType )
-{
-    vec4 cloudGradient = mixGradients( cloudType );
-    return smoothstep( cloudGradient.x, cloudGradient.y, heightFrac ) - smoothstep( cloudGradient.z, cloudGradient.w, heightFrac );
-}
-
-float intersectSphere( vec3 pos, vec3 dir, float r )
-{
-    float a = dot( dir, dir );
-    float b = 2.0 * dot( dir, pos );
-    float c = dot( pos, pos ) - (r * r);
-    float d = sqrt( (b * b) - 4.0 * a * c );
-    float p = -b - d;
-    float p2 = -b + d;
-    return max( p, p2 ) / (2.0 * a);
-}
-
-// Returns density at a given point
-// Heavily based on method from Schneider
-float density( vec3 pip, vec3 weather, float mip, in bool fast )
-{
-    const float height_fraction = GetHeightFractionForPoint( length( pip ) );
-    // Sampling against the wind offset carries the clouds with the wind
-    vec3 p = pip;
-    p.xz -= dvd_CloudOffset;
-    // The noise rises through the weather pattern, so clouds change shape as they travel
-    p.y -= dvd_CloudShapeOffset;
-    vec4 n = textureLod( perlworlnoise, p.xyz * 0.00008, mip - 2.0 );
-    float fbm = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
-    float g = densityHeightGradient( height_fraction, weather.r );
-    float base_cloud = ReMap( n.r, -(1.0 - fbm), 1.0, 0.0, 1.0 );
-    float weather_coverage = dvd_CloudCoverage * weather.b;
-    base_cloud = ReMap( base_cloud * g, 1.0 - (weather_coverage), 1.0, 0.0, 1.0 );
-    base_cloud *= weather_coverage;
-
-    if (!fast )
-    {
-        const vec2 whisp = texture(curl, vec3( p.xy * 0.0003f, 0 )).xy;
-
-        p.xy += whisp * 400.f * (1.f - height_fraction);
-        vec3 hn = textureLod( worlnoise, p * 0.001, mip ).rgb;
-        float hfbm = hn.r * 0.625 + hn.g * 0.25 + hn.b * 0.125;
-        hfbm = mix( hfbm, 1.0 - hfbm, clamp( height_fraction * 4.0, 0.0, 1.0 ) );
-        base_cloud = ReMap( base_cloud, hfbm * 0.4 * height_fraction, 1.0, 0.0, 1.0 );
-    }
-
-    return pow( clamp( base_cloud, 0.0, 1.0 ), (1.0 - height_fraction) * 0.8 + 0.5 );
-}
-
 const vec3 RANDOM_VECTORS[6] = 
 {
     vec3( 0.38051305f,  0.92453449f, -0.02111345f ),
@@ -310,13 +233,10 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
     vec3 atmosphere_sun = atmosphere( sunDirection ) * ss * 0.1;
     vec3 atmosphere_ambient = atmosphere( normalize( vec3( 1.0, 1.0, 0.0 ) ) );
 
-    const float weather_scale = 0.00006;
-    const vec2 weather_pos = 0.5f - dvd_CloudOffset * weather_scale;
-
     for ( int i = 0; i < depth; i++ )
     {
         p += dir * ss;
-        vec3 weather_sample = texture(weathermap, vec3(p.xz * weather_scale + weather_pos, 0)).xyz;
+        vec3 weather_sample = cloudWeather( p );
         float height_fraction = GetHeightFractionForPoint( length( p ) );
 
         t = density( p, weather_sample, 0.0, false );
@@ -334,7 +254,7 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
             {
                 lp += (ldir + RANDOM_VECTORS[j] * float( j )) * lss;
                 lheight_fraction = GetHeightFractionForPoint( length( lp ) );
-                vec3 lweather = texture(weathermap, vec3(lp.xz * weather_scale + weather_pos, 0)).xyz;
+                vec3 lweather = cloudWeather( lp );
                 lt = density( lp, lweather, float( j ), true );
                 cd += lt;
             }
@@ -342,7 +262,7 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
             // Take a single distant sample
             lp = p + ldir * 18.0 * lss;
             lheight_fraction = GetHeightFractionForPoint( length( lp ) );
-            vec3 lweather = texture(weathermap, vec3(lp.xz * weather_scale + weather_pos, 0)).xyz;
+            vec3 lweather = cloudWeather( lp );
             lt = pow( density( lp, lweather, 5.0, true ), (1.0 - lheight_fraction) * 0.8 + 0.5 );
             cd += lt;
 
@@ -494,7 +414,9 @@ vec3 computeClouds(in vec3 rayDirection, in float lerpValue)
 #if !defined(NO_ATMOSPHERE)
     if (rayDirection.y > 0.f)
     {
-        const vec3 camPos = vec3(0.f, dvd_PlanetRadius, 0.f);
+        // The clouds stand still in the world. From inside or above the layer they are drawn as seen from just below it.
+        const float height = min( dvd_CameraPosition.y, dvd_CloudLayerMinMaxHeight.x - 1.f );
+        const vec3 camPos = vec3(0.f, dvd_PlanetRadius + height, 0.f);
         const vec3 start = camPos + rayDirection * intersectSphere(camPos, rayDirection, sky_b_radius);
         const vec3 end = camPos + rayDirection * intersectSphere(camPos, rayDirection, sky_t_radius);
 
@@ -512,7 +434,7 @@ vec3 computeClouds(in vec3 rayDirection, in float lerpValue)
         vec4 col = vec4( background * (1.f - volume.a) + volume.xyz, 1.f );
 
         // Blend distant clouds into the sky
-        return mix( col.xyz, clamp( background, vec3( 0.0 ), vec3( 1.0 ) ), smoothstep( 0.6f, 1.f, 1.f - rayDirection.y ) );
+        return mix( col.xyz, clamp( background, vec3( 0.0 ), vec3( 1.0 ) ), smoothstep( 1.f - CLOUD_HORIZON_FADE_HEIGHT, 1.f, 1.f - rayDirection.y ) );
     }
 
 #endif //NO_ATMOSPHERE
@@ -540,11 +462,13 @@ vec3 getRawAlbedo(in vec3 rayDirection, in float lerpValue)
 
 void main()
 {
-#if !USE_GLOBAL_INIT
-    sky_b_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.x;//bottom of cloud layer
-    sky_t_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.y;//top of cloud layer
+#if !defined(NO_ATMOSPHERE)
+    sky_b_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.x;
+    sky_t_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.y;
+    // The pattern stands still in the world and the wind carries it along. The noise rises through it, which changes the clouds' shape.
+    cloudPatternOrigin = vec3( dvd_CameraPosition.x - dvd_CloudOffset.x, -dvd_CloudShapeOffset, dvd_CameraPosition.z - dvd_CloudOffset.y );
+#endif //!NO_ATMOSPHERE
     sunDirection = -GetSunFWDDirection();
-#endif //!USE_GLOBAL_INIT
 
     // Guess work based on what "looks right"
     const float lerpValue = Saturate(2.95f * (-sunDirection.y + 0.15f));

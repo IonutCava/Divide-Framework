@@ -11,9 +11,11 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/Editor.h"
+#include "Environment/Sky/Headers/Sky.h"
 
 #include "GUI/Headers/GUI.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -296,6 +298,7 @@ void RenderPassManager::render(const RenderParams& params)
             probes->publishProbeLayers( gfx );
             gfx.updateSceneDescriptorSet(*skyLightRenderBuffer, memCmd );
             Attorney::ProjectManagerRenderPass::decalPool( projectManager ).prepareFrame( *skyLightRenderBuffer, memCmd );
+            Sky::PrepareCloudShadows( scene.dayNightData()._skyInstance, scene.dayNightData()._sunLight, scene.sceneRuntimeUS(), *skyLightRenderBuffer );
             probes->redrawIfContentRevised();
             SceneEnvironmentProbePool::UpdateSkyLight( gfx, *skyLightRenderBuffer, memCmd );
             probes->prepareDebugData();
