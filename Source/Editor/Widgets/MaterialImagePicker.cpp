@@ -13,8 +13,8 @@ namespace Divide
     namespace
     {
         constexpr const char* IMAGE_EXTENSIONS = "png;jpg;jpeg;tga;bmp;dds";
-        constexpr std::array IMAGE_FILTERS = { FileDialogFilter{ "Images", IMAGE_EXTENSIONS } };
-        constexpr const char* LOAD_PROBLEM = "The image couldn't be loaded";
+        constexpr std::array IMAGE_FILTERS = { FileDialogFilter{ "Textures", IMAGE_EXTENSIONS } };
+        constexpr const char* LOAD_PROBLEM = "The texture couldn't be loaded";
 
         [[nodiscard]] bool IsImage( const ResourcePath& file )
         {
@@ -68,7 +68,7 @@ namespace Divide
         ResourcePath startFolder = Paths::g_texturesLocation;
         const FileError error = getAbsolutePath( Paths::g_texturesLocation, startFolder );
         DIVIDE_UNUSED( error );
-        _dialog.open( parent, "Choose image", startFolder, IMAGE_FILTERS );
+        _dialog.open( parent, "Choose texture", startFolder, IMAGE_FILTERS );
     }
 
     void MaterialImagePicker::load( const ResourcePath& file, const Image& target )
@@ -114,7 +114,7 @@ namespace Divide
     {
         if ( _dialog.takeFailure() )
         {
-            _problem = "The system's file dialog can't open. Drag an image from the Content Explorer instead";
+            _problem = "The system's file dialog can't open. Drag a texture from the Content Explorer instead";
         }
         if ( const ResourcePath file = _dialog.takeSelection(); !file.empty() )
         {

@@ -28,7 +28,7 @@ namespace Divide
         constexpr const char* SHADING_MODE_NAMES[] = { "Flat", "Toon", "Metallic / roughness", "Specular / glossiness", "None" };
         static_assert( std::size( SHADING_MODE_NAMES ) == to_base( ShadingMode::COUNT ) + 1u );
 
-        constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal image", "Parallax", "Parallax occlusion", "None" };
+        constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal map", "Parallax", "Parallax occlusion", "None" };
         static_assert( std::size( BUMP_METHOD_NAMES ) == to_base( BumpMethod::COUNT ) + 1u );
 
         constexpr const char* OPERATION_NAMES[] =
@@ -36,7 +36,7 @@ namespace Divide
             "Not used", "Multiply", "Add", "Subtract", "Divide", "Smooth add", "Signed add", "Decal", "Replace", "None"
         };
         static_assert( std::size( OPERATION_NAMES ) == to_base( TextureOperation::COUNT ) + 1u );
-        constexpr const char* FIXED_IMAGES = "This object has its own shaders, which use the images in their own way";
+        constexpr const char* FIXED_IMAGES = "This object has its own shaders, which use the textures in their own way";
 
         constexpr const char* IMAGE_NAMES[] =
         {
@@ -539,7 +539,7 @@ namespace Divide
             {
                 ImGui::SetNextItemOpen( true );
             }
-            if ( ImGui::CollapsingHeader( "Images", OPEN ) && BeginFields( "##images" ) )
+            if ( ImGui::CollapsingHeader( "Textures", OPEN ) && BeginFields( "##images" ) )
             {
                 drawImages( material );
                 ImGui::EndTable();
@@ -614,7 +614,7 @@ namespace Divide
             applyLook( "Revert material", _saved, MaterialAppearance::ALL_SETTINGS, { &_targetNode, 1u } );
         }
         ImGui::EndDisabled();
-        Tooltip( "Bring back the settings and images of the last save. Render states only change back with Undo." );
+        Tooltip( "Bring back the settings and textures of the last save. Render states only change back with Undo." );
 
         drawSharing( material );
 
@@ -647,7 +647,7 @@ namespace Divide
         {
             _copied = std::make_shared<const MaterialAppearance>( material );
         }
-        Tooltip( "Copy all settings and images of this material. Kept until the scene closes." );
+        Tooltip( "Copy all settings and textures of this material. Kept until the scene closes." );
 
         SameLineIfRoom( buttonWidth( PASTE ) );
         ImGui::BeginDisabled( _locked || _copied == nullptr );
@@ -664,7 +664,7 @@ namespace Divide
             }
         }
         ImGui::EndDisabled();
-        Tooltip( _copied == nullptr ? "Copy a material first" : "Give the copied settings and images to this material" );
+        Tooltip( _copied == nullptr ? "Copy a material first" : "Give the copied settings and textures to this material" );
 
         SameLineIfRoom( buttonWidth( APPLY ) );
         ImGui::BeginDisabled( _locked || material.unique() );
@@ -752,7 +752,7 @@ namespace Divide
                     const I32 index = std::countr_zero( left );
                     const I32 image = index - to_I32( to_base( MaterialSetting::COUNT ) );
                     const U64 setting = U64{ 1u } << index;
-                    const string label = image < 0 ? string{ SETTING_NAMES[index] } : Util::StringFormat( "{} image", IMAGE_NAMES[image] );
+                    const string label = image < 0 ? string{ SETTING_NAMES[index] } : Util::StringFormat( "{} texture", IMAGE_NAMES[image] );
                     bool chosen = ( _chosen & setting ) != 0u;
                     if ( ImGui::Checkbox( label.c_str(), &chosen ) )
                     {
@@ -890,7 +890,7 @@ namespace Divide
         {
             if ( isWanted )
             {
-                Attorney::EditorGeneralWidget::showStatusMessage( _parent, "Stop the simulation, then choose the image again", Time::SecondsToMilliseconds<F32>( 5 ), true );
+                Attorney::EditorGeneralWidget::showStatusMessage( _parent, "Stop the simulation, then choose the texture again", Time::SecondsToMilliseconds<F32>( 5 ), true );
             }
             Handle<Texture> texture = image._texture;
             DestroyResource( texture );
@@ -910,7 +910,7 @@ namespace Divide
         }
 
         const Look after = std::make_shared<const MaterialAppearance>( material );
-        _parent.registerUndoEntry( LookUndo( "Choose image",                      //name
+        _parent.registerUndoEntry( LookUndo( "Choose texture",                      //name
                                              owner->editorComponent().getGUID(), //ownerGUID
                                              image._material,                    //material
                                              before,                             //before
@@ -933,13 +933,13 @@ namespace Divide
         ImGui::BeginDisabled( _locked && !isImage );
         const bool changed = !replaced && drawValue();
         ImGui::EndDisabled();
-        if ( replaced && ImGui::Button( "Set by its image", ImVec2( -FLT_MIN, 0.f ) ) )
+        if ( replaced && ImGui::Button( "Set by its texture", ImVec2( -FLT_MIN, 0.f ) ) )
         {
             _scrollToImage = info._replacedBy;
         }
         ImGui::EndGroup();
         const bool active = ImGui::IsItemActive() || IsColourPickerOpen();
-        Tooltip( replaced ? "The image replaces this value. Click to go to the image." : nullptr );
+        Tooltip( replaced ? "The texture replaces this value. Click to go to the texture." : nullptr );
         trackEdit( changed, active, [this, name = label, settings = info._settings]
         {
             return [this, name, settings]
@@ -981,12 +981,12 @@ namespace Divide
         propertyField( { ._settings = MaterialSettingBit( SHADING_MODE ) },
                        []( auto& p, const auto... value ) { return p.shadingMode( value... ); },
                        []( ShadingMode& value ) { return EnumCombo( value, []( const ShadingMode mode ) { return SHADING_MODE_NAMES[to_base( mode )]; } ); } );
-        propertyField( { ._settings = MaterialSettingBit( BASE_COLOUR ), ._tooltip = "Combined with the albedo image" },
+        propertyField( { ._settings = MaterialSettingBit( BASE_COLOUR ), ._tooltip = "Combined with the albedo texture" },
                        []( auto& p, const auto&... value ) { return p.baseColour( value... ); },
                        []( FColour4& value ) { return ColourField( value._v, 4 ); } );
         if ( material.properties().shadingMode() == ShadingMode::PBR_SG )
         {
-            propertyField( { ._settings = MaterialSettingBit( SPECULAR_GLOSSINESS ), ._tooltip = "Multiplies the alpha of the specular image. Roughness is 1 - glossiness." },
+            propertyField( { ._settings = MaterialSettingBit( SPECULAR_GLOSSINESS ), ._tooltip = "Multiplies the alpha of the specular texture. Roughness is 1 - glossiness." },
                            []( auto& p, const auto&... value ) { return p.specGloss( value... ); },
                            []( Material::SpecularGlossiness& value ) { return UnitSlider( value.y ); } );
             propertyField( { ._settings = MaterialSettingBit( SPECULAR ), ._replacedBy = TextureSlot::SPECULAR },
@@ -1016,13 +1016,13 @@ namespace Divide
         propertyField( { ._settings = MaterialSettingBit( OCCLUSION ), ._replacedBy = TextureSlot::OCCLUSION },
                        []( auto& p, const auto... value ) { return p.occlusion( value... ); },
                        UnitSlider );
-        propertyField( { ._settings = MaterialSettingBit( OCCLUSION_STRENGTH ), ._tooltip = "How much of the occlusion image is applied" },
+        propertyField( { ._settings = MaterialSettingBit( OCCLUSION_STRENGTH ), ._tooltip = "How much of the occlusion texture is applied" },
                        []( auto& p, const auto... value ) { return p.occlusionStrength( value... ); },
                        UnitSlider );
 
         const auto emissive = []( auto& p, const auto&... value ) { return p.emissive( value... ); };
         // Without its strength, so that the picker can show the colour
-        propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive colour", ._tooltip = "Multiplies the emissive image" },
+        propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive colour", ._tooltip = "Multiplies the emissive texture" },
                        emissive,
                        []( FColour3& value )
                        {
@@ -1054,7 +1054,7 @@ namespace Divide
         for ( U8 i = 0u; i < to_base( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot slot = static_cast<TextureSlot>( i );
-            const char* tooltip = slot == TextureSlot::METALNESS ? "Without a roughness image, a colour image holds both: roughness in green, metallic in blue" : nullptr;
+            const char* tooltip = slot == TextureSlot::METALNESS ? "Without a roughness texture, a colour texture holds both: roughness in green, metallic in blue" : nullptr;
             field( { ._settings = MaterialSettingBit( slot ), ._label = IMAGE_NAMES[i], ._tooltip = tooltip }, [this, &material, slot]
             {
                 if ( _scrollToImage == slot )
@@ -1091,7 +1091,7 @@ namespace Divide
                     changed = true;
                 }
                 ImGui::EndDisabled();
-                Tooltip( "How the image is combined with the colour" );
+                Tooltip( "How the texture is combined with the colour" );
             }
             changed = drawPlacement( material, slot ) || changed;
         }
@@ -1114,7 +1114,7 @@ namespace Divide
         {
             _previewedImage = slot;
         }
-        Tooltip( "Click to look at the image" );
+        Tooltip( "Click to look at the texture" );
     }
 
     bool MaterialWindow::drawImageButtons( Material& material, const TextureSlot slot )
@@ -1149,7 +1149,7 @@ namespace Divide
                 changed = material.setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
             }
             ImGui::EndDisabled();
-            Tooltip( isFixed ? FIXED_IMAGES : "Use no image" );
+            Tooltip( isFixed ? FIXED_IMAGES : "Use no texture" );
         }
         ImGui::EndGroup();
 
@@ -1181,7 +1181,7 @@ namespace Divide
         ImGui::BeginDisabled( _locked || material.hasOwnShaders() );
         ImGui::SetNextItemWidth( -FLT_MIN );
         bool changed = Util::Combo( "##uvSet", &uvSet, UV_SETS, to_I32( std::size( UV_SETS ) ) );
-        Tooltip( "The coordinates of the model that place the image. A model without a second set uses the first." );
+        Tooltip( "The coordinates of the model that place the texture. A model without a second set uses the first." );
         changed = DragRow( "Offset", { transform._offset._v, 2u }, 0.005f ) || changed;
         changed = DragRow( "Scale", { transform._scale._v, 2u }, 0.01f ) || changed;
         if ( DragRow( "Rotation", { &degrees, 1u }, 0.5f ) )
@@ -1205,7 +1205,7 @@ namespace Divide
         field( { ._settings = MaterialSettingBit( ALPHA_TEST ), ._tooltip = "Draws texels as either solid or gone. Use it for leaves and other masks." },
                [&properties = Get( _material )->properties()]
         {
-            constexpr const char* NAMES[] = { "Off", "On", "Decided by the images" };
+            constexpr const char* NAMES[] = { "Off", "On", "Decided by the textures" };
             const Material::Properties::Overrides& overrides = properties.overrides();
             const I32 current = overrides.alphaTested() ? 1 : 0;
             I32 choice = overrides.alphaModeFromContent() ? 2 : current;
@@ -1239,10 +1239,10 @@ namespace Divide
         propertyField( { ._settings = MaterialSettingBit( DOUBLE_SIDED ) },
                        []( auto& p, const auto... value ) { return p.doubleSided( value... ); },
                        Toggle );
-        propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = "Needs a normal image. Both kinds of parallax also need a height image." },
+        propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = "Needs a normal texture. Both kinds of parallax also need a height texture." },
                        []( auto& p, const auto... value ) { return p.bumpMethod( value... ); },
                        []( BumpMethod& value ) { return EnumCombo( value, []( const BumpMethod method ) { return BUMP_METHOD_NAMES[to_base( method )]; } ); } );
-        propertyField( { ._settings = MaterialSettingBit( NORMAL_SCALE ), ._tooltip = "Strength of the normal image. Negative values turn bumps into dents." },
+        propertyField( { ._settings = MaterialSettingBit( NORMAL_SCALE ), ._tooltip = "Strength of the normal texture. Negative values turn bumps into dents." },
                        []( auto& p, const auto... value ) { return p.normalScale( value... ); },
                        []( F32& value ) { return DragField( value, 0.01f, -FLT_MAX, FLT_MAX ); } );
         propertyField( { ._settings = MaterialSettingBit( PARALLAX_FACTOR ) },
