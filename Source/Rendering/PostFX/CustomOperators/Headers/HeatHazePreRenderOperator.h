@@ -17,7 +17,7 @@ namespace Divide {
 class Scene;
 class ShaderProgram;
 
-/// Bends the finished scene colour behind the active scene's heat haze volumes. Costs nothing while none is in view.
+/// Bends the finished scene colour behind the active scene's heat haze volumes
 class HeatHazePreRenderOperator final : public PreRenderOperator {
    public:
     HeatHazePreRenderOperator(GFXDevice& context, PreRenderBatch& parent, std::atomic_uint& taskCounter);

@@ -8,6 +8,7 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneStateCache.h"
@@ -15,6 +16,8 @@
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Scenes/Headers/Scene.h"
+#include "Scripting/Headers/Script.h"
+#include "Scripting/Headers/SceneScriptBindings.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
@@ -911,5 +914,45 @@ namespace Divide
             CHECK( SceneStateCache::OpenFile( file, version ) == SceneStateCache::OpenResult::OTHER_VERSION );
             CHECK( version == 1u );
         }
+    }
+
+    TEST_CASE( "A scene script reads back the heat haze strength it will use", "[scripting][heat_haze]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "HeatHazeScriptTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Haze";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Haze" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::HEAT_HAZE );
+            const HeatHazeComponent& haze = *graph.getRoot()->addChildNode( descriptor )->get<HeatHazeComponent>();
+
+            std::vector<F32> read;
+            SceneScriptBindings bindings( &graph );
+            Script script( R"(
+                local haze = findNode("Haze")
+                setHeatHazeStrength(haze, 1000)
+                report(getHeatHazeStrength(haze))
+                setHeatHazeStrength(haze, 0 / 0)
+                report(getHeatHazeStrength(haze))
+            )" );
+            REQUIRE( bindings.registerWith( script ) );
+            const auto report = [&read, &haze, initial = haze.settings().strength()]( const F32 value )
+            {
+                read.push_back( value );
+                CHECK( haze.settings().strength() == initial ); // Staged until the body succeeds
+            };
+            REQUIRE( script.registerFunction( "report", report ) );
+            REQUIRE( bindings.evaluateBody( script ) );
+            CHECK( read == std::vector<F32>{ Config::HeatHaze::MAX_STRENGTH, Config::HeatHaze::MAX_STRENGTH } );
+            CHECK( haze.settings().strength() == Config::HeatHaze::MAX_STRENGTH );
+        } );
     }
 }

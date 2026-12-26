@@ -13,8 +13,7 @@ namespace Divide
     struct CameraSnapshot;
 }
 
-/// Volumes of shimmering air. HeatHazeSystem gathers them from the scene's nodes and HeatHazePreRenderOperator bends the
-/// picture behind them.
+/// Volumes of shimmering air
 namespace Divide::HeatHaze
 {
     enum class Shape : U8

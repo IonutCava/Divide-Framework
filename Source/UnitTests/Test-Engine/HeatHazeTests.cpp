@@ -99,10 +99,13 @@ TEST_CASE( "A heat haze that is switched off stays off after a save and load", "
 
     XML::Document tree;
     haze.enabled( false );
+    haze.showBounds( true );
     haze.saveToXML( tree.root() );
-    haze.enabled( true );
-    haze.loadFromXML( tree.root() );
-    CHECK_FALSE( haze.enabled() );
+
+    HeatHazeComponent loaded{ nullptr, context };
+    loaded.loadFromXML( tree.root() );
+    CHECK_FALSE( loaded.enabled() );
+    CHECK_FALSE( loaded.showBounds() );
 }
 
 TEST_CASE( "Heat haze settings keep volumes drawable", "[heat_haze]" )

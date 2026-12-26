@@ -53,7 +53,6 @@ private:
 /// Bends the picture behind a box or sphere at the node's world transform, so the volume follows whatever its node is attached to
 BEGIN_COMPONENT(HeatHaze, ComponentType::HEAT_HAZE)
     public:
-        /// Registers the serialised editor fields over settings, so they can be exercised without a scene graph node
         static void RegisterFields( EditorComponent& editorComponent, HeatHazeSettings& settings );
 
         HeatHazeComponent( SceneGraphNode* parentSGN, PlatformContext& context );

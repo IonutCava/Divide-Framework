@@ -422,7 +422,10 @@ void SceneScriptBindings::setHeatHazeStrength( const I32 handle, const F32 stren
     {
         if ( _initialWrites != nullptr )
         {
-            initialValues( handle )._hazeStrength = strength;
+            HeatHazeSettings checked{};
+            checked.strength( getHeatHazeStrength( handle ) );
+            checked.strength( strength );
+            initialValues( handle )._hazeStrength = checked.strength();
             return;
         }
         haze->settings().strength( strength );

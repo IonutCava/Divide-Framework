@@ -39,8 +39,6 @@ HeatHazePreRenderOperator::HeatHazePreRenderOperator(GFXDevice& context, PreRend
     descriptor.waitForReady(false);
     _shader = CreateResource(descriptor, taskCounter);
 
-    WAIT_FOR_CONDITION(ready());
-
     PipelineDescriptor pipelineDescriptor{};
     pipelineDescriptor._stateBlock = _context.get2DStateBlock();
     pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
@@ -55,9 +53,7 @@ HeatHazePreRenderOperator::~HeatHazePreRenderOperator()
 
 bool HeatHazePreRenderOperator::ready() const noexcept
 {
-    return _shader != INVALID_HANDLE<ShaderProgram> &&
-           Get(_shader)->getState() == ResourceState::RES_LOADED &&
-           PreRenderOperator::ready();
+    return ResourceCache::Inspect(_shader)._state == ResourceState::RES_LOADED && PreRenderOperator::ready();
 }
 
 const Scene* HeatHazePreRenderOperator::activeScene() const

@@ -8,6 +8,6 @@
     <Size x="0.9" y="2" z="0.9"/>
     <Strength>0.02</Strength>
     <Speed>0.8</Speed>
-    <Ripple_Size>0.12</Ripple_Size>
-    <Edge_Softness>0.6</Edge_Softness>
+    <Ripple__Size>0.12</Ripple__Size>
+    <Edge__Softness>0.6</Edge__Softness>
 </HEAT_HAZE>

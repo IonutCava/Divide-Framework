@@ -16,10 +16,8 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texLinearDepth;
 
 uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
-// Matches HeatHaze::VolumeGPU
-uniform vec4 volumes[VOLUMES_VEC4_COUNT];
-// x = volume count, yz = projection scale
-uniform vec4 viewParams;
+uniform vec4 volumes[VOLUMES_VEC4_COUNT]; // Matches HeatHaze::VolumeGPU
+uniform vec4 viewParams; // x = volume count, yz = projection scale
 
 layout(location = 0) out vec4 _colourOut;
 
@@ -32,6 +30,15 @@ float SceneDistance(in vec2 uv)
 {
     const vec3 direction = ViewDirection(uv);
     return textureLod(texLinearDepth, uv, 0.f).r / abs(direction.z);
+}
+
+// True if none of the texels that a filtered read at uv blends is an overlay or closer than minDistance
+bool IsBackground(in vec2 uv, in float minDistance)
+{
+    const float minDepth = minDistance * abs(ViewDirection(uv).z);
+    const vec4 alphas = textureGather(texScreen, uv, 3);
+    return all(greaterThan(textureGather(texLinearDepth, uv), vec4(minDepth))) &&
+           !IsOverlay(max(max(alphas.x, alphas.y), max(alphas.z, alphas.w)));
 }
 
 // Ref: "Hash Functions for GPU Rendering", Jarzynski and Olano, JCGT 2020 (pcg3d)
@@ -158,9 +165,8 @@ void main()
     }
 
     const vec2 shiftedUV = uv + clamp(shift, vec2(-MAX_SCREEN_SHIFT), vec2(MAX_SCREEN_SHIFT));
-    const vec4 shiftedColour = textureLod(texScreen, shiftedUV, 0.f);
-    if (!IsOverlay(shiftedColour.a) && SceneDistance(shiftedUV) > farthestEntry)
+    if (IsBackground(shiftedUV, farthestEntry))
     {
-        _colourOut.rgb = shiftedColour.rgb;
+        _colourOut.rgb = textureLod(texScreen, shiftedUV, 0.f).rgb;
     }
 }
