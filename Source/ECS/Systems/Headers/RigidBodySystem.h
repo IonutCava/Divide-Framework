@@ -54,6 +54,8 @@ namespace Divide {
         /// While the owning scene is inactive (retained after a switch) its bodies leave the world and are not synced
         void sceneActive(bool state);
 
+        void onSimulationReset();
+
     private:
         bool _sceneActive = true;
     };

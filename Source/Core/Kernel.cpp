@@ -269,19 +269,40 @@ void Kernel::idle(const bool fast, const U64 deltaTimeUSGame, const U64 deltaTim
         g_printTimer = g_printTimerBase;
     }
 
-    if constexpr(Config::Build::ENABLE_EDITOR) 
-    {
-        const bool freezeLoopTime = _platformContext.editor().inEditMode() && _platformContext.editor().stepQueue() == 0u;
-        _timingData.freezeGameTime(freezeLoopTime);
-        _platformContext.app().mainLoopPaused(freezeLoopTime);
-
-    }
+    applyPause();
 
     if ( ( _splashPresenting.load( std::memory_order_acquire ) && !_splashScenePresented ) ||
          RenderSmokeTest::FreezeSimulationRequested() ) [[unlikely]]
     {
         _timingData.freezeGameTime( true );
     }
+}
+
+void Kernel::applyPause() noexcept
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        const Editor& editor = _platformContext.editor();
+        const bool freezeLoopTime = _paused || ( editor.inEditMode() && editor.stepQueue() == 0u );
+        _timingData.freezeGameTime( freezeLoopTime );
+        _platformContext.app().mainLoopPaused( freezeLoopTime );
+    }
+}
+
+void Kernel::togglePause()
+{
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        Editor& editor = _platformContext.editor();
+        if ( editor.running() )
+        {
+            Attorney::EditorKernel::simulationPaused( editor, !editor.simulationPaused() );
+            return;
+        }
+    }
+
+    _paused = !_paused;
+    _timingData.freezeGameTime( _paused );
 }
 
 void Kernel::updateLoopTiming()
@@ -332,7 +353,7 @@ void Kernel::onLoop()
             // exiting the rendering loop will return us to the last control point
             _platformContext.app().mainLoopActive(false);
 
-            if ( userDataEnabled() )
+            if ( projectManager()->sceneSaveCacheEnabled() )
             {
                 // An earlier autosave may be queued behind conversions that take minutes
                 ImageTools::DDSCache::CancelWrites();
@@ -701,6 +722,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 {
                     _timingData.accumulator( FIXED_UPDATE_RATE_US );
                     editorStepPresent = true;
+                    Attorney::EditorKernel::OnSimulationStepTicked( _platformContext.editor() );
                 }
             }
 
@@ -1526,6 +1548,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     Console::printfn( LOCALE_STR( "START_FRAMEWORK_GAME" ), targetProject._name.c_str() );
 
+    Attorney::ProjectManagerKernel::SetOpenEditorAtStartup( _projectManager.get(), _openEditorAtStartup );
     initError = Attorney::ProjectManagerKernel::loadStartupProject( _projectManager.get(), targetProject, startup._scene );
 
     if ( initError == ErrorCode::NO_ERR )

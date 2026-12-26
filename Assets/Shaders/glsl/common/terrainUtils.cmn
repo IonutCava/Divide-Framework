@@ -30,7 +30,7 @@ uniform vec4 dvd_tessEye;
 #define WORLD_SCALE vec3(WORLD_SCALE_X, WORLD_SCALE_Y, WORLD_SCALE_Z)
 
 #if defined(FRAG_SHADER)
-#define GetBlend(UV) (texture(texOpacityMap, UV) * TERRAIN_CHANNEL_MASK[int((UV).z)])
+#define GetBlend(UV) (texture(texOpacityMap, UV) * TerrainChannelMask(int((UV).z)))
 #define GetCaustics(UV) texture(texSpecular, UV)
 #define GetHelpers(UV) texture(texMetalness, UV)
 #endif //FRAG_SHADER
