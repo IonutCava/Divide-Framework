@@ -288,7 +288,10 @@ namespace Divide
                         }
                         else if ( !Util::CompareIgnoreCase( newScene._name.c_str(), Config::DEFAULT_SCENE_NAME ) )
                         {
-                            DIVIDE_EXPECTED_CALL( Attorney::EditorGeneralWidget::switchScene( _context.editor(), newScene, true ) );
+                            if ( !Attorney::EditorGeneralWidget::switchScene( _context.editor(), newScene, true ) )
+                            {
+                                _errorMsg.append( "Failed to create the scene! Check the logs for errors! \n" );
+                            }
                         }
                         else
                         {
