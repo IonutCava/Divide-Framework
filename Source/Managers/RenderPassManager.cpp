@@ -250,10 +250,7 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
                                                _stageRecordingUS[i] += to_U64( Time::App::ElapsedMicroseconds() - recordingStartUS );
                                            }
 
-                                           _stageSchedule.complete( i, [this, &pool]( const U8 readyStage )
-                                           {
-                                               pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
-                                           } );
+                                           releaseDependentStages( static_cast<RenderStage>(i) );
                                        });
     }
 
@@ -706,6 +703,15 @@ void RenderPassManager::beginViewBatch( const RenderStage stage, const PlayerInd
     batch._player = player;
     batch._usedViews = 0u;
     batch._schedule.reset();
+}
+
+void RenderPassManager::releaseDependentStages( const RenderStage stage )
+{
+    TaskPool& pool = _parent.platformContext().taskPool( TaskPoolType::RENDERER );
+    _stageSchedule.complete( to_base( stage ), [this, &pool]( const U8 readyStage )
+    {
+        pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
+    } );
 }
 
 void RenderPassManager::finishViewBatch( const RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut )
