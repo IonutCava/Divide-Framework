@@ -125,11 +125,12 @@ namespace Divide
             const char* reason = copyError == FileError::NONE ? "a file could not be written" : Names::fileError[to_base( copyError )];
             Console::errorfn( "Failed to copy the scene '{}' to '{}': {}", sourceFolder, sceneFolder, reason );
             const bool createdFolder = copyError == FileError::NONE || copyError == FileError::FILE_COPY_ERROR;
-            if ( createdFolder )
+            // The empty file keeps a folder that can't be removed out of the scene list
+            if ( ( createdFolder && removeDirectory( sceneFolder ) != FileError::NONE ) ||
+                 deleteFile( scenesPath, sceneFile ) != FileError::NONE )
             {
-                DIVIDE_EXPECTED_CALL( removeDirectory( sceneFolder ) == FileError::NONE );
+                Console::errorfn( "Failed to remove the unfinished scene '{}'", sceneFolder );
             }
-            DIVIDE_EXPECTED_CALL( deleteFile( scenesPath, sceneFile ) == FileError::NONE );
             return false;
         }
 
