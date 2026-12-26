@@ -670,8 +670,8 @@ namespace Divide
         }
         SECTION( "a template with an empty file" )
         {
-            WriteBinary( projects._templates, "Default.xml", "" );
-            REQUIRE( fileIsEmpty( projects._templates, "Default.xml" ) );
+            REQUIRE( deleteFile( projects._templates, "Default.xml" ) == FileError::NONE );
+            REQUIRE( createNewFile( projects._templates / "Default.xml" ) );
             CHECK_FALSE( projects.create( "Foo" ) );
             CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
             CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
