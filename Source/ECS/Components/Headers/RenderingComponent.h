@@ -42,6 +42,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Platform/Video/Headers/RenderPackageTable.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/ViewAttachment.h"
 #include "Platform/Video/Headers/Pipeline.h"
 #include "Platform/Video/Headers/IMPrimitiveDescriptors.h"
 
@@ -278,6 +279,16 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     [[nodiscard]] bool worldAOContributor() const;
     [[nodiscard]] bool hasTransparency() const;
 
+    /// Applies to this node and, with recursive, to every renderable node that is below it now. Call it again once a model has
+    /// loaded or gained children. Parents of the topmost attached node must be the scene root or attached themselves.
+    void setViewAttachment( const ViewAttachment& attachment, bool recursive = true );
+    [[nodiscard]] const ViewAttachment& viewAttachment() const noexcept { return _viewAttachment; }
+
+    /// Leaves the node out of this player's own view, or out of none with ViewAttachment::NO_PLAYER. Other players, shadows and
+    /// reflections still show it. Recursive like setViewAttachment.
+    void setHiddenFromPlayer( PlayerIndex player, bool recursive = true );
+    [[nodiscard]] PlayerIndex hiddenFromPlayer() const noexcept { return _hiddenFromPlayer; }
+
     void drawDebugAxis();
     void drawSelectionGizmo();
     void drawSkeleton();
@@ -362,6 +373,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     RenderingComponent* _preparationOwner{ nullptr };
     ShaderBuffer* _instanceCountSource{ nullptr };
     U32 _instanceCountElement{ 0u };
+    ViewAttachment _viewAttachment{};
+    PlayerIndex _hiddenFromPlayer = ViewAttachment::NO_PLAYER;
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
 
@@ -560,6 +573,11 @@ class RenderingCompRenderPassExecutor
     static void setMaterialIDX(RenderingComponent* const renderable, const U32 materialIDX) noexcept
     {
         renderable->_indirectionData._materialIDX = materialIDX;
+    }
+
+    static void setReflectionProbePosition(RenderingComponent* const renderable, const float3& position) noexcept
+    {
+        renderable->_reflectionProbePosition = position;
     }
 
     static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr)

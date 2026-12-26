@@ -827,6 +827,7 @@ namespace Divide
             { "vec2"       , "_texCoord"},       
             { "flat uvec4" , "_indirectionIDs"}, 
             { "flat uint"  , "_LoDLevel"},       
+            { "flat uint"  , "_viewAttached"},
         };
 
         constexpr const char* crossTypeGLSLHLSL = "#define float2 vec2\n"

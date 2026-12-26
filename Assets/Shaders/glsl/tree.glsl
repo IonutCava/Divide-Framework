@@ -34,6 +34,7 @@ void main(void){
 
     const NodeTransformData nodeData = fetchInputData();
     VAR._LoDLevel = dvd_LoDLevel(nodeData);
+    VAR._viewAttached = 0u;
 
     const VegetationData data = TreeData(VEGETATION_INSTANCE_INDEX);
 

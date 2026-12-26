@@ -752,6 +752,25 @@ namespace Divide
         }
 
         transformOut._boundingSphere = node->get<BoundsComponent>()->getBoundingSphere()._sphere;
+        transformOut._transform._position.w = 0.f;
+
+        const ViewAttachment& attachment = rComp->viewAttachment();
+        const bool attachedToView = attachment.attached() && _viewCamera != nullptr;
+        if ( attachedToView )
+        {
+            const TransformValues viewSpace
+            {
+                ._orientation = quatf{ transformOut._transform._rotation },
+                ._translation = transformOut._transform._position.xyz,
+                ._scale = transformOut._transform._scale.xyz
+            };
+            const TransformValues placed = PlaceInView( viewSpace, *_viewCamera, attachment );
+            transformOut._transform._position.xyz = placed._translation;
+            transformOut._transform._position.w   = ProjectionScale( *_viewCamera, attachment );
+            transformOut._transform._scale.xyz    = placed._scale;
+            transformOut._transform._rotation     = placed._orientation._elements;
+            transformOut._boundingSphere.xyz      = _viewCamera->_eye;
+        }
 
         transformOut._data = VECTOR4_ZERO;
 
@@ -769,13 +788,14 @@ namespace Divide
                                    SelectionComponent::ActiveHighlightChannel( *node ) != Config::Stencil::NO_HIGHLIGHT_CHANNEL;
 
         // One prepass channel is shared by all local lights. Respect variant and per-light/face exclusions.
-        const bool castsLocalShadows = rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
+        const bool castsLocalShadows = !attachedToView &&
+                                       rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::CUBEMAP ) ) &&
                                        rComp->drawStateForAllSubPasses( ShadowMap::LocalCasterPass( ShadowType::SINGLE ) );
         transformOut._data.w = to_F32
         (
             Util::PACK_UNORM4x8
             (
-                to_U8( rComp->occlusionCull() && !skipOcclusion ? 1u : 0u ),
+                to_U8( rComp->occlusionCull() && !attachedToView && !skipOcclusion ? 1u : 0u ),
                 0u,
                 castsLocalShadows ? 1u : 0u,
                 0u
@@ -808,6 +828,10 @@ namespace Divide
 
         NodeMaterialData tempData{};
         // Get the colour matrix (base colour, metallic, etc)
+        if ( rComp->viewAttachment().attached() && _viewCamera != nullptr )
+        {
+            Attorney::RenderingCompRenderPassExecutor::setReflectionProbePosition( rComp, _viewCamera->_eye );
+        }
         rComp->getMaterialData( tempData );
 
         // Match materials (lock-free fast path over fixed-capacity material table)
@@ -2075,8 +2099,18 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
         _lightDataBinding = lightData;
-        const CameraSnapshot& activeCameraSnapshot =
-            _parent.parent().projectManager()->activeProject()->getActiveScene()->playerCamera( playerIdx )->snapshot();
+        const Scene* activeScene = _parent.parent().projectManager()->activeProject()->getActiveScene();
+        const CameraSnapshot& activeCameraSnapshot = activeScene->playerCamera( playerIdx )->snapshot();
+
+        // An override camera, such as the editor's, is not the player's own view
+        const Camera* ownCamera = activeScene->playerCamera( playerIdx, true );
+        const bool ownEye = ( _stage == RenderStage::DISPLAY || _stage == RenderStage::REFRACTION ) && ownCamera != nullptr &&
+                            ownCamera->snapshot()._eye == camSnapshot._eye && ownCamera->snapshot()._orientation == camSnapshot._orientation;
+        _viewCamera = ownEye && _stage == RenderStage::DISPLAY ? &camSnapshot : nullptr;
+        SCOPE_EXIT
+        {
+            _viewCamera = nullptr;
+        };
 
         GFX::BeginDebugScopeCommand* beginDebugScopeCmd = GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut );
         if ( params._passName.empty() )
@@ -2116,6 +2150,14 @@ namespace Divide
             cullParams._rangeCameraEyePos = _stage == RenderStage::NODE_PREVIEW ? camSnapshot._eye : activeCameraSnapshot._eye;
             cullParams._frustum = &frustum;
             cullParams._maxLoD = params._maxLoD;
+            if ( _viewCamera != nullptr )
+            {
+                cullParams._viewPlayer = playerIdx;
+            }
+            if ( ownEye )
+            {
+                cullParams._eyePlayer = playerIdx;
+            }
 
             U16 cullFlags = params._cullFlags;
             if ( _stage == RenderStage::REFLECTION )

@@ -48,7 +48,27 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texFullDepthMap;
 #define SSAO_MIN_RADIUS_PX 1.f
 #define SSAO_FULL_RADIUS_PX 3.f
 
+// View-attached nodes, such as a first-person weapon, have parts of a few centimetres where the scene radius spans a room.
+// Their kernel is a share of the distance to the eye, so it does not depend on how far the node is shrunk towards the eye.
+#define SSAO_VIEW_ATTACHED_RADIUS 0.08f
+#define SSAO_VIEW_ATTACHED_BIAS 0.004f
+
 layout(location = 0) out float _ssaoOut;
+
+bool IsViewAttached(in float depth)
+{
+    return projectionMatrix[3][3] == 0.f && IS_VIEW_ATTACHED_DEPTH(depth);
+}
+
+// Attached nodes and the world never occlude each other: they only share the screen, not a space.
+float SceneSampleZ(in float depth, in bool viewAttached)
+{
+    if (IsViewAttached(depth) != viewAttached)
+    {
+        return -_zPlanes.y;
+    }
+    return viewAttached ? -VIEW_ATTACHED_DISTANCE(depth) : ViewSpaceZ(depth, invProjectionMatrix);
+}
 
 //ref1: https://github.com/McNopper/OpenGL/blob/master/Example28/shader/ssao.frag.glsl
 //ref2: https://github.com/itoral/vkdf/blob/9622f6a9e6602e06c5a42507202ad5a7daf917a4/data/spirv/ssao.deferred.frag.input
@@ -80,14 +100,21 @@ void main(void) {
 #endif
     const float sceneRange = _zPlanes.y - _zPlanes.x;
     const float linDepth01 = ToLinearDepth( sceneDepth, _zPlanes ) / sceneRange;
-    const vec3 fragPos = ViewSpacePos(sceneUV, sceneDepth, invProjectionMatrix);
+    const bool viewAttached = IsViewAttached(sceneDepth);
+    vec3 fragPos = ViewSpacePos(sceneUV, sceneDepth, invProjectionMatrix);
+    if (viewAttached)
+    {
+        fragPos *= VIEW_ATTACHED_DISTANCE(sceneDepth) / -fragPos.z;
+    }
+    const float radius = viewAttached ? -fragPos.z * SSAO_VIEW_ATTACHED_RADIUS : SSAO_RADIUS;
     const float clipW = (projectionMatrix * vec4(fragPos, 1.f)).w;
-    const float radiusPx = SSAO_RADIUS * abs(projectionMatrix[1][1]) * 0.5f * screenHeight / max(clipW, 1e-5f);
+    const float radiusPx = radius * abs(projectionMatrix[1][1]) * 0.5f * screenHeight / max(clipW, 1e-5f);
     const float radiusWeight = smoothstep(SSAO_MIN_RADIUS_PX, SSAO_FULL_RADIUS_PX, radiusPx);
     if ( linDepth01 <= maxRange && radiusWeight > 0.f )
     {
         const float depthStep = uintBitsToFloat(floatBitsToUint(sceneDepth) + SSAO_DEPTH_ULP_MARGIN);
-        const float bias = SSAO_BIAS + abs(ViewSpaceZ(depthStep, invProjectionMatrix) - ViewSpaceZ(sceneDepth, invProjectionMatrix));
+        const float bias = viewAttached ? -fragPos.z * SSAO_VIEW_ATTACHED_BIAS
+                                        : SSAO_BIAS + abs(ViewSpaceZ(depthStep, invProjectionMatrix) - ViewSpaceZ(sceneDepth, invProjectionMatrix));
 
         // Normal gathering.
         const vec3 normalView = normalize(unpackNormal(encodedNormal));
@@ -109,7 +136,7 @@ void main(void) {
             // Reorient sample vector in view space
             const vec3 sampleVector = kernelMatrix * sampleKernel[i].xyz;
             // Calculate sample point
-            const vec3 samplePos = fragPos + (sampleVector * SSAO_RADIUS);
+            const vec3 samplePos = fragPos + (sampleVector * radius);
             // Project point and calculate NDC.
             // Convert sample XY to texture coordinate space and sample from the
             // depth map to obtain the scene depth at that XY coordinate
@@ -118,15 +145,15 @@ void main(void) {
 
 #if defined(COMPUTE_HALF_RES)
             const ivec2 samplePixel = clamp(ivec2(SSAO_HALF_SAMPLE_POSITION(samplePointUv, vec2(fullSize))), ivec2(0), halfSize - 1);
-            const float sampleDepth = ViewSpaceZ(texelFetch(texDepthMap, samplePixel, 0).r, invProjectionMatrix);
+            const float sampleDepth = SceneSampleZ(texelFetch(texDepthMap, samplePixel, 0).r, viewAttached);
 #else
-            const float sampleDepth = ViewSpaceZ(texture(texDepthMap, samplePointUv).r, invProjectionMatrix);
+            const float sampleDepth = SceneSampleZ(texture(texDepthMap, samplePointUv).r, viewAttached);
 #endif
 
             // If the depth for that XY position in the scene is larger than
             // the sample's, then the sample is occluded by scene's geometry and
             // contributes to the occlussion factor.
-            const float rangeCheck = smoothstep(0.f, 1.f, SSAO_RADIUS / abs(fragPos.z - sampleDepth));
+            const float rangeCheck = smoothstep(0.f, 1.f, radius / abs(fragPos.z - sampleDepth));
             occlusion += (sampleDepth >= samplePos.z + bias ? 1.f : 0.f) * rangeCheck;
         }
         // We output ambient intensity in the range [0,1]

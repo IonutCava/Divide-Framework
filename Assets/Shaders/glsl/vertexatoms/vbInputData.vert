@@ -3,6 +3,7 @@
 
 #include "vertexDefault.vert"
 #include "nodeBufferedInput.cmn"
+#include "depthConvention.cmn"
 #if defined(USE_GPU_SKINNING)
 #include "boneTransforms.vert"
 #endif // USE_GPU_SKINNING
@@ -85,6 +86,7 @@ NodeTransformData fetchInputData()
 vec4 computeData(in NodeTransformData data)
 {
     VAR._LoDLevel  = dvd_LoDLevel(data);
+    VAR._viewAttached = 0u;
     VAR._vertexW   = Transform(dvd_Vertex, data._transform);
     VAR._vertexWV  = dvd_ViewMatrix * VAR._vertexW;
 
@@ -102,7 +104,19 @@ vec4 computeData(in NodeTransformData data)
     VAR._prevVertexWVP = dvd_PrevViewProjectionMatrix * Transform(inputVertex, data._prevTransform);
 #endif //HAS_VELOCITY
 
-    return dvd_ProjectionMatrix * VAR._vertexWV;
+    vec4 clipPosition = dvd_ProjectionMatrix * VAR._vertexWV;
+    const float viewProjectionScale = data._transform._position.w;
+    if (viewProjectionScale > 0.f)
+    {
+        VAR._viewAttached = 1u;
+#if defined(HAS_VELOCITY)
+        // The node moves with the screen, so it has no velocity there. Its stored transform can also be from long before.
+        VAR._prevVertexWVP = clipPosition;
+#endif //HAS_VELOCITY
+        clipPosition.xy *= viewProjectionScale;
+        clipPosition.z = VIEW_ATTACHED_CLIP_Z(clipPosition.w);
+    }
+    return clipPosition;
 }
 
 #endif //_VB_INPUT_DATA_VERT_

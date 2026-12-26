@@ -533,6 +533,8 @@ private:
 
     RenderQueue_uptr _renderQueue{nullptr};
     LightDataBinding _lightDataBinding{};
+    /// Set only while this executor draws a local player's own view. View-attached nodes are placed from it.
+    const CameraSnapshot* _viewCamera{ nullptr };
     UniformDataSnapshots _occlusionSnapshots;
     /// Recorded draws read these copies of their packages' uniforms, which later player passes prepare again
     UniformDataSnapshots _drawSnapshots;

@@ -875,6 +875,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/RenderPass.h
                               Rendering/RenderPass/Headers/RenderPassCuller.h
+                              Rendering/RenderPass/Headers/ViewAttachment.h
                               Rendering/RenderPass/Headers/RenderPassExecutor.h
                               Rendering/RenderPass/Headers/RenderQueue.h
 )
@@ -1025,6 +1026,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/DecalTests.cpp
                         UnitTests/Test-Engine/DepthConventionTests.cpp
+                        UnitTests/Test-Engine/ViewAttachmentTests.cpp
                         UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp

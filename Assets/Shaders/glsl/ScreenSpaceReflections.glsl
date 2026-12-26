@@ -84,6 +84,11 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
 
 #define DistanceSquared(A, B) dot((A-B),(A-B))
 
+bool IsViewAttached(in float depth)
+{
+    return projectionMatrix[3][3] == 0.f && IS_VIEW_ATTACHED_DEPTH(depth);
+}
+
 // pqk holds the ray's pixel position (possibly permuted), its homogeneous camera-space z and 1/w.
 // The relative bias keeps depth precision from putting a ray that skims its own surface behind it.
 bool IsBehindScene(in vec4 pqk, in bool permute, out float sceneZ)
@@ -92,7 +97,7 @@ bool IsBehindScene(in vec4 pqk, in bool permute, out float sceneZ)
     const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
     const float sceneDepth = textureLod(texDepth, uv, 0.f).r;
     sceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-    return !IS_SKY_DEPTH(sceneDepth) && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
+    return !IS_SKY_DEPTH(sceneDepth) && !IsViewAttached(sceneDepth) && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
 }
 
 float PixelWorldSize(in float viewDistance)
@@ -316,7 +321,8 @@ void main() {
         dvd_MaterialDebugFlag == DEBUG_SSR_BLEND)
     {
         const float depth = textureLod(texDepth, VAR._texCoord, 0.f).r;
-        if (!IS_SKY_DEPTH(depth)) {
+        // View-attached nodes, such as a first-person weapon, reflect the environment probes only
+        if (!IS_SKY_DEPTH(depth) && !IsViewAttached(depth)) {
             const vec3 dataIn = textureLod(texNormal, VAR._texCoord, 0.f).rgb;
             const float roughness = dataIn.b;
             // The material pass gives the hit no weight on a rough surface, so its ray is not worth marching.

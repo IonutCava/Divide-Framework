@@ -49,6 +49,7 @@ void main() {
 
     _layer = uint(data.data.x);
     VAR._LoDLevel = GRASS_METADATA_LOD(uint(data.data.y));
+    VAR._viewAttached = 0u;
 
     // The card's V runs from 0 at the root to 1 at the tip.
     const float cardFraction = VAR._texCoord.t;

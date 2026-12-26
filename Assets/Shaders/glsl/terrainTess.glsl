@@ -354,6 +354,7 @@ void main()
     _out._tbnWV = mat3(1.f);
     _out._indirectionIDs = _in[0]._indirectionIDs;
     _out._LoDLevel = tcs_ringID[0];
+    _out._viewAttached = 0u;
 
 #if defined(TOGGLE_DEBUG) || defined(TOGGLE_TESS_LEVEL)
     tes_debugColour = LerpDebugColours(tcs_debugColour[0], gl_TessCoord.xy);

@@ -11,6 +11,12 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, SHADOW_LAYERED) uniform sampler2DArray    lay
 #include "spotShadowProjection.cmn"
 #include "csmShadow.cmn"
 #include "softShadows.cmn"
+#include "viewAttachment.cmn"
+
+float shadowClearance()
+{
+    return VAR._viewAttached != 0u ? VIEW_ATTACHED_SHADOW_CLEARANCE : 0.f;
+}
 
 float chebyshevUpperBound( in vec2 moments, in float distance, in float minVariance )
 {
@@ -265,7 +271,7 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const float scaleSq = CSM_DEPTH_SCALE_SQUARED(dot(depthGradient, depthGradient), referenceGradientSq);
         const float baseBias = clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.00001f);
         const float bias = CSM_DEPTH_BIAS_FOR_SCALE(baseBias, sqrt(scaleSq));
-        const float currentDepth = shadowCoord.z - bias;
+        const float currentDepth = shadowCoord.z - bias - shadowClearance() * sqrt(dot(depthGradient, depthGradient));
         const vec4 scDx = lightVP * positionDx;
         const vec4 scDy = lightVP * positionDy;
         const vec2 uvDx = (scDx.xy - shadowCoord.xy * scDx.w) / sc.w;
@@ -686,7 +692,7 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
     vec4 plane = vec4(0.f);
     float confidence = 0.f;
     float footprint = 0.f;
-    if (!prefiltered && hard < 1.f && support > 0.f && dvd_ProjectionMatrix[3][3] == 0.f)
+    if (!prefiltered && hard < 1.f && support > 0.f && dvd_ProjectionMatrix[3][3] == 0.f && VAR._viewAttached == 0u)
     {
         plane = localContactPlane(shadow, traceGap, receiver, confidence);
         // Project both distances onto the wall normal. The search range alone
@@ -769,7 +775,7 @@ float getShadowMultiplierSpot(in int shadowIndex, in float TanAcosNdotL, in vec4
     const vec4 source = properties.dvd_shadowLightPosition;
     const LocalShadow shadow = LocalShadow(VAR._vertexW.xyz - source.xyz, source.w, crtDetails, cross(positionDx.xyz, positionDy.xyz),
                                            max(dot(positionDx.xyz, positionDx.xyz), dot(positionDy.xyz, positionDy.xyz)),
-                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f), shadowIndex);
+                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f) + shadowClearance() / source.w, shadowIndex);
     const float ret = localShadowVisibility(shadow, moments, vec3(0.f), vec3(0.f), positionDx.xyz, positionDy.xyz);
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else
@@ -799,7 +805,7 @@ float getShadowMultiplierPoint(in int shadowIndex, in float TanAcosNdotL, in vec
     const vec2 moments = textureGrad(cubeDepthMaps, vec4(ray, crtDetails.y), positionDx.xyz, positionDy.xyz).rg;
     const LocalShadow shadow = LocalShadow(ray, source.w, crtDetails, planeNormal,
                                            max(dot(positionDx.xyz, positionDx.xyz), dot(positionDy.xyz, positionDy.xyz)),
-                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f), -1);
+                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f) + shadowClearance() / source.w, -1);
     const float ret = localShadowVisibility(shadow, moments, halfU, halfV, positionDx.xyz, positionDy.xyz);
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else
