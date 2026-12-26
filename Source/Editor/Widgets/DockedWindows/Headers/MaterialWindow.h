@@ -65,7 +65,7 @@ namespace Divide
         void updateTarget();
         void showMaterial( RenderingComponent* owner );
 
-        void drawHeader( const Material& material, bool playing );
+        void drawHeader( const Material& material );
         void drawSurface( const Material& material );
         void drawImages( Material& material );
         [[nodiscard]] bool drawImage( Material& material, TextureSlot slot );
@@ -109,6 +109,7 @@ namespace Divide
         TextureSlot _previewedImage{ TextureSlot::COUNT };
         TextureSlot _scrollToImage{ TextureSlot::COUNT };
         bool _pinned{ false };
+        bool _locked{ false }; ///< While the game runs
     };
 } //namespace Divide
 
