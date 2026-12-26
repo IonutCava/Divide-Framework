@@ -1759,11 +1759,30 @@ namespace Divide
         return ret;
     }
 
-    void Material::setRenderStateBlock( const RenderStateBlock&            renderStateBlock,
-                                        const RenderStage                  stage,
-                                        const RenderPassType               pass,
-                                        const RenderStagePass::VariantType variant,
-                                        const std::optional<U32>           editedFields )
+    void Material::restoreRenderStateField( const RenderStagePass& renderStagePass, const RenderStateBlock& source, const U32 field, const bool setByHand )
+    {
+        const RenderStagePass stagePass{ ._stage = renderStagePass._stage, ._passType = renderStagePass._passType, ._variant = renderStagePass._variant };
+        auto edit = std::find_if( begin( _renderStateEdits ), end( _renderStateEdits ), [&stagePass]( const RenderStateEdit& candidate ) noexcept
+        {
+            return candidate._stagePass == stagePass;
+        } );
+        if ( edit == end( _renderStateEdits ) )
+        {
+            edit = _renderStateEdits.insert( edit, RenderStateEdit{ ._stagePass = stagePass } );
+        }
+        CopyFields( source, field, edit->_block );
+        edit->_fields = setByHand ? edit->_fields | field : edit->_fields & ~field;
+        if ( edit->_fields == 0u )
+        {
+            _renderStateEdits.erase( edit );
+        }
+
+        _defaultRenderStates[to_base( stagePass._stage )][to_base( stagePass._passType )][to_base( stagePass._variant )] = {};
+        _coverageRevision.fetch_add( 1u, std::memory_order_relaxed );
+        _renderStatesUpdated = true;
+    }
+
+    void Material::setRenderStateBlock( const RenderStateBlock& renderStateBlock, const RenderStage stage, const RenderPassType pass, const RenderStagePass::VariantType variant )
     {
         _coverageRevision.fetch_add(1u, std::memory_order_relaxed);
         _renderStatesUpdated = true;
@@ -1787,7 +1806,7 @@ namespace Divide
 
                     const RenderStagePass stagePass{ ._stage = crtStage, ._passType = crtPass, ._variant = crtVariant };
                     const U32 changed = ChangedFields( renderStateBlock, getOrCreateRenderStateBlock( stagePass ) );
-                    U32 fields        = changed & editedFields.value_or( ChangedFields( renderStateBlock, computeRenderState( stagePass ) ) );
+                    U32 fields        = changed & ChangedFields( renderStateBlock, computeRenderState( stagePass ) );
                     erase_if( _renderStateEdits, [stagePass, changed, &fields]( const RenderStateEdit& edit ) noexcept
                     {
                         const bool samePass = edit._stagePass == stagePass;
@@ -1799,7 +1818,7 @@ namespace Divide
                     {
                         _renderStateEdits.push_back( { renderStateBlock, fields, stagePass } );
                     }
-                    _defaultRenderStates[s][p][v] = {};
+                    _defaultRenderStates[s][p][v] = { renderStateBlock, true };
                 }
             }
         }
