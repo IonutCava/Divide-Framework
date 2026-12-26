@@ -37,6 +37,7 @@
 #include "LightingFrame.h"
 #include "LightUploadState.h"
 #include "ShadowPassState.h"
+#include "Rendering/GlobalIllumination/Headers/LightingVolume.h"
 
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Managers/Headers/FrameListenerManager.h"
@@ -232,12 +233,14 @@ class LightPool final : public FrameListener, public PlatformContextComponent
 
   private:
      struct SceneData {
-         // x = directional light count, y = point light count, z = spot light count, w = reserved
+         // x = directional light count, y = point light count, z = spot light count, w = lighting volume count
          uint4 _globalData = { 0, 0, 0, 0 };
          // a = reserved
          float4 _ambientColour = DefaultColours::BLACK;
-         mat4<F32> _padding0[3]; float4 _padding1[2];
+         std::array<LightingVolumeRecord, Config::LightingVolumes::MAX_ACTIVE_VOLUMES> _lightingVolumes{};
+         float4 _padding[6];
      };
+     static_assert( sizeof( SceneData ) == 1024u );
 
     using LightCountPerType = std::array<U32, to_base(LightType::COUNT)>;
 

@@ -846,6 +846,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Decals/Headers/DecalTypes.h
                               Rendering/GlobalIllumination/Headers/LightingVolume.h
                               Rendering/GlobalIllumination/Headers/VolumeGeometry.h
+                              Rendering/GlobalIllumination/Headers/VolumeGI.h
                               Rendering/GlobalIllumination/Headers/VolumeSchedule.h
                               Rendering/Lighting/Headers/Light.h
                               Rendering/Lighting/Headers/Light.inl
@@ -892,6 +893,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Decals/DecalStore.cpp
                       Rendering/GlobalIllumination/LightingVolume.cpp
                       Rendering/GlobalIllumination/VolumeGeometry.cpp
+                      Rendering/GlobalIllumination/VolumeGI.cpp
                       Rendering/GlobalIllumination/VolumeSchedule.cpp
                       Rendering/Lighting/Light.cpp
                       Rendering/Lighting/LightPool.cpp

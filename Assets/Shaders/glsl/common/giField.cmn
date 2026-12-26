@@ -1,0 +1,56 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#ifndef _GI_FIELD_CMN_
+#define _GI_FIELD_CMN_
+
+// The simplified world the probes of one volume see: a palette, the small glowing surfaces, then the triangles.
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) readonly buffer dvd_GIFieldBlock
+{
+    uint field[];
+};
+
+const int GI_SURFACE_WORDS = 4;
+const int GI_TRIANGLE_WORDS = 10;
+const int GI_EMITTER_WORDS = 9;
+
+vec3 giVertex(in int base)
+{
+    return uintBitsToFloat(uvec3(field[base], field[base + 1], field[base + 2]));
+}
+
+void giTriangle(in int index, in vec3 centre, out vec3 a, out vec3 b, out vec3 c)
+{
+    const int base = int(field[0]) + GI_TRIANGLE_WORDS * index;
+    a = giVertex(base) - centre;
+    b = giVertex(base + 3) - centre;
+    c = giVertex(base + 6) - centre;
+}
+
+// Surfaces count from one.
+int giTriangleSurface(in int index)
+{
+    return int(field[int(field[0]) + GI_TRIANGLE_WORDS * index + 9]);
+}
+
+int giSurfaceBase(in int surface)
+{
+    return 1 + GI_SURFACE_WORDS * (surface - 1);
+}
+
+vec3 giAlbedo(in int surface)
+{
+    return unpackUnorm4x8(field[giSurfaceBase(surface)]).rgb;
+}
+
+vec3 giEmission(in int surface)
+{
+    const int i = giSurfaceBase(surface);
+    return uintBitsToFloat(uvec3(field[i + 1], field[i + 2], field[i + 3]));
+}
+
+// The top bit marks a surface whose emission arrives through giEmitterLight.
+bool giCapturedEmission(in int surface)
+{
+    return (field[giSurfaceBase(surface)] & (1u << 31u)) == 0u;
+}
+
+#endif //_GI_FIELD_CMN_

@@ -10,6 +10,10 @@
 <NETWORKING />
 <ENVIRONMENT_PROBE>
     <Size x="100" y="30" z="100" />
+    <Edge__Fade>2</Edge__Fade>
+    <Global__Illumination>false</Global__Illumination>
+    <Probe__Spacing>1.5</Probe__Spacing>
+    <Minimum__Light>0</Minimum__Light>
     <Reflections>true</Reflections>
     <Reflection__Update__Rate>4</Reflection__Update__Rate>
     <Show__Box>false</Show__Box>

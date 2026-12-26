@@ -2,6 +2,7 @@
 
 #include "Headers/LightingVolume.h"
 
+#include "Core/Headers/Configuration.h"
 #include "Core/Math/Headers/TransformInterface.h"
 #include "ECS/Components/Headers/EditorComponent.h"
 
@@ -105,6 +106,17 @@ namespace Divide
     {
         using namespace Config::LightingVolumes;
 
+        const auto addSlider = [&]( const char* name, const char* tooltip, const Getter<F32> getter, const Setter<F32> setter, const float2 range )
+        {
+            EditorComponentField field = MakeField<F32>( settings, onChanged, getter, setter );
+            field._name = name;
+            field._tooltip = tooltip;
+            field._type = EditorComponentFieldType::SLIDER_TYPE;
+            field._basicType = PushConstantType::FLOAT;
+            field._range = range;
+            editorComponent.registerField( MOV( field ) );
+        };
+
         const auto addSwitch = [&]( const char* name, const char* tooltip, const Getter<bool> getter, const Setter<bool> setter )
         {
             EditorComponentField field = MakeField<bool>( settings, onChanged, getter, setter );
@@ -126,6 +138,18 @@ namespace Divide
         sizeField._range = { MIN_SIZE, MAX_SIZE };
         editorComponent.registerField( MOV( sizeField ) );
 
+        addSlider( "Edge Fade",
+                   "Distance outside the box over which its bounce light fades to the outdoor light, in metres",
+                   &LightingVolumeSettings::edgeFade, &LightingVolumeSettings::edgeFade, { 0.f, MAX_EDGE_FADE } );
+        addSwitch( "Global Illumination",
+                   "Light the box with bounce light from its walls, sky openings and lamps",
+                   &LightingVolumeSettings::globalIllumination, &LightingVolumeSettings::globalIllumination );
+        addSlider( "Probe Spacing",
+                   "Distance between light probes in metres. Closer probes show smaller rooms and openings, but take more memory and longer to fill",
+                   &LightingVolumeSettings::probeSpacing, &LightingVolumeSettings::probeSpacing, { MIN_PROBE_SPACING, MAX_PROBE_SPACING } );
+        addSlider( "Minimum Light",
+                   "Lifts the darkest places in the box. 0 keeps the calculated light",
+                   &LightingVolumeSettings::minimumLight, &LightingVolumeSettings::minimumLight, { 0.f, 1.f } );
         addSwitch( "Reflections",
                    "Reflect the inside of the box instead of the sky",
                    &LightingVolumeSettings::reflections, &LightingVolumeSettings::reflections );
@@ -154,6 +178,12 @@ namespace Divide
             }
             layout._spacing *= std::max( 1.02f, std::cbrt( count / to_F32( MAX_PROBES_PER_VOLUME ) ) * 0.98f );
         }
+    }
+
+    GIQuality ActiveGIQuality( const Configuration& config )
+    {
+        static const GIQuality s_quality = static_cast<GIQuality>( std::min( config.rendering.globalIllumination.quality, to_base( GIQuality::HIGH ) ) );
+        return s_quality;
     }
 
     F32 CaptureLobeWeight( const U32 width ) noexcept

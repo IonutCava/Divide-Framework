@@ -1,0 +1,214 @@
+// Copyright (c) 2026 DIVIDE-Studio
+#ifndef _GI_VOLUMES_CMN_
+#define _GI_VOLUMES_CMN_
+
+// The light stored in the probes of the scene's lighting volumes. Shared by the probe update and the receivers.
+#include "lightInput.cmn"
+
+#if defined(GI_ENABLED)
+
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, GI_PROBES, std430) COMP_ONLY_RW buffer dvd_GIProbeBlock
+{
+    uvec4 giProbes[];
+};
+
+#define GI_VOLUME_COUNT int(dvd_LightData.w & 255u)
+
+// One header, then two samples per element for six faces.
+const int GI_CAPTURE_ELEMENTS = 1 + 3 * GI_FINE * GI_FINE;
+
+// Lookups start this far off the surface, in metres.
+#define GI_LOOKUP_OFFSET(SPACING) (.15f * min(SPACING, 1.f))
+// How far a receiver may lie behind a captured surface and still count as lit by the probe, in metres.
+const float GI_LOOKUP_SLACK = .05f;
+// The same for a surface that faces the same way. Probes see simplified meshes, which can stand in front of the real one.
+const float GI_LOOKUP_SAME_SURFACE = .15f;
+
+mat3 giAxes(in int volume)
+{
+    return mat3(dvd_LightingVolumes[volume]._axisX.xyz, dvd_LightingVolumes[volume]._axisY.xyz, dvd_LightingVolumes[volume]._axisZ.xyz);
+}
+
+vec3 giLocal(in int volume, in vec3 positionW)
+{
+    return (positionW - dvd_LightingVolumes[volume]._centre.xyz) * giAxes(volume);
+}
+
+// Cells count from the middle of the box.
+vec3 giPlace(in int volume, in ivec3 cell)
+{
+    return dvd_LightingVolumes[volume]._centre.xyz + giAxes(volume) * ((vec3(cell) + .5f) * dvd_LightingVolumes[volume]._centre.w);
+}
+
+// A cell outside the grid shares the probe of an edge cell, whose key differs.
+int giProbe(in int volume, in ivec3 cell)
+{
+    const ivec3 cells = dvd_LightingVolumes[volume]._cells.xyz;
+    const ivec3 v = clamp(cell + cells / 2, ivec3(0), cells - 1);
+    return v.x + cells.x * (v.y + cells.y * v.z);
+}
+
+// Zero denotes a probe inside something solid, one a probe that waits for its capture.
+uint giKey(in ivec3 cell)
+{
+    const uvec3 q = uvec3(cell);
+    uint h = (2166136261u ^ q.x) * 16777619u;
+    h = (h ^ q.y) * 16777619u;
+    h = (h ^ q.z) * 16777619u;
+    return max(2u, h ^ (h >> 16u));
+}
+
+// Each axis stores the light from its positive and negative side as FP16 RGB, plus one spare word.
+vec3 giFace(in uvec4 axis, in bool positive)
+{
+    const vec2 rg = unpackHalf2x16(positive ? axis.x : axis.y);
+    const vec2 blue = unpackHalf2x16(axis.z);
+    return vec3(rg, positive ? blue.x : blue.y);
+}
+
+vec3 giIrradiance(in uvec4 x, in uvec4 y, in uvec4 z, in vec3 normal)
+{
+    const vec3 w = normal * normal;
+    return giFace(x, normal.x >= 0.f) * w.x + giFace(y, normal.y >= 0.f) * w.y + giFace(z, normal.z >= 0.f) * w.z;
+}
+
+// A probe may stand up to half a cell off its place, clear of nearby surfaces. Its capture header holds the step.
+vec3 giOffset(in uint header, in float spacing)
+{
+    const int h = int(header);
+    return vec3(bitfieldExtract(h, 8, 8), bitfieldExtract(h, 16, 8), bitfieldExtract(h, 24, 8)) * (spacing / 254.f);
+}
+
+// Whether a probe sees a receiver, from the captured texel in its direction. A nearer texel hides the receiver when the
+// receiver lies behind its plane.
+bool giSees(in int capture, in int width, in vec3 delta, in vec3 normal)
+{
+    const vec3 size = abs(delta);
+    const float depth = max(size.x, max(size.y, size.z));
+    if (depth < 1e-3f)
+    {
+        return true;
+    }
+    const int axis = size.x == depth ? 0 : size.y == depth ? 1 : 2;
+    const int face = 2 * axis + (delta[axis] < 0.f ? 1 : 0);
+    const vec2 uv = (axis == 0 ? delta.yz : axis == 1 ? delta.zx : delta.xy) / depth;
+    const ivec2 t = clamp(ivec2((uv * .5f + .5f) * float(width)), ivec2(0), ivec2(width - 1));
+    const int pixel = face * width * width + t.x + width * t.y;
+    const uvec4 pair = giProbes[capture + 1 + pixel / 2];
+    const uvec2 data = (pixel & 1) == 0 ? pair.xy : pair.zw;
+    const float hit = float(data.x >> 16u) / 1023.f;
+    if (data.x == 0u || hit >= depth)
+    {
+        return true;
+    }
+    const vec2 c = (vec2(t) + .5f) * (2.f / float(width)) - 1.f;
+    const vec3 v = vec3(c, (face & 1) == 0 ? 1.f : -1.f);
+    const vec3 h = (axis == 0 ? v.zxy : axis == 1 ? v.yzx : v) * hit;
+    const vec3 facing = normalize(unpackSnorm4x8(data.y).xyz);
+    return dot(delta - h, facing) >= -mix(GI_LOOKUP_SLACK, GI_LOOKUP_SAME_SURFACE, smoothstep(.5f, .9f, dot(facing, normal)));
+}
+
+// Light at a surface from the eight probes around it. "light" is the first element of the history to read.
+vec3 giVolumeLight(in int volume, in int light, in vec3 positionW, in vec3 normal)
+{
+    const float spacing = dvd_LightingVolumes[volume]._centre.w;
+    const int captures = dvd_LightingVolumes[volume]._offsets.y;
+    const mat3 axes = giAxes(volume);
+    const float offset = GI_LOOKUP_OFFSET(spacing);
+    const vec3 coord = giLocal(volume, positionW + normal * offset) / spacing - .5f;
+    const ivec3 base = ivec3(floor(coord));
+    const vec3 f = coord - vec3(base);
+    vec3 sum = vec3(0.f);
+    float weight = 0.f;
+    for (int i = 0; i < 8; ++i)
+    {
+        const ivec3 corner = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        const ivec3 cell = base + corner;
+        const int probe = giProbe(volume, cell);
+        const uvec4 x = giProbes[light + 3 * probe];
+        if (x.w != giKey(cell))
+        {
+            continue;
+        }
+        const int capture = captures + GI_CAPTURE_ELEMENTS * probe;
+        const uint header = giProbes[capture].x;
+        const vec3 delta = axes * ((vec3(corner) - f) * spacing) + giOffset(header, spacing);
+        const vec3 w = mix(1.f - f, f, vec3(corner));
+        // Light arrives from the side the surface faces. A probe behind it counts less.
+        const float facing = dot(normalize(delta + normal * offset), normal) * .5f + .5f;
+        const float share = w.x * w.y * w.z * (facing * facing + .05f);
+        if (share < 1e-5f || !giSees(capture, int(header & 255u), -delta, normal))
+        {
+            continue;
+        }
+        sum += giIrradiance(x, giProbes[light + 3 * probe + 1], giProbes[light + 3 * probe + 2], normal) * share;
+        weight += share;
+    }
+    return weight > 1e-6f ? sum / weight : vec3(0.f);
+}
+
+#if !defined(COMPUTE_SHADER)
+
+// One inside the box, fading out around it.
+float giInside(in int volume, in vec3 positionW)
+{
+    const vec3 beyond = max(abs(giLocal(volume, positionW)) - dvd_LightingVolumes[volume]._halfSize.xyz, vec3(0.f));
+    const float fade = max(dvd_LightingVolumes[volume]._axisX.w, 1e-3f);
+    return (1.f - smoothstep(0.f, fade, length(beyond))) * dvd_LightingVolumes[volume]._axisZ.w;
+}
+
+// The share of the indirect light that comes from outside every volume.
+float giOutside(in vec3 positionW)
+{
+    float outside = 1.f;
+    for (int volume = 0; volume < GI_VOLUME_COUNT; ++volume)
+    {
+        outside *= 1.f - giInside(volume, positionW);
+    }
+    return outside;
+}
+
+// A look control, zero by default. Places much brighter than it keep their light.
+vec3 giLift(in vec3 light, in float least)
+{
+    const float luminance = max(dot(light, vec3(.2126f, .7152f, .0722f)), 0.f);
+    return least > 0.f ? light + Squared(least) / (luminance + sqrt(Squared(luminance) + Squared(least))) : light;
+}
+
+// The volumes' light on both sides of a thin surface. The list starts with the smallest volume.
+float giDiffuseSides(in vec3 positionW, in vec3 normal, in bool bothSides, out vec3 front, out vec3 back)
+{
+    front = back = vec3(0.f);
+    float outside = 1.f;
+    for (int volume = 0; volume < GI_VOLUME_COUNT && outside > 1e-3f; ++volume)
+    {
+        const float share = outside * giInside(volume, positionW);
+        if (share <= 0.f)
+        {
+            continue;
+        }
+        const int light = dvd_LightingVolumes[volume]._offsets.x;
+        const float least = dvd_LightingVolumes[volume]._axisY.w;
+        front += giLift(giVolumeLight(volume, light, positionW, normal), least) * share;
+        if (bothSides)
+        {
+            back += giLift(giVolumeLight(volume, light, positionW, -normal), least) * share;
+        }
+        outside -= share;
+    }
+    return outside;
+}
+
+// rgb = the volumes' light, a = the share that comes from outside them
+vec4 giDiffuse(in vec3 positionW, in vec3 normal)
+{
+    vec3 front, back;
+    const float outside = giDiffuseSides(positionW, normal, false, front, back);
+    return vec4(front, outside);
+}
+
+#endif //!COMPUTE_SHADER
+
+#endif //GI_ENABLED
+
+#endif //_GI_VOLUMES_CMN_

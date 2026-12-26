@@ -44,7 +44,7 @@ namespace Divide
     struct DescriptorSetBinding;
     struct SamplerDescriptor;
 
-    constexpr U8 MAX_BINDINGS_PER_DESCRIPTOR_SET = 16u;
+    constexpr U8 MAX_BINDINGS_PER_DESCRIPTOR_SET = 17u;
 
     // Descriptor slots, one enum per descriptor set. Each value is the binding index inside its set. Registration,
     // binding and shader declarations all name slots through these, never by number: GFXDevice::RegisterDescriptorSetLayouts()
@@ -89,6 +89,7 @@ namespace Divide
         LIGHT_GLOBAL_INDEX_COUNT,
         COMPACTED_INSTANCE_DATA,
         VISIBLE_INSTANCE_COUNTS,
+        GI_PROBES,
         COUNT
     };
 
@@ -136,7 +137,7 @@ namespace Divide
         static constexpr const char* perPassSlot[] = {
             "SCENE_NORMALS", "DEPTH", "SCENE_NORMALS_MS", "SSR_SAMPLE", "SSAO_SAMPLE", "TREE_DATA", "GRASS_DATA", "ATOMIC_COUNTER",
             "LIGHT_SCENE", "LIGHT_NORMAL", "LIGHT_INDICES", "LIGHT_GRID", "LIGHT_CLUSTER_AABB", "LIGHT_GLOBAL_INDEX_COUNT",
-            "COMPACTED_INSTANCE_DATA", "VISIBLE_INSTANCE_COUNTS"
+            "COMPACTED_INSTANCE_DATA", "VISIBLE_INSTANCE_COUNTS", "GI_PROBES"
         };
 
         static constexpr const char* perBatchSlot[] = {
