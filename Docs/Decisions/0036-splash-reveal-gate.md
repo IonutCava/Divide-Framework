@@ -19,7 +19,7 @@ Content that outlives a frame must not keep a frame with skipped draws:
 - Passes that report pending shaders report them for as long as the gate holds. Shadow and world ambient occlusion caches therefore stay provisional and are drawn again after the reveal.
 - The gate advances a content revision when work settles. Environment probes and the sky light follow it and draw again. The sky light goes first, because probe captures are lit by it. Until a probe draws again, nodes inside it are lit by the sky light.
 
-A target that keeps its content across frames may opt in only if its owner follows one of these two signals.
+A target that keeps its content across frames may opt in only if its owner follows one of these two signals. Each opted-in target clears its colour in its own pass, so a skipped draw never exposes undefined pixels. The scene target clears only while the gate holds, because its multisampled colour starts undefined and screen-space reflections feed the lit colour back into later frames.
 
 Shader modules that are replaced or unloaded are destroyed on the render thread once no build is in flight. A reloaded program waits for its builds before its pipelines are discarded.
 
