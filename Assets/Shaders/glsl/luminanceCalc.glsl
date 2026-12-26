@@ -1,5 +1,7 @@
 --Compute.Create
 
+#include "utility.cmn"
+
 #define EPSILON 0.005f
 // Taken from RTR vol 4 pg. 278
 #define RGB_TO_LUM vec3(0.2125f, 0.7154f, 0.0721f)
@@ -45,8 +47,8 @@ void main() {
     uvec2 dim = uvec2(u_params.zw);
     // Ignore threads that map to areas beyond the bounds of our HDR image
     if (gl_GlobalInvocationID.x < dim.x && gl_GlobalInvocationID.y < dim.y) {
-        vec3 hdrColor = texelFetch(s_texColor, ivec2(gl_GlobalInvocationID.xy), 0).rgb;
-        uint binIndex = colorToBin(hdrColor, u_params.x, u_params.y);
+        const vec4 screenColour = texelFetch(s_texColor, ivec2(gl_GlobalInvocationID.xy), 0);
+        const uint binIndex = IsDebugPixel(screenColour.a) ? 0u : colorToBin(screenColour.rgb, u_params.x, u_params.y);
 
         // We use an atomic add to ensure we don't write to the same bin in our
         // histogram from two different threads at the same time.
