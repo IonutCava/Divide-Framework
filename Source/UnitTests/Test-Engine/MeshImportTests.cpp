@@ -1850,6 +1850,33 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Fullness adds card area level by level", "[mesh_import][card_lod]" )
+    {
+        constexpr F32 FULLNESS = 1.9f;
+        const Import::SubMeshData source = MakeCards();
+        Import::SubMeshData plain = source;
+        Import::SubMeshData full  = source;
+        REQUIRE( Import::BuildCardLoDs( plain, 4.f ) > 0u );
+        REQUIRE( Import::BuildCardLoDs( full, 4.f, FULLNESS ) > 0u );
+
+        CHECK( full._indices[0] == source._indices[0] );
+        const F32 sourceArea = LevelArea( source, 0u );
+        for ( U8 lod = 1u; lod < full._lodCount; ++lod )
+        {
+            CAPTURE( lod );
+            const std::set<U32> coarser = LevelCards( full, lod );
+            CHECK( std::ranges::includes( LevelCards( full, lod - 1u ), coarser ) );
+            CHECK( coarser.size() > LevelCards( plain, lod ).size() );
+            CHECK( LevelArea( full, lod ) > LevelArea( full, lod - 1u ) );
+        }
+        CHECK( LevelArea( full, full._lodCount - 1u ) == Catch::Approx( sourceArea * FULLNESS ).epsilon( 0.02 ) );
+
+        Import::SubMeshData fullest = source;
+        REQUIRE( Import::BuildCardLoDs( fullest, 4.f, Import::MAX_CARD_LOD_FULLNESS * 2.f ) > 0u );
+        CHECK( fullest._lodCount == Import::MAX_LOD_LEVELS );
+        CHECK( fullest._indices[1].size() < source._indices[0].size() );
+    }
+
     TEST_CASE( "Cards grow no further than the cap and LoD 0's box allow", "[mesh_import][card_lod]" )
     {
         Import::SubMeshData subMesh = MakeCards();
@@ -1999,6 +2026,15 @@ namespace Divide
         const F32 fallbackScale = Import::CardLoDSettings{}._maxScale;
         CHECK( read( "<import version=\"1\"><cardLoD maxScale=\"0.5\"><material>ivy</material></cardLoD></import>" )._maxScale == fallbackScale );
         CHECK( read( "<import version=\"1\"><cardLoD maxScale=\"nan\"><material>ivy</material></cardLoD></import>" )._maxScale == fallbackScale );
+
+        const Import::CardLoDSettings plain = read( "<import version=\"1\"><cardLoD><material>ivy</material></cardLoD></import>" );
+        const Import::CardLoDSettings full  = read( "<import version=\"1\"><cardLoD fullness=\"1.5\"><material>ivy</material></cardLoD></import>" );
+        CHECK( plain._fullness == 1.f );
+        CHECK( full._fullness == 1.5f );
+        CHECK( Import::CardLoDCacheSuffix( plain ) != Import::CardLoDCacheSuffix( full ) );
+        CHECK( read( "<import version=\"1\"><cardLoD fullness=\"0.5\"><material>ivy</material></cardLoD></import>" )._fullness == 1.f );
+        CHECK( read( "<import version=\"1\"><cardLoD fullness=\"nan\"><material>ivy</material></cardLoD></import>" )._fullness == 1.f );
+        CHECK( read( "<import version=\"1\"><cardLoD fullness=\"3.5\"><material>ivy</material></cardLoD></import>" )._fullness == 1.f );
     }
 
     TEST_CASE( "Card settings leave the cache name of other import settings and the imported LoD 0 unchanged", "[mesh_import][card_lod][cooked_assets]" )

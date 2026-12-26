@@ -1408,7 +1408,7 @@ void LoadSubMeshGeometry(const aiMesh* source, Import::SubMeshData& subMeshData,
         {
             Console::warnfn( "Submesh '{}' is skinned and cannot have card levels. It keeps its simplified levels", subMeshData.name().c_str() );
         }
-        else if ( Import::BuildCardLoDs( subMeshData, target._cardLoD._maxScale ) == 0u )
+        else if ( Import::BuildCardLoDs( subMeshData, target._cardLoD._maxScale, target._cardLoD._fullness ) == 0u )
         {
             Console::warnfn( "Submesh '{}' has no separate cards to drop. It keeps its simplified levels", subMeshData.name().c_str() );
         }
