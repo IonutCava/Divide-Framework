@@ -129,7 +129,7 @@ vec4 getBlendedAlbedo() {
         // Albedo & Roughness
         for (int j = 0; j < 4; ++j) {
             const uint offset = Mad(i, 4u, j);
-            albedo += SampleTextureNoTile(texDiffuse0, vec3(uv * CURRENT_TILE_FACTORS[offset], TERRAIN_SLICES[offset])) * blendAmnt[j];
+            albedo += SampleTextureNoTile(texDiffuse0, vec3(uv * CURRENT_TILE_FACTORS[offset], TerrainSlice( offset ))) * blendAmnt[j];
             totalWeight += blendAmnt[j];
         }
     }
@@ -147,7 +147,7 @@ void BuildBlendedSurface(out vec4 albedo, out vec3 normal) {
 
         for (int j = 0; j < 4; ++j) {
             const uint offset = Mad(i, 4u, j);
-            const vec3 crtUV = vec3(uv * CURRENT_TILE_FACTORS[offset], TERRAIN_SLICES[offset]);
+            const vec3 crtUV = vec3(uv * CURRENT_TILE_FACTORS[offset], TerrainSlice( offset ));
             const vec4 albedoAndRoughness = SampleTextureNoTile(texDiffuse0, crtUV);
             albedo += albedoAndRoughness * blendAmnt[j];
             normal += SampleNormalTextureNoTile(texNormalMap, crtUV).rgb * blendAmnt[j];
@@ -186,14 +186,14 @@ vec4 GetTerrainNormalWVAndRoughness() {
 }
 
 #else //MAIN_DISPLAY_PASS && PRE_PASS
-vec4 getUnderwaterAlbedo(in vec2 uv, in float waterDepth) {
+vec4 getUnderwaterAlbedo(in vec2 uv, in float causticsStrength) {
     const float time2 = MSToSeconds(dvd_GameTimeMS) * 0.1f;
     const vec4 uvNormal = vec4(uv + time2.xx, uv + vec2(-time2, time2));
 
-    return vec4(mix(0.5f * (GetCaustics(vec3(uvNormal.xy, 0)).rgb + texture(texSpecular, vec3(uvNormal.zw, 0)).rgb),
-                    GetCaustics(vec3(uv, 1)).rgb,
-                    waterDepth),
-                UNDERWATER_ROUGNESS);
+    const vec3 sand = GetCaustics(vec3(uv, 1)).rgb;
+    const vec3 caustics = GetCaustics(vec3(uvNormal.xy, 0)).rgb + GetCaustics(vec3(uvNormal.zw, 0)).rgb;
+    // Each layer averages about 0.5, so the bed keeps its brightness
+    return vec4(sand * mix(vec3(1.f), caustics, causticsStrength), UNDERWATER_ROUGNESS);
 }
 
 vec4 BuildTerrainData(out vec3 normalWV) {

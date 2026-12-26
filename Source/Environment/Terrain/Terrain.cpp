@@ -480,7 +480,7 @@ bool Terrain::load( PlatformContext& context )
         terrainMaterial->addShaderDefine("REDUCE_TEXTURE_TILE_ARTIFACT");
     }
     terrainMaterial->addShaderDefine(ShaderType::FRAGMENT, tileFactorStr, false);
-    terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelTables( _descriptor ), false );
+    terrainMaterial->addShaderDefine( ShaderType::FRAGMENT, BuildTerrainChannelLookup( _descriptor ), false );
 
     if (!terrainMaterial->properties().receivesShadows())
     {

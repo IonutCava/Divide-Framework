@@ -25,6 +25,7 @@
 #include "ECS/Systems/Headers/RigidBodySystem.h"
 #include "ECS/Systems/Headers/CharacterControllerSystem.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/CharacterControllerComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
@@ -345,7 +346,8 @@ namespace Divide
             // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
             // Static nodes never initiate queries, so simultaneous
             // static/dynamic SPATIAL_CHANGED drains do not emit duplicate onCollision callbacks.
-            if ( node.usageContext() != NodeUsageContext::NODE_STATIC &&
+            if ( !node.simulationRemoved() &&
+                 node.usageContext() != NodeUsageContext::NODE_STATIC &&
                  bComp->collisionsEnabled() &&
                  node.get<RigidBodyComponent>() != nullptr )
             {
@@ -393,7 +395,7 @@ namespace Divide
             for ( const SceneGraphNode* curr = &node; curr != nullptr; curr = curr->parent() )
             {
                 const BoundsComponent* bComp = curr->get<BoundsComponent>();
-                if ( bComp == nullptr || !bComp->collisionsEnabled() )
+                if ( curr->simulationRemoved() || bComp == nullptr || !bComp->collisionsEnabled() )
                 {
                     return false;
                 }
@@ -579,9 +581,18 @@ namespace Divide
         return _root != nullptr && getRoot()->removeNodesByType( nodeType );
     }
 
-    bool SceneGraph::removeNode( const I64 guid )
+    bool SceneGraph::removeNode( const I64 guid, const bool permanent )
     {
-        return removeNode( findNode( guid ) );
+        SceneGraphNode* node = findNode( guid );
+        if ( !removeNode( node ) )
+        {
+            return false;
+        }
+        if ( permanent )
+        {
+            Attorney::SceneGraphNodeSceneGraph::MarkPermanentRemoval( *node );
+        }
+        return true;
     }
 
     bool SceneGraph::removeNode( SceneGraphNode* node )
@@ -713,24 +724,136 @@ namespace Divide
             }
             _nodeParentChangeQueue.clear();
         }
-        {
-            LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
-            _pendingDeletion.drain(
-                [this]( const I64 guid ) -> SceneGraphNode*
+        processRemovals();
+        return true;
+    }
+
+    void SceneGraph::processRemovals()
+    {
+        LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
+        _pendingDeletion.drain(
+            [this]( const I64 guid )
+            {
+                return findNodeByGUID( guid );
+            },
+            [this]( SceneGraphNode& node )
+            {
+                if ( SceneGraphNode* parent = node.parent() )
                 {
-                    SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
-                    const auto it = _nodesByGUID.find( guid );
-                    return it != _nodesByGUID.end() ? it->second : nullptr;
-                },
-                []( SceneGraphNode& node )
-                {
-                    if ( SceneGraphNode* parent = node.parent() )
+                    if ( parentScene().simulationBaseline().active() &&
+                         Attorney::SceneGraphNodeSceneGraph::RetainOnRemoval( node ) )
+                    {
+                        auto& children = parent->getChildren();
+                        {
+                            LockGuard<SharedMutex> lock( children._lock );
+                            children.suspend( &node );
+                        }
+                        setSubtreeRemoved( node, true );
+                        Attorney::SceneGraphNodeSceneGraph::ChildrenChanged( *parent );
+                        GetECSManager().invalidateComponentCaches();
+                    }
+                    else
                     {
                         Attorney::SceneGraphNodeSceneGraph::destroyChild( parent, node.getGUID() );
                     }
-                } );
+                }
+            } );
+    }
+
+    void SceneGraph::setSubtreeRemoved( SceneGraphNode& node, const bool removed )
+    {
+        if ( removed )
+        {
+            node.clearFlag( SceneGraphNode::Flags::SELECTED, false );
+            node.clearFlag( SceneGraphNode::Flags::HOVERED, false );
         }
-        return true;
+        Attorney::SceneGraphNodeSceneGraph::SetRemoved( node, removed );
+        onNodeShaderReady( node );
+        {
+            LockGuard<SharedMutex> lock( _nodesByTypeLock );
+            auto&                  nodes = _nodesByType[to_base( node.getNode().type() )];
+            if ( removed )
+            {
+                erase_if( nodes,
+                          [&node]( const SceneGraphNode* current )
+                          {
+                              return current == &node;
+                          } );
+            }
+            else
+            {
+                nodes.push_back( &node );
+            }
+        }
+        if ( RigidBodyComponent* body = node.get<RigidBodyComponent>() )
+        {
+            RigidBodyComponent::Attorney::SetSimulationActive( *body, !removed );
+        }
+        if ( removed )
+        {
+            _collisionBroadphase.unregister( node.getGUID() );
+            if ( auto* controller = node.get<CharacterControllerComponent>() )
+            {
+                CharacterControllerComponent::Attorney::character( *controller, nullptr );
+            }
+            Attorney::SceneGraph::OnNodeRemoved( &parentScene(), &node );
+        }
+        else
+        {
+            Attorney::SceneGraph::onNodeAdd( &parentScene(), &node, false );
+        }
+        invalidateStructure();
+        invalidateWorldAO();
+        invalidateStaticGeometryBounds();
+        _nodeListChanged = true;
+
+        const auto& children = node.getChildren();
+        for ( U32 i = 0u; i < children._count; ++i )
+        {
+            setSubtreeRemoved( *children._data[i], removed );
+        }
+    }
+
+    void SceneGraph::restoreChildren( SceneGraphNode& parent )
+    {
+        auto& children = parent.getChildren();
+        if ( children._count < children._data.size() )
+        {
+            for ( size_t i = children._count; i < children._data.size(); ++i )
+            {
+                SceneGraphNode& child = *children._data[i];
+                setSubtreeRemoved( child, false );
+                updateCollisionRegistration( child );
+            }
+            {
+                LockGuard<SharedMutex> lock( children._lock );
+                children.restore();
+            }
+            Attorney::SceneGraphNodeSceneGraph::ChildrenChanged( parent );
+            GetECSManager().invalidateComponentCaches();
+        }
+
+        for ( U32 i = children._count; i > 0u; --i )
+        {
+            SceneGraphNode& child = *children._data[i - 1u];
+            if ( child.simulationSpawned() )
+            {
+                Attorney::SceneGraphNodeSceneGraph::destroyChild( &parent, child.getGUID() );
+            }
+            else
+            {
+                restoreChildren( child );
+            }
+        }
+    }
+
+    void SceneGraph::restoreSimulationNodes()
+    {
+        processRemovals();
+        if ( _root != nullptr )
+        {
+            restoreChildren( *_root );
+        }
     }
 
     void SceneGraph::sceneUpdate( const U64 deltaTimeUS, SceneState& sceneState )
@@ -1035,7 +1158,7 @@ namespace Divide
 
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         const auto it = _nodesByGUID.find( guid );
-        return it != _nodesByGUID.end() ? it->second : nullptr;
+        return it != _nodesByGUID.end() && !it->second->simulationRemoved() ? it->second : nullptr;
     }
 
     SceneGraphNode* SceneGraph::findNode( const I64 guid ) const
@@ -1221,6 +1344,31 @@ namespace Divide
         return true;
     }
 
+    bool SceneGraph::dropSavedTransformEdits( ByteBuffer& bufferInOut ) const
+    {
+        auto version = decltype( BYTE_BUFFER_VERSION ){ 0 };
+        U32 nodeCount = 0u;
+        bufferInOut >> version >> nodeCount;
+        if ( version != BYTE_BUFFER_VERSION )
+        {
+            return false;
+        }
+
+        bool dropped = false;
+        for ( U32 i = 0u; i < nodeCount; ++i )
+        {
+            bufferInOut.readSkip<U64>();
+            size_t blockEnd = 0u;
+            if ( !bufferInOut.readBlock( blockEnd ) )
+            {
+                break;
+            }
+            dropped = Attorney::SceneGraphNodeSceneGraph::DropSavedTransformEdit( *_ecsManager, bufferInOut ) || dropped;
+            DIVIDE_UNUSED( bufferInOut.rpos( blockEnd ) );
+        }
+        return dropped;
+    }
+
     namespace
     {
         /// 2: nodes a model generates carry generated="true", restore that node on load and are never created
@@ -1237,12 +1385,12 @@ namespace Divide
 
             const SceneGraphNode::ChildContainer& children = node->getChildren();
             SharedLock<SharedMutex> r_lock( children._lock );
-            const U32 childCount = children._count;
-            for ( U32 i = 0u; i < childCount; ++i )
+            for ( size_t i = 0u; i < children._data.size(); ++i )
             {
-                if ( children._data[i]->serialize() )
+                SceneGraphNode* child = children.authoredAt( i );
+                if ( !child->simulationSpawned() && child->serialize() )
                 {
-                    dumpSGNtoAssets( children._data[i], entry.appendChild( "node" ) );
+                    dumpSGNtoAssets( child, entry.appendChild( "node" ) );
                 }
             }
         }
@@ -1356,7 +1504,7 @@ namespace Divide
 
         XML::SaveSnapshot snapshot{};
         node->saveToXML( Scene::GetSceneFullPath( parentScene() ), snapshot );
-        const bool ret = XML::writeSnapshot( snapshot, {} );
+        const bool ret = XML::writeSnapshot( snapshot, {} ) != XML::WriteResult::FAILED;
         vector<SceneGraphNode*> nodes;
         Attorney::SceneGraphNodeSceneGraph::getAllNodes( _root, nodes );
         AddNodesOfWrittenFiles( nodes, snapshot );
@@ -1364,13 +1512,14 @@ namespace Divide
         return ret;
     }
 
-    bool SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile, SceneGraphNode* node )
+    NodeLoadResult SceneGraph::loadNodeFromXML( [[maybe_unused]] const ResourcePath& assetsFile,
+                                                SceneGraphNode*                      node,
+                                                bool&                                transformLoadedOut )
     {
         // A later end of that write would replace what the node reads from its file here
         finishSceneFileWrite();
 
-        node->loadFromXML( Scene::GetSceneFullPath( parentScene() ) );
-        return true;
+        return node->loadFromXML( Scene::GetSceneFullPath( parentScene() ), transformLoadedOut );
     }
 
 };
