@@ -1162,6 +1162,11 @@ namespace Divide
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
         CHECK(CSM_CASTER_BOUND_WEIGHT(2.f) == 0.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(16.f) == 0.f);
+
+        // Under a roof, a wide filter goes dark once every place is occluded. A lit quarter keeps its moments.
+        CHECK(CSM_CASTER_WIDE_BOUND(1.f) == 0.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.75f) == 1.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.875f) == Catch::Approx(0.5f));
     }
 
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")

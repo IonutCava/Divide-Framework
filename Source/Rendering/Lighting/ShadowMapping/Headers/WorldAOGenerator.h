@@ -21,12 +21,12 @@ namespace Divide
         struct MemoryBarrierCommand;
     }
 
-    /// Renders the world AO levels: top-down depth maps of the static scene around the camera, kept in one
-    /// depth texture array that is separate from the shadow maps.
+    /// Renders the world AO levels of one player's view: top-down depth maps of the static scene around the camera, kept in
+    /// one depth texture array that is separate from the shadow maps.
     class WorldAOGenerator final
     {
       public:
-        explicit WorldAOGenerator( GFXDevice& context );
+        WorldAOGenerator( GFXDevice& context, PlayerIndex playerPass );
         ~WorldAOGenerator();
 
         /// Renders at most one stale level and returns what shaders need to read all of them.

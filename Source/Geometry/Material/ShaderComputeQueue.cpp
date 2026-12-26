@@ -13,6 +13,11 @@ namespace Divide
     {
     }
 
+    ShaderComputeQueue::~ShaderComputeQueue()
+    {
+        Time::ProfileTimer::removeTimer( _queueComputeTimer );
+    }
+
     void ShaderComputeQueue::idle()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );

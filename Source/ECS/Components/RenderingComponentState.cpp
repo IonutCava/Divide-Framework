@@ -12,6 +12,35 @@
 
 namespace Divide {
 
+void RenderingComponent::ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback)
+{
+    VisitNearestDescendants
+    (
+        node,
+        [](const SceneGraphNode& parent, const auto& visitChild)
+        {
+            const SceneGraphNode::ChildContainer& children = parent.getChildren();
+            SharedLock<SharedMutex> r_lock(children._lock);
+            const U32 childCount = children._count;
+            for (U32 i = 0u; i < childCount; ++i)
+            {
+                visitChild(*children._data[i]);
+            }
+        },
+        [&callback](SceneGraphNode& child)
+        {
+            RenderingComponent* const renderable = child.get<RenderingComponent>();
+            if (renderable == nullptr)
+            {
+                return false;
+            }
+
+            callback(*renderable);
+            return true;
+        }
+    );
+}
+
 bool RenderingComponent::drawState(const RenderStagePass stagePass, const bool defaultState) const
 {
     if (stagePass._stage == RenderStage::SHADOW &&
@@ -109,22 +138,9 @@ bool RenderingComponent::worldAOContributor() const
 }
 
 void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bool recursive) {
+    // Before the children: a node that another thread adds meanwhile copies the new value
     if (renderOptionEnabled(option) != state)
     {
-        if (recursive)
-        {
-            const SceneGraphNode::ChildContainer& children = _parentSGN->getChildren();
-            SharedLock<SharedMutex> r_lock(children._lock);
-            const U32 childCount = children._count;
-            for (U32 i = 0u; i < childCount; ++i)
-            {
-                if (children._data[i]->HasComponents(ComponentType::RENDERING))
-                {
-                    children._data[i]->get<RenderingComponent>()->toggleRenderOption(option, state, recursive);
-                }
-            }
-        }
-
         const bool previouslyCastShadows = renderOptionEnabled(RenderOptions::CAST_SHADOWS);
         state ? _renderMask |= to_U32(option) : _renderMask &= ~to_U32(option);
 
@@ -141,6 +157,74 @@ void RenderingComponent::toggleRenderOption(RenderOptions option, bool state, bo
 
         onRenderOptionChanged(option, state);
     }
+
+    // Children can differ from this node, for example when they were added after it changed
+    if (recursive)
+    {
+        ForEachChildRenderable(*_parentSGN, [option, state](RenderingComponent& child) { child.toggleRenderOption(option, state, true); });
+    }
+}
+
+void RenderingComponent::loadRenderOption( const RenderOptions option, const bool state )
+{
+    toggleRenderOption( option, state, false );
+    ForEachChildRenderable( *_parentSGN, [option, state]( RenderingComponent& child )
+    {
+        if ( !child._parentSGN->savedWithScene() )
+        {
+            child.toggleRenderOption( option, state );
+        }
+    } );
+}
+
+void RenderingComponent::copyParentRenderOptions()
+{
+    const SceneGraphNode* parent = _parentSGN->parent();
+    while ( parent != nullptr && !parent->HasComponents( ComponentType::RENDERING ) )
+    {
+        parent = parent->parent();
+    }
+    if ( parent != nullptr )
+    {
+        const RenderingComponent* source = parent->get<RenderingComponent>();
+        for ( const RenderOptions option : { RenderOptions::IS_VISIBLE, RenderOptions::CAST_SHADOWS } )
+        {
+            // Again if another thread changed the parent in between
+            do
+            {
+                toggleRenderOption( option, source->renderOptionEnabled( option ), false );
+            }
+            while ( renderOptionEnabled( option ) != source->renderOptionEnabled( option ) );
+        }
+    }
+}
+
+EditorComponentField::UndoSetter RenderingComponent::makeRenderOptionUndoSetter( const RenderOptions option, const bool newState )
+{
+    // Only the nodes that the edit is about to change, so that the others keep their own state
+    vector<I64> changedNodes;
+    const auto collect = [option, newState, &changedNodes]( const auto& self, const RenderingComponent& renderable ) -> void
+    {
+        if ( renderable.renderOptionEnabled( option ) != newState )
+        {
+            changedNodes.push_back( renderable._parentSGN->getGUID() );
+        }
+        ForEachChildRenderable( *renderable._parentSGN, [&self]( RenderingComponent& child ) { self( self, child ); } );
+    };
+    collect( collect, *this );
+
+    return [this, option, changedNodes = MOV( changedNodes )]( const void* data )
+    {
+        const bool state = *static_cast<const bool*>( data );
+        for ( const I64 guid : changedNodes )
+        {
+            const SceneGraphNode* node = _parentSGN->sceneGraph()->findNodeByGUID( guid );
+            if ( node != nullptr && node->HasComponents( ComponentType::RENDERING ) )
+            {
+                node->get<RenderingComponent>()->toggleRenderOption( option, state, false );
+            }
+        }
+    };
 }
 
 bool RenderingComponent::renderOptionEnabled(const RenderOptions option) const noexcept
