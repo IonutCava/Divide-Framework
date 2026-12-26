@@ -375,7 +375,7 @@ namespace Divide
         // ToDo: Remove this HORRIBLE hack -Ionut
         struct hacks
         {
-            vector<EditorComponent*> _editorComponents;
+            vector<SGNComponent*> _components;
             TransformComponent* _transformComponentCache = nullptr;
             BoundsComponent* _boundsComponentCache = nullptr;
             RenderingComponent* _renderingComponent = nullptr;
@@ -414,14 +414,9 @@ namespace Divide
     {
         class SceneGraphNodeEditor
         {
-            static vector<EditorComponent*>& editorComponents( SceneGraphNode* node ) noexcept
+            static const vector<SGNComponent*>& components( const SceneGraphNode* node ) noexcept
             {
-                return node->Hacks._editorComponents;
-            }
-
-            static const vector<EditorComponent*>& editorComponents( const SceneGraphNode* node ) noexcept
-            {
-                return node->Hacks._editorComponents;
+                return node->Hacks._components;
             }
 
             friend class Divide::PropertyWindow;
