@@ -190,6 +190,8 @@ namespace Divide
         }
 
         SceneGraphNode* addChildNode( const SceneGraphNodeDescriptor& descriptor );
+        /// False when scene files leave out this node or one above it
+        [[nodiscard]] bool savedWithScene() const noexcept;
 
         /// If this function returns true, the node will no longer be part of the scene hierarchy.
         /// If the node is not a child of the calling node, we will recursively look in all of its children for a match
