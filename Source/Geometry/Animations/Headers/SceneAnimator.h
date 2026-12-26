@@ -133,6 +133,9 @@ class SceneAnimator
 
     [[nodiscard]] U8 boneCount() const noexcept;
 
+    /// The bind transform of the skeleton's root bone. Every skinned pose already includes it.
+    [[nodiscard]] const mat4<F32>& rootBindTransform() const noexcept;
+
     /// The flat skeleton and sampled clips of decision 0012. Not used for rendering yet.
     [[nodiscard]] const Animation::Skeleton& skeleton() const noexcept { return _flatSkeleton; }
     [[nodiscard]] const vector<Animation::AnimationClip>& clips() const noexcept { return _clips; }

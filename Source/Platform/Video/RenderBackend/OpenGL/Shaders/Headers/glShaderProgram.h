@@ -66,6 +66,7 @@ class glShaderProgram final : public ShaderProgram {
     ~glShaderProgram() override;
 
     static void Idle(PlatformContext& platformContext);
+    [[nodiscard]] bool complete() const noexcept { return _complete; }
 
     /// Make sure this program is ready for deletion
     bool unload() override;
@@ -87,6 +88,7 @@ class glShaderProgram final : public ShaderProgram {
 
     bool _validationQueued = false;
     bool _stagesBound = false;
+    bool _complete = false;
     glShaders _shaderStage;
 };
 

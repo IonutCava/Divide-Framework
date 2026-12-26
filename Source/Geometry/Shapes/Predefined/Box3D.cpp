@@ -64,7 +64,36 @@ bool Box3D::load( PlatformContext& context )
         setMaterialTemplate( matTemp, vb->generateAttributeMap() );
     }
 
+    registerEditorFields( context );
     return Object3D::load( context );
+}
+
+void Box3D::registerEditorFields( PlatformContext& context )
+{
+    constexpr F32 MIN_SIDE_LENGTH = 0.001f;
+    constexpr F32 MAX_SIDE_LENGTH = 10000.f;
+
+    registerEditorComponent( context );
+
+    EditorComponentField sizeField = {};
+    sizeField._name       = "Size";
+    sizeField._tooltip    = "Side lengths in metres, before the node's scale";
+    sizeField._type       = EditorComponentFieldType::PUSH_TYPE;
+    sizeField._basicType  = PushConstantType::VEC3;
+    sizeField._range      = { MIN_SIDE_LENGTH, MAX_SIDE_LENGTH };
+    sizeField._serialise  = false; // The half extent is saved
+    sizeField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* userData ) noexcept
+    {
+        *static_cast<float3*>( dataOut ) = getHalfExtent() * 2.f;
+    };
+    sizeField._dataSetter = [this]( const void* data, [[maybe_unused]] void* userData )
+    {
+        const float3& size = *static_cast<const float3*>( data );
+        setHalfExtent( float3{ CLAMPED( size.x, MIN_SIDE_LENGTH, MAX_SIDE_LENGTH ),
+                               CLAMPED( size.y, MIN_SIDE_LENGTH, MAX_SIDE_LENGTH ),
+                               CLAMPED( size.z, MIN_SIDE_LENGTH, MAX_SIDE_LENGTH ) } * 0.5f );
+    };
+    _editorComponent->registerField( MOV( sizeField ) );
 }
 
 void Box3D::setHalfExtent(const float3& halfExtent)

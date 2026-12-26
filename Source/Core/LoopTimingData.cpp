@@ -25,4 +25,16 @@ namespace Divide
         _accumulator += _appTimeDeltaUS;
     }
 
+    bool LoopTimingData::finishTick() noexcept
+    {
+        _accumulator -= FIXED_UPDATE_RATE_US;
+        if ( ++_updateLoops < MAX_TICKS_PER_FRAME )
+        {
+            return true;
+        }
+
+        _accumulator = std::min( _accumulator, FIXED_UPDATE_RATE_US );
+        return false;
+    }
+
 } //namespace Divide

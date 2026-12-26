@@ -41,6 +41,12 @@ namespace Divide
             DIVIDE_UNEXPECTED_CALL();
         }
 
+        /// A mirrored view reverses on-screen winding, so it swaps the block's front face
+        [[nodiscard]] FORCE_INLINE gl46core::GLenum GLFrontFace( const bool frontFaceCCW, const bool flipped ) noexcept
+        {
+            return frontFaceCCW != flipped ? gl46core::GL_CCW : gl46core::GL_CW;
+        }
+
     }; //namespace 
 
     void GLStateTracker::onFrameEnd()
@@ -51,6 +57,7 @@ namespace Divide
     void GLStateTracker::setDefaultState()
     {
         _activeState = {};
+        _frontFaceFlipped = false;
         // Zero is not a valid patch size; force the first pipeline to set GL_PATCH_VERTICES.
         _activeState._tessControlPoints = 0u;
         _attributeHash = 0u;
@@ -63,6 +70,7 @@ namespace Divide
         _activeFBID[0] = _activeFBID[1] = _activeFBID[2] = GL_NULL_HANDLE;
         _activeVAOIB = GL_NULL_HANDLE;
         _drawIndirectBufferOffset = 0u;
+        _hasDrawIndirectBuffer = false;
         _packAlignment = {};
         _unpackAlignment = {};
         _activeShaderProgramHandle = 0u;
@@ -82,6 +90,7 @@ namespace Divide
 
         _vaoBufferData = {};
         _endFrameFences = {};
+        _endFrameFencesCompleted = _endFrameFencesCreated.load( std::memory_order_relaxed );
         _lastSyncedFrameNumber.store( 0u, std::memory_order_relaxed );
 
         _blendPropertiesGlobal.blendSrc( BlendProperty::ONE );
@@ -898,6 +907,18 @@ namespace Divide
         return false;
     }
 
+    bool GLStateTracker::setFrontFaceFlipped( const bool flipped )
+    {
+        if ( _frontFaceFlipped != flipped )
+        {
+            _frontFaceFlipped = flipped;
+            gl46core::glFrontFace( GLFrontFace( _activeState._frontFaceCCW, flipped ) );
+            return true;
+        }
+
+        return false;
+    }
+
     bool GLStateTracker::setScissor( const Rect<I32>& rect )
     {
         if ( rect != _activeScissor )
@@ -988,6 +1009,21 @@ namespace Divide
         return false;
     }
 
+    bool GLStateTracker::setColourWrite( const P32 mask )
+    {
+        if ( _activeState._colourWrite.i != mask.i )
+        {
+            gl46core::glColorMask( mask.b[0] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // R
+                                   mask.b[1] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // G
+                                   mask.b[2] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // B
+                                   mask.b[3] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE ); // A
+            _activeState._colourWrite = mask;
+            return true;
+        }
+
+        return false;
+    }
+
     void GLStateTracker::applyDefaultRenderState()
     {
         const RenderStateBlock& state = _activeState;
@@ -1007,7 +1043,7 @@ namespace Divide
         {
             gl46core::glCullFace( GLUtil::glCullModeTable[to_U32( state._cullMode )] );
         }
-        gl46core::glFrontFace( state._frontFaceCCW ? gl46core::GL_CCW : gl46core::GL_CW );
+        gl46core::glFrontFace( GLFrontFace( state._frontFaceCCW, _frontFaceFlipped ) );
         gl46core::glPolygonMode( gl46core::GL_FRONT_AND_BACK, GLUtil::glFillModeTable[to_U32( state._fillMode )] );
         gl46core::glDepthMask( state._depthWriteEnabled ? gl46core::GL_TRUE : gl46core::GL_FALSE );
         gl46core::glDepthFunc( GLUtil::glCompareFuncTable[to_U32( ToDeviceDepthCompare( state._zFunc ) )] );
@@ -1090,7 +1126,7 @@ namespace Divide
 
         if ( _activeState._frontFaceCCW != newBlock._frontFaceCCW )
         {
-            gl46core::glFrontFace( newBlock._frontFaceCCW ? gl46core::GL_CCW : gl46core::GL_CW );
+            gl46core::glFrontFace( GLFrontFace( newBlock._frontFaceCCW, _frontFaceFlipped ) );
             ret = true;
         }
 
@@ -1153,14 +1189,8 @@ namespace Divide
             ret = true;
         }
 
-        if ( _activeState._colourWrite.i != newBlock._colourWrite.i )
+        if ( setColourWrite( newBlock._colourWrite ) )
         {
-            const P32 cWrite = newBlock._colourWrite;
-            gl46core::glColorMask( cWrite.b[0] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // R
-                                   cWrite.b[1] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // G
-                                   cWrite.b[2] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE,   // B
-                                   cWrite.b[3] == 1 ? gl46core::GL_TRUE : gl46core::GL_FALSE ); // A
-
             ret = true;
         }
 
