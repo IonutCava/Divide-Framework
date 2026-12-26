@@ -1715,6 +1715,22 @@ namespace Divide
                 CHECK(holding._groundState == CharacterGroundState::ON_STEEP_GROUND);
                 CHECK(holding._finalPosition.y > RampHeightAt(60.f, startZ) - 0.3f);
             }
+            SECTION("A character standing still on a walkable slope stays put")
+            {
+                for (const F32 degrees : { 10.f, 20.f, 35.f })
+                {
+                    const F32 startZ = 6.f;
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterRamp(degrees) };
+                    setup._start = { 0.f, RampHeightAt(degrees, startZ) + 0.05f, startZ };
+                    setup._ticks = 300u;
+                    const auto standing = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                    REQUIRE(standing._valid);
+                    INFO("ramp " << degrees << " degrees, final z " << standing._finalPosition.z);
+                    CHECK(standing._groundState == CharacterGroundState::ON_GROUND);
+                    CHECK(std::abs(standing._finalPosition.z - startZ) < 0.02f);
+                }
+            }
             SECTION("Floor stick distance keeps a fast character on descending ground")
             {
                 const F32 startZ = 17.f;

@@ -2864,7 +2864,14 @@ namespace Divide
             {
                 velocity = _character->CancelVelocityTowardsSteepSlopes(velocity);
             }
-            if (!(steep && !_settings._slideOnSteep))
+            if (onGround && !leavesGround)
+            {
+                // Only the part of gravity that presses into walkable ground: the part along the slope would make a
+                // character standing still creep downhill
+                const JPH::Vec3 groundNormal = _character->GetGroundNormal();
+                velocity += groundNormal * (gravity.Dot(groundNormal) * deltaTimeSec);
+            }
+            else if (!(steep && !_settings._slideOnSteep))
             {
                 velocity += gravity * deltaTimeSec;
             }
