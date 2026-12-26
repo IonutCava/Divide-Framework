@@ -2,6 +2,7 @@
 
 #include "Headers/DecalDefinitionAsset.h"
 
+#include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide::Decals
@@ -103,7 +104,7 @@ namespace Divide::Decals
 
     bool IsDecalAssetName( const std::string_view name ) noexcept
     {
-        return !name.empty() && name != "." && name != ".." && name.find_first_of( "/\\:" ) == std::string_view::npos;
+        return isPlainFileName( name );
     }
 
     bool LoadDefinitionXML( const XML::Node& root, DefinitionAsset& assetOut, string* errorOut )

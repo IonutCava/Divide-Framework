@@ -418,6 +418,7 @@ public:  // GPU interface
     bool setScissor(const Rect<I32>& scissor);
     bool setScissor( I32 x, I32 y, I32 width, I32 height );
     void setDepthRange(float2 depthRange);
+    /// Updates previousFrameData. Shaders get the matrix through GFX::SetPreviousViewProjectionCommand.
     void setPreviousViewProjectionMatrix( PlayerIndex player, const mat4<F32>& prevViewMatrix, const mat4<F32> prevProjectionMatrix );
 
     void setCameraSnapshot(PlayerIndex index, const CameraSnapshot& snapshot) noexcept;
@@ -516,7 +517,9 @@ public:
     [[nodiscard]] Pipeline*             newPipeline(const PipelineDescriptor& descriptor);
 
     // Render the texture using a custom viewport
-    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
+    /// isUserInterface lays an interface over the target: sRGB colours already multiplied by alpha, as rendering into a cleared,
+    /// transparent target leaves them. The result is linear, so it needs a target that stores or later converts to sRGB.
+    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut);
 
     /// The destination may be the source render target.
     void blurTarget(RenderTargetHandle& blurSource,
