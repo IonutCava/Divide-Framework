@@ -34,12 +34,12 @@ namespace Divide
             const std::filesystem::path path = file.fileSystemPath().is_relative() ? file.fileSystemPath()
                                                                                    : file.getRelative( getWorkingDirectory() ).fileSystemPath();
             string name = file.fileSystemPath().filename().string().c_str();
-            const bool insideProject = !path.empty() && *path.begin() != "..";
+            const bool isAsset = !path.empty() && ( *path.begin() == Paths::g_assetsLocation.fileSystemPath() || *path.begin() == Paths::g_projectsLocation.fileSystemPath() );
             // A comma in a texture's name separates the layers of an array
-            if ( insideProject && !name.contains( ',' ) )
+            if ( isAsset && !name.contains( ',' ) )
             {
                 assetOut._fileName = name;
-                assetOut._path = ResourcePath{ path.parent_path().generic_string() }; // Scenes save it, and may be opened on another platform
+                assetOut._path = ResourcePath{ path.parent_path() };
                 return fileExists( file ) ? FileError::NONE : FileError::FILE_NOT_FOUND;
             }
 
@@ -50,11 +50,13 @@ namespace Divide
             return error;
         }
 
-        [[nodiscard]] bool IsStillLoading( const Handle<Texture> texture )
+        void Release( Handle<Texture> texture )
         {
-            const ResourceState state = ResourceCache::Inspect( texture )._state;
-            // A texture that fails to load leaves the cache
-            return state != ResourceState::RES_LOADED && state != ResourceState::RES_UNKNOWN;
+            // A texture that fails to load leaves the cache, unless it was asked for twice
+            if ( ResourceCache::Inspect( texture )._state != ResourceState::RES_UNKNOWN )
+            {
+                DestroyResource( texture );
+            }
         }
     }
 
@@ -96,7 +98,8 @@ namespace Divide
         descriptor.assetLocation( asset._path );
         descriptor.waitForReady( false );
         Image image = target;
-        image._texture = CreateResource( descriptor );
+        image._replaced = Get( target._material )->getTexture( target._slot );
+        image._texture = CreateResource( descriptor, _openLoads );
         if ( image._texture == INVALID_HANDLE<Texture> )
         {
             _problem = LOAD_PROBLEM;
@@ -119,20 +122,20 @@ namespace Divide
             }
         }
 
-        const auto failed = []( const Image& image ) { return ResourceCache::Inspect( image._texture )._state == ResourceState::RES_UNKNOWN; };
-        if ( erase_if( _loading, failed ) > 0u )
-        {
-            _problem = LOAD_PROBLEM;
-        }
-
-        const auto it = std::ranges::find_if( _loading, []( const Image& image ) { return !IsStillLoading( image._texture ); } );
+        const auto it = std::ranges::find_if( _loading, [this]( const Image& image ) { return !isStillLoading( image._texture ); } );
         if ( it == _loading.end() )
         {
             return std::nullopt;
         }
         const Image image = *it;
         _loading.erase( it );
-        return image;
+        if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED )
+        {
+            return image;
+        }
+        Release( image._texture );
+        _problem = LOAD_PROBLEM;
+        return std::nullopt;
     }
 
     const char* MaterialImagePicker::takeProblem() noexcept
@@ -152,20 +155,29 @@ namespace Divide
 
     void MaterialImagePicker::clear()
     {
-        for ( Image& image : _loading )
+        for ( const Image& image : _loading )
         {
             // The loading task still writes to the texture, so it can't be destroyed yet
-            while ( IsStillLoading( image._texture ) )
+            while ( isStillLoading( image._texture ) )
             {
                 PlatformContextIdleCall();
                 std::this_thread::yield();
             }
-            if ( ResourceCache::Inspect( image._texture )._state == ResourceState::RES_LOADED )
-            {
-                DestroyResource( image._texture );
-            }
+            Release( image._texture );
         }
         _loading.clear();
         _dialogTarget = {};
+    }
+
+    bool MaterialImagePicker::isStillLoading( const Handle<Texture> texture ) const
+    {
+        switch ( ResourceCache::Inspect( texture )._state )
+        {
+            case ResourceState::RES_LOADED:
+            case ResourceState::RES_UNKNOWN: return false;
+            case ResourceState::RES_THREAD_LOAD_FAILED:
+            case ResourceState::RES_LOAD_FAILED: return _openLoads.load() > 0u;
+            default: return true;
+        }
     }
 } //namespace Divide

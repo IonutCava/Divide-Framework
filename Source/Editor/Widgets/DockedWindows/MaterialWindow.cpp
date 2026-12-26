@@ -884,8 +884,14 @@ namespace Divide
     void MaterialWindow::useImage( const MaterialImagePicker::Image& image )
     {
         RenderingComponent* owner = materialOwner( image._nodeGUID );
-        if ( owner == nullptr || owner->getMaterialInstance() != image._material || !_parent.simulationPaused() )
+        // Whatever changed the slot since then came later
+        const bool isWanted = owner != nullptr && owner->getMaterialInstance() == image._material && Get( image._material )->getTexture( image._slot ) == image._replaced;
+        if ( !isWanted || !_parent.simulationPaused() )
         {
+            if ( isWanted )
+            {
+                Attorney::EditorGeneralWidget::showStatusMessage( _parent, "Stop the simulation, then choose the image again", Time::SecondsToMilliseconds<F32>( 5 ), true );
+            }
             Handle<Texture> texture = image._texture;
             DestroyResource( texture );
             return;

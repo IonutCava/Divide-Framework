@@ -912,6 +912,13 @@ FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& fo
         string existing;
         if ( readFile( folder, nameInOut, FileType::BINARY, existing ) == FileError::NONE && existing == content )
         {
+            // A file system that ignores case finds the file under any spelling
+            std::error_code ec;
+            const string onDisk = std::filesystem::canonical( ( folder / nameInOut ).fileSystemPath(), ec ).filename().string().c_str();
+            if ( Util::CompareIgnoreCase( onDisk, nameInOut ) )
+            {
+                nameInOut = onDisk;
+            }
             return FileError::NONE;
         }
         nameInOut = Util::StringFormat( "{}_{}{}", stem, number, extension );

@@ -287,6 +287,8 @@ namespace Divide
         reloaded->loadFromXML( savedEmptied.root().child( "Material" ) );
         CHECK( reloaded->getTexture( SLOT ) == INVALID_HANDLE<Texture> );
         CHECK( SavedMaterial( *reloaded ).toString( XML::Indent::TAB ) == savedEmptied.toString( XML::Indent::TAB ) );
+        neverSet->loadFromXML( savedEmptied.root().child( "Material" ) );
+        CHECK( SavedMaterial( *neverSet ).toString( XML::Indent::TAB ) == savedEmptied.toString( XML::Indent::TAB ) );
 
         // The file asks for the texture that the material had, with the same settings
         reloaded->loadFromXML( savedWithImage.root().child( "Material" ) );

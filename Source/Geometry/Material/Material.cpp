@@ -2491,7 +2491,7 @@ namespace Divide
                 const XML::Node textureNode = node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) );
 
                 textureNode.ensureChild("name").setText(texture->assetName().c_str());
-                textureNode.ensureChild("path").setText(texture->assetLocation().string());
+                textureNode.ensureChild("path").setText(texture->assetLocation().fileSystemPath().generic_string()); // Scenes may be opened on another platform
                 textureNode.ensureChild("usage").setText(TypeUtil::TextureOperationToString( _textures[to_base( usage )]._operation ));
                 textureNode.ensureChild("srgb").setValue(_textures[to_base( usage )]._srgb);
 
@@ -2551,6 +2551,7 @@ namespace Divide
             if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "emptied" ).value<bool>( false ) )
             {
                 setTexture( usage, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+                _textures[i]._hadTexture = true;
             }
             else if ( textureNode.child( "name" ).valid() )
             {

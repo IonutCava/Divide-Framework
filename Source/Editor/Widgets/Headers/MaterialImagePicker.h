@@ -18,10 +18,11 @@ namespace Divide
             I64 _nodeGUID{ -1 };
             Handle<Material> _material{ INVALID_HANDLE<Material> };
             Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
+            Handle<Texture> _replaced{ INVALID_HANDLE<Texture> }; ///< What the slot held when the file was chosen
             TextureSlot _slot{ TextureSlot::COUNT };
         };
 
-        /// Asks for the file. The image's texture is not used
+        /// Asks for the file. The image's textures are not used
         void browse( SDL_Window* parent, const Image& target );
         /// Copies the file to the project's textures first if it lies elsewhere
         void load( const ResourcePath& file, const Image& target );
@@ -36,10 +37,13 @@ namespace Divide
         void clear();
 
     private:
-        NativeFileDialog _dialog;
+        [[nodiscard]] bool isStillLoading( Handle<Texture> texture ) const;
+
         Image _dialogTarget;
         vector<Image> _loading;
+        NativeFileDialog _dialog;
         const char* _problem{ nullptr };
+        std::atomic_uint _openLoads{ 0u }; ///< Started here, and the cache may still use the texture
     };
 } //namespace Divide
 

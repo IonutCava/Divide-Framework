@@ -147,6 +147,12 @@ TEST_CASE( "copyFileIntoFolder keeps the files that are already there", "[file_m
     REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name ) == FileError::NONE );
     CHECK( name == "leaf.txt" );
     CHECK( numberOfFilesInDirectory( folder ) == 1u );
+    if ( fileExists( folder / "LEAF.txt" ) )
+    {
+        name = "LEAF.txt";
+        REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name ) == FileError::NONE );
+        CHECK( name == "leaf.txt" );
+    }
 
     for ( U32 i = 0u; i < 2u; ++i )
     {
