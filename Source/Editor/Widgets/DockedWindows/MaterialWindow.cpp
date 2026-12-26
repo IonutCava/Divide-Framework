@@ -30,6 +30,9 @@ namespace Divide
         constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal image", "Parallax", "Parallax occlusion", "None" };
         static_assert( std::size( BUMP_METHOD_NAMES ) == to_base( BumpMethod::COUNT ) + 1u );
 
+        constexpr const char* OPERATION_NAMES[] = { "Not used", "Multiply", "Add", "Subtract", "Divide", "Smooth add", "Signed add", "Decal", "Replace", "None" };
+        static_assert( std::size( OPERATION_NAMES ) == to_base( TextureOperation::COUNT ) + 1u );
+
         constexpr const char* IMAGE_NAMES[] =
         {
             "Albedo", "Opacity", "Normal", "Height", "Specular", "Metallic", "Roughness", "Occlusion", "Emissive", "Second albedo"
@@ -546,7 +549,8 @@ namespace Divide
 
         const I32 changes = std::popcount( _changedSinceSave );
         const char* shaderState = material.shaderPending( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) ? ", building its shader" : "";
-        ImGui::TextDisabled( "%s, %s%s", SHADING_MODE_NAMES[to_base( material.properties().shadingMode() )], SurfaceKind( material ), shaderState );
+        const char* shading = material.hasOwnShaders() ? "Own shaders" : SHADING_MODE_NAMES[to_base( material.properties().shadingMode() )];
+        ImGui::TextDisabled( "%s, %s%s", shading, SurfaceKind( material ), shaderState );
         if ( changes > 0 )
         {
             ImGui::SameLine();
@@ -997,7 +1001,7 @@ namespace Divide
             TextureOperation operation = info._operation;
             ImGui::SetNextItemWidth( -FLT_MIN );
             ImGui::BeginDisabled( _locked );
-            changed = EnumCombo( operation, TypeUtil::TextureOperationToString );
+            changed = EnumCombo( operation, []( const TextureOperation value ) { return OPERATION_NAMES[to_base( value )]; } );
             ImGui::EndDisabled();
             Tooltip( "How the image is combined with the colour" );
             if ( changed )
