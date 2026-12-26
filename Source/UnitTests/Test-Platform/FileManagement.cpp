@@ -129,6 +129,24 @@ TEST_CASE( "createNewFile claims a path only when nothing already exists", "[fil
     CHECK( contents == "owned" );
 }
 
+TEST_CASE( "createNewDirectory claims a path only when nothing already exists", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-create-new-directory" );
+    const ResourcePath& directory = temporary._path;
+
+    REQUIRE( createNewDirectory( directory / "claimed" ) );
+    CHECK( pathExists( directory / "claimed" ) );
+    CHECK_FALSE( createNewDirectory( directory / "claimed" ) );
+
+    WriteText( directory, "file", "x" );
+    CHECK_FALSE( createNewDirectory( directory / "file" ) );
+    CHECK( fileExists( directory / "file" ) );
+
+    CHECK_FALSE( createNewDirectory( directory / "missing" / "nested" ) );
+    CHECK_FALSE( entryExists( directory / "missing" ) );
+}
+
 TEST_CASE( "writeNewFile never replaces a file or writes through a link", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();

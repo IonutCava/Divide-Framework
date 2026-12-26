@@ -220,6 +220,8 @@ struct DirectoryEntry
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError createDirectory(const ResourcePath& path);
+/// Creates one directory inside an existing one. False if anything already exists at the path or creation fails.
+[[nodiscard]] bool createNewDirectory(const ResourcePath& path);
 [[nodiscard]] FileError removeDirectory( const ResourcePath& path );
 /// Creates a symbolic link to an existing file or directory, stored as an absolute path. Windows needs administrator rights or developer mode for this
 [[nodiscard]] FileError createSymlink(const ResourcePath& target, const ResourcePath& link);

@@ -345,6 +345,12 @@ FileError createDirectory(const ResourcePath& path)
     return ret;
 }
 
+bool createNewDirectory(const ResourcePath& path)
+{
+    std::error_code ec;
+    return std::filesystem::create_directory(path.fileSystemPath(), ec);
+}
+
 FileError removeDirectoryInternal( const ResourcePath& path )
 {
     if ( pathExists(path) )

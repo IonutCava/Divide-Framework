@@ -116,7 +116,8 @@ namespace Divide
             }
 
             const ResourcePath sceneFolder = scenesPath / name;
-            const FileError copyError = copyDirectory( sourceFolder, sceneFolder, true, false );
+            const bool createdFolder = createNewDirectory( sceneFolder );
+            const FileError copyError = createdFolder ? copyDirectory( sourceFolder, sceneFolder, true, true ) : FileError::FILE_CREATE_ERROR;
             if ( copyError == FileError::NONE && fillSceneFile() )
             {
                 return true;
@@ -124,7 +125,6 @@ namespace Divide
 
             const char* reason = copyError == FileError::NONE ? "a file could not be written" : Names::fileError[to_base( copyError )];
             Console::errorfn( "Failed to copy the scene '{}' to '{}': {}", sourceFolder, sceneFolder, reason );
-            const bool createdFolder = copyError == FileError::NONE || copyError == FileError::FILE_COPY_ERROR;
             // The empty file keeps a folder that can't be removed out of the scene list
             if ( ( createdFolder && removeDirectory( sceneFolder ) != FileError::NONE ) ||
                  deleteFile( scenesPath, sceneFile ) != FileError::NONE )
