@@ -1202,6 +1202,11 @@ namespace Divide
         CHECK( bakedX( 2.05 ) == Catch::Approx( 0.5f ) );
         CHECK( bakedX( 4.1 ) == Catch::Approx( 81.f / 82.f ) );
         CHECK( animator.skeletonLines( 0u, START_FRAME ).back()._positionEnd.x == 0.f );
+
+        animator.adjustAnimationSpeedBy( 0u, 50.0 );
+        const U32 middle = animator.bakedFrameNear( 0u, 2.05 );
+        REQUIRE( middle == 40u );
+        CHECK( animator.skeletonLines( 0u, middle ).back()._positionEnd.x == Catch::Approx( 0.5f ) );
     }
 
     TEST_CASE( "A held clip that is no whole number of bake steps starts one step in", "[animation]" )

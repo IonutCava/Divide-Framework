@@ -58,11 +58,11 @@ namespace
 
     constexpr D64 WHOLE_STEP_TOLERANCE = 1e-3; // of a bake step: hides rounding, too small to see
 
-    /// Clip time of baked frame N. The bake and the skeleton lines share it so both land on the same keys at key boundaries.
-    [[nodiscard]] D64 BakedFrameTime(const AnimEvaluator& clip, const U32 frameIndex) noexcept
+    /// Clip ticks of baked frame N. The bake and the skeleton lines share it so both land on the same keys at key boundaries.
+    [[nodiscard]] D64 BakedFrameTicks(const AnimEvaluator& clip, const U32 frameIndex) noexcept
     {
         const bool isStart = clip.lastFrameIsStart() && frameIndex + 1u == clip.frameCount();
-        return isStart ? 0.0 : (frameIndex + 1u) / to_D64(ANIMATION_TICKS_PER_SECOND);
+        return isStart ? 0.0 : (frameIndex + 1u) / to_D64(ANIMATION_TICKS_PER_SECOND) * clip.bakedTicksPerSecond();
     }
 
     void CollectLocalTransforms(const Bone& bone, vector<mat4<F32>>& transformsOut)
@@ -169,7 +169,7 @@ bool SceneAnimator::init([[maybe_unused]] PlatformContext& context)
         Attorney::AnimEvaluatorSceneAnimator::frameCount(*crtAnimation, frameCount, lastFrameIsStart);
         for (U32 frame = 0u; frame < frameCount; ++frame)
         {
-            calculate(i, BakedFrameTime(*crtAnimation, frame));
+            calculate(i, BakedFrameTicks(*crtAnimation, frame));
             UpdateTransformContainer(_skeleton, bakedFrames[frame]);
         }
 
@@ -286,7 +286,7 @@ bool SceneAnimator::init( PlatformContext& context, Bone_uptr&& skeleton)
 
 // ------------------------------------------------------------------------------------------------
 // Calculates the node transformations for the scene.
-void SceneAnimator::calculate(const U32 animationIndex, const D64 pTime)
+void SceneAnimator::calculate(const U32 animationIndex, const D64 ticks)
 {
     DIVIDE_ASSERT(_skeleton != nullptr);
 
@@ -295,7 +295,7 @@ void SceneAnimator::calculate(const U32 animationIndex, const D64 pTime)
         return;
     }
 
-    _animations[animationIndex]->evaluate(pTime, *_skeleton);
+    _animations[animationIndex]->evaluateTicks(ticks, *_skeleton);
 }
 
 Bone* SceneAnimator::boneByNameHash(const U64 nameHash) const
@@ -339,7 +339,7 @@ const vector<Line>& SceneAnimator::skeletonLines(const U32 animationIndex, const
         // The pose baked into frame N, evaluated from the bind pose like the bake, so the lines match the skinned mesh
         size_t transformIndex = 0u;
         RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);
-        calculate(animationIndex, BakedFrameTime(*_animations[animationIndex], frameIndex));
+        calculate(animationIndex, BakedFrameTicks(*_animations[animationIndex], frameIndex));
         CreateSkeleton(_skeleton, MAT4_IDENTITY, lines);
         transformIndex = 0u;
         RestoreLocalTransforms(*_skeleton, _bindLocalTransforms, transformIndex);

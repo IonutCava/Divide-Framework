@@ -154,7 +154,7 @@ class SceneAnimator
     void  saveSkeleton(ByteBuffer& dataOut, const Bone& parentIn) const;
     [[nodiscard]] Bone* loadSkeleton(ByteBuffer& dataIn,  Bone* parentIn);
 
-    void calculate(U32 animationIndex, D64 pTime);
+    void calculate(U32 animationIndex, D64 ticks);
     void buildFlatAnimationData();
 
    private:

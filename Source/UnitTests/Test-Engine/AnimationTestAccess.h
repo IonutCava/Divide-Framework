@@ -25,7 +25,7 @@ namespace Divide
             /// The skinning matrices of that moment, without the bake
             [[nodiscard]] static BoneMatrices PoseAt( SceneAnimator& animator, const U32 clip, const D64 seconds )
             {
-                animator.calculate( clip, seconds );
+                animator.calculate( clip, seconds * animator.animationSpeed( clip ) );
                 BoneMatrices pose( animator._skeletonDepthCache, MAT4_IDENTITY );
                 Collect( *animator._skeleton, MAT4_IDENTITY, pose );
                 return pose;
