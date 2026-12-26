@@ -147,9 +147,8 @@ namespace Divide
             }
 
             const Image& image = _images[to_base( slot )];
-            const bool hasTexture = image._texture != INVALID_HANDLE<Texture>;
-            const Handle<Texture> texture = hasTexture ? GetResourceRef( image._texture ) : INVALID_HANDLE<Texture>;
-            if ( material.setTexture( slot, texture, image._sampler, image._operation, image._useInGeometryPasses ) && hasTexture )
+            const Handle<Texture> texture = image._texture != INVALID_HANDLE<Texture> ? GetResourceRef( image._texture ) : INVALID_HANDLE<Texture>;
+            if ( material.setTexture( slot, texture, image._sampler, image._operation, image._useInGeometryPasses ) )
             {
                 material.setTextureUVMapping( slot, image._uvSet, image._uvTransform );
             }
@@ -187,9 +186,9 @@ namespace Divide
 
         return Image
         {
-            ._texture             = info._ptr,
             ._sampler             = info._sampler,
             ._uvTransform         = info._uvTransform,
+            ._texture             = info._ptr,
             ._operation           = info._operation,
             ._uvSet               = info._uvSet,
             ._useInGeometryPasses = info._useInGeometryPasses

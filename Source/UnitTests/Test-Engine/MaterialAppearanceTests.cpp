@@ -114,7 +114,7 @@ namespace Divide
         CHECK( look.changedSettings( target ) == 0u );
     }
 
-    TEST_CASE( "Only the chosen settings of a look are applied, and equal ones cost no new shader", "[materials][material_appearance]" )
+    TEST_CASE( "Only the chosen settings of a look are applied", "[materials][material_appearance]" )
     {
         Material source{ ResourceDescriptor<Material>{ "chosen-source" } };
         Material target{ ResourceDescriptor<Material>{ "chosen-target" } };
@@ -123,13 +123,26 @@ namespace Divide
         source.properties().doubleSided( true );
 
         const MaterialAppearance look{ source };
-        auto ret = target.update( 0u );
-        DIVIDE_UNUSED( ret );
         look.applyTo( target, MaterialSettingBit( MaterialSetting::ROUGHNESS ) );
         CHECK( target.properties().roughness() == Catch::Approx( 0.25f ) );
         CHECK( target.properties().metallic() == Catch::Approx( 0.f ) );
         CHECK_FALSE( target.properties().doubleSided() );
-        CHECK( ( target.update( 0u ) & to_base( MaterialUpdateResult::NEW_SHADER ) ) == 0u );
+    }
+
+    TEST_CASE( "Applying a look that a material already has changes nothing", "[materials][material_appearance]" )
+    {
+        Material source{ ResourceDescriptor<Material>{ "equal-source" } };
+        Material target{ ResourceDescriptor<Material>{ "equal-target" } };
+        ChangeEverySetting( source.properties() );
+
+        const MaterialAppearance look{ source };
+        look.applyTo( target );
+        auto ret = target.update( 0u );
+        DIVIDE_UNUSED( ret );
+        const U64 revision = target.coverageRevision();
+        look.applyTo( target );
+        CHECK( target.update( 0u ) == to_base( MaterialUpdateResult::OK ) );
+        CHECK( target.coverageRevision() == revision );
     }
 
     TEST_CASE( "A look keeps its images loaded and brings them back", "[materials][material_appearance][resources]" )
@@ -164,31 +177,57 @@ namespace Divide
         descriptor.waitForReady( true );
 
         constexpr TextureSlot SLOT = TextureSlot::ROUGHNESS;
-        Material material{ ResourceDescriptor<Material>{ "look-material" } };
-        const auto withoutImage = std::make_unique<const MaterialAppearance>( material );
-        REQUIRE( material.setTexture( SLOT, descriptor, {}, TextureOperation::REPLACE, true ) );
+        const SamplerDescriptor sampler{ ._wrapU = TextureWrap::CLAMP_TO_EDGE };
         const UVTransform mapping{ ._offset = { 0.25f, 0.5f } };
-        material.setTextureUVMapping( SLOT, 1u, mapping );
-        const Handle<Texture> image = material.getTexture( SLOT );
-        auto withImage = std::make_unique<const MaterialAppearance>( material );
+        auto source = std::make_unique<Material>( ResourceDescriptor<Material>{ "look-source" } );
+        Material target{ ResourceDescriptor<Material>{ "look-target" } };
+        const MaterialAppearance withoutImage{ *source };
+        REQUIRE( source->setTexture( SLOT, descriptor, sampler, TextureOperation::REPLACE, true ) );
+        source->setTextureUVMapping( SLOT, 1u, mapping );
+        const Handle<Texture> image = source->getTexture( SLOT );
+        auto withImage = std::make_unique<const MaterialAppearance>( *source );
+        CHECK( withImage->changedSettings( target ) == MaterialSettingBit( SLOT ) );
 
-        withoutImage->applyTo( material );
-        CHECK( material.getTexture( SLOT ) == INVALID_HANDLE<Texture> );
-        CHECK( withImage->changedSettings( material ) == MaterialSettingBit( SLOT ) );
+        // Only the look still holds the image after this
+        withoutImage.applyTo( *source );
+        CHECK( withoutImage.changedSettings( *source ) == 0u );
+        CHECK( source->getTexture( SLOT ) == INVALID_HANDLE<Texture> );
+        CHECK( source->getTextureInfo( SLOT )._uvSet == 0u );
+        CHECK( source->getTextureInfo( SLOT )._uvTransform == UVTransform{} );
+        source.reset();
         ResourceCache::OnFrameStart();
         REQUIRE( ResourceCache::Inspect( image )._state == ResourceState::RES_LOADED );
 
-        withImage->applyTo( material );
-        CHECK( withImage->changedSettings( material ) == 0u );
-        const Material::TextureInfo& info = material.getTextureInfo( SLOT );
+        withImage->applyTo( target );
+        CHECK( withImage->changedSettings( target ) == 0u );
+        const Material::TextureInfo& info = target.getTextureInfo( SLOT );
         CHECK( info._ptr == image );
+        CHECK( info._sampler == sampler );
         CHECK( info._operation == TextureOperation::REPLACE );
         CHECK( info._useInGeometryPasses );
         CHECK( info._uvSet == 1u );
         CHECK( info._uvTransform == mapping );
 
+        auto ret = target.update( 0u );
+        DIVIDE_UNUSED( ret );
+        const U64 revision = target.coverageRevision();
+        withImage->applyTo( target );
+        CHECK( target.coverageRevision() == revision );
+
+        const auto changesAfter = [&target, &withImage]( const auto& change )
+        {
+            change();
+            const U64 changes = withImage->changedSettings( target );
+            withImage->applyTo( target );
+            return changes;
+        };
+        CHECK( changesAfter( [&target] { target.setSampler( SLOT, {} ); } ) == MaterialSettingBit( SLOT ) );
+        CHECK( changesAfter( [&target] { target.setTextureOperation( SLOT, TextureOperation::ADD ); } ) == MaterialSettingBit( SLOT ) );
+        CHECK( changesAfter( [&target] { target.setTextureUVMapping( SLOT, 0u, {} ); } ) == MaterialSettingBit( SLOT ) );
+        CHECK( withImage->changedSettings( target ) == 0u );
+
         withImage.reset();
-        REQUIRE( material.setTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        REQUIRE( target.setTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
         ResourceCache::OnFrameStart();
         CHECK( ResourceCache::Inspect( image )._state == ResourceState::RES_UNKNOWN );
     }

@@ -73,9 +73,9 @@ namespace Divide
     private:
         struct Image
         {
-            Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
             SamplerDescriptor _sampler{};
             UVTransform _uvTransform{};
+            Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
             TextureOperation _operation{ TextureOperation::NONE };
             U8 _uvSet{ 0u };
             bool _useInGeometryPasses{ false };
