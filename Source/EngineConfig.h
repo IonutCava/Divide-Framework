@@ -395,6 +395,7 @@ namespace Water
     constexpr F32 REFRACTION_CLIP_MARGIN = 0.5f;
     /// Upper bound of the editor slider for the foam band, in metres of water below the surface
     constexpr F32 MAX_FOAM_WIDTH = 5.f;
+    constexpr F32 MAX_WAVE_HEIGHT_SCALE = 3.f; ///< Upper bound of the editor slider for the wave height
     /// Workgroup width and height of waterFoamEdge.glsl
     constexpr U32 FOAM_EDGE_GROUP_SIZE = 8u;
 } // namespace Water

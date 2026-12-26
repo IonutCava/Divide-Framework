@@ -99,6 +99,15 @@ namespace Divide
 
         Handle<Texture> waterNM = CreateResource( waterTexture, loadTasks );
 
+        ResourceDescriptor<Texture> waveHeightTexture( "waterHeightTexture_" + name );
+        waveHeightTexture.assetName( "terrain_water_HM_old.png" );
+        waveHeightTexture.assetLocation( Paths::g_imagesLocation );
+        waveHeightTexture.waitForReady( false );
+        waveHeightTexture._propertyDescriptor = texDescriptor;
+        waveHeightTexture._propertyDescriptor._textureOptions._isNormalMap = false;
+
+        Handle<Texture> waterHM = CreateResource( waveHeightTexture, loadTasks );
+
         ResourceDescriptor<Material> waterMaterial( "waterMaterial_" + name );
         Handle<Material> waterMatHandle = CreateResource( waterMaterial );
         ResourcePtr<Material> waterMat = Get(waterMatHandle);
@@ -163,6 +172,7 @@ namespace Divide
         }
 
         waterMat->setTexture( TextureSlot::NORMALMAP, waterNM, defaultSampler, TextureOperation::REPLACE );
+        waterMat->setTexture( TextureSlot::HEIGHTMAP, waterHM, defaultSampler, TextureOperation::REPLACE );
         waterMat->computeShaderCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
         {
             ShaderModuleDescriptor vertModule = {};
@@ -204,6 +214,7 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "_noiseFactor PushData0[2].zw" );
             shaderDescriptor._globalDefines.emplace_back( "_fogStartEndDistances PushData0[3].xy" );
             shaderDescriptor._globalDefines.emplace_back( "_foamIntensity PushData0[3].z" );
+            shaderDescriptor._globalDefines.emplace_back( "_waveHeightScale PushData0[3].w" );
 
             return shaderDescriptor;
         } );
@@ -340,6 +351,17 @@ namespace Divide
         noiseFactorField._basicType = PushConstantType::VEC2;
 
         _editorComponent->registerField( MOV( noiseFactorField ) );
+
+        EditorComponentField waveHeightField = {};
+        waveHeightField._name = "Wave height";
+        waveHeightField._tooltip = "Raises the waves by parallax. 1 matches how they are lit, 0 keeps the surface flat";
+        waveHeightField._data = &_waveHeightScale;
+        waveHeightField._range = { 0.f, Config::Water::MAX_WAVE_HEIGHT_SCALE };
+        waveHeightField._type = EditorComponentFieldType::PUSH_TYPE;
+        waveHeightField._readOnly = false;
+        waveHeightField._basicType = PushConstantType::FLOAT;
+
+        _editorComponent->registerField( MOV( waveHeightField ) );
 
         EditorComponentField refractionTintField = {};
         refractionTintField._name = "Refraction tint";
@@ -516,7 +538,7 @@ namespace Divide
         fastData.data[0]._vec[1].set( waterDistanceFogColour(), foamWidth() );
         fastData.data[0]._vec[2].set( noiseTile(), noiseFactor() );
         const F32 effectiveFoamIntensity = _foamEdgePipeline != nullptr ? foamIntensity() : 0.f;
-        fastData.data[0]._vec[3].set( fogStartEnd(), float2( effectiveFoamIntensity, 0.f ) );
+        fastData.data[0]._vec[3].set( fogStartEnd(), float2( effectiveFoamIntensity, waveHeightScale() ) );
 
         VertexBuffer* waterBuffer = Get(_plane)->geometryBuffer();
         waterBuffer->commitData(postDrawMemCmd);
