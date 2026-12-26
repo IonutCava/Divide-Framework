@@ -2872,22 +2872,30 @@ namespace Divide
 
         tempSelections = {};
 
-        for ( U8 i = 0; i < selectionCount; ++i )
-        {
-            const SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
-            if ( node != nullptr && node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) && !resetIfLocked )
-            {
-                tempSelections._selections[tempSelections._selectionCount++] = node->getGUID();
-            }
-        }
+        std::array<SceneGraphNode*, Selections::MAX_SELECTIONS> clearedNodes{};
+        U8 clearedCount = 0u;
 
         for ( U8 i = 0u; i < selectionCount; ++i )
         {
             SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
-            if ( node != nullptr && !tempSelections.contains( node->getGUID() ) )
+            if ( node == nullptr )
             {
-                ClearSelectionFlags( *node, tempSelections );
+                continue;
             }
+
+            if ( node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) && !resetIfLocked )
+            {
+                tempSelections._selections[tempSelections._selectionCount++] = node->getGUID();
+            }
+            else
+            {
+                clearedNodes[clearedCount++] = node;
+            }
+        }
+
+        for ( U8 i = 0u; i < clearedCount; ++i )
+        {
+            ClearSelectionFlags( *clearedNodes[i], tempSelections );
         }
 
         playerSelections = tempSelections;
