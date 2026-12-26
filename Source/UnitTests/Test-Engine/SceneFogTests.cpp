@@ -66,4 +66,16 @@ namespace Divide
         CHECK( FogColourInDarkness( day, night, 1.f ) == *night );
         CHECK( LoadSceneFog( tree.root(), FogDetails{} ) == MakeFog( 0.1f, 0.2f ) );
     }
+
+    TEST_CASE( "A scene can turn the sun's glow in its fog off", "[scene][fog]" )
+    {
+        platformInitRunListener::PlatformInit();
+
+        XML::Document tree;
+        CHECK( LoadSceneFogSunGlow( tree.root() ) == DEFAULT_FOG_SUN_GLOW );
+        SaveSceneFogSunGlow( tree.root(), 0.f );
+        CHECK( LoadSceneFogSunGlow( tree.root() ) == 0.f );
+        SaveSceneFogSunGlow( tree.root(), -1.f );
+        CHECK( LoadSceneFogSunGlow( tree.root() ) == 0.f );
+    }
 }

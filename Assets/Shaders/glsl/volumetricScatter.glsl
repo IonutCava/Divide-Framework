@@ -10,6 +10,7 @@
 #define MAX_STORED_RADIANCE 65000.f
 #include "shadowMapping.frag"
 #include "cloudShadow.frag"
+#include "scatteringPhase.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
@@ -25,12 +26,6 @@ layout(location = 0) out vec4 _scatterOut;
 float InterleavedGradientNoise(in vec2 pixel)
 {
     return fract(52.9829189f * fract(dot(pixel, vec2(0.06711056f, 0.00583715f))));
-}
-
-float PhaseHenyeyGreenstein(in float cosTheta, in float g)
-{
-    const float g2 = g * g;
-    return (1.f - g2) / (4.f * M_PI * pow(max(1.f + g2 - 2.f * g * cosTheta, 1e-4f), 1.5f));
 }
 
 float MediumDensity(in vec3 positionW)

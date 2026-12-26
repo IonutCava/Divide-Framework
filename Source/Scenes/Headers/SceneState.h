@@ -53,7 +53,7 @@ constexpr U8 GLOBAL_WATER_BODIES_COUNT = 5u;
 
 struct WaterBodyData
 {
-    float4 _positionW = VECTOR4_ZERO;
+    float4 _positionW = VECTOR4_ZERO; ///< w = height above the water up to which the shore is wet (0 = dry)
     /// xyz = {width, depth, length}; w = shoreline width (0 = use terrain default)
     /// matches WaterPlane::extractWaterBodyData
     float4 _extents = VECTOR4_ZERO;
@@ -101,6 +101,11 @@ void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
 void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FColour3>& colour );
 [[nodiscard]] FColour3 FogColourInDarkness( const FColour3& day, const std::optional<FColour3>& night, F32 darkness ) noexcept;
 
+/// How strongly distant fog glows around the sun: 1 is as bright as the volumetric scattering near the camera, 0 is off
+constexpr F32 DEFAULT_FOG_SUN_GLOW = 0.75f;
+[[nodiscard]] F32 LoadSceneFogSunGlow( const XML::Node& sceneTree );
+void SaveSceneFogSunGlow( const XML::Node& sceneTree, F32 strength );
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -141,6 +146,7 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(F32, generalVisibility, 1000.0f);
     PROPERTY_RW(F32, grassVisibility, 1000.0f);
     PROPERTY_RW(F32, treeVisibility, 1000.0f);
+    PROPERTY_RW(F32, fogSunGlow, DEFAULT_FOG_SUN_GLOW);
     PROPERTY_RW(U8, renderPass, 0u);
     PROPERTY_RW(FogDetails, fogDetails);
     PROPERTY_RW(std::optional<FColour3>, nightFogColour);

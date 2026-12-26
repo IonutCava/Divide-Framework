@@ -15,30 +15,72 @@
 #if defined(NO_FOG)
 #define ApplyFog(R) (R)
 #else //NO_FOG
-vec3 ApplyFog(in vec3 rgb) // original color of the pixel
+#define HAZE_DIRECT_LIGHT_SHARE 0.6f // The rest comes from the sky
+
+struct Haze
+{
+    vec3 sunGlow;
+    float amount; // 0 = none
+    float cloudVisibility; // What the clouds leave of the sunlight on it
+};
+
+float getHazeAmount( in vec3 cameraToPoint )
 {
     const float b = dvd_fogDetails._colourAndDensity.a;
-    if (b > M_EPSILON) {
-        const float c = dvd_fogDetails._colourSunScatter.a;
-        const vec3 cameraToPoint = VAR._vertexW.xyz - dvd_CameraPosition;
-        const float cameraDistance = length(cameraToPoint);
-        const float rayDir = cameraToPoint.y / max(cameraDistance, M_EPSILON);
-        const float cameraExponent = -dvd_CameraPosition.y * b;
-        const float pointExponent = -VAR._vertexW.y * b;
-        const float opticalHeight = b * cameraToPoint.y;
-        // Fog must stay finite: SSR feeds the lit colour back, so one NaN/Inf here persists as black pixels.
-        // Factor out the larger exponent so each term stays finite; capping the scale only matters once fog saturates.
-        // Small optical heights use the series of (1 - exp(-x)) / x instead of dividing by a near-zero rayDir.
-        const float peakExponent = max(cameraExponent, pointExponent);
-        const float fogAmount = abs(opticalHeight) > 1e-3f
-                              ? c * exp(min(peakExponent, 80.f)) * (exp(cameraExponent - peakExponent) - exp(pointExponent - peakExponent)) / rayDir
-                              : c * exp(min(cameraExponent, 80.f)) * cameraDistance * b * (1.f - 0.5f * opticalHeight);
-        const vec3 fogColour = dvd_fogDetails._colourAndDensity.rgb * getHazeLight( cameraToPoint, fogAmount );
-        return mix( rgb, fogColour, Saturate( fogAmount ) );
+    const float c = dvd_fogDetails._colourSunScatter.a;
+    const float pointDistance = length( cameraToPoint );
+    const float rayDir = cameraToPoint.y / max( pointDistance, M_EPSILON );
+    const float cameraExponent = -dvd_CameraPosition.y * b;
+    const float pointExponent = -( dvd_CameraPosition.y + cameraToPoint.y ) * b;
+    const float opticalHeight = b * cameraToPoint.y;
+    // Fog must stay finite: SSR feeds the lit colour back, so one NaN/Inf here persists as black pixels.
+    // Factor out the larger exponent so each term stays finite; capping the scale only matters once fog saturates.
+    // Small optical heights use the series of (1 - exp(-x)) / x instead of dividing by a near-zero rayDir.
+    const float peakExponent = max( cameraExponent, pointExponent );
+    return abs( opticalHeight ) > 1e-3f
+         ? c * exp( min( peakExponent, 80.f ) ) * ( exp( cameraExponent - peakExponent ) - exp( pointExponent - peakExponent ) ) / rayDir
+         : c * exp( min( cameraExponent, 80.f ) ) * pointDistance * b * ( 1.f - 0.5f * opticalHeight );
+}
+
+// Sunlight scattered to the camera by the haze behind the volumetric march, which has added the nearer part
+vec3 getHazeSunGlow( in vec3 cameraToPoint, in float hazeAmount, in float cloudVisibility )
+{
+    const vec3 sunlight = dvd_fogDetails._colourSunScatter.rgb;
+    const float pointDistance = length( cameraToPoint );
+    if ( sunlight == vec3( 0.f ) || pointDistance <= dvd_HazeGlowStart )
+    {
+        return vec3( 0.f );
     }
 
-    return rgb;
+    const float nearHaze = getHazeAmount( cameraToPoint * ( dvd_HazeGlowStart / pointDistance ) );
+    const float scattered = max( exp( -nearHaze ) - exp( -hazeAmount ), 0.f );
+    return sunlight * ( getHazeSunPhase( cameraToPoint / pointDistance ) * scattered * cloudVisibility );
 }
+
+// The haze between the camera and this pixel
+Haze getHaze()
+{
+    Haze haze;
+    haze.sunGlow = vec3( 0.f );
+    haze.amount = 0.f;
+    haze.cloudVisibility = 1.f;
+    if ( dvd_fogDetails._colourAndDensity.a > M_EPSILON )
+    {
+        const vec3 cameraToPoint = VAR._vertexW.xyz - dvd_CameraPosition;
+        haze.amount = getHazeAmount( cameraToPoint );
+        haze.cloudVisibility = getHazeCloudVisibility( cameraToPoint, haze.amount );
+        haze.sunGlow = getHazeSunGlow( cameraToPoint, haze.amount, haze.cloudVisibility );
+    }
+    return haze;
+}
+
+vec3 ApplyHaze( in vec3 rgb, in Haze haze )
+{
+    const vec3 fogColour = dvd_fogDetails._colourAndDensity.rgb * mix( 1.f, haze.cloudVisibility, HAZE_DIRECT_LIGHT_SHARE );
+    return mix( rgb, fogColour, Saturate( haze.amount ) ) + haze.sunGlow;
+}
+
+#define ApplyFog(R) ApplyHaze(R, getHaze())
 #endif //NO_FOG
 
 // The lit colour is stored in half floats, whose largest finite value is 65504. The highlight of a bright light on

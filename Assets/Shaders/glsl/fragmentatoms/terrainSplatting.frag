@@ -8,6 +8,8 @@
 #include "terrainLayerWeights.frag"
 
 #define UNDERWATER_ROUGNESS 0.3f
+#define DRY_SAND_ROUGHNESS 0.8f
+#define WET_GROUND_BRIGHTNESS 0.55f
 
 uniform float dvd_underwaterShorelineWidth;
 uniform float dvd_underwaterShallowFade;
@@ -54,6 +56,16 @@ void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OM
 vec2 GetTerrainWaterData()
 {
     return GetWaterDetails(VAR._vertexW.xyz, dvd_underwaterShorelineWidth, dvd_underwaterShallowFade);
+}
+
+// surface: albedo and roughness of the dry ground. sandShare: how much of it is the sand of the lake bed.
+// Water fills the pores of rough ground such as sand and soil, which darkens it. Smooth rock hardly changes.
+vec4 applyShoreWetness( in vec4 surface, in float sandShare )
+{
+    const vec2 wetness = GetShoreWetness( VAR._vertexW.xyz );
+    const float porosity = smoothstep( 0.4f, 0.8f, surface.a );
+    return vec4( surface.rgb * mix( 1.f, WET_GROUND_BRIGHTNESS, wetness.y * porosity ),
+                 mix( surface.a, min( surface.a, UNDERWATER_ROUGNESS ), max( wetness.x * sandShare, wetness.y ) ) );
 }
 
 // Sampled from the heightmap rather than derived from the tessellated triangle, so lighting stays smooth
@@ -253,7 +265,8 @@ vec4 GetTerrainNormalWVAndRoughness()
     vec3 normal;
     buildBlendedSurface( uv, albedo, normal );
     normal             = mix( normal, getUnderwaterNormal(), waterData.x );
-    _private_roughness = mix( albedo.a, UNDERWATER_ROUGNESS, waterData.x );
+    albedo.a           = mix( albedo.a, DRY_SAND_ROUGHNESS, waterData.x );
+    _private_roughness = applyShoreWetness( albedo, waterData.x ).a;
     return vec4( normalize( tbnWV * normal ), _private_roughness );
 }
 
@@ -265,7 +278,7 @@ vec4 getUnderwaterAlbedo(in vec2 uv, in float waterDepth) {
     return vec4(mix(0.5f * (GetCaustics(vec3(uvNormal.xy, 0)).rgb + texture(texSpecular, vec3(uvNormal.zw, 0)).rgb),
                     GetCaustics(vec3(uv, 1)).rgb,
                     waterDepth),
-                UNDERWATER_ROUGNESS);
+                DRY_SAND_ROUGHNESS);
 }
 
 // Colour passes only: the depth pre-pass does not bind the mask
@@ -335,7 +348,8 @@ vec4 BuildTerrainData( out vec3 normalWV )
     terrainAlbedo.rgb = applyCoverageTint(terrainAlbedo.rgb, patches);
 #endif //HAS_COVERAGE_TINT && !PRE_PASS
 
-    const vec4 ret = mix(terrainAlbedo, getUnderwaterAlbedo(VAR._texCoord * dvd_underwaterTileScale, waterData.y), waterData.x);
+    const vec4 dryGround = mix(terrainAlbedo, getUnderwaterAlbedo(VAR._texCoord * dvd_underwaterTileScale, waterData.y), waterData.x);
+    const vec4 ret = applyShoreWetness( dryGround, waterData.x );
     _private_roughness = ret.a;
     return ret;
 }

@@ -168,6 +168,18 @@ namespace Divide
         CHECK( declination( SimpleDate{ 20u, 3u }, noon ) == Catch::Approx( 0.f ).margin( 0.5f ) );
     }
 
+    TEST_CASE( "The glow in the haze is warmest for a low sun and neutral for the moon", "[sun][sky][fog]" )
+    {
+        const auto redOverBlue = []( const F32 degrees )
+        {
+            const FColour3 tint = Sun::HazeGlowTint( Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) );
+            return tint.r / tint.b;
+        };
+        CHECK( redOverBlue( 60.f ) > 1.f );
+        CHECK( redOverBlue( 5.f ) > redOverBlue( 60.f ) );
+        CHECK( redOverBlue( -5.f ) == 1.f );
+    }
+
     TEST_CASE( "The longitude alone decides the time zone", "[sun][determinism][timezone]" )
     {
         CHECK( SunPosition::UTCOffsetHours( -2.5879f ) == 0.0 );
