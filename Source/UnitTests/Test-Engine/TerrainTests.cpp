@@ -266,6 +266,43 @@ namespace Divide
         }
     }
 
+    TEST_CASE("Tree mesh ground and moss settings default to none, clamp values out of range and change the descriptor hash", "[terrain][vegetation][serialization]")
+    {
+        const TreeSurfaceSettings none{};
+
+        XML::Document node;
+        CHECK(ReadTreeSurface(node.root(), "test") == none);
+        CHECK(ReadTreeMoss(node.root(), "test")._colourMap.empty());
+        CHECK(ReadTreeMoss(node.root(), "test")._tileSize > 0.f);
+
+        UnitTests::PutXML(node.root(), "treeMesh1@ground", 0.35f);
+        UnitTests::PutXML(node.root(), "treeMesh1@moss", 0.6f);
+        UnitTests::PutXML(node.root(), "treeMesh2@ground", -1.f);
+        UnitTests::PutXML(node.root(), "treeMesh2@moss", 4.f);
+        UnitTests::PutXML(node.root(), "treeMoss@surface", string{"surface.png"});
+        UnitTests::PutXML(node.root(), "treeMoss@tile", 0.f);
+
+        const TreeSurfaceSettings surface = ReadTreeSurface(node.root().child("treeMesh1"), "test");
+        CHECK(surface._groundHeight == Catch::Approx(0.35f));
+        CHECK(surface._moss == Catch::Approx(0.6f));
+
+        const TreeSurfaceSettings clamped = ReadTreeSurface(node.root().child("treeMesh2"), "test");
+        CHECK(clamped._groundHeight == Catch::Approx(0.f));
+        CHECK(clamped._moss == Catch::Approx(1.f));
+
+        const TreeMossSettings moss = ReadTreeMoss(node.root(), "test");
+        CHECK(moss._surfaceMap == "surface.png");
+        CHECK(moss._tileSize > 0.f);
+
+        TerrainDescriptor plain{};
+        TerrainDescriptor grounded{};
+        grounded._treeSurfaces[3] = surface;
+        TerrainDescriptor mossy{};
+        mossy._treeMoss = moss;
+        CHECK(GetHash(plain) != GetHash(grounded));
+        CHECK(GetHash(plain) != GetHash(mossy));
+    }
+
     TEST_CASE("Scene wind gusts round-trip, default when absent and correct invalid values", "[scene][wind][serialization]")
     {
         const WindGustSettings defaults{};

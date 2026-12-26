@@ -8,7 +8,11 @@
 // patch stays dry where the grass thins out with distance.
 
 // x: patches per metre. y: how far patches turn dry or lush. z: how much lighter or darker they get.
+#if defined(GROUND_VARIATION)
+const vec4 dvd_groundVariation = GROUND_VARIATION;
+#else //GROUND_VARIATION
 uniform vec4 dvd_groundVariation;
+#endif //GROUND_VARIATION
 
 // What fully dry and fully lush ground multiplies its colour by. Dry ground ends up a little lighter and lush ground a
 // little darker.
