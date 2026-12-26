@@ -160,7 +160,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
     PopButtonStyle();
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-        ImGui::SetTooltip("Reset to %s", FormatScalar(data_type, &resetValue, format)._text);
+        ImGui::SetTooltip( "Reset to %s", FormatFieldValue( data_type, &resetValue, format ).c_str() );
     }
 
     ImGui::SameLine();
@@ -188,7 +188,7 @@ inline DrawReturnValue DrawVecComponent(ImGuiDataType data_type,
 
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(format, value);
+        ImGui::SetTooltip("%s", FormatFieldValue(data_type, &value, format).c_str());
     }
 
     if (readOnly)
@@ -473,7 +473,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
     const bool open = ImGui::TreeNode(label);
     if (Util::IsPushedTooltip() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
     {
-        ImGui::SetTooltip(Util::PushedToolTip());
+        ImGui::SetTooltip("%s", Util::PushedToolTip());
     }
     if (!open)
     {
@@ -530,7 +530,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
                     matrixText.append(" ");
                 }
 
-                matrixText.append(FormatScalar(data_type, &row[j], parsedFormat)._text);
+                matrixText.append(FormatFieldValue(data_type, &row[j], parsedFormat));
                 if (j < num_rows - 1)
                 {
                     matrixText.append("  ");
@@ -543,7 +543,7 @@ inline bool inputMatrix(Editor & parent, const char* label, const F32 stepIn, co
             }
         }
 
-        ImGui::SetTooltip((matrixText + tooltip).c_str());
+        ImGui::SetTooltip("%s", (matrixText + tooltip).c_str());
         if (copyToClipboard)
         {
             SetClipboardText(matrixText.c_str());

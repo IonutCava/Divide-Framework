@@ -1025,7 +1025,7 @@ namespace Divide::AI::Navigation
                   _polyMesh->nverts, _polyMesh->npolys );
 
         Console::printfn(
-            "[RC_LOG_PROGRESS] Polymesh: %d vertices  %d polygons %5.2f ms\n",
+            "[RC_LOG_PROGRESS] Polymesh: {} vertices  {} polygons {:5.2f} ms\n",
             _polyMesh->nverts, _polyMesh->npolys,
             to_F32( ctx->getAccumulatedTime( RC_TIMER_TOTAL ) / 1000.0f ) );
 
