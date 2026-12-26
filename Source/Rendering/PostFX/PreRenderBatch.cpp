@@ -466,10 +466,15 @@ PreRenderOperator* PreRenderBatch::getOperator(const FilterType type) const
 }
 
 
-F32 PreRenderBatch::adaptiveExposureValue() const noexcept
+bool PreRenderBatch::viewActive(const PlayerIndex idx) const noexcept
 {
-    _adaptiveExposureValueNeedsUpdate = true;
-    return _adaptiveExposureValue;
+    return _luminanceFrame[idx] != U64_MAX && GFXDevice::FrameCount() - _luminanceFrame[idx] <= 1u;
+}
+
+F32 PreRenderBatch::adaptiveExposureValue(const PlayerIndex idx) const noexcept
+{
+    _adaptiveExposureValueNeedsUpdate[idx] = true;
+    return _adaptiveExposureValue[idx];
 }
 
 void PreRenderBatch::update(const U64 deltaTimeUS) noexcept
@@ -651,9 +656,8 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
 
 
         // A view that was not drawn last frame, such as a player who just joined, has nothing to adapt from. It starts adapted.
-        const U64 frame = GFXDevice::FrameCount();
-        const bool continuous = _luminanceFrame[idx] != U64_MAX && frame - _luminanceFrame[idx] <= 1u;
-        _luminanceFrame[idx] = frame;
+        const bool continuous = viewActive( idx );
+        _luminanceFrame[idx] = GFXDevice::FrameCount();
         const F32 adaptation = continuous ? CLAMPED_01( 1.0f - std::exp( -Time::MicrosecondsToSeconds<F32>( _lastDeltaTimeUS ) * global.tau ) ) : 1.f;
 
         PushConstantsStruct& params = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
@@ -681,20 +685,19 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             });
         }
 
-        // The editor shows this value next to luminanceTex(), which is the first player's
-        if ( _adaptiveExposureValueNeedsUpdate && idx == 0u )
+        if ( _adaptiveExposureValueNeedsUpdate[idx] )
         {
-            _adaptiveExposureValueNeedsUpdate = false;
+            _adaptiveExposureValueNeedsUpdate[idx] = false;
 
             auto readTextureCmd = GFX::EnqueueCommand<GFX::ReadTextureCommand>(bufferInOut);
             readTextureCmd->_texture = _currentLuminance[idx];
             readTextureCmd->_pixelPackAlignment._alignment = 1u;
-            readTextureCmd->_callback = [&](const ImageReadbackData& data)
+            readTextureCmd->_callback = [this, idx](const ImageReadbackData& data)
             {
                 if ( !data._data.empty() )
                 {
                     const Byte* imageData = data._data.data();
-                    _adaptiveExposureValue = *reinterpret_cast<const F32*>(imageData);
+                    _adaptiveExposureValue[idx] = *reinterpret_cast<const F32*>(imageData);
                 }
             };
 
