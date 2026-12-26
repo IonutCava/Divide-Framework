@@ -94,6 +94,8 @@ namespace Divide
         /// simRenderAlpha is the fraction [0, 1] of a fixed tick rendered ahead of the last tick. It offsets only the evaluated pose of
         /// unpaused, unfrozen pause-following playbacks and never advances playback time or decides completion.
         static void Update( U64 deltaTimeUSSim, U64 deltaTimeUSApp, bool simulationPaused, const CameraTargetResolver& targetResolver, F32 simRenderAlpha = 0.f );
+        /// Main thread only. Skips the end action: the caller sets the pose
+        static void ResetCamera( Camera& camera );
         /// Drops every playback and queued request without touching any camera
         static void Reset();
 

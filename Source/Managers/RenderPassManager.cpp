@@ -29,6 +29,7 @@
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
@@ -89,6 +90,23 @@ RenderPassManager::~RenderPassManager()
         DestroyResource( shader );
     }
     DestroyResource( _gbufferResolveShader );
+    DestroyResource( _highlightFillShader );
+
+    for ( Time::ProfileTimer* timer : _processCommandBufferTimer )
+    {
+        Time::ProfileTimer::removeTimer( *timer );
+    }
+
+    for ( Time::ProfileTimer* timer : { _renderPassTimer,
+                                        _buildCommandBufferTimer,
+                                        _processGUIDisplayTimer,
+                                        _processGUISceneTimer,
+                                        _flushCommandBufferTimer,
+                                        _postFxRenderTimer,
+                                        _blitToDisplayTimer } )
+    {
+        Time::ProfileTimer::removeTimer( *timer );
+    }
 }
 
 void RenderPassManager::postInit()
@@ -131,8 +149,16 @@ void RenderPassManager::postInit()
 
         _gbufferResolveShader = CreateResource(shaderResolveDesc);
     }
+    {
+        ResourceDescriptor<ShaderProgram> highlightFillDesc( "HighlightFillShader" );
+        ShaderProgramDescriptor& shaderDescriptor = highlightFillDesc._propertyDescriptor;
+        shaderDescriptor._modules.push_back( vertModule );
+        shaderDescriptor._modules.emplace_back( ShaderType::FRAGMENT, "display.glsl", "HighlightFill" );
 
-    RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader );
+        _highlightFillShader = CreateResource( highlightFillDesc );
+    }
+
+    RenderPassExecutor::PostInit( _context, _oitCompositionShaders, _gbufferResolveShader, _highlightFillShader );
 }
 
 void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& pool, Task* parentTask)
@@ -242,7 +268,8 @@ void RenderPassManager::render(const RenderParams& params)
     const Memory::ScopedAllocationTag allocTag{ Memory::AllocationPhase::RENDER_RECORDING };
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-    if (params._parentTimer != nullptr && !params._parentTimer->hasChildTimer(*_renderPassTimer))
+    // The pass timers are shared by every player pass, and a timer has one parent: the first player's render timer.
+    if (params._parentTimer != nullptr && params._playerPass == 0u && !params._parentTimer->hasChildTimer(*_renderPassTimer))
     {
         params._parentTimer->addChildTimer(*_renderPassTimer);
         params._parentTimer->addChildTimer(*_postFxRenderTimer);
@@ -275,6 +302,10 @@ void RenderPassManager::render(const RenderParams& params)
     const CameraSnapshot& prevSnapshot = _context.getCameraSnapshot(params._playerPass);
     _context.setPreviousViewProjectionMatrix( params._playerPass, prevSnapshot._viewMatrix, prevSnapshot._projectionMatrix);
 
+    if ( params._playerPass == 0u )
+    {
+        ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
+    }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
 
     Handle<GFX::CommandBuffer> skyLightRenderBufferHandle = GFX::AllocateCommandBuffer( "Sky Light" );
@@ -349,7 +380,8 @@ void RenderPassManager::render(const RenderParams& params)
 
             GFX::BeginRenderPassCommand beginRenderPassCmd{};
             beginRenderPassCmd._name = "Flush Display";
-            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, true };
+            // Each player's pass draws only its own viewport: clearing again would erase the views drawn before it
+            beginRenderPassCmd._clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLACK, params._playerPass == 0u };
             beginRenderPassCmd._descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
             beginRenderPassCmd._target = RenderTargetNames::BACK_BUFFER;
             GFX::EnqueueCommand(*postFXCmdBuffer, beginRenderPassCmd);
