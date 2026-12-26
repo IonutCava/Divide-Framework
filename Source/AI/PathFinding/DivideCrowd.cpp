@@ -160,7 +160,6 @@ vector<I32> DivideDtCrowd::getActiveAgentIDs() const
 }
 
 void DivideDtCrowd::removeAgent(const I32 idx) {
-    // Null when the index is out of range
     const dtCrowdAgent* agent = _crowd->getAgent(idx);
     if (agent != nullptr && agent->active) {
         _crowd->removeAgent(idx);
@@ -263,7 +262,7 @@ bool DivideDtCrowd::destinationReached(const dtCrowdAgent* agent, const F32 maxD
 }
 
 bool DivideDtCrowd::isValidNavMesh() const {
-    return _snapshot != nullptr && _snapshot->_navQuery->getAttachedNavMesh() != nullptr;
+    return _snapshot != nullptr && _snapshot->_navQuery != nullptr && _snapshot->_navQuery->getAttachedNavMesh() != nullptr;
 }
 
 }  // namespace Divide::AI::Navigation

@@ -159,10 +159,8 @@ class DivideRecast {
                          dtPolyRef& resultPoly) const;
     /// Stores all created paths
     std::array<PATHDATA, MAX_PATHSLOT> _pathStore;
-    /// The poly filter for paths and nearest point searches.
-    std::unique_ptr<dtQueryFilter> _filter;
-    /// The poly filter for random point searches: everything but blocked ground.
-    std::unique_ptr<dtQueryFilter> _randomPointFilter;
+    std::unique_ptr<dtQueryFilter> _filter;            // For paths and nearest point searches
+    std::unique_ptr<dtQueryFilter> _randomPointFilter; // Everything but blocked ground
 };
 
 }  // namespace Navigation

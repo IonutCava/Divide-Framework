@@ -95,6 +95,16 @@ namespace Divide::AI::Navigation
         CHECK_FALSE( recast.getRandomPointAroundCircle( *snapshot, float3{ 0.f }, 8.f, float3{ 1.f }, point, 30u ) );
     }
 
+    TEST_CASE( "A random point search on a snapshot without a mesh fails", "[ai][navmesh]" )
+    {
+        const NavMeshSnapshot empty{};
+        const DivideRecast recast{};
+
+        float3 point{ 0.f };
+        CHECK_FALSE( recast.getRandomNavMeshPoint( empty, point ) );
+        CHECK_FALSE( recast.getRandomPointAroundCircle( empty, float3{ 0.f }, 8.f, float3{ 1.f }, point, 30u ) );
+    }
+
     TEST_CASE( "Random navigation points leave out blocked ground", "[ai][navmesh]" )
     {
         const NavMeshSnapshotPtr snapshot = UnitTests::MakeGridNavMesh( ORIGIN, CELL_METRES, CELLS, IsEverywhere );

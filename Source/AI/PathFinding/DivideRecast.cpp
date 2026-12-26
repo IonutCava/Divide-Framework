@@ -11,6 +11,10 @@ namespace {
     [[nodiscard]] F32 RandomUnit() {
         return Random<F32>(1.f);
     }
+
+    [[nodiscard]] bool HasMesh(const NavMeshSnapshot& snapshot) {
+        return snapshot._navQuery != nullptr && snapshot._navQuery->getAttachedNavMesh() != nullptr;
+    }
 }
 
 DivideRecast::DivideRecast()
@@ -159,7 +163,7 @@ bool DivideRecast::getRandomNavMeshPoint(const NavigationMesh& navMesh, float3& 
 
 bool DivideRecast::getRandomNavMeshPoint(const NavMeshSnapshot& snapshot, float3& resultPt) const
 {
-    if (snapshot._navQuery->getAttachedNavMesh() != nullptr) {
+    if (HasMesh(snapshot)) {
         dtPolyRef resultPoly = 0;
         const dtStatus status = snapshot._navQuery->findRandomPoint(_randomPointFilter.get(),
                                                                     RandomUnit,
@@ -180,12 +184,12 @@ bool DivideRecast::getRandomPointAroundCircle(const NavigationMesh& navMesh,
                                               const U8 maxIters) const {
 
     const NavMeshSnapshotPtr snapshot = navMesh.getSnapshot();
-    return snapshot != nullptr && getRandomPointAroundCircle(*snapshot,      //snapshot
-                                                             centerPosition, //centerPosition
-                                                             radius,         //radius
-                                                             extents,        //extents
-                                                             resultPt,       //resultPt
-                                                             maxIters);      //maxIters
+    return snapshot != nullptr && getRandomPointAroundCircle(*snapshot,
+                                                             centerPosition,
+                                                             radius,
+                                                             extents,
+                                                             resultPt,
+                                                             maxIters);
 }
 
 bool DivideRecast::getRandomPointAroundCircle(const NavMeshSnapshot& snapshot,
@@ -195,9 +199,8 @@ bool DivideRecast::getRandomPointAroundCircle(const NavMeshSnapshot& snapshot,
                                               float3& resultPt,
                                               const U8 maxIters) const {
 
-    const dtNavMeshQuery& query = *snapshot._navQuery;
-
-    if (query.getAttachedNavMesh() != nullptr) {
+    if (HasMesh(snapshot)) {
+        const dtNavMeshQuery& query = *snapshot._navQuery;
         const F32 radiusSq = radius * radius;
 
         dtPolyRef resultPoly = 0;
@@ -290,7 +293,7 @@ bool DivideRecast::findNearestPoly(const NavMeshSnapshot& snapshot,
 {
     resultPt.reset();
 
-    if (snapshot._navQuery->getAttachedNavMesh() != nullptr) {
+    if (HasMesh(snapshot)) {
         const dtStatus status = snapshot._navQuery->findNearestPoly(position._v,
                                                                     extents._v,
                                                                     &filter,
