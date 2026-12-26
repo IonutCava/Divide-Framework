@@ -25,10 +25,11 @@
 // The view distance W that wrote a depth in the reserved range
 #define VIEW_ATTACHED_DISTANCE_FORWARD(DEPTH) (VIEW_ATTACHED_NEAR / max(1.f - 2.f * (DEPTH), 1e-6f))
 #define VIEW_ATTACHED_DISTANCE_REVERSED(DEPTH) (VIEW_ATTACHED_NEAR / max(2.f * (DEPTH) - 1.f, 1e-6f))
-// Only a perspective view has the reserved range, so check the projection as well. Also true for world geometry closer than
+// Only a perspective view has the reserved range, which IsViewAttached checks as well. Also true for world geometry closer than
 // about twice the near plane. A view position rebuilt from such a depth is meaningless.
 #define IS_VIEW_ATTACHED_DEPTH_FORWARD(DEPTH) ((DEPTH) < 0.5f)
 #define IS_VIEW_ATTACHED_DEPTH_REVERSED(DEPTH) ((DEPTH) > 0.5f)
+#define IsViewAttached(DEPTH, PROJ_MAT) ((PROJ_MAT)[3][3] == 0.f && IS_VIEW_ATTACHED_DEPTH(DEPTH))
 
 #define DEPTH_FARTHEST_FORWARD(A, B) max((A), (B))
 #define DEPTH_FARTHEST_REVERSED(A, B) min((A), (B))

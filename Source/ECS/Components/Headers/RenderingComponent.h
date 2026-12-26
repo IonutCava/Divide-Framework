@@ -357,6 +357,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                         GFX::MemoryBarrierCommand& memCmdInOut);
 
     void updateNearestProbes(const float3& position);
+    /// Redraws cached shadows and world ambient occlusion around this node
+    void invalidateSceneLighting() const;
  
     void onParentUsageChanged(NodeUsageContext context) const;
     void OnData(const ECS::CustomEvent& data) override;

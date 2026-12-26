@@ -617,6 +617,7 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
             renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
             GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _upsamplePipeline;
+            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData.data[0] = cameraSnapshot._projectionMatrix;
 
             SamplerDescriptor linearSampler = {};
             linearSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
@@ -708,7 +709,7 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
 
                 GFX::SendPushConstantsCommand* sendPushConstantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
                 sendPushConstantsCmd->_uniformData = blurConstants;
-                sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._invProjectionMatrix;
+                sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._projectionMatrix;
 
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
                 {
@@ -738,7 +739,7 @@ bool SSAOPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, cons
 
                 GFX::SendPushConstantsCommand* sendPushConstantsCmd = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut );
                 sendPushConstantsCmd->_uniformData = blurConstants;
-                sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._invProjectionMatrix;
+                sendPushConstantsCmd->_fastData.data[0] = cameraSnapshot._projectionMatrix;
 
                 const auto& horizBlur = _ssaoBlurBuffer._rt->getAttachment(RTAttachmentType::COLOUR);
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);

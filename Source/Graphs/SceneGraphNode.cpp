@@ -897,13 +897,11 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
     }
     else
     {
-        // The bounds of a view-attached node are in view space, so a world space ray says nothing about it
-        if (const RenderingComponent* rendering = get<RenderingComponent>(); rendering != nullptr && rendering->viewAttachment().attached())
-        {
-            return !intersections.empty();
-        }
-
-        const BoundsComponent* bounds = get<BoundsComponent>();
+        // The bounds of a view-attached node are in view space, so a world space ray says nothing about it.
+        // Nodes below it can still be in the world.
+        const RenderingComponent* rendering = get<RenderingComponent>();
+        const bool viewAttached = rendering != nullptr && rendering->viewAttachment().attached();
+        const BoundsComponent* bounds = viewAttached ? nullptr : get<BoundsComponent>();
         const bool traverseChildren = bounds == nullptr ||
                                       bounds->getBoundingSphere().intersect(ray, 0.f, range.max).hit;
 

@@ -55,15 +55,10 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texFullDepthMap;
 
 layout(location = 0) out float _ssaoOut;
 
-bool IsViewAttached(in float depth)
-{
-    return projectionMatrix[3][3] == 0.f && IS_VIEW_ATTACHED_DEPTH(depth);
-}
-
 // Attached nodes and the world never occlude each other: they only share the screen, not a space.
 float SceneSampleZ(in float depth, in bool viewAttached)
 {
-    if (IsViewAttached(depth) != viewAttached)
+    if (IsViewAttached(depth, projectionMatrix) != viewAttached)
     {
         return -_zPlanes.y;
     }
@@ -100,7 +95,7 @@ void main(void) {
 #endif
     const float sceneRange = _zPlanes.y - _zPlanes.x;
     const float linDepth01 = ToLinearDepth( sceneDepth, _zPlanes ) / sceneRange;
-    const bool viewAttached = IsViewAttached(sceneDepth);
+    const bool viewAttached = IsViewAttached(sceneDepth, projectionMatrix);
     vec3 fragPos = ViewSpacePos(sceneUV, sceneDepth, invProjectionMatrix);
     if (viewAttached)
     {
@@ -254,7 +249,7 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texSSAO;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormal;
 
-#define invProjectionMatrix PushData0
+#define projectionMatrix PushData0
 
 uniform vec2 _zPlanes;
 uniform vec2 texelSize;
@@ -276,8 +271,13 @@ float TestZ(in float depth) {
     return ToLinearDepth( depth, _zPlanes );
 }
 
-float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, in vec3 center_n, inout float w_total) {
-    const float d = TestZ(texture(texDepthMap, uv).r);
+float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, in bool center_attached, in vec3 center_n, inout float w_total) {
+    const float depth = texture(texDepthMap, uv).r;
+    if (IsViewAttached(depth, projectionMatrix) != center_attached) {
+        return 0.f;
+    }
+
+    const float d = TestZ(depth);
     const float c = texture(texSSAO, uv).r;
     const vec3  n = normalize(unpackNormal(texture(texNormal, uv).rg));
 
@@ -298,7 +298,9 @@ float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, i
 
 void main() {
     const float center_c = texture(texSSAO, VAR._texCoord).r;
-    const float center_d = TestZ(texture(texDepthMap, VAR._texCoord).r);
+    const float center_depth = texture(texDepthMap, VAR._texCoord).r;
+    const float center_d = TestZ(center_depth);
+    const bool  center_attached = IsViewAttached(center_depth, projectionMatrix);
     const vec3  center_n = normalize(unpackNormal(texture(texNormal, VAR._texCoord).rg));
 
     float c_total = center_c;
@@ -312,12 +314,12 @@ void main() {
     
     for (int r = 1; r <= blurKernelSize; ++r)   {
         const vec2 uv = VAR._texCoord + uvOffset * r;
-        c_total += BlurFunction(uv, r, center_c, center_d, center_n, w_total);
+        c_total += BlurFunction(uv, r, center_c, center_d, center_attached, center_n, w_total);
     }
 
     for (int r = 1; r <= blurKernelSize; ++r)   {
         const vec2 uv = VAR._texCoord - uvOffset * r;
-        c_total += BlurFunction(uv, r, center_c, center_d, center_n, w_total);
+        c_total += BlurFunction(uv, r, center_c, center_d, center_attached, center_n, w_total);
     }
 
     _colourOut = c_total / w_total;
@@ -404,6 +406,8 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texSSAONormalsDepth;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texSSAONearest;
 
+#define projectionMatrix PushData0
+
 layout(location = 0) out float _ssaoOut;
 
 void main()
@@ -431,11 +435,16 @@ void main()
     }
 
     const float d0 = texture(texDepthMap, VAR._texCoord).r;
+    const bool viewAttached = IsViewAttached(d0, projectionMatrix);
+    bool sameSpace = true;
     int best_depth_idx = 0;
-    float min_dist = abs(d0 - d[0]);
-    for (int i = 1; i < 4; ++i)
+    float min_dist = 2.f;
+    for (int i = 0; i < 4; ++i)
     {
-        const float dist = abs(d0 - d[i]);
+        // Depths differ by less than 1, so a sample from the pixel's own space always wins
+        const bool matches = IsViewAttached(d[i], projectionMatrix) == viewAttached;
+        const float dist = abs(d0 - d[i]) + (matches ? 0.f : 1.f);
+        sameSpace = sameSpace && matches;
         if (min_dist > dist)
         {
             min_dist = dist;
@@ -448,7 +457,7 @@ void main()
     float dot03 = dot(n[0], n[3]);
 
     float min_dot = min(dot01, min(dot02, dot03));
-    float s = step(0.997f, min_dot);
+    float s = sameSpace ? step(0.997f, min_dot) : 0.f;
 
     _ssaoOut = mix(ao[best_depth_idx], texture(texSSAOLinear, halfUV).r, s);
 }

@@ -72,18 +72,23 @@ std::optional<bool> RenderingComponent::drawStateOverride(const RenderStagePass 
     return _drawStateOverrides.drawStateOverride(stagePass);
 }
 
+void RenderingComponent::invalidateSceneLighting() const
+{
+    _parentSGN->sceneGraph()->invalidateWorldAO();
+    if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
+    {
+        _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
+            _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
+    }
+}
+
 void RenderingComponent::setDrawStateOverride(const RenderStagePass stagePass, const bool state)
 {
     const U64 revision = _drawStateOverrides.coverageRevision();
     _drawStateOverrides.setDrawStateOverride(stagePass, state);
     if (revision != _drawStateOverrides.coverageRevision())
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
-        if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
-        {
-            _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
-                _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
-        }
+        invalidateSceneLighting();
     }
 }
 
@@ -93,12 +98,7 @@ void RenderingComponent::clearDrawStateOverride(const RenderStagePass stagePass)
     _drawStateOverrides.clearDrawStateOverride(stagePass);
     if (revision != _drawStateOverrides.coverageRevision())
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
-        if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
-        {
-            _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
-                _parentSGN->usageContext() == NodeUsageContext::NODE_STATIC);
-        }
+        invalidateSceneLighting();
     }
 }
 
@@ -113,6 +113,7 @@ bool RenderingComponent::worldAOContributor() const
     if (_parentSGN->hasFlag(SceneGraphNode::Flags::LOADING) ||
         !_parentSGN->hasFlag(SceneGraphNode::Flags::ACTIVE) ||
         !renderOptionEnabled(RenderOptions::IS_VISIBLE) ||
+        _viewAttachment.attached() ||
         !IsShadowCaster(type, renderOptionEnabled(RenderOptions::CAST_SHADOWS)))
     {
         return false;

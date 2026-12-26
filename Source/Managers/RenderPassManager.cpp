@@ -650,8 +650,14 @@ const RenderPass& RenderPassManager::getPassForStage(const RenderStage renderSta
     return *_renderPassData[to_base(renderStage)]._pass;
 }
 
-void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+void RenderPassManager::doCustomPass(Camera* const camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
 {
+    ProjectManager* projectManager = _parent.projectManager().get();
+    const PlayerIndex playerPass = projectManager->playerPass();
+    // Compare the cameras, not their poses: the editor can copy a player's pose into its own camera
+    const Camera* ownCamera = projectManager->activeProject()->getActiveScene()->playerCamera( playerPass, true );
+    params._eyePlayer = camera == ownCamera ? playerPass : ViewAttachment::NO_PLAYER;
+
     const RenderStage stage = params._stagePass._stage;
     ViewBatch& batch = _viewBatches[to_base( stage )];
     if ( batch._destination != nullptr )
@@ -686,7 +692,6 @@ void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParam
         return;
     }
 
-    const PlayerIndex playerPass = _parent.projectManager()->playerPass();
     RenderPassExecutor& executor = *_executors[to_base( stage )];
     executor.doCustomPass(playerPass, camera, params, bufferInOut, memCmdInOut);
     const auto source = executor.passData();

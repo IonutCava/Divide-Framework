@@ -116,6 +116,12 @@ namespace Divide
         CHECK_FALSE( IS_VIEW_ATTACHED_DEPTH_FORWARD( worldForward.z / worldForward.w ) );
         CHECK_FALSE( IS_VIEW_ATTACHED_DEPTH_REVERSED( worldReversed.z / worldReversed.w ) );
 
+        // An orthographic view has no reserved range
+        const mat4<F32> perspective = Camera::Perspective<true, false>( 60.f, 1.f, nearPlane, 1000.f );
+        const mat4<F32> orthographic = Camera::Ortho<true, false>( -10.f, 10.f, -10.f, 10.f, nearPlane, 1000.f );
+        CHECK( IsViewAttached( DEPTH_REVERSED ? 0.6f : 0.4f, perspective.m ) );
+        CHECK_FALSE( IsViewAttached( DEPTH_REVERSED ? 0.6f : 0.4f, orthographic.m ) );
+
         F32 previousForward = 0.f;
         F32 previousReversed = 1.f;
         // Well inside the camera's near plane up to far beyond any weapon

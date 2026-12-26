@@ -1211,7 +1211,17 @@ namespace Divide
 
     void RenderingComponent::setViewAttachment( const ViewAttachment& attachment, const bool recursive )
     {
+        const bool wasAttached = _viewAttachment.attached();
         _viewAttachment = attachment;
+
+        if ( wasAttached != attachment.attached() )
+        {
+            invalidateSceneLighting();
+            if ( const TransformComponent* tComp = _parentSGN->get<TransformComponent>(); wasAttached && tComp != nullptr )
+            {
+                _reflectionProbePosition = tComp->getWorldPosition();
+            }
+        }
 
         if ( recursive )
         {

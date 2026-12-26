@@ -2099,14 +2099,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
         _lightDataBinding = lightData;
-        const Scene* activeScene = _parent.parent().projectManager()->activeProject()->getActiveScene();
-        const CameraSnapshot& activeCameraSnapshot = activeScene->playerCamera( playerIdx )->snapshot();
+        const CameraSnapshot& activeCameraSnapshot =
+            _parent.parent().projectManager()->activeProject()->getActiveScene()->playerCamera( playerIdx )->snapshot();
 
-        // An override camera, such as the editor's, is not the player's own view
-        const Camera* ownCamera = activeScene->playerCamera( playerIdx, true );
-        const bool ownEye = ( _stage == RenderStage::DISPLAY || _stage == RenderStage::REFRACTION ) && ownCamera != nullptr &&
-                            ownCamera->snapshot()._eye == camSnapshot._eye && ownCamera->snapshot()._orientation == camSnapshot._orientation;
-        _viewCamera = ownEye && _stage == RenderStage::DISPLAY ? &camSnapshot : nullptr;
+        const bool ownView = params._eyePlayer != ViewAttachment::NO_PLAYER && _stage == RenderStage::DISPLAY;
+        _viewCamera = ownView ? &camSnapshot : nullptr;
         SCOPE_EXIT
         {
             _viewCamera = nullptr;
@@ -2150,14 +2147,8 @@ namespace Divide
             cullParams._rangeCameraEyePos = _stage == RenderStage::NODE_PREVIEW ? camSnapshot._eye : activeCameraSnapshot._eye;
             cullParams._frustum = &frustum;
             cullParams._maxLoD = params._maxLoD;
-            if ( _viewCamera != nullptr )
-            {
-                cullParams._viewPlayer = playerIdx;
-            }
-            if ( ownEye )
-            {
-                cullParams._eyePlayer = playerIdx;
-            }
+            cullParams._viewPlayer = ownView ? params._eyePlayer : ViewAttachment::NO_PLAYER;
+            cullParams._eyePlayer = params._eyePlayer;
 
             U16 cullFlags = params._cullFlags;
             if ( _stage == RenderStage::REFLECTION )

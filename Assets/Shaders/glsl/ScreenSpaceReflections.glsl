@@ -43,6 +43,12 @@ uniform float eyeFadeEnd;
 
 layout(location = 0) out vec4 _colourOut;
 
+// An attached node covers whatever is behind it, however close that is
+float HistoryDistance(in float depth)
+{
+    return IsViewAttached(depth, previousProjectionMatrix) ? 0.f : ViewDistanceFromDepth(depth, previousProjectionMatrix);
+}
+
 bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out vec3 colour, inout float confidence)
 {
     if (previousDepthValid == 0u) {
@@ -52,7 +58,7 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
     const ivec2 size = textureSize(texPreviousDepth, 0);
     const ivec2 texel = clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1);
     const float previousDepth = texelFetch(texPreviousDepth, texel, 0).r;
-    if (IS_SKY_DEPTH(previousDepth)) {
+    if (IS_SKY_DEPTH(previousDepth) || IsViewAttached(previousDepth, previousProjectionMatrix)) {
         return false;
     }
 
@@ -70,12 +76,11 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
         // Use the exact texel that passed the depth test. Even there, MSAA can resolve a background
         // depth with a mix of background and foreground colour, so check for a nearer silhouette.
         const vec3 hitColour = texelFetch(texScreen, texel, 0).rgb;
-        const vec4 neighbourDepths = vec4(
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(-1, 0)).r,
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2( 1, 0)).r,
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0, -1)).r,
-            textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0,  1)).r);
-        const vec4 distances = ViewDistanceFromDepth(neighbourDepths, previousProjectionMatrix);
+        const vec4 distances = vec4(
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(-1, 0)).r),
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2( 1, 0)).r),
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0, -1)).r),
+            HistoryDistance(textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0,  1)).r));
         const float foregroundGap = getSSRForegroundGap(storedViewDepth, distances, texel, size);
         confidence *= getSSRHistoryConfidence(Luminance(hitColour), Luminance(colour), lod, foregroundGap / depthTolerance);
     }
@@ -83,11 +88,6 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
 }
 
 #define DistanceSquared(A, B) dot((A-B),(A-B))
-
-bool IsViewAttached(in float depth)
-{
-    return projectionMatrix[3][3] == 0.f && IS_VIEW_ATTACHED_DEPTH(depth);
-}
 
 // pqk holds the ray's pixel position (possibly permuted), its homogeneous camera-space z and 1/w.
 // The relative bias keeps depth precision from putting a ray that skims its own surface behind it.
@@ -97,7 +97,7 @@ bool IsBehindScene(in vec4 pqk, in bool permute, out float sceneZ)
     const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
     const float sceneDepth = textureLod(texDepth, uv, 0.f).r;
     sceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-    return !IS_SKY_DEPTH(sceneDepth) && !IsViewAttached(sceneDepth) && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
+    return !IS_SKY_DEPTH(sceneDepth) && !IsViewAttached(sceneDepth, projectionMatrix) && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
 }
 
 float PixelWorldSize(in float viewDistance)
@@ -322,7 +322,7 @@ void main() {
     {
         const float depth = textureLod(texDepth, VAR._texCoord, 0.f).r;
         // View-attached nodes, such as a first-person weapon, reflect the environment probes only
-        if (!IS_SKY_DEPTH(depth) && !IsViewAttached(depth)) {
+        if (!IS_SKY_DEPTH(depth) && !IsViewAttached(depth, projectionMatrix)) {
             const vec3 dataIn = textureLod(texNormal, VAR._texCoord, 0.f).rgb;
             const float roughness = dataIn.b;
             // The material pass gives the hit no weight on a rough surface, so its ray is not worth marching.
