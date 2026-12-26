@@ -386,7 +386,6 @@ namespace Divide
     bool Material::load( PlatformContext& context )
     {
         _context = &context.gfx();
-        properties().receivesShadows( context.config().rendering.shadowMapping.enabled );
 
         return CachedResource::load( context );
     }
