@@ -20,6 +20,7 @@ namespace Divide
             Handle<Texture> _texture{ INVALID_HANDLE<Texture> };
             Handle<Texture> _replaced{ INVALID_HANDLE<Texture> }; ///< What the slot held when the file was chosen
             TextureSlot _slot{ TextureSlot::COUNT };
+            bool _wasInCache{ false }; ///< Somebody else started loading the texture
         };
 
         /// Asks for the file. The image's textures are not used

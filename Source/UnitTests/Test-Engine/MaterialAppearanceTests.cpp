@@ -279,6 +279,7 @@ namespace Divide
         const XML::Document savedEmptied = SavedMaterial( *emptied );
         const XML::Document savedNeverSet = SavedMaterial( *neverSet );
         const Handle<Texture> image = withImage->getTexture( SLOT );
+        CHECK_FALSE( savedWithImage.toString( XML::Indent::TAB ).contains( '\\' ) );
 
         // The model or the scene's code sets the image again before the file is read
         const auto reloaded = newMaterial( "images-reloaded", true );

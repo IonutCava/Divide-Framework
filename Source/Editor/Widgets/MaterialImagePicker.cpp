@@ -50,10 +50,12 @@ namespace Divide
             return error;
         }
 
-        void Release( Handle<Texture> texture )
+        void Release( const MaterialImagePicker::Image& image )
         {
-            // A texture that fails to load leaves the cache, unless it was asked for twice
-            if ( ResourceCache::Inspect( texture )._state != ResourceState::RES_UNKNOWN )
+            Handle<Texture> texture = image._texture;
+            const ResourceState state = ResourceCache::Inspect( texture )._state;
+            // The cache lets go of a failed texture itself, but only for whoever started the load
+            if ( state == ResourceState::RES_LOADED || ( image._wasInCache && state != ResourceState::RES_UNKNOWN ) )
             {
                 DestroyResource( texture );
             }
@@ -99,7 +101,7 @@ namespace Divide
         descriptor.waitForReady( false );
         Image image = target;
         image._replaced = Get( target._material )->getTexture( target._slot );
-        image._texture = CreateResource( descriptor, _openLoads );
+        image._texture = CreateResource( descriptor, image._wasInCache, _openLoads );
         if ( image._texture == INVALID_HANDLE<Texture> )
         {
             _problem = LOAD_PROBLEM;
@@ -133,7 +135,7 @@ namespace Divide
         {
             return image;
         }
-        Release( image._texture );
+        Release( image );
         _problem = LOAD_PROBLEM;
         return std::nullopt;
     }
@@ -163,7 +165,7 @@ namespace Divide
                 PlatformContextIdleCall();
                 std::this_thread::yield();
             }
-            Release( image._texture );
+            Release( image );
         }
         _loading.clear();
         _dialogTarget = {};
