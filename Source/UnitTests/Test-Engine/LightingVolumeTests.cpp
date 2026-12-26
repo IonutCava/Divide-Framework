@@ -132,4 +132,21 @@ TEST_CASE( "A lighting volume keeps the authored spacing while its probes fit", 
     CHECK( atrium._spacing == 1.5f );
     CHECK( LightingVolumeLayout::Create( { 46.f, 23.f, 24.f }, 0.5f, 2.f )._spacing > 0.5f );
 }
+
+TEST_CASE( "A broken node scale still gives a lighting volume a grid", "[lighting-volume]" )
+{
+    constexpr F32 INF = std::numeric_limits<F32>::infinity();
+    constexpr F32 NOT_A_NUMBER = std::numeric_limits<F32>::quiet_NaN();
+    const F32 broken = GENERATE_COPY( INF, NOT_A_NUMBER, std::numeric_limits<F32>::max() );
+    CAPTURE( broken );
+    for ( const LightingVolumeLayout& layout : { LightingVolumeLayout::Create( { broken, 5.f, 10.f }, 1.5f, 2.f ),
+                                                 LightingVolumeLayout::Create( float3( broken ), 1.5f, 2.f ),
+                                                 LightingVolumeLayout::Create( { 10.f, 5.f, 10.f }, broken, 2.f ),
+                                                 LightingVolumeLayout::Create( { 10.f, 5.f, 10.f }, 1.5f, broken ) } )
+    {
+        CHECK( std::isfinite( layout._spacing ) );
+        CHECK( layout.probeCount() > 0u );
+        CHECK( layout.probeCount() <= Config::LightingVolumes::MAX_PROBES_PER_VOLUME );
+    }
+}
 }
