@@ -243,7 +243,7 @@ namespace Divide
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             GLStateTracker& stateTracker = GL_API::GetStateTracker();
-            const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
+            const PixelAlignment previousPackAlignment = stateTracker.packAlignment();
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
             const ImageReadbackData data = texture->readData( 0u, {} );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
@@ -1803,10 +1803,8 @@ namespace Divide
                 const GFX::ComputeMipMapsCommand* crtCmd = cmd->As<GFX::ComputeMipMapsCommand>();
 
                 ResourcePtr<Texture> tex = Get(crtCmd->_texture);
-                const U16 texLayers = IsCubeTexture( tex->descriptor()._texType ) ? tex->depth() * 6u : tex->depth();
-                const U16 layerCount = crtCmd->_layerRange._count == ALL_LAYERS ? texLayers : crtCmd->_layerRange._count;
 
-                if ( crtCmd->_layerRange._offset == 0 && layerCount >= texLayers )
+                if ( Texture::CoversAllLayers( tex->layerCount(), crtCmd->_layerRange ) )
                 {
                     PROFILE_SCOPE( "GL: In-place computation - Full", Profiler::Category::Graphics );
                     gl46core::glGenerateTextureMipmap( static_cast<glTexture*>(tex)->textureHandle() );
