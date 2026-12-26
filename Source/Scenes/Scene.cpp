@@ -97,6 +97,23 @@ namespace Divide
                 ForEachSimulationNode( *children._data[i], func );
             }
         }
+
+        /// Also clears everything below the node, except for the kept nodes and what is below those
+        void ClearSelectionFlags( SceneGraphNode& node, const Selections& kept )
+        {
+            node.clearFlag( SceneGraphNode::Flags::HOVERED, false );
+            node.clearFlag( SceneGraphNode::Flags::SELECTED, false );
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex>               r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                if ( !kept.contains( children._data[i]->getGUID() ) )
+                {
+                    ClearSelectionFlags( *children._data[i], kept );
+                }
+            }
+        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -2857,15 +2874,19 @@ namespace Divide
 
         for ( U8 i = 0; i < selectionCount; ++i )
         {
-            SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
-            if ( node != nullptr && (!node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) || resetIfLocked) )
-            {
-                node->clearFlag( SceneGraphNode::Flags::HOVERED, true );
-                node->clearFlag( SceneGraphNode::Flags::SELECTED, true );
-            }
-            else if ( node != nullptr )
+            const SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
+            if ( node != nullptr && node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) && !resetIfLocked )
             {
                 tempSelections._selections[tempSelections._selectionCount++] = node->getGUID();
+            }
+        }
+
+        for ( U8 i = 0u; i < selectionCount; ++i )
+        {
+            SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
+            if ( node != nullptr && !tempSelections.contains( node->getGUID() ) )
+            {
+                ClearSelectionFlags( *node, tempSelections );
             }
         }
 
