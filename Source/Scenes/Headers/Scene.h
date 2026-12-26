@@ -295,6 +295,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
         /// See Sun::Darkness. Always 0 without a sky.
         [[nodiscard]] F32        getDarkness() const noexcept;
+        /// See Sun::Dusk. Always 0 without a sky.
+        [[nodiscard]] F32        getDusk() const noexcept;
         /// See Sun::HazeDarkness. Always 0 without a sky.
         [[nodiscard]] F32        getHazeDarkness() const noexcept;
         /// The intensity of the sun's light, or at night the moon's, as the light pool resolves it: 0 without a sun or with the light off

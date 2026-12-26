@@ -10,7 +10,7 @@ A scene's sun fades out at the horizon, which left nights with sky light and lam
 
 ## Decision
 
-The [scene](../../Source/Scenes/Scene.cpp) turns its one directional light into the moon's while the sun is below the horizon. The moon stands opposite the sun, where the [sky](../../Assets/Shaders/glsl/sky.glsl) draws it. [Both fades](../../Source/Environment/Sky/Sun.cpp) reach zero at the horizon, so the light turns round while it is dark. The sky light carries the scene across that moment.
+The [scene](../../Source/Scenes/Scene.cpp) turns its one directional light into the moon's while the sun is below the horizon. The moon stands opposite the sun, where the [sky](../../Assets/Shaders/glsl/sky.glsl) draws it. [Both fades](../../Source/Environment/Sky/Sun.cpp) reach zero at the horizon, so the light turns round while it is dark. The sky light carries the scene across that moment. Terrain and grass normally take only a small share of it, so [their share](../../Assets/Shaders/glsl/common/groundLighting.cmn) grows as the flat ambient light fades and falls again as the moon rises. It falls in a scene without moonlight too, whose nights stay dark.
 
 Strength and tint belong to the [sky node](../../Source/Environment/Sky/Headers/Sky.h). The strength is a share of the sun light's intensity. The tint is multiplied by the moon's own colour, so a scene that hides its moon gets no moonlight. Every other scene with a sun and a sky gets a faint moonlight by default.
 

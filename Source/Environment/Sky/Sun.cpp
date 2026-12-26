@@ -333,6 +333,11 @@ F32 Sun::AmbientShare( const Angle::RADIANS_F altitude, const float3& travelDire
     return SQUARED( HeightShare( altitude, travelDirection, Config::DayNight::AMBIENT_FADE_START_DEGREES ) );
 }
 
+F32 Sun::Dusk( const Angle::RADIANS_F altitude, const float3& travelDirection ) noexcept
+{
+    return 1.f - std::max( AmbientShare( altitude, travelDirection ), MoonlightVisibility( altitude, travelDirection ) );
+}
+
 F32 Sun::Darkness( const Angle::RADIANS_F altitude ) noexcept
 {
     return SKY_NIGHT_WEIGHT( std::sin( altitude.value ) );
