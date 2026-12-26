@@ -32,6 +32,9 @@ uniform vec2 dvd_grassRootFade;
 
 // How much of the wind and the view lean each billboard layer follows, four layers per vector. Stiff plants follow less.
 uniform vec4 dvd_grassLayerBend[GRASS_LAYER_BEND_VECTORS];
+// Height of each billboard layer's cards as a multiple of what the clump's scale gives them, packed like the bends.
+// The clump's scale still sets the width.
+uniform vec4 dvd_grassLayerHeight[GRASS_LAYER_BEND_VECTORS];
 
 // Feature sizes in metres of the two noise octaves that pick lush and dry patches
 #define GRASS_PATCH_SIZE_LARGE 23.f
@@ -175,9 +178,10 @@ void main() {
     const float cardFraction = VAR._texCoord.t;
     const bool animate = GRASS_LOD_BENDS(VAR._LoDLevel) && cardFraction > 0.f;
 
-    dvd_Vertex.y *= heightStretch;
+    dvd_Vertex.y *= heightStretch * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
     dvd_Vertex.xyz *= scale;
-    dvd_Vertex.y -= (1.f - scale) * 0.25f;
+    // Small clumps sink a little. Large ones stay rooted instead of rising off the ground.
+    dvd_Vertex.y -= max(1.f - scale, 0.f) * scale * 0.25f;
     dvd_Vertex.xyz = QuaternionRotate(data.orientationQuad, dvd_Vertex.xyz);
     VAR._vertexW = dvd_Vertex + vec4(data.positionAndScale.xyz, 0.0f);
 
@@ -254,10 +258,14 @@ layout(location = ATTRIB_FREE_START + 3) flat in vec3  _groundBlend;
 #include "grassSurface.frag"
 
 #if !defined(PRE_PASS)
-// Thin blades transmit sunlight, which the surface BRDF of a single-sided card cannot produce
+// Thin blades transmit sunlight, which the surface BRDF of a single-sided card cannot produce.
+// A layer's sheen is added here too, so it shares the transmission's shadow lookup.
 vec3 grassTransmission(in vec3 diffuseColour, in vec3 viewVec, in bool receivesShadows, in vec4 positionDx, in vec4 positionDy)
 {
     vec3 transmitted = vec3(0.f);
+#if defined(GRASS_SHEEN_LAYERS)
+    vec3 sheen = vec3(0.f);
+#endif //GRASS_SHEEN_LAYERS
     for (uint lightIdx = 0u; lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx)
     {
         const Light light = dvd_LightSource[lightIdx];
@@ -268,8 +276,15 @@ vec3 grassTransmission(in vec3 diffuseColour, in vec3 viewVec, in bool receivesS
         const float forward = pow(Saturate(dot(-viewVec, lightVec)), GRASS_TRANSMISSION_FORWARD_POWER);
         const float transmission = GRASS_TRANSMISSION_DIFFUSE + GRASS_TRANSMISSION_FORWARD * forward;
         transmitted += light._colour.rgb * (transmission * shadowMultiplier);
+#if defined(GRASS_SHEEN_LAYERS)
+        sheen += light._colour.rgb * grassSheenLight(viewVec, lightVec) * shadowMultiplier;
+#endif //GRASS_SHEEN_LAYERS
     }
+#if defined(GRASS_SHEEN_LAYERS)
+    return diffuseColour * transmitted / M_PI + sheen;
+#else //GRASS_SHEEN_LAYERS
     return diffuseColour * transmitted / M_PI;
+#endif //GRASS_SHEEN_LAYERS
 }
 #endif //!PRE_PASS
 
@@ -316,6 +331,9 @@ void main (void){
 #endif //DEBUG_LODS
 
     const vec3 normalWV = grassNormalWV(VAR._texCoord);
+#if defined(GRASS_SHEEN_LAYERS) && !defined(PRE_PASS)
+    albedo.rgb *= prepareGrassSheen(VAR._texCoord, albedo.rgb, normalWV, normalDerivativesSq);
+#endif //GRASS_SHEEN_LAYERS && !PRE_PASS
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);

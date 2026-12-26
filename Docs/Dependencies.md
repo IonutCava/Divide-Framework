@@ -77,19 +77,23 @@ threads changed them.
 
 ## Grass card textures
 
-- `Assets/MiscImages/grass_meadow_{dense,tall,short,mixed}.png` are composed from the
+- `Assets/MiscImages/grass_knee_{dense,tall,short,mixed}.png` are composed from the
   [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) blade atlas by Rico Cilliers (Poly Haven,
-  [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. Blades were cut out,
-  narrowed, tinted, arranged into 2:1 clumps and darkened towards the root, and their colour was spread
-  into transparent texels.
-- `Assets/MiscImages/grass_meadow_*_normal.png` and `grass_meadow_*_orm.png` place the same blades from that
+  [CC0](https://polyhaven.com/license)): its 1k diffuse, dry diffuse and alpha maps. The cards are for knee-height
+  grass, drawn three to three and a half times as wide as they are high. Blades were cut out, tinted and arranged
+  into clumps of 275 to 560 on a canvas of each card's drawn shape, 512 texels high. Blade tips follow an uneven
+  skyline that falls towards the card's ends. Each canvas was narrowed to 1024x512 with alpha-weighted colour, and
+  alpha was scaled so as many texels pass the alpha test as before. The blades were then darkened towards the root
+  and to two thirds of their brightness in linear light, and their colour was spread into transparent texels.
+- `Assets/MiscImages/grass_knee_*_normal.png` and `grass_knee_*_orm.png` place the same blades from that
   atlas's 1k OpenGL normal, roughness and ambient occlusion maps. The normals follow each blade's mirror and
   lean. The packed maps hold occlusion in red, roughness in green and no metalness in blue.
 - `Assets/MiscImages/meadow_clutter_{yellow,pale,weeds,dry}.png` and their `_normal.png` and `_orm.png` maps are
-  composed the same way from the 1k diffuse, alpha or opacity, OpenGL normal, roughness and ambient occlusion maps
-  of these Poly Haven atlases, all [CC0](https://polyhaven.com/license). Shrub Sorrel 01 ships no occlusion map, so
+  composed the same way, each on a canvas of its own drawn shape (2.4 to 3.6 times as wide as high), from the 1k
+  diffuse, alpha or opacity, OpenGL normal, roughness and ambient occlusion maps of these Poly Haven atlases, all
+  [CC0](https://polyhaven.com/license). Shrub Sorrel 01 ships no occlusion map, so
   its pieces use full occlusion. Flower heads were desaturated and lightened, leaves tinted, the dead leaves and
-  blades browned, and the stalks drawn in.
+  blades browned, and the stalks drawn in. The grass blades in them are darkened as on the grass cards.
 
   | Card | Atlas | Authors | Pieces used |
   |---|---|---|---|

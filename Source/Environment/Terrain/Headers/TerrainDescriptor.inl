@@ -65,7 +65,16 @@ namespace Divide
                                 clutter._share,
                                 clutter._scale,
                                 clutter._bend,
-                                clutter._patchSize );
+                                clutter._heightScale,
+                                clutter._patchSize,
+                                clutter._sheen._strength,
+                                clutter._sheen._roughness,
+                                clutter._sheen._tint );
+        }
+
+        for ( const GrassLayerSheen& sheen : descriptor._grassSheen )
+        {
+            Util::Hash_combine( hash, sheen._strength, sheen._roughness, sheen._tint );
         }
 
         Util::Hash_combine( hash,

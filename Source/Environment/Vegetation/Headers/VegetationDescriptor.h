@@ -63,11 +63,39 @@ struct GrassClutterCard
     F32 _scale = 1.f;
     /// How much of the wind sway and the view lean the card follows, in [0, 1]
     F32 _bend = 1.f;
+    /// The card's height as a multiple of what its scale gives it. Its width follows the scale alone.
+    F32 _heightScale = 1.f;
     /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
     F32 _patchSize = 0.f;
     /// The card's layer in the billboard texture arrays
     U8 _layer = 0u;
 };
+
+/// Cell hashes in [0, 1], smoothly interpolated, with one feature per unit of p. The hashes are integers, so the noise
+/// stays put at large world coordinates. Each salt gives a field of its own. Cached placements hold the result: bump
+/// GRASS_CACHE_VERSION when the noise changes.
+[[nodiscard]] inline F32 VegetationValueNoise( const float2 p, const U32 salt ) noexcept
+{
+    const auto hashCell = [salt]( const I32 x, const I32 z ) noexcept
+    {
+        // Cells west and south of the origin wrap around on purpose: the hash only needs distinct bits per cell
+        const U32 hx = (static_cast<U32>( x ) + salt * 7919u) * 1597334673u;
+        const U32 hz = static_cast<U32>( z ) * 3812015801u;
+        return to_F32( ((hx ^ hz) * 1597334673u) >> 8u ) / 16777215.f;
+    };
+
+    const F32 cellX = std::floor( p.x );
+    const F32 cellZ = std::floor( p.y );
+    const F32 fx = p.x - cellX;
+    const F32 fz = p.y - cellZ;
+    const F32 ux = fx * fx * (3.f - 2.f * fx);
+    const F32 uz = fz * fz * (3.f - 2.f * fz);
+    const I32 x = to_I32( cellX );
+    const I32 z = to_I32( cellZ );
+    return Lerp( Lerp( hashCell( x, z ), hashCell( x + 1, z ), ux ),
+                 Lerp( hashCell( x, z + 1 ), hashCell( x + 1, z + 1 ), ux ),
+                 uz );
+}
 
 /// How much of its share a clutter card keeps at a world position, in [0, 1]: one at the heart of a patch and zero
 /// between patches, with one patch or gap per patchSize metres. Cards differ in where their patches fall. A patch
@@ -79,29 +107,9 @@ struct GrassClutterCard
         return 1.f;
     }
 
-    // Integer hash of a lattice cell in [0, 1], so the patches stay put at large world coordinates
-    const auto hashCell = [cardIndex]( const I32 x, const I32 z ) noexcept
-    {
-        // Cells west and south of the origin wrap around on purpose: the hash only needs distinct bits per cell
-        const U32 hx = (static_cast<U32>( x ) + to_U32( cardIndex ) * 7919u) * 1597334673u;
-        const U32 hz = static_cast<U32>( z ) * 3812015801u;
-        return to_F32( ((hx ^ hz) * 1597334673u) >> 8u ) / 16777215.f;
-    };
-
-    const float2 p = positionXZ / patchSize;
-    const F32 cellX = std::floor( p.x );
-    const F32 cellZ = std::floor( p.y );
-    const F32 fx = p.x - cellX;
-    const F32 fz = p.y - cellZ;
-    const F32 ux = fx * fx * (3.f - 2.f * fx);
-    const F32 uz = fz * fz * (3.f - 2.f * fz);
-    const I32 x = to_I32( cellX );
-    const I32 z = to_I32( cellZ );
-    const F32 noise = Lerp( Lerp( hashCell( x, z ), hashCell( x + 1, z ), ux ),
-                            Lerp( hashCell( x, z + 1 ), hashCell( x + 1, z + 1 ), ux ),
-                            uz );
+    const F32 noise = VegetationValueNoise( positionXZ / patchSize, to_U32( cardIndex ) );
     // The upper part of the noise becomes patches, so most of the ground between them stays plain grass.
-    // Cached placements hold the result: bump GRASS_CACHE_VERSION when the noise or these bounds change.
+    // Cached placements hold the result: bump GRASS_CACHE_VERSION when these bounds change.
     constexpr F32 PATCH_EDGE = 0.6f;
     constexpr F32 PATCH_CORE = 0.85f;
     const F32 t = std::clamp( (noise - PATCH_EDGE) / (PATCH_CORE - PATCH_EDGE), 0.f, 1.f );
@@ -135,6 +143,27 @@ struct GrassClutterCard
     return std::min( rolledLayer, to_U8( cards.front()._layer - 1u ) );
 }
 
+/// The sheen of every billboard layer, by its layer in the billboard texture arrays
+using GrassLayerSheens = std::array<GrassLayerSheen, MAX_GRASS_BILLBOARD_LAYERS>;
+
+/// True when any layer has a sheen. The grass shaders compile the sheen out otherwise.
+[[nodiscard]] inline bool GrassSheenEnabled( const GrassLayerSheens& sheens ) noexcept
+{
+    return std::ranges::any_of( sheens, []( const GrassLayerSheen& sheen ) noexcept { return sheen._strength > 0.f; } );
+}
+
+/// The sheen of every billboard layer as grass.glsl reads it: x = strength, y = roughness, z = tint.
+using GrassLayerSheenData = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS>;
+[[nodiscard]] inline GrassLayerSheenData BuildGrassLayerSheenData( const GrassLayerSheens& sheens ) noexcept
+{
+    GrassLayerSheenData data{};
+    for ( size_t i = 0u; i < sheens.size(); ++i )
+    {
+        data[i].set( sheens[i]._strength, sheens[i]._roughness, sheens[i]._tint, 0.f );
+    }
+    return data;
+}
+
 /// How much of the wind sway and the view lean each billboard layer follows, four layers per vector with a layer at
 /// [layer / 4][layer % 4]. Grass billboards follow all of it and each clutter card follows its own bend.
 using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
@@ -152,6 +181,38 @@ using GrassLayerBends = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
         bends[card._layer / 4u][card._layer % 4u] = card._bend;
     }
     return bends;
+}
+
+/// The height of each billboard layer's cards as a multiple of what the clump's scale gives them, packed like
+/// GrassLayerBends. The clump's scale still sets the width, so a height scale below one draws lower, wider grass.
+/// Grass billboards hold the first layers, with their height scales given by layer, and each clutter card brings its own.
+using GrassLayerHeights = std::array<float4, MAX_GRASS_BILLBOARD_LAYERS / 4u>;
+[[nodiscard]] inline GrassLayerHeights BuildGrassLayerHeights( const float4& billboardHeightScales, const std::span<const GrassClutterCard> cards ) noexcept
+{
+    GrassLayerHeights heights{};
+    for ( float4& layerHeight : heights )
+    {
+        layerHeight.set( 1.f );
+    }
+    heights[0] = billboardHeightScales;
+    for ( const GrassClutterCard& card : cards )
+    {
+        DIVIDE_ASSERT( card._layer < MAX_GRASS_BILLBOARD_LAYERS );
+        heights[card._layer / 4u][card._layer % 4u] = card._heightScale;
+    }
+    return heights;
+}
+
+/// The tallest any layer's cards stand as a multiple of their clump's scale, and never less than one: what the
+/// grass's bounds must grow by to hold cards drawn taller than their scale.
+[[nodiscard]] inline F32 GrassLayerHeightReach( const GrassLayerHeights& heights ) noexcept
+{
+    F32 reach = 1.f;
+    for ( const float4& layerHeight : heights )
+    {
+        reach = std::max( { reach, layerHeight.x, layerHeight.y, layerHeight.z, layerHeight.w } );
+    }
+    return reach;
 }
 
 struct GrassCameraPushSettings
@@ -201,6 +262,32 @@ struct GrassGroundBlendSettings
     F32 _tintEnd = 0.95f;
 };
 
+/// Where grass clumps stand and how they differ from one another, per terrain. The defaults keep every clump on its
+/// pattern point, at the scale of its billboard and upright on the ground. Config::Vegetation holds the bounds.
+struct GrassPlacementSettings
+{
+    /// Furthest a clump moves from its pattern point along each ground axis, in metres
+    F32 _jitter = 0.f;
+    /// Size in metres of the patches of taller grass
+    F32 _patchSize = 8.f;
+    /// How much taller than its billboard's scale a patch grows, as a share of that scale
+    F32 _patchVariation = 0.f;
+    /// How much a clump differs from its patch, as a share of its scale
+    F32 _clumpVariation = 0.f;
+    /// Furthest a clump leans off the ground's normal, in degrees, each in a direction of its own
+    F32 _leanDegrees = 0.f;
+    /// How many pattern points the grass gets for each one of the default pattern, over the same ground
+    F32 _density = 1.f;
+};
+
+/// Reads the `<grassPlacement>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults
+/// and values out of range are clamped and logged against source.
+[[nodiscard]] GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNode, std::string_view source );
+
+/// Reads the `placementSeed` attribute of a terrain descriptor's `<vegetation>` node: the whole number, up to
+/// Config::Vegetation::MAX_PLACEMENT_SEED, that picks the terrain's layout of grass and trees. Zero when absent.
+[[nodiscard]] U32 ReadVegetationPlacementSeed( const XML::Node& vegetationNode, std::string_view source );
+
 /// Reads the `<groundBlend>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults and
 /// values out of range are clamped and logged against source.
 [[nodiscard]] GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetationNode, std::string_view source );
@@ -222,14 +309,23 @@ struct PropertyDescriptor<Vegetation>
     /// Per-layer packed occlusion (R), roughness (G) and metalness (B) maps for the billboard cards, or empty
     string billboardORMArray = "";
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
+    /// Scale of the grass billboard each of the first billboard layers draws, by layer
     float4 grassScales = VECTOR4_UNIT;
+    /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
+    float4 grassLeans = VECTOR4_UNIT;
+    /// Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
+    float4 grassHeightScales = VECTOR4_UNIT;
+    GrassLayerSheens grassSheen{};
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
     GrassGroundBlendSettings grassGroundBlend{};
+    GrassPlacementSettings grassPlacement{};
     float4 treeScales = VECTOR4_UNIT;
     float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;
     U32 chunkSize = 0u;
+    /// Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
+    U32 placementSeed = 0u;
 };
 
 using VegetationDescriptor = PropertyDescriptor<Vegetation>;

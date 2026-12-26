@@ -3,6 +3,7 @@
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
+#include "Environment/Vegetation/Headers/VegetationPlacement.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
@@ -728,6 +729,7 @@ namespace Divide
                 child.setAttribute( "share", 0.01f * to_F32( i + 1u ) );
                 child.setAttribute( "scale", 0.5f );
                 child.setAttribute( "bend", 0.25f );
+                child.setAttribute( "heightScale", 0.6f );
                 child.setAttribute( "patchSize", 12.f );
                 child.setAttribute( "normal", "n.png" );
                 child.setAttribute( "orm", "orm.png" );
@@ -742,6 +744,7 @@ namespace Divide
                 CHECK( clutter[i]._share == Catch::Approx( 0.01f * to_F32( i + 1u ) ) );
                 CHECK( clutter[i]._scale == Catch::Approx( 0.5f ) );
                 CHECK( clutter[i]._bend == Catch::Approx( 0.25f ) );
+                CHECK( clutter[i]._heightScale == Catch::Approx( 0.6f ) );
                 CHECK( clutter[i]._patchSize == Catch::Approx( 12.f ) );
             }
         }
@@ -776,6 +779,22 @@ namespace Divide
             CHECK( clutter[0]._patchSize == 0.f );
         }
 
+        SECTION( "A card reads its own sheen and has none without one" )
+        {
+            XML::Document node;
+            addClutter( node.root(), "plain.png" );
+            const XML::Node shiny = addClutter( node.root(), "shiny.png" );
+            shiny.setAttribute( "sheen", 0.4f );
+            shiny.setAttribute( "sheenRoughness", 0.7f );
+            shiny.setAttribute( "sheenTint", 0.2f );
+            REQUIRE( ParseGrassClutter( node.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._sheen._strength == 0.f );
+            CHECK( clutter[1]._sheen._strength == Catch::Approx( 0.4f ) );
+            CHECK( clutter[1]._sheen._roughness == Catch::Approx( 0.7f ) );
+            CHECK( clutter[1]._sheen._tint == Catch::Approx( 0.2f ) );
+        }
+
         SECTION( "Shares that add up to more than every placement are scaled down together" )
         {
             XML::Document node;
@@ -785,6 +804,110 @@ namespace Divide
             REQUIRE( clutter.size() == 2u );
             CHECK( clutter[0]._share == Catch::Approx( 0.75f ) );
             CHECK( clutter[1]._share == Catch::Approx( 0.25f ) );
+        }
+    }
+
+    TEST_CASE( "Grass layers have no sheen unless the descriptor gives them one", "[terrain][vegetation]" )
+    {
+        SECTION( "A layer without sheen attributes is off" )
+        {
+            XML::Document node;
+            const GrassLayerSheen sheen = ReadGrassLayerSheen( node.root().appendChild( "grassBillboard1" ), "test" );
+            CHECK( sheen._strength == 0.f );
+            CHECK( sheen._roughness >= GrassLayerSheen::MIN_ROUGHNESS );
+            CHECK( sheen._roughness <= 1.f );
+            CHECK_FALSE( GrassSheenEnabled( GrassLayerSheens{} ) );
+        }
+
+        SECTION( "Out-of-range sheen tuning is clamped" )
+        {
+            XML::Document node;
+            const XML::Node layer = node.root().appendChild( "grassBillboard1" );
+            layer.setAttribute( "sheen", 3.f );
+            layer.setAttribute( "sheenRoughness", 0.f );
+            layer.setAttribute( "sheenTint", -1.f );
+            const GrassLayerSheen sheen = ReadGrassLayerSheen( layer, "test" );
+            CHECK( sheen._strength == 1.f );
+            CHECK( sheen._roughness == Catch::Approx( GrassLayerSheen::MIN_ROUGHNESS ) );
+            CHECK( sheen._tint == 0.f );
+        }
+
+        SECTION( "Each sheen follows its billboard or card to its layer in the arrays" )
+        {
+            TerrainDescriptor descriptor;
+            Init( descriptor, "GrassSheenLayers" );
+            // Billboards 2 and 3 are not named, so billboard 4 draws from layer 1 and the card from layer 2
+            AddVariable( descriptor, "grassBillboard1", "a.png" );
+            AddVariable( descriptor, "grassBillboard4", "d.png" );
+            descriptor._grassSheen[1]._strength = 0.9f;
+            descriptor._grassSheen[3] = GrassLayerSheen{ ._strength = 0.5f, ._roughness = 0.8f, ._tint = 0.1f };
+            descriptor._grassClutter.push_back( GrassClutterEntry{ ._albedo = "f.png", ._sheen = GrassLayerSheen{ ._strength = 0.25f } } );
+
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._sheen[0]._strength == 0.f );
+            CHECK( lists._sheen[1]._strength == 0.5f );
+            CHECK( lists._sheen[1]._roughness == 0.8f );
+            CHECK( lists._sheen[2]._strength == 0.25f );
+            CHECK( lists._sheen[3]._strength == 0.f );
+            CHECK( GrassSheenEnabled( lists._sheen ) );
+
+            const GrassLayerSheenData data = BuildGrassLayerSheenData( lists._sheen );
+            CHECK( data[1] == float4{ 0.5f, 0.8f, 0.1f, 0.f } );
+            CHECK( data[0].x == 0.f );
+        }
+
+        SECTION( "Without clutter the layers past the last billboard take its sheen, as they draw it" )
+        {
+            TerrainDescriptor descriptor;
+            Init( descriptor, "GrassSheenSkippedSlots" );
+            AddVariable( descriptor, "grassBillboard1", "a.png" );
+            AddVariable( descriptor, "grassBillboard4", "d.png" );
+            // Slot 2 names no billboard, so its sheen belongs to no layer
+            descriptor._grassSheen[1] = GrassLayerSheen{ ._strength = 0.9f };
+            descriptor._grassSheen[3] = GrassLayerSheen{ ._strength = 0.5f };
+
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            CHECK( lists._sheen[0]._strength == 0.f );
+            CHECK( lists._sheen[1]._strength == 0.5f );
+            CHECK( lists._sheen[2]._strength == 0.5f );
+            CHECK( lists._sheen[3]._strength == 0.5f );
+            CHECK( lists._sheen[4]._strength == 0.f );
+        }
+    }
+
+    TEST_CASE( "Only settings that place grass rename its placement caches", "[vegetation]" )
+    {
+        VegetationDescriptor descriptor{};
+        descriptor.grassClutter.push_back( GrassClutterCard{ ._share = 0.2f, ._scale = 0.7f, ._patchSize = 9.f, ._layer = 4u } );
+        const U64 placed = VegetationGrassPlacementHash( descriptor );
+
+        SECTION( "How a placed clump is drawn keeps the caches" )
+        {
+            VegetationDescriptor shaded = descriptor;
+            shaded.grassSheen[0] = GrassLayerSheen{ ._strength = 0.4f, ._roughness = 0.5f, ._tint = 1.f };
+            shaded.grassSheen[4]._strength = 0.2f;
+            shaded.grassHeightScales.set( 0.6f );
+            shaded.grassClutter[0]._heightScale = 0.5f;
+            shaded.grassClutter[0]._bend = 0.25f;
+            shaded.grassGroundBlend._rootStrength = 0.1f;
+            shaded.grassCameraPush._radius = 3.f;
+            CHECK( VegetationGrassPlacementHash( shaded ) == placed );
+        }
+
+        SECTION( "Where clumps stand, which card they draw and how large they are renames them" )
+        {
+            const auto renames = [&descriptor, placed]( const auto change )
+            {
+                VegetationDescriptor moved = descriptor;
+                change( moved );
+                return VegetationGrassPlacementHash( moved ) != placed;
+            };
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassScales.y = 0.5f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassClutter[0]._share = 0.3f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassClutter[0]._scale = 0.6f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassPlacement._jitter = 0.2f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.grassPlacement._density = 1.5f; } ) );
+            CHECK( renames( []( VegetationDescriptor& moved ) { moved.placementSeed = 7u; } ) );
         }
     }
 
@@ -804,6 +927,30 @@ namespace Divide
             const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
             CHECK( lists._albedo == "a.png,d.png" );
             CHECK( lists._clutterFirstLayer == 2u );
+        }
+
+        SECTION( "A layer takes the settings of the billboard it draws, whichever slot named it" )
+        {
+            // Slots 2 and 3 carry settings but name no billboard, as a descriptor edited down to two billboards does
+            AddVariableF( descriptor, "grassScale1", 0.5f );
+            AddVariableF( descriptor, "grassScale2", 7.f );
+            AddVariableF( descriptor, "grassScale3", 9.f );
+            AddVariableF( descriptor, "grassScale4", 2.f );
+            AddVariableF( descriptor, "grassLean1", 1.f );
+            AddVariableF( descriptor, "grassLean2", 0.7f );
+            AddVariableF( descriptor, "grassLean3", 0.9f );
+            AddVariableF( descriptor, "grassLean4", 0.25f );
+            AddVariableF( descriptor, "grassHeightScale1", 0.6f );
+            AddVariableF( descriptor, "grassHeightScale2", 1.7f );
+            AddVariableF( descriptor, "grassHeightScale3", 1.9f );
+            AddVariableF( descriptor, "grassHeightScale4", 0.8f );
+            const GrassBillboardLists lists = BuildGrassBillboardLists( descriptor );
+            // Billboard 4 draws from layer 1. A clump rolled past it draws it too, so the later layers repeat it.
+            CHECK( lists._scales == float4{ 0.5f, 2.f, 2.f, 2.f } );
+            CHECK( lists._leans == float4{ 1.f, 0.25f, 0.25f, 0.25f } );
+            CHECK( lists._heightScales == float4{ 0.6f, 0.8f, 0.8f, 0.8f } );
+            // The shader reads layer 1 for billboard 4's cards
+            CHECK( BuildGrassLayerHeights( lists._heightScales, {} )[0].y == 0.8f );
         }
 
         SECTION( "Cards follow the billboards in every list" )
@@ -953,6 +1100,404 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Vegetation placement draws are the same on every run and platform", "[vegetation][placement]" )
+    {
+        SECTION( "The generator gives the reference SplitMix64 sequence" )
+        {
+            VegetationPlacementRandom random( 0u );
+            CHECK( random.next() == 0xE220A8397B1DCDAFull );
+            CHECK( random.next() == 0x6E789E6AA1B965F4ull );
+            CHECK( random.next() == 0x06C45D188009454Full );
+        }
+
+        SECTION( "A unit draw is the top 24 bits of the next value, so it is exact and below one" )
+        {
+            VegetationPlacementRandom random( 0u );
+            CHECK( random.unit() == to_F32( 0xE220A8u ) / 16777216.f );
+            for ( U32 i = 0u; i < 4096u; ++i )
+            {
+                const F32 unit = random.unit();
+                REQUIRE( unit >= 0.f );
+                REQUIRE( unit < 1.f );
+                const F32 signedUnit = random.signedUnit();
+                REQUIRE( signedUnit >= -1.f );
+                REQUIRE( signedUnit < 1.f );
+                REQUIRE( random.below( 7u ) < 7u );
+            }
+            CHECK( random.below( 0u ) == 0u );
+        }
+
+        SECTION( "A weighted pick follows the weights and never lands on an empty one" )
+        {
+            const std::array<F32, 4u> weights{ 1.f, 0.f, 3.f, -2.f };
+            std::array<U32, 4u> counts{};
+            VegetationPlacementRandom random( 42u );
+            constexpr U32 PICK_COUNT = 8000u;
+            for ( U32 i = 0u; i < PICK_COUNT; ++i )
+            {
+                const size_t pick = random.pick( weights );
+                REQUIRE( pick < weights.size() );
+                ++counts[pick];
+            }
+            CHECK( counts[1] == 0u );
+            CHECK( counts[3] == 0u );
+            CHECK( to_F32( counts[0] ) / PICK_COUNT == Catch::Approx( 0.25f ).margin( 0.03f ) );
+            CHECK( to_F32( counts[2] ) / PICK_COUNT == Catch::Approx( 0.75f ).margin( 0.03f ) );
+
+            const std::array<F32, 2u> none{ 0.f, -1.f };
+            CHECK( random.pick( none ) == none.size() );
+            CHECK( random.pick( {} ) == 0u );
+        }
+    }
+
+    TEST_CASE( "A chunk's placement follows from the terrain's seed, the chunk and the kind of vegetation alone", "[vegetation][placement]" )
+    {
+        VegetationDescriptor descriptor{};
+        descriptor.grassScales.set( 0.8f, 1.f, 0.65f, 0.9f );
+        descriptor.grassClutter.push_back( GrassClutterCard{ ._share = 0.2f, ._scale = 0.7f, ._patchSize = 9.f, ._layer = 4u } );
+        descriptor.grassPlacement._jitter         = 0.5f;
+        descriptor.grassPlacement._patchVariation = 0.3f;
+        descriptor.grassPlacement._clumpVariation = 0.1f;
+        descriptor.grassPlacement._leanDegrees    = 8.f;
+
+        struct PlacedClump
+        {
+            float2 _position;
+            float3 _up;
+            F32 _scale = 0.f;
+            F32 _spin = 0.f;
+            U8 _layer = 0u;
+
+            [[nodiscard]] bool operator==( const PlacedClump& ) const = default;
+        };
+        constexpr U32 POINT_COUNT = 256u;
+        const float2 chunkMin{ 64.f, -128.f };
+        const float2 chunkMax{ 96.f, -96.f };
+        // What computeTransforms draws for every point of a chunk's pattern, in its order
+        const auto placeChunk = [&]( const U32 terrainSeed, const U32 chunkID )
+        {
+            const U64 seed = VegetationPlacementSeed( terrainSeed, chunkID, VegetationPlacementKind::GRASS );
+            vector<PlacedClump> clumps;
+            for ( U32 i = 0u; i < POINT_COUNT; ++i )
+            {
+                VegetationPlacementRandom random = VegetationPointRandom( seed, i );
+                const float2 point = chunkMin + float2{ to_F32( i % 16u ), to_F32( i / 16u ) } * 2.f;
+                PlacedClump& placed = clumps.emplace_back();
+                placed._position = GrassPlacementJitter( random, descriptor.grassPlacement, point, chunkMin, chunkMax );
+                const GrassClump clump = ChooseGrassClump( random, descriptor, placed._position, to_U8( i % 4u ), 255u );
+                placed._scale = clump._scale;
+                placed._layer = clump._layer;
+                placed._spin  = random.unit();
+                placed._up    = GrassClumpUp( random, descriptor.grassPlacement, clump._leanShare, WORLD_Y_AXIS );
+            }
+            return clumps;
+        };
+
+        SECTION( "The same seed and chunk lay the chunk out the same way" )
+        {
+            CHECK( placeChunk( 0u, 17u ) == placeChunk( 0u, 17u ) );
+            CHECK( placeChunk( 7u, 0u ) == placeChunk( 7u, 0u ) );
+        }
+
+        SECTION( "Another chunk, another seed or another kind lays out differently" )
+        {
+            CHECK( placeChunk( 0u, 17u ) != placeChunk( 0u, 18u ) );
+            CHECK( placeChunk( 0u, 17u ) != placeChunk( 1u, 17u ) );
+            // A chunk and a seed that trade places still differ
+            CHECK( placeChunk( 3u, 5u ) != placeChunk( 5u, 3u ) );
+            CHECK( VegetationPlacementSeed( 0u, 17u, VegetationPlacementKind::GRASS ) != VegetationPlacementSeed( 0u, 17u, VegetationPlacementKind::TREES ) );
+        }
+
+        SECTION( "A point keeps its draws whatever the other points of its chunk do" )
+        {
+            const U64 seed = VegetationPlacementSeed( 0u, 17u, VegetationPlacementKind::GRASS );
+            VegetationPlacementRandom first = VegetationPointRandom( seed, 5u );
+            VegetationPlacementRandom again = VegetationPointRandom( seed, 5u );
+            VegetationPlacementRandom other = VegetationPointRandom( seed, 6u );
+            const U64 draw = first.next();
+            CHECK( draw == again.next() );
+            CHECK( draw != other.next() );
+        }
+
+        SECTION( "The seeds are pinned, so a cached layout means the same thing on every platform" )
+        {
+            STATIC_REQUIRE( VegetationPlacementSeed( 0u, 0u, VegetationPlacementKind::GRASS ) == 0xE220A8397B1DCDAFull );
+            STATIC_REQUIRE( VegetationPlacementSeed( 0u, 0u, VegetationPlacementKind::TREES ) == (0xE220A8397B1DCDAFull ^ 0xD1342543DE82EF95ull) );
+        }
+    }
+
+    TEST_CASE( "The grass placement pattern fills its chunk at every density", "[vegetation][placement]" )
+    {
+        // The reach of the pattern's rings only just covers a chunk this large, so rings that stop short show here
+        constexpr U32 chunkSize = 256u;
+        // Points of the pattern that fall in each cell of a grid laid over it
+        constexpr U32 cells = 8u;
+        const auto pointsPerCell = []( const vector<float2>& pattern )
+        {
+            std::array<U32, cells * cells> counts{};
+            for ( const float2 point : pattern )
+            {
+                const U32 x = std::min( to_U32( (point.x + chunkSize) / (2.f * chunkSize) * cells ), cells - 1u );
+                const U32 y = std::min( to_U32( (point.y + chunkSize) / (2.f * chunkSize) * cells ), cells - 1u );
+                ++counts[y * cells + x];
+            }
+            return counts;
+        };
+
+        const vector<float2> base = GrassPlacementPattern( chunkSize, 1.f );
+
+        SECTION( "A density of one is the pattern terrains had before the setting existed" )
+        {
+            // Counted on the pattern as it was built before a density could change it. Cached placements index it.
+            CHECK( base.size() == 52069u );
+            CHECK( std::ranges::is_sorted( base, []( const float2 lhs, const float2 rhs ) { return lhs.y != rhs.y ? lhs.y < rhs.y : lhs.x < rhs.x; } ) );
+            CHECK( std::ranges::all_of( base, []( const float2 point ) { return std::abs( point.x ) < chunkSize && std::abs( point.y ) < chunkSize; } ) );
+            CHECK( GrassPlacementPattern( chunkSize, 1.f ) == base );
+        }
+
+        SECTION( "The points grow with the density and no part of the chunk is left bare" )
+        {
+            for ( const F32 density : { 0.25f, 0.5f, 1.f, 2.f, 4.f } )
+            {
+                CAPTURE( density );
+                const vector<float2> pattern = GrassPlacementPattern( chunkSize, density );
+                CHECK( to_F32( pattern.size() ) == Catch::Approx( density * to_F32( base.size() ) ).epsilon( 0.1 ) );
+
+                // An even spread gives every cell its share. A pattern whose rings stop short leaves cells empty.
+                const F32 share = to_F32( pattern.size() ) / (cells * cells);
+                for ( const U32 count : pointsPerCell( pattern ) )
+                {
+                    REQUIRE( to_F32( count ) > 0.5f * share );
+                    REQUIRE( to_F32( count ) < 1.5f * share );
+                }
+            }
+        }
+
+        SECTION( "Densities out of range build the nearest pattern in range" )
+        {
+            CHECK( GrassPlacementPattern( chunkSize, 0.f ).size() == GrassPlacementPattern( chunkSize, Config::Vegetation::GRASS_MIN_DENSITY ).size() );
+            CHECK( GrassPlacementPattern( chunkSize, 100.f ).size() == GrassPlacementPattern( chunkSize, Config::Vegetation::GRASS_MAX_DENSITY ).size() );
+        }
+    }
+
+    TEST_CASE( "A grass clump takes the scale of the billboard or card it draws", "[vegetation][placement]" )
+    {
+        VegetationDescriptor descriptor{};
+        descriptor.grassScales.set( 1.f, 2.f, 4.f, 8.f );
+        descriptor.grassLeans.set( 1.f, 0.5f, 0.25f, 0.f );
+
+        SECTION( "Whichever density-map channel grows the clump, its scale is its own billboard's" )
+        {
+            for ( U8 channel = 0u; channel < 4u; ++channel )
+            {
+                std::array<bool, MAX_GRASS_BILLBOARDS> drawn{};
+                for ( U32 i = 0u; i < 512u; ++i )
+                {
+                    VegetationPlacementRandom random = VegetationPointRandom( 99u, i );
+                    const GrassClump clump = ChooseGrassClump( random, descriptor, float2{ to_F32( i ), 3.f }, channel, 255u );
+                    REQUIRE( clump._layer < MAX_GRASS_BILLBOARDS );
+                    REQUIRE( clump._scale == descriptor.grassScales[clump._layer] );
+                    REQUIRE( clump._leanShare == descriptor.grassLeans[clump._layer] );
+                    drawn[clump._layer] = true;
+                }
+                // Every channel mixes in every billboard, so the channel's number cannot stand in for the layer
+                CHECK( std::ranges::all_of( drawn, []( const bool wasDrawn ) { return wasDrawn; } ) );
+            }
+        }
+
+        SECTION( "A clutter card brings its own scale" )
+        {
+            descriptor.grassClutter.push_back( GrassClutterCard{ ._share = 1.f, ._scale = 16.f, ._layer = 4u } );
+            VegetationPlacementRandom random = VegetationPointRandom( 99u, 0u );
+            const GrassClump clump = ChooseGrassClump( random, descriptor, float2{ 1.f, 3.f }, 0u, 255u );
+            CHECK( clump._layer == 4u );
+            CHECK( clump._scale == 16.f );
+        }
+
+        SECTION( "A terrain with fewer billboards than a clump can roll scales it by the billboard it lands on" )
+        {
+            descriptor.grassClutter.push_back( GrassClutterCard{ ._share = 0.f, ._layer = 2u } );
+            for ( U32 i = 0u; i < 256u; ++i )
+            {
+                VegetationPlacementRandom random = VegetationPointRandom( 99u, i );
+                const GrassClump clump = ChooseGrassClump( random, descriptor, float2{ to_F32( i ), 3.f }, 3u, 255u );
+                REQUIRE( clump._layer < 2u );
+                REQUIRE( clump._scale == descriptor.grassScales[clump._layer] );
+            }
+        }
+
+        SECTION( "The density map, the patch and the clump's own variation stay inside the scale placement promises" )
+        {
+            descriptor.grassPlacement._patchVariation = Config::Vegetation::GRASS_MAX_PATCH_VARIATION;
+            descriptor.grassPlacement._clumpVariation = Config::Vegetation::GRASS_MAX_CLUMP_VARIATION;
+            const F32 maxScale = GrassPlacementMaxScale( descriptor.grassPlacement );
+            for ( U32 i = 0u; i < 2048u; ++i )
+            {
+                VegetationPlacementRandom random = VegetationPointRandom( 7u, i );
+                const float2 position{ to_F32( i % 64u ) * 1.7f - 40.f, to_F32( i / 64u ) * 1.3f - 20.f };
+                const GrassClump clump = ChooseGrassClump( random, descriptor, position, to_U8( i % 4u ), to_U8( i % 256u ) );
+                REQUIRE( clump._scale > 0.f );
+                REQUIRE( clump._scale <= maxScale * descriptor.grassScales[clump._layer] );
+            }
+        }
+    }
+
+    TEST_CASE( "Grass placement moves, sizes and leans clumps only as far as its settings allow", "[vegetation][placement]" )
+    {
+        const float2 chunkMin{ -32.f, 100.f };
+        const float2 chunkMax{ 0.f, 132.f };
+
+        SECTION( "Without jitter a clump stays on its pattern point" )
+        {
+            VegetationPlacementRandom random( 1u );
+            const float2 point{ -10.f, 110.f };
+            CHECK( GrassPlacementJitter( random, GrassPlacementSettings{}, point, chunkMin, chunkMax ) == point );
+        }
+
+        SECTION( "A jittered clump stays within the jitter of its point and inside its chunk" )
+        {
+            const GrassPlacementSettings settings{ ._jitter = 1.5f };
+            VegetationPlacementRandom random( 1u );
+            bool hasMoved = false;
+            for ( U32 i = 0u; i < 1024u; ++i )
+            {
+                // Points on the chunk's edge and corners fold back inside
+                const float2 point{ chunkMin.x + to_F32( i % 33u ), chunkMin.y + to_F32( (i / 33u) % 33u ) };
+                const float2 moved = GrassPlacementJitter( random, settings, point, chunkMin, chunkMax );
+                REQUIRE( std::abs( moved.x - point.x ) <= settings._jitter );
+                REQUIRE( std::abs( moved.y - point.y ) <= settings._jitter );
+                REQUIRE( moved.x >= chunkMin.x );
+                REQUIRE( moved.x <= chunkMax.x );
+                REQUIRE( moved.y >= chunkMin.y );
+                REQUIRE( moved.y <= chunkMax.y );
+                hasMoved = hasMoved || moved != point;
+            }
+            CHECK( hasMoved );
+        }
+
+        SECTION( "Patches grow taller grass within the variation, and neighbours grow alike" )
+        {
+            CHECK( GrassPatchScale( float2{ 12.f, -7.f }, GrassPlacementSettings{} ) == 1.f );
+
+            const GrassPlacementSettings settings{ ._patchSize = 8.f, ._patchVariation = 0.3f };
+            F32 shortest = 1.f;
+            F32 tallest = 1.f;
+            F32 largestStep = 0.f;
+            for ( I32 x = -128; x < 128; ++x )
+            {
+                for ( I32 z = -128; z < 128; ++z )
+                {
+                    const float2 position{ to_F32( x ) * 0.5f, to_F32( z ) * 0.5f };
+                    const F32 scale = GrassPatchScale( position, settings );
+                    REQUIRE( scale >= 1.f );
+                    REQUIRE( scale <= 1.f + settings._patchVariation );
+                    shortest = std::min( shortest, scale );
+                    tallest = std::max( tallest, scale );
+                    largestStep = std::max( largestStep, std::abs( scale - GrassPatchScale( position + float2{ 0.25f, 0.f }, settings ) ) );
+                }
+            }
+            CHECK( shortest == 1.f );
+            CHECK( tallest > 1.f + 0.5f * settings._patchVariation );
+            // A quarter of a metre is a small part of a patch, so it crosses a small part of the range
+            CHECK( largestStep < 0.25f * settings._patchVariation );
+        }
+
+        SECTION( "A clump leans off the ground's normal by no more than the lean" )
+        {
+            VegetationPlacementRandom random( 3u );
+            const float3 slope = Normalized( float3{ 0.3f, 1.f, -0.2f } );
+            CHECK( GrassClumpUp( random, GrassPlacementSettings{}, 1.f, slope ) == slope );
+
+            const GrassPlacementSettings settings{ ._leanDegrees = 10.f };
+            F32 largestLean = 0.f;
+            for ( U32 i = 0u; i < 1024u; ++i )
+            {
+                const float3 up = GrassClumpUp( random, settings, 1.f, WORLD_Y_AXIS );
+                REQUIRE( up.length() == Catch::Approx( 1.f ) );
+                largestLean = std::max( largestLean, Angle::to_DEGREES( Angle::RADIANS_F( std::acos( std::clamp( Dot( up, WORLD_Y_AXIS ), -1.f, 1.f ) ) ) ).value );
+            }
+            CHECK( largestLean <= settings._leanDegrees + 0.01f );
+            CHECK( largestLean > 0.5f * settings._leanDegrees );
+
+            // A billboard that takes a share of the lean stays within that share, and one that takes none stands on the normal
+            F32 largestSharedLean = 0.f;
+            for ( U32 i = 0u; i < 1024u; ++i )
+            {
+                const float3 up = GrassClumpUp( random, settings, 0.25f, WORLD_Y_AXIS );
+                largestSharedLean = std::max( largestSharedLean, Angle::to_DEGREES( Angle::RADIANS_F( std::acos( std::clamp( Dot( up, WORLD_Y_AXIS ), -1.f, 1.f ) ) ) ).value );
+            }
+            CHECK( largestSharedLean <= 0.25f * settings._leanDegrees + 0.01f );
+            CHECK( GrassClumpUp( random, settings, 0.f, slope ) == slope );
+        }
+    }
+
+    TEST_CASE( "Grass placement settings default when absent and clamp values out of range", "[terrain][vegetation][placement][serialization]" )
+    {
+        const GrassPlacementSettings defaults{};
+
+        SECTION( "A descriptor without the element places grass as it did before the settings existed" )
+        {
+            XML::Document node;
+            const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
+            CHECK( settings._jitter == 0.f );
+            CHECK( settings._patchVariation == 0.f );
+            CHECK( settings._clumpVariation == 0.f );
+            CHECK( settings._leanDegrees == 0.f );
+            CHECK( settings._density == 1.f );
+            CHECK( settings._patchSize == Catch::Approx( defaults._patchSize ) );
+            CHECK( GrassPlacementMaxScale( settings ) == Catch::Approx( Config::Vegetation::GRASS_MAX_DENSITY_SCALE ) );
+            CHECK( ReadVegetationPlacementSeed( node.root(), "test" ) == 0u );
+        }
+
+        SECTION( "Present values replace the defaults" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "grassPlacement@jitter", 0.5f );
+            UnitTests::PutXML( node.root(), "grassPlacement@patchSize", 12.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@patchVariation", 0.25f );
+            UnitTests::PutXML( node.root(), "grassPlacement@clumpVariation", 0.125f );
+            UnitTests::PutXML( node.root(), "grassPlacement@lean", 6.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@density", 1.5f );
+            const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
+            CHECK( settings._jitter == Catch::Approx( 0.5f ) );
+            CHECK( settings._patchSize == Catch::Approx( 12.f ) );
+            CHECK( settings._patchVariation == Catch::Approx( 0.25f ) );
+            CHECK( settings._clumpVariation == Catch::Approx( 0.125f ) );
+            CHECK( settings._leanDegrees == Catch::Approx( 6.f ) );
+            CHECK( settings._density == Catch::Approx( 1.5f ) );
+        }
+
+        SECTION( "Values out of range are clamped and unreadable ones keep the default" )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "grassPlacement@jitter", -1.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@patchSize", 0.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@patchVariation", 4.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@clumpVariation", "some" );
+            UnitTests::PutXML( node.root(), "grassPlacement@lean", 80.f );
+            UnitTests::PutXML( node.root(), "grassPlacement@density", 0.f );
+            const GrassPlacementSettings settings = ReadGrassPlacement( node.root(), "test" );
+            CHECK( settings._jitter == 0.f );
+            CHECK( settings._patchSize == Catch::Approx( Config::Vegetation::GRASS_MIN_PATCH_SIZE ) );
+            CHECK( settings._patchVariation == Catch::Approx( Config::Vegetation::GRASS_MAX_PATCH_VARIATION ) );
+            CHECK( settings._clumpVariation == Catch::Approx( defaults._clumpVariation ) );
+            CHECK( settings._leanDegrees == Catch::Approx( Config::Vegetation::GRASS_MAX_LEAN_DEGREES ) );
+            CHECK( settings._density == Catch::Approx( Config::Vegetation::GRASS_MIN_DENSITY ) );
+        }
+
+        SECTION( "The placement seed is a whole number a terrain variable holds exactly" )
+        {
+            XML::Document node;
+            const XML::Node vegetation = UnitTests::PutXML( node.root(), "vegetation@placementSeed", 1234567 );
+            CHECK( ReadVegetationPlacementSeed( vegetation, "test" ) == 1234567u );
+            UnitTests::PutXML( node.root(), "vegetation@placementSeed", -3 );
+            CHECK( ReadVegetationPlacementSeed( vegetation, "test" ) == 0u );
+            UnitTests::PutXML( node.root(), "vegetation@placementSeed", 4294967295.0 );
+            CHECK( ReadVegetationPlacementSeed( vegetation, "test" ) == Config::Vegetation::MAX_PLACEMENT_SEED );
+            CHECK( to_U32( to_F32( Config::Vegetation::MAX_PLACEMENT_SEED ) ) == Config::Vegetation::MAX_PLACEMENT_SEED );
+        }
+    }
+
     TEST_CASE( "Each billboard layer follows the bend of the card that owns it", "[vegetation]" )
     {
         const std::array<GrassClutterCard, 3u> cards{ GrassClutterCard{ ._bend = 0.5f, ._layer = 3u },
@@ -965,6 +1510,63 @@ namespace Divide
         const GrassLayerBends grassOnly = BuildGrassLayerBends( {} );
         CHECK( grassOnly[0] == float4{ 1.f } );
         CHECK( grassOnly[1] == float4{ 1.f } );
+    }
+
+    TEST_CASE( "Each billboard layer takes the height scale of the billboard or card that owns it", "[vegetation]" )
+    {
+        SECTION( "A height scale out of range is clamped on a billboard and on a clutter card alike, and a broken one is ignored" )
+        {
+            XML::Document node;
+            const XML::Node billboard = UnitTests::PutXML( node.root(), "grassBillboard1@heightScale", 0.f );
+            CHECK( ReadGrassHeightScale( billboard, "test" ) == Catch::Approx( Config::Vegetation::GRASS_MIN_HEIGHT_SCALE ) );
+            UnitTests::PutXML( node.root(), "grassBillboard1@heightScale", 50.f );
+            CHECK( ReadGrassHeightScale( billboard, "test" ) == Catch::Approx( Config::Vegetation::GRASS_MAX_HEIGHT_SCALE ) );
+            // Text that is not a number and numbers that are not finite both fall back to no height change
+            for ( const char* broken : { "tall", "nan", "inf" } )
+            {
+                UnitTests::PutXML( node.root(), "grassBillboard1@heightScale", broken );
+                CHECK( ReadGrassHeightScale( billboard, "test" ) == 1.f );
+            }
+            CHECK( ClampVegetationTuning( "heightScale",
+                                          std::numeric_limits<F32>::quiet_NaN(),
+                                          1.f,
+                                          Config::Vegetation::GRASS_MIN_HEIGHT_SCALE,
+                                          Config::Vegetation::GRASS_MAX_HEIGHT_SCALE,
+                                          "test" ) == 1.f );
+
+            XML::Document clutterNode;
+            for ( const F32 heightScale : { 0.f, 50.f } )
+            {
+                const XML::Node card = clutterNode.root().appendChild( "grassClutter" );
+                card.setText( "card.png" );
+                card.setAttribute( "heightScale", heightScale );
+            }
+            TerrainDescriptor::GrassClutter clutter;
+            REQUIRE( ParseGrassClutter( clutterNode.root(), clutter, "test" ) );
+            REQUIRE( clutter.size() == 2u );
+            CHECK( clutter[0]._heightScale == Catch::Approx( Config::Vegetation::GRASS_MIN_HEIGHT_SCALE ) );
+            CHECK( clutter[1]._heightScale == Catch::Approx( Config::Vegetation::GRASS_MAX_HEIGHT_SCALE ) );
+        }
+
+        SECTION( "Without height scales every layer keeps the height its scale gives it and the bounds do not grow" )
+        {
+            const GrassLayerHeights heights = BuildGrassLayerHeights( VegetationDescriptor{}.grassHeightScales, {} );
+            CHECK( heights[0] == float4{ 1.f } );
+            CHECK( heights[1] == float4{ 1.f } );
+            CHECK( GrassLayerHeightReach( heights ) == 1.f );
+        }
+
+        SECTION( "A clutter card's height scale replaces the billboard's on the layer it takes" )
+        {
+            const std::array<GrassClutterCard, 2u> cards{ GrassClutterCard{ ._heightScale = 0.5f, ._layer = 3u },
+                                                          GrassClutterCard{ ._heightScale = 1.5f, ._layer = 6u } };
+            const GrassLayerHeights heights = BuildGrassLayerHeights( float4{ 0.6f, 0.7f, 0.8f, 0.9f }, cards );
+            CHECK( heights[0] == float4{ 0.6f, 0.7f, 0.8f, 0.5f } );
+            CHECK( heights[1] == float4{ 1.f, 1.f, 1.5f, 1.f } );
+            // Only cards drawn taller than their scale grow the bounds
+            CHECK( GrassLayerHeightReach( heights ) == Catch::Approx( 1.5f ) );
+            CHECK( GrassLayerHeightReach( BuildGrassLayerHeights( float4{ 0.5f }, {} ) ) == 1.f );
+        }
     }
 
     TEST_CASE( "Vegetation draw readiness and range belong to each chunk", "[vegetation][render_smoke]" )

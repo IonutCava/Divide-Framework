@@ -125,6 +125,32 @@ inline GrassGroundBlendSettings ReadGrassGroundBlend( const XML::Node& vegetatio
     return settings;
 }
 
+inline GrassPlacementSettings ReadGrassPlacement( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const XML::Node placement = vegetationNode.child( "grassPlacement" );
+    const auto read = [&]( const char* name, const F32 fallback, const F32 minValue, const F32 maxValue )
+    {
+        const F32 value = ReadVegetationTuning( placement.attribute( name ), name, fallback );
+        return ClampVegetationTuning( name, value, fallback, minValue, maxValue, source );
+    };
+
+    GrassPlacementSettings settings{};
+    settings._jitter         = read( "jitter", settings._jitter, 0.f, Config::Vegetation::GRASS_MAX_JITTER );
+    settings._patchSize      = read( "patchSize", settings._patchSize, Config::Vegetation::GRASS_MIN_PATCH_SIZE, F32_MAX );
+    settings._patchVariation = read( "patchVariation", settings._patchVariation, 0.f, Config::Vegetation::GRASS_MAX_PATCH_VARIATION );
+    settings._clumpVariation = read( "clumpVariation", settings._clumpVariation, 0.f, Config::Vegetation::GRASS_MAX_CLUMP_VARIATION );
+    settings._leanDegrees    = read( "lean", settings._leanDegrees, 0.f, Config::Vegetation::GRASS_MAX_LEAN_DEGREES );
+    settings._density        = read( "density", settings._density, Config::Vegetation::GRASS_MIN_DENSITY, Config::Vegetation::GRASS_MAX_DENSITY );
+    return settings;
+}
+
+inline U32 ReadVegetationPlacementSeed( const XML::Node& vegetationNode, const std::string_view source )
+{
+    const char* name = "placementSeed";
+    const F32 value = ReadVegetationTuning( vegetationNode.attribute( name ), name, 0.f );
+    return to_U32( std::round( ClampVegetationTuning( name, value, 0.f, 0.f, to_F32( Config::Vegetation::MAX_PLACEMENT_SEED ), source ) ) );
+}
+
 inline XML::Document VegetationSavedSettings( const XML::Node& nodeXML )
 {
     XML::Document settings;
@@ -151,7 +177,12 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
 
     for ( const GrassClutterCard& card : descriptor.grassClutter )
     {
-        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._patchSize, card._layer );
+        Util::Hash_combine( hash, card._share, card._scale, card._bend, card._heightScale, card._patchSize, card._layer );
+    }
+
+    for ( const GrassLayerSheen& sheen : descriptor.grassSheen )
+    {
+        Util::Hash_combine( hash, sheen._strength, sheen._roughness, sheen._tint );
     }
 
     if ( descriptor.treeMap )
@@ -186,6 +217,13 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassGroundBlend._tintStrength,
                         descriptor.grassGroundBlend._tintStart,
                         descriptor.grassGroundBlend._tintEnd,
+                        descriptor.grassPlacement._jitter,
+                        descriptor.grassPlacement._patchSize,
+                        descriptor.grassPlacement._patchVariation,
+                        descriptor.grassPlacement._clumpVariation,
+                        descriptor.grassPlacement._leanDegrees,
+                        descriptor.grassPlacement._density,
+                        descriptor.placementSeed,
                         descriptor.billboardTextureArray,
                         descriptor.billboardNormalArray,
                         descriptor.billboardORMArray,
@@ -200,7 +238,15 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
                         descriptor.grassScales.x,
                         descriptor.grassScales.y,
                         descriptor.grassScales.z,
-                        descriptor.grassScales.w
+                        descriptor.grassScales.w,
+                        descriptor.grassLeans.x,
+                        descriptor.grassLeans.y,
+                        descriptor.grassLeans.z,
+                        descriptor.grassLeans.w,
+                        descriptor.grassHeightScales.x,
+                        descriptor.grassHeightScales.y,
+                        descriptor.grassHeightScales.z,
+                        descriptor.grassHeightScales.w
     );
 
     for ( const auto& treeMesh : descriptor.treeMeshes )

@@ -2,6 +2,7 @@
 // Copyright (c) 2009-2026 Ionut Cava
 
 #include "Headers/Vegetation.h"
+#include "Headers/VegetationPlacement.h"
 
 #include "Core/Headers/Kernel.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
@@ -42,10 +43,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 7u;
+        constexpr U16 GRASS_CACHE_VERSION = 8u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 9u;
+        constexpr U16 TREE_CACHE_VERSION = 10u;
         /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
         constexpr U8 g_grassCardSegments = 6u;
 
@@ -101,6 +102,11 @@ namespace Divide
                 {
                     hash = (hash ^ std::bit_cast<U32>( value )) * prime_64_const;
                 }
+            }
+            // Terrains on the default seed keep the hash, and so the cache files, they had before seeds existed
+            if ( descriptor.placementSeed != 0u )
+            {
+                hash = (hash ^ descriptor.placementSeed) * prime_64_const;
             }
             return hash;
         }
@@ -171,6 +177,45 @@ namespace Divide
                 hash = (hash ^ std::bit_cast<U32>( card._patchSize )) * prime_64_const;
                 hash = (hash ^ card._layer) * prime_64_const;
             }
+            // Terrains on the default placement and seed keep their hash too
+            const GrassPlacementSettings& placement = descriptor.grassPlacement;
+            const GrassPlacementSettings placementDefaults{};
+            const F32 placementValues[] =
+            {
+                placement._jitter,
+                placement._patchVariation,
+                placement._clumpVariation,
+                placement._leanDegrees,
+                placement._density,
+                // Only patches that vary read their size
+                placement._patchVariation > 0.f ? placement._patchSize : placementDefaults._patchSize,
+                // Only clumps that lean read their billboard's share of the lean
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.x : 1.f,
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.y : 1.f,
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.z : 1.f,
+                placement._leanDegrees > 0.f ? descriptor.grassLeans.w : 1.f
+            };
+            const F32 defaultValues[] =
+            {
+                placementDefaults._jitter,
+                placementDefaults._patchVariation,
+                placementDefaults._clumpVariation,
+                placementDefaults._leanDegrees,
+                placementDefaults._density,
+                placementDefaults._patchSize,
+                1.f,
+                1.f,
+                1.f,
+                1.f
+            };
+            if ( !std::ranges::equal( placementValues, defaultValues ) || descriptor.placementSeed != 0u )
+            {
+                for ( const F32 value : placementValues )
+                {
+                    hash = (hash ^ std::bit_cast<U32>( value )) * prime_64_const;
+                }
+                hash = (hash ^ descriptor.placementSeed) * prime_64_const;
+            }
 
             hash = (hash ^ descriptor.chunkSize) * prime_64_const;
             if ( descriptor.parentTerrain != nullptr )
@@ -209,6 +254,76 @@ namespace Divide
                 }
             } );
         }
+
+        // The points of a chunk's placement pattern, in [-chunkSize, chunkSize] on both axes: where two families of rings
+        // ringSpacing apart, centred off two of the pattern's corners, cross.
+        //ref: http://mollyrocket.com/casey/stream_0016.html
+        [[nodiscard]] vector<float2> PlacementPattern( const U32 chunkSize, const F32 ringSpacing, const I16 radiusSteps )
+        {
+            eastl::unordered_set<float2> pattern;
+            pattern.reserve( to_size( SQUARED( chunkSize ) ) );
+
+            const F32 extent = to_F32( chunkSize );
+            const F32 posOffset = to_F32( chunkSize * 2u );
+
+            float2 intersections[2]{};
+            Util::Circle circleA{}, circleB{};
+            circleA.center[0] = circleB.center[0] = -posOffset;
+            circleA.center[1] = -posOffset;
+            circleB.center[1] = posOffset;
+
+            for ( I16 RadiusStepA = 0; RadiusStepA < radiusSteps; ++RadiusStepA )
+            {
+                const F32 Ar = g_ArBase + ringSpacing * to_F32( RadiusStepA );
+                for ( I16 RadiusStepB = 0; RadiusStepB < radiusSteps; ++RadiusStepB )
+                {
+                    const F32 Br = g_BrBase + ringSpacing * to_F32( RadiusStepB );
+                    circleA.radius = Ar + (RadiusStepB % 3 ? 0.0f : 0.3f * ringSpacing);
+                    circleB.radius = Br + (RadiusStepA % 3 ? 0.0f : 0.3f * ringSpacing);
+                    // Intersect circle Ac,UseAr and Bc,UseBr
+                    if ( IntersectCircles( circleA, circleB, intersections ) )
+                    {
+                        // Add the resulting points if they are within the pattern bounds
+                        for ( const float2 record : intersections )
+                        {
+                            if ( IS_IN_RANGE_EXCLUSIVE( record.x, -extent, extent ) &&
+                                 IS_IN_RANGE_EXCLUSIVE( record.y, -extent, extent ) )
+                            {
+                                pattern.insert( record );
+                            }
+                        }
+                    }
+                }
+            }
+
+            // A point's place in the pattern picks its random draws, so the order must not follow the set's hashing
+            vector<float2> points( pattern.begin(), pattern.end() );
+            eastl::sort( points.begin(), points.end(), []( const float2 lhs, const float2 rhs ) noexcept
+            {
+                return lhs.y != rhs.y ? lhs.y < rhs.y : lhs.x < rhs.x;
+            } );
+            return points;
+        }
+    }
+
+    vector<float2> GrassPlacementPattern( const U32 chunkSize, const F32 density )
+    {
+        // The points' count over the same ground grows with the square of how closely the rings are packed. Closer rings
+        // need more steps to reach across the same pattern.
+        const F32 ringPacking = std::sqrt( std::clamp( density, Config::Vegetation::GRASS_MIN_DENSITY, Config::Vegetation::GRASS_MAX_DENSITY ) );
+        return PlacementPattern( chunkSize,
+                                 g_distanceRingsBaseGrass * g_PointRadiusBaseGrass / ringPacking,
+                                 to_I16( std::ceil( g_maxRadiusSteps * std::max( ringPacking, 1.f ) ) ) );
+    }
+
+    vector<float2> TreePlacementPattern( const U32 chunkSize )
+    {
+        return PlacementPattern( chunkSize, g_distanceRingsBaseTrees * g_PointRadiusBaseTrees, g_maxRadiusSteps );
+    }
+
+    U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor )
+    {
+        return GrassPlacementHash( descriptor );
     }
 
     vector<U8> BakeGrassCoverage( const std::span<const GrassMapLayer> grassMaps, const U16 size )
@@ -268,6 +383,9 @@ namespace Divide
 
         _cameraPush = _descriptor.grassCameraPush;
         _grassLayerBend = BuildGrassLayerBends( { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
+        _grassLayerHeight = BuildGrassLayerHeights( _descriptor.grassHeightScales, { _descriptor.grassClutter.data(), _descriptor.grassClutter.size() } );
+        _grassLayerSheen = BuildGrassLayerSheenData( _descriptor.grassSheen );
+        _grassSheenEnabled = GrassSheenEnabled( _descriptor.grassSheen );
         setBounds( _descriptor.parentTerrain->getBounds() );
 
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -481,6 +599,11 @@ namespace Divide
         {
             _grassExtents.w = std::max( _grassExtents.w, vertex.length() );
         }
+        // Cards drawn taller than their clump's scale reach further, which the cull sphere and the bounds must hold.
+        // Lower cards stay inside the unscaled extents.
+        const F32 heightReach = GrassLayerHeightReach( _grassLayerHeight );
+        _grassExtents.y *= heightReach;
+        _grassExtents.w *= heightReach;
 
         _buffer = context.gfx().newVB(VertexBuffer::Descriptor{ ._name = "Vegetation" });
         _buffer->setVertexCount( vertices.size() );
@@ -516,52 +639,8 @@ namespace Divide
             _lodPartitions[i] = _buffer->partitionBuffer();
         }
 
-        //ref: http://mollyrocket.com/casey/stream_0016.html
-        _grassPositions.reserve( to_size( SQUARED(_descriptor.chunkSize )));
-        _treePositions.reserve( to_size( SQUARED( _descriptor.chunkSize )));
-
-        const F32 posOffset = to_F32( _descriptor.chunkSize * 2 );
-
-        float2 intersections[2]{};
-        Util::Circle circleA{}, circleB{};
-        circleA.center[0] = circleB.center[0] = -posOffset;
-        circleA.center[1] = -posOffset;
-        circleB.center[1] = posOffset;
-
-        constexpr F32 dR[2] = 
-        {
-            g_distanceRingsBaseGrass * g_PointRadiusBaseGrass,
-            g_distanceRingsBaseTrees * g_PointRadiusBaseTrees
-        };
-
-        for ( U8 i = 0; i < 2; ++i )
-        {
-            auto& set = (i == 0 ? _grassPositions : _treePositions);
-
-            for ( I16 RadiusStepA = 0; RadiusStepA < g_maxRadiusSteps; ++RadiusStepA )
-            {
-                const F32 Ar = g_ArBase + dR[i] * to_F32( RadiusStepA );
-                for ( I16 RadiusStepB = 0; RadiusStepB < g_maxRadiusSteps; ++RadiusStepB )
-                {
-                    const F32 Br = g_BrBase + dR[i] * to_F32( RadiusStepB );
-                    circleA.radius = Ar + (RadiusStepB % 3 ? 0.0f : 0.3f * dR[i]);
-                    circleB.radius = Br + (RadiusStepA % 3 ? 0.0f : 0.3f * dR[i]);
-                    // Intersect circle Ac,UseAr and Bc,UseBr
-                    if ( IntersectCircles( circleA, circleB, intersections ) )
-                    {
-                        // Add the resulting points if they are within the pattern bounds
-                        for ( const float2 record : intersections )
-                        {
-                            if ( IS_IN_RANGE_EXCLUSIVE( record.x, -to_F32( _descriptor.chunkSize ), to_F32( _descriptor.chunkSize ) ) &&
-                                 IS_IN_RANGE_EXCLUSIVE( record.y, -to_F32( _descriptor.chunkSize ), to_F32( _descriptor.chunkSize ) ) )
-                            {
-                                set.insert( record );
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        _grassPositions = GrassPlacementPattern( _descriptor.chunkSize, _descriptor.grassPlacement._density );
+        _treePositions  = TreePlacementPattern( _descriptor.chunkSize );
 
         _maxGrassInstances = to_U32(_grassPositions.size());
         _maxTreeInstances  = to_U32(_treePositions.size());
@@ -806,7 +885,7 @@ namespace Divide
         pipeDesc._shaderProgramHandle = _occlusionShaderTrees;
         _occlusionPipelineTrees = context.gfx().newPipeline( pipeDesc );
 
-        Get( _vegetationMaterial )->computeShaderCBK( [grassInstances = _maxGrassInstances]( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
+        Get( _vegetationMaterial )->computeShaderCBK( [grassInstances = _maxGrassInstances, grassSheen = _grassSheenEnabled]( [[maybe_unused]] Material* material, const RenderStagePass stagePass )
         {
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.emplace_back( ShaderType::VERTEX, "grass.glsl" );
@@ -814,6 +893,11 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "MAX_GRASS_INSTANCES {}", grassInstances ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_CARD_SEGMENTS {}", g_grassCardSegments ) );
             shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_LAYER_BEND_VECTORS {}", MAX_GRASS_BILLBOARD_LAYERS / 4u ) );
+            if ( grassSheen )
+            {
+                // Terrains whose grass has no sheen compile it out
+                shaderDescriptor._globalDefines.emplace_back( Util::StringFormat( "GRASS_SHEEN_LAYERS {}", MAX_GRASS_BILLBOARD_LAYERS ) );
+            }
 
             ShaderModuleDescriptor fragModule{ ShaderType::FRAGMENT, "grass.glsl" };
             if ( IsDepthPass( stagePass ) )
@@ -928,7 +1012,7 @@ namespace Divide
             {
                 largestScale = std::max( largestScale, std::abs( card._scale ) );
             }
-            const F32 maxScale = 1.25f * largestScale;
+            const F32 maxScale = GrassPlacementMaxScale( _descriptor.grassPlacement ) * largestScale;
             instancePadding = _grassExtents.w * maxScale + 0.25f * std::max( 1.f, std::abs( maxScale - 1.f ) );
         }
         for ( const VegetationData& entry : instance->_grassCandidates )
@@ -1317,6 +1401,12 @@ namespace Divide
                            float4{ groundBlend._rootHeight, groundBlend._rootStrength, groundBlend._rootOcclusion, 0.f } );
             uniforms->set( _ID( "dvd_grassRootFade" ), PushConstantType::VEC2, float2{ rootFadeStart, rootFadeEnd } );
             uniforms->set( _ID( "dvd_grassLayerBend" ), PushConstantType::VEC4, _grassLayerBend );
+            uniforms->set( _ID( "dvd_grassLayerHeight" ), PushConstantType::VEC4, _grassLayerHeight );
+            if ( _grassSheenEnabled )
+            {
+                // Grass without sheen compiles the uniform out
+                uniforms->set( _ID( "dvd_grassLayerSheen" ), PushConstantType::VEC4, _grassLayerSheen );
+            }
         }
 
         if ( IsZPrePass( renderStagePass ) )
@@ -1830,35 +1920,29 @@ namespace Divide
             container.clear();
             container.reserve( maxInstances );
 
-            std::discrete_distribution<> distribution[] =
-            {
-                {5, 2, 2, 1},
-                {1, 5, 2, 2},
-                {2, 1, 5, 2},
-                {2, 2, 1, 5}
-            };
-
-            std::default_random_engine generator( Random<U32>() );
-            std::uniform_real_distribution<F32> rotation( 0.f, 360.f );
-            std::uniform_real_distribution<F32> clutterRoll( 0.f, 1.f );
-            const size_t clutterCount = treeData ? 0u : descriptor.grassClutter.size();
+            const VegetationPlacementKind kind = treeData ? VegetationPlacementKind::TREES : VegetationPlacementKind::GRASS;
+            const U64 placementSeed = VegetationPlacementSeed( descriptor.placementSeed, ID, kind );
             std::array<U32, MAX_VEGETATION_TREE_MESHES> enabledMeshes{};
-            std::array<D64, MAX_VEGETATION_TREE_MESHES> treeWeights{};
+            std::array<F32, MAX_VEGETATION_TREE_MESHES> treeWeights{};
             size_t enabledCount = 0u;
-            std::discrete_distribution<size_t> treeDistribution;
+            const size_t treeMeshCount = treeData ? parent->_treeMeshNames.size() : 0u;
             if ( treeData )
             {
-                for ( size_t i = 0u; i < parent->_treeMeshNames.size(); ++i )
+                for ( size_t i = 0u; i < treeMeshCount; ++i )
                 {
                     treeWeights[i] = descriptor.treeDensities[i];
-                    if ( treeWeights[i] > 0.0 )
+                    if ( treeWeights[i] > 0.f )
                     {
                         enabledMeshes[enabledCount++] = to_U32( i );
                     }
                 }
                 DIVIDE_ASSERT( enabledCount > 0u );
-                std::shuffle( enabledMeshes.begin(), enabledMeshes.begin() + enabledCount, generator );
-                treeDistribution = std::discrete_distribution<size_t>( treeWeights.begin(), treeWeights.begin() + parent->_treeMeshNames.size() );
+                // The chunk's first trees are one of each enabled mesh, in an order of the chunk's own
+                VegetationPlacementRandom chunkRandom( placementSeed );
+                for ( size_t i = enabledCount - 1u; i > 0u; --i )
+                {
+                    std::swap( enabledMeshes[i], enabledMeshes[chunkRandom.below( to_U32( i + 1u ) )] );
+                }
             }
 
             const float2 chunkSize = _chunk->getOffsetAndSize().zw;
@@ -1875,17 +1959,22 @@ namespace Divide
                 grassMapSizes[i] = sizeOf( *descriptor.grassMaps[i]._image );
             }
             const auto& positions = treeData ? parent->_treePositions : parent->_grassPositions;
-            const auto& scales = treeData ? descriptor.treeScales : descriptor.grassScales;
             const F32 slopeLimit = treeData ? g_slopeLimitTrees : g_slopeLimitGrass;
 
             const Terrain& terrain = _chunk->parent();
             const BoundingBox& terrainBounds = terrain.getBounds();
 
-            for ( float2 pos : positions )
+            for ( size_t pointIndex = 0u; pointIndex < positions.size(); ++pointIndex )
             {
+                float2 pos = positions[pointIndex];
                 if ( !ScaleAndCheckBounds( chunkPos, chunkSize, pos ) )
                 {
                     continue;
+                }
+                VegetationPlacementRandom random = VegetationPointRandom( placementSeed, to_U32( pointIndex ) );
+                if ( !treeData )
+                {
+                    pos = GrassPlacementJitter( random, descriptor.grassPlacement, pos, chunkPos, chunkPos + chunkSize );
                 }
 
                 const F32 x_fac = std::clamp( (pos.x - terrainBounds._min.x) / (terrainBounds._max.x - terrainBounds._min.x), 0.f, 1.f );
@@ -1932,48 +2021,33 @@ namespace Divide
                     continue;
                 }
 
-                const U32 meshID = treeData
-                    ? (container.size() < enabledCount ? enabledMeshes[container.size()] : to_U32( treeDistribution( generator ) ))
-                    : 0u;
-                // A clutter card stands in for the grass clump, so clutter adds no instances
-                size_t clutterIndex = clutterCount;
-                if ( clutterCount > 0u )
-                {
-                    std::array<F32, MAX_GRASS_CLUTTER_CARDS> shares{};
-                    for ( size_t i = 0u; i < clutterCount; ++i )
-                    {
-                        const GrassClutterCard& card = descriptor.grassClutter[i];
-                        shares[i] = card._share * GrassClutterPatchDensity( pos, card._patchSize, i );
-                    }
-                    clutterIndex = GrassClutterPick( { shares.data(), clutterCount }, clutterRoll( generator ) );
-                }
-                const bool isClutter = clutterIndex < clutterCount;
+                U32 meshID = 0u;
                 U8 arrayLayer = 0u;
-                F32 xmlScale = scales[treeData ? meshID : index];
-                if ( isClutter )
+                F32 scale = 1.f;
+                F32 leanShare = 1.f;
+                if ( treeData )
                 {
-                    arrayLayer = descriptor.grassClutter[clutterIndex]._layer;
-                    xmlScale   = descriptor.grassClutter[clutterIndex]._scale;
+                    meshID = container.size() < enabledCount
+                                 ? enabledMeshes[container.size()]
+                                 : to_U32( random.pick( { treeWeights.data(), treeMeshCount } ) );
+                    const F32 xmlScale = descriptor.treeScales[meshID];
+                    scale = CLAMPED( (colourVal + 1.f) / 256.f * xmlScale,
+                                     xmlScale * Config::Vegetation::GRASS_MIN_DENSITY_SCALE,
+                                     xmlScale * Config::Vegetation::GRASS_MAX_DENSITY_SCALE );
                 }
-                else if ( !treeData )
+                else
                 {
-                    arrayLayer = GrassBillboardLayer( to_U8( distribution[index]( generator ) ),
-                                                      { descriptor.grassClutter.data(), descriptor.grassClutter.size() } );
+                    const GrassClump clump = ChooseGrassClump( random, descriptor, pos, index, colour[index] );
+                    arrayLayer = clump._layer;
+                    scale      = clump._scale * slopeScaleFactor;
+                    leanShare  = clump._leanShare;
                 }
-
-                // Don't go under 75% of the scale specified in the data files
-                const F32 minXmlScale = xmlScale * 7.5f / 10.0f;
-                // Don't go over 125% of the scale specified in the data files
-                const F32 maxXmlScale = xmlScale * 1.25f;
-
-                const F32 scale = CLAMPED( (colourVal + 1.f) / 256.0f * xmlScale, minXmlScale, maxXmlScale ) *
-                                  (treeData ? 1.f : slopeScaleFactor);
 
                 DIVIDE_ASSERT( scale > EPSILON_F32 );
 
                 VegetationData entry = {};
                 entry._positionAndScale.set( vert._position, scale );
-                const Angle::RADIANS_F spin = Angle::to_RADIANS( Angle::DEGREES_F( rotation( generator ) ) );
+                const Angle::RADIANS_F spin = Angle::to_RADIANS( Angle::DEGREES_F( random.unit() * 360.f ) );
                 if ( treeData )
                 {
                     quatf modelRotation;
@@ -1982,9 +2056,10 @@ namespace Divide
                 }
                 else
                 {
-                    // Grass follows the ground: stand it on the terrain normal, then spin it about that normal.
-                    const quatf groundRotation = RotationFromVToU( WORLD_Y_AXIS, vert._normal, WORLD_Z_NEG_AXIS );
-                    entry._orientationQuat = (quatf( vert._normal, spin ) * groundRotation)._elements;
+                    // Grass follows the ground: stand it on the terrain normal, leant a little its own way, then spin it about that axis.
+                    const float3 up = GrassClumpUp( random, descriptor.grassPlacement, leanShare, vert._normal );
+                    const quatf groundRotation = RotationFromVToU( WORLD_Y_AXIS, up, WORLD_Z_NEG_AXIS );
+                    entry._orientationQuat = (quatf( up, spin ) * groundRotation)._elements;
                 }
                 entry._data = {
                     treeData ? to_F32( meshID ) : to_F32( arrayLayer ),
