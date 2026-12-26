@@ -137,6 +137,8 @@ namespace Divide
 
     MaterialAppearance::MaterialAppearance( const Material& material )
         : _properties( material.properties() )
+        , _baseMaterial( material.baseMaterial() )
+        , _hasOwnShaders( material.hasOwnShaders() )
     {
         ForEachSlot( [this, &material]( const TextureSlot slot )
         {
@@ -178,11 +180,17 @@ namespace Divide
 
             const Image& image = _images[to_base( slot )];
             const Handle<Texture> texture = image._texture != INVALID_HANDLE<Texture> ? GetResourceRef( image._texture ) : INVALID_HANDLE<Texture>;
-            if ( material.setTexture( slot, texture, image._sampler, image._operation, image._useInGeometryPasses ) )
+            if ( material.overrideTexture( slot, texture, image._sampler, image._operation, image._useInGeometryPasses ) )
             {
                 material.setTextureUVMapping( slot, image._uvSet, image._uvTransform );
             }
         } );
+    }
+
+    bool MaterialAppearance::fits( const Material& material ) const noexcept
+    {
+        const bool sameOrigin = _baseMaterial != INVALID_HANDLE<Material> && _baseMaterial == material.baseMaterial();
+        return sameOrigin || !( _hasOwnShaders || material.hasOwnShaders() );
     }
 
     U64 MaterialAppearance::changedSettings( const Material& material ) const

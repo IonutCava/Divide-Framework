@@ -329,7 +329,28 @@ namespace Divide
                 AppendMaterialOwners( *node, owners );
             }
         }
+        // A model and its parts may be selected together
+        std::unordered_set<I64> seen;
+        erase_if( owners, [&seen]( const I64 nodeGUID ) { return !seen.insert( nodeGUID ).second; } );
         return owners;
+    }
+
+    void MaterialWindow::findPasteRecipients()
+    {
+        _recipients = selectedOwners();
+        const size_t ownerCount = _recipients.size();
+        erase_if( _recipients, [this]( const I64 nodeGUID ) { return !_copied->fits( *Get( materialOwner( nodeGUID )->getMaterialInstance() ) ); } );
+        _leftOut = ownerCount - _recipients.size();
+        for ( const I64 nodeGUID : _selection )
+        {
+            SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( nodeGUID );
+            vector<I64> owners;
+            if ( node != nullptr )
+            {
+                AppendMaterialOwners( *node, owners );
+            }
+            _leftOut += owners.empty() ? 1u : 0u;
+        }
     }
 
     vector<I64> MaterialWindow::sharingOwners() const
@@ -596,14 +617,15 @@ namespace Divide
         ImGui::BeginDisabled( _locked || _copied == nullptr );
         if ( ImGui::Button( PASTE ) )
         {
-            _recipients = selectedOwners();
-            if ( _recipients.size() > 1u )
+            findPasteRecipients();
+            const bool onlyTarget = _recipients.empty() || ( _recipients.size() == 1u && _recipients.front() == _targetNode );
+            if ( onlyTarget && _leftOut == 0u && _copied->fits( material ) )
             {
-                ImGui::OpenPopup( "##paste" );
+                applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, { &_targetNode, 1u } );
             }
             else
             {
-                applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, { &_targetNode, 1u } );
+                ImGui::OpenPopup( "##paste" );
             }
         }
         ImGui::EndDisabled();
@@ -627,7 +649,8 @@ namespace Divide
         Tooltip( material.unique() ? "This material is unique" : "Give settings of this material to the objects that started with the same one" );
 
         SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
-        ImGui::BeginDisabled( _locked );
+        const bool isSaved = !material.ignoreXMLData();
+        ImGui::BeginDisabled( _locked || !isSaved );
         bool unique = material.unique();
         if ( ImGui::Checkbox( UNIQUE, &unique ) )
         {
@@ -641,30 +664,41 @@ namespace Divide
             material.unique( unique );
         }
         ImGui::EndDisabled();
-        Tooltip( "\"Apply to all\" on another object leaves this material alone. Saved with the scene." );
+        Tooltip( isSaved ? "\"Apply to all\" on another object leaves this material alone. Saved with the scene."
+                         : "This object sets up its material itself, so this can't be saved with the scene" );
 
-        drawPastePopup();
+        drawPastePopup( material );
         drawApplyPopup( material );
     }
 
-    void MaterialWindow::drawPastePopup()
+    void MaterialWindow::drawPastePopup( const Material& material )
     {
-        if ( !ImGui::BeginPopup( "##paste" ) )
+        if ( _copied == nullptr || !ImGui::BeginPopup( "##paste" ) )
         {
             return;
         }
 
         ImGui::BeginDisabled( _locked );
-        const string all = Util::StringFormat( "All {} selected objects", _recipients.size() );
-        if ( ImGui::Selectable( Util::StringFormat( "Only {}", nodeName( _targetNode ) ).c_str() ) )
+        if ( _copied->fits( material ) && ImGui::Selectable( Util::StringFormat( "Only {}###target", nodeName( _targetNode ) ).c_str() ) )
         {
             applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, { &_targetNode, 1u } );
         }
-        if ( ImGui::Selectable( all.c_str() ) )
+        const bool onlyTarget = _recipients.size() == 1u && _recipients.front() == _targetNode;
+        const string selected = _recipients.size() == 1u ? Util::StringFormat( "Selected: {}###selected", nodeName( _recipients.front() ) )
+                                                         : Util::StringFormat( "{} selected objects###selected", _recipients.size() );
+        if ( !_recipients.empty() && !onlyTarget && ImGui::Selectable( selected.c_str() ) )
         {
             applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, _recipients );
         }
         ImGui::EndDisabled();
+        if ( _leftOut > 0u )
+        {
+            ImGui::TextDisabled( "%zu of the selected objects can't take it: no material, or shaders of their own", _leftOut );
+        }
+        else if ( !_copied->fits( material ) )
+        {
+            ImGui::TextDisabled( "%s can't take it: one of the two has shaders of its own", nodeName( _targetNode ) );
+        }
         ImGui::EndPopup();
     }
 
