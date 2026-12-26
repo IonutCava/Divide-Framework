@@ -12,10 +12,22 @@ float SkinOrientation(const vec3 x, const vec3 y, const vec3 z)
     return dot(cross(x, y), z) < 0.f ? -1.f : 1.f;
 }
 
-// Not normalised. Same direction as the inverse transpose, but it needs no division, so it also holds for a flattened transform.
+// Not normalised. Same direction as the inverse transpose, but it needs no division.
 vec3 SkinNormal(const vec3 x, const vec3 y, const vec3 z, const vec3 normal)
 {
-    return (cross(y, z) * normal.x + cross(z, x) * normal.y + cross(x, y) * normal.z) * SkinOrientation(x, y, z);
+    const vec3 skinned = (cross(y, z) * normal.x + cross(z, x) * normal.y + cross(x, y) * normal.z) * SkinOrientation(x, y, z);
+    if (dot(skinned, skinned) > 1e-24f)
+    {
+        return skinned;
+    }
+
+    // Flattened along the surface: no perpendicular is left, so any direction that can be normalised will do
+    const vec3 moved = x * normal.x + y * normal.y + z * normal.z;
+    if (dot(moved, moved) > 1e-24f)
+    {
+        return moved;
+    }
+    return normal;
 }
 
 #endif //_SKIN_MATH_CMN_

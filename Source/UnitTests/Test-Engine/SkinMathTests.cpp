@@ -82,5 +82,14 @@ TEST_CASE( "A flattened skin still has a normal", "[animation][shader_math]" )
 {
     const Skin flat{ { 1.f, 0.f, 0.f }, { 0.f, 1.f, 0.f }, { 0.f, 0.f, 0.f } };
     CHECK( flat.normal( { 0.f, 0.f, 1.f } ).compare( { 0.f, 0.f, 1.f }, g_tolerance ) );
+    CHECK( flat.normal( { 1.f, 0.f, 0.f } ).compare( { 1.f, 0.f, 0.f }, g_tolerance ) );
+
+    const Skin line{ { 0.f, 1.f, 0.f }, { 0.f, 0.f, 0.f }, { 0.f, 0.f, 0.f } };
+    const Skin point{ { 0.f, 0.f, 0.f }, { 0.f, 0.f, 0.f }, { 0.f, 0.f, 0.f } };
+    for ( const float3& normal : { WORLD_X_AXIS, WORLD_Y_AXIS, WORLD_Z_AXIS } )
+    {
+        CHECK_THAT( line.normal( normal ).length(), Catch::Matchers::WithinAbs( 1.f, g_tolerance ) );
+        CHECK_THAT( point.normal( normal ).length(), Catch::Matchers::WithinAbs( 1.f, g_tolerance ) );
+    }
 }
 }

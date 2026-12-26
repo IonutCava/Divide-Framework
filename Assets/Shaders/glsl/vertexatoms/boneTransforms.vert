@@ -97,7 +97,6 @@ void applyBoneTransforms(in uint animationOffset)
 #if !defined(DEPTH_PASS) || (defined(PRE_PASS) && defined(MAIN_DISPLAY_PASS))
 
 #if !defined(USE_DUAL_QUAT_SKINNING)
-    // Unlike a dual quaternion, a matrix can scale, shear or mirror, which normals and the bitangent do not follow like positions
     const mat3 skin = dvd_BoneWeight.x * mat3(transformMatrix[0]) +
                       dvd_BoneWeight.y * mat3(transformMatrix[1]) +
                       dvd_BoneWeight.z * mat3(transformMatrix[2]) +
