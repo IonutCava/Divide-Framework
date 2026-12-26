@@ -232,9 +232,21 @@ namespace Divide
             REQUIRE( WriteBitmap( directory / "source.bmp", bitmap ) );
             const ResourcePath path{ directory.string() };
 
+            const auto loadAsStored = [&path]()
+            {
+                U16 width = 0u, height = 0u;
+                vector<U8> pixels;
+                REQUIRE( ImageTools::LoadRGBA8( path, "source.bmp", pixels, width, height ) );
+                return pixels;
+            };
+            const vector<U8> asStored = loadAsStored();
+
             ImageTools::ImageData source;
             REQUIRE( source.loadUncooked( false, 0u, 0u, path, "source.bmp" ) );
             CheckBitmapPixels( source, alpha, 1 );
+
+            // Loading a texture bottom row first must not turn over what the thread decodes next
+            CHECK( loadAsStored() == asStored );
 
             ImageTools::ImportOptions options{};
             options._waitForDDSConversion = true;
