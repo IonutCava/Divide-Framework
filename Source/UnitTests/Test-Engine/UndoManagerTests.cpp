@@ -165,6 +165,12 @@ namespace Divide
         CHECK( cullMode( false ) == CullMode::BACK );
         REQUIRE( history.Redo() );
         CHECK( cullMode( false ) == CullMode::NONE );
+
+        // The material needs another value by now
+        REQUIRE( cullMode( true ) == CullMode::NONE );
+        REQUIRE( history.Undo() );
+        CHECK( material.getOrCreateRenderStateBlock( pass )._cullMode == CullMode::NONE );
+        CHECK( cullMode( false ) == CullMode::BACK );
     }
 
     TEST_CASE("Undo and redo retain capacity and discard superseded history", "[editor][undo]")
