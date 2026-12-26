@@ -231,7 +231,7 @@ namespace Divide
         drift._minCoverage = 0.2f;
         drift._maxCoverage = 0.4f;
 
-        SECTION( "Coverage turns around at each bound and stays near the range" )
+        SECTION( "Coverage turns around at each bound and stays within the range" )
         {
             F32 coverage = 0.3f;
             bool increasing = true;
@@ -247,8 +247,8 @@ namespace Divide
                 highest = std::max( highest, coverage );
             }
             CHECK( turns >= 8u );
-            CHECK( lowest >= drift._minCoverage - 0.011f );
-            CHECK( highest <= drift._maxCoverage + 0.011f );
+            CHECK( lowest >= drift._minCoverage );
+            CHECK( highest <= drift._maxCoverage );
         }
         SECTION( "Coverage outside the range moves back without a jump" )
         {
@@ -256,6 +256,24 @@ namespace Divide
             const F32 next = DriftCloudCoverage( 0.9f, drift, increasing, 0.1f );
             CHECK_FALSE( increasing );
             CHECK( next == Catch::Approx( 0.89f ) );
+        }
+        SECTION( "A step longer than the range stops at its bounds" )
+        {
+            bool increasing = true;
+            CHECK( DriftCloudCoverage( 0.3f, drift, increasing, 10.f ) == drift._maxCoverage );
+            CHECK( DriftCloudCoverage( drift._maxCoverage, drift, increasing, 10.f ) == drift._minCoverage );
+            CHECK( DriftCloudCoverage( drift._minCoverage, drift, increasing, 10.f ) == drift._maxCoverage );
+        }
+        SECTION( "Equal bounds hold the coverage still" )
+        {
+            drift._minCoverage = drift._maxCoverage = 0.f;
+            F32 coverage = 0.f;
+            bool increasing = true;
+            for ( U32 step = 0u; step < 4u; ++step )
+            {
+                coverage = DriftCloudCoverage( coverage, drift, increasing, 0.1f );
+                CHECK( coverage == 0.f );
+            }
         }
         SECTION( "A zero rate keeps the sky's coverage" )
         {
