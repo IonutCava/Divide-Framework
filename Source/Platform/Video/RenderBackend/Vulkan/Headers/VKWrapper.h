@@ -110,6 +110,9 @@ protected:
     [[nodiscard]] bool supportsIndirectDrawBatching( const GenericDrawCommand& draw ) const noexcept override;
     void writePassTimestamp( U32 index ) override;
     [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) override;
+    [[nodiscard]] bool readRegionTiming( RegionTiming& timingOut ) override;
+    /// Bound state belongs to a command buffer, so commands that now record elsewhere have to bind it again
+    void switchCommandBuffer( VkCommandBuffer cmdBuffer );
     bool setViewportInternal(const Rect<I32>& newViewport) noexcept override;
     bool setScissorInternal(const Rect<I32>& newScissor) noexcept override;
 

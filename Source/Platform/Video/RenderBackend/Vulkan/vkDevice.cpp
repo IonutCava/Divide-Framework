@@ -719,6 +719,11 @@ namespace Divide
 
     VkResult VKDevice::submitToQueue( const QueueType queue, const VkSubmitInfo2& submitInfo, VkFence fence ) const
     {
+        return submitToQueue( queue, std::span<const VkSubmitInfo2>{ &submitInfo, 1u }, fence );
+    }
+
+    VkResult VKDevice::submitToQueue( const QueueType queue, const std::span<const VkSubmitInfo2> submits, VkFence fence ) const
+    {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         VkResult submitResult = VK_SUCCESS;
@@ -731,12 +736,21 @@ namespace Divide
             s_smokeFailureState._queueSubmitActive = RenderSmokeTest::Enabled();
             {
                 PROFILE_SCOPE( "vkQueueSubmit2", Profiler::Category::Graphics );
-                submitResult = vkQueueSubmit2( _queues[to_base( queue )]._queue, 1, &submitInfo, fence );
+                submitResult = vkQueueSubmit2( _queues[to_base( queue )]._queue, to_U32( submits.size() ), submits.data(), fence );
             }
             s_smokeFailureState._queueSubmitActive = false;
         }
 
-        return reportSubmitResult( "vkQueueSubmit2", queue, submitResult, fence, submitInfo.waitSemaphoreInfoCount, submitInfo.commandBufferInfoCount, submitInfo.signalSemaphoreInfoCount );
+        U32 waitCount = 0u;
+        U32 commandBufferCount = 0u;
+        U32 signalCount = 0u;
+        for ( const VkSubmitInfo2& submit : submits )
+        {
+            waitCount          += submit.waitSemaphoreInfoCount;
+            commandBufferCount += submit.commandBufferInfoCount;
+            signalCount        += submit.signalSemaphoreInfoCount;
+        }
+        return reportSubmitResult( "vkQueueSubmit2", queue, submitResult, fence, waitCount, commandBufferCount, signalCount );
     }
 
     VkResult VKDevice::reportSubmitResult( const char* operation, const QueueType queue, const VkResult submitResult, const void* fence, const U32 waitCount, const U32 commandBufferCount, const U32 signalCount ) const

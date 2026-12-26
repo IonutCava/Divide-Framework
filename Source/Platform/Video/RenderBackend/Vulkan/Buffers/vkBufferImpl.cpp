@@ -5,6 +5,7 @@
 #include "Utility/Headers/Localization.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/LockManager.h"
+#include "Platform/Video/RenderBackend/Vulkan/Headers/vkDevice.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/VKWrapper.h"
 
 namespace Divide
@@ -158,6 +159,21 @@ namespace Divide
         }
         // Allocate the vertex buffer (as a vb buffer and transfer destination)
         VkBufferCreateInfo bufferInfo = vk::bufferCreateInfo( usageFlags, _totalBufferSize );
+        const VKDevice& device = *VK_API::GetStateTracker()._device;
+        const bool isConcurrent = _params._asyncCompute && device.usesAsyncCompute();
+        const std::array<U32, 3u> sharedFamilies
+        {
+            device.getQueue( QueueType::GRAPHICS )._index,
+            device.getQueue( QueueType::COMPUTE )._index,
+            device.getQueue( QueueType::TRANSFER )._index
+        };
+        if ( isConcurrent )
+        {
+            const bool transfersAlone = sharedFamilies[2] != sharedFamilies[0] && sharedFamilies[2] != sharedFamilies[1];
+            bufferInfo.sharingMode           = VK_SHARING_MODE_CONCURRENT;
+            bufferInfo.queueFamilyIndexCount = transfersAlone ? 3u : 2u;
+            bufferInfo.pQueueFamilyIndices   = sharedFamilies.data();
+        }
         {
             LockGuard<Mutex> w_lock( VK_API::GetStateTracker()._allocatorInstance._allocatorLock );
             const VmaAllocator allocator = *VK_API::GetStateTracker()._allocatorInstance._allocator;
@@ -285,7 +301,7 @@ namespace Divide
             request.dstBuffer = _buffer;
             request.dstAccessMask = dstAccessMask;
             request.dstStageMask = dstStageMask;
-            VK_API::SubmitUpload( [&request]( VkCommandBuffer cmd, const VKUploadFamilies& families )
+            VK_API::SubmitUpload( [&request, isConcurrent]( VkCommandBuffer cmd, const VKUploadFamilies& families )
             {
                 if ( !families.transfersOwnership() )
                 {
@@ -313,7 +329,7 @@ namespace Divide
                 vkCmdCopyBuffer2( cmd, &copyInfo );
 
                 // The semaphore between the queues already makes the copy visible to graphics
-                if ( !families.transfersBufferOwnership() )
+                if ( isConcurrent || !families.transfersBufferOwnership() )
                 {
                     return;
                 }
@@ -326,9 +342,9 @@ namespace Divide
                 dependencyInfo.pBufferMemoryBarriers = &release;
                 vkCmdPipelineBarrier2( cmd, &dependencyInfo );
             },
-            [&request]( VkCommandBuffer cmd, const VKUploadFamilies& families )
+            [&request, isConcurrent]( VkCommandBuffer cmd, const VKUploadFamilies& families )
             {
-                if ( !families.transfersBufferOwnership() )
+                if ( isConcurrent || !families.transfersBufferOwnership() )
                 {
                     return;
                 }

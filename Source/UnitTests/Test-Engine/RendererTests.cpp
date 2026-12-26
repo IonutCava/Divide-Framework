@@ -2714,7 +2714,7 @@ namespace Divide
         CHECK( blendPipeline.stateHash() != baseline.stateHash() );
         CHECK( VKPipelineCacheKey::From( blendPipeline, rendering ) != baseKey );
 
-        std::array<PipelineDescriptor, 7u> bakedStates;
+        std::array<PipelineDescriptor, 8u> bakedStates;
         bakedStates.fill( descriptor );
         bakedStates[0]._primitiveTopology = PrimitiveTopology::LINES;
         bakedStates[1]._stateBlock._fillMode = FillMode::WIREFRAME;
@@ -2724,6 +2724,7 @@ namespace Divide
         bakedStates[5]._shaderProgramHandle = Handle<ShaderProgram>{ ._generation = 1u, ._index = 1u };
         bakedStates[6]._vertexFormat._attributes[0]._strideInBytes = 4u;
         bakedStates[6]._vertexFormat._attributes[0]._dataType = GFXDataFormat::FLOAT_32;
+        bakedStates[7]._perPassBindingMask = 1u << to_base( PerPassSlot::LIGHT_GRID );
         for ( size_t i = 0u; i < bakedStates.size(); ++i )
         {
             CAPTURE( i );
@@ -3719,6 +3720,47 @@ namespace Divide
         REQUIRE( copy.commands().size() == 1u );
         CHECK( copy.commands().front()->As<GFX::MemoryBarrierCommand>()->_bufferLocks.front()._range ==
                (BufferRange<>{ 0u, 32u }) );
+    }
+
+    TEST_CASE( "Batching keeps compute regions and the barriers on their side", "[renderer][command_buffer][async_compute]" )
+    {
+        LockableBuffer buffer;
+        GFX::CommandBuffer commands;
+        const auto barrier = [&]( const size_t offset )
+        {
+            GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( commands )->_bufferLocks.push_back( { { offset, 16u }, BufferSyncUsage::GPU_WRITE_TO_GPU_WRITE, &buffer } );
+        };
+        barrier( 0u );
+        GFX::EnqueueCommand<GFX::BeginAsyncComputeCommand>( commands );
+        barrier( 16u );
+        barrier( 32u );
+        GFX::EnqueueCommand<GFX::EndAsyncComputeCommand>( commands );
+        barrier( 48u );
+        GFX::EnqueueCommand<GFX::WaitAsyncComputeCommand>( commands );
+        barrier( 64u );
+        commands.batch();
+
+        constexpr std::array<GFX::CommandType, 7u> expected
+        {
+            GFX::CommandType::MEMORY_BARRIER,
+            GFX::CommandType::BEGIN_ASYNC_COMPUTE,
+            GFX::CommandType::MEMORY_BARRIER,
+            GFX::CommandType::END_ASYNC_COMPUTE,
+            GFX::CommandType::MEMORY_BARRIER,
+            GFX::CommandType::WAIT_ASYNC_COMPUTE,
+            GFX::CommandType::MEMORY_BARRIER
+        };
+        REQUIRE( commands.commands().size() == expected.size() );
+        for ( size_t i = 0u; i < expected.size(); ++i )
+        {
+            CHECK( commands.commands()[i]->type() == expected[i] );
+        }
+
+        // Recorded on its own, a join still has work to do
+        GFX::CommandBuffer join;
+        GFX::EnqueueCommand<GFX::WaitAsyncComputeCommand>( join );
+        join.batch();
+        CHECK( join.commands().size() == 1u );
     }
 
     TEST_CASE( "Command chunks preserve addresses across growth and cross-thread adoption", "[renderer][command_buffer]" )

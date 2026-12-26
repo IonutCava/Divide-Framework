@@ -332,6 +332,9 @@ namespace
                 case CommandType::COMPUTE_MIPMAPS:
                 case CommandType::CLEAR_BUFFER_DATA:
                 case CommandType::DISPATCH_SHADER_TASK:
+                case CommandType::BEGIN_ASYNC_COMPUTE:
+                case CommandType::END_ASYNC_COMPUTE:
+                case CommandType::WAIT_ASYNC_COMPUTE:
                 case CommandType::MEMORY_BARRIER:
                 case CommandType::DRAW_COMMANDS:
                 case CommandType::BIND_SHADER_RESOURCES:

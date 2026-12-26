@@ -61,6 +61,7 @@ class VKDevice final : NonCopyable, NonMovable
         [[nodiscard]] VkCommandPool   createCommandPool(uint32_t queueFamilyIndex, VkCommandPoolCreateFlags createFlags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT) const;
         [[nodiscard]] VkResult        submitToQueue(QueueType queue, const VkSubmitInfo& submitInfo, VkFence& fence) const;
         [[nodiscard]] VkResult        submitToQueue(QueueType queue, const VkSubmitInfo2& submitInfo, VkFence fence) const;
+        [[nodiscard]] VkResult        submitToQueue(QueueType queue, std::span<const VkSubmitInfo2> submits, VkFence fence) const;
         [[nodiscard]] VkResult        queuePresent(QueueType queue, const VkPresentInfoKHR& presentInfo) const;
         [[nodiscard]] VkResult        waitIdle() const;
         void writeDeviceFaultInfo( std::FILE* output ) const noexcept;
@@ -93,6 +94,7 @@ class VKDevice final : NonCopyable, NonMovable
         PROPERTY_R_IW(bool, supportsDescriptorBuffers, false);
         PROPERTY_R_IW(bool, supportsMeshShaders, false);
         PROPERTY_R_IW(bool, supportsMemoryBudget, false);
+        PROPERTY_RW(bool, usesAsyncCompute, false); ///< Set before anything creates buffers or swap chains
 
     private:
         [[nodiscard]] VKQueue getQueueInternal( QueueType type, bool dedicated) const noexcept;

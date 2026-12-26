@@ -417,6 +417,16 @@ static string ToString(const AddDebugMessageCommand& cmd, const U16 indent)
     return ret;
 }
 
+static string ToString(const RegionTimestampCommand& cmd, [[maybe_unused]] const U16 indent)
+{
+    return Util::StringFormat( " [ Tag: {} Point: {} ]", cmd._tag, to_base( cmd._point ) );
+}
+
+static string ToString(const BeginAsyncComputeCommand& cmd, [[maybe_unused]] const U16 indent)
+{
+    return " [ " + string(cmd._scopeName.c_str()) + " ]";
+}
+
 static string ToString(const DispatchShaderTaskCommand& cmd, [[maybe_unused]] U16 indent)
 {
     return Util::StringFormat(" [ Group sizes: {} {} {}]", cmd._workGroupSize.x, cmd._workGroupSize.y, cmd._workGroupSize.z);
@@ -618,6 +628,16 @@ string ToString(const CommandBase& cmd, const CommandType type, U16 indent) {
         {
             ret.append(ToString(static_cast<const AddDebugMessageCommand&>(cmd), indent));
         }break;
+        case CommandType::REGION_TIMESTAMP:
+        {
+            ret.append(ToString(static_cast<const RegionTimestampCommand&>(cmd), indent));
+        }break;
+        case CommandType::BEGIN_ASYNC_COMPUTE:
+        {
+            ret.append(ToString(static_cast<const BeginAsyncComputeCommand&>(cmd), indent));
+        }break;
+        case CommandType::END_ASYNC_COMPUTE:
+        case CommandType::WAIT_ASYNC_COMPUTE: break;
         default: break;
     }
     return ret;

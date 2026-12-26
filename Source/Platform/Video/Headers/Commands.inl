@@ -206,6 +206,22 @@ DEFINE_COMMAND_BEGIN(AddDebugMessageCommand, CommandType::ADD_DEBUG_MESSAGE);
     U32 _msgId{ U32_MAX };
 DEFINE_COMMAND_END(AddDebugMessageCommand);
 
+/// Times one region per frame and a part of it, on the queue that runs them. GFXDevice::readRegionTiming() returns the result.
+DEFINE_COMMAND_BEGIN(RegionTimestampCommand, CommandType::REGION_TIMESTAMP);
+    U32 _tag{ 0u }; ///< Identifies the region in its result
+    RegionPoint _point{ RegionPoint::BEGIN };
+DEFINE_COMMAND_END(RegionTimestampCommand);
+
+/// Compute work that may run on another queue, next to the frame's graphics work. Decision 0076 states the rules.
+DEFINE_COMMAND_BEGIN(BeginAsyncComputeCommand, CommandType::BEGIN_ASYNC_COMPUTE);
+    Str<64> _scopeName;
+DEFINE_COMMAND_END(BeginAsyncComputeCommand);
+
+DEFINE_COMMAND(EndAsyncComputeCommand, CommandType::END_ASYNC_COMPUTE);
+
+/// Graphics work after this command sees the results of the frame's async compute regions
+DEFINE_COMMAND(WaitAsyncComputeCommand, CommandType::WAIT_ASYNC_COMPUTE);
+
 DEFINE_COMMAND_BEGIN(DispatchShaderTaskCommand, CommandType::DISPATCH_SHADER_TASK);
     uint3 _workGroupSize;
     /// Optional count of compute dispatches issued to the API. Must outlive command execution.
@@ -227,6 +243,8 @@ DEFINE_COMMAND_END(MemoryBarrierCommand);
 DEFINE_COMMAND_BEGIN(ReadBufferDataCommand, CommandType::READ_BUFFER_DATA);
     ShaderBuffer* _buffer{ nullptr };
     std::pair<bufferPtr, size_t> _target { nullptr, 0u };
+    /// Optional. Set once the target holds the data. Must outlive the readback, as the target does.
+    std::atomic_bool* _completed{ nullptr };
     U32           _offsetElementCount{ 0 };
     U32           _elementCount{ 0 };
     U16           _queueIndex{ U16_MAX };
