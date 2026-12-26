@@ -16,7 +16,7 @@ struct DualQuaternion
 #define transform_t mat4
 #endif //USE_DUAL_QUAT_SKINNING
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent ACCESS_R buffer dvd_BoneTransforms
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) ACCESS_R buffer dvd_BoneTransforms
 {
     transform_t boneTransforms[];
 };

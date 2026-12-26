@@ -27,12 +27,12 @@ struct IndirectIndexedDrawCommand
     uint baseInstance;
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_INDIRECTION_DATA, std430) coherent COMP_ONLY_R buffer dvd_IndirectionBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_INDIRECTION_DATA, std430) COMP_ONLY_R buffer dvd_IndirectionBlock
 {
     NodeIndirectionData dvd_IndirectionData[];
 };
 
-DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_TRANSFORM_DATA, std430) coherent COMP_ONLY_R buffer dvd_TransformBlock
+DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_BATCH, NODE_TRANSFORM_DATA, std430) COMP_ONLY_R buffer dvd_TransformBlock
 {
     NodeTransformData dvd_Transforms[];
 };
