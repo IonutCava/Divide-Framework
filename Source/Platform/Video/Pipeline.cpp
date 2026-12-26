@@ -13,6 +13,7 @@ size_t GetHash( const PipelineDescriptor& descriptor )
                         descriptor._shaderProgramHandle._generation,
                         descriptor._shaderProgramHandle._index,
                         descriptor._primitiveTopology,
+                        descriptor._perPassBindingMask,
                         descriptor._alphaToCoverage );
 
     for ( U8 i = 0u; i < to_base( ShaderType::COUNT ); ++i )
@@ -33,6 +34,7 @@ bool operator==(const PipelineDescriptor& lhs, const PipelineDescriptor& rhs) {
            lhs._blendStates == rhs._blendStates &&
            lhs._vertexFormat == rhs._vertexFormat &&
            lhs._stateBlock == rhs._stateBlock &&
+           lhs._perPassBindingMask == rhs._perPassBindingMask &&
            lhs._alphaToCoverage == rhs._alphaToCoverage;
 }
 
@@ -43,6 +45,7 @@ bool operator!=(const PipelineDescriptor& lhs, const PipelineDescriptor& rhs) {
            lhs._blendStates != rhs._blendStates ||
            lhs._vertexFormat != rhs._vertexFormat ||
            lhs._stateBlock != rhs._stateBlock ||
+           lhs._perPassBindingMask != rhs._perPassBindingMask ||
            lhs._alphaToCoverage != rhs._alphaToCoverage;
 }
 
@@ -93,7 +96,8 @@ namespace
                             descriptor._shaderProgramHandle._generation,
                             descriptor._shaderProgramHandle._index,
                             descriptor._primitiveTopology,
-                            descriptor._alphaToCoverage);
+                            descriptor._perPassBindingMask,
+                            descriptor._alphaToCoverage );
 
         // Depth bias, depth and stencil state, scissor, cull mode, front face, rasterizer discard and primitive restart
         // are Vulkan dynamic states (see VKWrapper.cpp), so pipelines that differ only in them share one PSO.

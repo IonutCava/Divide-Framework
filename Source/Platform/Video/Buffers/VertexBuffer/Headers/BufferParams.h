@@ -42,6 +42,7 @@ namespace Divide {
         BufferUsageType _usageType{ BufferUsageType::COUNT };
         BufferUpdateFrequency _updateFrequency{ BufferUpdateFrequency::COUNT };
         bool _hostVisible{ false };
+        bool _asyncCompute{ false }; ///< An async compute region uses it too
 
         bool operator==(const BufferParams&) const = default;
     };
