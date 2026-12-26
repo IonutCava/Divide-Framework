@@ -369,12 +369,9 @@ class Material final : public CachedResource {
     /// Add the specified renderStateBlock to specific RenderStagePass parameters. Use "COUNT" and/or "g_AllVariantsID" for global options
     /// e.g. a RenderPassType::COUNT will use the block in the specified stage+variant combo but for all of the passes
     /// Only the fields that differ from the computed state are kept and saved. The material goes on computing the others.
-    /// Undo passes editedFields to say which of the changed fields count as set by hand, see editedRenderStateFields.
-    void setRenderStateBlock( const RenderStateBlock&      renderStateBlock,
-                              RenderStage                  stage,
-                              RenderPassType               pass,
-                              RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT,
-                              std::optional<U32>           editedFields = std::nullopt );
+    void setRenderStateBlock(const RenderStateBlock& renderStateBlock, RenderStage stage, RenderPassType pass, RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT);
+    /// For undo and redo: a field that does not count as set by hand gets its computed value instead of the one in source
+    void restoreRenderStateField( const RenderStagePass& renderStagePass, const RenderStateBlock& source, U32 field, bool setByHand );
     /// Mask of the fields that were set by hand, see ChangedFields
     [[nodiscard]] U32 editedRenderStateFields( const RenderStagePass& renderStagePass ) const noexcept;
 

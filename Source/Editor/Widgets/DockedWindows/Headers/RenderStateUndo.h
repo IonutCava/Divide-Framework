@@ -9,16 +9,21 @@ namespace Divide
     /// Call it before the edit, as undo also restores whether the property had been set by hand
     [[nodiscard]] inline auto RenderStateUndoSetter( Material* material, const RenderStagePass pass, const auto property )
     {
-        RenderStateBlock blockBefore = material->getOrCreateRenderStateBlock( pass );
-        const auto valueBefore       = std::invoke( property, blockBefore );
-        const U32  editedBefore      = material->editedRenderStateFields( pass );
-        return [material, pass, property, valueBefore, editedBefore]( const auto value )
+        RenderStateBlock before    = material->getOrCreateRenderStateBlock( pass );
+        const auto& valueBefore    = std::invoke( property, before );
+        const U32 field            = FieldAt( before, &valueBefore );
+        const bool setByHandBefore = ( material->editedRenderStateFields( pass ) & field ) != 0u;
+        return [material, pass, property, oldValue = valueBefore, field, setByHandBefore, setByHandAfter = true]( const auto value ) mutable
         {
             RenderStateBlock block = material->getOrCreateRenderStateBlock( pass );
-            auto& field = std::invoke( property, block );
-            field = static_cast<std::remove_reference_t<decltype( field )>>(value);
-            const std::optional<U32> editedFields = field == valueBefore ? std::optional{ editedBefore } : std::nullopt;
-            material->setRenderStateBlock( block, pass._stage, pass._passType, pass._variant, editedFields );
+            auto& current = std::invoke( property, block );
+            current = static_cast<std::remove_reference_t<decltype( current )>>( value );
+            const bool undo = current == oldValue;
+            if ( undo )
+            {
+                setByHandAfter = ( material->editedRenderStateFields( pass ) & field ) != 0u;
+            }
+            material->restoreRenderStateField( pass, block, field, undo ? setByHandBefore : setByHandAfter );
         };
     }
 }
