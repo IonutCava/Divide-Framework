@@ -249,6 +249,8 @@ namespace Divide
 
         void changeUsageContext( const NodeUsageContext& newContext );
 
+        void invalidateWorldAO() const noexcept;
+
         /// General purpose flag management. Certain flags propagate to children (e.g. selection)!
         void setFlag( Flags flag, bool recursive = true );
         /// Clearing a flag might propagate to child nodes (e.g. selection).

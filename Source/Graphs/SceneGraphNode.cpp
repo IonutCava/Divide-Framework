@@ -100,10 +100,7 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        if (_sceneGraph != nullptr)
-        {
-            _sceneGraph->invalidateWorldAO();
-        }
+        invalidateWorldAO();
     }
 }
 
@@ -158,10 +155,7 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        if (_sceneGraph != nullptr)
-        {
-            _sceneGraph->invalidateWorldAO();
-        }
+        invalidateWorldAO();
     }
 }
 
@@ -263,6 +257,14 @@ SceneGraphNode::~SceneGraphNode()
     }
 
     RemoveAllComponents();
+}
+
+void SceneGraphNode::invalidateWorldAO() const noexcept
+{
+    if (_sceneGraph != nullptr && !isDetached())
+    {
+        _sceneGraph->invalidateWorldAO();
+    }
 }
 
 void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
@@ -1043,12 +1045,12 @@ void SceneGraphNode::processEvents()
                 if ( static_cast<Flags>(evt._flag) == Flags::VEGETATION_TREE ||
                      static_cast<Flags>(evt._flag) == Flags::IS_CONTAINER )
                 {
-                    sceneGraph()->invalidateWorldAO();
+                    invalidateWorldAO();
                 }
                 else if ( static_cast<Flags>(evt._flag) == Flags::ACTIVE ||
                           static_cast<Flags>(evt._flag) == Flags::LOADING )
                 {
-                    sceneGraph()->invalidateWorldAO();
+                    invalidateWorldAO();
                 }
                 else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE )
                 {

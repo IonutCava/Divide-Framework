@@ -20,9 +20,11 @@
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Headers/PlatformRuntime.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Engine/LightPoolTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
 #include "Utility/Headers/XMLNode.h"
 
@@ -398,6 +400,90 @@ namespace Divide
             };
             return TestNode{ "ROOT", state( 1 ), false, { robot( "Robot1", 10 ), robot( "Robot2", 20 ), { "Lamp", state( 30 ) } } };
         }
+    }
+
+    TEST_CASE( "A detached node never marks the scene's world AO or shadows as changed", "[scene_graph][shadows][editor]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            using RenderOptions = RenderingComponent::RenderOptions;
+            using Flags         = SceneGraphNode::Flags;
+
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "DetachedNodeTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+            const auto update = [&graph, &scene]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+            };
+            update();
+            update();
+
+            // The attached node shows that each step does mark a change
+            const bool detached = GENERATE( false, true );
+            CAPTURE( detached );
+
+            const auto check = [&graph, &scene, detached]( const char* step, const bool marksShadows, const auto& change )
+            {
+                CAPTURE( step );
+                const U64    revision = graph.worldAORevision();
+                const size_t shadows  = Attorney::LightPoolTestAccess::PendingShadowChanges( *scene.lightPool() );
+                change();
+                CHECK( (graph.worldAORevision() != revision) == !detached );
+                if ( detached || marksShadows )
+                {
+                    CHECK( (Attorney::LightPoolTestAccess::PendingShadowChanges( *scene.lightPool() ) != shadows) == !detached );
+                }
+            };
+
+            SceneGraphNode* node = nullptr;
+            check( "create", false, [&]()
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Preview";
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Preview" } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                node = detached ? graph.createDetachedNode( descriptor ) : graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                update();
+                update();
+            } );
+
+            RenderingComponent& rendering = *node->get<RenderingComponent>();
+            check( "hide", true, [&]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, false ); } );
+            check( "show", true, [&]() { rendering.toggleRenderOption( RenderOptions::IS_VISIBLE, true ); } );
+            check( "override", true, [&]() { rendering.setDrawStateOverride( ShadowMap::WorldAOStagePass(), false ); } );
+            check( "clear override", true, [&]() { rendering.clearDrawStateOverride( ShadowMap::WorldAOStagePass() ); } );
+            check( "stop drawing", true, [&]() { node->getNode().renderState().drawState( false ); update(); } );
+            check( "draw again", true, [&]() { node->getNode().renderState().drawState( true ); update(); } );
+            check( "deactivate", false, [&]() { node->clearFlag( Flags::ACTIVE ); update(); } );
+            check( "activate", false, [&]() { node->setFlag( Flags::ACTIVE ); update(); } );
+            check( "shadow size", false, [&]() { node->setFlag( Flags::SHADOW_AT_ANY_SIZE ); update(); } );
+            check( "move", true, [&]() { node->get<TransformComponent>()->setPosition( float3( 5.f, 0.f, 0.f ) ); update(); } );
+            check( "remove component", false, [&]() { node->RemoveComponents( to_base( ComponentType::RENDERING ) ); } );
+            check( "add component", false, [&]() { node->AddComponents( to_base( ComponentType::RENDERING ), false ); } );
+            check( "destroy", false, [&]()
+            {
+                if ( !detached )
+                {
+                    REQUIRE( node->parent()->removeChildNode( node, false, false ) );
+                }
+                graph.destroySceneGraphNode( node );
+            } );
+        } );
     }
 
     TEST_CASE( "A render switch changes the nodes below it, but its undo and its file keep their own values", "[scene_graph][editor][serialisation]" )

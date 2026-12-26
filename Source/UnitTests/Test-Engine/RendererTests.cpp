@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Engine/LightPoolTestAccess.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -661,28 +662,6 @@ namespace Divide
                 CHECK( tint % 4u == index % 4u );
             }
         }
-    }
-
-    namespace Attorney
-    {
-        class LightPoolTestAccess
-        {
-        public:
-            using PointShadowProperties = LightPool::PointShadowProperties;
-            using SpotShadowProperties = LightPool::SpotShadowProperties;
-            using ShadowProperties = LightPool::ShadowProperties;
-            using ViewLightDataList = LightPool::ViewLightDataList;
-
-            static auto& AcquireViewLightData( ViewLightDataList& views, size_t& usedCount )
-            {
-                return LightPool::AcquireViewLightData( views, usedCount );
-            }
-
-            static U32 LightBufferCapacity( const size_t count )
-            {
-                return LightPool::LightBufferCapacity( count );
-            }
-        };
     }
 
     using Attorney::LightPoolTestAccess;

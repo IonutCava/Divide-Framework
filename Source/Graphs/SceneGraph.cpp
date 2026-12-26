@@ -203,6 +203,10 @@ namespace Divide
     void SceneGraph::invalidateShadowBounds( const SceneGraphNode& node, const BoundingSphere& previous,
                                              const bool previousStatic, const bool previouslyCastShadows )
     {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         invalidateWorldAO(node);
         const BoundsComponent* bounds = node.get<BoundsComponent>();
         if ( bounds != nullptr && IsShadowCaster(node, previouslyCastShadows) )

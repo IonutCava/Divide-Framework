@@ -78,7 +78,7 @@ void RenderingComponent::setDrawStateOverride(const RenderStagePass stagePass, c
     _drawStateOverrides.setDrawStateOverride(stagePass, state);
     if (revision != _drawStateOverrides.coverageRevision())
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
+        _parentSGN->invalidateWorldAO();
         if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
         {
             _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
@@ -93,7 +93,7 @@ void RenderingComponent::clearDrawStateOverride(const RenderStagePass stagePass)
     _drawStateOverrides.clearDrawStateOverride(stagePass);
     if (revision != _drawStateOverrides.coverageRevision())
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
+        _parentSGN->invalidateWorldAO();
         if (const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>(); bounds != nullptr)
         {
             _parentSGN->sceneGraph()->invalidateShadowBounds(*_parentSGN, bounds->getBoundingSphere(),
@@ -110,7 +110,8 @@ bool RenderingComponent::hasTransparency() const
 bool RenderingComponent::worldAOContributor() const
 {
     const SceneNodeType type = _nodeType;
-    if (_parentSGN->hasFlag(SceneGraphNode::Flags::LOADING) ||
+    if (_parentSGN->isDetached() ||
+        _parentSGN->hasFlag(SceneGraphNode::Flags::LOADING) ||
         !_parentSGN->hasFlag(SceneGraphNode::Flags::ACTIVE) ||
         !renderOptionEnabled(RenderOptions::IS_VISIBLE) ||
         !IsShadowCaster(type, renderOptionEnabled(RenderOptions::CAST_SHADOWS)))
@@ -236,7 +237,7 @@ void RenderingComponent::onRenderOptionChanged(const RenderOptions option, const
 {
     if ( option == RenderOptions::CAST_SHADOWS || option == RenderOptions::IS_VISIBLE )
     {
-        _parentSGN->sceneGraph()->invalidateWorldAO();
+        _parentSGN->invalidateWorldAO();
     }
     switch (option)
     {
