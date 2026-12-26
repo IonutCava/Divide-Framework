@@ -57,6 +57,7 @@ namespace Divide {
         VkQueryPool _timestampPool{ VK_NULL_HANDLE };
         U32 _passTimestampCount{ 0u };
         U64 _passTimestampFrame{ 0u };
+        U64 _recordingStartNS{ 0u };
         // A failed reset or submission can leave the fence unsignaled indefinitely.
         VkResult _frameError{ VK_SUCCESS };
         bool _submissionPending{ false };
@@ -307,8 +308,8 @@ namespace Divide {
         U32 _swapchainImageIndex{ 0u };
         static_assert( Config::Profile::INPUT_AGE_TRACKED_FRAMES > Config::MAX_FRAMES_IN_FLIGHT );
         GPUClock _gpuClock{};
-        /// End timestamp of _lastPassTimestampFrame. Valid while _lastFrameEndResolved is set.
-        U64 _lastFrameEndTicks{ 0u };
+        U64 _lastFrameEndTicks{ 0u };    ///< End timestamp of _lastPassTimestampFrame. Valid while _lastFrameEndResolved is set.
+        U64 _lastRecordingStartNS{ 0u }; ///< CPU time at which that frame's recording started
         U32 _timestampValidBits{ 0u };
         F32 _timestampPeriodNS{ 0.f };
         PresentModeReport _lastPresentModeReport{};

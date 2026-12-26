@@ -297,6 +297,7 @@ namespace Divide
                 vkb::PhysicalDeviceSelector(instance)
                         .set_minimum_version( 1, Config::MINIMUM_VULKAN_MINOR_VERSION )
                         .set_surface( targetSurface )
+                        .require_present( true ) // The instance is headless for vk-bootstrap, which turns this off
                         .prefer_gpu_device_type( vkb::PreferredDeviceType::discrete )
                         .set_required_features( vk10features )
                         .set_required_features_11( vk11features )
@@ -443,7 +444,6 @@ namespace Divide
             Console::printfn( LOCALE_STR( "VK_DESCRIPTOR_HEAP_INFO" ), descriptorHeapSupported ? "YES" : "NO" );
         }
         for ( const char* extension : {
-            VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME,
             VK_KHR_MAINTENANCE_7_EXTENSION_NAME,
             VK_KHR_MAINTENANCE_9_EXTENSION_NAME,
             VK_EXT_MESH_SHADER_EXTENSION_NAME,
@@ -460,9 +460,6 @@ namespace Divide
 
         vkb::DeviceBuilder deviceBuilder{ _physicalDevice };
 
-        VkPhysicalDeviceExtendedDynamicState3FeaturesEXT extendedDynamicState3Features{};
-        extendedDynamicState3Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT;
-
         VkPhysicalDeviceMaintenance7FeaturesKHR maintenance7Features{};
         maintenance7Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_7_FEATURES_KHR;
 
@@ -478,24 +475,7 @@ namespace Divide
         bool calibratedTimestampsEnabled = false;
         for ( const auto& extension : _physicalDevice.get_extensions() )
         {
-            if ( extension == VK_EXT_EXTENDED_DYNAMIC_STATE_3_EXTENSION_NAME )
-            {
-                VkPhysicalDeviceFeatures2 features{};
-                features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
-                features.pNext = &extendedDynamicState3Features;
-                vkGetPhysicalDeviceFeatures2( _physicalDevice.physical_device, &features );
-                if ( HasRequiredDynamicState3Features( extendedDynamicState3Features ) )
-                {
-                    extendedDynamicState3Features = {};
-                    extendedDynamicState3Features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT;
-                    extendedDynamicState3Features.extendedDynamicState3ColorBlendEnable = VK_TRUE;
-                    extendedDynamicState3Features.extendedDynamicState3ColorBlendEquation = VK_TRUE;
-                    extendedDynamicState3Features.extendedDynamicState3ColorWriteMask = VK_TRUE;
-                    supportsDynamicExtension3(true);
-                    deviceBuilder.add_pNext(&extendedDynamicState3Features);
-                }
-            }
-            else if ( extension == VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME )
+            if ( extension == VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME )
             {
                 VkPhysicalDeviceFeatures2 features{};
                 features.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;

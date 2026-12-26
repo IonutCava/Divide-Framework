@@ -2,7 +2,7 @@
 
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 
-Adopted. Polling input between the wait and the ticks that use it is planned.
+Adopted.
 
 ## Context
 
@@ -12,7 +12,7 @@ When the GPU is the slowest part of a frame, the main thread builds frames faste
 
 Let a [project](../../Source/Managers/ProjectManager.cpp) ask for low latency in its `config.xml`. While it is active, the [graphics device](../../Source/Platform/Video/Headers/GFXDevice.h) starts a new frame only when at most one earlier frame is unfinished. OpenGL and Vulkan apply the same limit.
 
-The wait stays at the start of the frame, before the main loop polls input. The [main loop](../../Source/Core/Kernel.cpp) still polls after the ticks, so a frame uses input read before its own wait. Once it polls between the two, waiting no longer adds to the age of the input.
+Keep the wait before the [main loop](../../Source/Core/Kernel.cpp) polls input for the simulation ticks. This keeps the GPU wait out of the age of newly sampled input. A frame without a tick still shows the input used by the last tick.
 
 It is off by default, because most projects are better served by an even frame rate. It is a project setting rather than a user preference, because it follows from how a game plays.
 

@@ -55,6 +55,7 @@ DEFINE_3D_OBJECT_TYPE( Sphere3D, SceneNodeType::TYPE_SPHERE_3D )
 
   private:
     void rebuildInternal();
+    void registerEditorFields( PlatformContext& context );
     const ResourceDescriptor<Sphere3D> _descriptor;
 };
 
