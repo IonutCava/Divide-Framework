@@ -7,6 +7,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneNodeEventQueue.h"
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
@@ -1192,6 +1193,76 @@ namespace Divide
 
                 graph.restoreSimulationNodes();
                 CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
+            }
+        } );
+    }
+
+    TEST_CASE( "The graph lists the nodes that draw a reflection or refraction view", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ViewNodeTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = [&graph]( const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                return graph.getRoot()->addChildNode( descriptor );
+            };
+            const auto removeAtFrameEnd = [&graph]( SceneGraphNode* node )
+            {
+                REQUIRE( graph.removeNode( node ) );
+                REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            };
+            const auto listed = [&graph]()
+            {
+                vector<SceneGraphNode*> nodes;
+                graph.getNodesDrawingViews( nodes );
+                return nodes;
+            };
+            using Nodes = vector<SceneGraphNode*>;
+            const RenderCallback draw = []( RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) { return true; };
+
+            SceneGraphNode* mirror = addNode( "Mirror" );
+            SceneGraphNode* glass  = addNode( "Glass" );
+            CHECK( listed().empty() );
+
+            mirror->get<RenderingComponent>()->setReflectionCallback( draw );
+            mirror->get<RenderingComponent>()->setRefractionCallback( draw );
+            glass->get<RenderingComponent>()->setRefractionCallback( draw );
+            REQUIRE( listed() == Nodes{ mirror, glass } );
+
+            SECTION( "Until its last callback is cleared" )
+            {
+                mirror->get<RenderingComponent>()->setReflectionCallback( {} );
+                CHECK( std::ranges::count( listed(), mirror ) == 1 );
+                mirror->get<RenderingComponent>()->setRefractionCallback( {} );
+                CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "Until it is destroyed" )
+            {
+                removeAtFrameEnd( mirror );
+                CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "Not while the simulation has it removed" )
+            {
+                scene.simulationBaseline().begin( 1u );
+                removeAtFrameEnd( mirror );
+                CHECK( listed() == Nodes{ glass } );
+
+                graph.restoreSimulationNodes();
+                CHECK( std::ranges::count( listed(), mirror ) == 1 );
             }
         } );
     }

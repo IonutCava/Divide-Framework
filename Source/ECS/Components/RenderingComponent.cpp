@@ -16,6 +16,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -1068,6 +1069,18 @@ namespace Divide
             g_renderPackageCount.fetch_add( 1u, std::memory_order_relaxed );
         }
         return package;
+    }
+
+    void RenderingComponent::setReflectionCallback( const RenderCallback& cbk )
+    {
+        _reflectionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
+    }
+
+    void RenderingComponent::setRefractionCallback( const RenderCallback& cbk )
+    {
+        _refractionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
     }
 
     bool RenderingComponent::updateReflection( const ReflectorType reflectorType,
