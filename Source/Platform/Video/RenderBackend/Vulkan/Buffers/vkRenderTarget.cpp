@@ -140,9 +140,8 @@ namespace Divide
         vkRenderTarget* input = source;
         [[maybe_unused]] const vec2<U16> inputDim = input->_descriptor._resolution;
 
-        // Each volume endpoint may need one barrier per mip in the blit.
         constexpr size_t MAX_MIP_LEVELS = std::numeric_limits<U16>::digits;
-        std::array<VkImageMemoryBarrier2, 2u * MAX_MIP_LEVELS> imageBarriers{};
+        std::array<VkImageMemoryBarrier2, 2u * MAX_MIP_LEVELS> imageBarriers{}; // A 3D image may need one per mip
         U8 imageBarrierCount = 0u;
 
         const auto flushBarriers = [&imageBarriers, &imageBarrierCount](VkCommandBuffer cmdBuffer)
@@ -175,7 +174,7 @@ namespace Divide
             vkTexture* vkTexIn  = static_cast<vkTexture*>(Get(entry._copySamples ? inAtt->renderTexture() : inAtt->texture()));
             vkTexture* vkTexOut = static_cast<vkTexture*>(Get(entry._copySamples ? outAtt->renderTexture() : outAtt->texture()));
 
-            // Also bounds the per-mip barrier and blit region arrays: a texture has at most MAX_MIP_LEVELS mips.
+            // Also bounds the per-mip barrier and blit region arrays
             DIVIDE_ASSERT( entry._input._mipOffset + entry._mipCount <= vkTexIn->mipCount() &&
                            entry._output._mipOffset + entry._mipCount <= vkTexOut->mipCount() );
 

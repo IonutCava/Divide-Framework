@@ -4937,8 +4937,7 @@ namespace Divide
                                 }
                                 continue;
                             }
-                            // The whole of a 3D image's one layer. With maintenance9 this names every slice of a mip
-                            // chain that starts at the base level; without it, a count of 1 draws a validation warning.
+                            // Every slice with maintenance9, the only layer without it
                             range.baseArrayLayer = 0u;
                             range.layerCount     = VK_REMAINING_ARRAY_LAYERS;
                         }

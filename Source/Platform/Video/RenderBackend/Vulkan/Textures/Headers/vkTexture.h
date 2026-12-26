@@ -287,16 +287,14 @@ namespace Divide
             return layers;
         }
 
-        /// Copy and blit regions of a 3D image always name its one array layer. The region's Z coordinates select slices.
+        /// Copy and blit regions of a 3D image name its one array layer; their Z coordinates select slices.
         [[nodiscard]] static constexpr VkImageSubresourceLayers TransferSubresource( const VkImageSubresourceRange range,
                                                                                      const bool is3D ) noexcept
         {
             return { range.aspectMask, range.baseMipLevel, is3D ? 0u : range.baseArrayLayer, is3D ? 1u : range.layerCount };
         }
 
-        /// Transition the slices touched by a copy when barriers name depth slices, or else the copy's array layers.
-        /// Without maintenance9 a 3D image's one layer is named as VK_REMAINING_ARRAY_LAYERS: the validation layer
-        /// warns that a count of 1 would mean a single slice once maintenance9 is enabled.
+        /// Without maintenance9, 3D barriers use VK_REMAINING_ARRAY_LAYERS: the validation layer warns about a count of 1
         [[nodiscard]] static constexpr VkImageSubresourceRange CopyBarrierRange( const VkImageSubresourceLayers subresource,
                                                                                  const bool is3D,
                                                                                  const bool barriersNameDepthSlices,
@@ -324,9 +322,7 @@ namespace Divide
             return range;
         }
 
-        /// Clear commands address ordinary array layers and clear the full depth of each 3D mip, so a 3D image's
-        /// barrier covers every slice: its one layer as VK_REMAINING_ARRAY_LAYERS across the cleared mips, narrowed to
-        /// one cleared mip's own slices when barriers name depth slices.
+        /// Clears always write the full depth of each 3D mip, so the barrier covers every slice
         [[nodiscard]] static constexpr VkImageSubresourceRange ClearBarrierRange( VkImageSubresourceRange clearRange,
                                                                                   const bool is3D,
                                                                                   const bool barriersNameDepthSlices,
