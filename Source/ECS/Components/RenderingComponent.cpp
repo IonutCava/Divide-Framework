@@ -16,6 +16,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -105,7 +106,6 @@ namespace Divide
     RenderingComponent::RenderingComponent( SceneGraphNode* parentSGN, PlatformContext& context )
         : BaseComponentType<RenderingComponent, ComponentType::RENDERING>( parentSGN, context ),
         _gfxContext( context.gfx() ),
-        _config( context.config() ),
         _nodeType( parentSGN->getNode().type() )
     {
         _lodLevels.fill( 0u );
@@ -121,7 +121,6 @@ namespace Divide
         toggleRenderOption( RenderOptions::IS_VISIBLE, true );
 
         _showAxis = renderOptionEnabled( RenderOptions::RENDER_AXIS );
-        _receiveShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
         const auto registerRenderSwitch = [this]( const char* name, const char* tooltip, const RenderOptions option )
         {
             EditorComponentField field = {};
@@ -155,7 +154,7 @@ namespace Divide
             EditorComponentField occlusionCullField = {};
             occlusionCullField._name = "HiZ Occlusion Cull";
             occlusionCullField._data = &_occlusionCull;
-            occlusionCullField._type = EditorComponentFieldType::SWITCH_TYPE;
+            occlusionCullField._type = EditorComponentFieldType::PUSH_TYPE;
             occlusionCullField._basicType = PushConstantType::BOOL;
             occlusionCullField._readOnly = false;
             _editorComponent.registerField( MOV( occlusionCullField ) );
@@ -172,15 +171,7 @@ namespace Divide
             vaxisField._readOnly = false;
             _editorComponent.registerField( MOV( vaxisField ) );
         }
-        {
-            EditorComponentField receivesShadowsField = {};
-            receivesShadowsField._name = "Receives Shadows";
-            receivesShadowsField._data = &_receiveShadows;
-            receivesShadowsField._type = EditorComponentFieldType::SWITCH_TYPE;
-            receivesShadowsField._basicType = PushConstantType::BOOL;
-            receivesShadowsField._readOnly = false;
-            _editorComponent.registerField( MOV( receivesShadowsField ) );
-        }
+        registerRenderSwitch( "Receives Shadows", "Also applies to child nodes.", RenderOptions::RECEIVE_SHADOWS );
         if ( DrawsInWorldAO( _nodeType ) )
         {
             EditorComponentField worldAOField = {};
@@ -223,10 +214,6 @@ namespace Divide
                                            if ( field == "Show Debug Axis" )
                                            {
                                                toggleRenderOption( RenderOptions::RENDER_AXIS, _showAxis );
-                                           }
-                                           else if ( field == "Receives Shadows" )
-                                           {
-                                               toggleRenderOption( RenderOptions::RECEIVE_SHADOWS, _receiveShadows );
                                            }
                                        } );
 
@@ -275,6 +262,7 @@ namespace Divide
                     }
                 }
             }
+            const bool receivesShadows = renderOptionEnabled( RenderOptions::RECEIVE_SHADOWS );
             DestroyResource( _materialInstance );
             _materialInstance = newInstance;
             _emissiveOverride.reset();
@@ -282,6 +270,7 @@ namespace Divide
             ResourcePtr<Material> mat = Get(_materialInstance);
 
             DIVIDE_ASSERT( !mat->resourceName().empty() );
+            mat->properties().receivesShadows( receivesShadows );
 
             EditorComponentField materialField = {};
             materialField._name = "Material";
@@ -313,7 +302,7 @@ namespace Divide
 
             EditorComponentField renderLodField = {};
             renderLodField._name = "Lock LoD";
-            renderLodField._type = EditorComponentFieldType::SWITCH_TYPE;
+            renderLodField._type = EditorComponentFieldType::PUSH_TYPE;
             renderLodField._basicType = PushConstantType::BOOL;
             renderLodField._data = &_lodLockLevels[to_base( RenderStage::DISPLAY )].first;
             renderLodField._readOnly = false;
@@ -1078,6 +1067,18 @@ namespace Divide
             g_renderPackageCount.fetch_add( 1u, std::memory_order_relaxed );
         }
         return package;
+    }
+
+    void RenderingComponent::setReflectionCallback( const RenderCallback& cbk )
+    {
+        _reflectionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
+    }
+
+    void RenderingComponent::setRefractionCallback( const RenderCallback& cbk )
+    {
+        _refractionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
     }
 
     bool RenderingComponent::updateReflection( const ReflectorType reflectorType,
