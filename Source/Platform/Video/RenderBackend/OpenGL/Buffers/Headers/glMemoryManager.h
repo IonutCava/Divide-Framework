@@ -34,6 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_GL_MEMORY_MANAGER_H_
 
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glResources.h"
+#include "glChunkPool.h"
 
 namespace Divide {
 namespace GLUtil {
@@ -47,8 +48,9 @@ namespace GLMemory{
         COUNT
     };
 
-    void OnFrameEnd(U64 frameCount);
     U32  TotalBufferCount();
+
+    void ReportAllocationFailure(size_t sizeInBytes); // Logs once until the driver provides memory again
 
     struct Block
     {
@@ -74,6 +76,7 @@ namespace GLMemory{
                       void deallocate(const Block& block);
         [[nodiscard]] bool allocate(size_t alignedSize, std::pair<bufferPtr, size_t> initialData, Block& blockOut);
         [[nodiscard]] bool containsBlock(const Block &block) const;
+        [[nodiscard]] bool isMapped() const noexcept { return _memory != nullptr; }
 
         PROPERTY_R_IW( gl46core::BufferStorageMask, storageMask, gl46core::BufferStorageMask::GL_NONE_BIT);
         PROPERTY_R_IW( gl46core::MapBufferAccessMask, accessMask, gl46core::MapBufferAccessMask::GL_NONE_BIT);
@@ -88,7 +91,7 @@ namespace GLMemory{
     public:
         explicit ChunkAllocator(size_t size) noexcept;
 
-        // if size > mSize, allocate to the next power of 2
+        // if size > mSize, allocate to the next power of 2. Returns null if the driver is out of memory
         [[nodiscard]] std::unique_ptr<Chunk> allocate(size_t alignedSize,
                                                       gl46core::BufferStorageMask storageMask,
                                                       gl46core::MapBufferAccessMask accessMask,
@@ -106,6 +109,7 @@ namespace GLMemory{
         explicit DeviceAllocator(GLMemoryType memoryType) noexcept;
 
         void init(size_t size);
+        /// Returns an empty block if there is no memory left, after waiting for the GPU to free some if possible
         [[nodiscard]] Block allocate(bool poolAllocations,
                                      size_t alignedSize,
                                      gl46core::BufferStorageMask storageMask,
@@ -113,20 +117,20 @@ namespace GLMemory{
                                      U32 flags,
                                      std::pair<bufferPtr, size_t> initialData,
                                      bool zeroRemainingData);
+        /// A pooled block becomes available again only once `releaseRetired` reports the next end-frame fence as signalled
         void deallocate(Block &block);
         void deallocate();
+        /// `completedFence` counts the end-frame fences that have signalled so far
+        void releaseRetired(U64 completedFence);
 
         [[nodiscard]] FORCE_INLINE GLMemoryType glMemoryType() const noexcept { return _memoryType; }
 
     private:
-        mutable Mutex _chunkAllocatorLock;
+        ChunkPool<Chunk, Block> _chunkPool;
         mutable Mutex _blockAllocatorLock;
-
-        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
-        ChunkAllocator_uptr _chunkAllocator{ nullptr };
-        vector<std::unique_ptr<Chunk>> _chunks;
-
         vector<Block> _blocks;
+        ChunkAllocator_uptr _chunkAllocator{ nullptr };
+        const GLMemoryType _memoryType{ GLMemoryType::COUNT };
     };
 } // namespace GLMemory
 
@@ -142,6 +146,7 @@ void createAndAllocateBuffer( gl46core::GLuint& bufferIdOut,
                               std::pair<bufferPtr, size_t> initialData,
                               bool zeroRemainingData);
 
+/// Returns null and leaves no buffer behind on failure
 [[nodiscard]] Byte* createAndAllocateMappedBuffer( gl46core::GLuint& bufferIdOut,
                                                    std::string_view name,
                                                    gl46core::BufferStorageMask storageMask,

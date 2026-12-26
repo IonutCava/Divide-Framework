@@ -55,6 +55,8 @@ DEFINE_3D_OBJECT_TYPE(Box3D, SceneNodeType::TYPE_BOX_3D)
    void loadFromXML(const XML::Node& pt)  override;
 
    private:
+      void registerEditorFields( PlatformContext& context );
+
       const ResourceDescriptor<Box3D>& _descriptor;
       float3 _halfExtent;
 };

@@ -1,5 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #pragma once
+#ifndef DIVIDE_PHYSICS_JOLT_RAY_TEST_H_
+#define DIVIDE_PHYSICS_JOLT_RAY_TEST_H_
 
 #if defined(ENABLE_UNIT_TESTING)
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
@@ -267,6 +269,7 @@ namespace Divide
             /// With _sceneNode, the parent is shifted by this between a step's start and its write-back on tick _parentShiftTick
             float3 _parentShift{};
             U32 _parentShiftTick = U32_MAX;
+            bool _resetToStart = false; ///< Needs _sceneNode; runs after _ticks
         };
 
         struct CharacterProbe
@@ -298,6 +301,18 @@ namespace Divide
             U32 _nodeTeleports = 0u;
             I64 _queryNodeGUID = -1;
             I64 _queryHitGUID = -1;
+            float3               _positionBeforeReset{};
+            float3               _velocityBeforeReset{};
+            float3               _positionAfterReset{};
+            float3               _velocityAfterReset{};
+            float3               _groundNormalAfterReset{};
+            float3               _groundVelocityAfterReset{};
+            float3               _nodeAfterReset{};
+            F32                  _submergedFractionAfterReset = 0.f;
+            CharacterGroundState _groundStateBeforeReset      = CharacterGroundState::COUNT;
+            CharacterGroundState _groundStateAfterReset       = CharacterGroundState::COUNT;
+            U32 _teleportsAfterReset = 0u;
+            bool                 _writeBackMovedNodeAfterReset = false;
             CharacterGroundState _groundState = CharacterGroundState::COUNT;
             /// The downward ray's first hit resolved to the character
             bool _rayHitsCharacter = false;
@@ -324,6 +339,47 @@ namespace Divide
         /// updated first. The parent walks along +X and the child stands still under it.
         [[nodiscard]] static CharacterHierarchyProbe probeCharacterHierarchy(PhysicsJolt& backend, U32 ticks);
 
+        struct SimulationResetSetup
+        {
+            float3 _start{ 0.f, 10.f, 0.f };
+            float3 _childOffset{ 0.f, 3.f, 0.f }; ///< Relative to the first body
+            float3 _angularVelocity{};
+            U64    _tickUS = 16'666u;
+            U32 _ticksBeforeReset = 30u;
+            U32  _ticksAfterReset = 10u; ///< At most _ticksBeforeReset
+            bool _withChild       = false;
+        };
+
+        struct SimulationResetBody
+        {
+            float3 _nodeWorld{};
+            float3 _positionAfterFall{};
+            float3 _positionAfterReset{};
+            float3 _linearVelocityAfterFall{};
+            float3 _angularVelocityAfterFall{};
+            float3 _linearVelocityAfterReset{};
+            float3 _angularVelocityAfterReset{};
+            float3 _positionAfterSync{};
+            float3 _nodeLocalAfterSync{};
+            float3 _positionAfterRun{};
+            float3 _referenceAfterRun{}; ///< First run, after the same number of ticks
+            bool   _activeAfterReset = false;
+        };
+
+        struct SimulationResetProbe
+        {
+            std::array<SimulationResetBody, 2> _bodies{};
+            U32 _syncRebased    = 0u;
+            U32 _syncTeleported = 0u;
+            U32  _writeBackDuringSync = 0u;
+            U32  _bodyCount           = 0u;
+            bool _valid               = false;
+        };
+
+        /// Drops the boxes, resets them, then checks the next pose sync and steps
+        [[nodiscard]] static SimulationResetProbe ProbeSimulationReset( PhysicsJolt&                backend,
+                                                                        const SimulationResetSetup& setup );
+
     private:
         [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,
                                                        const float3& appliedScale,
@@ -334,3 +390,5 @@ namespace Divide
     };
 }
 #endif
+
+#endif // DIVIDE_PHYSICS_JOLT_RAY_TEST_H_
