@@ -34,6 +34,7 @@
 
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
+#include "VegetationPlacementRules.h"
 
 namespace Divide
 {
@@ -47,6 +48,17 @@ struct GrassMapLayer
 {
     std::shared_ptr<ImageTools::ImageData> _image;
     U8 _channelMask = 15u;
+};
+
+/// An exclusion source of a terrain's placement rules with its image read, as placement samples it
+struct PlacementExclusionMap
+{
+    std::shared_ptr<ImageTools::ImageData> _image;
+    F32 _threshold = 0.5f;
+    F32 _trunkClearance = 0.f;
+    U8 _channelMask = 7u;
+    bool _trees = true;
+    bool _grass = true;
 };
 
 struct GrassPlacementSample
@@ -305,6 +317,8 @@ struct GrassPlacementSettings
 template<>
 struct PropertyDescriptor<Vegetation>
 {
+    /// The terrain's placement rules. While they are off, vegetation is placed as it was before rules existed.
+    VegetationPlacementRules placementRules{};
     fixed_vector<GrassMapLayer, MAX_GRASS_MAP_LAYERS, false> grassMaps;
     std::shared_ptr<ImageTools::ImageData> treeMap;
     vector<Str<256>> treeMeshes;

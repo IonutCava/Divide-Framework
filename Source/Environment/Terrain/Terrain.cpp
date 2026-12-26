@@ -221,6 +221,39 @@ struct TerrainMapImages
     vector<std::pair<string, std::shared_ptr<ImageTools::ImageData>>> _images;
 };
 
+namespace
+{
+    /// Reads the images of a terrain's exclusion sources. A source whose image cannot be read excludes nothing.
+    [[nodiscard]] vector<PlacementExclusionMap> LoadExclusionMaps( PlatformContext& context,
+                                                                   TerrainMapImages& maps,
+                                                                   const ResourcePath& terrainLocation,
+                                                                   const PlacementExclusions& exclusions,
+                                                                   const std::string_view terrainName )
+    {
+        vector<PlacementExclusionMap> exclusionMaps;
+        exclusionMaps.reserve( exclusions.size() );
+        for ( const PlacementExclusion& exclusion : exclusions )
+        {
+            std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, exclusion._file );
+            if ( image == nullptr )
+            {
+                Console::errorfn( "Terrain [ {} ] cannot read its exclusion map [ {} ]. Vegetation grows as if the map excluded nothing.", terrainName, exclusion._file );
+                continue;
+            }
+            exclusionMaps.push_back( PlacementExclusionMap
+            {
+                ._image          = MOV( image ),
+                ._threshold      = exclusion._threshold,
+                ._trunkClearance = exclusion._trunkClearance,
+                ._channelMask    = exclusion._channelMask,
+                ._trees          = exclusion._trees,
+                ._grass          = exclusion._grass
+            } );
+        }
+        return exclusionMaps;
+    }
+}
+
 FColour4 TerrainLayerAverage( const std::span<const U8> rgba8 ) noexcept
 {
     const size_t texelCount = rgba8.size() / 4u;
@@ -1149,6 +1182,12 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
 
     createVegetation( context, maps );
 
+    if ( Vegetation* vegetationPtr = Get( _vegetation ) )
+    {
+        const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
+        vegetationPtr->preparePlacement( context, LoadExclusionMaps( context, maps, terrainLocation, _descriptor._vegetationPlacement._exclusions, resourceName().c_str() ) );
+    }
+
     const auto& chunks = terrainChunks();
     ParallelForDescriptor vegetationJobs{};
     vegetationJobs._iterCount = to_U32( chunks.size() );
@@ -1161,10 +1200,29 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
             Attorney::TerrainChunkVegetation::initVegetation( *chunks[i], context, vegetation );
         }
     } );
+    // Nothing reads what the placement rules were measured from once every chunk is placed
+    if ( Vegetation* vegetationPtr = Get( _vegetation ) )
+    {
+        vegetationPtr->releasePlacementFields();
+    }
 
     ++_collisionHeightRevision;
     Console::printfn( LOCALE_STR( "TERRAIN_LOAD_END" ), resourceName() );
     return true;
+}
+
+TerrainFields Terrain::environmentFields( const TerrainFieldSettings& settings, TaskPool* pool ) const
+{
+    constexpr U16 FIELD_SIZE = Config::Terrain::ENVIRONMENT_FIELD_SIZE;
+
+    const ScalarField heights = SampleTerrainHeights( FIELD_SIZE, [this]( const F32 u, const F32 v )
+    {
+        return getVert( u, v, true )._position.y;
+    }, pool );
+
+    const BoundingBox& bounds = getBounds();
+    const float2 texelSize{ (bounds._max.x - bounds._min.x) / FIELD_SIZE, (bounds._max.z - bounds._min.z) / FIELD_SIZE };
+    return BuildTerrainFields( heights, texelSize, settings, pool );
 }
 
 void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps )
@@ -1215,6 +1273,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.grassPlacement._leanDegrees    = GetVariableF( _descriptor, "grassPlacementLean" );
     vegDetails.grassPlacement._density        = GetVariableF( _descriptor, "grassPlacementDensity" );
     vegDetails.placementSeed = to_U32( GetVariableF( _descriptor, "vegetationPlacementSeed" ) );
+    vegDetails.placementRules = _descriptor._vegetationPlacement;
 
     GrassBillboardLists billboards = BuildGrassBillboardLists( _descriptor );
     vegDetails.billboardTextureArray = MOV( billboards._albedo );

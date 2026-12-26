@@ -119,6 +119,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Math/Headers/Quaternion.h
                          Core/Math/Headers/Quaternion.inl
                          Core/Math/Headers/Ray.h
+                         Core/Math/Headers/ScalarField.h
                          Core/Math/Headers/Transform.h
                          Core/Math/Headers/Transform.inl
                          Core/Math/Headers/TransformInterface.h
@@ -170,6 +171,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Math/Easing.cpp
                  Core/Math/MathClasses.cpp
                  Core/Math/MathHelper.cpp
+                 Core/Math/ScalarField.cpp
                  Core/Math/Transform.cpp
                  Core/Math/BoundingVolumes/BoundingBox.cpp
                  Core/Math/BoundingVolumes/BoundingSphere.cpp
@@ -361,6 +363,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Terrain/Headers/TerrainChunk.h
                                 Environment/Terrain/Headers/TerrainDescriptor.h
                                 Environment/Terrain/Headers/TerrainDescriptor.inl
+                                Environment/Terrain/Headers/TerrainFields.h
                                 Environment/Terrain/Headers/TileRing.h
                                 Environment/Terrain/Quadtree/Headers/Quadtree.h
                                 Environment/Terrain/Quadtree/Headers/QuadtreeNode.h
@@ -368,6 +371,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.h
                                 Environment/Vegetation/Headers/VegetationDescriptor.inl
                                 Environment/Vegetation/Headers/VegetationPlacement.h
+                                Environment/Vegetation/Headers/VegetationPlacementRules.h
                                 Environment/Vegetation/Headers/VegetationWind.h
                                 Environment/Water/Headers/Water.h
 )
@@ -378,10 +382,12 @@ set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
                         Environment/Terrain/Terrain.cpp
                         Environment/Terrain/TerrainChunk.cpp
                         Environment/Terrain/TerrainDescriptor.cpp
+                        Environment/Terrain/TerrainFields.cpp
                         Environment/Terrain/TileRing.cpp
                         Environment/Terrain/Quadtree/Quadtree.cpp
                         Environment/Terrain/Quadtree/QuadtreeNode.cpp
                         Environment/Vegetation/Vegetation.cpp
+                        Environment/Vegetation/VegetationPlacementRules.cpp
                         Environment/Water/Water.cpp
 
 )
@@ -1045,6 +1051,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/RenderPackageTableTests.cpp
                         UnitTests/Test-Engine/ResourceDescriptorHashTests.cpp
                         UnitTests/Test-Engine/ResourcePoolTests.cpp
+                        UnitTests/Test-Engine/ScalarFieldTests.cpp
                         UnitTests/Test-Engine/SceneLoadStateTests.cpp
                         UnitTests/Test-Engine/SceneNodeEventTests.cpp
                         UnitTests/Test-Engine/SmokeCameraScriptTests.cpp
@@ -1057,6 +1064,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TransformComponentTests.cpp
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
+                        UnitTests/Test-Engine/VegetationExclusionTests.cpp
+                        UnitTests/Test-Engine/VegetationPlacementRulesTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp

@@ -217,6 +217,92 @@ struct GrassClump
     return clump;
 }
 
+/// True where an exclusion source excludes: the strongest channel its mask selects reaches threshold, a share of the
+/// channel's range
+[[nodiscard]] inline bool ExclusionCovers( const UColour4& colour, const U8 channelMask, const F32 threshold ) noexcept
+{
+    U8 strongest = 0u;
+    for ( U8 channel = 0u; channel < 4u; ++channel )
+    {
+        if ( (channelMask & (1u << channel)) != 0u )
+        {
+            strongest = std::max( strongest, colour[channel] );
+        }
+    }
+    return to_F32( strongest ) >= threshold * 255.f;
+}
+
+/// True when position stands on a texel that excludedAt( x, y ) names, or closer than clearance metres to one. The
+/// texels form a grid gridWidth by gridHeight laid over ground terrainSize metres across, and position is in metres
+/// from that ground's first corner. A texel is as close as its nearest point, so a clearance of zero asks about the
+/// texel under position and nothing else.
+template<typename ExcludedAt>
+[[nodiscard]] bool ExcludedWithin( const U16 gridWidth,
+                                   const U16 gridHeight,
+                                   const float2 terrainSize,
+                                   const float2 position,
+                                   const F32 clearance,
+                                   ExcludedAt&& excludedAt )
+{
+    if ( gridWidth == 0u || gridHeight == 0u || terrainSize.x <= 0.f || terrainSize.y <= 0.f )
+    {
+        return false;
+    }
+
+    const float2 texelSize{ terrainSize.x / gridWidth, terrainSize.y / gridHeight };
+    const auto texelAt = []( const F32 metres, const F32 texel, const U16 count ) noexcept
+    {
+        return std::clamp( to_I32( std::floor( metres / texel ) ), 0, count - 1 );
+    };
+    const I32 underX = texelAt( position.x, texelSize.x, gridWidth );
+    const I32 underY = texelAt( position.y, texelSize.y, gridHeight );
+    const I32 firstX = texelAt( position.x - clearance, texelSize.x, gridWidth );
+    const I32 lastX  = texelAt( position.x + clearance, texelSize.x, gridWidth );
+    const I32 firstY = texelAt( position.y - clearance, texelSize.y, gridHeight );
+    const I32 lastY  = texelAt( position.y + clearance, texelSize.y, gridHeight );
+    for ( I32 y = firstY; y <= lastY; ++y )
+    {
+        const F32 offsetY = position.y - std::clamp( position.y, to_F32( y ) * texelSize.y, to_F32( y + 1 ) * texelSize.y );
+        for ( I32 x = firstX; x <= lastX; ++x )
+        {
+            const F32 offsetX = position.x - std::clamp( position.x, to_F32( x ) * texelSize.x, to_F32( x + 1 ) * texelSize.x );
+            const bool under = x == underX && y == underY;
+            if ( (under || offsetX * offsetX + offsetY * offsetY < clearance * clearance) && excludedAt( to_U16( x ), to_U16( y ) ) )
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// What a terrain's grass rules decide for one point of a chunk's placement pattern
+struct GrassRuleResult
+{
+    /// The clump's size as a share of the size it has without rules
+    F32 _sizeScale = 1.f;
+    /// Whether the point keeps its clump
+    bool _grows = true;
+};
+
+/// Applies a terrain's grass rules to one point of a chunk's placement pattern, standing at uv over the terrain.
+/// The point keeps its clump when its roll falls under the density there, so the density is the share of points
+/// that grow and raising it only ever adds clumps. The roll comes from a stream of the rules' own: a rule never
+/// moves the draws that lay the clump out, and a point's roll never depends on its neighbours.
+[[nodiscard]] inline GrassRuleResult ApplyGrassRules( const GrassPlacementRules& rules,
+                                                      const GrassSuitability& suitability,
+                                                      const U64 placementSeed,
+                                                      const U32 pointIndex,
+                                                      const float2 uv ) noexcept
+{
+    VegetationPlacementRandom ruleRandom = VegetationPointRandom( placementSeed ^ Config::Vegetation::GRASS_RULE_SALT, pointIndex );
+
+    GrassRuleResult result{};
+    result._grows     = ruleRandom.unit() < suitability._density.sample( uv );
+    result._sizeScale = Lerp( rules._sizeMin, 1.f, std::clamp( suitability._size.sample( uv ), 0.f, 1.f ) );
+    return result;
+}
+
 /// The direction a clump grows in: the ground's normal, leant in a direction of its own by up to leanShare of the
 /// settings' lean.
 [[nodiscard]] inline float3 GrassClumpUp( VegetationPlacementRandom& randomInOut,

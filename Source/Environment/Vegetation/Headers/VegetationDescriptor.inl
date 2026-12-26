@@ -300,6 +300,11 @@ inline size_t GetHash( const VegetationDescriptor& descriptor ) noexcept
         Util::Hash_combine( hash, treeMesh );
     }
 
+    if ( descriptor.placementRules._enabled )
+    {
+        Util::Hash_combine( hash, HashGrassPlacementRules( descriptor.placementRules, 0u ), HashTreePlacementRules( descriptor.placementRules, 0u ) );
+    }
+
     if ( descriptor.parentTerrain != nullptr )
     {
         Util::Hash_combine( hash, GetHash( descriptor.parentTerrain ) );
