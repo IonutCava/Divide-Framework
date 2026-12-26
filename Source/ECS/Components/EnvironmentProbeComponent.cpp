@@ -101,6 +101,7 @@ EnvironmentProbeComponent::EnvironmentProbeComponent(SceneGraphNode* sgn, Platfo
         }
     });
 
+    updateBox();
     Attorney::SceneEnvironmentProbeComponent::registerProbe(&parentScene, this);
     enabled(true);
 }
@@ -144,7 +145,9 @@ bool EnvironmentProbeComponent::checkCollisionAndQueueUpdate(const BoundingSpher
 }
 
 bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) {
-    if ( !reflects() || !dirty() )
+    constexpr F32 NEAR_PLANE = 0.01f;
+    const F32 farPlane = _box.halfExtents().length();
+    if ( !reflects() || !dirty() || farPlane <= NEAR_PLANE )
     {
         return false;
     }
@@ -196,7 +199,7 @@ bool EnvironmentProbeComponent::refresh(GFX::CommandBuffer& bufferInOut, GFX::Me
     _context.gfx().generateCubeMap(params,
                                    rtLayerIndex(),
                                    _box.position(),
-                                   float2(0.01f, _box.halfExtents().length()),
+                                   float2(NEAR_PLANE, farPlane),
                                    bufferInOut,
                                    memCmdInOut);
  
@@ -244,8 +247,15 @@ void EnvironmentProbeComponent::updateBox()
     {
         return;
     }
-    _orientation = transform->getWorldOrientation();
-    _box = LightingVolumeBox(_settings.size(), { ._orientation = _orientation, ._translation = transform->getWorldPosition(), ._scale = transform->getWorldScale() });
+    const quatf orientation = transform->getWorldOrientation();
+    const OBB box = LightingVolumeBox(_settings.size(), { ._orientation = orientation, ._translation = transform->getWorldPosition(), ._scale = transform->getWorldScale() });
+    // A broken transform keeps the last box
+    if ( !std::isfinite( box.halfExtents().length() + box.position().length() ) )
+    {
+        return;
+    }
+    _orientation = orientation;
+    _box = box;
     dirty( true );
 }
 
