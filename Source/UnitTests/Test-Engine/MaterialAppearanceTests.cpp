@@ -129,6 +129,17 @@ namespace Divide
         CHECK_FALSE( target.properties().doubleSided() );
     }
 
+    TEST_CASE( "The look of a material tells even the smallest edit of a colour", "[materials][material_appearance]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "appearance-small-edit" } };
+        const MaterialAppearance look{ material };
+        material.properties().ambient( FColour3{ 1e-8f, 0.f, 0.f } );
+        CHECK( look.changedSettings( material ) == MaterialSettingBit( MaterialSetting::AMBIENT ) );
+
+        look.applyTo( material );
+        CHECK( material.properties().ambient().r == 0.f );
+    }
+
     TEST_CASE( "Applying a look that a material already has changes nothing", "[materials][material_appearance]" )
     {
         Material source{ ResourceDescriptor<Material>{ "equal-source" } };
@@ -143,6 +154,22 @@ namespace Divide
         look.applyTo( target );
         CHECK( target.update( 0u ) == to_base( MaterialUpdateResult::OK ) );
         CHECK( target.coverageRevision() == revision );
+    }
+
+    TEST_CASE( "A look only fits a material that uses its textures in the same way", "[materials][material_appearance]" )
+    {
+        const auto ownShaders = []( Material*, const RenderStagePass& ) { return ShaderProgramDescriptor{}; };
+        const Material standard{ ResourceDescriptor<Material>{ "appearance-standard" } };
+        const Material otherStandard{ ResourceDescriptor<Material>{ "appearance-other-standard" } };
+        Material special{ ResourceDescriptor<Material>{ "appearance-special" } };
+        special.computeShaderCBK( ownShaders );
+        Material otherSpecial{ ResourceDescriptor<Material>{ "appearance-other-special" } };
+        otherSpecial.computeShaderCBK( ownShaders );
+
+        CHECK( MaterialAppearance{ standard }.fits( otherStandard ) );
+        CHECK_FALSE( MaterialAppearance{ standard }.fits( special ) );
+        CHECK_FALSE( MaterialAppearance{ special }.fits( standard ) );
+        CHECK_FALSE( MaterialAppearance{ special }.fits( otherSpecial ) );
     }
 
     TEST_CASE( "A look keeps its images loaded and brings them back", "[materials][material_appearance][resources]" )
@@ -274,7 +301,7 @@ namespace Divide
         const auto withImage = newMaterial( "images-with", true );
         const auto emptied = newMaterial( "images-emptied", true );
         const auto neverSet = newMaterial( "images-never-set", false );
-        REQUIRE( emptied->setTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        REQUIRE( emptied->overrideTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
         const XML::Document savedWithImage = SavedMaterial( *withImage );
         const XML::Document savedEmptied = SavedMaterial( *emptied );
         const XML::Document savedNeverSet = SavedMaterial( *neverSet );
@@ -298,5 +325,17 @@ namespace Divide
         // Stop also takes away an image that was set since
         reloaded->restoreFromXML( savedNeverSet.root().child( "Material" ) );
         CHECK( reloaded->getTexture( SLOT ) == INVALID_HANDLE<Texture> );
+        CHECK( SavedMaterial( *reloaded ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
+
+        // A look without the image also empties the slot for good, and undoing the first image leaves no trace
+        const auto pasted = newMaterial( "images-pasted", true );
+        const auto undone = newMaterial( "images-undone", false );
+        const MaterialAppearance bare{ *undone };
+        bare.applyTo( *pasted );
+        CHECK( SavedMaterial( *pasted ).toString( XML::Indent::TAB ) == savedEmptied.toString( XML::Indent::TAB ) );
+        MaterialAppearance{ *withImage }.applyTo( *undone );
+        REQUIRE( undone->getTexture( SLOT ) == image );
+        bare.applyTo( *undone );
+        CHECK( SavedMaterial( *undone ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
     }
 } //namespace Divide

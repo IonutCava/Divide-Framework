@@ -67,6 +67,8 @@ namespace Divide
         [[nodiscard]] RenderingComponent* materialOwner( I64 nodeGUID ) const;
         [[nodiscard]] const char* nodeName( I64 nodeGUID ) const;
         [[nodiscard]] vector<I64> selectedOwners() const;
+        /// Fills _recipients with the selected nodes that can take the copied material
+        void findPasteRecipients();
         /// The other objects in the scene that started with the same material and may change together
         [[nodiscard]] vector<I64> sharingOwners() const;
         void updateTarget();
@@ -74,7 +76,7 @@ namespace Divide
 
         void drawHeader( Material& material );
         void drawSharing( Material& material );
-        void drawPastePopup();
+        void drawPastePopup( const Material& material );
         void drawApplyPopup( const Material& material );
         void drawSurface( const Material& material );
         void drawImages( Material& material );
@@ -123,11 +125,14 @@ namespace Divide
         U64 _changedSinceSave{ 0u };
         U64 _applicable{ 0u }; ///< The settings in which a recipient differs
         U64 _chosen{ 0u };
+        size_t _leftOut{ 0u }; ///< The selected nodes that can't take the copied material
+        D64 _lastSearch{ 0.0 }; ///< When _targets were last looked up
         Handle<Material> _material{ INVALID_HANDLE<Material> };
         RenderStagePass _stagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         TextureSlot _previewedImage{ TextureSlot::COUNT };
         TextureSlot _scrollToImage{ TextureSlot::COUNT };
         bool _pinned{ false };
+        bool _targetsOutdated{ false }; ///< The selection changed since they were looked up
         bool _locked{ false }; ///< While the game runs
     };
 } //namespace Divide

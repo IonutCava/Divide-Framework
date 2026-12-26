@@ -705,7 +705,13 @@ namespace Divide
                                bool useInGeometryPasses)
     {
         LockGuard<SharedMutex> w_lock( _textureLock );
-        return setTextureLocked(textureUsageSlot, texture, sampler, op, useInGeometryPasses);
+        if ( !setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses ) )
+        {
+            return false;
+        }
+
+        _textures[to_base( textureUsageSlot )]._setByContent = true;
+        return true;
     }
 
     bool Material::setTexture( const TextureSlot textureUsageSlot,
@@ -713,6 +719,22 @@ namespace Divide
                                const SamplerDescriptor sampler,
                                const TextureOperation op,
                                const bool useInGeometryPasses )
+    {
+        LockGuard<SharedMutex> w_lock( _textureLock );
+        if ( !setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses ) )
+        {
+            return false;
+        }
+
+        _textures[to_base( textureUsageSlot )]._setByContent = texture != INVALID_HANDLE<Texture>;
+        return true;
+    }
+
+    bool Material::overrideTexture( const TextureSlot textureUsageSlot,
+                                    const Handle<Texture> texture,
+                                    const SamplerDescriptor sampler,
+                                    const TextureOperation op,
+                                    const bool useInGeometryPasses )
     {
         LockGuard<SharedMutex> w_lock( _textureLock );
         return setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses );
@@ -2524,7 +2546,7 @@ namespace Divide
             const TextureSlot usage = static_cast<TextureSlot>(i);
 
             Handle<Texture> tex = getTexture( usage );
-            if ( tex == INVALID_HANDLE<Texture> && _textures[i]._hadTexture )
+            if ( tex == INVALID_HANDLE<Texture> && _textures[i]._setByContent )
             {
                 node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) ).ensureChild( "emptied" ).setValue( true );
             }
@@ -2596,7 +2618,7 @@ namespace Divide
             if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "emptied" ).value<bool>( false ) )
             {
                 setTexture( usage, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
-                _textures[i]._hadTexture = true;
+                _textures[i]._setByContent = true;
             }
             else if ( textureNode.child( "name" ).valid() )
             {
