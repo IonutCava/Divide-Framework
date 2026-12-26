@@ -126,7 +126,7 @@ namespace Divide
 
         /// Add a new pass that will run once for each of the RenderStages specified
         /// dependencies: stages submitted to the GPU before this one.
-        /// recordingDependencies: stages whose CPU recording must complete first (subset of dependencies).
+        /// recordingDependencies: stages that must finish recording, or call releaseDependentStages, before this one records (subset of dependencies).
         RenderPass& setRenderPass( RenderStage renderStage, const vector<RenderStage>& dependencies = {}, const vector<RenderStage>& recordingDependencies = {} );
 
         [[nodiscard]] U32 getLastTotalBinSize( RenderStage renderStage ) const noexcept;
@@ -138,6 +138,9 @@ namespace Divide
         void doCustomPass( Camera* const camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void beginViewBatch( RenderStage stage, PlayerIndex player, GFX::CommandBuffer& destination );
         void finishViewBatch( RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut );
+        /// Lets the stages that depend on this one's recording start now instead of when it ends. Call it from the stage's own
+        /// recording, once everything those stages read is in place.
+        void releaseDependentStages( RenderStage stage );
         void postInit();
 
         private:
@@ -157,6 +160,7 @@ namespace Divide
         RenderPassExecutor::OITCompositionShaders _oitCompositionShaders =
             create_array<to_base( RenderPassExecutor::OITCompositionVariant::COUNT )>( INVALID_HANDLE<ShaderProgram> );
         Handle<ShaderProgram> _gbufferResolveShader = INVALID_HANDLE<ShaderProgram>;
+        Handle<ShaderProgram> _highlightFillShader = INVALID_HANDLE<ShaderProgram>;
 
         struct RenderPassData
         {
