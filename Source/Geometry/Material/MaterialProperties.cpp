@@ -478,11 +478,6 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
 
     refractorType(TypeUtil::StringToRefractorType(node.child("refractiveType").textOr(TypeUtil::RefractorTypeToString(refractorType()))));
-
-    //Clear this flag when loading from XML as it will conflict with our custom RenderStateBlock when loading it from XML!!
-    //doubleSided calls set this flag to true thus invalidating our recently loaded render state.
-    cullUpdated(false);
-
 }
 
 } //namespace Divide

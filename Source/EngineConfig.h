@@ -93,6 +93,10 @@ namespace Profile
 {
     /// How many profiling timers are we allowed to use in our applications. We allocate them upfront, so a max limit is needed
     constexpr unsigned short MAX_PROFILE_TIMERS = 1 << 10;
+    /// Frames the main thread timing summaries cover
+    constexpr U32 MAIN_THREAD_HISTORY_FRAMES = 256u;
+    /// Frames whose input time is remembered until their GPU timestamps are read. Must exceed the frames that takes on every render API.
+    constexpr U32 INPUT_AGE_TRACKED_FRAMES = 8u;
 } // namespace Profile
 
 namespace Vulkan
@@ -411,6 +415,18 @@ namespace Window
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
 
+namespace Editor
+{
+    constexpr F32 GRID_AXIS_WIDTH = 2.f; ///< In pixels, on each side of the line
+    constexpr F32 GRID_MIN_AXIS_WIDTH = 0.5f;
+    constexpr F32 GRID_MAX_AXIS_WIDTH = 10.f;
+    constexpr F32 GRID_SCALE = 1.f; ///< Lines per metre
+    constexpr F32 GRID_MIN_LINE_SPACING = 0.1f;
+    constexpr F32 GRID_MAX_LINE_SPACING = 10.f;
+    constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
+    constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
+    constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+} // namespace Editor
 
 namespace Camera
 {

@@ -38,6 +38,7 @@
 #include "Core/Headers/HighWaterCapacity.h"
 #include "Platform/Video/Headers/ClipPlanes.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Rendering/RenderPass/Headers/ViewAttachment.h"
 
 /// This class performs all the necessary visibility checks on the scene's
 /// SceneGraph to decide what get's rendered and what not
@@ -91,6 +92,8 @@ struct NodeCullParams {
     F32 _cullMaxDistance = F32_MAX;
     I32 _maxLoD = -1;
     RenderStagePass _stagePass{};
+    PlayerIndex _viewPlayer = ViewAttachment::NO_PLAYER; // Whose own view this is: nodes attached to it draw only here
+    PlayerIndex _eyePlayer = ViewAttachment::NO_PLAYER;  // Whose eye it looks from, refraction included: nodes hidden from them do not draw
 };
 
 struct VisibleNode {

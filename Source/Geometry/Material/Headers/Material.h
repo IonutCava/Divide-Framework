@@ -336,6 +336,7 @@ class Material final : public CachedResource {
     [[nodiscard]] U32 update(U64 deltaTimeUS);
 
     void rebuild();
+    /// Drop the computed states so that they follow the material's current properties. Fields set by hand stay.
     void clearRenderStates();
     void updateCullState();
 
@@ -375,7 +376,12 @@ class Material final : public CachedResource {
 
     /// Add the specified renderStateBlock to specific RenderStagePass parameters. Use "COUNT" and/or "g_AllVariantsID" for global options
     /// e.g. a RenderPassType::COUNT will use the block in the specified stage+variant combo but for all of the passes
+    /// Only the fields that differ from the computed state are kept and saved. The material goes on computing the others.
     void setRenderStateBlock(const RenderStateBlock& renderStateBlock, RenderStage stage, RenderPassType pass, RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT);
+    /// For undo and redo: a field that does not count as set by hand gets its computed value instead of the one in source
+    void restoreRenderStateField( const RenderStagePass& renderStagePass, const RenderStateBlock& source, U32 field, bool setByHand );
+    /// Mask of the fields that were set by hand, see ChangedFields
+    [[nodiscard]] U32 editedRenderStateFields( const RenderStagePass& renderStagePass ) const noexcept;
 
     void getData(U32 bestProbeID, NodeMaterialData& dataOut);
 
@@ -523,6 +529,8 @@ class Material final : public CachedResource {
 
     [[nodiscard]] const ShaderProgramInfo& debugShaderInfo(RenderStagePass renderStagePass) const;
 
+    [[nodiscard]] RenderStateBlock computeRenderState( RenderStagePass renderStagePass );
+
     [[nodiscard]] bool acceptsXML( const XML::Node& node ) const;
     void loadXMLData( const XML::Node& node );
     void saveRenderStatesToXML( const XML::Node& node ) const;
@@ -554,6 +562,13 @@ class Material final : public CachedResource {
         bool _isSet{false};
     };
 
+    struct RenderStateEdit
+    {
+        RenderStateBlock _block{};
+        U32 _fields{ 0u }; ///< The fields of _block that were set by hand, see ChangedFields
+        RenderStagePass _stagePass{};
+    };
+
     struct CachedResourceBindings
     {
         /// Needs the texture lock
@@ -574,6 +589,7 @@ class Material final : public CachedResource {
 
     mutable SharedMutex _instanceLock;
     vector<Handle<Material>> _instances{};
+    vector<RenderStateEdit> _renderStateEdits{};
 
     std::array<TextureInfo, to_base(TextureSlot::COUNT)> _textures;
     /// [pass][fallback slots: none, albedo and opacity, plus normal map][texture visibility]
@@ -590,6 +606,7 @@ class Material final : public CachedResource {
     U32 _debugViewEpoch{ 0u }; ///< Value of s_debugViewEpoch when _debugView was set
     MaterialDebugFlag _debugView{ MaterialDebugFlag::COUNT };
     std::atomic_bool _extensionsDirty{ false };
+    bool _renderStatesUpdated{ false };
 
     /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
     static std::atomic<U32> s_shaderEpoch;
