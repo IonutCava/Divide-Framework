@@ -16,6 +16,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/StartupLaunch.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Editor/Headers/Editor.h"
@@ -325,7 +326,18 @@ namespace Divide
                                     : TransformValues{};
     }
 
-    bool Scene::authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const
+    AuthoredTransform Scene::authoredTransform( const SceneGraphNode& node ) const
+    {
+        const TransformComponent* transform    = node.get<TransformComponent>();
+        const TransformValues     defaultValue = simulationDefaultTransform( node );
+        const TransformValues*    edit         =
+            transform != nullptr ? Attorney::TransformComponentScene::EditedValues( *transform ) : nullptr;
+        return { ._default = defaultValue, ._edit = edit != nullptr ? *edit : defaultValue };
+    }
+
+    bool Scene::authoredWorldTransform( const SceneGraphNode*                node,
+                                        TransformValues AuthoredTransform::* source,
+                                        TransformValues&                     worldOut ) const
     {
         if ( node == nullptr )
         {
@@ -333,7 +345,7 @@ namespace Divide
         }
 
         TransformValues           parentWorld{};
-        const bool                hasParent = authoredWorldTransform( node->parent(), parentWorld );
+        const bool                hasParent = authoredWorldTransform( node->parent(), source, parentWorld );
         const TransformComponent* transform = node->get<TransformComponent>();
         if ( transform == nullptr )
         {
@@ -341,7 +353,7 @@ namespace Divide
             return hasParent;
         }
 
-        const TransformValues local = simulationDefaultTransform( *node );
+        const TransformValues local = authoredTransform( *node ).*source;
         worldOut = hasParent
                        ? ComposeWorldTransform( local,
                                                 &parentWorld,
@@ -350,36 +362,50 @@ namespace Divide
         return true;
     }
 
-    void Scene::rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent )
+    bool Scene::tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                              const SceneGraphNode& newParent,
+                                              AuthoredTransform&    authoredOut ) const
+    {
+        const TransformComponent* transform = node.get<TransformComponent>();
+        if ( transform == nullptr )
+        {
+            return true;
+        }
+
+        authoredOut = authoredTransform( node );
+        const auto tryKeepPlace = [this, &node, &newParent, transform, &authoredOut]( TransformValues AuthoredTransform::* source ) -> bool
+        {
+            const TransformValues local = authoredOut.*source;
+
+            TransformValues oldParentWorld{};
+            TransformValues newParentWorld{};
+            const bool      hasOldParent = authoredWorldTransform( node.parent(), source, oldParentWorld );
+            const bool      hasNewParent = authoredWorldTransform( &newParent, source, newParentWorld );
+            return TryReparentTransform( local,
+                                         hasOldParent ? &oldParentWorld : nullptr,
+                                         hasNewParent ? &newParentWorld : nullptr,
+                                         transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                         authoredOut.*source );
+        };
+
+        const bool hasEdit = Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr;
+        return ( !_simulationBaseline.active() || tryKeepPlace( &AuthoredTransform::_default ) ) &&
+               ( !hasEdit || tryKeepPlace( &AuthoredTransform::_edit ) );
+    }
+
+    void Scene::onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored )
     {
         if ( _context.hasEditor() )
         {
             _context.editor().onNodeReparented( node );
         }
 
-        const TransformComponent* transform = node.get<TransformComponent>();
-        if ( !_simulationBaseline.active() || transform == nullptr )
-        {
-            return;
-        }
+        rebaseSimulationDefault( node, to_base( TransformType::ALL ), authored._default );
 
-        TransformValues oldParentWorld{};
-        TransformValues newParentWorld{};
-        const bool      hasOldParent = authoredWorldTransform( oldParent, oldParentWorld );
-        const bool      hasNewParent = authoredWorldTransform( node.parent(), newParentWorld );
-
-        TransformValues local{};
-        if ( TryReparentTransform( simulationDefaultTransform( node ),
-                                   hasOldParent ? &oldParentWorld : nullptr,
-                                   hasNewParent ? &newParentWorld : nullptr,
-                                   transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
-                                   local ) )
+        TransformComponent* transform = node.get<TransformComponent>();
+        if ( transform != nullptr && Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr )
         {
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ), local );
-        }
-        else
-        {
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ) );
+            Attorney::TransformComponentScene::OnEdited( *transform, authored._edit );
         }
     }
 
@@ -495,7 +521,7 @@ namespace Divide
             }
         }
 
-        if constexpr ( Config::Build::ENABLE_EDITOR )
+        if ( physicsToolsAvailable() )
         {
             _physicsPlayTools->frameStarted();
         }
@@ -603,31 +629,26 @@ namespace Divide
         return sceneGraph()->saveNodeToXML( node );
     }
 
-    bool Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
+    NodeLoadResult Scene::loadNodeFromXML( SceneGraphNode* node, const bool rebaseDefault )
     {
         bool transformLoaded = false;
-        if ( !sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded ) )
-        {
-            return false;
-        }
-
+        const NodeLoadResult result = sceneGraph()->loadNodeFromXML( ResourcePath{ "assets.xml" }, node, transformLoaded );
         if ( rebaseDefault && transformLoaded )
         {
             rebaseSimulationDefault( *node, to_U32( TransformType::ALL ) );
         }
-        return true;
+        return result;
     }
 
-    bool Scene::saveXML( XML::SaveSnapshot& snapshotOut ) const
+    bool Scene::saveXML( const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut ) const
     {
         const ResourcePath assetsFile{ "assets.xml" };
 
-        Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_START" ), resourceName().c_str() );
+        Console::printfn( LOCALE_STR( "XML_SAVE_SCENE_START" ), sceneName.c_str() );
 
-        const Str<256>& sceneName = resourceName();
         const Str<256> sceneSaveFile = sceneName + ".xml";
         const ResourcePath scenesLocation = GetSceneRootFolder( parent() );
-        const ResourcePath sceneLocation = GetSceneFullPath( *this );
+        const ResourcePath sceneLocation = scenesLocation / sceneName;
 
         snapshotOut._directories.emplace_back( sceneLocation / Paths::g_nodesSaveLocation );
 
@@ -642,6 +663,7 @@ namespace Divide
 
             const XML::Node pt = file._document.root();
             pt.ensureChild("assets").setText(assetsFile.string());
+            StartupLaunch::WriteIconPath( pt, _icon );
             pt.ensureChild("musicPlaylist").setText("musicPlaylist.xml");
 
             pt.ensureChild("vegetation").ensureChild("grassVisibility").setValue(state()->renderState().grassVisibility());
@@ -653,7 +675,10 @@ namespace Divide
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
 
+            const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
+            SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
+            pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
             for ( U8 i = 0u; i < playerCount(); ++i )
             {
@@ -735,7 +760,7 @@ namespace Divide
                                               : _dayNightData._speedFactor );
         }
 
-        sceneGraph()->saveToXML( assetsFile, snapshotOut );
+        sceneGraph()->saveToXML( sceneLocation, assetsFile, snapshotOut );
 
         {
             //ToDo: Save music data :)
@@ -764,6 +789,7 @@ namespace Divide
         // Data can be added in code for simple scenes
         if ( !fileExists( sceneDataFile ) )
         {
+            _icon.clear();
             state()->physicsSettings( PhysicsSceneSettings{} );
             state()->renderState().toneMapSettings( SceneToneMapSettings{} );
             sceneGraph()->loadFromXML( ResourcePath{ "assets.xml" });
@@ -775,6 +801,7 @@ namespace Divide
         const bool sceneDataRead = XML::readXML( sceneDataFile, document );
         DIVIDE_UNUSED( sceneDataRead );
         const XML::Node pt = document.root();
+        _icon = StartupLaunch::ReadIconPath( pt );
 
         state()->renderState().grassVisibility( pt.child("vegetation").child("grassVisibility").value(state()->renderState().grassVisibility()) );
         state()->renderState().treeVisibility( pt.child("vegetation").child("treeVisibility").value(state()->renderState().treeVisibility()) );
@@ -784,7 +811,9 @@ namespace Divide
         state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
         state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
 
+        state()->saveLoadDisabled( !LoadSavedStateEnabled( pt ) );
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
+        state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
         state()->lightBleedBias( pt.child("shadowing").attribute("lightBleedBias", state()->lightBleedBias()) );
         state()->minShadowVariance( pt.child("shadowing").attribute("minShadowVariance", state()->minShadowVariance()) );
@@ -1473,9 +1502,9 @@ namespace Divide
             state()->playerState( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) )._angleUD.push( {255u, MoveDirection::NONE} );
         };
 
-        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params ) noexcept
+        const auto togglePauseState = [this]( [[maybe_unused]] const InputParams params )
         {
-            _context.kernel().timingData().freezeGameTime( !_context.kernel().timingData().freezeGameTime() );
+            _context.kernel().togglePause();
         };
 
         const auto takeScreenShot = [this]( [[maybe_unused]] const InputParams params )
@@ -1613,7 +1642,7 @@ namespace Divide
 
         const auto physicsToolsToggle = [this]( const InputParams params )
         {
-            if constexpr ( Config::Build::ENABLE_EDITOR )
+            if ( physicsToolsAvailable() )
             {
                 const PlayerIndex idx = getPlayerIndexForDevice( params._deviceType, params._deviceIndex );
                 PhysicsPlayTools::PlayerState& player = _physicsPlayTools->player( idx );
@@ -1626,7 +1655,10 @@ namespace Divide
         };
         const auto physicsToolsToggleMode = [this]( const InputParams params )
         {
-            _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
+            if ( physicsToolsAvailable() )
+            {
+                _physicsPlayTools->player( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) ).toggleMode();
+            }
         };
         const auto physicsToolsSpawn = [this]( const InputParams params, const PhysicsPlayTools::SpawnShape shape )
         {
@@ -1942,6 +1974,7 @@ namespace Divide
         updateCameraControls( idx );
         state()->renderState().renderPass( idx );
         state()->playerPass( idx );
+        updatePlayerCamera( idx );
 
         Camera* activeCamera = playerCamera( idx );
         activeCamera->updateLookAt();
@@ -2394,7 +2427,7 @@ namespace Divide
 
         _lightPool->onSimulationTick();
         updateSceneStateInternal( deltaTimeUS );
-        if constexpr ( Config::Build::ENABLE_EDITOR )
+        if ( physicsToolsAvailable() )
         {
             // After game logic, so a drag overrides the velocity the game wrote for a held character
             _physicsPlayTools->fixedUpdate( deltaTimeUS );
@@ -2415,6 +2448,10 @@ namespace Divide
     }
 
     void Scene::updateSceneStateInternal( [[maybe_unused]] const U64 deltaTimeUS )
+    {
+    }
+
+    void Scene::updatePlayerCamera( [[maybe_unused]] const PlayerIndex idx )
     {
     }
 
@@ -2664,6 +2701,16 @@ namespace Divide
                 }
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setPosition( sunPosition );
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
+            }
+
+            if ( updateSun || updateProbes )
+            {
+                const float3 toSun = _dayNightData._skyInstance->getSunDirection();
+                if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
+                {
+                    _dayNightData._skyLightSunDirection = toSun;
+                    SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
+                }
             }
 
             if ( updateProbes && _envProbePool != nullptr )
@@ -2954,6 +3001,11 @@ namespace Divide
         return false;
     }
 
+    bool Scene::physicsToolsAvailable() const
+    {
+        return Config::Build::ENABLE_EDITOR && state()->physicsPlayToolsEnabled();
+    }
+
     bool Scene::physicsToolsOwnMouse( const PlayerIndex idx ) const
     {
         if constexpr( Config::Build::ENABLE_EDITOR )
@@ -2975,6 +3027,10 @@ namespace Divide
     {
         if constexpr( Config::Build::ENABLE_EDITOR )
         {
+            if ( !physicsToolsAvailable() )
+            {
+                return false;
+            }
             const Editor& editor = _context.editor();
             return !editor.running() || editor.windowFocusState()._hoveredScenePreview;
         }
@@ -3151,7 +3207,9 @@ namespace Divide
         if ( const Light* sun = _dayNightData._sunLight )
         {
             frame._modulatedLightGUID = sun->getGUID();
-            frame._intensityScale = Sun::LightVisibility( getCurrentSunDetails().altitude, sun->directionCache() );
+            const Angle::RADIANS_F altitude = getCurrentSunDetails().altitude;
+            frame._intensityScale = Sun::LightVisibility( altitude, sun->directionCache() );
+            frame._ambientScale   = Sun::AmbientShare( altitude, sun->directionCache() );
         }
         return frame;
     }

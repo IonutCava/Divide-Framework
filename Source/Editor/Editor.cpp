@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
@@ -44,11 +45,11 @@ namespace Divide
 {
     namespace
     {
-        const string g_editorFontFile{ "Roboto-Medium.ttf" };
-        const string g_editorFontFileBold{ "OpenSans-Bold.ttf" };
+        const string g_editorFontFile{ EditorFonts::REGULAR };
+        const string g_editorFontFileBold{ EditorFonts::BOLD };
         const string g_editorLogFontFile{ "Cousine-Regular.ttf" };
         const string g_editorIconFile{ FONT_ICON_FILE_NAME_FK };
-        const string g_editorSaveFile{ "Editor.xml" };
+        const string g_editorSaveFile{ EditorTheme::SETTINGS_FILE_NAME };
 
         WindowManager* g_windowManager = nullptr;
 
@@ -84,6 +85,16 @@ namespace Divide
 
             const TextureDescriptor& descriptor = tex->descriptor();
             return descriptor._packing == GFXImagePacking::NORMALIZED && !IsRenderTargetAttachment( descriptor );
+        }
+
+        [[nodiscard]] bool IsLayeredTexture( const TextureType type ) noexcept
+        {
+            return type == TextureType::TEXTURE_2D_ARRAY || IsCubeTexture( type );
+        }
+
+        [[nodiscard]] bool HasPreview( const TextureType type ) noexcept
+        {
+            return type == TextureType::TEXTURE_2D || IsLayeredTexture( type );
         }
 
         [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
@@ -224,6 +235,8 @@ namespace Divide
     {
         close();
         g_windowManager = nullptr;
+        Time::ProfileTimer::removeTimer( _editorUpdateTimer );
+        Time::ProfileTimer::removeTimer( _editorRenderTimer );
     }
 
     void Editor::idle() noexcept
@@ -237,41 +250,38 @@ namespace Divide
 
     void Editor::createFontTexture(ImGuiIO& io)
     {
-        constexpr F32 fontSize = 13.f;
-        constexpr F32 fontSizeBold = 16.f;
-        constexpr F32 logFontSize = 12.f;
-        constexpr F32 iconSize = 16.f;
-        const string textFontPath = ( Paths::g_fontsPath / g_editorFontFile ).string();
+        constexpr F32 LOG_FONT_SIZE = 12.f;
+        const string textFontPath     = ( Paths::g_fontsPath / g_editorFontFile ).string();
         const string textFontBoldPath = ( Paths::g_fontsPath / g_editorFontFileBold ).string();
-        const string logFontPath = ( Paths::g_fontsPath / g_editorLogFontFile ).string();
-        const string iconFontPath = ( Paths::g_fontsPath / g_editorIconFile ).string();
+        const string logFontPath      = ( Paths::g_fontsPath / g_editorLogFontFile ).string();
+        const string iconFontPath     = ( Paths::g_fontsPath / g_editorIconFile ).string();
 
-        ImFontConfig font_cfg;
-        font_cfg.OversampleH = font_cfg.OversampleV = 1;
-        font_cfg.PixelSnapH = true;
-        font_cfg.SizePixels = fontSize;
-        font_cfg.EllipsisChar = (ImWchar)0x0085;
-        font_cfg.GlyphOffset.y = 1.0f * IM_TRUNC( font_cfg.SizePixels / fontSize ); // Add +1 offset per fontSize units
-        ImFormatString( font_cfg.Name,
-                        IM_ARRAYSIZE( font_cfg.Name ),
+        ImFontConfig fontConfig;
+        fontConfig.OversampleH   = fontConfig.OversampleV = 1;
+        fontConfig.PixelSnapH    = true;
+        fontConfig.SizePixels    = EditorFonts::TEXT_SIZE;
+        fontConfig.EllipsisChar  = static_cast<ImWchar>( 0x0085 );
+        fontConfig.GlyphOffset.y = 1.f;
+        ImFormatString( fontConfig.Name,
+                        IM_ARRAYSIZE( fontConfig.Name ),
                         "%s, %dpx",
                         g_editorFontFile.c_str(),
-                        (int)font_cfg.SizePixels );
+                        to_I32( fontConfig.SizePixels ) );
 
         io.Fonts->Clear();
-        io.Fonts->AddFontFromFileTTF( textFontPath.c_str(), fontSize, &font_cfg );
+        io.Fonts->AddFontFromFileTTF( textFontPath.c_str(), EditorFonts::TEXT_SIZE, &fontConfig );
 
-        font_cfg.MergeMode = true;
-        font_cfg.SizePixels = iconSize;
-        font_cfg.GlyphOffset.y = 1.0f * IM_TRUNC( font_cfg.SizePixels / iconSize ); // Add +1 offset per 16 units
+        fontConfig.MergeMode     = true;
+        fontConfig.SizePixels    = EditorFonts::ICON_SIZE;
+        fontConfig.GlyphOffset.y = 1.f;
 
-        static const ImWchar icons_ranges[] = { ICON_MIN_FK, ICON_MAX_FK, 0 };
-        io.Fonts->AddFontFromFileTTF( iconFontPath.c_str(), iconSize, &font_cfg, icons_ranges );
+        static constexpr ImWchar ICON_RANGES[] = { ICON_MIN_FK, ICON_MAX_FK, 0 };
+        io.Fonts->AddFontFromFileTTF( iconFontPath.c_str(), EditorFonts::ICON_SIZE, &fontConfig, ICON_RANGES );
 
-        font_cfg.MergeMode = false;
-        font_cfg.SizePixels = fontSizeBold;
-        font_cfg.GlyphOffset.y = 0.f;
-        io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), fontSizeBold, &font_cfg );
+        fontConfig.MergeMode     = false;
+        fontConfig.SizePixels    = EditorFonts::HEADING_SIZE;
+        fontConfig.GlyphOffset.y = 0.f;
+        io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), EditorFonts::HEADING_SIZE, &fontConfig );
 
         // Append the log font without changing the regular or bold font slots.
         DIVIDE_ASSERT( io.Fonts->Fonts.Size == OutputWindow::LOG_FONT_INDEX );
@@ -279,8 +289,8 @@ namespace Divide
         logFontConfig.OversampleH = logFontConfig.OversampleV = 1;
         logFontConfig.PixelSnapH = true;
         ImFormatString( logFontConfig.Name, IM_ARRAYSIZE( logFontConfig.Name ), "%s, %dpx",
-                        g_editorLogFontFile.c_str(), to_I32( logFontSize ) );
-        io.Fonts->AddFontFromFileTTF( logFontPath.c_str(), logFontSize, &logFontConfig );
+                        g_editorLogFontFile.c_str(), to_I32( LOG_FONT_SIZE ) );
+        io.Fonts->AddFontFromFileTTF( logFontPath.c_str(), LOG_FONT_SIZE, &logFontConfig );
 
         io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
     }
@@ -1140,11 +1150,16 @@ namespace Divide
         {
             scene->rebaseSimulationDefault( node, partsMask );
         }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform, authoredTransform( node )._default, partsMask );
+        }
     }
 
-    void Editor::onNodeTransformRestored( const SceneGraphNode&  node,
-                                          const U32              partsMask,
-                                          const TransformValues& defaultValues ) const
+    void Editor::onNodeTransformRestored( const SceneGraphNode&    node,
+                                          const U32                partsMask,
+                                          const AuthoredTransform& authored ) const
     {
         if ( _simulationState == SimulationState::PLAYING )
         {
@@ -1154,14 +1169,28 @@ namespace Divide
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
-            scene->rebaseSimulationDefault( node, partsMask, defaultValues );
+            scene->rebaseSimulationDefault( node, partsMask, authored._default );
+        }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            TransformValues edit = authoredTransform( node )._edit;
+            CopyTransformParts( edit, authored._edit, partsMask );
+            Attorney::TransformComponentEditor::onEdited( *transform, edit, partsMask );
         }
     }
 
-    TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
+    AuthoredTransform Editor::authoredTransform( const SceneGraphNode& node ) const
     {
         const Scene* scene = activeSceneOrNull();
-        return scene != nullptr ? scene->simulationDefaultTransform( node ) : node.get<TransformComponent>()->getLocalValues();
+        if ( scene != nullptr )
+        {
+            return scene->authoredTransform( node );
+        }
+
+        const TransformValues values =
+            Attorney::TransformComponentEditor::pendingLocalValues( *node.get<TransformComponent>() );
+        return { ._default = values, ._edit = values };
     }
 
     U32 Editor::simulationRun() const noexcept
@@ -1234,7 +1263,6 @@ namespace Divide
 
             _context.config().save();
             playerState.overrideCamera( nullptr );
-            sceneGizmoEnabled( false );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
             if ( !_context.kernel().projectManager()->resetSelection( 0, true ) )
@@ -1246,10 +1274,16 @@ namespace Divide
         {
             sMgr->dropSavedTransformEdits( *activeScene );
             _context.kernel().applyMainWindowChrome( true );
+            // The editor ignores the mouse while a player looks around with it
+            activeScene->unlockAllCameraLook();
             _stepQueue = 0;
+            if ( _context.kernel().paused() )
+            {
+                _context.kernel().paused( false );
+                setSimulationPaused( true );
+            }
             playerState.overrideCamera( editorCamera() );
-            sceneGizmoEnabled( true );
-            activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
+            activeScene->state()->renderState().toggleOption( SceneRenderState::RenderOptions::SELECTION_GIZMO, simulationPaused() );
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->init();
       
             if ( !_axisGizmo )
@@ -1483,14 +1517,12 @@ namespace Divide
                     {
                         activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
                     }
-                    sceneGizmoEnabled( true );
                 }
                 else
                 {
                     allGizmosEnabled = activeScene->state()->renderState().isEnabledOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
                     activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
                     activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
-                    sceneGizmoEnabled( false );
                 }
             }
 
@@ -1688,16 +1720,16 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        const bool infiniteGridEnabled = stage == RenderStage::NODE_PREVIEW
-                                                ? infiniteGridEnabledNode()
-                                                : infiniteGridEnabledScene();
-
-        if ( !sceneGizmoEnabled() && !infiniteGridEnabled )
+        if ( !running() || !_isScenePaused )
         {
             return;
         }
 
-        if ( running() && infiniteGridEnabled && _infiniteGridPrimitive && _isScenePaused )
+        const bool infiniteGridEnabled = stage == RenderStage::NODE_PREVIEW
+                                                ? infiniteGridEnabledNode()
+                                                : infiniteGridEnabledScene();
+
+        if ( infiniteGridEnabled && _infiniteGridPrimitive )
         {
             _infiniteGridPrimitive->getCommandBuffer( bufferInOut, memCmdInOut );
         }
@@ -1767,7 +1799,8 @@ namespace Divide
             {
                 const ImGuiViewport* viewport = ctx->PlatformIO.Viewports[n];
                 const DisplayWindow* window = static_cast<DisplayWindow*>(viewport->PlatformHandle);
-                if ( window != nullptr && window->isHovered() && !(viewport->Flags & ImGuiViewportFlags_NoInputs) )
+                // For a window being dragged, ImGui looks for the one behind it, but only if it is told about the dragged one
+                if ( window != nullptr && window->isHovered() )
                 {
                     ctx->IO.AddMouseViewportEvent( viewport->ID );
                     found = true;
@@ -1838,6 +1871,10 @@ namespace Divide
                 {
                     _queuedModelSpawns.pop();
                     spawn = spawnGeometry(rootNode, model);
+                    if ( spawn )
+                    {
+                        unsavedSceneChanges( true );
+                    }
                 }
 
 
@@ -2079,16 +2116,26 @@ namespace Divide
                     if ( imguiTexID != crtImguiTexID )
                     {
                         const Handle<Texture> tex = from_TexID( imguiTexID );
+                        const Texture* texPtr = tex != INVALID_HANDLE<Texture> ? Get( tex ) : nullptr;
+                        const bool isLayered = texPtr != nullptr && IsLayeredTexture( texPtr->descriptor()._texType );
+                        const bool isFlat = texPtr != nullptr && texPtr->descriptor()._texType == TextureType::TEXTURE_2D;
 
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
 
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, (tex == INVALID_HANDLE<Texture> ? Texture::DefaultTexture2D() : tex), _editorSampler );
+                            Set(binding._data, (isFlat ? tex : Texture::DefaultTexture2D()), _editorSampler );
                         }
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
+                            if ( isLayered )
+                            {
+                                Set(binding._data, IsCubeTexture( texPtr->descriptor()._texType ) ? texPtr->getView( TextureType::TEXTURE_2D_ARRAY ) : texPtr->getView(), _editorSampler);
+                            }
+                            else
+                            {
+                                Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
+                            }
                         }
                         crtImguiTexID = imguiTexID;
                         newCommand = true;
@@ -2184,10 +2231,14 @@ namespace Divide
         _editorCamera->speedFactor( speed );
     }
 
-    bool Editor::Undo() const
+    bool Editor::Undo()
     {
         if ( _undoManager->Undo() )
         {
+            if ( _undoManager->lastActionEditsScene() )
+            {
+                unsavedSceneChanges( true );
+            }
             showStatusMessage(
                 Util::StringFormat( "Undo: {}", _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
@@ -2199,10 +2250,14 @@ namespace Divide
         return false;
     }
 
-    bool Editor::Redo() const
+    bool Editor::Redo()
     {
         if ( _undoManager->Redo() )
         {
+            if ( _undoManager->lastActionEditsScene() )
+            {
+                unsavedSceneChanges( true );
+            }
             showStatusMessage(
                 Util::StringFormat( "Redo: {}", _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
@@ -2228,8 +2283,24 @@ namespace Divide
         {
             return _keyRouting.route(keyIndex, isPressed, consume);
         };
+        // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y
+        const auto applyHistoryShortcut = [&]()
+        {
+            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
+            {
+                case EditorShortcuts::HistoryAction::UNDO: return Undo();
+                case EditorShortcuts::HistoryAction::REDO: return Redo();
+                case EditorShortcuts::HistoryAction::NONE: break;
+            }
+            return false;
+        };
         if ( !hasFocus() )
         {
+            // Undo and redo follow the editor while it edits, even when the scene view has keyboard focus
+            if ( applyHistoryShortcut() )
+            {
+                return routeKey(true);
+            }
             if (!isPressed && _keyRouting.forwardedPress(keyIndex))
             {
                 ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
@@ -2265,27 +2336,7 @@ namespace Divide
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        bool ret = false;
-        if ( isPressed && editing )
-        {
-            if (io.KeyCtrl)
-            {
-                if (argInOut._key == Input::KeyCode::KC_Z)
-                {
-                    if (Undo())
-                    {
-                        ret = true;
-                    }
-                }
-                else if (argInOut._key == Input::KeyCode::KC_Y)
-                {
-                    if (Redo())
-                    {
-                        ret = true;
-                    }
-                }
-            }
-        }
+        const bool ret = applyHistoryShortcut();
 
         if ( argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL )
         {
@@ -2757,9 +2808,33 @@ namespace Divide
         Attorney::GizmoEditor::onResolutionChange(_gizmo.get(), params);
     }
 
-    bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback ) const
+    void Editor::unsavedSceneChanges( const bool state ) noexcept
     {
-        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, finishCallback ) )
+        if ( state )
+        {
+            ++_sceneEdits;
+        }
+        else
+        {
+            _savedSceneEdits = _sceneEdits;
+        }
+    }
+
+    bool Editor::saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
+    {
+        // Edits made while the files are written are not in them
+        const auto onFinished = [this, edits = _sceneEdits, finishCallback]( const bool saved )
+        {
+            if ( saved )
+            {
+                _savedSceneEdits = std::max( _savedSceneEdits, edits );
+            }
+            if ( finishCallback )
+            {
+                finishCallback( saved );
+            }
+        };
+        if ( !_context.kernel().projectManager()->saveActiveScene( false, true, msgCallback, onFinished ) )
         {
             return false;
         }
@@ -2830,12 +2905,18 @@ namespace Divide
         _gizmoSelectionRefresh.request();
     }
 
-    void Editor::onChangeScene( Scene* newScene )
+    bool Editor::onChangeScene( Scene* newScene )
     {
         // Drop scene-owned undo (fog colour, shadow bias/variance) before the old SceneState dies.
         if ( _activeSceneUndoGUID != -1 )
         {
             _undoManager->removeEntriesForOwner( _activeSceneUndoGUID );
+        }
+        // Opening the active scene again keeps its nodes and settings
+        const bool sceneChanged = newScene == nullptr || newScene->getGUID() != _activeSceneUndoGUID;
+        if ( sceneChanged )
+        {
+            unsavedSceneChanges( false );
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
@@ -2854,6 +2935,16 @@ namespace Divide
         if ( newScene != nullptr && _simulationState != SimulationState::STOPPED )
         {
             newScene->beginSimulation();
+        }
+        return sceneChanged;
+    }
+
+    void Editor::onSceneStateRestored( const Scene& scene )
+    {
+        // The autosave can bring back edits that the scene's files don't have
+        if ( scene.sceneGraph()->GetECSManager().hasTransformEdits() )
+        {
+            unsavedSceneChanges( true );
         }
     }
 
@@ -2890,52 +2981,13 @@ namespace Divide
 
         const ImDrawCallback toggleColours =  []( [[maybe_unused]] const ImDrawList* parent_list, const ImDrawCmd* imCmd ) -> void
         {
-            static SamplerDescriptor defaultSampler {};
-
             IMGUICallbackData* data = static_cast<IMGUICallbackData*>(imCmd->UserCallbackData);
 
             DIVIDE_ASSERT( data->_cmdBuffer != nullptr );
             GFX::CommandBuffer& buffer = *(data->_cmdBuffer);
 
-            bool isArrayTexture = false;
-            if ( data->_texture != INVALID_HANDLE<Texture> )
-            {
-                Texture* tex = Get(data->_texture);
-
-                const TextureType texType = tex->descriptor()._texType;
-                const bool isTextureArray = IsArrayTexture( texType );
-                const bool isTextureCube = IsCubeTexture( texType );
-
-                if ( isTextureArray || isTextureCube )
-                {
-                    isArrayTexture = true;
-
-                    auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-                    {
-                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                        const ImageView texView = Get(Texture::DefaultTexture2D())->getView(TextureType::TEXTURE_2D,
-                                                                                            { 0u, 1u },
-                                                                                            { 0u, 1u });
-                        Set( binding._data, texView, Texture::DefaultSampler() );
-                    }
-                    {
-                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
-
-                        if ( isTextureCube )
-                        {
-                            const ImageView texView = tex->getView( TextureType::TEXTURE_2D_ARRAY,
-                                                                                    { 0u, tex->mipCount() },
-                                                                                    { 0u, ALL_LAYERS });
-
-                            Set( binding._data, texView, defaultSampler );
-                        }
-                        else
-                        {
-                            Set( binding._data, tex->getView(), defaultSampler );
-                        }
-                    }
-                }
-            }
+            const Texture* tex = data->_texture != INVALID_HANDLE<Texture> ? Get( data->_texture ) : nullptr;
+            const bool isArrayTexture = tex != nullptr && IsLayeredTexture( tex->descriptor()._texType );
 
             GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_fastData = IMGUICallbackToPushConstants( *data, isArrayTexture );
         };
@@ -2968,6 +3020,10 @@ namespace Divide
 
             g_modalTextureData._texture = tex;
             g_modalTextureData._isDepthTexture = IsDepthTexture( texPtr->descriptor()._packing );
+            if ( !HasPreview( texPtr->descriptor()._texType ) )
+            {
+                ImGui::Text( "No preview for %s textures", Names::textureType[to_base( texPtr->descriptor()._texType )] );
+            }
             
             const U8 numChannels = NumChannels( texPtr->descriptor()._baseFormat );
 
@@ -3023,10 +3079,10 @@ namespace Divide
             ImGui::Text( "Flip: " );
             ImGui::SameLine();
             ImGui::ToggleButton( "Flip", &g_modalTextureData._flip );
-            if ( IsArrayTexture( texPtr->descriptor()._texType ) )
+            if ( IsLayeredTexture( texPtr->descriptor()._texType ) )
             {
                 isArray = true;
-                U32 maxLayers = texPtr->depth();
+                U32 maxLayers = texPtr->layerCount();
                 if ( IsCubeTexture( texPtr->descriptor()._texType ) )
                 {
                     maxLayers *= 6u;
@@ -3035,24 +3091,24 @@ namespace Divide
                 U32 minLayers = 0u;
                 ImGui::Text( "Layer: " );
                 ImGui::SameLine();
-                ImGui::SliderScalar( "##modalTextureLayerSelect",
-                                     ImGuiDataType_U32,
-                                     &g_modalTextureData._arrayLayer,
-                                     &minLayers,
-                                     &maxLayers );
+                Util::SliderScalar( "##modalTextureLayerSelect",
+                                    ImGuiDataType_U32,
+                                    &g_modalTextureData._arrayLayer,
+                                    &minLayers,
+                                    &maxLayers );
             }
-            U16 maxMip = texPtr->mipCount();
+            U32 maxMip = texPtr->mipCount();
             if ( maxMip > 1u )
             {
                 maxMip -= 1u;
-                U16 minMip = 0u;
+                U32 minMip = 0u;
                 ImGui::Text( "Mip: " );
                 ImGui::SameLine();
-                ImGui::SliderScalar( "##modalTextureMipSelect",
-                                     ImGuiDataType_U16,
-                                     &g_modalTextureData._mip,
-                                     &minMip,
-                                     &maxMip );
+                Util::SliderScalar( "##modalTextureMipSelect",
+                                    ImGuiDataType_U32,
+                                    &g_modalTextureData._mip,
+                                    &minMip,
+                                    &maxMip );
             }
 
             const bool nonDefaultColours = g_modalTextureData._isDepthTexture || !state[0] || !state[1] || !state[2] || !state[3] || g_modalTextureData._flip || isArray;
@@ -3060,7 +3116,8 @@ namespace Divide
 
             if ( nonDefaultColours )
             {
-                ImGui::GetWindowDrawList()->AddCallback( toggleColours, &g_modalTextureData );
+                // Copied into the draw list: another preview window can change the shared state before the callback runs
+                ImGui::GetWindowDrawList()->AddCallback( toggleColours, &g_modalTextureData, sizeof( g_modalTextureData ) );
             }
 
             F32 aspect = 1.0f;
@@ -3187,14 +3244,20 @@ namespace Divide
             ImGui::Text( "Scale:" ); ImGui::SameLine();
             if ( uniformScaling )
             {
-                if ( ImGui::InputFloat("##Scale:", &modelSpawn.transform._scale.x, 0.f, 0.f, "%.5f") )
+                if ( Util::InputFloat("##Scale:", &modelSpawn.transform._scale.x, 0.f, 0.f, "%.5f") )
                 {
                     modelSpawn.transform._scale.set(std::max(modelSpawn.transform._scale.x, EPSILON_F32));
                 }
             }
             else
             {
-                if ( ImGui::InputFloat3( "##Scale:", modelSpawn.transform._scale._v, "%.5f" ) )
+                if ( Util::InputScalarN( "##Scale:",                     //label
+                                         ImGuiDataType_Float,            //dataType
+                                         modelSpawn.transform._scale._v, //data
+                                         3,                              //components
+                                         nullptr,                        //step
+                                         nullptr,                        //stepFast
+                                         "%.5f" ) )                      //format
                 {
                     modelSpawn.transform._scale = Max(modelSpawn.transform._scale, VECTOR3_EPSILON);
                 }
@@ -3204,18 +3267,18 @@ namespace Divide
             }
 
             ImGui::Text( "Position:" ); ImGui::SameLine();
-            if ( ImGui::InputFloat3( "##Position:", modelSpawn.transform._translation._v ) )
+            if ( Util::InputScalarN( "##Position:", ImGuiDataType_Float, modelSpawn.transform._translation._v, 3 ) )
             {
             }
 
             vec3<Angle::DEGREES_F> rotation = Angle::to_DEGREES(modelSpawn.transform._orientation.getEuler());
             ImGui::Text( "Rotation (euler):" ); ImGui::SameLine();
-            if ( ImGui::InputFloat3( "##Rotation (euler):", &rotation.x.value ) )
+            if ( Util::InputScalarN( "##Rotation (euler):", ImGuiDataType_Float, &rotation.x.value, 3 ) )
             {
                 modelSpawn.transform._orientation.fromEuler(Angle::to_RADIANS(rotation));
             }
             ImGui::Text( "Name:" ); ImGui::SameLine();
-            if ( ImGui::InputText( "##Name:",
+            if ( Util::InputText( "##Name:",
                                    inputBuf,
                                    IM_ARRAYSIZE( inputBuf ),
                                    ImGuiInputTextFlags_EnterReturnsTrue ) )
@@ -3335,45 +3398,59 @@ namespace Divide
         }
     }
 
-    void Editor::saveNode( const SceneGraphNode* sgn ) const
+    void Editor::saveNode( const SceneGraphNode* sgn )
     {
         if ( Attorney::ProjectManagerEditor::saveNode( _context.kernel().projectManager().get(), sgn ) )
         {
-            bool savedParent = false, savedScene = false;
+            bool savedParent = false;
             // Save the parent as well (if it isn't the root node) as this node may be
             // one that's been newly added
             if ( sgn->parent() != nullptr && sgn->parent()->parent() != nullptr )
             {
                 savedParent = Attorney::ProjectManagerEditor::saveNode( _context.kernel().projectManager().get(), sgn->parent() );
             }
-            if ( unsavedSceneChanges() )
-            {
-                savedScene = saveSceneChanges( {}, {} );
-            }
 
-            showStatusMessage(
-                Util::StringFormat(
-                    "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
-                    sgn->name().c_str(),
-                    savedParent ? "Yes" : "No",
-                    savedScene ? "Yes" : "No" ),
-                Time::SecondsToMilliseconds<F32>( 3 ),
-                false );
+            const auto report = [this, name = string{ sgn->name().c_str() }, savedParent]( const char* savedScene, const bool error )
+            {
+                showStatusMessage(
+                    Util::StringFormat(
+                        "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
+                        name,
+                        savedParent ? "Yes" : "No",
+                        savedScene ),
+                    Time::SecondsToMilliseconds<F32>( 3 ),
+                    error );
+            };
+            const auto onSceneSaved = [report]( const bool saved )
+            {
+                report( saved ? "Yes" : "Failed", !saved );
+            };
+            // Saving the default scene does nothing and never reports back
+            if ( !unsavedSceneChanges() || isDefaultScene() )
+            {
+                report( "No", false );
+            }
+            else if ( !saveSceneChanges( {}, onSceneSaved ) )
+            {
+                onSceneSaved( false );
+            }
         }
     }
 
     void Editor::loadNode( SceneGraphNode* sgn ) const
     {
         // Outside Play a reload is an editor edit
-        if ( Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
-                                                       sgn,
-                                                       _simulationState != SimulationState::PLAYING ) )
+        const NodeLoadResult result = Attorney::ProjectManagerEditor::loadNode( _context.kernel().projectManager().get(),
+                                                                                sgn,
+                                                                                _simulationState != SimulationState::PLAYING );
+        string message;
+        switch ( result )
         {
-            showStatusMessage( Util::StringFormat( "Reloaded node [ {} ] from file!",
-                                                   sgn->name().c_str() ),
-                               Time::SecondsToMilliseconds<F32>( 3 ),
-                               false );
+            case NodeLoadResult::COMPLETE:        message = Util::StringFormat( "Reloaded node [ {} ] from file!", sgn->name() ); break;
+            case NodeLoadResult::COMPONENTS_ONLY: message = Util::StringFormat( "Reloaded only the components of [ {} ]: its file belongs to another node", sgn->name() ); break;
+            case NodeLoadResult::FAILED:          message = Util::StringFormat( "Couldn't read the file of [ {} ]", sgn->name() ); break;
         }
+        showStatusMessage( message, Time::SecondsToMilliseconds<F32>( 3 ), result != NodeLoadResult::COMPLETE );
     }
 
     void Editor::queueRemoveNode( const I64 nodeGUID )
@@ -3463,7 +3540,6 @@ namespace Divide
         const XML::Node editor = settings._document.root().ensureChild( "editor" );
         settings.put( "showMemEditor", _showMemoryEditor );
         settings.put( "showSampleWindow", _showSampleWindow );
-        settings.put( "theme", std::string_view{ EditorTheme::NAMES[_currentTheme] } );
         settings.put( "uiScalePercent", _uiScalePercent );
         settings.put( "textEditor", _externalTextEditorPath.string() );
         settings.put( "lastOpenSceneName", _lastOpenSceneName );
@@ -3485,7 +3561,17 @@ namespace Divide
             }
         }
 
-        return settings.write( Paths::g_userDataLocation / Paths::Editor::g_saveLocation, g_editorSaveFile.c_str() );
+        // A launcher may have changed the shared theme since this editor opened.
+        const ResourcePath saved = Paths::g_userDataLocation / Paths::Editor::g_saveLocation / g_editorSaveFile;
+        const std::optional<I32> savedTheme = _themeEdited ? std::nullopt : EditorTheme::SavedPreference( saved, settings._defaults );
+        const I32 theme = EditorTheme::ThemeToSave( _currentTheme, _themeEdited, savedTheme );
+        settings.put( "theme", std::string_view{ EditorTheme::NAMES[theme] } );
+        if ( !settings.write( Paths::g_userDataLocation / Paths::Editor::g_saveLocation, g_editorSaveFile.c_str() ) )
+        {
+            return false;
+        }
+        _themeEdited = false;
+        return true;
     }
 
     bool Editor::loadFromXML()
@@ -3547,6 +3633,7 @@ namespace Divide
             }
         }
 
+        _themeEdited  = false;
         _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
         applyUIScale();
         return true;

@@ -71,7 +71,7 @@ void SceneGraphNode::AddComponents(const U32 componentMask, const bool allowDupl
 
 void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
 {
-    Hacks._editorComponents.emplace_back(&comp->editorComponent());
+    Hacks._components.emplace_back(comp);
 
     _componentMask |= to_U32(comp->type());
     if (_sceneGraph != nullptr)
@@ -114,15 +114,7 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
         return;
     }
 
-    const I64 targetGUID = comp->editorComponent().getGUID();
-
-    Hacks._editorComponents.erase(std::remove_if(std::begin(Hacks._editorComponents),
-                                                 std::end(Hacks._editorComponents),
-                                                 [targetGUID](EditorComponent* editorComp) noexcept -> bool
-                                                 {
-                                                     return editorComp->getGUID() == targetGUID;
-                                                 }),
-                                  std::end(Hacks._editorComponents));
+    dvd_erase_if(Hacks._components, [comp](const SGNComponent* it) noexcept { return it == comp; });
 
     _componentMask &= ~to_U32(comp->type());
     if (_sceneGraph != nullptr)
@@ -356,7 +348,7 @@ void SceneGraphNode::ChildContainer::restore()
 {
     while ( _count < _data.size() )
     {
-        const U32 index = std::min( _count, _data[_count]->_removedIndex );
+        const U32 index = std::min( _count.load(), _data[_count]->_removedIndex );
         std::rotate( _data.begin() + index, _data.begin() + _count, _data.begin() + _count + 1 );
         ++_count;
     }
@@ -429,6 +421,14 @@ void SceneGraphNode::setParentInternal()
                         name().c_str(), newParent->name().c_str());
     }
 
+    AuthoredTransform authoredTransform{};
+    if ( rebaseSimulationDefault && !sceneGraph()->parentScene().tryReparentAuthoredTransform( *this, *newParent, authoredTransform ) )
+    {
+        Console::errorfn("Cannot preserve the authored transform of scene node {} under parent {}",
+                         name().c_str(), newParent->name().c_str());
+        return;
+    }
+
     SceneGraphNode* oldParent = _parent;
     if ( oldParent == nullptr )
     {
@@ -485,7 +485,7 @@ void SceneGraphNode::setParentInternal()
     }
     if ( rebaseSimulationDefault )
     {
-        sceneGraph()->parentScene().rebaseReparentedSimulationDefault( *this, oldParent );
+        sceneGraph()->parentScene().onNodeReparented( *this, authoredTransform );
     }
 }
 
@@ -496,6 +496,10 @@ SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
         return nullptr;
     }
     sgn->setParent( this );
+    if ( sgn->HasComponents( ComponentType::RENDERING ) && !sgn->savedWithScene() )
+    {
+        sgn->get<RenderingComponent>()->copyParentRenderOptions();
+    }
 
     if ( sgn->_node->getState() == ResourceState::RES_LOADED)
     {
@@ -507,6 +511,16 @@ SceneGraphNode* SceneGraphNode::addChildNode( SceneGraphNode* sgn)
     }
 
     return sgn;
+}
+
+bool SceneGraphNode::savedWithScene() const noexcept
+{
+    const SceneGraphNode* node = this;
+    while ( node != nullptr && node->serialize() && !node->simulationSpawned() )
+    {
+        node = node->parent();
+    }
+    return node == nullptr;
 }
 
 void SceneGraphNode::PostLoad(SceneNode* sceneNode, SceneGraphNode* sgn)
@@ -1051,8 +1065,8 @@ void SceneGraphNode::processEvents()
                             state = evt._dataPair._first == 1u;
                         }
 
-                        const bool recursive = evt._dataPair._second == 1u;
-                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, recursive);
+                        // A recursive selection sends every node below this one its own event
+                        rComp->toggleRenderOption(RenderingComponent::RenderOptions::RENDER_SELECTION, state, false);
                     }
                 }
             } break;
@@ -1576,13 +1590,14 @@ void SceneGraphNode::saveToXML(const ResourcePath& sceneLocation, const NodeSave
 
     getNode().saveToXML(root);
 
-    for (const EditorComponent* editorComponent : Hacks._editorComponents)
+    for (const SGNComponent* component : Hacks._components)
     {
-        Attorney::EditorComponentSceneGraphNode::saveToXML(*editorComponent, root);
+        component->saveToXML(root);
     }
     if (const TransformComponent* transform = get<TransformComponent>())
     {
         file._transformFileID = Attorney::TransformComponentSGN::pendingFileID(*transform);
+        file._transformEdited = Attorney::TransformComponentSGN::edited(*transform);
     }
 
     saveChildSnapshots(sceneLocation, location, snapshotOut);
@@ -1606,7 +1621,7 @@ void SceneGraphNode::saveChildSnapshots(const ResourcePath& sceneLocation, const
     }
 }
 
-bool SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut )
+NodeLoadResult SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut )
 {
     transformLoadedOut = false;
 
@@ -1616,15 +1631,30 @@ bool SceneGraphNode::loadFromXML( const ResourcePath& sceneLocation, bool& trans
     XML::Document document;
     if ( !XML::readXML( savePath, document ) )
     {
-        return false;
+        return NodeLoadResult::FAILED;
     }
 
-    loadFromXML( document.root() );
+    const XML::Node root      = document.root();
+    SceneNode&      sceneNode = getNode();
+    NodeLoadResult  result    = NodeLoadResult::COMPLETE;
+    if ( serialize() && sceneNode.type() != SceneNodeType::TYPE_PARTICLE_EMITTER )
+    {
+        if ( sceneNode.matchesXML( root ) )
+        {
+            sceneNode.loadFromXML( root );
+        }
+        else
+        {
+            Console::errorfn( "The file of scene node {} was saved for another type of node or another model. Only its components were loaded", name().c_str() );
+            result = NodeLoadResult::COMPONENTS_ONLY;
+        }
+    }
+    loadFromXML( root );
     // Same guard as EditorComponent::loadFromXML: an empty component element loads nothing
     transformLoadedOut =
         serialize() && get<TransformComponent>() != nullptr &&
-        document.root().child( TypeUtil::ComponentTypeToString( ComponentType::TRANSFORM ) ).firstChild().valid();
-    return true;
+        root.child( TypeUtil::ComponentTypeToString( ComponentType::TRANSFORM ) ).firstChild().valid();
+    return result;
 }
 
 void SceneGraphNode::loadFromXML(const XML::Node& pt)
@@ -1659,9 +1689,9 @@ void SceneGraphNode::loadFromXML(const XML::Node& pt)
         AddComponents(componentsToLoad, false);
     }
 
-    for (EditorComponent* editorComponent : Hacks._editorComponents)
+    for (SGNComponent* component : Hacks._components)
     {
-        Attorney::EditorComponentSceneGraphNode::loadFromXML(*editorComponent, pt);
+        component->loadFromXML(pt);
     }
 
     changeUsageContext(pt.child("static").value(false) ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC);
@@ -1728,7 +1758,10 @@ void SceneGraphNode::SendEvent(ECS::CustomEvent&& event)
     if (_sceneGraph != nullptr)
     {
         _events.push(MOV(event));
-        Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        if (_events.requestDrain())
+        {
+            Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        }
     }
 }
 

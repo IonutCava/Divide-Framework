@@ -98,7 +98,7 @@ namespace Divide
         bool               _serialize = true;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
         bool               _generated = false;
-        bool               _persistOnReset = false;
+        bool               _persistOnReset = false; ///< Keep the node even if it was added while the simulation runs. Needed for the parts a node adds itself
         bool               _restoreOnReset = true; ///< Bring the node back if gameplay removed it
 
     };
@@ -166,7 +166,9 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
-            U32 _count{ 0u }; ///< Live children. Removed authored ones follow them in _data until Stop
+            /// Live children. Removed authored ones follow them in _data until Stop.
+            /// Changes under the lock, but a caller that only asks whether there are any children can read it without
+            std::atomic<U32> _count{ 0u };
 
             void append( SceneGraphNode* child );
             void suspend( SceneGraphNode* child );
@@ -190,6 +192,8 @@ namespace Divide
         }
 
         SceneGraphNode* addChildNode( const SceneGraphNodeDescriptor& descriptor );
+        /// False when scene files leave out this node or one above it
+        [[nodiscard]] bool savedWithScene() const noexcept;
 
         /// If this function returns true, the node will no longer be part of the scene hierarchy.
         /// If the node is not a child of the calling node, we will recursively look in all of its children for a match
@@ -309,8 +313,8 @@ namespace Divide
         [[nodiscard]] bool HasComponents( U32 componentMask ) const;
         /// Serialization: adds this node's XML file and those of its children to snapshotOut
         void saveToXML( const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut ) const;
-        /// True when the node's XML file was read; transformLoadedOut tells whether the node took a transform from it
-        [[nodiscard]] bool loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut );
+        /// Reads the node's XML file; transformLoadedOut tells whether the node took a transform from it
+        [[nodiscard]] NodeLoadResult loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut );
         /// Serialization: load from the root of the node's XML file
         void loadFromXML( const XML::Node& pt );
 
@@ -371,7 +375,7 @@ namespace Divide
         // ToDo: Remove this HORRIBLE hack -Ionut
         struct hacks
         {
-            vector<EditorComponent*> _editorComponents;
+            vector<SGNComponent*> _components;
             TransformComponent* _transformComponentCache = nullptr;
             BoundsComponent* _boundsComponentCache = nullptr;
             RenderingComponent* _renderingComponent = nullptr;
@@ -410,14 +414,9 @@ namespace Divide
     {
         class SceneGraphNodeEditor
         {
-            static vector<EditorComponent*>& editorComponents( SceneGraphNode* node ) noexcept
+            static const vector<SGNComponent*>& components( const SceneGraphNode* node ) noexcept
             {
-                return node->Hacks._editorComponents;
-            }
-
-            static const vector<EditorComponent*>& editorComponents( const SceneGraphNode* node ) noexcept
-            {
-                return node->Hacks._editorComponents;
+                return node->Hacks._components;
             }
 
             friend class Divide::PropertyWindow;

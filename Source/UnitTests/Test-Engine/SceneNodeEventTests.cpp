@@ -7,6 +7,10 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneNodeEventQueue.h"
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
@@ -55,6 +59,18 @@ namespace Divide
             static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
             static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
             [[nodiscard]] static size_t WaterBodyCount( const Scene& scene ) { return scene._waterBodySlots.size(); }
+        };
+
+        class MeshTestAccess
+        {
+          public:
+            /// A loaded model with one part and no geometry
+            static void SetPart( Divide::Mesh& mesh, const Handle<SubMesh> part )
+            {
+                mesh.addSubMesh( part, 0u );
+                mesh.setNodeData( { ._meshIndices = { 0u } } );
+                mesh.setState( ResourceState::RES_LOADED );
+            }
         };
     }
 
@@ -350,6 +366,78 @@ namespace Divide
         {
             CHECK(count == 1u);
         }
+    }
+
+    TEST_CASE( "Scene node event queues ask for one drain however many events arrive", "[scene_graph]" )
+    {
+        SceneNodeEventQueue queue;
+        queue.push( MakeEvent( 0u ) );
+        CHECK( queue.requestDrain() );
+        queue.push( MakeEvent( 1u ) );
+        CHECK_FALSE( queue.requestDrain() );
+
+        // An event sent while the queue is draining waits for the next drain, so it has to ask for one.
+        U32 received = 0u;
+        U32 requests = 0u;
+        queue.drain( [&]( const ECS::CustomEvent& )
+        {
+            ++received;
+            queue.push( MakeEvent( 2u ) );
+            requests += queue.requestDrain() ? 1u : 0u;
+        } );
+        CHECK( received == 2u );
+        CHECK( requests == 1u );
+
+        queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+        CHECK( received == 4u );
+        CHECK( queue.requestDrain() );
+    }
+
+    TEST_CASE( "Scene node events are never left behind without a drain request", "[scene_graph][threading]" )
+    {
+        SceneNodeEventQueue queue;
+        constexpr U32 producerCount = 4u;
+        constexpr U32 eventsPerProducer = 5000u;
+        std::atomic_uint pendingDrains{ 0u };
+        std::atomic_uint maxPendingDrains{ 0u };
+        std::atomic_uint finished{ 0u };
+        std::array<std::thread, producerCount> producers;
+        for ( std::thread& producer : producers )
+        {
+            producer = std::thread( [&]
+            {
+                for ( U32 i = 0u; i < eventsPerProducer; ++i )
+                {
+                    queue.push( MakeEvent( i ) );
+                    if ( queue.requestDrain() )
+                    {
+                        const U32 pending = pendingDrains.fetch_add( 1u ) + 1u;
+                        U32 previousMax = maxPendingDrains.load();
+                        while ( previousMax < pending && !maxPendingDrains.compare_exchange_weak( previousMax, pending ) )
+                        {
+                        }
+                    }
+                }
+                finished.fetch_add( 1u );
+            } );
+        }
+
+        // Drains only when asked to, as the scene graph does.
+        U32 received = 0u;
+        while ( finished.load() != producerCount || pendingDrains.load() > 0u )
+        {
+            if ( pendingDrains.load() > 0u )
+            {
+                pendingDrains.fetch_sub( 1u );
+                queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+            }
+        }
+        for ( std::thread& producer : producers )
+        {
+            producer.join();
+        }
+        CHECK( received == producerCount * eventsPerProducer );
+        CHECK( maxPendingDrains.load() == 1u );
     }
 
     TEST_CASE( "Scene node events ignore empty drains and keep each producer's order", "[scene_graph][threading][render_smoke]" )
@@ -732,6 +820,7 @@ namespace Divide
             bool _hasRigidBody = false;
             bool _collisionsEnabled = true;
             bool _isStatic = false;
+            bool _hasListener = true;
 
             BroadphaseTestBounds( const I64 guid, const float3& minPt, const float3& maxPt,
                                   const bool hasRigidBody = true, const bool collisionsEnabled = true, const bool isStatic = false )
@@ -752,12 +841,24 @@ namespace Divide
         {
             if ( node._hasRigidBody && node._collisionsEnabled )
             {
-                broadphase.registerOrUpdate( node._guid, &node, node._isStatic );
+                broadphase.registerOrUpdate( node._guid, &node, node._isStatic, node._hasListener );
             }
             else
             {
                 broadphase.unregister( node._guid );
             }
+        }
+
+        using BroadphaseHits = fixed_vector<BroadphaseTestBounds*, 16u, true>;
+
+        [[nodiscard]] U32 QueryBroadphase( const SceneGraphCollisionBroadphase<BroadphaseTestBounds>& broadphase, const BroadphaseTestBounds& node, BroadphaseHits& hitsOut )
+        {
+            return broadphase.query( node._guid,               //queryGuid
+                                     node.getBoundingSphere(), //querySphere
+                                     node.getBoundingBox(),    //queryBox
+                                     node._isStatic,           //queryIsStatic
+                                     node._hasListener,        //queryHasListener
+                                     hitsOut );                //hitsOut
         }
     }
 
@@ -777,8 +878,8 @@ namespace Divide
         SyncBroadphaseNode( broadphase, staticOverlapping );
         SyncBroadphaseNode( broadphase, staticOther );
 
-        fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
-        const U32 visitedDynamic = broadphase.query( dynamicA._guid, dynamicA.getBoundingSphere(), dynamicA.getBoundingBox(), false, hits );
+        BroadphaseHits hits;
+        const U32 visitedDynamic = QueryBroadphase( broadphase, dynamicA, hits );
         CHECK( visitedDynamic == 4u );
         REQUIRE( hits.size() == 2u );
         CHECK( std::find( hits.begin(), hits.end(), &dynamicOverlapping ) != hits.end() );
@@ -788,7 +889,7 @@ namespace Divide
 
         // Static query skips static candidates (staticOther) and only visits dynamic candidates.
         hits.clear();
-        const U32 visitedStatic = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        const U32 visitedStatic = QueryBroadphase( broadphase, staticOverlapping, hits );
         CHECK( visitedStatic == 3u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &dynamicA );
@@ -797,7 +898,7 @@ namespace Divide
         staticOther._isStatic = false;
         broadphase.updateStaticState( staticOther._guid, false );
         hits.clear();
-        const U32 visitedAfterUsageChange = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        const U32 visitedAfterUsageChange = QueryBroadphase( broadphase, staticOverlapping, hits );
         CHECK( visitedAfterUsageChange == 4u );
         REQUIRE( hits.size() == 2u );
         CHECK( std::find( hits.begin(), hits.end(), &staticOther ) != hits.end() );
@@ -830,8 +931,8 @@ namespace Divide
         SyncBroadphaseNode( broadphase, bodyC );
         CHECK( broadphase.size() == 3u );
 
-        fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        BroadphaseHits hits;
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 2u );
         CHECK( hits.size() == 2u );
 
         // Disable collisions on bodyB (middle entry: exercises swap-and-pop index maintenance).
@@ -842,7 +943,7 @@ namespace Divide
         CHECK( broadphase.contains( bodyC._guid ) );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 1u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &bodyC );
 
@@ -852,7 +953,7 @@ namespace Divide
         CHECK( broadphase.size() == 3u );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 2u );
         CHECK( hits.size() == 2u );
 
         // Remove bodyC (destruction / RigidBodyComponent removal).
@@ -861,15 +962,76 @@ namespace Divide
         CHECK_FALSE( broadphase.contains( bodyC._guid ) );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 1u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &bodyB );
 
         broadphase.clear();
         CHECK( broadphase.size() == 0u );
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 0u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 0u );
         CHECK( hits.empty() );
+    }
+
+    TEST_CASE( "Collision broadphase only reports pairs in which one side has a listener", "[scene_graph][collision]" )
+    {
+        SceneGraphCollisionBroadphase<BroadphaseTestBounds> broadphase;
+
+        BroadphaseTestBounds bodyA{ 1, float3{ 0.f, 0.f, 0.f }, float3{ 2.f, 2.f, 2.f } };
+        BroadphaseTestBounds bodyB{ 2, float3{ 1.f, 0.f, 0.f }, float3{ 3.f, 2.f, 2.f } };
+        BroadphaseTestBounds bodyC{ 3, float3{ 1.5f, 0.f, 0.f }, float3{ 3.5f, 2.f, 2.f } };
+        for ( BroadphaseTestBounds* body : { &bodyA, &bodyB, &bodyC } )
+        {
+            body->_hasListener = false;
+            SyncBroadphaseNode( broadphase, *body );
+        }
+
+        BroadphaseHits hits;
+        const auto queryHits = [&broadphase, &hits]( const BroadphaseTestBounds& body )
+        {
+            hits.clear();
+            const U32 visited = QueryBroadphase( broadphase, body, hits );
+            DIVIDE_UNUSED( visited );
+            return hits.size();
+        };
+
+        CHECK_FALSE( broadphase.hasListeners() );
+        CHECK( queryHits( bodyA ) == 0u );
+
+        // A listener that starts after registration hears about its own moves and about others moving into it.
+        bodyB._hasListener = true;
+        broadphase.updateListener( bodyB._guid, true );
+        CHECK( broadphase.hasListeners() );
+        CHECK( queryHits( bodyB ) == 2u );
+        REQUIRE( queryHits( bodyA ) == 1u );
+        CHECK( hits[0] == &bodyB );
+
+        // Registering again or repeating the state must not count the same listener twice.
+        SyncBroadphaseNode( broadphase, bodyB );
+        broadphase.updateListener( bodyB._guid, true );
+        bodyB._hasListener = false;
+        broadphase.updateListener( bodyB._guid, false );
+        CHECK_FALSE( broadphase.hasListeners() );
+        CHECK( queryHits( bodyA ) == 0u );
+
+        // Removing a listener keeps the others, including the entry that is moved into its place.
+        bodyA._hasListener = true;
+        bodyC._hasListener = true;
+        SyncBroadphaseNode( broadphase, bodyA );
+        SyncBroadphaseNode( broadphase, bodyC );
+        broadphase.unregister( bodyA._guid );
+        CHECK( broadphase.hasListeners() );
+        REQUIRE( queryHits( bodyB ) == 1u );
+        CHECK( hits[0] == &bodyC );
+
+        broadphase.unregister( bodyC._guid );
+        CHECK_FALSE( broadphase.hasListeners() );
+
+        bodyB._hasListener = true;
+        SyncBroadphaseNode( broadphase, bodyB );
+        CHECK( broadphase.hasListeners() );
+        broadphase.clear();
+        CHECK_FALSE( broadphase.hasListeners() );
     }
 
     TEST_CASE( "Collision broadphase supports concurrent read queries across worker threads", "[scene_graph][collision][threading]" )
@@ -891,12 +1053,12 @@ namespace Divide
         {
             workers[t] = std::thread( [&, t]
             {
-                fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
+                BroadphaseHits hits;
                 for ( U32 iter = 0u; iter < 200u; ++iter )
                 {
                     const BroadphaseTestBounds& body = bodies[(t + iter) % bodyCount];
                     hits.clear();
-                    const U32 visited = broadphase.query( body._guid, body.getBoundingSphere(), body.getBoundingBox(), false, hits );
+                    const U32 visited = QueryBroadphase( broadphase, body, hits );
                     if ( visited != to_U32( bodyCount - 1u ) || hits.empty() )
                     {
                         mismatch.store( true, std::memory_order_relaxed );
@@ -1182,8 +1344,10 @@ namespace Divide
 
             SECTION( "A removed node starts no collision until it is back" )
             {
-                SceneGraphNode* mover = addBody( "Mover", true );
-                addBody( "Obstacle", true );
+                SceneGraphNode* mover    = addBody( "Mover", true );
+                SceneGraphNode* obstacle = addBody( "Obstacle", true );
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+                obstacle->get<RigidBodyComponent>()->onCollisionCbk( []( const RigidBodyComponent& ) {} );
                 REQUIRE( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
 
                 scene.simulationBaseline().begin( 2u );
@@ -1192,6 +1356,152 @@ namespace Divide
 
                 graph.restoreSimulationNodes();
                 CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
+            }
+
+            SECTION( "A restored collision target uses its current callback" )
+            {
+                SceneGraphNode* mover    = addBody( "Mover", true );
+                SceneGraphNode* obstacle = addBody( "Obstacle", true );
+                RigidBodyComponent* body = obstacle->get<RigidBodyComponent>();
+                scene.simulationBaseline().begin( 2u );
+
+                removeAtFrameEnd( obstacle );
+                body->onCollisionCbk( []( const RigidBodyComponent& ) {} );
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+                graph.restoreSimulationNodes();
+                REQUIRE( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
+
+                removeAtFrameEnd( obstacle );
+                body->onCollisionCbk( {} );
+                graph.restoreSimulationNodes();
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+            }
+        } );
+    }
+
+    TEST_CASE( "The parts of a model follow it through a simulation reset", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ModelResetTest" } };
+            Handle<SubMesh> part = CreateResource( ResourceDescriptor<SubMesh>{ "Part" } );
+            Mesh model{ ResourceDescriptor<Mesh>{ "Model" } };
+            Attorney::MeshTestAccess::SetPart( model, part );
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( part );
+            };
+
+            const auto addModel = [&graph, &model]( const bool persistOnReset )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name           = "Model";
+                descriptor._nodeHandle     = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                               ._nodePtr = &model,
+                                               ._type    = SceneNodeType::TYPE_MESH,
+                                               ._deleter = [](){} };
+                descriptor._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                descriptor._persistOnReset = persistOnReset;
+                REQUIRE( graph.getRoot()->addChildNode( descriptor ) != nullptr );
+                REQUIRE( graph.findNode( "Model_0" ) != nullptr );
+            };
+
+            scene.simulationBaseline().begin( 1u );
+            SECTION( "Added in the editor while paused" )
+            {
+                addModel( true );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) != nullptr );
+                CHECK( graph.findNode( "Model_0" ) != nullptr );
+            }
+
+            SECTION( "Spawned by gameplay" )
+            {
+                addModel( false );
+                CHECK( graph.findNode( "Model_0" )->simulationSpawned() );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) == nullptr );
+                CHECK( graph.findNode( "Model_0" ) == nullptr );
+            }
+        } );
+    }
+
+    TEST_CASE( "The graph lists the nodes that draw a reflection or refraction view", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ViewNodeTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = [&graph]( const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                return graph.getRoot()->addChildNode( descriptor );
+            };
+            const auto removeAtFrameEnd = [&graph]( SceneGraphNode* node )
+            {
+                REQUIRE( graph.removeNode( node ) );
+                REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            };
+            const auto listed = [&graph]()
+            {
+                vector<SceneGraphNode*> nodes;
+                graph.getNodesDrawingViews( nodes );
+                return nodes;
+            };
+            using Nodes = vector<SceneGraphNode*>;
+            const RenderCallback draw = []( RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) { return true; };
+
+            SceneGraphNode* mirror = addNode( "Mirror" );
+            SceneGraphNode* glass  = addNode( "Glass" );
+            CHECK( listed().empty() );
+
+            mirror->get<RenderingComponent>()->setReflectionCallback( draw );
+            mirror->get<RenderingComponent>()->setRefractionCallback( draw );
+            glass->get<RenderingComponent>()->setRefractionCallback( draw );
+            REQUIRE( listed() == Nodes{ mirror, glass } );
+
+            SECTION( "Until its last callback is cleared" )
+            {
+                mirror->get<RenderingComponent>()->setReflectionCallback( {} );
+                CHECK( listed() == Nodes{ mirror, glass } );
+                mirror->get<RenderingComponent>()->setRefractionCallback( {} );
+                CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "In the same order when a callback is replaced" )
+            {
+                mirror->get<RenderingComponent>()->setRefractionCallback( draw );
+                CHECK( listed() == Nodes{ mirror, glass } );
+            }
+
+            SECTION( "Until it is destroyed" )
+            {
+                removeAtFrameEnd( mirror );
+                CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "Not while the simulation has it removed" )
+            {
+                scene.simulationBaseline().begin( 1u );
+                removeAtFrameEnd( mirror );
+                CHECK( listed() == Nodes{ glass } );
+
+                graph.restoreSimulationNodes();
+                CHECK( std::ranges::count( listed(), mirror ) == 1 );
             }
         } );
     }
