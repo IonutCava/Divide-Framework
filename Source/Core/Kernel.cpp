@@ -356,6 +356,7 @@ void Kernel::updateLoopTiming()
 void Kernel::onLoop()
 {
     const U64 frameStartNS = SDL_GetTicksNS();
+    _mainThreadTimings.beginFrame( frameStartNS );
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     Warmup::GetCounters().frameStarted( to_U64( Time::App::ElapsedMicroseconds() ) );
@@ -671,6 +672,14 @@ void Kernel::onLoop()
         Memory::OnFrameEnd();
     }
 
+    if ( !_platformContext.gfx().canRender() )
+    {
+        // frameRateLimit is about pictures. Without them a lower limit could only make ticks late, and no limit would keep a core busy
+        const U64 elapsedUS = Time::NanosecondsToMicroseconds<U64>( SDL_GetTicksNS() - frameStartNS );
+        SDL_DelayNS( Time::MicrosecondsToNanoseconds<U64>( _timingData.waitForNextTickUS( elapsedUS ) ) );
+        return;
+    }
+
     const I16 frameLimit = _platformContext.config().runtime.frameRateLimit;
     if ( frameLimit > 0 )
     {
@@ -679,6 +688,7 @@ void Kernel::onLoop()
         const U64 elapsedNS = SDL_GetTicksNS() - frameStartNS;
         if ( elapsedNS < targetNS )
         {
+            const Time::ScopedMainThreadPhase phase{ _mainThreadTimings, Time::MainThreadPhase::FRAME_LIMIT };
             SDL_DelayPrecise( targetNS - elapsedNS );
         }
     }
@@ -695,13 +705,15 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
     Time::ScopedTimer timer(_appScenePass);
     {
+        const Time::ScopedMainThreadPhase cameraPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
         Time::ScopedTimer timer2(_cameraMgrTimer);
         // Update cameras. Always use app timing as pausing time would freeze the cameras in place
         // ToDo: add a speed slider in the editor -Ionut
         Camera::Update( evt._time._app._deltaTimeUS );
     }
 
-    if (_platformContext.mainWindow().minimized())
+    // A minimised window stops the game, but a host has to keep running for the others
+    if (_platformContext.mainWindow().minimized() && _platformContext.gfx().canRender())
     {
 #if DVD_ALLOCATION_TRACKING
         Attorney::AllocationTrackerKernel::MarkMinimizedWhileArmed();
@@ -712,7 +724,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
         return true;
     }
 
+    const Time::ScopedMainThreadPhase simulationPhase{ _mainThreadTimings, Time::MainThreadPhase::SIMULATION };
     // Update windows and get input events before the simulation ticks, so this frame's ticks see this frame's input
+    _mainThreadTimings.inputRead( SDL_GetTicksNS() );
     SDLEventManager::pollEvents();
 
     const bool fixedCaptureStep = RenderSmokeTest::FixedCaptureStepRequested();
@@ -768,6 +782,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 {
                     PROFILE_SCOPE("Process input", Profiler::Category::IO );
+                    _mainThreadTimings.inputUsed();
                     for (U8 i = 0u; i < playerCount; ++i) {
                         PROFILE_TAG("Player index", i);
                         _projectManager->activeProject()->getActiveScene()->processInput(i, evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
@@ -802,6 +817,9 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 }
             }
         }
+
+        // Not while frozen: the age would only show how long the freeze lasts
+        _mainThreadTimings.frameDrawn( GFXDevice::FrameCount() );
     }
 
     if ( fixedCaptureStep && !_timingData.freezeGameTime() ) [[unlikely]]
@@ -955,6 +973,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
 
     Time::ScopedTimer time(_flushToScreenTimer);
+    const Time::ScopedMainThreadPhase recordingPhase{ _mainThreadTimings, Time::MainThreadPhase::RECORDING };
 
     {
         Time::ScopedTimer time1(_preRenderTimer);
@@ -990,6 +1009,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
 
         renderParams._targetViewport = _targetViewports[i];
 
+        if ( _platformContext.gfx().canRender() )
         {
             Time::ProfileTimer& timer = GetTimer(_flushToScreenTimer, _renderTimer, i, "Render Timer");
             renderParams._parentTimer = &timer;
@@ -1067,19 +1087,29 @@ void Kernel::warmup()
 {
     Console::printfn(LOCALE_STR("START_RENDER_LOOP"));
 
-    _timingData.freezeGameTime(true);
-
-    // Hide the window while it grows to its final geometry, then warm the scene until a settled scene frame is
-    // presented; that frame reveals the window, so the resize and the scaled splash are never seen.
-    hideMainWindowForHandoff();
-    restoreMainWindowGeometry();
-    warmupSplashUntilSceneReady();
-
-    updateLoopTiming();
-
-    if ( _splashScenePresented )
+    if ( _platformContext.gfx().canRender() )
     {
-        stopSplashScreen();
+        _timingData.freezeGameTime(true);
+
+        // Hide the window while it grows to its final geometry, then warm the scene until a settled scene frame is
+        // presented; that frame reveals the window, so the resize and the scaled splash are never seen.
+        hideMainWindowForHandoff();
+        restoreMainWindowGeometry();
+        warmupSplashUntilSceneReady();
+
+        updateLoopTiming();
+
+        if ( _splashScenePresented )
+        {
+            stopSplashScreen();
+        }
+    }
+    else
+    {
+        // No splash is waiting for a first picture, so the simulation starts at once
+        _platformContext.mainWindow().hidden(false);
+        _timingData.freezeGameTime(false);
+        updateLoopTiming();
     }
 
     if ( _startupAssetLoad )
@@ -1201,14 +1231,18 @@ bool Kernel::presentLoadingFrame()
 
     bool presented = false;
     DisplayWindow& window = _platformContext.mainWindow();
-    if ( _splashScreen != nullptr && !window.minimized() )
+    GFXDevice& gfx = _platformContext.gfx();
+    // Without pictures there is no splash, but a long load still needs frames to delete resources and to free frame memory
+    if ( !gfx.canRender() || (_splashScreen != nullptr && !window.minimized()) )
     {
         ResourceCache::OnFrameStart();
         const FrameEvent evt{};
-        GFXDevice& gfx = _platformContext.gfx();
         if ( gfx.frameStarted( evt ) )
         {
-            renderSplash( window.getDrawableSize() );
+            if ( _splashScreen != nullptr )
+            {
+                renderSplash( window.getDrawableSize() );
+            }
             presented = gfx.frameEnded( evt ) && gfx.lastFramePresented();
         }
         ResourceCache::OnFrameEnd();
@@ -1521,7 +1555,16 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         return initError;
     }
 
-    startSplashScreen();
+    if ( _platformContext.gfx().canRender() )
+    {
+        startSplashScreen();
+    }
+    else if ( _openEditorAtStartup )
+    {
+        // Edit mode pauses the simulation, and nobody could see the editor to leave it
+        Console::printfn( LOCALE_STR( "EDITOR_CLOSED_WITHOUT_RENDERING" ) );
+        _openEditorAtStartup = false;
+    }
 
     Console::printfn(LOCALE_STR("START_SOUND_INTERFACE"));
     initError = _platformContext.sfx().initAudioAPI();
@@ -1782,7 +1825,16 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 
     for (auto& inputConsumer : _inputConsumers)
     {
-        if (acceptsInput( inputConsumer ) && inputConsumer._ptr->onKey(argInOut))
+        if ( _inputConsumerLock.isLockedOut( inputConsumer._type ) )
+        {
+            if ( inputConsumer._ptr->processInput() && inputConsumer._ptr->onLockedOutKey( argInOut ) )
+            {
+                return true;
+            }
+            continue;
+        }
+
+        if (inputConsumer._ptr->processInput() && inputConsumer._ptr->onKey(argInOut))
         {
             return true;
         }

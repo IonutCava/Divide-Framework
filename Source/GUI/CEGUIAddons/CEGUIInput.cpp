@@ -4,6 +4,7 @@
 
 #include "Core/Headers/Configuration.h"
 #include "GUI/Headers/GUI.h"
+#include "GUI/Headers/GUIConsole.h"
 #include "Utility/Headers/Localization.h"
 
 namespace Divide
@@ -179,6 +180,43 @@ void CEGUIInput::init(const Configuration& config) noexcept
     _enabled = config.gui.cegui.enabled;
 }
 
+bool CEGUIInput::isEditBoxFocused() const
+{
+    return focusedEditBox() != nullptr;
+}
+
+void CEGUIInput::releaseEditBoxFocus()
+{
+    if (CEGUI::Window* const editBox = focusedEditBox())
+    {
+        editBox->deactivate();
+    }
+}
+
+CEGUI::Window* CEGUIInput::focusedEditBox() const
+{
+    CEGUI::GUIContext* const context = _enabled ? _parent.getCEGUIContext() : nullptr;
+    if (context == nullptr || context->getRootWindow() == nullptr)
+    {
+        return nullptr;
+    }
+
+    CEGUI::Window* const modalWindow = context->getModalWindow();
+    CEGUI::Window* const target = (modalWindow != nullptr ? modalWindow : context->getRootWindow())->getActiveChild();
+    if (target == nullptr || !target->isEffectiveVisible() || target->isEffectiveDisabled())
+    {
+        return nullptr;
+    }
+
+    if (const CEGUI::Editbox* const editBox = dynamic_cast<const CEGUI::Editbox*>(target))
+    {
+        return editBox->isReadOnly() ? nullptr : target;
+    }
+
+    const CEGUI::MultiLineEditbox* const multiLineEditBox = dynamic_cast<const CEGUI::MultiLineEditbox*>(target);
+    return multiLineEditBox != nullptr && !multiLineEditBox->isReadOnly() ? target : nullptr;
+}
+
 // return true if the input was consumed
 bool CEGUIInput::injectKey(const bool pressed, const Input::KeyEvent& evt)
 {
@@ -200,11 +238,9 @@ bool CEGUIInput::injectKey(const bool pressed, const Input::KeyEvent& evt)
     }
     else
     {
-        if (_parent.getCEGUIContext()->injectKeyUp(CEGUIKey))
-        {
-            end(evt);
-            consumed = true;
-        }
+        // Edit boxes ignore releases, but the repeat still has to stop
+        end(evt);
+        consumed = _parent.getCEGUIContext()->injectKeyUp(CEGUIKey);
     }
 
     return consumed;
@@ -224,7 +260,37 @@ void CEGUIInput::repeatKey(const Input::KeyEvent& evt)
 
 bool CEGUIInput::onKeyInternal(Input::KeyEvent& argInOut)
 {
-    return injectKey(argInOut._state == Input::InputState::PRESSED, argInOut);
+    const bool pressed = argInOut._state == Input::InputState::PRESSED;
+    const U8 key = to_U8(argInOut._key);
+
+    CEGUI::Window* const editBox = focusedEditBox();
+    _ignoreText = pressed && editBox != nullptr && _parent.getConsole().closesWith(argInOut._key);
+    if (_ignoreText)
+    {
+        return _keyRouting.route(key, pressed, false);
+    }
+
+    if (pressed && editBox != nullptr && argInOut._key == Input::KeyCode::KC_ESCAPE)
+    {
+        editBox->deactivate();
+        return _keyRouting.route(key, pressed, true);
+    }
+
+    const bool handled = injectKey(pressed, argInOut);
+    return _keyRouting.route(key, pressed, handled || (pressed && editBox != nullptr));
+}
+
+bool CEGUIInput::onLockedOutKey(Input::KeyEvent& argInOut)
+{
+    const bool pressed = argInOut._state == Input::InputState::PRESSED;
+    if (!pressed)
+    {
+        // CEGUI saw the press before the lock started
+        auto ret = injectKey(false, argInOut);
+        DIVIDE_UNUSED(ret);
+    }
+
+    return _keyRouting.routeWhileClosed(to_U8(argInOut._key), pressed);
 }
 
 // Return true if input was consumed
@@ -321,8 +387,16 @@ bool CEGUIInput::onTextInputInternal(Input::TextInputEvent& argInOut)
         return false;
     }
 
+    if (_ignoreText)
+    {
+        return true;
+    }
+
+    bool consumed = isEditBoxFocused();
+
+    const char* text = argInOut._utf8Text;
     Uint32 codePoint = 0u;
-    while ((codePoint = SDL_StepUTF8(&argInOut._utf8Text, NULL)) != 0)
+    while ((codePoint = SDL_StepUTF8(&text, NULL)) != 0)
     {
         if (codePoint == SDL_INVALID_UNICODE_CODEPOINT)
         {
@@ -330,11 +404,11 @@ bool CEGUIInput::onTextInputInternal(Input::TextInputEvent& argInOut)
         }
         else
         {
-            _parent.getCEGUIContext()->injectChar(codePoint);
+            consumed = _parent.getCEGUIContext()->injectChar(codePoint) || consumed;
         }
     }
 
-    return true;
+    return consumed;
 }
 
 bool CEGUIInput::onTextEditInternal([[maybe_unused]] Input::TextEditEvent& argInOut)

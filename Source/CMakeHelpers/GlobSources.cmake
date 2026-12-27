@@ -68,6 +68,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Hashable.h
                          Core/Headers/ImGUICustomConfig.h
                          Core/Headers/InputConsumerLock.h
+                         Core/Headers/KeyRouting.h
                          Core/Headers/Kernel.h
                          Core/Headers/KernelComponent.h
                          Core/Headers/LoopTimingData.h
@@ -92,6 +93,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/StringHelper.inl
                          Core/Headers/TaskPool.h
                          Core/Headers/TaskPool.inl
+                         Core/Headers/TextInputRequests.h
                          Core/Headers/ThreadPoolSizing.h
                          Core/Headers/VulkanRecoveryPolicy.h
                          Core/Headers/WindowManager.h
@@ -140,6 +142,7 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Time/Headers/ApplicationTimer.inl
                          Core/Time/Headers/FrameRateHandler.h
                          Core/Time/Headers/FrameRateHandler.inl
+                         Core/Time/Headers/MainThreadTimings.h
                          Core/Time/Headers/ProfileTimer.h
                          Core/Time/Headers/ProfileTimer.inl
 )
@@ -180,6 +183,7 @@ set( CORE_SOURCE Core/Application.cpp
                  Core/Resources/ResourceCache.cpp
                  Core/Time/ApplicationTimer.cpp
                  Core/Time/FrameRateHandler.cpp
+                 Core/Time/MainThreadTimings.cpp
                  Core/Time/ProfileTimer.cpp
 )
 
@@ -668,6 +672,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/ResourceBindingMetrics.h
                              Platform/Video/Headers/DrawBatchingMetrics.h
                              Platform/Video/Headers/ResolvedBindingCache.h
+                             Platform/Video/Headers/GPUClock.h
                              Platform/Video/Headers/GPUCompletionGuard.h
                              Platform/Video/Headers/LockManager.h
                              Platform/Video/Headers/Pipeline.h
@@ -888,6 +893,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/RenderPass.h
                               Rendering/RenderPass/Headers/RenderPassCuller.h
+                              Rendering/RenderPass/Headers/ViewAttachment.h
                               Rendering/RenderPass/Headers/RenderPassExecutor.h
                               Rendering/RenderPass/Headers/RenderQueue.h
 )
@@ -1041,6 +1047,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/DecalMathTests.cpp
                         UnitTests/Test-Engine/DecalTests.cpp
                         UnitTests/Test-Engine/DepthConventionTests.cpp
+                        UnitTests/Test-Engine/ViewAttachmentTests.cpp
                         UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
@@ -1061,6 +1068,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/LoopTimingTests.cpp
+                        UnitTests/Test-Engine/MainThreadTimingsTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshQueryTests.cpp
                         UnitTests/Test-Engine/NavMeshTestHelpers.h
@@ -1071,6 +1079,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/ParallaxMathTests.cpp
@@ -1097,6 +1106,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/StartupLaunchTests.cpp
                         UnitTests/Test-Engine/TaskPoolTests.cpp
                         UnitTests/Test-Engine/TerrainTests.cpp
+                        UnitTests/Test-Engine/TextInputRequestsTests.cpp
                         UnitTests/Test-Engine/TransformComponentTests.cpp
                         UnitTests/Test-Engine/TransformEditTests.cpp
                         UnitTests/Test-Engine/TransformTestHelpers.h
