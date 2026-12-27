@@ -2256,6 +2256,7 @@ namespace Divide
         {
             updateEditorFocus();
         }
+        _context.gui().releaseEditBoxFocus(); // CEGUI does not see this click, and the drag needs the keys
         _frameSceneSeconds = 0.f;
         _cameraControl.drag( drag );
         return true;
@@ -2303,7 +2304,7 @@ namespace Divide
 
     bool Editor::onSceneViewKey( const Input::KeyEvent& key, const bool flyKey )
     {
-        if ( !usesEditorCamera() )
+        if ( !usesEditorCamera() || _context.gui().isEditBoxFocused() )
         {
             return false;
         }
