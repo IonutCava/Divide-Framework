@@ -45,4 +45,15 @@ namespace Divide
         return false;
     }
 
+    U64 LoopTimingData::waitForNextTickUS( const U64 elapsedUS ) const noexcept
+    {
+        U64 waitUS = Time::SecondsToMicroseconds<U64>( 1 ) / Config::TARGET_FRAME_RATE;
+        if ( !_freezeGameTime )
+        {
+            const D64 untilTickUS = to_D64( FIXED_UPDATE_RATE_US ) - to_D64( _accumulator ) - _tickRateFractionUS;
+            waitUS = std::min( waitUS, to_U64( std::max( untilTickUS, 0.0 ) / _tickRate ) );
+        }
+        return waitUS > elapsedUS ? waitUS - elapsedUS : 0u;
+    }
+
 } //namespace Divide

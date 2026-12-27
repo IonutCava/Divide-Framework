@@ -72,6 +72,10 @@ struct LoopTimingData
     /// Counts a tick that ran. False once the frame has had MAX_TICKS_PER_FRAME, which leaves at most one tick for the next frame
     [[nodiscard]] bool finishTick() noexcept;
 
+    /// How long a loop that draws nothing can sleep without delaying a tick. `elapsedUS` is the time since this frame's update().
+    /// Never longer than a frame at TARGET_FRAME_RATE, because the network is served once per loop
+    [[nodiscard]] U64 waitForNextTickUS( U64 elapsedUS ) const noexcept;
+
 private:
     D64 _tickRateFractionUS = 0.0; // What the last update rounded away
 };
