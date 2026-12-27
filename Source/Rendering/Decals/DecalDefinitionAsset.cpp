@@ -190,6 +190,20 @@ namespace Divide::Decals
                         valid = false;
                     }
                 }
+
+                if ( i == to_base( Channel::NORMAL ) && channel.attribute( "projected" ) )
+                {
+                    if ( const std::optional<bool> projected = channel.tryAttribute<bool>( "projected" ) )
+                    {
+                        definition._flags = *projected ? to_U8( definition._flags | DefinitionFlags::PROJECTED_NORMAL )
+                                                       : to_U8( definition._flags & ~DefinitionFlags::PROJECTED_NORMAL );
+                    }
+                    else
+                    {
+                        AppendError( errorOut, Util::StringFormat( "<{}> attribute 'projected' is not true or false", Names::channel[i] ) );
+                        valid = false;
+                    }
+                }
             }
         }
 
@@ -280,6 +294,12 @@ namespace Divide::Decals
             const XML::Node channel = channels.ensureChild( Names::channel[i] );
             channel.setAttribute( "strength", definition._strengths[i] );
             channel.setAttribute( "blend", std::string_view{ Names::blendMode[to_base( definition._blendModes[i] )] } );
+            // Written when set, or to clear an earlier value
+            const bool projected = ( definition._flags & DefinitionFlags::PROJECTED_NORMAL ) != 0u;
+            if ( i == to_base( Channel::NORMAL ) && ( projected || channel.attribute( "projected" ) ) )
+            {
+                channel.setAttribute( "projected", projected );
+            }
         }
 
         const XML::Node angleFade = root.ensureChild( "angleFade" );

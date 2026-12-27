@@ -66,7 +66,7 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
 
     SplitDepths calculateSplitDepths( DirectionalLightComponent& light, const float2 nearFarPlanes) const noexcept;
 
-    void applyFrustumSplits(DirectionalLightComponent& light, const Camera& shadowCamera, U8 numSplits, U32 layerMask) const;
+    void applyFrustumSplits(DirectionalLightComponent& light, const Camera& shadowCamera, U8 numSplits, const ShadowRefreshPlan& refreshPlan) const;
 
     void updateMSAASampleCount(U8 sampleCount) override;
     void finishRender() override;

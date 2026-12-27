@@ -106,7 +106,7 @@ namespace Divide
 
         if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
         {
-            ImGui::SetTooltip( tooltip );
+            ImGui::SetTooltip( "%s", tooltip );
         }
 
         return ret;

@@ -239,16 +239,25 @@ namespace Divide
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const bool poseInterpolates )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
         _movedSceneVolumes.push_back( { volume , staticSource } );
-        if ( poseInterpolates )
+    }
+
+    void LightPool::onVolumesMoved( const std::span<const MovedShadowCaster> casters )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( casters.empty() )
         {
-            _interpolatingCasters.casterMoved( { volume, staticSource } );
+            return;
         }
+
+        LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
+        AppendMovedShadowCasters( _movedSceneVolumes, _interpolatingCasters, casters );
     }
 
     void LightPool::onSimulationTick()
@@ -405,7 +414,7 @@ namespace Divide
             const bool cacheValid = ShadowMap::tryReuseShadowMaps( *light );
             const U8 layerCount = to_U8(ShadowMap::getLightLayerRequirements(*light));
             const ShadowRefreshPlan refreshPlan = BuildShadowRefreshPlan(
-                layerCount, light->shadowLayersDirty(), cacheValid, light->staticShadowsDirty(), light->dynamicShadowsDirty());
+                layerCount, light->shadowLayersDirty(), cacheValid, light->staticShadowsDirty(), light->dynamicShadowsDirty(), playerPass);
             const U32 updateMask = refreshPlan.updateMask();
             const bool reuseCached = updateMask == 0u;
             if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )
@@ -758,7 +767,7 @@ namespace Divide
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
             0u );
 
-        crtData._ambientColour.rgb = SceneAmbientColour( view._lights );
+        crtData._ambientColour.rgb = SceneAmbientColour( view._lights, _lightingFrame );
 
         {
             PROFILE_SCOPE( "LightPool::UploadLightDataToGPU", Profiler::Category::Graphics );
