@@ -2312,16 +2312,19 @@ namespace Divide
         {
             return flyKey;
         }
-        if ( onToolKey( key ) )
+        if ( !key._isRepeat && onToolKey( key ) )
         {
             return true;
         }
 
-        switch ( key._key )
+        if ( _keyRouting.mayAct( to_U8( key._key ), key._isRepeat ) )
         {
-            case Input::KeyCode::KC_ADD:      _cameraControl.adjustSpeed( *_editorCamera, 1 ); return true;
-            case Input::KeyCode::KC_SUBTRACT: _cameraControl.adjustSpeed( *_editorCamera, -1 ); return true;
-            default: break;
+            switch ( key._key )
+            {
+                case Input::KeyCode::KC_ADD:      _cameraControl.adjustSpeed( *_editorCamera, 1 ); return true;
+                case Input::KeyCode::KC_SUBTRACT: _cameraControl.adjustSpeed( *_editorCamera, -1 ); return true;
+                default: break;
+            }
         }
         // The scene would move the camera with these
         return flyKey && ( key._modMask & COMMAND_MODIFIERS ) == 0u;
@@ -2475,6 +2478,10 @@ namespace Divide
         // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y
         const auto applyHistoryShortcut = [&]()
         {
+            if ( !_keyRouting.mayAct( keyIndex, argInOut._isRepeat ) )
+            {
+                return false;
+            }
             switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
             {
                 case EditorShortcuts::HistoryAction::UNDO: return Undo();
@@ -2525,7 +2532,8 @@ namespace Divide
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        const bool toolKeysActive = isPressed && editing && !io.WantTextInput && _imguiContexts[to_base(ImGuiContextType::Editor)]->OpenPopupStack.empty();
+        const bool toolKeysActive = isPressed && !argInOut._isRepeat && editing && !io.WantTextInput &&
+                                    _imguiContexts[to_base(ImGuiContextType::Editor)]->OpenPopupStack.empty();
         const bool ret = applyHistoryShortcut() || ( toolKeysActive && onToolKey( argInOut ) );
 
         if ( argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL )

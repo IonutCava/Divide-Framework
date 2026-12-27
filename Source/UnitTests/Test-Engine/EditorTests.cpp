@@ -883,6 +883,29 @@ namespace Divide
         CHECK_FALSE( routing.route(owned, false, true) );
     }
 
+    TEST_CASE( "Repeats of a key only act for the consumer that took the press", "[editor][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 typed = 17u;
+        constexpr U8 speed = 18u;
+
+        // Typed into an edit box that then loses the focus while the key is still down
+        CHECK( routing.mayAct(typed, false) );
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.mayAct(typed, true) );
+        CHECK_FALSE( routing.route(typed, true, true) );
+        CHECK_FALSE( routing.mayAct(typed, true) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+        CHECK( routing.mayAct(typed, false) );
+
+        // Taken by the editor: it goes on acting, and the repeats and the release stay out of the game
+        CHECK( routing.route(speed, true, true) );
+        CHECK( routing.mayAct(speed, true) );
+        CHECK( routing.route(speed, true, false) );
+        CHECK( routing.route(speed, false, false) );
+        CHECK_FALSE( routing.mayAct(speed, true) );
+    }
+
     TEST_CASE( "A key released while its consumer is locked out does not swallow the next press", "[gui][input]" )
     {
         KeyRouting routing;
