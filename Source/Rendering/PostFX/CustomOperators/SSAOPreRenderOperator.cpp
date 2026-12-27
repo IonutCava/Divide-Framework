@@ -315,18 +315,14 @@ SSAOPreRenderOperator::~SSAOPreRenderOperator()
 
 bool SSAOPreRenderOperator::ready() const noexcept
 {
-    if (_ssaoBlurShaderHorizontal  != INVALID_HANDLE<ShaderProgram> && Get(_ssaoBlurShaderHorizontal)->getState()  == ResourceState::RES_LOADED && 
-        _ssaoBlurShaderVertical    != INVALID_HANDLE<ShaderProgram> && Get(_ssaoBlurShaderVertical)->getState()    == ResourceState::RES_LOADED &&
-        _ssaoGenerateShader        != INVALID_HANDLE<ShaderProgram> && Get(_ssaoGenerateShader)->getState()        == ResourceState::RES_LOADED &&
-        _ssaoGenerateHalfResShader != INVALID_HANDLE<ShaderProgram> && Get(_ssaoGenerateHalfResShader)->getState() == ResourceState::RES_LOADED &&
-        _ssaoDownSampleShader      != INVALID_HANDLE<ShaderProgram> && Get(_ssaoDownSampleShader)->getState()      == ResourceState::RES_LOADED &&
-        _ssaoPassThroughShader     != INVALID_HANDLE<ShaderProgram> && Get(_ssaoPassThroughShader)->getState()     == ResourceState::RES_LOADED &&
-        _ssaoUpSampleShader        != INVALID_HANDLE<ShaderProgram> && Get(_ssaoUpSampleShader)->getState()        == ResourceState::RES_LOADED)
-    {
-        return PreRenderOperator::ready();
-    }
-
-    return false;
+    return IsLoaded(_ssaoBlurShaderHorizontal) &&
+           IsLoaded(_ssaoBlurShaderVertical) &&
+           IsLoaded(_ssaoGenerateShader) &&
+           IsLoaded(_ssaoGenerateHalfResShader) &&
+           IsLoaded(_ssaoDownSampleShader) &&
+           IsLoaded(_ssaoPassThroughShader) &&
+           IsLoaded(_ssaoUpSampleShader) &&
+           PreRenderOperator::ready();
 }
 
 void SSAOPreRenderOperator::reshape(const U16 width, const U16 height)
