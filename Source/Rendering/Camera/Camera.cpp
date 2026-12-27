@@ -75,6 +75,23 @@ namespace Divide
         CameraPool s_cameraPool;
         SharedMutex s_cameraPoolLock;
 
+        /// Turn, tilt and lean of a view, in that order: positive pitch looks down and pitch stays in [-90, 90]
+        [[nodiscard]] vec3<Angle::DEGREES_F> ViewAngles( const float3& forward, const float3& right ) noexcept
+        {
+            constexpr F32 VERTICAL = 1.f - 1e-6f;
+
+            // Looking straight up or down leaves no heading, so all of the turn counts as yaw
+            const float3 levelRight = std::abs( forward.y ) < VERTICAL ? Normalized( Cross( forward, WORLD_Y_AXIS ) )
+                                                                       : Normalized( float3{ right.x, 0.f, right.z } );
+            const float3 levelUp = Cross( levelRight, forward );
+
+            vec3<Angle::RADIANS_F> angles{};
+            angles.pitch = -std::asin( CLAMPED( forward.y, -1.f, 1.f ) );
+            angles.yaw = std::atan2( levelRight.z, levelRight.x );
+            angles.roll = std::atan2( -Dot( right, levelUp ), Dot( right, levelRight ) );
+            return Angle::to_DEGREES( angles );
+        }
+
         float3 ExtractCameraPos2( const mat4<F32>& a_modelView ) noexcept
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
@@ -714,24 +731,24 @@ namespace Divide
         {
             if (_pitchLimits._enabled || _yawLimits._enabled || _rollLimits._enabled)
             {
-                const vec3<Angle::DEGREES_F> euler = Angle::to_DEGREES(_data._orientation.getEuler());
+                const vec3<Angle::DEGREES_F> angles = ViewAngles(worldForwardAxis() * _data._orientation, worldRightAxis() * _data._orientation);
 
                 if (_pitchLimits._enabled)
                 {
-                    _rotationAccumulator.pitch = std::max(_pitchLimits._limits.min - euler.pitch, _rotationAccumulator.pitch);
-                    _rotationAccumulator.pitch = std::min(_pitchLimits._limits.max - euler.pitch, _rotationAccumulator.pitch);
+                    _rotationAccumulator.pitch = std::max(_pitchLimits._limits.min - angles.pitch, _rotationAccumulator.pitch);
+                    _rotationAccumulator.pitch = std::min(_pitchLimits._limits.max - angles.pitch, _rotationAccumulator.pitch);
                 }
 
                 if (_yawLimits._enabled)
                 {
-                    _rotationAccumulator.yaw = std::max(_yawLimits._limits.min - euler.yaw, _rotationAccumulator.yaw);
-                    _rotationAccumulator.yaw = std::min(_yawLimits._limits.max - euler.yaw, _rotationAccumulator.yaw);
+                    _rotationAccumulator.yaw = std::max(_yawLimits._limits.min - angles.yaw, _rotationAccumulator.yaw);
+                    _rotationAccumulator.yaw = std::min(_yawLimits._limits.max - angles.yaw, _rotationAccumulator.yaw);
                 }
 
                 if (_rollLimits._enabled)
                 {
-                    _rotationAccumulator.roll = std::max(_rollLimits._limits.min - euler.roll, _rotationAccumulator.roll);
-                    _rotationAccumulator.roll = std::min(_rollLimits._limits.max - euler.roll, _rotationAccumulator.roll);
+                    _rotationAccumulator.roll = std::max(_rollLimits._limits.min - angles.roll, _rotationAccumulator.roll);
+                    _rotationAccumulator.roll = std::min(_rollLimits._limits.max - angles.roll, _rotationAccumulator.roll);
                 }
             }
 
@@ -897,6 +914,12 @@ namespace Divide
         const float2 winSpace = (ndcSpace + 1.0f) * 0.5f * winSize;
 
         return winOffset + winSpace;
+    }
+
+    bool Camera::IsMirroredView( const mat4<F32>& viewMatrix ) noexcept
+    {
+        // mat4::det() is the determinant of the rotation and scale part
+        return viewMatrix.det() < 0.f;
     }
 
     mat4<F32> Camera::LookAt( const float3& eye, const float3& target, const float3& up ) noexcept
