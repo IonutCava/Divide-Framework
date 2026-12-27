@@ -519,6 +519,138 @@ namespace Divide
         CHECK( GetResourceBindingStorageStats()._live == liveBefore );
     }
 
+    TEST_CASE( "Command buffer handles stay valid while the pool grows and go stale once returned", "[renderer][command_buffer]" )
+    {
+        constexpr U32 BUFFER_COUNT = 100u;
+
+        GFX::CommandBufferPool pool{ 4u };
+        vector<Handle<GFX::CommandBuffer>> handles;
+        vector<GFX::CommandBuffer*> buffers;
+        const auto checkAllocations = [&pool, &handles, &buffers]( const U32 count )
+        {
+            handles.clear();
+            buffers.clear();
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                handles.push_back( pool.allocateBuffer( "Pool growth", 1u ) );
+                buffers.push_back( pool.get( handles.back() ) );
+                REQUIRE( buffers.back() != nullptr );
+            }
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                CHECK( pool.get( handles[i] ) == buffers[i] );
+            }
+            // No two handles share a buffer.
+            std::sort( buffers.begin(), buffers.end() );
+            CHECK( std::adjacent_find( buffers.begin(), buffers.end() ) == buffers.end() );
+        };
+        checkAllocations( BUFFER_COUNT );
+
+        const Handle<GFX::CommandBuffer> returned = handles[50];
+        pool.deallocateBuffer( handles[50] );
+        CHECK( handles[50] == INVALID_HANDLE<GFX::CommandBuffer> );
+        CHECK( pool.get( returned ) == nullptr );
+        CHECK( pool.get( INVALID_HANDLE<GFX::CommandBuffer> ) == nullptr );
+
+        // Returning a stale handle must not free the buffer that uses its slot now.
+        const Handle<GFX::CommandBuffer> current = pool.allocateBuffer( "Reused slot", 1u );
+        REQUIRE( current._index == returned._index );
+        CHECK( pool.get( current ) != nullptr );
+        Handle<GFX::CommandBuffer> stale = returned;
+        pool.deallocateBuffer( stale );
+        CHECK( pool.get( current ) != nullptr );
+        CHECK( pool.get( returned ) == nullptr );
+
+        // A reset takes back every buffer, whether or not it was returned, and hands each one out only once afterwards.
+        const Handle<GFX::CommandBuffer> kept = handles[0];
+        pool.reset();
+        CHECK( pool.get( current ) == nullptr );
+        CHECK( pool.get( kept ) == nullptr );
+        checkAllocations( BUFFER_COUNT * 2u );
+        CHECK( pool.get( current ) == nullptr );
+        CHECK( pool.get( kept ) == nullptr );
+    }
+
+    TEST_CASE( "Returning a stale command buffer handle after its generation wraps frees nothing", "[renderer][command_buffer]" )
+    {
+        constexpr U32 GENERATION_COUNT = 256u;
+
+        // The only slot, so every cycle reuses it and its generation is back at the stale handle's after the last one.
+        GFX::CommandBufferPool pool{ 1u };
+        Handle<GFX::CommandBuffer> stale = INVALID_HANDLE<GFX::CommandBuffer>;
+        for ( U32 i = 0u; i < GENERATION_COUNT; ++i )
+        {
+            Handle<GFX::CommandBuffer> handle = pool.allocateBuffer( "Generation wrap", 1u );
+            REQUIRE( handle._index == 0u );
+            REQUIRE( handle._generation == i );
+            if ( i == 0u )
+            {
+                stale = handle;
+            }
+            pool.deallocateBuffer( handle );
+        }
+
+        const Handle<GFX::CommandBuffer> staleCopy = stale;
+        CHECK( pool.get( staleCopy ) == nullptr );
+        pool.deallocateBuffer( stale );
+        CHECK( stale == INVALID_HANDLE<GFX::CommandBuffer> );
+
+        Handle<GFX::CommandBuffer> first  = pool.allocateBuffer( "First live buffer", 1u );
+        Handle<GFX::CommandBuffer> second = pool.allocateBuffer( "Second live buffer", 1u );
+
+        const GFX::CommandBuffer* firstBuffer  = pool.get( first );
+        const GFX::CommandBuffer* secondBuffer = pool.get( second );
+        REQUIRE( firstBuffer != nullptr );
+        REQUIRE( secondBuffer != nullptr );
+        CHECK( first != second );
+        CHECK( firstBuffer != secondBuffer );
+
+        pool.deallocateBuffer( first );
+        CHECK( pool.get( second ) == secondBuffer );
+        pool.deallocateBuffer( second );
+    }
+
+    TEST_CASE( "Command buffer lookups stay correct while other threads allocate buffers", "[renderer][command_buffer][threading]" )
+    {
+        constexpr U32 WORKER_COUNT = 4u;
+        constexpr U32 ROUNDS = 50u;
+        constexpr U32 BUFFERS_PER_ROUND = 20u;
+
+        GFX::CommandBufferPool pool{ 1u };
+        std::atomic_uint errors{ 0u };
+        std::array<std::thread, WORKER_COUNT> workers;
+        for ( std::thread& worker : workers )
+        {
+            worker = std::thread( [&pool, &errors]
+            {
+                std::array<Handle<GFX::CommandBuffer>, BUFFERS_PER_ROUND> handles{};
+                std::array<GFX::CommandBuffer*, BUFFERS_PER_ROUND> buffers{};
+                for ( U32 round = 0u; round < ROUNDS; ++round )
+                {
+                    for ( U32 i = 0u; i < BUFFERS_PER_ROUND; ++i )
+                    {
+                        handles[i] = pool.allocateBuffer( "Threaded lookups", 1u );
+                        buffers[i] = pool.get( handles[i] );
+                    }
+                    for ( U32 i = 0u; i < BUFFERS_PER_ROUND; ++i )
+                    {
+                        if ( buffers[i] == nullptr || pool.get( handles[i] ) != buffers[i] )
+                        {
+                            errors.fetch_add( 1u, std::memory_order_relaxed );
+                        }
+                        pool.deallocateBuffer( handles[i] );
+                    }
+                }
+            } );
+        }
+        for ( std::thread& worker : workers )
+        {
+            worker.join();
+        }
+
+        CHECK( errors.load() == 0u );
+    }
+
     TEST_CASE( "Binding diagnostics canonicalize effective tuples and stay bounded", "[renderer][bindings][render_smoke]" )
     {
         ResourceBindingMetrics metrics;
