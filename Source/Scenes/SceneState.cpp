@@ -34,6 +34,16 @@ namespace Divide
         fogNode.ensureChild( "fogColour" ).setAttribute( "b", fog._colourAndDensity.b );
     }
 
+    bool LoadSavedStateEnabled( const XML::Node& sceneTree )
+    {
+        return sceneTree.child( "savedState" ).attribute( "enabled", true );
+    }
+
+    void SaveSavedStateEnabled( const XML::Node& sceneTree, const bool enabled )
+    {
+        sceneTree.ensureChild( "savedState" ).setAttribute( "enabled", enabled );
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();
