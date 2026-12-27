@@ -45,6 +45,8 @@ namespace Divide
         void save( const TransformValues& values, ByteBuffer& outputBuffer ) const;
         /// Changes valuesInOut only if it returns RESTORED. The next save then writes the edit again
         [[nodiscard]] LoadResult load( ByteBuffer& inputBuffer, TransformValues& valuesInOut );
+        /// Makes load return NONE for the edit at the read head. Returns whether there was one
+        static bool DropSaved( ByteBuffer& bufferInOut );
 
         [[nodiscard]] bool edited() const noexcept { return _edited; }
 

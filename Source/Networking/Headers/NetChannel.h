@@ -13,12 +13,9 @@ namespace Divide::Networking
     /// a peer cannot even name one it may not send. Both sides need the same two lists.
     struct MessageFormat
     {
-        /// Of the body alone. Larger ones are refused.
-        U16 _maxBits = 0u;
-        /// Arrives once and in the order of queueing. Otherwise it is sent once and may get lost.
-        bool _isReliable = false;
-        /// Belongs to a tick of its own instead of the datagram's
-        bool _hasTick = false;
+        U16 _maxBits     = 0u;    // Of the body alone. Larger ones are refused.
+        bool _isReliable = false; // Arrives once and in the order of queueing. Otherwise it is sent once and may get lost.
+        bool _hasTick    = false; // Belongs to a tick of its own instead of the datagram's
     };
 
     struct ReceivedMessage
@@ -26,11 +23,9 @@ namespace Divide::Networking
         /// Of the event if the format has one, otherwise the datagram's. The peer chooses it and the next one, and they can be any
         /// number: compare them with the own tick before anything lasting depends on them.
         U32 _tick = 0u;
-        /// The tick the sender gave to the datagram that brought it
-        U32 _datagramTick = 0u;
+        U32 _datagramTick = 0u; // The tick the sender gave to the datagram that brought it
         U8 _type          = 0u;
-        /// No later datagram arrived before. Always true for reliable messages.
-        bool _isNewest = true;
+        bool _isNewest    = true; // No later datagram arrived before. Always true for reliable messages.
     };
 
     /// Takes the messages of a NetChannel
@@ -126,16 +121,11 @@ namespace Divide::Networking
         {
             U64 _sentBits          = 0u;
             U32 _sentDatagrams     = 0u;
-            /// Accepted ones
-            U32 _receivedDatagrams = 0u;
-            /// Dropped whole because something in them was wrong
-            U32 _brokenDatagrams   = 0u;
-            /// Second copies, and ones that came too late to be confirmed or understood
-            U32 _staleDatagrams    = 0u;
-            /// Reliable messages sent again
-            U32 _resentMessages    = 0u;
-            /// Values outside the range of their wire type. Anything but 0 is a bug on this side.
-            U32 _clampedValues     = 0u;
+            U32 _receivedDatagrams = 0u; // Accepted ones
+            U32 _brokenDatagrams   = 0u; // Dropped whole because something in them was wrong
+            U32 _staleDatagrams    = 0u; // Second copies, and ones that came too late to be confirmed or understood
+            U32 _resentMessages    = 0u; // Reliable messages sent again
+            U32 _clampedValues     = 0u; // Values outside the range of their wire type. Anything but 0 is a bug on this side.
         };
         [[nodiscard]] const Counters& counters() const noexcept { return _counters; }
 
@@ -150,10 +140,9 @@ namespace Divide::Networking
         struct OutgoingReliable
         {
             Body _body{};
-            U32 _tick = 0u;
-            /// When and with which datagram it last went out. Sequence 0 is never.
+            U32 _tick         = 0u;
             U32 _sentAt       = 0u;
-            U32 _sentSequence = 0u;
+            U32 _sentSequence = 0u; // The datagram it last went out with, 0 if it has not yet
             U16 _bits         = 0u;
             U8 _type          = 0u;
             bool _isConfirmed = false;
@@ -169,15 +158,12 @@ namespace Divide::Networking
         /// What a datagram carried, to know what its confirmation means
         struct SentDatagram
         {
-            /// 0 is an unused record
-            U32 _sequence      = 0u;
-            /// The sequence it confirmed
-            U32 _received      = 0u;
+            U32 _sequence      = 0u; // 0 is an unused record
+            U32 _received      = 0u; // The sequence it confirmed
             U32 _tick          = 0u;
             U32 _sentAt        = 0u;
             U32 _firstReliable = 0u;
-            /// One bit per type of the messages that may get lost
-            U32 _types         = 0u;
+            U32 _types         = 0u; // One bit per type of the messages that may get lost
             U8 _reliableCount  = 0u;
             bool _isConfirmed  = false;
         };
@@ -196,8 +182,7 @@ namespace Divide::Networking
         {
             BitReader _body{ {} };
             ReceivedMessage _message{};
-            /// Counts reliable messages from the start of the connection
-            U32 _number = 0u;
+            U32 _number = 0u; // Counts reliable messages from the start of the connection
             U16 _bits   = 0u;
         };
 
@@ -257,17 +242,14 @@ namespace Divide::Networking
         U32 _nextNumber        = 0u;
 
         U32 _receivedSequence = 0u;
-        /// Bit i is the datagram i + 1 before the newest
-        U32 _receivedOld = 0u;
-        /// Datagrams before the peer's tick jumped would be read with the wrong tick
-        U32 _peerJumpSequence = 0u;
+        U32 _receivedOld      = 0u; // Bit i is the datagram i + 1 before the newest
+        U32 _peerJumpSequence = 0u; // Datagrams before the peer's tick jumped would be read with the wrong tick
         U32 _peerTick         = 0u;
         U32 _expectedNumber   = 0u;
 
         U8 _brokenInARow = 0u;
         bool _hasBegun   = false;
-        /// The clock has been set
-        bool _hasStarted = false;
+        bool _hasStarted = false; // The clock has been set
     };
 } // namespace Divide::Networking
 

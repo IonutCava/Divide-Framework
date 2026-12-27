@@ -164,7 +164,7 @@ namespace Divide
         CHECK( XML::writeSnapshot( snapshot, [&messages]( const std::string_view message )
         {
             messages.emplace_back( message.data(), message.size() );
-        } ) );
+        } ) == XML::WriteResult::COMPLETE );
 
         CHECK( messages == vector<string>{ "existing", "node" } );
         CHECK( readValue( "existing.xml" ) == 2 );
@@ -175,7 +175,7 @@ namespace Divide
         CHECK_FALSE( entryExists( ResourcePath{ directory / "needsBackup.xml" } ) );
 
         writeText( "missingSource.xml", "<value>6</value>" );
-        CHECK( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
         CHECK( readValue( "needsBackup.xml" ) == 5 );
         CHECK( readValue( "missingSource.xml.bak" ) == 6 );
     }
@@ -212,18 +212,27 @@ namespace Divide
         addFile( -1, folder );
 
         // A skipped file is no failure, but it was not written
-        CHECK( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
         CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 9, 109u } } );
 
         addFile( 7, folder / "missingFolder" );
         addFile( 5, folder );
-        CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::FAILED );
         CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 5, 105u }, { 9, 109u } } );
 
         // Two nodes with the same file name: the file has the values of the later one
         addFile( 4, folder )._fileName = "node9.xml";
-        CHECK_FALSE( XML::writeSnapshot( snapshot, {} ) );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::FAILED );
         CHECK( *snapshot._writtenNodes == vector<XML::WrittenNode>{ { 4, 104u }, { 5, 105u }, { 9, 104u } } );
+
+        dvd_erase_if( snapshot._files, []( const XML::FileSnapshot& file ) { return file._nodeGUID == 7; } );
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
+        XML::FileSnapshot& replaced = snapshot._files.front();
+        REQUIRE( replaced._nodeGUID == 9 );
+        replaced._transformEdited = true;
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::EDIT_REPLACED );
+        replaced._transformFileID = 104u;
+        CHECK( XML::writeSnapshot( snapshot, {} ) == XML::WriteResult::COMPLETE );
     }
 
     TEST_CASE( "Scene asset entries read generated marks and count repeated sibling names", "[xml][scene_load]" )

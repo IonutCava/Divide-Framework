@@ -45,6 +45,26 @@ namespace Divide::Networking
             { Type::Decode( code, valueOut ) } -> std::same_as<bool>;
         };
 
+        template<typename Value>
+        struct StorageOf
+        {
+            using Type = Value;
+        };
+        template<typename Value>
+            requires std::is_enum_v<Value>
+        struct StorageOf<Value>
+        {
+            using Type = std::underlying_type_t<Value>;
+        };
+
+        /// An enum without a fixed underlying type cannot hold every value of that type
+        template<typename Value>
+        concept HasFixedType = !std::is_enum_v<Value> || requires { Value{ std::underlying_type_t<Value>{} }; };
+
+        template<typename Value, I64 Min, I64 Max, typename Limits = std::numeric_limits<typename StorageOf<Value>::Type>>
+        concept HoldsRange = HasFixedType<Value> && Limits::is_integer && static_cast<I64>( Limits::min() ) <= Min &&
+                             ( Max < 0 || static_cast<U64>( Limits::max() ) >= static_cast<U64>( Max ) );
+
         /// Whole numbers, enums and booleans from Min to Max, both included
         template<I64 Min, I64 Max>
             requires( Min <= Max && Max - Min <= I64{ U32_MAX } )
@@ -53,17 +73,16 @@ namespace Divide::Networking
             static constexpr U32 MAX_CODE = static_cast<U32>( Max - Min );
             static constexpr U8 BITS      = static_cast<U8>( std::bit_width( MAX_CODE ) );
 
-            template<typename Value>
-                requires( std::is_enum_v<Value> || std::is_integral_v<Value> )
+            template<HoldsRange<Min, Max> Value>
             [[nodiscard]] static constexpr Encoded Encode( const Value value ) noexcept
             {
-                const I64 whole   = static_cast<I64>( value );
-                const I64 limited = std::clamp( whole, Min, Max );
-                return { static_cast<U32>( limited - Min ), limited != whole };
+                const I64 whole       = static_cast<I64>( value );
+                const bool isAboveI64 = std::is_unsigned_v<typename StorageOf<Value>::Type> && whole < 0;
+                const I64 limited     = isAboveI64 ? Max : std::clamp( whole, Min, Max );
+                return { static_cast<U32>( limited - Min ), isAboveI64 || limited != whole };
             }
 
-            template<typename Value>
-                requires( std::is_enum_v<Value> || std::is_integral_v<Value> )
+            template<HoldsRange<Min, Max> Value>
             [[nodiscard]] static constexpr bool Decode( const U32 code, Value& valueOut ) noexcept
             {
                 if ( code > MAX_CODE )

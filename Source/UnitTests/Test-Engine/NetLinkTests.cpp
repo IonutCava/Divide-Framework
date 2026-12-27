@@ -37,8 +37,8 @@ namespace Divide
             [[nodiscard]] bool operator==( const Arrival& ) const = default;
         };
 
-        /// One numbered datagram per tick, then enough empty ticks for the last to arrive
-        [[nodiscard]] vector<Arrival> Run( const LinkConditions& conditions, const U32 ticks )
+        /// One numbered datagram per tick, then enough empty ticks for the last to arrive. The link's own tick starts after the offset.
+        [[nodiscard]] vector<Arrival> Run( const LinkConditions& conditions, const U32 ticks, const U32 tickOffset = 0u )
         {
             const auto connection = std::make_unique<LoopbackConnection>();
             const auto link       = std::make_unique<ConditionedLink>( connection->client(), conditions );
@@ -46,7 +46,7 @@ namespace Divide
             vector<U32> numbers;
             for ( U32 tick = 1u; tick <= ticks + 60u; ++tick )
             {
-                link->advance( tick );
+                link->advance( tickOffset + tick );
                 if ( tick <= ticks )
                 {
                     REQUIRE( SendNumber( *link, tick ) );
@@ -157,6 +157,14 @@ namespace Divide
         CHECK( missing < 440 );
         CHECK( std::ranges::count( copies, 2u ) > 100 );
         CHECK( overtakes > 100u );
+    }
+
+    TEST_CASE( "Delays and order stay the same when the tick starts again at 0", "[net-link]" )
+    {
+        const LinkConditions conditions{ ._seed = 3u, ._delayTicks = 6u, ._jitterTicks = 4u, ._reorderPercent = 20u };
+        const vector<Arrival> arrivals = Run( conditions, 40u );
+        CHECK( arrivals.size() == 40u );
+        CHECK( arrivals == Run( conditions, 40u, U32_MAX - 20u ) );
     }
 
     TEST_CASE( "A conditioned link loses what it cannot hold", "[net-link]" )

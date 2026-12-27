@@ -67,7 +67,7 @@ namespace Divide::Networking
     /// Adds a signed number of steps to a code and stays within 0 to maxCode
     [[nodiscard]] constexpr U32 OffsetCode( const U32 code, const I64 steps, const U32 maxCode ) noexcept
     {
-        return static_cast<U32>( std::clamp( I64{ code } + steps, I64{ 0 }, I64{ maxCode } ) );
+        return static_cast<U32>( I64{ code } + std::clamp( steps, -I64{ code }, I64{ maxCode } - I64{ code } ) );
     }
 
     namespace Detail

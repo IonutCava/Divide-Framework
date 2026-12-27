@@ -134,7 +134,6 @@ namespace Divide::Networking
 
     bool ConditionedLink::roll( const U8 percent ) noexcept
     {
-        // Always draws, so one condition does not change the outcome of the others
         return next() % 100u < percent;
     }
 
@@ -188,22 +187,32 @@ namespace Divide::Networking
             return;
         }
         std::ranges::copy( datagram, slot->_bytes.begin() );
-        slot->_size     = datagram.size();
-        slot->_dueTick  = _tick + _conditions._delayTicks + jitter + reorder;
-        slot->_sequence = _nextSequence++;
+        slot->_size       = datagram.size();
+        slot->_sequence   = _nextSequence++;
+        slot->_heldAt     = _tick;
+        slot->_delayTicks = _conditions._delayTicks + jitter + reorder;
     }
 
     void ConditionedLink::release() noexcept
     {
         while ( true )
         {
-            Waiting* first = nullptr;
+            Waiting* first    = nullptr;
+            U32 firstLateness = 0u;
             for ( Waiting& waiting : _waiting )
             {
-                const bool isDue = waiting._size != 0u && waiting._dueTick <= _tick;
-                if ( isDue && ( first == nullptr || std::tie( waiting._dueTick, waiting._sequence ) < std::tie( first->_dueTick, first->_sequence ) ) )
+                const U32 waited = _tick - waiting._heldAt; // Also right when the tick starts again at 0
+                if ( waiting._size == 0u || waited < waiting._delayTicks )
                 {
-                    first = &waiting;
+                    continue;
+                }
+                const U32 lateness = waited - waiting._delayTicks;
+                const bool isFirst = first == nullptr || lateness > firstLateness ||
+                                     ( lateness == firstLateness && waiting._sequence < first->_sequence );
+                if ( isFirst )
+                {
+                    first         = &waiting;
+                    firstLateness = lateness;
                 }
             }
             if ( first == nullptr )
