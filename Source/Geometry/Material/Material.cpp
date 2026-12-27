@@ -1897,25 +1897,26 @@ namespace Divide
 
     void Material::matchAlphaTestedDepthPass( const RenderStagePass renderStagePass, RenderStateBlock& blockInOut )
     {
+        RenderStateBlock matched = blockInOut;
         if ( renderStagePass._passType == RenderPassType::MAIN_PASS )
         {
-            if ( blockInOut._zFunc != ComparisonFunction::EQUAL || blockInOut._depthWriteEnabled )
-            {
-                blockInOut._zFunc = ComparisonFunction::EQUAL;
-                blockInOut._depthWriteEnabled = false;
-            }
+            matched._zFunc = ComparisonFunction::EQUAL;
+            matched._depthTestEnabled = true;
+            matched._depthWriteEnabled = false;
         }
         else if ( renderStagePass._passType == RenderPassType::PRE_PASS )
         {
             RenderStagePass colourPass = renderStagePass;
             colourPass._passType = RenderPassType::MAIN_PASS;
 
-            const CullMode cullMode = getOrCreateRenderStateBlock( colourPass )._cullMode;
-            if ( blockInOut._cullMode != cullMode || !blockInOut._depthWriteEnabled )
-            {
-                blockInOut._cullMode = cullMode;
-                blockInOut._depthWriteEnabled = true;
-            }
+            matched = getOrCreateRenderStateBlock( colourPass );
+            matched._zFunc = ComparisonFunction::LEQUAL;
+            matched._depthWriteEnabled = true;
+        }
+
+        if ( blockInOut != matched )
+        {
+            blockInOut = matched;
         }
     }
 

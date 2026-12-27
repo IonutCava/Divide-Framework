@@ -106,7 +106,6 @@ class RenderQueue final : public KernelComponent {
                 }
                 default:
                 {
-                    // The alpha-tested depth pass draws pre-pass packages.
                     const U16 alphaTestedBins = HasAlphaTestedDepthPass( stagePass._stage ) ? ForPass( stagePass, RenderBinContent::ALPHA_TESTED )._binMask : U16_ZERO;
                     return { stagePass, to_U16( ForPass( stagePass, RenderBinContent::OPAQUE )._binMask | alphaTestedBins ) };
                 }
