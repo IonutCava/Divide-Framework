@@ -279,8 +279,8 @@ namespace Util {
     [[nodiscard]] bool IsImageFile(const ResourcePath& file);
     /// Lets the user drag the last item as this image file
     void DragImageFile(const ResourcePath& file);
-    /// The image file that was dropped on the last item in this frame. Empty if there is none
-    [[nodiscard]] ResourcePath DroppedImageFile();
+    /// The image file that was dropped on the current table row in this frame. Empty if there is none
+    [[nodiscard]] ResourcePath ImageFileDroppedOnRow();
 
     void CenterNextWindow( ImGuiCond condition = ImGuiCond_Always );
     void OpenCenteredPopup(const char* name, ImGui::ImGuiPopupFlags popup_flags = 0);

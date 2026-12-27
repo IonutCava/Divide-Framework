@@ -1204,10 +1204,21 @@ namespace Divide
             }
         }
 
-        ResourcePath DroppedImageFile()
+        ResourcePath ImageFileDroppedOnRow()
         {
+            if ( !ImGui::IsDragDropActive() )
+            {
+                return {};
+            }
+
+            const ImGuiTable* table = ImGui::GetCurrentTable();
+            ImRect row = ImGui::TableGetCellBgRect( table, 0 );
+            row.Add( ImGui::TableGetCellBgRect( table, ImGui::TableGetColumnCount() - 1 ) );
+            row.ClipWith( table->InnerClipRect );
+
             ResourcePath file;
-            if ( ImGui::BeginDragDropTarget() )
+            ImGui::PushClipRect( row.Min, row.Max, false ); // The current column would cut the row off
+            if ( ImGui::BeginDragDropTargetCustom( row, ImGui::GetID( ImGui::TableGetRowIndex() ) ) )
             {
                 if ( const ImGuiPayload* payload = ImGui::AcceptDragDropPayload( IMAGE_FILE_PAYLOAD ) )
                 {
@@ -1215,6 +1226,7 @@ namespace Divide
                 }
                 ImGui::EndDragDropTarget();
             }
+            ImGui::PopClipRect();
             return file;
         }
 

@@ -1115,6 +1115,14 @@ namespace Divide
                 }
                 return drawImage( material, slot );
             } );
+
+            if ( !_locked && !material.hasOwnShaders() )
+            {
+                if ( const ResourcePath file = Util::ImageFileDroppedOnRow(); !file.empty() )
+                {
+                    _imagePicker.load( file, { ._nodeGUID = _targetNode, ._material = _material, ._slot = slot } );
+                }
+            }
         }
     }
 
@@ -1204,14 +1212,6 @@ namespace Divide
             Tooltip( isFixed ? FIXED_IMAGES : "Use no texture" );
         }
         ImGui::EndGroup();
-
-        if ( !_locked && !isFixed )
-        {
-            if ( const ResourcePath file = Util::DroppedImageFile(); !file.empty() )
-            {
-                _imagePicker.load( file, target );
-            }
-        }
         return changed;
     }
 
