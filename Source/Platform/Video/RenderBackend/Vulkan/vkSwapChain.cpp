@@ -194,6 +194,8 @@ namespace Divide {
             {
                 _timestampValidBits = 0u;
             }
+            _gpuClock.setup( _timestampValidBits, _timestampPeriodNS );
+            _lastFrameEndResolved = false;
         }
         lastGPUTimeMS( 0.f );
         const auto creationFailed = [this]( FrameData& frame, const VkResult result, const char* operation )
@@ -431,6 +433,7 @@ namespace Divide {
             }
             frame._passTimestampCount = 0u;
             frame._passTimestampFrame = frameNumber;
+            frame._recordingStartNS   = SDL_GetTicksNS();
         }
         else
         {
@@ -540,6 +543,7 @@ namespace Divide {
     void VKSwapChain::readFrameTimestamps( FrameData& frame ) noexcept
     {
         _lastPassTimestampCount = 0u;
+        _lastFrameEndResolved = false;
         if ( !frame._timestampsPending )
         {
             return;
@@ -560,6 +564,9 @@ namespace Divide {
             }
             _lastPassTimestampCount = passCount;
             _lastPassTimestampFrame = frame._passTimestampFrame;
+            _lastFrameEndTicks      = timestamps[1];
+            _lastRecordingStartNS   = frame._recordingStartNS;
+            _lastFrameEndResolved   = true;
         }
     }
 
@@ -582,6 +589,21 @@ namespace Divide {
         std::copy_n( _lastPassTimestampsMS.begin(), count, outMS.begin() );
         frameNumberOut = _lastPassTimestampFrame;
         return count;
+    }
+
+    U64 VKSwapChain::readFrameFinishedNS( U64& frameNumberOut ) noexcept
+    {
+        if ( !_lastFrameEndResolved )
+        {
+            return 0u;
+        }
+
+        _gpuClock.refresh( GFXDevice::FrameCount(), [this]( U64& ticksOut ) noexcept
+        {
+            return _device.readGPUClock( ticksOut );
+        } );
+        frameNumberOut = _lastPassTimestampFrame;
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks, _lastRecordingStartNS );
     }
 
     vkb::Swapchain& VKSwapChain::getSwapChain() noexcept
