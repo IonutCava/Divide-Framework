@@ -24,11 +24,11 @@ namespace Divide::Networking
         constexpr U32 AGE_FULL_TICK = ( 1u << AGE_BITS ) - 1u;
 
         // The first reliable message of a datagram is preceded by its number. The others follow it without gaps.
-        constexpr U8 NUMBER_BITS                = 8u;
+        constexpr U8 NUMBER_BITS                = 9u;
         constexpr U8 MAX_RELIABLE_IN_A_DATAGRAM = 15u;
-        // Any datagram old enough to be mistaken for another number is refused as stale first
-        static_assert( MAX_RELIABLE_IN_A_DATAGRAM * CONFIRMED_OLD_BITS < Config::Networking::MAX_RELIABLE_MESSAGES );
-        static_assert( Config::Networking::MAX_RELIABLE_MESSAGES <= 1u << ( NUMBER_BITS - 1u ) );
+        // A message sent again can be a whole window old, and the newer datagrams that a late one is still accepted behind bring more
+        static_assert( Config::Networking::MAX_RELIABLE_MESSAGES + MAX_RELIABLE_IN_A_DATAGRAM * CONFIRMED_OLD_BITS
+                       <= 1u << ( NUMBER_BITS - 1u ) );
 
         /// Later datagrams that may overtake one before it counts as lost
         constexpr U32 MAX_OVERTAKING         = 3u;

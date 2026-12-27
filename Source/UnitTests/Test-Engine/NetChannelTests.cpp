@@ -297,7 +297,7 @@ namespace Divide
 
     TEST_CASE( "Reliable messages arrive once and in order over a bad network", "[net-channel]" )
     {
-        // Long enough for the 10 bit confirmed sequence and the 8 bit message number to wrap several times
+        // Long enough for the 10 bit confirmed sequence and the 9 bit message number to wrap several times
         constexpr U32 TICKS      = 4000u;
         constexpr U32 QUIET      = 300u;
         constexpr U32 FIRST_TICK = 70'000u;
@@ -596,6 +596,74 @@ namespace Divide
         // What else the late one brought still counts
         CHECK( client._channel.counters()._staleDatagrams == 0u );
         CHECK( std::ranges::count( client._listener.of( STATE ), LATE, []( const Heard& heard ) { return heard._value; } ) == 1 );
+        CHECK( session->_failures == 0u );
+    }
+
+    TEST_CASE( "Messages sent again that come late are not read as later ones", "[net-channel]" )
+    {
+        constexpr U32 IN_A_DATAGRAM = 15u;
+        const U32 first = GENERATE( 15u, 16u, to_U32( Config::Networking::MAX_RELIABLE_MESSAGES ) );
+        CAPTURE( first );
+        const auto session = std::make_unique<Session>();
+        End& client = session->_client;
+        End& host   = session->_host;
+        U32 queued  = 0u;
+        const auto queue = [&session, &client, &queued]( const U32 count )
+        {
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                session->expect( client._channel.queue( NOTE, 0u, Number{ queued++ } ) );
+            }
+        };
+        const auto hostListens = [&session, &host]()
+        {
+            host._channel.advance( session->_now );
+            host._channel.receive( host._listener );
+        };
+        const auto stepClient = [&session, &client, &hostListens]()
+        {
+            ++session->_now;
+            session->step( client, session->_now );
+            hostListens();
+        };
+
+        // The host gets all of them, but the client does not hear about it and sends the first ones again
+        queue( first );
+        while ( host._listener.of( NOTE ).size() < first && session->_now < 20u )
+        {
+            stepClient();
+        }
+        CHECK( IsComplete( host._listener.of( NOTE ), first ) );
+        client._link._isCut = true;
+        while ( client._channel.counters()._resentMessages == 0u && session->_now < 100u )
+        {
+            stepClient();
+        }
+        CHECK( client._channel.counters()._resentMessages == IN_A_DATAGRAM );
+        const vector<Byte> late = client._link.last();
+        client._link._isCut     = false;
+
+        // As many new ones as fit into the datagrams that may overtake
+        session->step( host, 1u );
+        client._channel.advance( session->_now );
+        client._channel.receive( client._listener );
+        queue( 8u * IN_A_DATAGRAM );
+        for ( U32 i = 0u; i < 8u; ++i )
+        {
+            stepClient();
+        }
+        CHECK( IsComplete( host._listener.of( NOTE ), queued ) );
+        CHECK( session->_connection.client().send( late ) );
+        hostListens();
+        CHECK( host._channel.counters()._staleDatagrams == 0u );
+
+        for ( U32 i = 0u; i < 50u; ++i )
+        {
+            session->step( session->_now + 1u, 2u + i );
+            // Once the client has heard that there is room, until a while before the end
+            queue( i > 0u && i < 40u ? 10u : 0u );
+        }
+        CHECK( IsComplete( host._listener.of( NOTE ), queued ) );
         CHECK( session->_failures == 0u );
     }
 
