@@ -1170,6 +1170,58 @@ namespace Divide
         CHECK(CSM_CASTER_WIDE_BOUND(0.875f) == Catch::Approx(0.5f));
     }
 
+    TEST_CASE("Under the open sky, a wide filter goes dark only when its mean depth shows no gap either", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        using std::max;
+        constexpr F32 rod = 0.2f;
+        constexpr F32 banner = 0.02f;
+
+        // GAPS: how far in front of the receiver the filter's surfaces lie, and which share of it each one covers
+        const auto meanGap = [](const vector<std::pair<F32, F32>>& gaps)
+        {
+            F32 mean = 0.f;
+            for (const auto& [gap, share] : gaps)
+            {
+                mean += gap * share;
+            }
+            return mean;
+        };
+        // PLACES: the same for the few places that were looked at. A gap of 0 is a lit one.
+        const auto litShare = [](const F32 filterGap, const vector<F32>& places)
+        {
+            F32 occluded = 0.f, gap = 0.f;
+            for (const F32 place : places)
+            {
+                occluded += CSM_CASTER_OCCLUSION(0.5f, 0.5f - place, CSM_CASTER_DEPTH_TOLERANCE);
+                gap += place;
+            }
+            return CSM_CASTER_LIT_SHARE(filterGap, occluded, gap);
+        };
+
+        // A rod in front of a banner: the moments alone would let more than a quarter of the light through.
+        const vector<std::pair<F32, F32>> blocked{ { rod, 0.2f }, { banner, 0.8f } };
+        const F32 blockedGap = meanGap(blocked);
+        const F32 variance = 0.2f * rod * rod + 0.8f * banner * banner - blockedGap * blockedGap;
+        CHECK(variance / (variance + blockedGap * blockedGap) > 0.25f);
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(blockedGap, { rod, banner, banner, banner, banner })) == 0.f);
+
+        // Leaves that hide every place, with gaps between them: the light of the gaps stays.
+        for (const F32 open : { 0.3f, 0.5f, 0.9f })
+        {
+            const F32 share = litShare(meanGap({ { rod, 1.f - open } }), { rod, rod, rod, rod, rod });
+            CHECK(share == Catch::Approx(open));
+            CHECK(CSM_CASTER_OPEN_BOUND(share) == Catch::Approx(1.f));
+        }
+
+        // Places that are lit themselves count as much as the ones between them.
+        CHECK(litShare(meanGap({ { rod, 0.6f } }), { rod, rod, rod, 0.f, 0.f }) == Catch::Approx(0.4f));
+
+        // Nothing in front of the receiver, or a filter that reaches behind it: fully lit.
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(0.f, { 0.f, 0.f, 0.f, 0.f, 0.f })) == 1.f);
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(-banner, { banner, 0.f, 0.f, 0.f, 0.f })) == 1.f);
+    }
+
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
     {
         using std::clamp;
