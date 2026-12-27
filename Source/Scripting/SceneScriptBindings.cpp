@@ -5,6 +5,7 @@
 #include "Headers/Script.h"
 
 #include "Core/Headers/Console.h"
+#include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/Scene.h"
 
@@ -59,6 +60,7 @@ namespace
         "setLightRange",
         "getRectangleRadiance",
         "setRectangleRadiance",
+        "emitParticleBurst",
         "fadeToBlack",
         "fadeFromBlack"
     };
@@ -90,9 +92,33 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
     ret = script.registerFunction( "getRectangleRadiance", [this]( const I32 handle ) { return getRectangleRadiance( handle ); } ) && ret;
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
+    ret = script.registerFunction( "emitParticleBurst", [this, &script]( const D64 handle, const D64 count )
+    {
+        return emitParticleBurst( script, handle, count );
+    } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     return ret;
+}
+
+bool SceneScriptBindings::emitParticleBurst( const Script& script, const D64 handle, const D64 count )
+{
+    I32 nodeHandle    = 0;
+    U32 particleCount = 0u;
+    if ( script.runningBody() || !ScriptDetail::NumberTo( handle, nodeHandle ) ||
+         !ScriptDetail::NumberTo( count, particleCount ) )
+    {
+        return false;
+    }
+
+    const NodeEntry* node = entry( nodeHandle );
+    if ( node == nullptr || !node->_node->hasFlag( SceneGraphNode::Flags::ACTIVE ) ||
+         node->_node->getNode().type() != SceneNodeType::TYPE_PARTICLE_EMITTER )
+    {
+        return false;
+    }
+
+    return node->_node->getNode<ParticleEmitter>().queueBurst( particleCount );
 }
 
 bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const

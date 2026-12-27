@@ -7,6 +7,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/ThreadPoolSizing.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
@@ -29,12 +30,16 @@
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/RenderPass/Headers/RenderQueue.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
+#include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
 namespace Divide {
+
+static_assert( ThreadPoolSizing::RENDER_WORKERS >= to_base( RenderStage::COUNT ) + RenderViewSchedule::LANE_COUNT - 1u,
+               "Too few render workers for every stage task and the extra recording lanes of one stage" );
 
 struct RenderPassManager::ViewRecording
 {
@@ -90,6 +95,22 @@ RenderPassManager::~RenderPassManager()
     }
     DestroyResource( _gbufferResolveShader );
     DestroyResource( _highlightFillShader );
+
+    for ( Time::ProfileTimer* timer : _processCommandBufferTimer )
+    {
+        Time::ProfileTimer::removeTimer( *timer );
+    }
+
+    for ( Time::ProfileTimer* timer : { _renderPassTimer,
+                                        _buildCommandBufferTimer,
+                                        _processGUIDisplayTimer,
+                                        _processGUISceneTimer,
+                                        _flushCommandBufferTimer,
+                                        _postFxRenderTimer,
+                                        _blitToDisplayTimer } )
+    {
+        Time::ProfileTimer::removeTimer( *timer );
+    }
 }
 
 void RenderPassManager::postInit()
@@ -233,10 +254,7 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
                                                _stageRecordingUS[i] += to_U64( Time::App::ElapsedMicroseconds() - recordingStartUS );
                                            }
 
-                                           _stageSchedule.complete( i, [this, &pool]( const U8 readyStage )
-                                           {
-                                               pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
-                                           } );
+                                           releaseDependentStages( static_cast<RenderStage>(i) );
                                        });
     }
 
@@ -251,7 +269,8 @@ void RenderPassManager::render(const RenderParams& params)
     const Memory::ScopedAllocationTag allocTag{ Memory::AllocationPhase::RENDER_RECORDING };
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-    if (params._parentTimer != nullptr && !params._parentTimer->hasChildTimer(*_renderPassTimer))
+    // The pass timers are shared by every player pass, and a timer has one parent: the first player's render timer.
+    if (params._parentTimer != nullptr && params._playerPass == 0u && !params._parentTimer->hasChildTimer(*_renderPassTimer))
     {
         params._parentTimer->addChildTimer(*_renderPassTimer);
         params._parentTimer->addChildTimer(*_postFxRenderTimer);
@@ -261,6 +280,8 @@ void RenderPassManager::render(const RenderParams& params)
     GFXDevice& gfx = _context;
     PlatformContext& context = parent().platformContext();
     ProjectManager* projectManager = parent().projectManager().get();
+    // The in-game and editor interfaces cover the whole window, so each is drawn once per frame, after the last view
+    const bool isLastView = params._playerPass + 1u >= projectManager->activePlayerCount();
     RenderPassExecutor::PrepareGPUBuffers( gfx, projectManager->activePlayerCount() );
     for ( const auto& executor : _executors )
     {
@@ -284,6 +305,10 @@ void RenderPassManager::render(const RenderParams& params)
     const CameraSnapshot& prevSnapshot = _context.getCameraSnapshot(params._playerPass);
     _context.setPreviousViewProjectionMatrix( params._playerPass, prevSnapshot._viewMatrix, prevSnapshot._projectionMatrix);
 
+    if ( params._playerPass == 0u )
+    {
+        ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
+    }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
 
     Handle<GFX::CommandBuffer> skyLightRenderBufferHandle = GFX::AllocateCommandBuffer( "Sky Light" );
@@ -317,9 +342,10 @@ void RenderPassManager::render(const RenderParams& params)
         }
 
         const Rect<I32>& targetViewport = params._targetViewport;
+        if ( isLastView )
         {
             const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
-            context.gui().preDraw( gfx, targetViewport, *postFXCmdBuffer, memCmd );
+            context.gui().preDraw( *postFXCmdBuffer, memCmd );
         }
         {
 
@@ -371,7 +397,12 @@ void RenderPassManager::render(const RenderParams& params)
                 const Memory::ScopedAllocationTag guiTag{ Memory::AllocationPhase::SCENE_UI };
                 Time::ScopedTimer timeGUIBuffer(*_processGUIDisplayTimer);
                 gfx.drawTextureInViewport(texData, screenAtt->_descriptor._sampler, targetViewport, false, false, false, *postFXCmdBuffer );
-                context.gui().draw(gfx, targetViewport, *postFXCmdBuffer, memCmd);
+                context.gui().draw(targetViewport, *postFXCmdBuffer, memCmd);
+                if ( isLastView )
+                {
+                    const vec2<U16> resolution = gfx.renderingResolution();
+                    context.gui().drawWindowOverlay( gfx, { 0, 0, to_I32( resolution.width ), to_I32( resolution.height ) }, *postFXCmdBuffer );
+                }
                 gfx.renderDebugUI(targetViewport, *postFXCmdBuffer, memCmd);
             }
 
@@ -423,10 +454,9 @@ void RenderPassManager::render(const RenderParams& params)
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            // The editor UI covers the whole window and shows every view, so it is drawn once, after the last view. Its vertex
-            // buffers have one slot per frame: drawing it once per view would overwrite slots the GPU is still reading.
-            const bool lastView = params._playerPass + 1u >= projectManager->activePlayerCount();
-            if ( lastView && !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
+            // The editor UI's vertex buffers have one slot per frame: drawing it once per view would overwrite slots the GPU
+            // is still reading.
+            if ( isLastView && !Attorney::KernelGFXDevice::splashPresenting( context.kernel() ) )
             {
                 const Memory::ScopedAllocationTag editorTag{ Memory::AllocationPhase::EDITOR_UI };
                 Attorney::EditorRenderPassExecutor::getCommandBuffer(context.editor(), *postRenderBuffer, flushMemCmd);
@@ -545,6 +575,18 @@ void RenderPassManager::logPerfMetrics()
     Console::printfn( "[PerfMetrics] lodLevels frames={} display: {}renderPackages={} packageBytes={} nodeBytes={}", recordedFrames, displayLoDs,
                       RenderingComponent::RenderPackageCount(), RenderingComponent::RenderPackageBytes(), renderedNodeBytes );
 
+    // Median / 99th percentile over the last frames. Each phase is summarised on its own, so the medians don't add up exactly.
+    const Time::MainThreadTimings::Report mainThread = _context.context().kernel().mainThreadTimings().report();
+    string mainThreadPhases;
+    for ( size_t i = 0u; i < mainThread._phases.size(); ++i )
+    {
+        const Time::MainThreadTimings::Summary& phase = mainThread._phases[i];
+        mainThreadPhases.append( Util::StringFormat( " {}={:.2f}/{:.2f}", Time::Names::mainThreadPhase[i], phase._medianMS, phase._p99MS ) );
+    }
+    Console::printfn( "[PerfMetrics] mainThreadMS median/p99 frames={} frame={:.2f}/{:.2f}{} inputAge={:.2f}/{:.2f} inputAgeFrames={}",
+                      mainThread._frameCount, mainThread._frame._medianMS, mainThread._frame._p99MS, mainThreadPhases,
+                      mainThread._inputAge._medianMS, mainThread._inputAge._p99MS, mainThread._inputAgeCount );
+
     FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
     const U64 pacingFrame = GFXDevice::FrameCount();
     Console::printfn( "[FramePacing] frames={} slotBusyIdles={} idleSumMS={:.2f} idleMaxMS={:.2f}", slotIdles.windowFrames( pacingFrame ),
@@ -629,8 +671,14 @@ const RenderPass& RenderPassManager::getPassForStage(const RenderStage renderSta
     return *_renderPassData[to_base(renderStage)]._pass;
 }
 
-void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+void RenderPassManager::doCustomPass(Camera* const camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
 {
+    ProjectManager* projectManager = _parent.projectManager().get();
+    const PlayerIndex playerPass = projectManager->playerPass();
+    // Compare the cameras, not their poses: the editor can copy a player's pose into its own camera
+    const Camera* ownCamera = projectManager->activeProject()->getActiveScene()->playerCamera( playerPass, true );
+    params._eyePlayer = camera == ownCamera ? playerPass : ViewAttachment::NO_PLAYER;
+
     const RenderStage stage = params._stagePass._stage;
     ViewBatch& batch = _viewBatches[to_base( stage )];
     if ( batch._destination != nullptr )
@@ -665,7 +713,6 @@ void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParam
         return;
     }
 
-    const PlayerIndex playerPass = _parent.projectManager()->playerPass();
     RenderPassExecutor& executor = *_executors[to_base( stage )];
     executor.doCustomPass(playerPass, camera, params, bufferInOut, memCmdInOut);
     const auto source = executor.passData();
@@ -685,6 +732,15 @@ void RenderPassManager::beginViewBatch( const RenderStage stage, const PlayerInd
     batch._player = player;
     batch._usedViews = 0u;
     batch._schedule.reset();
+}
+
+void RenderPassManager::releaseDependentStages( const RenderStage stage )
+{
+    TaskPool& pool = _parent.platformContext().taskPool( TaskPoolType::RENDERER );
+    _stageSchedule.complete( to_base( stage ), [this, &pool]( const U8 readyStage )
+    {
+        pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
+    } );
 }
 
 void RenderPassManager::finishViewBatch( const RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut )

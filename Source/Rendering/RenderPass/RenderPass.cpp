@@ -268,6 +268,8 @@ namespace Divide
                         }
                     }
                 }
+                // The views are only queued so far, but every reflector has its texture, which is all the later stages wait for.
+                _parent.releaseDependentStages( _stageFlag );
                 _parent.finishViewBatch( _stageFlag, memCmdInOut );
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
 
@@ -317,6 +319,8 @@ namespace Divide
                     }
                 }
 
+                // As for reflections: every refractor has its texture now.
+                _parent.releaseDependentStages( _stageFlag );
                 _parent.finishViewBatch( _stageFlag, memCmdInOut );
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
 

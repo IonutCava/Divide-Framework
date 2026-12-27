@@ -53,19 +53,22 @@ namespace Divide
         public:
         static bool loadScene( Scene* activeScene );
         // Reads live scene state, so call it on the main thread outside the scene update.
-        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, XML::SaveSnapshot& snapshotOut );
+        [[nodiscard]] static bool snapshotSceneXML( const Scene* activeScene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut );
         // Reads live scene state, so call it on the main thread outside the scene update. Leaves dataOut empty when
         // the scene has saving disabled.
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
         // File I/O only; safe on any thread.
         [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
+        /// Advances the autosave timer by one frame and returns whether an autosave is due. Never due if the scene does
+        /// not save its state
+        [[nodiscard]] static bool AutoSaveDue( U64& timerUSInOut, U64 deltaTimeUS, bool savesState ) noexcept;
         /// Puts a copy of the backup in the place of a current save that can't be read
         [[nodiscard]] static bool restoreBackupSave( const ResourcePath& path );
         /// The editor's own moves only: the rest of the save and its backup stays as it is
         static void dropTransformEdits( const Scene& scene );
 
         static bool saveNodeToXML( Scene* activeScene, const SceneGraphNode* node );
-        static bool loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
+        static NodeLoadResult loadNodeFromXML( Scene* activeScene, SceneGraphNode* node, bool rebaseDefault );
     };
 
     enum class RenderStage : U8;
@@ -167,6 +170,8 @@ namespace Divide
       public:
          [[nodiscard]] static bool CreateNewProject( const ProjectID& projectID );
          [[nodiscard]] static bool CreateNewScene( const SceneEntry& scene, const ProjectID& projectID );
+         /// A name for the files of a new scene that works on every platform
+         [[nodiscard]] static bool IsValidSceneName( std::string_view name );
 
       public:
 
@@ -196,6 +201,10 @@ namespace Divide
         void drainSceneLoad();
 
         [[nodiscard]] inline const SceneEntries& getSceneEntries() const noexcept { return _sceneEntries; }
+        /// Lists the scenes on disk again, with the script setting of the project
+        void readSceneEntries();
+        /// Looks at what is on disk now and ignores case
+        [[nodiscard]] bool isSceneNameTaken( std::string_view name ) const;
         [[nodiscard]] inline const ProjectStartupSceneConfig& startupSceneConfig() const noexcept { return _startupSceneConfig; }
 
         [[nodiscard]] inline ProjectManager& parent() noexcept { return _parentManager; }
@@ -223,6 +232,8 @@ namespace Divide
 
         void runSceneLoad() noexcept;
         [[nodiscard]] bool completeSceneLoad();
+        /// The part of setActiveScene that brings back the scene's saved state
+        void startActiveScene( Scene& scene );
 
         SwitchSceneTarget _sceneSwitchTarget{};
         SceneLoadState _sceneLoad;
@@ -300,7 +311,10 @@ namespace Divide
             return _currentPlayerPass;
         }
 
+        /// msgCallback runs on the thread that writes the files, finishCallback on the main thread
         [[nodiscard]] bool saveActiveScene( bool toCache, bool deferred, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
+        /// Writes the open scene with its unsaved edits as a new scene of the project. The open scene stays open and unsaved
+        [[nodiscard]] bool saveActiveSceneCopy( const SceneEntry& copy, const DELEGATE<void, std::string_view>& msgCallback = {}, const DELEGATE<void, bool>& finishCallback = {} );
 
         /// The save cache belongs to game mode: it is off while the editor runs or when this launch resolved editor startup to open
         [[nodiscard]] bool sceneSaveCacheEnabled() const;
@@ -373,7 +387,7 @@ namespace Divide
         void currentPlayerPass( PlayerIndex idx );
         BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode );
-        bool loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
+        NodeLoadResult loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
         /// With asyncSceneLoad the startup scene loads on a loader thread: the caller keeps the main thread
         /// presenting and applies the result with pollSceneLoad(). Otherwise the load finishes before this returns.
@@ -384,6 +398,7 @@ namespace Divide
     private:
         /// Null while the startup scene is still loading or no project is active. Event listeners reachable from the SDL pump must use this.
         [[nodiscard]] Scene* activeSceneOrNull() const noexcept;
+        void startSaveTask( TaskPriority priority, DELEGATE<bool>&& write, const DELEGATE<void, bool>& finishCallback );
 
     private:
         bool _init = false;
@@ -541,9 +556,9 @@ namespace Divide
                 return mgr->saveNode( targetNode );
             }
 
-            static bool loadNode( Divide::ProjectManager* mgr,
-                                  SceneGraphNode*         targetNode,
-                                  const bool              rebaseDefault )
+            static NodeLoadResult loadNode( Divide::ProjectManager* mgr,
+                                            SceneGraphNode*         targetNode,
+                                            const bool              rebaseDefault )
             {
                 return mgr->loadNode( targetNode, rebaseDefault );
             }

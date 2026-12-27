@@ -40,6 +40,11 @@ namespace Divide::Quad3DGeometry
         node.setAttribute( "top", edges._top );
     }
 
+    bool HasEdges( const XML::Node& pt )
+    {
+        return pt.child( EDGES_NODE_NAME ).valid();
+    }
+
     std::optional<Edges> LoadEdges( const XML::Node& pt )
     {
         const XML::Node node = pt.child( EDGES_NODE_NAME );

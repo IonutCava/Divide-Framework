@@ -88,10 +88,13 @@ class GUI final : public GUIInterface,
         [[nodiscard]] ErrorCode init( PlatformContext& context );
         void destroy();
 
-        /// Render all elements that need their own internal render targets (e.g. CEGUI)
-        void preDraw( GFXDevice& context, const Rect<I32>& viewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
-        /// Go through all of the registered scene gui elements and gather all of the render commands
-        void draw( GFXDevice& context, const Rect<I32>& viewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
+        /// Render all elements that need their own internal render targets (e.g. CEGUI). Call once per frame, before drawWindowOverlay().
+        void preDraw( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
+        /// Go through all of the registered scene gui elements and gather all of the render commands. Call for every view.
+        void draw( const Rect<I32>& viewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
+        /// Lays CEGUI over the whole window, at one CEGUI unit per pixel of the rendering resolution. Call once per frame, after
+        /// the last view. Interfaces for one view belong in a child window that covers it.
+        void drawWindowOverlay( GFXDevice& context, const Rect<I32>& windowViewport, GFX::CommandBuffer& bufferInOut );
         /// Text rendering is handled exclusively by Mikko Mononen's FontStash library (https://github.com/memononen/fontstash)
         void drawText( const TextElementBatch& batch, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, bool pushCamera = true);
         /// Mostly used by CEGUI to keep track of screen dimensions
@@ -112,6 +115,7 @@ class GUI final : public GUIInterface,
         [[nodiscard]] CEGUI::Window* rootSheet() const noexcept { return _rootSheet; }
         [[nodiscard]] GUIMessageBox* getDefaultMessageBox() const noexcept { return _defaultMsgBox.get(); }
         void setCursorPosition( I32 x, I32 y );
+        void releaseEditBoxFocus();
         /// Provides direct access to the CEGUI context. Used by plugins  (e.g. GUIConsole, GUIInput, etc)
         [[nodiscard]] CEGUI::GUIContext* getCEGUIContext() noexcept;
         void showDebugCursor( bool state );
@@ -130,6 +134,7 @@ class GUI final : public GUIInterface,
          [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
          [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
          void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
+         [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
          [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
          [[nodiscard]] bool onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut) override;
          [[nodiscard]] bool onJoystickPovMovedInternal(Input::JoystickEvent& argInOut) override;
@@ -179,6 +184,8 @@ class GUI final : public GUIInterface,
         Pipeline* _textRenderPipeline{nullptr};
         Handle<ShaderProgram> _textRenderShader = INVALID_HANDLE<ShaderProgram>;
         Handle<ShaderProgram> _ceguiRenderShader = INVALID_HANDLE<ShaderProgram>;
+        /// The rendering resolution CEGUI is laid out for; zero until the first resolution change
+        vec2<U16> _ceguiResolution{};
     };
 
 };  // namespace Divide

@@ -95,6 +95,7 @@ namespace Divide
                        1 << to_base( Flags::DRAW_STATIC_NODES ) |
                        1 << to_base( Flags::DRAW_TRANSLUCENT_NODES );
 
+        PlayerIndex _eyePlayer{ViewAttachment::NO_PLAYER}; // Set by RenderPassManager when the view uses this player's own camera
         bool _refreshLightData{true};
         U16 _cullFlags{to_base(CullOptions::DEFAULT_CULL_OPTIONS)};
         bool _useMSAA{false};
@@ -124,7 +125,7 @@ namespace Divide
 
         /// Add a new pass that will run once for each of the RenderStages specified
         /// dependencies: stages submitted to the GPU before this one.
-        /// recordingDependencies: stages whose CPU recording must complete first (subset of dependencies).
+        /// recordingDependencies: stages that must finish recording, or call releaseDependentStages, before this one records (subset of dependencies).
         RenderPass& setRenderPass( RenderStage renderStage, const vector<RenderStage>& dependencies = {}, const vector<RenderStage>& recordingDependencies = {} );
 
         [[nodiscard]] U32 getLastTotalBinSize( RenderStage renderStage ) const noexcept;
@@ -136,6 +137,9 @@ namespace Divide
         void doCustomPass( Camera* const camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void beginViewBatch( RenderStage stage, PlayerIndex player, GFX::CommandBuffer& destination );
         void finishViewBatch( RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut );
+        /// Lets the stages that depend on this one's recording start now instead of when it ends. Call it from the stage's own
+        /// recording, once everything those stages read is in place.
+        void releaseDependentStages( RenderStage stage );
         void postInit();
 
         private:

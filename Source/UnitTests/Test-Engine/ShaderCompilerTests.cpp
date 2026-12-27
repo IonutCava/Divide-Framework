@@ -1732,7 +1732,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #define unpackNormal(N) vec3(N, 1.f)
             DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS) uniform sampler2D texSceneNormals;
             #define dvd_CameraPosition vec3(0.f, 2.f, 6.f)
-            layout(location = 0) in Vertex { vec4 _vertexW; } VAR;
+            layout(location = 0) in Vertex { vec4 _vertexW; flat uint _viewAttached; } VAR;
             layout(location = 0) out vec2 visibility;
             #include "shadowMapping.frag"
             void main()

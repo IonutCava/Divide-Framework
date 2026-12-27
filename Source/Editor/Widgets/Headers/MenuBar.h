@@ -36,7 +36,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 
-#include <ImGuiMisc/imguifilesystem/imguifilesystem.h>
+struct ImVec4;
 
 namespace Divide
 {
@@ -76,7 +76,7 @@ namespace Divide
         void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
-        void saveAndDrawModalPopup( const SceneEntry& targetScene );
+        void saveAndDrawModalPopup( const SceneEntry* copy = nullptr );
 
     protected:
         bool _isMainMenu = true;
@@ -95,9 +95,6 @@ namespace Divide
         Handle<Texture> _logoIcon = INVALID_HANDLE<Texture>;
         F32 _menuBarClipBottom = 0.f;
         Rect<I32> _titleDragArea{};
-        
-        ImGuiFs::Dialog _sceneOpenDialog;
-        ImGuiFs::Dialog _sceneSaveDialog;
     };
 
     FWD_DECLARE_MANAGED_CLASS(MenuBar);

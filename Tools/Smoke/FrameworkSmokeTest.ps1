@@ -557,16 +557,31 @@ exit $LASTEXITCODE
             {
                 if (-not $tracked.Process.WaitForExit(2000))
                 {
-                    $current = Get-Process -Id $tracked.Process.Id -ErrorAction Stop
-                    if ($current.StartTime.ToUniversalTime() -ne $tracked.Started -or
-                        -not [string]::Equals($current.Path, $tracked.Path, [StringComparison]::OrdinalIgnoreCase))
+                    # The open handle keeps the PID from being reused, so a PID that Get-Process no longer finds is our process closing
+                    $current = Get-Process -Id $tracked.Process.Id -ErrorAction SilentlyContinue
+                    $currentPath = if ($null -ne $current) { $current.Path }
+                    if ($null -ne $current -and
+                        ($current.StartTime.ToUniversalTime() -ne $tracked.Started -or
+                         (-not [string]::IsNullOrEmpty($currentPath) -and
+                          -not [string]::Equals($currentPath, $tracked.Path, [StringComparison]::OrdinalIgnoreCase))))
                     {
                         throw "Process identity changed for PID $($tracked.Process.Id); refusing to stop it."
                     }
-                    Stop-Process -Id $tracked.Process.Id -Force -ErrorAction Stop
-                    if (-not $tracked.Process.WaitForExit(5000))
+                    if ([string]::IsNullOrEmpty($currentPath))
                     {
-                        throw "Owned process $($tracked.Process.Id) did not terminate."
+                        # Windows reports no path for a closing process. Without a path the process is not stopped, only waited for
+                        if (-not $tracked.Process.WaitForExit(30000))
+                        {
+                            throw "Owned process $($tracked.Process.Id) is still closing."
+                        }
+                    }
+                    else
+                    {
+                        Stop-Process -Id $tracked.Process.Id -Force -ErrorAction Stop
+                        if (-not $tracked.Process.WaitForExit(5000))
+                        {
+                            throw "Owned process $($tracked.Process.Id) did not terminate."
+                        }
                     }
                 }
             }
@@ -780,16 +795,27 @@ exit $LASTEXITCODE
         return $true
     }
 
-    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    function Get-CodeModelPath([string] $BuildDirectory)
     {
         $reply = Join-Path $BuildDirectory '.cmake\api\v1\reply'
+        if (-not [IO.Directory]::Exists($reply)) { return $null }
         $index = Get-ChildItem -LiteralPath $reply -Filter 'index-*.json' -File |
                  Sort-Object LastWriteTimeUtc | Select-Object -Last 1
-        if ($null -eq $index) { throw 'CMake did not produce File API metadata.' }
+        if ($null -eq $index) { return $null }
         $indexData = Get-Content -LiteralPath $index.FullName -Raw | ConvertFrom-Json
         $codemodel = @($indexData.objects | Where-Object { $_.kind -eq 'codemodel' } | Select-Object -First 1)
-        if ($codemodel.Count -ne 1) { throw 'CMake codemodel is missing.' }
-        $model = Get-Content -LiteralPath (Join-Path $reply $codemodel[0].jsonFile) -Raw | ConvertFrom-Json
+        if ($codemodel.Count -ne 1) { return $null }
+        $path = Join-Path $reply $codemodel[0].jsonFile
+        if (-not [IO.File]::Exists($path)) { return $null }
+        return $path
+    }
+
+    function Get-TargetMetadata([string] $BuildDirectory, [string] $Name)
+    {
+        $modelPath = Get-CodeModelPath $BuildDirectory
+        if ($null -eq $modelPath) { throw 'CMake codemodel is missing.' }
+        $reply = Split-Path -Parent $modelPath
+        $model = Get-Content -LiteralPath $modelPath -Raw | ConvertFrom-Json
         $config = @($model.configurations | Where-Object { $_.name -eq $Configuration })
         if ($config.Count -ne 1) { throw "CMake $Configuration configuration is missing or ambiguous." }
         $target = @($config[0].targets | Where-Object { $_.name -eq $Name })
@@ -885,7 +911,7 @@ exit $LASTEXITCODE
                                 'Source\Core\RenderSmokeTest.cpp',
                                 'Source\UnitTests\Test-Engine\RenderSmokeTests.cpp',
                                 'Tools\Diagnostics\VulkanRecoveryProbe.cpp', 'Tools\Smoke\FrameworkSmokeTest.ps1',
-                                'Config\Config.xml', 'Config\KeyBindings.xml', 'Config\Editor\Editor.xml', 'Config\Editor\ImGui.ini'))
+                                'Config\Config.xml', 'Config\KeyBindings.xml', 'Config\Editor\Editor.xml'))
         {
             $source = Join-Path $script:Repo $relative
             if ([IO.File]::Exists($source))
@@ -1950,7 +1976,9 @@ exit $LASTEXITCODE
                         break
                     }
                 }
-                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60)
+                # Echoing a large teardown log can outlast the limit after the process has already exited
+                if ($null -eq $failureTime -and $null -ne $captureTime -and ($now - $captureTime).TotalSeconds -ge 60 -and
+                    -not $Owned.Process.HasExited)
                 {
                     $reason = 'shutdown_timeout'
                     $terminate = $true
@@ -2000,13 +2028,23 @@ exit $LASTEXITCODE
         return [PSCustomObject]@{ ExitCode = $exitCode; Reason = $reason; Debugging = [bool]$Debugger; OwnershipVerified = $ownershipVerified }
     }
 
+    # The engine writes its result before the process has ended, so a crash after that shows only here
+    function Test-CleanExit([string] $Attempt, $ProcessResult)
+    {
+        if ($ProcessResult.ExitCode -ne 0) { return $false }
+        if (-not $ProcessResult.Debugging) { return $true }
+        $debugLog = Join-Path $Attempt 'debugger.log'
+        return [IO.File]::Exists($debugLog) -and
+               [IO.File]::ReadAllText($debugLog) -match '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$'
+    }
+
     function Confirm-Result([string] $Attempt, [string] $RunID, $ProcessResult)
     {
         $result = Read-KeyValues (Join-Path $Attempt 'result.txt')
         $progress = Get-Progress $Attempt
         if ([IO.File]::Exists((Join-Path $Attempt 'failure.txt')) -or
             (Get-FailureKind $Attempt '') -eq 'gpu_crash' -or $ProcessResult.Reason -or
-            $ProcessResult.ExitCode -ne 0 -or -not $ProcessResult.OwnershipVerified -or -not $result.ContainsKey('run_id') -or
+            -not (Test-CleanExit $Attempt $ProcessResult) -or -not $ProcessResult.OwnershipVerified -or -not $result.ContainsKey('run_id') -or
             $result['run_id'] -ne $RunID -or $result['status'] -ne 'success' -or
             $result['backend'] -ne $Backend -or -not $progress.GPU -or
             ($Backend -eq 'OpenGL' -and $progress.GPU -ne $ExpectedGPU) -or
@@ -2016,15 +2054,6 @@ exit $LASTEXITCODE
             $progress.Presents -lt $script:TargetPresents -or -not $progress.Capture -or -not $progress.WindowCapture)
         {
             return $false
-        }
-        if ($ProcessResult.Debugging)
-        {
-            $debugLog = Join-Path $Attempt 'debugger.log'
-            if (-not [IO.File]::Exists($debugLog) -or
-                [IO.File]::ReadAllText($debugLog) -notmatch '(?im)^Last event: [^\r\n]*Exit process [^\r\n]*, code (?:0|0x0+)\s*$')
-            {
-                return $false
-            }
         }
         if ($result['capture'] -ne 'scene.png' -or $result['window_capture'] -ne 'editor.png')
         {
@@ -2684,8 +2713,7 @@ exit $LASTEXITCODE
 
     $query = Join-Path $buildDirectory '.cmake\api\v1\query\client-divide-smoke\codemodel-v2'
     [IO.Directory]::CreateDirectory((Split-Path -Parent $query)) | Out-Null
-    $queryCreated = -not [IO.File]::Exists($query)
-    if ($queryCreated) { [IO.File]::WriteAllText($query, '') }
+    if (-not [IO.File]::Exists($query)) { [IO.File]::WriteAllText($query, '') }
 
     $probe = Join-Path $attempt 'VulkanRecoveryProbe.exe'
     $fixture = Join-Path $attempt 'DebuggerFixture.exe'
@@ -2756,7 +2784,7 @@ int main(int argc, char** argv)
     )
     if (-not $PreflightOnly)
     {
-        if ($queryCreated -or -not (Test-InstrumentedConfiguration $buildDirectory))
+        if ($null -eq (Get-CodeModelPath $buildDirectory) -or -not (Test-InstrumentedConfiguration $buildDirectory))
         {
             $buildLines += @(
                 ('cmake --preset ' + $script:ConfigurePreset + ' -DBUILD_TESTING_INTERNAL=ON -DRUN_TESTING_INTERNAL=OFF'),
@@ -3004,12 +3032,26 @@ int main(int argc, char** argv)
         exit 0
     }
 
+    $reset = Record-DisplayReset $attempt $renderer.Started
+    $userResult = Read-KeyValues (Join-Path $attempt 'result.txt')
+    if (-not $reset -and -not $failure.ContainsKey('kind') -and -not $processResult.Reason -and $processResult.OwnershipVerified -and
+        (Test-CleanExit $attempt $processResult) -and $userResult['run_id'] -eq $runID -and
+        $userResult['status'] -eq 'user_closed' -and (Get-FailureKind $attempt '') -ne 'gpu_crash')
+    {
+        Clear-SmokeGpuOwner
+        # The approved diagnostic after a stalled repair loop is spent; the stall stop stays in effect
+        $script:State.phase = if ($approvedStalledNonDevice) { 'stopped_no_progress' } else { 'stopped_by_user' }
+        if ($approvedStalledNonDevice) { $script:State.stalledNonDeviceAttempt = '' }
+        Save-State
+        Write-Timeline "The user closed the $Backend renderer after $($progress.Presents) presents and it shut down cleanly; the attempt is neither a pass nor a failure and needs no recovery."
+        exit 3
+    }
+
     $fallbackKind = if ($failure.ContainsKey('kind')) { $failure['kind'] }
                     elseif ($processResult.Reason) { $processResult.Reason }
                     else { 'unexpected_exit' }
     $kind = Get-FailureKind $attempt $fallbackKind
     $deviceLoss = Test-DeviceFailure $kind
-    $reset = Record-DisplayReset $attempt $renderer.Started
     if ($reset -and -not $deviceLoss)
     {
         $kind = 'driver_reset'

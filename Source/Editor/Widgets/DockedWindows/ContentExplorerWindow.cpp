@@ -78,6 +78,7 @@ namespace Divide {
     ContentExplorerWindow::ContentExplorerWindow(Editor& parent, const Descriptor& descriptor)
         : DockedWindow(parent, descriptor)
     {
+        _geometryIcons.fill( INVALID_HANDLE<Texture> );
     }
 
     ContentExplorerWindow::~ContentExplorerWindow()
@@ -93,7 +94,6 @@ namespace Divide {
         {
             DestroyResource( icon.second );
         }
-        DestroyResource(_previewTexture);
     }
 
     void ContentExplorerWindow::init()
@@ -108,9 +108,17 @@ namespace Divide {
         _currentDirectories[1]._name = Paths::g_xmlDataLocation;
         _currentDirectories[1]._label = _currentDirectories[1]._name.string();
 
-        _fileIcon   = getTextureForPath(Paths::g_iconsPath, "file_icon.png");
-        _soundIcon  = getTextureForPath( Paths::g_iconsPath, "sound_icon.png");
-        _shaderIcon = getTextureForPath( Paths::g_iconsPath, "shader_icon.png");
+        const auto loadIfMissing = [this]( Handle<Texture>& icon, const std::string_view iconName )
+        {
+            if ( Get( icon ) == nullptr )
+            {
+                icon = getTextureForPath( Paths::g_iconsPath, iconName );
+            }
+        };
+
+        loadIfMissing( _fileIcon, "file_icon.png" );
+        loadIfMissing( _soundIcon, "sound_icon.png" );
+        loadIfMissing( _shaderIcon, "shader_icon.png" );
 
         _geometryIconNames[to_base(GeometryFormat::_3DS)]     = "3ds_icon.png";
         _geometryIconNames[to_base(GeometryFormat::ASE)]      = "ase_icon.png";
@@ -127,7 +135,7 @@ namespace Divide {
 
         for (U8 i = 0u; i < to_U8(GeometryFormat::COUNT) + 1u; ++i)
         {
-            _geometryIcons[i] = getTextureForPath(Paths::g_iconsPath, _geometryIconNames[i]);
+            loadIfMissing( _geometryIcons[i], _geometryIconNames[i] );
         }
     }
 
@@ -234,16 +242,9 @@ namespace Divide {
         const auto openFileInEditor = [&](const ResourcePath& path, const File& file) {
             const ResourcePath& textEditor = Attorney::EditorGeneralWidget::externalTextEditorPath(_parent);
 
-            if (textEditor.empty())
+            if (openFile(textEditor.string(), path, file._path.string()) != FileError::NONE)
             {
-                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: No text editor specified!", Time::SecondsToMilliseconds<F32>(3), true);
-            }
-            else
-            {
-                if (openFile(textEditor.string(), path, file._path.string()) != FileError::NONE)
-                {
-                    Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>(3), true);
-                }
+                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>(3), true);
             }
         };
 
@@ -316,7 +317,6 @@ namespace Divide {
                     
                         if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(tex)->resourceName(), imageButtonIndex++).c_str(), to_TexID(tex), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
                         {
-                            DestroyResource( _previewTexture );
                             _previewTexture = tex;
                             previewTexture = true;
                         }
@@ -405,10 +405,10 @@ namespace Divide {
                     pathString = file._path.string();
                     if (!hasTooltip && ImGui::IsItemHovered())
                     {
-                        ImGui::SetTooltip( pathString.c_str() );
+                        ImGui::SetTooltip( "%s", pathString.c_str() );
                     }
 
-                    ImGui::Text( pathString.c_str() );
+                    ImGui::TextUnformatted( pathString.c_str() );
 
                     ImGui::PopID();
                     ImGui::NextColumn();

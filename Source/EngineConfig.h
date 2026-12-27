@@ -93,6 +93,10 @@ namespace Profile
 {
     /// How many profiling timers are we allowed to use in our applications. We allocate them upfront, so a max limit is needed
     constexpr unsigned short MAX_PROFILE_TIMERS = 1 << 10;
+    /// Frames the main thread timing summaries cover
+    constexpr U32 MAIN_THREAD_HISTORY_FRAMES = 256u;
+    /// Frames whose input time is remembered until their GPU timestamps are read. Must exceed the frames that takes on every render API.
+    constexpr U32 INPUT_AGE_TRACKED_FRAMES = 8u;
 } // namespace Profile
 
 namespace Vulkan
@@ -125,6 +129,8 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Extra space for pipelines that other threads add while the cache is being read. AMD drivers return nothing at all when the data does not fit
+    constexpr size_t PIPELINE_CACHE_READ_HEADROOM_BYTES = 4u * 1024u * 1024u;
     /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
     /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
     constexpr bool TRANSFER_QUEUE_UPLOADS = true;
@@ -302,6 +308,7 @@ namespace Decals
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
     constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    constexpr U8 VEGETATION_LAYER_MASK = 2u; // trunks and rocks, unless their material sets one
     /// Layer width and height of the colour, normal and surface arrays. Every source image is resized to its array's size.
     constexpr U16 COLOUR_ARRAY_SIZE = 1024u;
     constexpr U16 NORMAL_ARRAY_SIZE = 1024u;
@@ -331,7 +338,7 @@ namespace TextureCache
     /// Bump when cached texture data changes encoding or must be regenerated
     constexpr U32 VERSION = 5u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
-    constexpr U32 PROFILE_VERSION = 2u;
+    constexpr U32 PROFILE_VERSION = 3u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
@@ -369,6 +376,8 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
+    constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
 
 namespace Animation
@@ -393,6 +402,7 @@ namespace Water
     constexpr F32 REFRACTION_CLIP_MARGIN = 0.5f;
     /// Upper bound of the editor slider for the foam band, in metres of water below the surface
     constexpr F32 MAX_FOAM_WIDTH = 5.f;
+    constexpr F32 MAX_WAVE_HEIGHT_SCALE = 3.f; ///< Upper bound of the editor slider for the wave height
     /// Workgroup width and height of waterFoamEdge.glsl
     constexpr U32 FOAM_EDGE_GROUP_SIZE = 8u;
 } // namespace Water
@@ -405,6 +415,18 @@ namespace Window
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
 
+namespace Editor
+{
+    constexpr F32 GRID_AXIS_WIDTH = 2.f; ///< In pixels, on each side of the line
+    constexpr F32 GRID_MIN_AXIS_WIDTH = 0.5f;
+    constexpr F32 GRID_MAX_AXIS_WIDTH = 10.f;
+    constexpr F32 GRID_SCALE = 1.f; ///< Lines per metre
+    constexpr F32 GRID_MIN_LINE_SPACING = 0.1f;
+    constexpr F32 GRID_MAX_LINE_SPACING = 10.f;
+    constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
+    constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
+    constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+} // namespace Editor
 
 namespace Camera
 {
@@ -571,6 +593,11 @@ constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
 constexpr size_t TASK_BODY_INLINE_BYTES = 64u;
 constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
 
+/// How long a task pool worker sleeps without work before it wakes to reset its frame arena and check the worker limit
+constexpr U32 TASK_WORKER_IDLE_WAIT_MS = 100u;
+/// How many times a worker checks for new work before it sleeps
+constexpr I32 TASK_WORKER_SPIN_COUNT = 1000;
+
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 
@@ -692,8 +719,8 @@ namespace Lighting {
         { ._fromDistance = 90.f, ._minExtent = 75.f,   ._drawsMarkedCasters = false },
     };
 
-    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
-    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
+    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra. Higher occluders soften no further
+    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 8.f;
     /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
@@ -800,8 +827,15 @@ namespace Audio {
 } // namespace Audio
 
 namespace DayNight {
+    constexpr F32 AMBIENT_FADE_START_DEGREES = 10.f; ///< Below this altitude of the sun the flat ambient light fades
+
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
+    constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
+    constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below
+    constexpr F32 SKY_LIGHT_LOW_SUN_MIN_DEGREES = -12.f;
+    constexpr F32 SKY_LIGHT_LOW_SUN_MAX_DEGREES = 10.f;
 
     /// Sun calendar date used when a scene's `<dayNight><timeOfDay>` omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;

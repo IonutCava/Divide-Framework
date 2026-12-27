@@ -50,6 +50,8 @@ namespace Divide {
             /// The write of the last collected node files ended. See XML::SaveSnapshot::_writtenNodes. Every other node keeps its
             /// edits in the saved scene state
             void onSceneFileWriteEnd(std::span<const XML::WrittenNode> writtenNodes);
+            /// Whether a node has a transform edit that its file doesn't have
+            [[nodiscard]] bool hasTransformEdits();
 
             [[nodiscard]] bool saveCache(const SceneGraphNode* sgn, ByteBuffer& outputBuffer) const;
             [[nodiscard]] bool loadCache(SceneGraphNode* sgn, ByteBuffer& inputBuffer) const;
