@@ -1229,6 +1229,12 @@ namespace Divide
     {
         DIVIDE_ASSERT(state != running());
 
+        if ( state && !_context.gfx().canRender() )
+        {
+            Console::printfn( LOCALE_STR( "EDITOR_CLOSED_WITHOUT_RENDERING" ) );
+            return;
+        }
+
         auto& sMgr = _context.kernel().projectManager();
         Scene* activeScene = sMgr->activeProject()->getActiveScene();
 
