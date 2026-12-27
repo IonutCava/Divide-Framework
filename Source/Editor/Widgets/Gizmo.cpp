@@ -20,14 +20,15 @@ namespace Divide
     {
         constexpr U8 g_maxSelectedNodes = 12;
         using TransformCache = std::array<TransformValues, g_maxSelectedNodes + 1>;
+        using AuthoredCache = std::array<AuthoredTransform, g_maxSelectedNodes + 1>;
         // GUIDs, resolved on replay, so an entry outliving its node (a Reset removes tool spawns) skips it
         using NodeCache = std::array<I64, g_maxSelectedNodes + 1>;
     }
 
     struct GizmoUndoState
     {
+        AuthoredCache  _authored;
         TransformCache _values;
-        TransformCache _defaults;
         NodeCache      _nodes;
         NodeCache      _parents;
         U32            _simulationRun{ 0u };
@@ -280,7 +281,7 @@ namespace Divide
             g_undoState._nodes.fill( -1 );
             g_undoState._parents.fill( -1 );
             g_undoState._values.back()   = node._initialValues;
-            g_undoState._defaults.back() = Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
+            g_undoState._authored.back() = Attorney::EditorGizmo::GetAuthoredTransform( _parent, sgn );
             g_undoState._nodes.back()    = sgn.getGUID();
             g_undoState._parents.back()  = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
             g_undoState._simulationRun   = Attorney::EditorGizmo::SimulationRun( _parent );
@@ -296,7 +297,7 @@ namespace Divide
 
         // Pending values: the write above is not resolved until the next transform update
         g_undoState._values.back()   = Attorney::TransformComponentGizmo::PendingLocalValues( *node.tComp );
-        g_undoState._defaults.back() = Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
+        g_undoState._authored.back() = Attorney::EditorGizmo::GetAuthoredTransform( _parent, sgn );
         _wasUsed = true;
 
         g_undoState._simulationRun = Attorney::EditorGizmo::SimulationRun( _parent );
@@ -328,9 +329,9 @@ namespace Divide
 
             // Only the operation's parts: the others may have changed since (a Stop restores them, for example)
             TransformValues values = Attorney::TransformComponentGizmo::PendingLocalValues( *tComp );
-            CopyTransformParts( values, fromDefaults ? data._defaults[i] : data._values[i], changedParts );
+            CopyTransformParts( values, fromDefaults ? data._authored[i]._default : data._values[i], changedParts );
             tComp->setTransform( values );
-            Attorney::EditorGizmo::OnNodeTransformRestored( _parent, *node, changedParts, data._defaults[i] );
+            Attorney::EditorGizmo::OnNodeTransformRestored( _parent, *node, changedParts, data._authored[i] );
         }
     }
 
@@ -346,12 +347,11 @@ namespace Divide
             U32 selectionCounter = 0u;
             for ( const SelectedNode& node : _selectedNodes )
             {
-                const SceneGraphNode& sgn             = *node.tComp->parentSGN();
-                g_undoState._values[selectionCounter] = node._initialValues;
-                g_undoState._defaults[selectionCounter] =
-                    Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
-                g_undoState._nodes[selectionCounter]   = sgn.getGUID();
-                g_undoState._parents[selectionCounter] = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
+                const SceneGraphNode& sgn               = *node.tComp->parentSGN();
+                g_undoState._values[selectionCounter]   = node._initialValues;
+                g_undoState._authored[selectionCounter] = Attorney::EditorGizmo::GetAuthoredTransform( _parent, sgn );
+                g_undoState._nodes[selectionCounter]    = sgn.getGUID();
+                g_undoState._parents[selectionCounter]  = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
                 if ( ++selectionCounter == g_maxSelectedNodes )
                 {
                     break;
@@ -373,8 +373,8 @@ namespace Divide
 
             g_undoState._values[selectionCounter] =
                 Attorney::TransformComponentGizmo::PendingLocalValues( *node.tComp );
-            g_undoState._defaults[selectionCounter] =
-                Attorney::EditorGizmo::SimulationDefaultTransform( _parent, *node.tComp->parentSGN() );
+            g_undoState._authored[selectionCounter] =
+                Attorney::EditorGizmo::GetAuthoredTransform( _parent, *node.tComp->parentSGN() );
             if ( ++selectionCounter == g_maxSelectedNodes )
             {
                 break;
