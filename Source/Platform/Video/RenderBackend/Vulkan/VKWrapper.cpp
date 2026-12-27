@@ -390,6 +390,7 @@ namespace Divide
         {
             VKDescriptorSlotStates _slots{};
             VkDescriptorSet _set{ VK_NULL_HANDLE };
+            VkDescriptorSetLayout _layout{ VK_NULL_HANDLE };
             bool _pendingUpdate{ true };
         };
 
@@ -421,6 +422,63 @@ namespace Divide
         {
             s_sharedDescriptorSets = {};
             ResetBoundDescriptorState();
+        }
+
+        void InPlaceRegionBarrier( const VkCommandBuffer cmdBuffer, const VkPipelineStageFlags2 srcStages, const VkPipelineStageFlags2 dstStages ) noexcept
+        {
+            VkMemoryBarrier2 barrier = vk::memoryBarrier2();
+            barrier.srcStageMask  = srcStages;
+            barrier.srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT;
+            barrier.dstStageMask  = dstStages;
+            barrier.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+            VkDependencyInfo dependencyInfo = vk::dependencyInfo();
+            dependencyInfo.memoryBarrierCount = 1u;
+            dependencyInfo.pMemoryBarriers    = &barrier;
+            VK_PROFILE( vkCmdPipelineBarrier2, cmdBuffer, &dependencyInfo );
+        }
+
+        // Compute queues reject graphics stages and accesses. The semaphore at the join covers graphics work.
+        void ClampBarriersToComputeQueue( const std::span<VkBufferMemoryBarrier2> barriersInOut ) noexcept
+        {
+            constexpr VkPipelineStageFlags2 COMPUTE_QUEUE_STAGES = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT |
+                                                                   VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT |
+                                                                   VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
+                                                                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                                                                   VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT |
+                                                                   VK_PIPELINE_STAGE_2_HOST_BIT |
+                                                                   VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
+            const auto clamp = []( VkPipelineStageFlags2& stagesInOut, VkAccessFlags2& accessInOut )
+            {
+                const bool hadStages = stagesInOut != VK_PIPELINE_STAGE_2_NONE;
+                stagesInOut &= COMPUTE_QUEUE_STAGES;
+                if ( hadStages && stagesInOut == VK_PIPELINE_STAGE_2_NONE )
+                {
+                    stagesInOut = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+                }
+                constexpr VkAccessFlags2 COMPUTE_QUEUE_ACCESS = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT |
+                                                                VK_ACCESS_2_UNIFORM_READ_BIT |
+                                                                VK_ACCESS_2_SHADER_READ_BIT |
+                                                                VK_ACCESS_2_SHADER_WRITE_BIT |
+                                                                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                                                                VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                                                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+                                                                VK_ACCESS_2_TRANSFER_READ_BIT |
+                                                                VK_ACCESS_2_TRANSFER_WRITE_BIT |
+                                                                VK_ACCESS_2_HOST_READ_BIT |
+                                                                VK_ACCESS_2_HOST_WRITE_BIT |
+                                                                VK_ACCESS_2_MEMORY_READ_BIT |
+                                                                VK_ACCESS_2_MEMORY_WRITE_BIT;
+                accessInOut &= COMPUTE_QUEUE_ACCESS;
+                if ( ( stagesInOut & VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT ) == 0u )
+                {
+                    accessInOut &= ~VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT;
+                }
+            };
+            for ( VkBufferMemoryBarrier2& barrier : barriersInOut )
+            {
+                clamp( barrier.srcStageMask, barrier.srcAccessMask );
+                clamp( barrier.dstStageMask, barrier.dstAccessMask );
+            }
         }
     }
 
@@ -1227,6 +1285,11 @@ namespace Divide
 
     VkCommandBuffer VK_API::GetCurrentCommandBuffer() noexcept
     {
+        if ( s_stateTracker._computeRegion != VK_NULL_HANDLE )
+        {
+            return s_stateTracker._computeRegion;
+        }
+
         if (FrameData* frameData = nullptr;
             s_stateTracker._activeWindow != nullptr &&
             s_stateTracker._activeWindow->_swapChain->getFrameData(frameData))
@@ -2021,6 +2084,8 @@ namespace Divide
         {
             return ErrorCode::VK_NO_PRESENT_QUEUE;
         }
+        // The GPU profiler writes graphics queue timestamps into every command buffer.
+        _device->usesAsyncCompute( !USE_OPTICK && config.debug.renderer.enableAsyncCompute && _device->hasSeparateQueue( QueueType::COMPUTE ) );
 
         // Only the GPU profiler uses these; its macro compiles away without it.
         [[maybe_unused]] VKQueue graphicsQueue = _device->getQueue( QueueType::GRAPHICS );
@@ -2853,7 +2918,12 @@ namespace Divide
         const auto& setUsageData = program->setUsage();
         const auto& sharedBindingData = ShaderProgram::GetBindingSetData();
 
-        if ( s_boundDescriptorCmdBuffer != cmdBuffer )
+        static_assert( MAX_BINDINGS_PER_DESCRIPTOR_SET <= 32u );
+        const auto usesSlot = [&pipeline]( const DescriptorSetUsage usage, const U8 slot ) noexcept
+        {
+            return usage != DescriptorSetUsage::PER_PASS || ( pipeline._perPassBindingMask & ( 1u << slot ) ) != 0u;
+        };
+        if ( s_boundDescriptorCmdBuffer != cmdBuffer || s_sharedDescriptorSets[to_base( DescriptorSetUsage::PER_PASS )]._layout != pipeline._perPassLayout )
         {
             ResetBoundDescriptorState();
             s_boundDescriptorCmdBuffer = cmdBuffer;
@@ -3189,6 +3259,12 @@ namespace Divide
             }
 
             SharedDescriptorSetCache& cache = s_sharedDescriptorSets[usageIdx];
+            const VkDescriptorSetLayout layout = entry._usage == DescriptorSetUsage::PER_PASS ? pipeline._perPassLayout : _descriptorSetLayouts[usageIdx];
+            if ( cache._layout != layout )
+            {
+                cache = {};
+                cache._layout = layout;
+            }
             cache._pendingUpdate = cache._pendingUpdate || entry._isDirty;
 
             // Keep the pending flag if the current program doesn't use this set. We'll process it when a program needs it.
@@ -3205,6 +3281,10 @@ namespace Divide
             for ( U8 i = 0u; i < entry._set->_bindingCount; ++i )
             {
                 const DescriptorSetBinding& srcBinding = entry._set->_bindings[i];
+                if ( !usesSlot( entry._usage, srcBinding._slot ) )
+                {
+                    continue;
+                }
                 const DescriptorSetBindingType layoutBindingType = getLayoutBindingType( entry._usage, srcBinding._slot );
 
                 if ( layoutBindingType == DescriptorSetBindingType::COUNT || layoutBindingType == DescriptorSetBindingType::INDIRECT_BUFFER )
@@ -3253,7 +3333,7 @@ namespace Divide
             }
             DescriptorBuilder builder = DescriptorBuilder::Begin( _descriptorLayoutCache.get(), &allocator._handle );
             VkDescriptorSet newSet = VK_NULL_HANDLE;
-            if ( !builder.buildSetFromLayout( newSet, _descriptorSetLayouts[usageIdx], _device->getVKDevice() ) )
+            if ( !builder.buildSetFromLayout( newSet, layout, _device->getVKDevice() ) )
             {
                 cache._pendingUpdate = true;
                 return false;
@@ -3344,7 +3424,10 @@ namespace Divide
                         runSets[runCount++] = cache._set;
                         for ( const DynamicBinding& binding : dynamicBindings )
                         {
-                            runOffsets.push_back( binding._offset );
+                            if ( usesSlot( usage, binding._slot ) )
+                            {
+                                runOffsets.push_back( binding._offset );
+                            }
                         }
                     }
                 }
@@ -3954,12 +4037,25 @@ namespace Divide
             compiledPipeline._program->dynamicBindings(dynamicBindings);
             compiledPipeline._program->descriptorSetLayout( perDrawLayout );
 
-            // Shared sets come from the global layouts. Only PER_DRAW is per-program, so build the array locally instead of mutating shared state.
+            // Restrict the pass layout to resources declared by the pipeline.
             std::array<VkDescriptorSetLayout, to_base( DescriptorSetUsage::COUNT )> setLayouts = _descriptorSetLayouts;
             setLayouts[to_base( DescriptorSetUsage::PER_DRAW )] = perDrawLayout;
             
-            // Sets are ordered by update frequency (PER_FRAME = 0 ... PER_DRAW = last). Shared sets always use their real layouts
-            // (even if unused by this program) so that every pipeline layout is compatible for them and bound sets survive pipeline changes.
+            constexpr U8 pass = to_base( DescriptorSetUsage::PER_PASS );
+            compiledPipeline._perPassBindingMask = pipelineDescriptor._perPassBindingMask;
+            if ( pipelineDescriptor._perPassBindingMask != U32_MAX )
+            {
+                auto bindings = ShaderProgram::GetBindingSetData()[pass];
+                for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+                {
+                    if ( ( pipelineDescriptor._perPassBindingMask & ( 1u << slot ) ) == 0u )
+                    {
+                        bindings[slot]._type = DescriptorSetBindingType::COUNT;
+                    }
+                }
+                setLayouts[pass] = createLayoutFromBindings( DescriptorSetUsage::PER_PASS, bindings, dynamicBindings );
+            }
+            compiledPipeline._perPassLayout = setLayouts[pass];
             pipeline_layout_info.pSetLayouts = setLayouts.data();
             pipeline_layout_info.setLayoutCount = to_base( DescriptorSetUsage::COUNT );
 
@@ -4075,7 +4171,10 @@ namespace Divide
             stateTracker._pushConstantsValid = false;
         }
 
-        bindDynamicState( pipeline.descriptor()._stateBlock, cmdBuffer );
+        if ( compiledPipeline._bindPoint == VK_PIPELINE_BIND_POINT_GRAPHICS )
+        {
+            bindDynamicState( pipeline.descriptor()._stateBlock, cmdBuffer );
+        }
 
         return compiledPipeline._program->validatePreBind(_context.context().config(), false);
     }
@@ -4243,11 +4342,28 @@ namespace Divide
     {
         bool drawSubmitted = false;
         VkCommandBuffer cmdBuffer = GetCurrentCommandBuffer();
+        auto& stateTracker = GetStateTracker();
+        // Joining closes the graphics command buffer, so it cannot be inside a GPU event on that buffer.
+        if ( cmd->type() == GFX::CommandType::WAIT_ASYNC_COMPUTE )
+        {
+            PROFILE_SCOPE( "WAIT_ASYNC_COMPUTE", Profiler::Category::Graphics );
+            DIVIDE_ASSERT( stateTracker._computeRegion == VK_NULL_HANDLE, "Async compute region is still open" );
+            VKSwapChain* const swapChain = stateTracker._activeWindow != nullptr
+                                           ? stateTracker._activeWindow->_swapChain.get()
+                                           : nullptr;
+            if ( swapChain != nullptr && swapChain->joinAsyncCompute() )
+            {
+                // The graphics stream continues in a fresh command buffer: nothing recorded so far is bound there.
+                stateTracker._activeWindow->_activeState = {};
+                stateTracker._activeWindow->_bufferBindings.reset();
+                switchCommandBuffer( GetCurrentCommandBuffer() );
+            }
+            return false;
+        }
         PROFILE_VK_EVENT_AUTO_AND_CONTEXT(cmdBuffer);
 
-        auto& stateTracker = GetStateTracker();
-
-        if ( GFXDevice::IsSubmitCommand( cmd->type() ) )
+        // Staging copies belong to the graphics stream. Region inputs must not depend on them (they are ready at frame start).
+        if ( GFXDevice::IsSubmitCommand( cmd->type() ) && stateTracker._computeRegion == VK_NULL_HANDLE )
         {
             FlushBufferTransferRequests( cmdBuffer );
         }
@@ -4769,6 +4885,10 @@ namespace Divide
 
                     if ( bufferBarrierCount == MAX_BUFFER_BARRIERS_PER_CMD )
                     {
+                        if ( stateTracker._computeRegion != VK_NULL_HANDLE )
+                        {
+                            ClampBarriersToComputeQueue( { bufferBarriers.data(), bufferBarrierCount } );
+                        }
                         // Too many buffer barriers. Flushing ...
                         VkDependencyInfo dependencyInfo = vk::dependencyInfo();
                         dependencyInfo.bufferMemoryBarrierCount = bufferBarrierCount;
@@ -4976,6 +5096,12 @@ namespace Divide
 
                 if ( imageBarrierCount > 0u || bufferBarrierCount > 0u)
                 {
+                    if ( stateTracker._computeRegion != VK_NULL_HANDLE )
+                    {
+                        DIVIDE_ASSERT( imageBarrierCount == 0u,
+                                       "Async compute regions do not support image layout changes" );
+                        ClampBarriersToComputeQueue( { bufferBarriers.data(), bufferBarrierCount } );
+                    }
                     VkDependencyInfo dependencyInfo = vk::dependencyInfo();
                     dependencyInfo.imageMemoryBarrierCount = imageBarrierCount;
                     dependencyInfo.pImageMemoryBarriers = imageBarriers.data();
@@ -4986,6 +5112,49 @@ namespace Divide
                 }
             } break;
 
+            case GFX::CommandType::REGION_TIMESTAMP:
+            {
+                const GFX::RegionTimestampCommand* crtCmd = cmd->As<GFX::RegionTimestampCommand>();
+                if ( stateTracker._activeWindow != nullptr && stateTracker._activeWindow->_swapChain != nullptr )
+                {
+                    stateTracker._activeWindow->_swapChain->writeRegionTimestamp( cmdBuffer, crtCmd->_point, crtCmd->_tag );
+                }
+            } break;
+            case GFX::CommandType::BEGIN_ASYNC_COMPUTE:
+            {
+                PROFILE_SCOPE( "BEGIN_ASYNC_COMPUTE", Profiler::Category::Graphics );
+                DIVIDE_ASSERT( stateTracker._computeRegion == VK_NULL_HANDLE, "Async compute regions do not nest" );
+                VKSwapChain* const swapChain = stateTracker._activeWindow != nullptr
+                                               ? stateTracker._activeWindow->_swapChain.get()
+                                               : nullptr;
+                const VkCommandBuffer computeCmd = swapChain != nullptr ? swapChain->beginAsyncCompute() : VK_NULL_HANDLE;
+                if ( computeCmd != VK_NULL_HANDLE )
+                {
+                    stateTracker._computeRegion = computeCmd;
+                    switchCommandBuffer( computeCmd );
+                    PushDebugMessage( _context.context().config(),
+                                      computeCmd,
+                                      cmd->As<GFX::BeginAsyncComputeCommand>()->_scopeName.c_str() );
+                }
+                else
+                {
+                    InPlaceRegionBarrier( cmdBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT );
+                }
+            } break;
+            case GFX::CommandType::END_ASYNC_COMPUTE:
+            {
+                PROFILE_SCOPE( "END_ASYNC_COMPUTE", Profiler::Category::Graphics );
+                if ( stateTracker._computeRegion != VK_NULL_HANDLE )
+                {
+                    PopDebugMessage( _context.context().config(), stateTracker._computeRegion );
+                    stateTracker._computeRegion = VK_NULL_HANDLE;
+                    switchCommandBuffer( GetCurrentCommandBuffer() );
+                }
+                else
+                {
+                    InPlaceRegionBarrier( cmdBuffer, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT );
+                }
+            } break;
             case GFX::CommandType::SET_VIEWPORT:
             case GFX::CommandType::PUSH_VIEWPORT:
             case GFX::CommandType::POP_VIEWPORT:
@@ -5047,6 +5216,24 @@ namespace Divide
         GetStateTracker()._activeRenderTargetDimensions = s_stateTracker._activeWindow->_window->getDrawableSize();
     }
 
+    void VK_API::switchCommandBuffer( const VkCommandBuffer cmdBuffer )
+    {
+        VKStateTracker& stateTracker = GetStateTracker();
+        stateTracker._pushConstantsValid = false;
+        ResetBoundDescriptorState();
+        stateTracker._boundRenderingSignature = {}; // The next render pass binds its pipeline again
+        if ( stateTracker._logicalPipeline != nullptr && cmdBuffer != VK_NULL_HANDLE &&
+             stateTracker._pipeline._bindPoint == VK_PIPELINE_BIND_POINT_COMPUTE )
+        {
+            const Pipeline* const pipeline = stateTracker._logicalPipeline;
+            if ( bindPipeline( *pipeline, cmdBuffer ) == ShaderResult::Failed )
+            {
+                stateTracker._pipeline        = {};
+                stateTracker._logicalPipeline = nullptr;
+            }
+        }
+    }
+
     void VK_API::writePassTimestamp( const U32 index )
     {
         VKPerWindowState* activeWindow = GetStateTracker()._activeWindow;
@@ -5064,6 +5251,12 @@ namespace Divide
             return activeWindow->_swapChain->readPassTimestamps( outMS, frameNumberOut );
         }
         return 0u;
+    }
+
+    bool VK_API::readRegionTiming( RegionTiming& timingOut )
+    {
+        const auto it = _perWindowState.find( _context.context().mainWindow().getGUID() );
+        return it != _perWindowState.end() && it->second._swapChain != nullptr && it->second._swapChain->readRegionTiming( timingOut );
     }
 
     bool VK_API::setViewportInternal( const Rect<I32>& newViewport ) noexcept

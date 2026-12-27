@@ -49,6 +49,7 @@ struct PipelineDescriptor
     AttributeMap _vertexFormat;
     U8   _multiSampleCount{ 0u };
     bool _alphaToCoverage{false};
+    U32 _perPassBindingMask{ U32_MAX }; ///< One bit per PerPassSlot the shaders use. Compute work on another queue may only bind buffers shared with it
 };
 
 size_t GetHash( const PipelineDescriptor& descriptor );

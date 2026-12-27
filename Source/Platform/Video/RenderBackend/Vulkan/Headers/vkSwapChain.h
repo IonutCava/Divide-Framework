@@ -34,6 +34,8 @@
 #define DVD_VK_SWAP_CHAIN_H_
 
 #include "vkResources.h"
+#include "Platform/Video/Headers/CommandTypes.h"
+#include "Platform/Video/Headers/RenderAPIWrapper.h"
 
 namespace Divide {
     class DisplayWindow;
@@ -47,6 +49,13 @@ namespace Divide {
         U8 _tag{U8_MAX};
     };
 
+    enum class AsyncComputeState : U8
+    {
+        IDLE,
+        RECORDING,
+        JOINED
+    };
+
     struct FrameData
     {
         VkSemaphore _presentSemaphore{VK_NULL_HANDLE};
@@ -56,8 +65,16 @@ namespace Divide {
         VkQueryPool _timestampPool{ VK_NULL_HANDLE };
         U32 _passTimestampCount{ 0u };
         U64 _passTimestampFrame{ 0u };
+        U32 _regionTag{ 0u };
+        U8 _regionPoints{ 0u }; ///< Written since the last reset
         // A failed reset or submission can leave the fence unsignaled indefinitely.
         VkResult _frameError{ VK_SUCCESS };
+        VkCommandBuffer _computeCommandBuffer{ VK_NULL_HANDLE };
+        VkCommandBuffer _spareCommandBuffer{ VK_NULL_HANDLE };   ///< Takes over from _commandBuffer at the join
+        VkCommandBuffer _preJoinCommandBuffer{ VK_NULL_HANDLE }; ///< Graphics work that may run next to the compute work
+        VkQueryPool _computeTimestampPool{ VK_NULL_HANDLE };
+        AsyncComputeState _asyncState{ AsyncComputeState::IDLE };
+        bool _regionOnCompute{ false };
         bool _submissionPending{ false };
         bool _timestampsPending{ false };
     };
@@ -228,6 +245,10 @@ namespace Divide {
         void writePassTimestamp( U32 index ) noexcept;
         /// Pass timestamps resolved when the current slot was last waited on (ms relative to the first pass timestamp).
         [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) const noexcept;
+        /// Ignored unless it follows the frame's previous point
+        void writeRegionTimestamp( VkCommandBuffer cmdBuffer, GFX::RegionPoint point, U32 tag ) noexcept;
+        /// The oldest timing not returned yet
+        [[nodiscard]] bool readRegionTiming( RegionTiming& timingOut ) noexcept;
 
         [[nodiscard]] static constexpr F32 TimestampDeltaMS( const U64 begin, const U64 end, const U32 validBits, const F32 periodNS ) noexcept
         {
@@ -243,9 +264,16 @@ namespace Divide {
         PROPERTY_R_IW(VkExtent2D, surfaceExtent);
         /// GPU execution time of the most recently completed frame command buffer (0 if timestamps are unsupported)
         PROPERTY_R_IW(F32, lastGPUTimeMS, 0.f);
-        
+
+        /// The compute queue's command buffer, or null if the region has to record in line. A frame joins only once.
+        [[nodiscard]] VkCommandBuffer beginAsyncCompute() noexcept;
+        /// Continues the graphics stream in another command buffer, which waits for the compute work. False if there is none.
+        [[nodiscard]] bool joinAsyncCompute() noexcept;
+
     private:
         void readFrameTimestamps( FrameData& frame ) noexcept;
+        void readRegionTimestamps( const FrameData& frame ) noexcept;
+        [[nodiscard]] VkResult submitFrame( const VKSubmitSempahore::Container& semaphores, VkSemaphore renderSemaphore, bool joinedLate ) noexcept;
 
     private:
         VK_API& _context;
@@ -270,6 +298,19 @@ namespace Divide {
         U32 _lastPassTimestampCount{ 0u };
         U64 _lastPassTimestampFrame{ 0u };
         std::array<F32, GPU_PASS_TIMESTAMP_CAPACITY> _lastPassTimestampsMS{};
+
+        static constexpr U32 REGION_POINTS = to_base( GFX::RegionPoint::COUNT );
+        static constexpr U32 REGION_QUERY = 2u + GPU_PASS_TIMESTAMP_CAPACITY; ///< After the frame's and the passes' queries
+        static constexpr U32 TIMESTAMP_QUERIES = REGION_QUERY + REGION_POINTS;
+        std::array<RegionTiming, Config::MAX_FRAMES_IN_FLIGHT + 1u> _regionTimings{};
+        U32 _regionTimingWrites{ 0u };
+        U32 _regionTimingReads{ 0u };
+
+        VkSemaphore _graphicsTimeline{ VK_NULL_HANDLE }; ///< Null without async compute
+        VkSemaphore _computeTimeline{ VK_NULL_HANDLE };
+        U64 _graphicsTimelineValue{ 0u };
+        U64 _computeTimelineValue{ 0u };
+        U32 _computeTimestampValidBits{ 0u };
     };
 
     FWD_DECLARE_MANAGED_CLASS(VKSwapChain);

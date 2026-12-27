@@ -45,6 +45,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
 - [0059 · Render thread](0059-render-thread.md)
+- [0076 · Compute regions beside the graphics queue](0076-async-compute-regions.md)
 
 ## Recording a decision
 

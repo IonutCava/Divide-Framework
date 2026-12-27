@@ -82,6 +82,15 @@ struct BufferReadbackRequest
     eastl::fixed_function<32, void( bool )> _completion;
 };
 
+/// GPU time of a region marked by RegionTimestampCommand and of its inner part
+struct RegionTiming
+{
+    F32 _outerMS{ 0.f };
+    F32 _innerMS{ 0.f };
+    U32 _tag{ 0u };
+    bool _overlapped{ false }; ///< Ran beside graphics work, which makes both times too long
+};
+
 struct VideoModes {
     // Video resolution
     I32 Width, Height;
@@ -311,6 +320,9 @@ protected:
     /// Copies the most recent resolved set of pass timestamps, in milliseconds relative to the first one, and the frame number they were written in.
     /// Call before any writePassTimestamp() in the frame. Returns the number of timestamps copied (0 if unavailable).
     [[nodiscard]] virtual U32 readPassTimestamps( [[maybe_unused]] std::span<F32> outMS, [[maybe_unused]] U64& frameNumberOut ) { return 0u; }
+
+    /// The oldest finished region of the main window that was not returned yet. Never waits.
+    [[nodiscard]] virtual bool readRegionTiming( [[maybe_unused]] RegionTiming& timingOut ) { return false; }
 
     virtual bool setViewportInternal(const Rect<I32>& newViewport) = 0;
     virtual bool setScissorInternal(const Rect<I32>& newScissor) = 0;

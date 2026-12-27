@@ -833,6 +833,17 @@ namespace Divide
             _passTimestampCounts.fill( 0u );
             _passTimestampQueriesCreated = false;
         }
+        if ( _regionQueriesCreated )
+        {
+            for ( RegionQueries& queries : _regionQueries )
+            {
+                gl46core::glDeleteQueries( to_I32( queries._points.size() ), queries._points.data() );
+            }
+            _regionQueries.fill( {} );
+            _regionWrites = _regionReads = 0u;
+            _regionFrame = U64_MAX;
+            _regionQueriesCreated = false;
+        }
         if ( s_hardwareQueryPool != nullptr )
         {
             s_hardwareQueryPool->destroy();
@@ -1789,6 +1800,21 @@ namespace Divide
 
                 PopDebugMessage( _context.context().config() );
             } break;
+            // There is only one queue, so async compute regions run where they were recorded.
+            case GFX::CommandType::BEGIN_ASYNC_COMPUTE:
+            {
+                PushDebugMessage( _context.context().config(), cmd->As<GFX::BeginAsyncComputeCommand>()->_scopeName.c_str() );
+            } break;
+            case GFX::CommandType::END_ASYNC_COMPUTE:
+            {
+                PopDebugMessage( _context.context().config() );
+            } break;
+            case GFX::CommandType::WAIT_ASYNC_COMPUTE: break;
+            case GFX::CommandType::REGION_TIMESTAMP:
+            {
+                const auto& crtCmd = cmd->As<GFX::RegionTimestampCommand>();
+                writeRegionTimestamp( crtCmd->_point, crtCmd->_tag );
+            } break;
             case GFX::CommandType::ADD_DEBUG_MESSAGE:
             {
                 PROFILE_SCOPE( "ADD_DEBUG_MESSAGE", Profiler::Category::Graphics );
@@ -2122,6 +2148,65 @@ namespace Divide
             outMS[i] = value >= first ? to_F32( to_D64( value - first ) * 1e-6 ) : 0.f;
         }
         return count;
+    }
+
+    void GL_API::writeRegionTimestamp( const GFX::RegionPoint point, const U32 tag )
+    {
+        if ( !_regionQueriesCreated ) [[unlikely]]
+        {
+            for ( RegionQueries& queries : _regionQueries )
+            {
+                gl46core::glGenQueries( to_I32( queries._points.size() ), queries._points.data() );
+            }
+            _regionQueriesCreated = true;
+        }
+
+        RegionQueries& queries = _regionQueries[_regionWrites % GL_REGION_TIMESTAMP_FRAMES];
+        const U64 frame = GFXDevice::FrameCount();
+        if ( point == GFX::RegionPoint::BEGIN && _regionFrame != frame && _regionWrites - _regionReads < GL_REGION_TIMESTAMP_FRAMES )
+        {
+            queries._tag  = tag;
+            _regionFrame  = frame;
+            _regionPoints = 0u;
+        }
+        if ( frame != _regionFrame || tag != queries._tag || to_base( point ) != _regionPoints )
+        {
+            return;
+        }
+        gl46core::glQueryCounter( queries._points[_regionPoints], gl46core::GL_TIMESTAMP );
+        if ( ++_regionPoints == queries._points.size() )
+        {
+            ++_regionWrites;
+        }
+    }
+
+    bool GL_API::readRegionTiming( RegionTiming& timingOut )
+    {
+        if ( _regionReads == _regionWrites )
+        {
+            return false;
+        }
+
+        const RegionQueries& queries = _regionQueries[_regionReads % GL_REGION_TIMESTAMP_FRAMES];
+        gl46core::GLint available = 0;
+        gl46core::glGetQueryObjectiv( queries._points.back(), gl46core::GL_QUERY_RESULT_AVAILABLE, &available );
+        if ( available == 0 )
+        {
+            return false;
+        }
+
+        const auto between = [&queries]( const GFX::RegionPoint begin, const GFX::RegionPoint end )
+        {
+            gl46core::GLuint64 first = 0u, last = 0u;
+            gl46core::glGetQueryObjectui64v( queries._points[to_base( begin )], gl46core::GL_QUERY_RESULT, &first );
+            gl46core::glGetQueryObjectui64v( queries._points[to_base( end )], gl46core::GL_QUERY_RESULT, &last );
+            return last > first ? to_F32( to_D64( last - first ) * 1e-6 ) : 0.f;
+        };
+        timingOut._tag     = queries._tag;
+        timingOut._outerMS = between( GFX::RegionPoint::BEGIN, GFX::RegionPoint::END );
+        timingOut._innerMS = between( GFX::RegionPoint::INNER_BEGIN, GFX::RegionPoint::INNER_END );
+        ++_regionReads;
+        return true;
     }
 
     void GL_API::initDescriptorSets()

@@ -89,6 +89,7 @@ void Configuration::readValues()
     GET_PARAM(debug.renderer.enableVMADebugLogging);
     GET_PARAM(debug.renderer.assertOnRenderAPIError);
     GET_PARAM(debug.renderer.useSPIRVForOpenGL);
+    GET_PARAM(debug.renderer.enableAsyncCompute);
     GET_PARAM(debug.cache.enabled);
     GET_PARAM(debug.cache.geometry);
     GET_PARAM(debug.cache.vegetation);
@@ -298,6 +299,7 @@ void Configuration::writeValues() const
     PUT_PARAM(debug.renderer.enableVMADebugLogging);
     SerializerContext.put( "debug.renderer.assertOnRenderAPIError", renderer.assertOnRenderAPIError );
     SerializerContext.put( "debug.renderer.useSPIRVForOpenGL", renderer.useSPIRVForOpenGL );
+    PUT_PARAM(debug.renderer.enableAsyncCompute);
     PUT_PARAM(debug.cache.enabled);
     PUT_PARAM(debug.cache.geometry);
     PUT_PARAM(debug.cache.vegetation);

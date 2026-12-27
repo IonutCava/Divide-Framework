@@ -239,6 +239,8 @@ struct CompiledPipeline
     VkPipeline _vkPipeline{ VK_NULL_HANDLE };
     VkPipeline _vkPipelineWireframe{ VK_NULL_HANDLE };
     VkPipelineLayout _vkPipelineLayout{ VK_NULL_HANDLE };
+    VkDescriptorSetLayout _perPassLayout{ VK_NULL_HANDLE };
+    U32 _perPassBindingMask{ U32_MAX }; ///< See PipelineDescriptor
     PrimitiveTopology _topology{ PrimitiveTopology::COUNT };
     VkShaderStageFlags _stageFlags{ VK_FLAGS_NONE };
     VkDescriptorSetLayout* _descriptorSetlayout{ nullptr };
@@ -591,7 +593,7 @@ struct VKStateTracker
     VKDevice* _device{ nullptr };
     VKImmediateSubmitStatus _immediateSubmitStatus{};
     VKPerWindowState* _activeWindow{ nullptr };
-
+    VkCommandBuffer _computeRegion{ VK_NULL_HANDLE }; ///< Inside an async compute region, commands record here
 
     VMAAllocatorInstance _allocatorInstance{};
     std::array<DescriptorAllocator, to_base( DescriptorSetUsage::COUNT )> _descriptorAllocators;

@@ -377,6 +377,9 @@ namespace
                 case CommandType::COMPUTE_MIPMAPS:
                 case CommandType::CLEAR_BUFFER_DATA:
                 case CommandType::DISPATCH_SHADER_TASK:
+                case CommandType::BEGIN_ASYNC_COMPUTE:
+                case CommandType::END_ASYNC_COMPUTE:
+                case CommandType::WAIT_ASYNC_COMPUTE:
                 case CommandType::MEMORY_BARRIER:
                 case CommandType::DRAW_COMMANDS:
                 case CommandType::BIND_SHADER_RESOURCES:
@@ -660,6 +663,14 @@ namespace
                         return { ErrorType::MISSING_BEGIN_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->type())] };
                     }
                     pushedPass = false;
+                } break;
+                case CommandType::BEGIN_ASYNC_COMPUTE:
+                case CommandType::WAIT_ASYNC_COMPUTE:
+                {
+                    if ( pushedPass )
+                    {
+                        return { ErrorType::MISSING_END_RENDER_PASS, cmdIndex, Names::commandType[to_base(cmd->type())] };
+                    }
                 } break;
                 case CommandType::BEGIN_GPU_QUERY:
                 {

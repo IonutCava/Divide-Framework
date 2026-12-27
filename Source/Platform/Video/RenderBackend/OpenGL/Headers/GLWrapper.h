@@ -37,6 +37,7 @@
 #include "glHardwareQuery.h"
 
 #include "Platform/Video/Headers/Commands.h"
+#include "Platform/Video/Headers/CommandTypes.h"
 #include "Platform/Video/Headers/RenderAPIWrapper.h"
 #include "Platform/Video/Headers/ResolvedBindingCache.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h"
@@ -119,6 +120,8 @@ private:
 
     void writePassTimestamp( U32 index ) override;
     [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) override;
+    void writeRegionTimestamp( GFX::RegionPoint point, U32 tag );
+    [[nodiscard]] bool readRegionTiming( RegionTiming& timingOut ) override;
 
     void onThreadCreated( const size_t threadIndex, const std::thread::id& threadID ) override;
 
@@ -274,6 +277,19 @@ private:
     std::array<U32, GL_PASS_TIMESTAMP_FRAMES> _passTimestampCounts{};
     std::array<U64, GL_PASS_TIMESTAMP_FRAMES> _passTimestampFrames{};
     bool _passTimestampQueriesCreated{false};
+    /// Ring of timed regions, one per frame, read in the order they were written
+    struct RegionQueries
+    {
+        std::array<gl46core::GLuint, to_base( GFX::RegionPoint::COUNT )> _points{};
+        U32 _tag{ 0u };
+    };
+    static constexpr U32 GL_REGION_TIMESTAMP_FRAMES = 8u;
+    std::array<RegionQueries, GL_REGION_TIMESTAMP_FRAMES> _regionQueries{};
+    U64 _regionFrame{ U64_MAX };
+    U32 _regionWrites{ 0u };
+    U32 _regionReads{ 0u };
+    U8  _regionPoints{ 0u };
+    bool _regionQueriesCreated{false};
     bool _screenPassRecorded{false};
     bool _deviceInitialized{false};
     bool _uniformContextFenceFailed{false};

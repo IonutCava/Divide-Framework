@@ -1662,6 +1662,11 @@ namespace Divide
         }
     }
 
+    bool GFXDevice::readRegionTiming( RegionTiming& timingOut )
+    {
+        return _api->readRegionTiming( timingOut );
+    }
+
     void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
     {
         noteIncompleteFrame();
@@ -2845,6 +2850,16 @@ namespace Divide
                         }
                     }
 
+                    if ( crtCmd._completed != nullptr )
+                    {
+                        readback._completion = [completed = crtCmd._completed]( const bool readSucceeded )
+                        {
+                            if ( readSucceeded )
+                            {
+                                completed->store( true, std::memory_order_release );
+                            }
+                        };
+                    }
                     const bool queued = _api->queueBufferReadback( MOV( readback ) );
                     if ( !queued && readback._completion )
                     {
