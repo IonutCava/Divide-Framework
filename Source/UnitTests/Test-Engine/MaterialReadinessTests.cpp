@@ -2307,7 +2307,7 @@ namespace Divide
 
     TEST_CASE( "A render state set by hand survives shader changes while the material computes the rest", "[materials][render_state]" )
     {
-        constexpr RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        constexpr RenderStagePass colourPass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS };
         Material material{ ResourceDescriptor<Material>{ "render-state-edit-test" } };
         const RenderStateBlock computed = material.getOrCreateRenderStateBlock( colourPass );
         REQUIRE( computed._zFunc == ComparisonFunction::EQUAL );
@@ -2325,6 +2325,7 @@ namespace Divide
         const U32 updateResult = material.update( 0u );
         DIVIDE_UNUSED( updateResult );
         REQUIRE( material.isAlphaTested() );
+        REQUIRE_FALSE( material.hasAlphaTestedDepthPass( colourPass._stage ) );
         material.clearRenderStates();
         const RenderStateBlock& alphaTested = material.getOrCreateRenderStateBlock( colourPass );
         CHECK( alphaTested._fillMode == FillMode::WIREFRAME );
