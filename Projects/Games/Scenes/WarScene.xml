@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <assets>assets.xml</assets>
+<Icon>preview.jpg</Icon>
 <musicPlaylist>musicPlaylist.xml</musicPlaylist>
 <vegetation>
     <grassVisibility>150</grassVisibility>

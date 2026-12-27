@@ -33,6 +33,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_EDITOR_H_
 #define DVD_EDITOR_H_
 
+#include "EditorAppearance.h"
 #include "EditorCameraControl.h"
 #include "GizmoSelectionRefresh.h"
 #include "UndoManager.h"
@@ -68,61 +69,6 @@ namespace ImGui
 
 namespace Divide
 {
-    namespace EditorTheme
-    {
-        constexpr I32 DIVIDE_LIGHT = 0;
-        constexpr I32 DIVIDE_DARK = 1;
-        constexpr I32 SYSTEM = 2;
-        constexpr I32 COUNT = 3;
-        constexpr std::array<const char*, COUNT> NAMES{ "Light", "Dark", "System" };
-
-        [[nodiscard]] constexpr I32 FromName( const std::string_view name ) noexcept
-        {
-            for ( I32 index = 0; index < COUNT; ++index )
-            {
-                if ( name == NAMES[index] )
-                {
-                    return index;
-                }
-            }
-            return SYSTEM;
-        }
-
-        [[nodiscard]] constexpr I32 Resolve( const I32 selection, const SDL_SystemTheme systemTheme ) noexcept
-        {
-            if ( selection != DIVIDE_LIGHT && selection != DIVIDE_DARK )
-            {
-                return systemTheme == SDL_SYSTEM_THEME_LIGHT ? DIVIDE_LIGHT : DIVIDE_DARK;
-            }
-            return selection;
-        }
-    }
-
-    namespace EditorUIScale
-    {
-        constexpr I32 MIN_PERCENT = 75;
-        constexpr I32 MAX_PERCENT = 200;
-        constexpr I32 DEFAULT_PERCENT = 100;
-        constexpr std::array<I32, 9> PRESETS = { 75, 85, 90, 100, 110, 125, 150, 175, 200 };
-        constexpr std::array<const char*, PRESETS.size()> PRESET_LABELS = {
-            "75%", "85%", "90%", "100%", "110%", "125%", "150%", "175%", "200%"
-        };
-        static_assert( PRESETS.front() == MIN_PERCENT && PRESETS.back() == MAX_PERCENT );
-
-        [[nodiscard]] constexpr I32 ClampPercent( const I32 percent ) noexcept
-        {
-            return std::clamp( percent, MIN_PERCENT, MAX_PERCENT );
-        }
-
-        /// The scale applied to fonts and style sizes: monitor content scale times the user's percentage.
-        /// Both factors are always applied to the unscaled theme, so repeated changes never compound.
-        [[nodiscard]] inline F32 EffectiveScale( const F32 monitorScale, const I32 percent ) noexcept
-        {
-            const F32 monitor = (std::isfinite( monitorScale ) && monitorScale > 0.f) ? monitorScale : 1.f;
-            return monitor * (to_F32( ClampPercent( percent ) ) / 100.f);
-        }
-    }
-
     namespace SceneViewCamera
     {
         constexpr I32 NO_PLAYER = -1;
@@ -352,6 +298,7 @@ namespace Divide
             NodePreview,
             SceneView,
             Diagnostics,
+            DayNight,
             COUNT
         };
 
@@ -369,7 +316,7 @@ namespace Divide
             bool _hoveredScenePreview{ false };
             bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
-            ImVec2 _scaledMousePos{ 0.f, 0.f };
+            ImVec2 _scaledMousePos{ 0.f, 0.f }; ///< In the display size of the gizmo
         };
 
     public:
@@ -423,6 +370,7 @@ namespace Divide
 
         void infiniteGridAxisWidth( const F32 value ) noexcept;
         void infiniteGridScale( const F32 value ) noexcept;
+        void gizmoThickness( F32 value ) noexcept;
 
         void showStatusMessage( std::string_view message, F32 durationMS, bool error ) const noexcept;
 
@@ -468,16 +416,16 @@ namespace Divide
         void queueSimulationSteps( U32 steps );
         void onSimulationStepTicked() noexcept;
         void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
-        /// Undo and redo put back the default an edit replaced, not the live value it started from
-        void                          onNodeTransformRestored( const SceneGraphNode&  node,
-                                                               U32                    partsMask,
-                                                               const TransformValues& defaultValues ) const;
-        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
-        [[nodiscard]] U32             simulationRun() const noexcept;
-        [[nodiscard]] bool            simulationBaselineActive() const noexcept;
-        [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
-        void                          onSceneDefaultEdited( SceneDefaultsField field );
-        [[nodiscard]] Scene*          activeSceneOrNull() const noexcept;
+        /// Undo and redo put back the authored values an edit replaced, not the live value it started from
+        void                            onNodeTransformRestored( const SceneGraphNode&    node,
+                                                                 U32                      partsMask,
+                                                                 const AuthoredTransform& authored ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] U32               simulationRun() const noexcept;
+        [[nodiscard]] bool              simulationBaselineActive() const noexcept;
+        [[nodiscard]] SceneGraphNode*   findSceneNode( I64 guid ) const;
+        void                            onSceneDefaultEdited( SceneDefaultsField field );
+        [[nodiscard]] Scene*            activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         /// Moves the editor's camera to the node, or shows the whole scene for the root
@@ -493,7 +441,6 @@ namespace Divide
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
-        [[nodiscard]] static ImGuiViewport* FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window );
 
         [[nodiscard]] U32 saveItemCount() const noexcept;
 
@@ -515,8 +462,9 @@ namespace Divide
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
         PROPERTY_RW( bool, infiniteGridEnabledNode, true );
-        PROPERTY_R( F32, infiniteGridAxisWidth, 2.f );
-        PROPERTY_R( F32, infiniteGridScale, 1.f );
+        PROPERTY_R( F32, infiniteGridAxisWidth, Config::Editor::GRID_AXIS_WIDTH );
+        PROPERTY_R( F32, infiniteGridScale, Config::Editor::GRID_SCALE );
+        PROPERTY_R( F32, gizmoThickness, Config::Editor::GIZMO_THICKNESS );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
         /// Draw the scene's sky behind the previewed node. When off, nodePreviewBGColour fills the background instead.
         PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
@@ -637,9 +585,11 @@ namespace Divide
         SimulationState _simulationState             = SimulationState::STOPPED;
         bool            _simulationStopStatusPending = false;
         bool            _canSaveSettings             = false;
+        mutable bool    _themeEdited                 = false; ///< Theme changed in this editor since the last save or load
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
+        bool           _resetLayout = false;
         bool           _isScenePaused = false;
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
@@ -675,18 +625,18 @@ namespace Divide
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
-            static void OnNodeTransformRestored( const Editor&          editor,
-                                                 const SceneGraphNode&  node,
-                                                 const U32              partsMask,
-                                                 const TransformValues& defaultValues )
+            static void OnNodeTransformRestored( const Editor&            editor,
+                                                 const SceneGraphNode&    node,
+                                                 const U32                partsMask,
+                                                 const AuthoredTransform& authored )
             {
-                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+                editor.onNodeTransformRestored( node, partsMask, authored );
             }
 
-            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
-                                                                             const SceneGraphNode& node )
+            [[nodiscard]] static AuthoredTransform GetAuthoredTransform( const Editor&         editor,
+                                                                         const SceneGraphNode& node )
             {
-                return editor.simulationDefaultTransform( node );
+                return editor.authoredTransform( node );
             }
 
             [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept
@@ -840,18 +790,18 @@ namespace Divide
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
-            static void OnNodeTransformRestored( const Editor&          editor,
-                                                 const SceneGraphNode&  node,
-                                                 const U32              partsMask,
-                                                 const TransformValues& defaultValues )
+            static void OnNodeTransformRestored( const Editor&            editor,
+                                                 const SceneGraphNode&    node,
+                                                 const U32                partsMask,
+                                                 const AuthoredTransform& authored )
             {
-                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+                editor.onNodeTransformRestored( node, partsMask, authored );
             }
 
-            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
-                                                                             const SceneGraphNode& node )
+            [[nodiscard]] static AuthoredTransform GetAuthoredTransform( const Editor&         editor,
+                                                                         const SceneGraphNode& node )
             {
-                return editor.simulationDefaultTransform( node );
+                return editor.authoredTransform( node );
             }
 
             [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept
@@ -887,6 +837,7 @@ namespace Divide
 
             static void setTheme( Editor& editor, const I32 newTheme ) noexcept
             {
+                editor._themeEdited  = editor._themeEdited || editor._currentTheme != newTheme;
                 editor._currentTheme = newTheme;
             }
 
@@ -922,6 +873,7 @@ namespace Divide
 
             static void setTheme( Editor& editor, const I32 theme ) noexcept
             {
+                editor._themeEdited  = editor._themeEdited || editor._currentTheme != theme;
                 editor._currentTheme = theme;
             }
 
@@ -943,6 +895,16 @@ namespace Divide
             [[nodiscard]] static bool memoryEditorEnabled( const Editor& editor ) noexcept
             {
                 return editor._showMemoryEditor;
+            }
+
+            [[nodiscard]] static const auto& dockedWindows( const Editor& editor ) noexcept
+            {
+                return editor._dockedWindows;
+            }
+
+            static void resetLayout( Editor& editor ) noexcept
+            {
+                editor._resetLayout = true;
             }
 
             [[nodiscard]] static bool& sampleWindowEnabled( Editor& editor ) noexcept
