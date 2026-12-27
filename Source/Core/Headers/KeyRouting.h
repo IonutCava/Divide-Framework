@@ -68,6 +68,7 @@ namespace Divide
             if ( !pressed )
             {
                 _consumed[key] = false;
+                _forwarded[key] = false;
             }
             return owned;
         }
