@@ -2568,6 +2568,115 @@ namespace Divide
         CHECK_FALSE( all.includes( RenderBinType::COUNT ) );
     }
 
+    TEST_CASE( "Every pass has draw commands for exactly the bins it draws", "[renderer][render_queue]" )
+    {
+        using Params = RenderQueue::PopulateQueueParams;
+
+        // What each pass selects when it draws. Together that has to match the bins that get draw commands.
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW, RenderStage::SHADOW } )
+        {
+            CAPTURE( stage );
+            const auto selectedBins = [stage]( const RenderPassType pass, const RenderBinContent content )
+            {
+                return Params::ForPass( { stage, pass }, content )._binMask;
+            };
+            const U16 mainPassBins = selectedBins( RenderPassType::MAIN_PASS, RenderBinContent::OPAQUE ) |
+                                     selectedBins( RenderPassType::MAIN_PASS, RenderBinContent::ALPHA_TESTED );
+            CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } )._binMask == mainPassBins );
+            if ( stage != RenderStage::SHADOW )
+            {
+                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } )._binMask ==
+                       selectedBins( RenderPassType::PRE_PASS, RenderBinContent::OPAQUE ) );
+                for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+                {
+                    CHECK( Params::DrawnBins( { stage, pass } )._binMask == selectedBins( pass, RenderBinContent::TRANSLUCENT ) );
+                }
+            }
+        }
+
+        constexpr std::array<RenderPassType, 4u> passes{{
+            RenderPassType::PRE_PASS, RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS
+        }};
+        static_assert( passes.size() == to_base( RenderPassType::COUNT ) );
+
+        for ( U8 i = 0u; i < to_base( RenderBinType::COUNT ); ++i )
+        {
+            const RenderBinType bin = static_cast<RenderBinType>( i );
+            const bool isTranslucent = bin == RenderBinType::TRANSLUCENT;
+            const bool isAlphaTested = bin == RenderBinType::ALPHA_TESTED;
+            for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                CAPTURE( stage, bin );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } ).includes( bin ) == ( !isTranslucent && !isAlphaTested ) );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } ).includes( bin ) == !isTranslucent );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::OIT_PASS } ).includes( bin ) == isTranslucent );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::TRANSPARENCY_PASS } ).includes( bin ) == isTranslucent );
+            }
+
+            // Shadow stages draw everything in the main pass and have no transparency pass.
+            CAPTURE( bin );
+            CHECK( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::MAIN_PASS } ).includes( bin ) );
+            CHECK_FALSE( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::OIT_PASS } ).includes( bin ) );
+            CHECK_FALSE( Params::DrawnBins( { RenderStage::SHADOW, RenderPassType::TRANSPARENCY_PASS } ).includes( bin ) );
+        }
+    }
+
+    TEST_CASE( "Highlighted nodes have main pass draw commands whatever their bin", "[renderer][render_queue][highlight]" )
+    {
+        using Tracker = RenderPassExecutor::IndirectCommandBufferTracker;
+        constexpr size_t BIN_COUNT = to_base( RenderBinType::COUNT );
+        constexpr RenderStagePass mainPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+
+        // Two nodes per bin: a plain one, then a highlighted one
+        std::array<RenderPackage, BIN_COUNT * 2u> packages{};
+        VisibleNodeList<> nodes{};
+        nodes.reserveForAppend( packages.size() );
+        for ( size_t i = 0u; i < packages.size(); ++i )
+        {
+            VisibleNode node{};
+            node._distanceToCameraSq = to_F32( i );
+            node._binType            = static_cast<RenderBinType>( i / 2u );
+            node._highlightChannel   = i % 2u == 1u ? Config::Stencil::SELECTION_HIGHLIGHT_CHANNEL : Config::Stencil::NO_HIGHLIGHT_CHANNEL;
+            nodes.append( node );
+        }
+
+        DrawCommandContainer commands{};
+        const auto retrieve = [&]( const VisibleNode& node, const U32 baseOffset )
+        {
+            const U32 nodeIndex = to_U32( node._distanceToCameraSq );
+            packages[nodeIndex].drawCmdOffset( baseOffset + to_U32( commands.size() ) );
+            commands.emplace_back().indexCount = nodeIndex;
+        };
+        const U32 startOffset = Tracker::CollectCommands( 64u, 3u, commands, [&]( const U32 baseOffset )
+        {
+            const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( mainPass );
+            for ( size_t i = 0u; i < nodes.size(); ++i )
+            {
+                if ( drawnBins.includes( nodes.node( i )._binType ) )
+                {
+                    retrieve( nodes.node( i ), baseOffset );
+                }
+            }
+            RenderPassExecutor::VisitHighlightOnlyNodes( nodes, mainPass, [&]( const VisibleNode& node ) { retrieve( node, baseOffset ); } );
+        }, [] { return size_t{ 0u }; } );
+
+        // One command per node: only the plain translucent node goes without
+        CHECK( commands.size() == packages.size() - 1u );
+        for ( size_t i = 0u; i < packages.size(); ++i )
+        {
+            CAPTURE( i );
+            const U32 offset = packages[i].drawCmdOffset();
+            if ( i == to_base( RenderBinType::TRANSLUCENT ) * 2u )
+            {
+                CHECK( offset == RenderPackage::INVALID_CMD_OFFSET );
+                continue;
+            }
+            REQUIRE( offset != RenderPackage::INVALID_CMD_OFFSET );
+            REQUIRE( offset - startOffset < commands.size() );
+            CHECK( commands[offset - startOffset].indexCount == i );
+        }
+    }
+
     TEST_CASE( "Material readiness polls every required render pass", "[renderer][render_queue][startup]" )
     {
         VisibleNode node{};
