@@ -382,6 +382,8 @@ struct VegetationWindState
 
 class VegetationInstance;
 
+[[nodiscard]] U8 VegetationDecalLayerMask( bool isTransparent, std::optional<U8> authoredMask ) noexcept;
+
 /// Generates grass and trees on the terrain.
 DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 {

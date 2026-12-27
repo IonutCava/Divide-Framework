@@ -40,6 +40,12 @@ namespace Divide
         CHECK(material.coverageRevision() > revision);
         revision = material.coverageRevision();
 
+        material.properties().alphaCutoff( 0.25f );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.coverageRevision() > revision );
+        revision = material.coverageRevision();
+
         material.properties().doubleSided(true);
         ret = material.update(0u);
         DIVIDE_UNUSED(ret);
@@ -227,6 +233,16 @@ namespace Divide
         [[nodiscard]] static bool ComputesRoughness( const RenderStagePass pass, const bool alphaTested )
         {
             return Material::ComputesRoughness( pass, alphaTested );
+        }
+
+        [[nodiscard]] static I64 TextureSortKey( const Material& material )
+        {
+            const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+            I64 shaderKey    = 0;
+            I64 textureKey   = 0;
+            bool transparent = false;
+            material.getSortKeys( pass, shaderKey, textureKey, transparent );
+            return textureKey;
         }
 
         [[nodiscard]] static bool ShadersOutdated( const Material& material )
@@ -558,6 +574,62 @@ namespace Divide
         CHECK( MaterialTestAccess::FallbackSlots( extraColourProgram ) == 0u );
     }
 
+    TEST_CASE( "Passes that blend a see-through material keep pixels below its alpha cutoff", "[materials][shader]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        Application      app;
+        Kernel           kernel{ EngineCommandLine{}, app };
+
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT
+        {
+            ResourceCache::Stop();
+        };
+
+        Handle<Material> handle = CreateResource( ResourceDescriptor<Material>{ "blend-below-cutoff-test" } );
+        SCOPE_EXIT
+        {
+            DestroyResource( handle );
+        };
+        REQUIRE( handle != INVALID_HANDLE<Material> );
+        Material& material = *Get( handle );
+        material.ignoreXMLData( true );
+        material.setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+        material.properties().shadingMode( ShadingMode::PBR_MR );
+        material.properties().baseColour( FColour4{ 1.f, 1.f, 1.f, Config::ALPHA_DISCARD_THRESHOLD * 0.5f } );
+        auto ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        REQUIRE( material.hasTransparency() );
+
+        const auto discards = [&material]( const RenderStage stage, const RenderPassType pass )
+        {
+            ShaderProgramDescriptor program = MaterialProgram( "customVertex.glsl", "material.glsl" );
+            MaterialTestAccess::ComputeShaderDefines( material, program, { stage, pass } );
+            return std::ranges::any_of( program._modules, []( const ShaderModuleDescriptor& module )
+            {
+                return std::ranges::any_of( module._defines, []( const ModuleDefine& define ) { return define._define == "USE_ALPHA_DISCARD"; } );
+            } );
+        };
+        CHECK_FALSE( discards( RenderStage::DISPLAY, RenderPassType::OIT_PASS ) );
+        CHECK_FALSE( discards( RenderStage::NODE_PREVIEW, RenderPassType::TRANSPARENCY_PASS ) );
+        CHECK( discards( RenderStage::DISPLAY, RenderPassType::PRE_PASS ) );
+    }
+
     TEST_CASE( "A material without a normal map packs no bump method", "[materials][shader]" )
     {
         Material material{ ResourceDescriptor<Material>{ "material-bump-pack-test" } };
@@ -800,6 +872,73 @@ namespace Divide
         CHECK( changed != current );
     }
 
+    TEST_CASE( "Packages on other threads pick up every material binding change", "[materials][bindings][threading]" )
+    {
+        constexpr U32 ROUND_COUNT  = 200u;
+        constexpr U32 THREAD_COUNT = 4u;
+
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const ShaderProgramDescriptor custom{};
+        const U64 liveBefore = GetResourceBindingStorageStats()._live;
+        {
+            Material material{ ResourceDescriptor<Material>{ "binding-threads-test" } };
+            std::array<const ResourceBindingSet*, THREAD_COUNT> held{};
+            std::atomic<U32> changedRounds{ 0u };
+            std::atomic<U32> arrivals{ 0u };
+            std::atomic<U32> failures{ 0u };
+            std::array<std::thread, THREAD_COUNT> threads;
+            for ( U32 i = 0u; i < THREAD_COUNT; ++i )
+            {
+                threads[i] = std::thread( [&material, &pass, &custom, &changedRounds, &arrivals, &failures, &record = held[i]]()
+                {
+                    ResourceBindingHandle package;
+                    for ( U32 round = 1u; round <= ROUND_COUNT; ++round )
+                    {
+                        // Keep refreshing while the material changes
+                        while ( changedRounds.load( std::memory_order_acquire ) < round )
+                        {
+                            failures.fetch_add( material.refreshResourceBindings( pass, custom, package ) ? 0u : 1u );
+                            std::this_thread::yield();
+                        }
+                        failures.fetch_add( material.refreshResourceBindings( pass, custom, package ) ? 0u : 1u );
+                        record = package.get();
+                        arrivals.fetch_add( 1u, std::memory_order_release );
+                    }
+                } );
+            }
+
+            U32 staleRecords = 0u;
+            SamplerDescriptor sampler{};
+            ResourceBindingHandle current;
+            for ( U32 round = 1u; round <= ROUND_COUNT; ++round )
+            {
+                // Holding on to the previous record keeps its address from being used again
+                failures.fetch_add( material.refreshResourceBindings( pass, custom, current ) ? 0u : 1u );
+                const ResourceBindingHandle previous = current;
+                sampler._lod._bias = to_F32( round );
+                failures.fetch_add( material.setSampler( TextureSlot::UNIT0, sampler ) ? 0u : 1u );
+                changedRounds.store( round, std::memory_order_release );
+                while ( arrivals.load( std::memory_order_acquire ) < round * THREAD_COUNT )
+                {
+                    std::this_thread::yield();
+                }
+                failures.fetch_add( material.refreshResourceBindings( pass, custom, current ) ? 0u : 1u );
+                staleRecords += current == previous ? 1u : 0u;
+                for ( const ResourceBindingSet* record : held )
+                {
+                    staleRecords += record != current.get() ? 1u : 0u;
+                }
+            }
+            for ( std::thread& thread : threads )
+            {
+                thread.join();
+            }
+            CHECK( failures.load() == 0u );
+            CHECK( staleRecords == 0u );
+        }
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
+    }
+
     TEST_CASE( "Material shader changes invalidate descriptor and binding caches", "[materials][bindings][shader]" )
     {
         Material material{ ResourceDescriptor<Material>{ "shader-binding-invalidation-test" } };
@@ -1017,6 +1156,68 @@ namespace Divide
         CHECK( ResourceCache::Inspect( original )._state == ResourceState::RES_UNKNOWN );
         const std::array stale{ original };
         CHECK( CreateResourceBindings( bindings, stale ) == nullptr );
+    }
+
+    TEST_CASE( "The texture sort key of a material follows its albedo texture", "[materials][texture][resources]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-sort-key-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory / "Editor" ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = directory;
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        Material material{ ResourceDescriptor<Material>{ "sort-key-material" } };
+        SCOPE_EXIT
+        {
+            material.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+            material.setTexture( TextureSlot::SPECULAR, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+        };
+        const auto setTexture = [&material]( const TextureSlot slot, const std::string_view name )
+        {
+            ResourceDescriptor<Texture> descriptor{ name };
+            descriptor.waitForReady( true );
+            const Handle<Texture> texture = CreateResource( descriptor );
+            REQUIRE( material.setTexture( slot, texture, {}, TextureOperation::NONE ) );
+            return Get( texture )->getGUID();
+        };
+
+        const I64 withoutTexture = Attorney::MaterialTestAccess::TextureSortKey( material );
+        const I64 first          = setTexture( TextureSlot::UNIT0, "sort-key-first" );
+        CHECK( first != withoutTexture );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == first );
+
+        const I64 otherSlot = setTexture( TextureSlot::SPECULAR, "sort-key-specular" );
+        CHECK( otherSlot != first );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == first );
+
+        const I64 second = setTexture( TextureSlot::UNIT0, "sort-key-second" );
+        CHECK( second != first );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == second );
+
+        REQUIRE( material.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == withoutTexture );
     }
 
     TEST_CASE( "A material can bind an array with incompatible layers and reject a stale replacement", "[materials][texture][resources]" )
@@ -1908,6 +2109,20 @@ namespace Divide
         CHECK( loaded.properties().shadingMode() == ShadingMode::PBR_SG );
         CHECK( loaded.properties().specular().g == Catch::Approx( 0.71f ) );
         CHECK( loaded.properties().specGloss().y == Catch::Approx( 0.7f ) );
+    }
+
+    TEST_CASE( "A material's own occlusion survives an XML round trip", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "occlusion-xml-test" } };
+        material.properties().occlusion( 0.25f );
+
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "occlusion-xml-load-test" } };
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.properties().occlusion() == Catch::Approx( 0.25f ) );
     }
 
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
