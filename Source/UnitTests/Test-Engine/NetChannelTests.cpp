@@ -550,6 +550,55 @@ namespace Divide
         CHECK( IsComplete( host._listener.of( NOTE ), queued ) );
     }
 
+    TEST_CASE( "A late datagram does not confirm a lost message", "[net-channel]" )
+    {
+        constexpr U32 LATE = 50u;
+        constexpr U32 LOST = LATE + 1024u; // The same low bits
+        const auto session = std::make_unique<Session>();
+        End& client = session->_client;
+        End& host   = session->_host;
+        const auto stepClient = [&session, &client, &host]( const U32 tick )
+        {
+            ++session->_now;
+            session->step( client, tick );
+            host._channel.advance( session->_now );
+            host._channel.receive( host._listener );
+        };
+
+        for ( U32 tick = 1u; tick < LATE; ++tick )
+        {
+            session->step( tick, tick );
+        }
+        host._link._isCut = true;
+        session->step( LATE, LATE );
+        const vector<Byte> late = host._link.last();
+        host._link._isCut       = false;
+
+        // The host only listens
+        for ( U32 tick = LATE + 1u; tick < LOST; ++tick )
+        {
+            stepClient( tick );
+        }
+        CHECK( client._channel.queue( NOTE, 0u, Number{ 0u } ) );
+        client._link._isCut = true;
+        stepClient( LOST );
+        client._link._isCut = false;
+        CHECK( host._listener.of( NOTE ).empty() );
+
+        session->step( host, LATE + 1u );
+        CHECK( session->_connection.host().send( late ) );
+        for ( U32 i = 1u; i < 50u; ++i )
+        {
+            session->step( LOST + i, LATE + 1u + i );
+        }
+        CHECK( client._channel.counters()._resentMessages == 1u );
+        CHECK( IsComplete( host._listener.of( NOTE ), 1u ) );
+        // What else the late one brought still counts
+        CHECK( client._channel.counters()._staleDatagrams == 0u );
+        CHECK( std::ranges::count( client._listener.of( STATE ), LATE, []( const Heard& heard ) { return heard._value; } ) == 1 );
+        CHECK( session->_failures == 0u );
+    }
+
     TEST_CASE( "A datagram from before a jump of the tick is not read as a later one", "[net-channel]" )
     {
         // Half the range of the tick's low bits, or just less

@@ -360,12 +360,16 @@ namespace Divide::Networking
         }
 
         // The peer's confirmations first, so handlers see the newest state of this side
-        confirm( header._confirmed, true );
-        for ( U32 age = 1u; age <= CONFIRMED_OLD_BITS && age < header._confirmed; ++age )
+        // The low bits of a late one can by now mean a much newer sequence, and the newest datagram has said it all anyway
+        if ( header._sequence > _receivedSequence )
         {
-            if ( ( header._confirmedOld >> ( age - 1u ) & 1u ) != 0u )
+            confirm( header._confirmed, true );
+            for ( U32 age = 1u; age <= CONFIRMED_OLD_BITS && age < header._confirmed; ++age )
             {
-                confirm( header._confirmed - age, false );
+                if ( ( header._confirmedOld >> ( age - 1u ) & 1u ) != 0u )
+                {
+                    confirm( header._confirmed - age, false );
+                }
             }
         }
         markReceived( header );
