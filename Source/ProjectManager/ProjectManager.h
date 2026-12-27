@@ -47,9 +47,11 @@ constexpr const char* CLANG_NAME = "Clang";
 constexpr const char* MSVC_PREFIX = "msvc";
 constexpr const char* MSVC_NAME = "MSVC";
 
-constexpr const char* ICONS_INV_FOLDER_NAME = "inverse";
 constexpr const char* ASSETS_FOLDER_NAME = "Assets";
 constexpr const char* ICONS_FOLDER_NAME = "Icons";
+constexpr const char* CONFIG_FOLDER_NAME = "Config";
+constexpr const char* USER_DATA_FOLDER_NAME = "UserData";
+constexpr const char* EDITOR_FOLDER_NAME = "Editor";
 constexpr const char* BUILD_FOLDER_NAME = "Build";
 constexpr const char* PROJECTS_FOLDER_NAME = "Projects";
 constexpr const char* DELETE_MODAL_NAME = "Delete selected project?";
@@ -59,20 +61,11 @@ constexpr const char* MODEL_NO_BUTTON_LABEL = "Cancel";
 constexpr const char* MODEL_YES_BUTTON_LABEL = "YES!";
 constexpr const char* PROJECT_CONFIG_FILE_NAME = Divide::Config::PROJECT_CONFIG_FILE_NAME;
 
-constexpr const char* CONFIG_LOGO_TAG = "logo";
 
-
-// Radio button indices in the launch mode selector match these values.
 enum LaunchMode : uint8_t
 {
     EDITOR = 0,
     GAME = 1
-};
-
-constexpr const char* OPERATION_MODES[] =
-{
-    /*0*/ "Editor Mode",
-    /*1*/ "Game Mode"
 };
 
 #if defined(IS_WINDOWS_BUILD)
@@ -80,15 +73,6 @@ constexpr const char* ENGINE_EXECUTABLE_NAME = "Divide-Framework.exe";
 #else //IS_WINDOWS_BUILD
 constexpr const char* ENGINE_EXECUTABLE_NAME = "Divide-Framework";
 #endif //IS_WINDOWS_BUILD
-
-//Source: game-icons.net
-constexpr const char* ICONS[] =
-{
-    /*0*/ "full-folder.png",
-    /*1*/ "divide.png",
-    /*2*/ "play-button.png"
-};
-
 
 constexpr const char* BUILD_TOOLSET = "Build Toolset:";
 constexpr const char* BUILD_TYPE = "Build Type:";
@@ -102,7 +86,6 @@ constexpr const char* DUPLICATE_DESCRIPTION = "Are you sure you want to duplicat
 constexpr const char* DUPLICATE_ENTRY_ERROR = "Failed to create new project! [ {} ] already exists!";
 
 constexpr const char* DEFAULT_ICON_NAME = "box-unpacking.png";
-constexpr const char* NEW_PROJECT_LABEL = "New Project";
 
 constexpr const char* TOOLTIPS[] = 
 {
@@ -117,7 +100,7 @@ constexpr const char* TOOLTIPS[] =
     /*08*/ "Change the size of the icons in the project list",
     /*09*/ "Delete selected project",
     /*10*/ "Duplicate selected project",
-    /*11*/ "Open the Divide-Framework source code in Visual Studio Code.",
+    /*11*/ "Open the workspace in a detected editor or the file manager.",
     /*12*/ "Launch the selected project in the editor.",
     /*13*/ "Play the selected project.",
     /*14*/ "\nScene list: \n",

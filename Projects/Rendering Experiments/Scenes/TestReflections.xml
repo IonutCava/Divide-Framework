@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assets>assets.xml</assets>
+<Icon>preview.jpg</Icon>
 <musicPlaylist>musicPlaylist.xml</musicPlaylist>
 <vegetation>
     <grassVisibility>1000</grassVisibility>

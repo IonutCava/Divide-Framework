@@ -68,6 +68,10 @@ struct LoopTimingData
 
     void update( U64 elapsedTimeUSApp, U64 fixedGameTickDurationUS ) noexcept;
 
+    /// How long a loop that draws nothing can sleep without delaying a tick. `elapsedUS` is the time since this frame's update().
+    /// Never longer than a frame at TARGET_FRAME_RATE, because the network is served once per loop
+    [[nodiscard]] U64 waitForNextTickUS( U64 elapsedUS ) const noexcept;
+
 private:
     D64 _tickRateFractionUS = 0.0; // What the last update rounded away
 };
