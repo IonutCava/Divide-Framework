@@ -1765,16 +1765,19 @@ namespace Divide
                     const RenderStagePass stagePass{ ._stage = crtStage, ._passType = crtPass, ._variant = crtVariant };
                     const U32 changed = ChangedFields( renderStateBlock, getOrCreateRenderStateBlock( stagePass ) );
                     U32 fields        = changed & ChangedFields( renderStateBlock, computeRenderState( stagePass ) );
-                    erase_if( _renderStateEdits, [stagePass, changed, &fields]( const RenderStateEdit& edit ) noexcept
+                    RenderStateBlock editedBlock = renderStateBlock;
+                    erase_if( _renderStateEdits, [stagePass, changed, &fields, &editedBlock]( const RenderStateEdit& edit ) noexcept
                     {
                         const bool samePass = edit._stagePass == stagePass;
                         // An earlier edit stays even while the computed state happens to have the same value
-                        fields |= samePass ? edit._fields & ~changed : 0u;
+                        const U32 keptFields = samePass ? edit._fields & ~changed : 0u;
+                        CopyFields( edit._block, keptFields, editedBlock );
+                        fields |= keptFields;
                         return samePass;
                     } );
                     if ( fields != 0u )
                     {
-                        _renderStateEdits.push_back( { renderStateBlock, fields, stagePass } );
+                        _renderStateEdits.push_back( { editedBlock, fields, stagePass } );
                     }
                     _defaultRenderStates[s][p][v] = { renderStateBlock, true };
                 }
@@ -1988,6 +1991,7 @@ namespace Divide
             matched = getOrCreateRenderStateBlock( colourPass );
             matched._zFunc = ComparisonFunction::LEQUAL;
             matched._depthWriteEnabled = true;
+            matched._stencilWriteMask = 0u; // Only the colour pass may change what its stencil test reads
         }
 
         if ( blockInOut != matched )
