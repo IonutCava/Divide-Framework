@@ -288,7 +288,6 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
             histogramAverage._propertyDescriptor._globalDefines.emplace_back( "dvd_minLogLum PushData0[0].x" );
             histogramAverage._propertyDescriptor._globalDefines.emplace_back( "dvd_logLumRange PushData0[0].y" );
             histogramAverage._propertyDescriptor._globalDefines.emplace_back( "dvd_timeCoeff PushData0[0].z" );
-            histogramAverage._propertyDescriptor._globalDefines.emplace_back( "dvd_numPixels PushData0[0].w" );
             _averageHistogram = CreateResource(histogramAverage, loadTasks);
         }
     }
@@ -666,7 +665,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         params.data[0]._vec[0].set(global.minLogLuminance,
                                     logLumRange,
                                     adaptation,
-                                    to_F32( width ) * height );
+                                    0.f );
 
 
         GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>(bufferInOut)->_workGroupSize = { 1, 1, 1, };
