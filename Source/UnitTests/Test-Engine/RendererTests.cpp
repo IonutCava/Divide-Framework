@@ -519,6 +519,138 @@ namespace Divide
         CHECK( GetResourceBindingStorageStats()._live == liveBefore );
     }
 
+    TEST_CASE( "Command buffer handles stay valid while the pool grows and go stale once returned", "[renderer][command_buffer]" )
+    {
+        constexpr U32 BUFFER_COUNT = 100u;
+
+        GFX::CommandBufferPool pool{ 4u };
+        vector<Handle<GFX::CommandBuffer>> handles;
+        vector<GFX::CommandBuffer*> buffers;
+        const auto checkAllocations = [&pool, &handles, &buffers]( const U32 count )
+        {
+            handles.clear();
+            buffers.clear();
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                handles.push_back( pool.allocateBuffer( "Pool growth", 1u ) );
+                buffers.push_back( pool.get( handles.back() ) );
+                REQUIRE( buffers.back() != nullptr );
+            }
+            for ( U32 i = 0u; i < count; ++i )
+            {
+                CHECK( pool.get( handles[i] ) == buffers[i] );
+            }
+            // No two handles share a buffer.
+            std::sort( buffers.begin(), buffers.end() );
+            CHECK( std::adjacent_find( buffers.begin(), buffers.end() ) == buffers.end() );
+        };
+        checkAllocations( BUFFER_COUNT );
+
+        const Handle<GFX::CommandBuffer> returned = handles[50];
+        pool.deallocateBuffer( handles[50] );
+        CHECK( handles[50] == INVALID_HANDLE<GFX::CommandBuffer> );
+        CHECK( pool.get( returned ) == nullptr );
+        CHECK( pool.get( INVALID_HANDLE<GFX::CommandBuffer> ) == nullptr );
+
+        // Returning a stale handle must not free the buffer that uses its slot now.
+        const Handle<GFX::CommandBuffer> current = pool.allocateBuffer( "Reused slot", 1u );
+        REQUIRE( current._index == returned._index );
+        CHECK( pool.get( current ) != nullptr );
+        Handle<GFX::CommandBuffer> stale = returned;
+        pool.deallocateBuffer( stale );
+        CHECK( pool.get( current ) != nullptr );
+        CHECK( pool.get( returned ) == nullptr );
+
+        // A reset takes back every buffer, whether or not it was returned, and hands each one out only once afterwards.
+        const Handle<GFX::CommandBuffer> kept = handles[0];
+        pool.reset();
+        CHECK( pool.get( current ) == nullptr );
+        CHECK( pool.get( kept ) == nullptr );
+        checkAllocations( BUFFER_COUNT * 2u );
+        CHECK( pool.get( current ) == nullptr );
+        CHECK( pool.get( kept ) == nullptr );
+    }
+
+    TEST_CASE( "Returning a stale command buffer handle after its generation wraps frees nothing", "[renderer][command_buffer]" )
+    {
+        constexpr U32 GENERATION_COUNT = 256u;
+
+        // The only slot, so every cycle reuses it and its generation is back at the stale handle's after the last one.
+        GFX::CommandBufferPool pool{ 1u };
+        Handle<GFX::CommandBuffer> stale = INVALID_HANDLE<GFX::CommandBuffer>;
+        for ( U32 i = 0u; i < GENERATION_COUNT; ++i )
+        {
+            Handle<GFX::CommandBuffer> handle = pool.allocateBuffer( "Generation wrap", 1u );
+            REQUIRE( handle._index == 0u );
+            REQUIRE( handle._generation == i );
+            if ( i == 0u )
+            {
+                stale = handle;
+            }
+            pool.deallocateBuffer( handle );
+        }
+
+        const Handle<GFX::CommandBuffer> staleCopy = stale;
+        CHECK( pool.get( staleCopy ) == nullptr );
+        pool.deallocateBuffer( stale );
+        CHECK( stale == INVALID_HANDLE<GFX::CommandBuffer> );
+
+        Handle<GFX::CommandBuffer> first  = pool.allocateBuffer( "First live buffer", 1u );
+        Handle<GFX::CommandBuffer> second = pool.allocateBuffer( "Second live buffer", 1u );
+
+        const GFX::CommandBuffer* firstBuffer  = pool.get( first );
+        const GFX::CommandBuffer* secondBuffer = pool.get( second );
+        REQUIRE( firstBuffer != nullptr );
+        REQUIRE( secondBuffer != nullptr );
+        CHECK( first != second );
+        CHECK( firstBuffer != secondBuffer );
+
+        pool.deallocateBuffer( first );
+        CHECK( pool.get( second ) == secondBuffer );
+        pool.deallocateBuffer( second );
+    }
+
+    TEST_CASE( "Command buffer lookups stay correct while other threads allocate buffers", "[renderer][command_buffer][threading]" )
+    {
+        constexpr U32 WORKER_COUNT = 4u;
+        constexpr U32 ROUNDS = 50u;
+        constexpr U32 BUFFERS_PER_ROUND = 20u;
+
+        GFX::CommandBufferPool pool{ 1u };
+        std::atomic_uint errors{ 0u };
+        std::array<std::thread, WORKER_COUNT> workers;
+        for ( std::thread& worker : workers )
+        {
+            worker = std::thread( [&pool, &errors]
+            {
+                std::array<Handle<GFX::CommandBuffer>, BUFFERS_PER_ROUND> handles{};
+                std::array<GFX::CommandBuffer*, BUFFERS_PER_ROUND> buffers{};
+                for ( U32 round = 0u; round < ROUNDS; ++round )
+                {
+                    for ( U32 i = 0u; i < BUFFERS_PER_ROUND; ++i )
+                    {
+                        handles[i] = pool.allocateBuffer( "Threaded lookups", 1u );
+                        buffers[i] = pool.get( handles[i] );
+                    }
+                    for ( U32 i = 0u; i < BUFFERS_PER_ROUND; ++i )
+                    {
+                        if ( buffers[i] == nullptr || pool.get( handles[i] ) != buffers[i] )
+                        {
+                            errors.fetch_add( 1u, std::memory_order_relaxed );
+                        }
+                        pool.deallocateBuffer( handles[i] );
+                    }
+                }
+            } );
+        }
+        for ( std::thread& worker : workers )
+        {
+            worker.join();
+        }
+
+        CHECK( errors.load() == 0u );
+    }
+
     TEST_CASE( "Binding diagnostics canonicalize effective tuples and stay bounded", "[renderer][bindings][render_smoke]" )
     {
         ResourceBindingMetrics metrics;
@@ -1689,6 +1821,11 @@ namespace Divide
         class ParticleEmitterTestAccess
         {
         public:
+            static void SetSimulationData( ParticleEmitter& emitter, const std::shared_ptr<ParticleData>& data )
+            {
+                emitter._particles = data;
+            }
+
             static auto& Upload(ParticleEmitter& emitter, const U64 frame, const float3* forwardAxis = nullptr)
             {
                 return emitter.getUpload(frame, forwardAxis);
@@ -1702,6 +1839,36 @@ namespace Divide
                 return emitter._packedInstances.data();
             }
         };
+    }
+
+    TEST_CASE( "Only ready emitters accept bursts and disabling cancels pending requests", "[particles]" )
+    {
+        platformInitRunListener::PlatformInit();
+        using Access = Attorney::ParticleEmitterTestAccess;
+        ParticleEmitter emitter{ ResourceDescriptor<ParticleEmitter>{ "particle_burst" } };
+        emitter.enableEmitter( true );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto data = std::make_shared<ParticleData>( 4u, to_U32( ParticleDataProperties::PROPERTIES_POS ) );
+        Access::SetSimulationData( emitter, data );
+        SCOPE_EXIT
+        {
+            Access::SetSimulationData( emitter, nullptr );
+        };
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        const auto source = std::make_shared<ParticleSource>();
+        emitter.addSource( source );
+        CHECK_FALSE( emitter.queueBurst( 0u ) );
+        REQUIRE( emitter.queueBurst( 2u ) );
+        CHECK( emitter.getAliveParticleCount() == 0u );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
+
+        REQUIRE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( false );
+        CHECK_FALSE( emitter.queueBurst( 1u ) );
+        emitter.enableEmitter( true );
+        source->emit( 1u, data );
+        CHECK( emitter.getAliveParticleCount() == 2u );
     }
 
     TEST_CASE("Particle uploads share OIT views and retain forward order through frame retirement", "[renderer][particles]")
@@ -4227,6 +4394,108 @@ namespace Divide
         CHECK( outer < inner );
     }
 
+    TEST_CASE( "Command buffer batching joins the draws of neighbouring commands", "[renderer][command_buffer]" )
+    {
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        const std::array<PoolHandle, 2u> buffers{ PoolHandle{ 1u, 1u }, PoolHandle{ 2u, 1u } };
+        GFX::CommandBuffer commands;
+        GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( commands );
+        GFX::EnqueueCommand<GFX::BindPipelineCommand>( commands )->_pipeline = &pipeline;
+
+        const auto addDraw = [&commands, &buffers]( const U32 offset, const U32 firstIndex ) -> GenericDrawCommand&
+        {
+            GenericDrawCommand& draw = GFX::EnqueueCommand<GFX::DrawCommand>( commands )->_drawCommands.emplace_back();
+            draw._sourceBuffers      = buffers.data();
+            draw._sourceBuffersCount = to_U16( buffers.size() );
+            draw._commandOffset      = offset;
+            draw._cmd.indexCount     = 3u;
+            draw._cmd.firstIndex     = firstIndex;
+            return draw;
+        };
+        const auto finish = [&commands]() -> const GFX::CommandBuffer::CommandList&
+        {
+            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( commands );
+            commands.batch();
+            CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
+            return commands.commands();
+        };
+
+        // Past the size where the sort stops keeping equal elements in order
+        constexpr U32 drawCount = 64u;
+
+        SECTION( "contiguous offsets submitted out of order become one draw" )
+        {
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                // 37 shares no factor with the draw count, so every offset appears once
+                enableOption( addDraw( 100u + ( i * 37u ) % drawCount, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == 1u );
+            CHECK( draws.front()._commandOffset == 100u );
+            CHECK( draws.front()._drawCount == drawCount );
+        }
+
+        SECTION( "a gap in the offsets keeps the draws on each side apart" )
+        {
+            for ( const U32 offset : { 7u, 3u, 8u, 2u, 1u } )
+            {
+                enableOption( addDraw( offset, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == 2u );
+            CHECK( draws[0]._commandOffset == 1u );
+            CHECK( draws[0]._drawCount == 3u );
+            CHECK( draws[1]._commandOffset == 7u );
+            CHECK( draws[1]._drawCount == 2u );
+        }
+
+        SECTION( "draws do not join across another command" )
+        {
+            enableOption( addDraw( 2u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            enableOption( addDraw( 1u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            GFX::EnqueueCommand<GFX::SetScissorCommand>( commands )->_rect = { 0, 0, 16, 16 };
+            enableOption( addDraw( 4u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+            enableOption( addDraw( 3u, 0u ), CmdRenderOptions::RENDER_INDIRECT );
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 6u );
+            for ( const auto& [index, offset] : { std::pair{ 2u, 1u }, std::pair{ 4u, 3u } } )
+            {
+                REQUIRE( list[index]->type() == GFX::CommandType::DRAW_COMMANDS );
+                const auto& draws = list[index]->As<GFX::DrawCommand>()->_drawCommands;
+                REQUIRE( draws.size() == 1u );
+                CHECK( draws.front()._commandOffset == offset );
+                CHECK( draws.front()._drawCount == 2u );
+            }
+        }
+
+        SECTION( "direct draws keep their submission order" )
+        {
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                addDraw( 0u, i );
+            }
+
+            const auto& list = finish();
+            REQUIRE( list.size() == 4u );
+            const auto& draws = list[2]->As<GFX::DrawCommand>()->_drawCommands;
+            REQUIRE( draws.size() == drawCount );
+            for ( U32 i = 0u; i < drawCount; ++i )
+            {
+                CHECK( draws[i]._cmd.firstIndex == i );
+            }
+        }
+    }
+
     TEST_CASE( "Command buffer copies own readback callbacks independently", "[renderer][command_buffer]" )
     {
         auto payload = std::make_shared<U32>( 7u );
@@ -4693,6 +4962,18 @@ namespace Divide
                                                 { 0u, 2u }, range ) );
         CHECK_FALSE( Texture::GetViewLayerRange( TextureType::TEXTURE_2D_ARRAY, TextureType::TEXTURE_2D_ARRAY, 8u,
                                                 { 0u, 0u }, range ) );
+    }
+
+    TEST_CASE( "Only a request for every layer covers a whole texture", "[renderer][texture]" )
+    {
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, ALL_LAYERS } ) );
+        CHECK( Texture::CoversAllLayers( 8u, { 0u, 8u } ) );
+        CHECK( Texture::CoversAllLayers( 1u, { 0u, 1u } ) );
+        // The first layer alone must leave the rest of the array untouched.
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 0u, 7u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 3u, 1u } ) );
+        CHECK_FALSE( Texture::CoversAllLayers( 8u, { 1u, ALL_LAYERS } ) );
     }
 
     TEST_CASE( "RenderTarget attachment descriptors stay clean across resize and MSAA transitions", "[render_smoke][render_target]" )
@@ -6204,6 +6485,40 @@ namespace Divide
             CHECK( noError == (debug ? 0 : 1) );
             CHECK( ((flags & SDL_GL_CONTEXT_DEBUG_FLAG) != 0) == debug );
         }
+    }
+
+    TEST_CASE( "Debug views are only listed while available", "[render_smoke][debug_views]" )
+    {
+        const auto listed = []( const DebugViewRegistry& registry )
+        {
+            vector<std::tuple<string, I16, I16, bool>> names;
+            registry.getNames( names );
+            return names;
+        };
+
+        DebugViewRegistry registry;
+        bool playing = false;
+
+        const DebugView_ptr conditional = std::make_shared<DebugView>();
+        conditional->_name = "conditional";
+        conditional->_availability = [&playing]() { return playing; };
+        registry.add( conditional );
+        conditional->_enabled = true;
+
+        const DebugView_ptr always = std::make_shared<DebugView>();
+        always->_name = "always";
+        registry.add( always );
+
+        REQUIRE( listed( registry ).size() == 1u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "always" );
+
+        playing = true;
+        REQUIRE( listed( registry ).size() == 2u );
+        CHECK( std::get<0>( listed( registry ).front() ) == "conditional" );
+        CHECK( std::get<3>( listed( registry ).front() ) );
+
+        playing = false;
+        CHECK( listed( registry ).size() == 1u );
     }
 
     TEST_CASE( "Removed debug views retain queued uniform data until frame flush", "[render_smoke][debug_views]" )

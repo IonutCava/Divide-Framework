@@ -544,12 +544,13 @@ void SceneEnvironmentProbePool::OnShutdown(GFXDevice& context) {
     DestroyResource(s_prefilterComputeShader);
     DestroyResource(s_lutComputeShader);
 
-    if (!context.renderTargetPool().deallocateRT(s_reflection) ||
-        !context.renderTargetPool().deallocateRT(s_prefiltered) ||
-        !context.renderTargetPool().deallocateRT(s_irradiance) ||
-        !context.renderTargetPool().deallocateRT(s_brdfLUT)) 
+    // A start that failed before OnStartup() may not have a render target pool either
+    for ( RenderTargetHandle* handle : { &s_reflection, &s_prefiltered, &s_irradiance, &s_brdfLUT } )
     {
-        DIVIDE_UNEXPECTED_CALL();
+        if ( handle->_rt != nullptr )
+        {
+            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( *handle ) );
+        }
     }
 
     if (!s_debugViews.empty()) {
