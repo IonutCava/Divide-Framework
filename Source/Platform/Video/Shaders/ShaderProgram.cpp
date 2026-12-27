@@ -1289,13 +1289,18 @@ namespace Divide
         s_retiredModules.clear();
     }
 
-    void ShaderModule::RetireLocked( ShaderModule_uptr& module )
+    ShaderModule* ShaderModule::StoreLocked( const U64 nameHash, ShaderModule_uptr&& module )
     {
-        if ( module != nullptr )
+        ShaderModule_uptr& slot = s_shaderNameMap[nameHash];
+        if ( slot != nullptr )
         {
-            s_retiredModules.push_back( MOV( module ) );
+            module->_generation = slot->_generation + 1u;
+            s_retiredModules.push_back( MOV( slot ) );
             s_modulesRemoved.store( true );
         }
+
+        slot = MOV( module );
+        return slot.get();
     }
 
     ShaderModule* ShaderModule::GetShader( const std::string_view name )
@@ -1315,11 +1320,10 @@ namespace Divide
         return nullptr;
     }
 
-    ShaderModule::ShaderModule( GFXDevice& context, const std::string_view name, const U32 generation )
+    ShaderModule::ShaderModule( GFXDevice& context, const std::string_view name )
         : GUIDWrapper()
         , GraphicsResource( context, Type::SHADER, getGUID(), _ID( name ) )
         , _name( name )
-        , _generation( generation )
     {
     }
 

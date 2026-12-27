@@ -11,8 +11,8 @@
 
 namespace Divide {
 
-    vkShader::vkShader(GFXDevice& context, const std::string_view name, const U32 generation)
-        : ShaderModule(context, name, generation)
+    vkShader::vkShader(GFXDevice& context, const std::string_view name)
+        : ShaderModule(context, name)
     {
     }
 
@@ -33,49 +33,36 @@ namespace Divide {
 
     vkShaderEntry vkShader::LoadShader(GFXDevice& context,
                                        vkShaderProgram* parent,
-                                       const U32 targetGeneration,
+                                       const bool reload,
                                        ShaderProgram::LoadData& data)
     {
-
         vkShaderEntry ret
         {
-            ._fileHash = _ID( data._shaderName.c_str() ),
-            ._generation = targetGeneration
+            ._fileHash = _ID( data._shaderName.c_str() )
         };
+
+        if ( !reload )
         {
-            const auto isUpToDate = [&ret]( const ShaderModule_uptr& shader )
+            SharedLock<SharedMutex> r_lock( ShaderModule::s_shaderNameLock );
+            const auto it = s_shaderNameMap.find( ret._fileHash );
+            if ( it != s_shaderNameMap.cend() )
             {
-                return shader != nullptr && shader->generation() >= ret._generation;
-            };
-
-            {
-                SharedLock<SharedMutex> r_lock( ShaderModule::s_shaderNameLock );
-                const auto it = s_shaderNameMap.find( ret._fileHash );
-                if ( it != s_shaderNameMap.cend() && isUpToDate( it->second ) )
-                {
-                    ret._shader = static_cast<vkShader*>( it->second.get() );
-                    ret._shader->registerParent( parent );
-                }
-            }
-
-            if ( ret._shader == nullptr )
-            {
-                // The SPIR-V scan and vkCreateShaderModule run outside the registry lock so independent modules are created concurrently.
-                // Two threads that miss on the same module each create one; the first to register wins and the other is destroyed.
-                auto candidate = std::make_unique<vkShader>( context, data._shaderName, ret._generation );
-                DIVIDE_EXPECTED_CALL( candidate->load( data ) );
-
-                LockGuard<SharedMutex> w_lock( ShaderModule::s_shaderNameLock );
-                ShaderModule_uptr& shader_ptr = s_shaderNameMap[ret._fileHash];
-                if ( !isUpToDate( shader_ptr ) )
-                {
-                    RetireLocked( shader_ptr );
-                    shader_ptr = MOV( candidate );
-                }
-                ret._shader = static_cast<vkShader*>( shader_ptr.get() );
+                ret._shader = static_cast<vkShader*>( it->second.get() );
                 ret._shader->registerParent( parent );
+                return ret;
             }
         }
+
+        // The SPIR-V scan and vkCreateShaderModule run outside the registry lock so independent modules are created concurrently.
+        // Two threads that miss on the same module each create one; the first to register wins and the other is destroyed.
+        auto candidate = std::make_unique<vkShader>( context, data._shaderName );
+        DIVIDE_EXPECTED_CALL( candidate->load( data ) );
+
+        LockGuard<SharedMutex> w_lock( ShaderModule::s_shaderNameLock );
+        const auto it = s_shaderNameMap.find( ret._fileHash );
+        ShaderModule* const shader = reload || it == s_shaderNameMap.cend() ? StoreLocked( ret._fileHash, MOV( candidate ) ) : it->second.get();
+        ret._shader = static_cast<vkShader*>( shader );
+        ret._shader->registerParent( parent );
 
         return ret;
     }
@@ -183,14 +170,12 @@ namespace Divide {
                     }
 
                     bool found = false;
-                    U32 targetGeneration = 0u;
                     for ( vkShaderEntry& stage : _shaderStage )
                     {
                         if ( stage._fileHash == _ID( loadData._shaderName.c_str() ) )
                         {
-                            targetGeneration = overwrite ? stage._generation + 1u : stage._generation;
                             vkShader* const previousShader = stage._shader;
-                            stage = vkShader::LoadShader( _context, this, targetGeneration, loadData );
+                            stage = vkShader::LoadShader( _context, this, overwrite, loadData );
                             if ( stage._shader != previousShader )
                             {
                                 previousShader->deregisterParent( this );
@@ -201,7 +186,7 @@ namespace Divide {
                     }
                     if ( !found )
                     {
-                        _shaderStage.push_back( vkShader::LoadShader( _context, this, targetGeneration, loadData ) );
+                        _shaderStage.push_back( vkShader::LoadShader( _context, this, overwrite, loadData ) );
                     }
                 }
   

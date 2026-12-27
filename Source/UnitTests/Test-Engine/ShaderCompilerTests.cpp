@@ -10,9 +10,11 @@
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
@@ -686,8 +688,8 @@ namespace
     class CountedShaderModule final : public ShaderModule
     {
       public:
-        CountedShaderModule( GFXDevice& context, const std::string_view name, const U32 generation, U32& liveCount )
-            : ShaderModule( context, name, generation )
+        CountedShaderModule( GFXDevice& context, const std::string_view name, U32& liveCount )
+            : ShaderModule( context, name )
             , _liveCount( liveCount )
         {
             ++_liveCount;
@@ -698,13 +700,10 @@ namespace
             --_liveCount;
         }
 
-        /// Replaces the module of that name, like a reload does
-        static void Store( const std::string_view name, ShaderModule_uptr&& module )
+        static ShaderModule* Store( GFXDevice& context, const std::string_view name, U32& liveCount )
         {
             LockGuard<SharedMutex> lock( s_shaderNameLock );
-            ShaderModule_uptr& slot = s_shaderNameMap[_ID( name )];
-            RetireLocked( slot );
-            slot = MOV( module );
+            return StoreLocked( _ID( name ), std::make_unique<CountedShaderModule>( context, name, liveCount ) );
         }
 
       private:
@@ -715,29 +714,31 @@ namespace
 TEST_CASE( "A replaced shader module stays alive until the last program using it lets go", "[shader]" )
 {
     platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
     Application app;
-    PlatformContext context{ app };
+    Kernel kernel{ EngineCommandLine{}, app };
+    PlatformContext& context = kernel.platformContext();
+    U32 liveCount = 0u;
     SCOPE_EXIT
     {
         ShaderModule::DestroyStaticData();
+        Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+        context.terminate();
     };
 
     constexpr std::string_view NAME = "replaced-shader-module-test";
     noShaderProgram reloaded{ context, ResourceDescriptor<ShaderProgram>{ "reloaded" } };
     noShaderProgram untouched{ context, ResourceDescriptor<ShaderProgram>{ "untouched" } };
 
-    U32 liveCount = 0u;
-    CountedShaderModule::Store( NAME, std::make_unique<CountedShaderModule>( context.gfx(), NAME, 0u, liveCount ) );
-    ShaderModule* const oldModule = ShaderModule::GetShader( NAME );
-    REQUIRE( oldModule != nullptr );
+    ShaderModule* const oldModule = CountedShaderModule::Store( context.gfx(), NAME, liveCount );
     oldModule->registerParent( &reloaded );
     oldModule->registerParent( &untouched );
 
-    CountedShaderModule::Store( NAME, std::make_unique<CountedShaderModule>( context.gfx(), NAME, 1u, liveCount ) );
-    ShaderModule* const newModule = ShaderModule::GetShader( NAME );
-    REQUIRE( newModule != nullptr );
-    REQUIRE( newModule->generation() == 1u );
+    ShaderModule* const newModule = CountedShaderModule::Store( context.gfx(), NAME, liveCount );
     newModule->registerParent( &reloaded );
+    REQUIRE( liveCount == 2u );
+    CHECK( newModule->generation() == oldModule->generation() + 1u );
+
     oldModule->deregisterParent( &reloaded );
     ShaderModule::Idle( false );
     REQUIRE( liveCount == 2u );

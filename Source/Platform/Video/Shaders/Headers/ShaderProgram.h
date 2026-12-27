@@ -169,7 +169,7 @@ namespace Divide
         static constexpr U32 MAX_FRAME_LIFETIME = Config::TARGET_FRAME_RATE * 10;
 
     public:
-        explicit ShaderModule( GFXDevice& context, const std::string_view name, U32 generation );
+        explicit ShaderModule( GFXDevice& context, const std::string_view name );
         virtual ~ShaderModule() override;
 
         void registerParent(ShaderProgram* parent);
@@ -194,8 +194,8 @@ namespace Divide
     protected:
         static ShaderModule* GetShaderLocked( const std::string_view name );
 
-        /// Call before replacing a module, with s_shaderNameLock held. The module lives on until the last program using it lets go.
-        static void RetireLocked( ShaderModule_uptr& module );
+        /// Call with s_shaderNameLock held. A module this replaces lives on until the last program using it lets go.
+        static ShaderModule* StoreLocked( U64 nameHash, ShaderModule_uptr&& module );
 
     protected:
         Mutex _parentLock;
