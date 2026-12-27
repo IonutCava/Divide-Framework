@@ -1929,7 +1929,7 @@ namespace Divide
         const SceneRenderState& sceneRenderState = _parent.parent().projectManager()->activeProject()->getActiveScene()->state()->renderState();
 
         std::array<bool, Config::Stencil::HIGHLIGHT_CHANNEL_COUNT> channelUsed{};
-        std::array<bool, 2> packageUsed{};
+        std::array<bool, 2> targetsUsed{};
         _highlightDraws.clear();
         for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
         {
@@ -1945,11 +1945,13 @@ namespace Divide
                 continue;
             }
 
-            // Only the opaque bins prepare pre-pass packages
+            // Only the opaque bins and depth-first cutouts prepare pre-pass packages.
+            // The main pass of those cutouts would fill their holes.
             const bool isOpaque = node._binType != RenderBinType::ALPHA_TESTED && node._binType != RenderBinType::TRANSLUCENT;
+            const bool drawsDepthFirst = node._binType == RenderBinType::ALPHA_TESTED && DrawsDepthFirst( *rComp, params._stagePass._stage );
             RenderStagePass stagePass = params._stagePass;
             stagePass._passType = RenderPassType::PRE_PASS;
-            if ( !isOpaque || !rComp->drawState( stagePass ) )
+            if ( ( !isOpaque && !drawsDepthFirst ) || !rComp->drawState( stagePass ) )
             {
                 stagePass._passType = RenderPassType::MAIN_PASS;
             }
@@ -1962,7 +1964,7 @@ namespace Divide
                                                                         false ) )         //refreshData
             {
                 HighlightDraw& draw = _highlightDraws.emplace_back();
-                draw._usesMainPass = stagePass._passType == RenderPassType::MAIN_PASS;
+                draw._usesMainPassTargets = drawsDepthFirst || stagePass._passType == RenderPassType::MAIN_PASS;
                 draw._rComp = rComp;
                 draw._pkg   = &Attorney::RenderingCompRenderPassExecutor::getDrawPackage( rComp, stagePass );
 
@@ -1977,7 +1979,7 @@ namespace Divide
                 ConfigureHighlightOutline( descriptor._stateBlock, channel );
                 draw._outlinePipeline = _context.newPipeline( descriptor );
                 channelUsed[channel] = true;
-                packageUsed[draw._usesMainPass ? 1u : 0u] = true;
+                targetsUsed[draw._usesMainPassTargets ? 1u : 0u] = true;
             }
         }
 
@@ -1992,25 +1994,25 @@ namespace Divide
         GFX::EnqueueCommand<GFX::SetCameraCommand>( bufferInOut )->_cameraSnapshot = cameraSnapshot;
 
         const Rect<I32> viewport{ 0, 0, to_I32( target.getWidth() ), to_I32( target.getHeight() ) };
-        for ( const bool usesMainPass : { false, true } )
+        for ( const bool usesMainPassTargets : { false, true } )
         {
-            if ( !packageUsed[usesMainPass ? 1u : 0u] )
+            if ( !targetsUsed[usesMainPassTargets ? 1u : 0u] )
             {
                 continue;
             }
 
             // Vulkan wants an attachment for every shader output, even with colour writes off
             GFX::BeginRenderPassCommand* maskPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
-            maskPassCmd->_name = usesMainPass ? "HIGHLIGHT_MASK_MAIN" : "HIGHLIGHT_MASK_PRE_PASS";
+            maskPassCmd->_name = usesMainPassTargets ? "HIGHLIGHT_MASK_MAIN" : "HIGHLIGHT_MASK_PRE_PASS";
             maskPassCmd->_target = params._target;
             maskPassCmd->_descriptor = params._targetDescriptorMainPass;
-            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = usesMainPass;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = usesMainPassTargets;
             maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::VELOCITY )] = true;
-            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = !usesMainPass;
+            maskPassCmd->_descriptor._drawMask[to_base( GFXDevice::ScreenTargets::NORMALS )] = !usesMainPassTargets;
 
             for ( const HighlightDraw& draw : _highlightDraws )
             {
-                if ( draw._usesMainPass == usesMainPass )
+                if ( draw._usesMainPassTargets == usesMainPassTargets )
                 {
                     Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._markPipeline );
                 }
@@ -2026,7 +2028,7 @@ namespace Divide
                 GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = shifted;
                 for ( const HighlightDraw& draw : _highlightDraws )
                 {
-                    if ( draw._usesMainPass == usesMainPass )
+                    if ( draw._usesMainPassTargets == usesMainPassTargets )
                     {
                         Attorney::RenderingCompRenderPassExecutor::getCommandBuffer( draw._rComp, draw._pkg, _drawSnapshots, bufferInOut, draw._outlinePipeline );
                     }

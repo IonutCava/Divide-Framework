@@ -575,7 +575,7 @@ private:
         RenderPackage* _pkg{ nullptr };
         const Pipeline* _markPipeline{ nullptr };
         const Pipeline* _outlinePipeline{ nullptr };
-        bool _usesMainPass{ false };
+        bool _usesMainPassTargets{ false };
     };
     vector<HighlightDraw> _highlightDraws{};
 
