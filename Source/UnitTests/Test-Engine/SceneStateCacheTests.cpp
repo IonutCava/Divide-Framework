@@ -42,6 +42,21 @@ namespace Divide
             {
                 return editorInOut.saveSceneChanges( onMessage, onFinished );
             }
+
+            static void OnTransformEdited( const Editor& editor, const SceneGraphNode& node, const TransformType part )
+            {
+                editor.onNodeTransformEdited( node, to_base( part ) );
+            }
+
+            static void OnTransformRestored( const Editor& editor, const SceneGraphNode& node, const TransformType part, const AuthoredTransform& authored )
+            {
+                editor.onNodeTransformRestored( node, to_base( part ), authored );
+            }
+
+            [[nodiscard]] static AuthoredTransform GetAuthoredTransform( const Editor& editor, const SceneGraphNode& node )
+            {
+                return editor.authoredTransform( node );
+            }
         };
     }
 
@@ -536,6 +551,46 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "Every node has a material of its own, also when names repeat", "[scene_graph][materials]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            Scene scene{ context, project, SceneEntry{ ._name = "OwnMaterialTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addCrate = [&graph]() -> Material&
+            {
+                const Handle<TransformNode> crate = CreateResource( ResourceDescriptor<TransformNode>{ "Crate" } );
+                if ( Get( crate )->getMaterialTemplate() == INVALID_HANDLE<Material> )
+                {
+                    Get( crate )->setMaterialTemplate( CreateResource( ResourceDescriptor<Material>{ "CrateMaterial" } ) );
+                }
+
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Crate";
+                descriptor._nodeHandle    = FromHandle( crate );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::RENDERING );
+                const SceneGraphNode* node = graph.getRoot()->addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                return *Get( node->get<RenderingComponent>()->getMaterialInstance() );
+            };
+
+            Material& edited = addCrate();
+            edited.properties().roughness( 0.25f );
+            const Material& other = addCrate();
+            CHECK( edited.properties().roughness() == 0.25f );
+
+            edited.properties().roughness( 0.75f );
+            CHECK( other.properties().roughness() != 0.75f );
+        } );
+    }
+
     TEST_CASE( "The saved state of a scene graph returns to the nodes it came from", "[scene_graph][serialisation]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -956,6 +1011,34 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A copy saves its state unless the original's file turned that off", "[scene_save]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const TestNode description{ "ROOT", 0, false, {} };
+            TestScene scene{ context, project, description };
+            scene.scene().state()->saveLoadDisabled( true );
+
+            const auto copySavesState = [&scene]()
+            {
+                XML::SaveSnapshot copy;
+                REQUIRE( LoadSave::snapshotSceneXML( &scene.scene(), "Copy", copy ) );
+                const auto file = std::ranges::find( copy._files, "Copy.xml", &XML::FileSnapshot::_fileName );
+                REQUIRE( file != copy._files.end() );
+                return LoadSavedStateEnabled( file->_document.root() );
+            };
+            CHECK_FALSE( copySavesState() );
+
+            const I64 previousDefault = Scene::DEFAULT_SCENE_GUID;
+            SCOPE_EXIT
+            {
+                Scene::DEFAULT_SCENE_GUID = previousDefault;
+            };
+            Scene::DEFAULT_SCENE_GUID = scene.scene().getGUID();
+            CHECK( copySavesState() );
+        } );
+    }
+
     TEST_CASE( "Opening the editor removes only its own moves from the saved state", "[scene_graph][scene_save][transform_edit]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -1008,6 +1091,20 @@ namespace Divide
                 damaged.put( damaged.wpos() / 2u, static_cast<Byte>( to_U8( damaged[damaged.wpos() / 2u] ) ^ 0x10u ) );
                 REQUIRE( damaged.dumpToFile( folder, SAVES[0] ) );
                 checkNextGame();
+            }
+
+            SECTION( "A scene that does not save its state keeps an older save as it is" )
+            {
+                scene.scene().state()->saveLoadDisabled( true );
+                files.open( scene );
+                files.openEditorDuringSave( scene );
+                files.waitForSave();
+                const std::array<ByteBuffer, 2> after = readSaves();
+                for ( size_t i = 0u; i < SAVES.size(); ++i )
+                {
+                    REQUIRE( after[i].wpos() == before[i].wpos() );
+                    CHECK( std::memcmp( after[i].contents(), before[i].contents(), before[i].wpos() ) == 0 );
+                }
             }
 
             SECTION( "Everything else stays the same byte for byte" )
@@ -1541,6 +1638,234 @@ namespace Divide
             REQUIRE( bindings.evaluateBody( script ) );
             CHECK( read == std::vector<F32>{ Config::HeatHaze::MAX_STRENGTH, Config::HeatHaze::MAX_STRENGTH } );
             CHECK( haze.settings().strength() == Config::HeatHaze::MAX_STRENGTH );
+        } );
+    }
+
+    TEST_CASE( "The saved state holds what the editor gave a node, not where the game moved it", "[editor][scene_save][transform_edit]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            files.open( scene );
+
+            Editor& editor = context.editor();
+            SceneGraphNode& node = scene.node( lamp );
+            TransformComponent& transform = *node.get<TransformComponent>();
+            const TransformValues authored = TransformComponentTestAccess::PendingLocalValues( transform );
+            const auto playTo = [&editor, &transform]( const F32 x )
+            {
+                editor.setSimulationState( SimulationState::PLAYING );
+                transform.setPosition( x, 0.f, 0.f );
+                editor.setSimulationState( SimulationState::PAUSED );
+            };
+
+            playTo( 7.f );
+            transform.setScale( 2.f );
+            EditorTestAccess::OnTransformEdited( editor, node, TransformType::SCALE );
+            playTo( 8.f );
+
+            TransformValues expected = authored;
+            bool hasNewParent = false;
+            SECTION( "The scale was edited after the node had moved" )
+            {
+                expected._scale = float3{ 2.f };
+            }
+
+            SECTION( "The edit was undone" )
+            {
+                transform.setScale( 1.f );
+                EditorTestAccess::OnTransformRestored( editor, node, TransformType::SCALE, { ._default = authored, ._edit = authored } );
+            }
+
+            SECTION( "The node got another parent" )
+            {
+                SceneGraphNode& parent = scene.node( crate );
+                parent.get<TransformComponent>()->setPosition( 3.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformEdited( editor, parent, TransformType::TRANSLATION );
+                node.setParent( &parent, false, true );
+                expected._scale = float3{ 2.f };
+                expected._translation.x -= 3.f;
+                description = TestNode{ "ROOT", 0, false, { { "Crate", 0, false, { { "Lamp" } } } } };
+                hasNewParent = true;
+            }
+
+            const ByteBuffer state = scene.save();
+            TestScene nextScene{ context, project, description };
+            nextScene.load( state );
+            SceneGraphNode& nextNode = hasNewParent ? nextScene.node( { 0u, 0u } ) : nextScene.node( lamp );
+            CHECK( TransformComponentTestAccess::PendingLocalValues( *nextNode.get<TransformComponent>() ) == expected );
+        } );
+    }
+
+    TEST_CASE( "A new parent leaves an edited node in its place in the saved state", "[editor][scene_save][transform_edit]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            files.open( scene );
+
+            Editor& editor = context.editor();
+            SceneGraphNode& node = scene.node( lamp );
+            SECTION( "The game has not started" )
+            {
+                node.get<TransformComponent>()->setPosition( 7.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformEdited( editor, node, TransformType::TRANSLATION );
+                REQUIRE_FALSE( scene.scene().simulationBaseline().active() );
+            }
+
+            SECTION( "The edit came from the last game save, and the game is paused" )
+            {
+                TestScene lastScene{ context, project, description };
+                REQUIRE( files.save( lastScene ) );
+                lastScene.edit( lamp, 7 );
+                const ByteBuffer lastState = lastScene.save();
+
+                files.open( scene );
+                editor.setSimulationState( SimulationState::PLAYING );
+                editor.setSimulationState( SimulationState::PAUSED );
+                REQUIRE( scene.scene().simulationBaseline().active() );
+                scene.load( lastState );
+                REQUIRE( scene.state( lamp ) == 7 );
+            }
+
+            SceneGraphNode& parent = scene.node( crate );
+            parent.get<TransformComponent>()->setPosition( 3.f, 0.f, 0.f );
+            EditorTestAccess::OnTransformEdited( editor, parent, TransformType::TRANSLATION );
+            node.setParent( &parent, false, true );
+
+            const ByteBuffer state = scene.save();
+            TestScene nextScene{ context, project, { "ROOT", 0, false, { { "Crate", 0, false, { { "Lamp" } } } } } };
+            nextScene.load( state );
+            CHECK( nextScene.state( { 0u, 0u } ) == 4 );
+        } );
+    }
+
+    TEST_CASE( "An edit from the last game save stays in the saved state", "[editor][scene_save][transform_edit]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const NodePath lamp  = { 0u };
+            const NodePath crate = { 1u };
+            const TestNode description{ "ROOT", 0, false, { { "Lamp" }, { "Crate" } } };
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, description };
+            REQUIRE( files.save( scene ) );
+            TestScene lastScene{ context, project, description };
+            REQUIRE( files.save( lastScene ) );
+            lastScene.edit( lamp, 4 );
+            lastScene.edit( crate, 10 );
+            const ByteBuffer lastState = lastScene.save();
+
+            files.open( scene );
+            files.loadNode( scene, lamp );
+            Editor& editor = context.editor();
+            editor.setSimulationState( SimulationState::PLAYING );
+            editor.setSimulationState( SimulationState::PAUSED );
+            REQUIRE( scene.scene().simulationBaseline().active() );
+            scene.load( lastState );
+            REQUIRE( scene.state( lamp ) == 4 );
+            REQUIRE( scene.state( crate ) == 10 );
+
+            SceneGraphNode& node = scene.node( lamp );
+            TransformComponent& transform = *node.get<TransformComponent>();
+            const auto defaultState = [&scene, &node]() { return to_I32( scene.scene().simulationDefaultTransform( node )._translation.x ); };
+
+            SECTION( "A later edit is undone" )
+            {
+                const AuthoredTransform before = EditorTestAccess::GetAuthoredTransform( editor, node );
+                transform.setPosition( 5.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformEdited( editor, node, TransformType::TRANSLATION );
+                const AuthoredTransform after = EditorTestAccess::GetAuthoredTransform( editor, node );
+                REQUIRE( defaultState() == 5 );
+
+                transform.setPosition( 4.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformRestored( editor, node, TransformType::TRANSLATION, before );
+                CHECK( defaultState() == 0 );
+                TestScene undone{ context, project, description };
+                undone.load( scene.save() );
+                CHECK( undone.state( lamp ) == 4 );
+
+                transform.setPosition( 5.f, 0.f, 0.f );
+                EditorTestAccess::OnTransformRestored( editor, node, TransformType::TRANSLATION, after );
+                CHECK( defaultState() == 5 );
+                TestScene redone{ context, project, description };
+                redone.load( scene.save() );
+                CHECK( redone.state( lamp ) == 5 );
+            }
+
+            SECTION( "The scene file gets the default" )
+            {
+                REQUIRE( files.save( scene ) );
+                const ByteBuffer state = scene.save();
+                TestScene nextScene{ context, project, description };
+                files.loadNode( nextScene, lamp );
+                CHECK( nextScene.state( lamp ) == 0 );
+                nextScene.load( state );
+                CHECK( nextScene.state( lamp ) == 4 );
+            }
+
+            SECTION( "The node gets a parent that was edited too" )
+            {
+                node.setParent( &scene.node( crate ), false, true );
+                CHECK( defaultState() == 0 );
+                TestScene nextScene{ context, project, { "ROOT", 0, false, { { "Crate", 0, false, { { "Lamp" } } } } } };
+                nextScene.load( scene.save() );
+                CHECK( nextScene.state( { 0u } ) == 10 );
+                CHECK( nextScene.state( { 0u, 0u } ) == -6 );
+            }
+
+            SECTION( "The node stays where it is if its place under the new parent is unknown" )
+            {
+                SceneGraphNode& parent = scene.node( crate );
+                TransformComponent& parentTransform = *parent.get<TransformComponent>();
+                TransformValues flat{};
+                flat._scale.x = 0.f;
+                const bool isDefaultFlat = GENERATE( false, true );
+                CAPTURE( isDefaultFlat );
+                if ( isDefaultFlat )
+                {
+                    scene.scene().rebaseSimulationDefault( parent, to_base( TransformType::SCALE ), flat );
+                }
+                else
+                {
+                    TransformComponentTestAccess::Edit( parentTransform, flat );
+                }
+                // The game has changed both nodes since
+                parentTransform.setScale( 1.f );
+                transform.setPosition( 9.f, 0.f, 0.f );
+
+                node.setParent( &parent, false, true );
+                CHECK( node.parent() == &scene.node( {} ) );
+                CHECK( defaultState() == 0 );
+                TestScene nextScene{ context, project, description };
+                nextScene.load( scene.save() );
+                CHECK( nextScene.state( lamp ) == 4 );
+            }
         } );
     }
 }

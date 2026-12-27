@@ -329,7 +329,18 @@ namespace Divide
                                     : TransformValues{};
     }
 
-    bool Scene::authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const
+    AuthoredTransform Scene::authoredTransform( const SceneGraphNode& node ) const
+    {
+        const TransformComponent* transform    = node.get<TransformComponent>();
+        const TransformValues     defaultValue = simulationDefaultTransform( node );
+        const TransformValues*    edit         =
+            transform != nullptr ? Attorney::TransformComponentScene::EditedValues( *transform ) : nullptr;
+        return { ._default = defaultValue, ._edit = edit != nullptr ? *edit : defaultValue };
+    }
+
+    bool Scene::authoredWorldTransform( const SceneGraphNode*                node,
+                                        TransformValues AuthoredTransform::* source,
+                                        TransformValues&                     worldOut ) const
     {
         if ( node == nullptr )
         {
@@ -337,7 +348,7 @@ namespace Divide
         }
 
         TransformValues           parentWorld{};
-        const bool                hasParent = authoredWorldTransform( node->parent(), parentWorld );
+        const bool                hasParent = authoredWorldTransform( node->parent(), source, parentWorld );
         const TransformComponent* transform = node->get<TransformComponent>();
         if ( transform == nullptr )
         {
@@ -345,7 +356,7 @@ namespace Divide
             return hasParent;
         }
 
-        const TransformValues local = simulationDefaultTransform( *node );
+        const TransformValues local = authoredTransform( *node ).*source;
         worldOut = hasParent
                        ? ComposeWorldTransform( local,
                                                 &parentWorld,
@@ -354,36 +365,50 @@ namespace Divide
         return true;
     }
 
-    void Scene::rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent )
+    bool Scene::tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                              const SceneGraphNode& newParent,
+                                              AuthoredTransform&    authoredOut ) const
+    {
+        const TransformComponent* transform = node.get<TransformComponent>();
+        if ( transform == nullptr )
+        {
+            return true;
+        }
+
+        authoredOut = authoredTransform( node );
+        const auto tryKeepPlace = [this, &node, &newParent, transform, &authoredOut]( TransformValues AuthoredTransform::* source ) -> bool
+        {
+            const TransformValues local = authoredOut.*source;
+
+            TransformValues oldParentWorld{};
+            TransformValues newParentWorld{};
+            const bool      hasOldParent = authoredWorldTransform( node.parent(), source, oldParentWorld );
+            const bool      hasNewParent = authoredWorldTransform( &newParent, source, newParentWorld );
+            return TryReparentTransform( local,
+                                         hasOldParent ? &oldParentWorld : nullptr,
+                                         hasNewParent ? &newParentWorld : nullptr,
+                                         transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
+                                         authoredOut.*source );
+        };
+
+        const bool hasEdit = Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr;
+        return ( !_simulationBaseline.active() || tryKeepPlace( &AuthoredTransform::_default ) ) &&
+               ( !hasEdit || tryKeepPlace( &AuthoredTransform::_edit ) );
+    }
+
+    void Scene::onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored )
     {
         if ( _context.hasEditor() )
         {
             _context.editor().onNodeReparented( node );
         }
 
-        const TransformComponent* transform = node.get<TransformComponent>();
-        if ( !_simulationBaseline.active() || transform == nullptr )
-        {
-            return;
-        }
+        rebaseSimulationDefault( node, to_base( TransformType::ALL ), authored._default );
 
-        TransformValues oldParentWorld{};
-        TransformValues newParentWorld{};
-        const bool      hasOldParent = authoredWorldTransform( oldParent, oldParentWorld );
-        const bool      hasNewParent = authoredWorldTransform( node.parent(), newParentWorld );
-
-        TransformValues local{};
-        if ( TryReparentTransform( simulationDefaultTransform( node ),
-                                   hasOldParent ? &oldParentWorld : nullptr,
-                                   hasNewParent ? &newParentWorld : nullptr,
-                                   transform->rotationMode() == TransformComponent::RotationMode::LOCAL,
-                                   local ) )
+        TransformComponent* transform = node.get<TransformComponent>();
+        if ( transform != nullptr && Attorney::TransformComponentScene::EditedValues( *transform ) != nullptr )
         {
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ), local );
-        }
-        else
-        {
-            rebaseSimulationDefault( node, to_base( TransformType::ALL ) );
+            Attorney::TransformComponentScene::OnEdited( *transform, authored._edit );
         }
     }
 
@@ -652,6 +677,8 @@ namespace Divide
 
             pt.ensureChild("options").ensureChild("visibility").setValue(state()->renderState().generalVisibility());
 
+            const bool isDefaultScene = getGUID() == DEFAULT_SCENE_GUID; // its code turns saving off, which is not for its copies
+            SaveSavedStateEnabled( pt, isDefaultScene || !state()->saveLoadDisabled() );
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
@@ -784,6 +811,7 @@ namespace Divide
         state()->windDirZ( pt.child("wind").child("windDirZ").value(state()->windDirZ()) );
         state()->windSpeed( pt.child("wind").child("windSpeed").value(state()->windSpeed()) );
 
+        state()->saveLoadDisabled( !LoadSavedStateEnabled( pt ) );
         state()->physicsSettings( LoadPhysicsSceneSettings( pt ) );
         state()->physicsPlayToolsEnabled( pt.child("physicsPlayTools").attribute("enabled", false) );
         state()->renderState().toneMapSettings( LoadSceneToneMapSettings( pt ) );
