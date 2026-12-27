@@ -54,6 +54,8 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Application.inl
                          Core/Headers/DisplayManager.h
                          Core/Headers/DisplayManager.inl
+                         Core/Headers/BlockArray.h
+                         Core/Headers/BlockArray.inl
                          Core/Headers/ByteBuffer.inl
                          Core/Headers/ByteBuffer.h
                          Core/Headers/Configuration.h
@@ -1014,6 +1016,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
+                        UnitTests/Test-Engine/BlockArrayTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
                         UnitTests/Test-Engine/CameraLimitTests.cpp
@@ -1046,8 +1049,10 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
+                        UnitTests/Test-Engine/KernelShutdownTests.cpp
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
+                        UnitTests/Test-Engine/LoopTimingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/GLTFSampleAssetTests.cpp
@@ -1093,6 +1098,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/WarmupCountersTests.cpp
                         UnitTests/Test-Engine/WarmupRevealGateTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
+                        UnitTests/Test-Engine/SkinMathTests.cpp
                         UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
