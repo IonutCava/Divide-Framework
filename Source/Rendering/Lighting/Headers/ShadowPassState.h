@@ -214,6 +214,7 @@ namespace Divide
         U32 _staticMask  = 0u;
         U32 _dynamicMask = 0u;
         U32 _viewMask    = 0u; ///< Layers to redraw only if the view they are drawn from has changed since they were last drawn
+        PlayerIndex _player = 0u; ///< Whose view the cascades are fitted to
 
         [[nodiscard]] constexpr U32 updateMask() const noexcept
         {
@@ -322,13 +323,14 @@ namespace Divide
                                                                       const bool dynamicDirty,
                                                                       const U32 pendingCascades = 0u,
                                                                       const U32 dynamicLayers = 0u,
-                                                                      const bool viewDirty = false ) noexcept
+                                                                      const bool viewDirty = false,
+                                                                      const PlayerIndex player = 0u ) noexcept
     {
         const U32 staticMask = ShadowLayerUpdateMask( layerCount, dirtyLayers, cacheValid, staticDirty );
         // A rebuilt static base must have dynamic casters composited again too.
         // An incomplete static layer already invalidated its own base. A pending dynamic caster can reuse it.
         const U32 dynamicMask = ShadowLayerUpdateMask( layerCount, dirtyLayers | pendingCascades | dynamicLayers, cacheValid, dynamicDirty );
-        return { staticMask, staticMask | dynamicMask, viewDirty ? ShadowLayerMask( layerCount ) : 0u };
+        return { staticMask, staticMask | dynamicMask, viewDirty ? ShadowLayerMask( layerCount ) : 0u, player };
     }
 
     /// Bit i is set when flags[i] is.

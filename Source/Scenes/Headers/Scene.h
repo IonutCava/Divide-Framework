@@ -223,6 +223,10 @@ class Scene : public Resource, public PlatformContextComponent {
         /// The application has lost or gained focus
         virtual void onChangeFocus(bool hasFocus);
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
+        /// Once per player per present, paused or not, after look input and before that player's view is built. A camera
+        /// that follows simulated state goes here, interpolated by GFXDevice::FrameInterpolationFactor(). The player pass
+        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns an override camera (editor or scene) while one is set.
+        virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState(U64 deltaTimeUS);
 
@@ -243,6 +247,7 @@ class Scene : public Resource, public PlatformContextComponent {
         bool setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive, vector<SceneGraphNode*>* committedOut = nullptr);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
+        [[nodiscard]] bool physicsToolsAvailable() const;
         /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
@@ -327,10 +332,15 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebaseSimulationDefault( const SceneGraphNode&  node,
                                       U32                    transformPartsMask,
                                       const TransformValues& values );
-        /// Keeps the authored world pose, whatever the simulation did to either parent
-        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// Local values that keep the node's authored places under another parent, whatever the simulation did to either parent.
+        /// False if there are none, for example because that parent has a scale of zero
+        [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                                         const SceneGraphNode& newParent,
+                                                         AuthoredTransform&    authoredOut ) const;
+        void onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
         void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
 
@@ -462,7 +472,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void               applySimulationReset();
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
-        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
+                                                   TransformValues AuthoredTransform::* source,
+                                                   TransformValues&                     worldOut ) const;
 
     protected:
         Project&         _parent;

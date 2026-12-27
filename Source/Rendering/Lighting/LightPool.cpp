@@ -438,7 +438,8 @@ namespace Divide
                                                                           light->dynamicShadowsDirty(),      //dynamicDirty
                                                                           light->pendingShadowCascades(),    //pendingCascades
                                                                           light->dynamicShadowLayersDirty(), //dynamicLayers
-                                                                          light->shadowViewDirty() );        //viewDirty
+                                                                          light->shadowViewDirty(),          //viewDirty
+                                                                          playerPass );                      //player
             const U32 updateMask = refreshPlan.updateMask();
             const bool reuseCached = refreshPlan.candidateMask() == 0u;
             if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )
