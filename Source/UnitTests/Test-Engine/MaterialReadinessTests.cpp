@@ -40,6 +40,12 @@ namespace Divide
         CHECK(material.coverageRevision() > revision);
         revision = material.coverageRevision();
 
+        material.properties().alphaCutoff( 0.25f );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.coverageRevision() > revision );
+        revision = material.coverageRevision();
+
         material.properties().doubleSided(true);
         ret = material.update(0u);
         DIVIDE_UNUSED(ret);
@@ -2103,6 +2109,20 @@ namespace Divide
         CHECK( loaded.properties().shadingMode() == ShadingMode::PBR_SG );
         CHECK( loaded.properties().specular().g == Catch::Approx( 0.71f ) );
         CHECK( loaded.properties().specGloss().y == Catch::Approx( 0.7f ) );
+    }
+
+    TEST_CASE( "A material's own occlusion survives an XML round trip", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "occlusion-xml-test" } };
+        material.properties().occlusion( 0.25f );
+
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "occlusion-xml-load-test" } };
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.properties().occlusion() == Catch::Approx( 0.25f ) );
     }
 
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
