@@ -106,8 +106,7 @@ void main() {
     }
 
     // We only need to calculate this once, so only a single thread is needed.
-    // Without any counted pixel, the last value stays. dvd_timeCoeff is 1 if there is none yet.
-    if (gl_LocalInvocationIndex == 0 && (countedPixels > 0u || dvd_timeCoeff >= 1.f)) {
+    if (gl_LocalInvocationIndex == 0) {
         // Here we take our weighted sum and divide it by the number of pixels
         // that had luminance greater than zero (since the index == 0, we can
         // use countForThisBin to find the number of black pixels)
@@ -121,7 +120,9 @@ void main() {
         // to prevent sudden shifts in the exposure.
         float lumLastFrame = imageLoad(s_target, ivec2(0, 0)).x;
 
-        float adaptedLum = lumLastFrame + (weightedAvgLum - lumLastFrame) * dvd_timeCoeff;
+        // The fewer pixels count, the slower it adapts. At 1, there is no last value to keep.
+        float adaptation = dvd_timeCoeff < 1.f ? dvd_timeCoeff * (float(countedPixels) / dvd_numPixels) : 1.f;
+        float adaptedLum = lumLastFrame + (weightedAvgLum - lumLastFrame) * adaptation;
 
         imageStore(s_target, ivec2(0, 0), vec4(adaptedLum, 0.0, 0.0, 0.0));
     }
