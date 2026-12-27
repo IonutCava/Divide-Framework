@@ -2070,17 +2070,15 @@ namespace Divide
     void GFXDevice::blurTarget( RenderTargetHandle& blurSource,
                                 RenderTargetHandle& blurBuffer,
                                 const RenderTargetHandle& blurTarget,
-                                const RTAttachmentType att,
-                                const RTColourAttachmentSlot slot,
                                 const I32 kernelSize,
                                 const bool gaussian,
                                 GFX::CommandBuffer& bufferInOut )
     {
-        const auto& inputAttachment = blurSource._rt->getAttachment( att, slot );
-        const auto& bufferAttachment = blurBuffer._rt->getAttachment( att, slot );
+        const auto& inputAttachment = blurSource._rt->getAttachment( RTAttachmentType::COLOUR );
+        const auto& bufferAttachment = blurBuffer._rt->getAttachment( RTAttachmentType::COLOUR );
 
         PushConstantsStruct pushData{};
-        pushData.data[0]._vec[0].w = to_F32( std::clamp( kernelSize, 0, Config::MAX_BLUR_KERNEL_SIZE ) );
+        pushData.data[0]._vec[0].w = to_F32( std::clamp( kernelSize, 0, Config::Blur::MAX_KERNEL_SIZE ) );
         pushData.data[0]._vec[1].z = gaussian ? 1.f : 0.f;
         {// Blur horizontally
             pushData.data[0]._vec[1].x = 0.f;

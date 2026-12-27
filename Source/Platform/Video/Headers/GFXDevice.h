@@ -525,13 +525,12 @@ public:
     /// transparent target leaves them. The result is linear, so it needs a target that stores or later converts to sRGB.
     void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut);
 
-    /// Separable blur of a 2D attachment that reaches 'kernelSize' texels to each side (at most Config::MAX_BLUR_KERNEL_SIZE), with
-    /// Gaussian weights (sigma = kernelSize / 3) or tent weights. The destination may be the source render target.
+    /// Separable blur of the first colour attachment, which must be 2D. Reaches 'kernelSize' texels to each side (at most
+    /// Config::Blur::MAX_KERNEL_SIZE), with Gaussian weights (sigma = kernelSize / 3) or tent weights.
+    /// The destination may be the source render target.
     void blurTarget(RenderTargetHandle& blurSource,
                     RenderTargetHandle& blurBuffer,
                     const RenderTargetHandle& blurTarget,
-                    RTAttachmentType att,
-                    RTColourAttachmentSlot slot,
                     I32 kernelSize,
                     bool gaussian,
                     GFX::CommandBuffer& bufferInOut);
