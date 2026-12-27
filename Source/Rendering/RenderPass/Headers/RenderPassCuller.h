@@ -33,6 +33,8 @@
 #ifndef DVD_RENDER_PASS_CULLER_H_
 #define DVD_RENDER_PASS_CULLER_H_
 
+#include "RenderBin.h"
+
 #include "Core/Headers/HighWaterCapacity.h"
 #include "Platform/Video/Headers/ClipPlanes.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
@@ -67,6 +69,7 @@ enum class CullOptions : U16
     CULL_TERRAIN_NODES = toBit(11),
     CULL_TRANSLUCENT_NODES = toBit(12),
     CULL_TREE_NODES = toBit(13),
+    KEEP_ANY_SIZE_CASTERS = toBit(14), ///< Nodes flagged SHADOW_AT_ANY_SIZE, and containers that may hold one, pass the minimum size test
     DEFAULT_CULL_OPTIONS = CULL_AGAINST_CLIPPING_PLANES | CULL_AGAINST_FRUSTUM | CULL_AGAINST_LOD
 };
 DIVIDE_ENUM_FLAGS(CullOptions);
@@ -93,6 +96,9 @@ struct NodeCullParams {
 struct VisibleNode {
     SceneGraphNode* _node = nullptr;
     F32 _distanceToCameraSq = 0.f;
+    // Both are set when the main pass draw is prepared and kept for the whole view, because its draw commands depend on them
+    RenderBinType _binType = RenderBinType::COUNT;
+    U8 _highlightChannel = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
     bool _materialReady = true;
     bool _drawPrepared = false;
 
@@ -259,6 +265,11 @@ struct RenderPassCuller {
             return (flags & to_base( CullOptions::CULL_REFLECTION_TREES )) != 0u;
         }
         return dynamic && (flags & to_base( CullOptions::CULL_REFLECTION_DYNAMIC_OBJECTS )) != 0u;
+    }
+
+    [[nodiscard]] static constexpr bool KeepAnySize( const U16 flags, const bool isMarkedCaster, const bool isContainer ) noexcept
+    {
+        return (isMarkedCaster || isContainer) && (flags & to_base( CullOptions::KEEP_ANY_SIZE_CASTERS )) != 0u;
     }
 
     static void FrustumCull(const NodeCullParams& params, U16 cullFlags, const SceneGraph& sceneGraph, const SceneState& sceneState, PlatformContext& context, VisibleNodeList<>& nodesOut);

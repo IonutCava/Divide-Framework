@@ -31,6 +31,7 @@
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
 
 namespace Divide
 {
@@ -42,7 +43,7 @@ namespace Divide
         }
     }
 
-    float3 ShadowMap::SnapCascadeCenter( const float3& center, const float3& lightDirection, const F32 step ) noexcept
+    float3 ShadowMap::SnapCascadeCenter( const float3& center, const float3& lightDirection, const F32 step, const float3& anchor ) noexcept
     {
         if ( step <= 0.f || lightDirection.lengthSquared() <= EPSILON_F32 )
         {
@@ -58,7 +59,8 @@ namespace Divide
         {
             return std::round( value / step ) * step;
         };
-        return right * snap( Dot( center, right ) ) + up * snap( Dot( center, up ) ) + forward * snap( Dot( center, forward ) );
+        const float3 offset = center - anchor;
+        return anchor + right * snap( Dot( offset, right ) ) + up * snap( Dot( offset, up ) ) + forward * snap( Dot( offset, forward ) );
     }
 
     float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction,
@@ -101,8 +103,16 @@ namespace Divide
 
     float3 ShadowMap::FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
                                         const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius,
-                                        const F32 minLightReach )
+                                        const F32 minLightReach, CascadeGridAnchor* grid )
     {
+        if ( grid != nullptr && grid->_lightDirection != lightDirection )
+        {
+            // The last centre lies on the old grid, so turning the grid about it moves the texels around the camera least.
+            grid->_point = grid->_center;
+            grid->_lightDirection = lightDirection;
+        }
+        const float3 anchor = grid != nullptr ? grid->_point : VECTOR3_ZERO;
+
         // Changing texel size resamples every leaf shadow. Tighten only after a meaningful zoom,
         // and leave room for growth without immediately crossing the shrink threshold on reversal.
         constexpr F32 slack = Config::Lighting::CSM_RADIUS_SLACK;
@@ -122,7 +132,11 @@ namespace Divide
         const F32 texelFraction = resolution > 1u ? 1.f / resolution : 0.f;
         const F32 halfWidth = radius / (1.f - cellFraction - texelFraction);
         const F32 snapStep = 2.f * halfWidth * cellFraction;
-        const float3 center = SnapCascadeCenter( sliceSphere.xyz, lightDirection, snapStep );
+        const float3 center = SnapCascadeCenter( sliceSphere.xyz, lightDirection, snapStep, anchor );
+        if ( grid != nullptr )
+        {
+            grid->_center = center;
+        }
 
         // Keep the margin in depth too, including the positive near clip even for small slices.
         // Scene fitting may only extend depth towards the light, never change the lateral grid.
@@ -147,7 +161,7 @@ namespace Divide
         if ( resolution > 1u )
         {
             const mat4<F32> shadowMatrix = mat4<F32>::Multiply( projection, view );
-            const float4 origin = shadowMatrix * float4{ VECTOR3_ZERO, 1.f } * (resolution * 0.5f);
+            const float4 origin = shadowMatrix * float4{ anchor, 1.f } * (resolution * 0.5f);
             float4 roundedOrigin = origin;
             roundedOrigin.round();
             projection.translate( float3{ (roundedOrigin.xy - origin.xy) * 2.f / resolution, 0.f } );
@@ -157,19 +171,28 @@ namespace Divide
         return position;
     }
 
-    F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds, const U8 cascade ) noexcept
+    const Config::Lighting::CSMCasterSizeBand& ShadowMap::CascadeCasterSizeBand( const std::span<const F32> splitEnds,
+                                                                                 const U8 cascade ) noexcept
     {
         const F32 cascadeStartDistance = cascade > 0u && cascade <= splitEnds.size() ? splitEnds[cascade - 1u] : 0.f;
-        F32 minExtent = 0.f;
+        const Config::Lighting::CSMCasterSizeBand* reached = &Config::Lighting::CSM_CASTER_SIZE_BANDS[0];
         for ( const Config::Lighting::CSMCasterSizeBand& band : Config::Lighting::CSM_CASTER_SIZE_BANDS )
         {
             if ( cascadeStartDistance < band._fromDistance )
             {
                 break;
             }
-            minExtent = band._minExtent;
+            reached = &band;
         }
-        return minExtent;
+        return *reached;
+    }
+
+    F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds,
+                                           const U8 cascade,
+                                           const bool shadowAtAnySize ) noexcept
+    {
+        const Config::Lighting::CSMCasterSizeBand& band = CascadeCasterSizeBand( splitEnds, cascade );
+        return shadowAtAnySize && band._drawsMarkedCasters ? 0.f : band._minExtent;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
@@ -292,7 +315,7 @@ namespace Divide
     Mutex ShadowMap::s_shadowMapUsageLock;
     std::array<ShadowMap::LayerLifetimeMask, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapLifetime;
     std::array<std::unique_ptr<ShadowMapGenerator>, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMapGenerators;
-    std::unique_ptr<WorldAOGenerator> ShadowMap::s_worldAOGenerator;
+    std::array<std::unique_ptr<WorldAOGenerator>, Config::MAX_LOCAL_PLAYER_COUNT> ShadowMap::s_worldAOGenerators;
 
     vector<DebugView_ptr> ShadowMap::s_debugViews;
     std::array<RenderTargetHandle, to_base( ShadowType::COUNT )> ShadowMap::s_shadowMaps;
@@ -416,11 +439,11 @@ namespace Divide
         {
             generator.reset();
         }
-        s_worldAOGenerator.reset();
+        s_worldAOGenerators = {};
         // World AO renders in the shadow stage, which only runs while shadow mapping is enabled.
         if ( settings.enabled )
         {
-            s_worldAOGenerator = std::make_unique<WorldAOGenerator>( context );
+            s_worldAOGenerators[0] = std::make_unique<WorldAOGenerator>( context, PlayerIndex{ 0u } );
         }
 
         for ( U8 i = 0; i < to_U8( ShadowType::COUNT ); ++i )
@@ -581,25 +604,23 @@ namespace Divide
             s_shadowCameras[t].clear();
         }
 
-        for ( RenderTargetHandle& handle : s_shadowMaps )
+        // A start that failed before the shadow maps were created may not have a render target pool either
+        for ( auto* handles : { &s_shadowMaps, &s_shadowMapCaches } )
         {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
-        }
-
-        for ( RenderTargetHandle& handle : s_shadowMapCaches )
-        {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
+            for ( RenderTargetHandle& handle : *handles )
+            {
+                if ( handle._rt != nullptr )
+                {
+                    DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
+                }
+            }
         }
 
         for ( auto& generator : s_shadowMapGenerators )
         {
             generator.reset();
         }
-        s_worldAOGenerator.reset();
+        s_worldAOGenerators = {};
     }
 
     void ShadowMap::reset()
@@ -635,7 +656,7 @@ namespace Divide
         }
     }
 
-    void ShadowMap::bindShadowMaps( GFX::CommandBuffer& bufferInOut )
+    void ShadowMap::bindShadowMaps( const PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut )
     {
         constexpr std::array<PerFrameSlot, to_base( ShadowType::COUNT )> shadowBindSlots
         {
@@ -667,9 +688,9 @@ namespace Divide
             }
         }
 
-        if ( s_worldAOGenerator != nullptr )
+        if ( const auto& generator = s_worldAOGenerators[playerPass]; generator != nullptr )
         {
-            RTAttachment* worldAODepth = s_worldAOGenerator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
+            RTAttachment* worldAODepth = generator->target()._rt->getAttachment( RTAttachmentType::DEPTH );
             DescriptorSetBinding& worldAOBinding = AddBinding( *cmd, PerFrameSlot::WORLD_AO, ShaderStageVisibility::FRAGMENT );
             Set( worldAOBinding._data, worldAODepth->texture(), worldAODepth->_descriptor._sampler );
         }
@@ -861,10 +882,28 @@ namespace Divide
         }
     }
 
-    const WorldAOLevelData& ShadowMap::generateWorldAO( const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    void ShadowMap::updateWorldAOViews( GFXDevice& context, const U8 localPlayerCount )
     {
-        DIVIDE_ASSERT( s_worldAOGenerator != nullptr, "World AO needs shadow mapping enabled when the shadow maps are created." );
-        return s_worldAOGenerator->generate( key, bufferInOut, memCmdInOut );
+        // Without a first one, shadow mapping was off when the shadow maps were created
+        for ( PlayerIndex i = 1u; i < s_worldAOGenerators.size() && s_worldAOGenerators[0] != nullptr; ++i )
+        {
+            auto& generator = s_worldAOGenerators[i];
+            if ( i >= localPlayerCount )
+            {
+                generator.reset();
+            }
+            else if ( generator == nullptr )
+            {
+                generator = std::make_unique<WorldAOGenerator>( context, i );
+            }
+        }
+    }
+
+    const WorldAOLevelData& ShadowMap::generateWorldAO( const PlayerIndex playerPass, const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    {
+        const auto& generator = s_worldAOGenerators[playerPass];
+        DIVIDE_ASSERT( generator != nullptr, "World AO needs shadow mapping enabled when the shadow maps are created." );
+        return generator->generate( key, bufferInOut, memCmdInOut );
     }
 
     const RenderTargetHandle& ShadowMap::getShadowMap( const LightType type )

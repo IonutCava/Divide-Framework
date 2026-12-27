@@ -11,9 +11,11 @@
 #include "Core/Math/Headers/MathHelper.h"
 #include "Core/Math/Headers/Quaternion.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/Lighting/Headers/LocalShadowGeometry.h"
 #include "Rendering/Lighting/Headers/LightUploadState.h"
+#include "Rendering/Lighting/Headers/MovedShadowCasters.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 #include "Rendering/Lighting/Headers/ShadowPassState.h"
 #include "Rendering/Lighting/Headers/SpotLightGeometry.h"
@@ -1065,6 +1067,73 @@ namespace Divide
         CHECK(LOCAL_SHADOW_SCALE(0.4f, 0.4f, 0.25f, 10.f) * 0.25f == Catch::Approx(1.f));
     }
 
+    TEST_CASE("A slope clears the depth its own shadow texel holds, however the light meets it", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        // Lit head-on, a receiver stays put, and rounding of the cosine changes nothing
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(1.0001f) == 0.f);
+        CHECK(CSM_RECEIVER_OFFSET_TEXELS(-0.25f) == CSM_RECEIVER_OFFSET_TEXELS(0.25f));
+
+        for (F32 degrees = 1.f; degrees < 89.f; degrees += 1.f)
+        {
+            CAPTURE(degrees);
+            const F32 incidence = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            const F32 texels = CSM_RECEIVER_OFFSET_TEXELS(std::cos(incidence));
+            // More would shrink the shadows of thin casters without need
+            CHECK(texels <= 1.f);
+            // Along the light, a step along the normal clears the slope by its length over the cosine
+            const F32 clearance = texels / std::cos(incidence);
+            const F32 slopeAcrossTexel = std::tan(incidence);
+            CHECK(clearance == Catch::Approx(slopeAcrossTexel).epsilon(1e-3));
+            // The moments still clear the half texel between a texel's centre and its edge, with room for their blur
+            CHECK(clearance * CSM_MOMENTS_OFFSET_SCALE > 0.5f * slopeAcrossTexel);
+        }
+    }
+
+    TEST_CASE("The shadow lookup moves off its own surface, whichever way the triangle is wound", "[lighting][shadows][csm]")
+    {
+        using std::abs;
+        constexpr bool ONE_SIDED = false, TWO_SIDED = true;
+        const auto dot = [](const float2 a, const float2 b) { return Dot(a, b); };
+        // In a plane, by angle from straight up. The light falls straight down.
+        const auto direction = [](const F32 degrees)
+        {
+            const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+            return float2(std::sin(angle), std::cos(angle));
+        };
+        const float2 light = -direction(0.f);
+        const auto moved = [&light, &dot](const bool isTwoSided, const float2 face, const float2 shading)
+        {
+            return CSM_RECEIVER_NORMAL(isTwoSided, face, shading, light);
+        };
+
+        for (const F32 winding : { 1.f, -1.f })
+        {
+            CAPTURE(winding);
+            for (F32 slope = 0.f; slope < 90.f; slope += 5.f)
+            {
+                CAPTURE(slope);
+                const float2 outer = direction(slope);
+                // A lit surface moves towards the light, also without a shading normal
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(TWO_SIDED, outer * winding, outer), outer) > 0.f);
+                CHECK(Dot(moved(ONE_SIDED, outer * winding, float2(0.f)), outer) > 0.f);
+            }
+
+            // The face leans 20 degrees past the light while its smooth shading still faces it
+            const float2 leaning = direction(110.f);
+            const float2 smooth = direction(70.f);
+            // A one-sided surface moves out of itself, a two-sided one towards the light
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, smooth), leaning) > 0.f);
+            CHECK(Dot(moved(TWO_SIDED, leaning * winding, smooth), light) < 0.f);
+
+            // Shading that also turned away from the light, or that has little to do with the face, changes nothing
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(100.f)), light) < 0.f);
+            CHECK(Dot(moved(ONE_SIDED, leaning * winding, direction(30.f)), light) < 0.f);
+        }
+    }
+
     TEST_CASE("Caster depths bound visibility only behind a nearer surface", "[lighting][shadows][csm]")
     {
         using std::clamp;
@@ -1081,13 +1150,6 @@ namespace Divide
         // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
 
-        // Receivers facing the light stay put. Grazing ones step a full texel off their own silhouette.
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.f) == 1.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(-0.25f) == CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(1.0001f) == 0.f);
-        CHECK(CSM_CASTER_NORMAL_OFFSET_TEXELS(0.5f) < CSM_CASTER_NORMAL_OFFSET_TEXELS(0.25f));
-
         // The lit half of each texel edge keeps the moments' visibility.
         for (const F32 occluded : { 0.f, 0.25f, 0.5f })
         {
@@ -1102,6 +1164,11 @@ namespace Divide
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
         CHECK(CSM_CASTER_BOUND_WEIGHT(2.f) == 0.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(16.f) == 0.f);
+
+        // Under a roof, a wide filter goes dark once every place is occluded. A lit quarter keeps its moments.
+        CHECK(CSM_CASTER_WIDE_BOUND(1.f) == 0.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.75f) == 1.f);
+        CHECK(CSM_CASTER_WIDE_BOUND(0.875f) == Catch::Approx(0.5f));
     }
 
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
@@ -1492,6 +1559,98 @@ namespace Divide
         CHECK_FALSE(inside(0.5f, 0.5f, 0.5f, nan));
     }
 
+    TEST_CASE( "Moved shadow casters added by many threads all arrive once", "[lighting][shadows][threading]" )
+    {
+        constexpr U32 THREAD_COUNT       = 8u;
+        constexpr U32 CASTERS_PER_THREAD = 500u;
+        constexpr U32 CASTER_COUNT       = THREAD_COUNT * CASTERS_PER_THREAD;
+
+        MovedShadowCasters moved{};
+
+        // The second fill reuses the storage of the first one
+        for ( U32 fill = 0u; fill < 2u; ++fill )
+        {
+            moved.beginFill( CASTER_COUNT );
+            CHECK( moved.casters().empty() );
+            {
+                std::array<std::thread, THREAD_COUNT> threads;
+                for ( U32 thread = 0u; thread < THREAD_COUNT; ++thread )
+                {
+                    threads[thread] = std::thread( [&moved, thread]()
+                    {
+                        for ( U32 i = 0u; i < CASTERS_PER_THREAD; ++i )
+                        {
+                            const U32 id = thread * CASTERS_PER_THREAD + i;
+                            moved.add(
+                            {
+                                ._volume           = BoundingSphere{ float3{ to_F32( id ), 0.f, 0.f }, 1.f },
+                                ._isStatic         = id % 2u == 0u,
+                                ._poseInterpolates = id % 3u == 0u
+                            } );
+                        }
+                    } );
+                }
+                for ( std::thread& thread : threads )
+                {
+                    thread.join();
+                }
+            }
+
+            REQUIRE( moved.casters().size() == CASTER_COUNT );
+
+            vector<U32> arrivals( CASTER_COUNT, 0u );
+            for ( const MovedShadowCaster& caster : moved.casters() )
+            {
+                const U32 id = to_U32( caster._volume._sphere.center.x );
+                REQUIRE( id < CASTER_COUNT );
+                ++arrivals[id];
+                CHECK( caster._isStatic == ( id % 2u == 0u ) );
+                CHECK( caster._poseInterpolates == ( id % 3u == 0u ) );
+            }
+            CHECK( std::ranges::all_of( arrivals, []( const U32 count ) { return count == 1u; } ) );
+        }
+
+        // Fewer casters than before must not bring back old ones
+        moved.beginFill( 1u );
+        CHECK( moved.casters().empty() );
+    }
+
+    TEST_CASE( "Moved shadow casters refresh both the old and the new place", "[lighting][shadows]" )
+    {
+        struct Volume
+        {
+            BoundingSphere _volume;
+            bool _isStatic = false;
+        };
+
+        const BoundingSphere before{ float3{ 1.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere after{ float3{ 2.f, 0.f, 0.f }, 1.f };
+        const BoundingSphere posed{ float3{ 3.f, 0.f, 0.f }, 1.f };
+
+        const std::array<MovedShadowCaster, 2u> casters
+        {
+            MovedShadowCaster{ ._volume = after, ._previousVolume = before, ._isStatic = true },
+            MovedShadowCaster{ ._volume = posed, ._poseInterpolates = true }
+        };
+
+        vector<Volume> pending{};
+        InterpolatingShadowCasters<vector<Volume>> interpolating{};
+        AppendMovedShadowCasters( pending, interpolating, casters );
+
+        REQUIRE( pending.size() == 3u );
+        CHECK( pending[0]._volume._sphere.center.x == 1.f );
+        CHECK( pending[0]._isStatic );
+        CHECK( pending[1]._volume._sphere.center.x == 2.f );
+        CHECK( pending[1]._isStatic );
+        CHECK( pending[2]._volume._sphere.center.x == 3.f );
+        CHECK_FALSE( pending[2]._isStatic );
+
+        // Only the caster whose pose interpolates is queued again for the next frame
+        interpolating.requeue( pending );
+        REQUIRE( pending.size() == 4u );
+        CHECK( pending[3]._volume._sphere.center.x == 3.f );
+    }
+
     TEST_CASE("Cluster light budgets always resolve to a valid limit", "[lighting][clusters]")
     {
         using namespace ClusteredLighting;
@@ -1553,12 +1712,18 @@ namespace Divide
         }
     }
 
-    TEST_CASE("Only the first uploaded directional light contributes scene ambient", "[lighting][lights][render_smoke]")
+    TEST_CASE( "Only the first uploaded directional light contributes scene ambient", "[lighting][lights][render_smoke]" )
     {
         struct TestLight
         {
             LightType _type;
             FColour3 _colour;
+            I64 _guid = 0;
+
+            [[nodiscard]] I64 getGUID() const noexcept
+            {
+                return _guid;
+            }
 
             [[nodiscard]] LightType getLightType() const noexcept
             {
@@ -1574,14 +1739,20 @@ namespace Divide
         const TestLight orange{ LightType::POINT, { 1.f, 0.5f, 0.f } };
         const TestLight cyan{ LightType::POINT, { 0.f, 1.f, 1.f } };
         const TestLight spot{ LightType::SPOT, { 0.5f, 0.f, 1.f } };
-        const TestLight sun{ LightType::DIRECTIONAL, { 1.f, 0.5f, 0.25f } };
-        const TestLight moon{ LightType::DIRECTIONAL, { 0.f, 0.f, 1.f } };
+        const TestLight sun{ LightType::DIRECTIONAL, { 1.f, 0.5f, 0.25f }, 1 };
+        const TestLight moon{ LightType::DIRECTIONAL, { 0.f, 0.f, 1.f }, 2 };
 
-        CHECK(SceneAmbientColour(std::array<const TestLight*, 0>{}) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &orange, &cyan, &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &cyan, &orange, &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &spot }) == FColour3{ 0.f });
-        CHECK(SceneAmbientColour(std::array{ &sun, &moon, &orange }) == FColour3{ 0.05f, 0.025f, 0.0125f });
+        LightingFrame frame{};
+        CHECK( SceneAmbientColour( std::array<const TestLight*, 0>{}, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &orange, &cyan, &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &cyan, &orange, &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &spot }, frame ) == FColour3{ 0.f } );
+        CHECK( SceneAmbientColour( std::array{ &sun, &moon, &orange }, frame ) == FColour3{ 0.05f, 0.025f, 0.0125f } );
+
+        frame._modulatedLightGUID = sun.getGUID();
+        frame._ambientScale = 0.5f;
+        CHECK( SceneAmbientColour( std::array{ &sun, &moon }, frame ) == FColour3{ 0.025f, 0.0125f, 0.00625f } );
+        CHECK( SceneAmbientColour( std::array{ &moon, &sun }, frame ) == FColour3{ 0.f, 0.f, 0.05f } );
     }
 
     TEST_CASE("Light uploads never reserve past the configured capacity", "[lighting][lights]")
@@ -2256,6 +2427,130 @@ namespace Divide
         CHECK((texel(120.f) - start).length() > 1.f);
     }
 
+    TEST_CASE("A turning light keeps the shadow texels around a distant camera in place", "[lighting][shadows][cascade-cache]")
+    {
+        constexpr F32 resolution = 2048.f;
+        constexpr F32 cell = resolution / 16.f;
+        constexpr F32 radius = 15.f;
+        constexpr U32 steps = 200u;
+        constexpr F32 lightStepDegrees = 0.02f;
+
+        const auto direction = [](const U32 step)
+        {
+            const F32 hourAngle = Angle::to_RADIANS(Angle::DEGREES_F{20.f + lightStepDegrees * to_F32(step)}).value;
+            return Normalized(float3{std::sin(hourAngle), -0.8f * std::cos(hourAngle), 0.6f * std::cos(hourAngle)});
+        };
+        // Largest shift of the texel grid at the camera between two light steps. Whole cells do not count: they resample nothing.
+        const auto largestShift = [&](const float3& start, const float3& walkPerStep, CascadeGridAnchor* grid)
+        {
+            Camera camera{ "cascade-turning-light-test", Camera::Mode::STATIC };
+            F32 coverage = 0.f;
+            const auto texel = [&](const float3& eye, const float3& point, const U32 step)
+            {
+                const float3 position = ShadowMap::FitCascadeCamera(camera, float4{eye, radius}, direction(step), 0.f, to_U32(resolution), nullptr, coverage, 0.f, grid);
+                CHECK(position.distance(eye) >= radius);
+                return (ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix()) * float4{point, 1.f}).xy * resolution;
+            };
+
+            F32 largest = 0.f;
+            for (U32 step = 1u; step <= steps; ++step)
+            {
+                const float3 eye = start + walkPerStep * to_F32(step);
+                const float2 before = texel(eye, eye, step - 1u);
+                float2 shift = texel(eye, eye, step) - before;
+                shift.x -= std::round(shift.x / cell) * cell;
+                shift.y -= std::round(shift.y / cell) * cell;
+                largest = std::max(largest, shift.length());
+            }
+            return largest;
+        };
+
+        const float3 distant{400.f, 20.f, -300.f};
+        for (const float3& walk : {VECTOR3_ZERO, float3{0.3f, 0.f, 0.2f}, float3{-7.f, 0.5f, 11.f}})
+        {
+            CAPTURE(walk.x, walk.y, walk.z);
+            CascadeGridAnchor grid{};
+            CHECK(largestShift(distant, walk, nullptr) > 2.f);
+            CHECK(largestShift(distant, walk, &grid) < 0.25f);
+        }
+
+        // Two players far apart draw in turns
+        const auto largestShiftOfTwo = [&](const PlayerIndex firstPlayer, const PlayerIndex secondPlayer)
+        {
+            F32 largest = 0.f;
+            Camera camera{ "cascade-two-views-test", Camera::Mode::STATIC };
+            const std::array<float3, 2u> eyes{ distant, float3{-350.f, 10.f, 420.f} };
+            const std::array<PlayerIndex, 2u> players{ firstPlayer, secondPlayer };
+            CascadeGridAnchors grids{};
+            std::array<float2, 2u> previous{};
+            for (U32 step = 0u; step <= steps; ++step)
+            {
+                for (size_t view = 0u; view < eyes.size(); ++view)
+                {
+                    F32 coverage = 0.f;
+                    const float3 position = ShadowMap::FitCascadeCamera(camera, float4{eyes[view], radius}, direction(step), 0.f, to_U32(resolution), nullptr, coverage, 0.f, &grids.at(players[view], 0u));
+                    CHECK(position.distance(eyes[view]) >= radius);
+                    const float2 texel = (ShadowMap::BiasedViewProjection(camera.viewProjectionMatrix()) * float4{eyes[view], 1.f}).xy * resolution;
+                    float2 shift = texel - previous[view];
+                    shift.x -= std::round(shift.x / cell) * cell;
+                    shift.y -= std::round(shift.y / cell) * cell;
+                    // The first turn of the light moves the grid off the world origin
+                    largest = step > 1u ? std::max(largest, shift.length()) : 0.f;
+                    previous[view] = texel;
+                }
+            }
+            return largest;
+        };
+        CHECK(largestShiftOfTwo(0u, 1u) < 0.25f);
+        CHECK(largestShiftOfTwo(0u, 0u) > 0.25f);
+        CHECK(BuildShadowRefreshPlan(4u, 0u, false, false, false, 1u)._player == 1u);
+    }
+
+    TEST_CASE("The shadow grid only changes its anchor together with the light direction", "[lighting][shadows][cascade-cache]")
+    {
+        Camera camera{ "cascade-anchor-test", Camera::Mode::STATIC };
+        const float3 first = Normalized(float3{0.56f, -0.66f, 0.5f});
+        const float3 second = Normalized(float3{0.56f, -0.65f, 0.5f});
+        const float4 point{560.f, 15.f, 280.f, 1.f};
+        CascadeGridAnchor grid{};
+        F32 coverage = 0.f;
+        const auto fit = [&](const F32 x, const float3& direction, CascadeGridAnchor* anchor)
+        {
+            static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{x, 15.f, 280.f, 64.f}, direction, 0.f, 2048u, nullptr, coverage, 0.f, anchor));
+            return camera.viewProjectionMatrix();
+        };
+        const auto texel = [&](const mat4<F32>& viewProjection)
+        {
+            return (ShadowMap::BiasedViewProjection(viewProjection) * point).xy * 2048.f;
+        };
+
+        // A light that never turned keeps the grid of the world origin.
+        for (const F32 x : {560.f, 540.f, 600.f})
+        {
+            const mat4<F32> plain = fit(x, first, nullptr);
+            const mat4<F32> anchored = fit(x, first, &grid);
+            CHECK(std::ranges::equal(plain.mat, anchored.mat));
+        }
+        CHECK(grid._point == VECTOR3_ZERO);
+
+        const mat4<F32> turned = fit(560.f, second, &grid);
+        const float3 anchor = grid._point;
+        CHECK(anchor.distance(float3{600.f, 15.f, 280.f}) < 64.f);
+
+        const float2 start = texel(turned);
+        for (U32 i = 1u; i <= 40u; ++i)
+        {
+            CAPTURE(i);
+            const float2 shift = texel(fit(560.f - to_F32(i), second, &grid)) - start;
+            CHECK(std::abs(shift.x - std::round(shift.x / 128.f) * 128.f) < 0.02f);
+            CHECK(std::abs(shift.y - std::round(shift.y / 128.f) * 128.f) < 0.02f);
+            CHECK(grid._point == anchor);
+        }
+        // Coming back reproduces the transform exactly, so the cached static shadows stay usable.
+        const mat4<F32> returned = fit(560.f, second, &grid);
+        CHECK(std::ranges::equal(returned.mat, turned.mat));
+    }
+
     TEST_CASE("A near-vertical light keeps its basis across world coordinate precision changes", "[lighting][shadows][cascade-cache]")
     {
         Camera camera{ "cascade-basis-test", Camera::Mode::STATIC };
@@ -2378,6 +2673,47 @@ namespace Divide
         const F32 edges[]{ bands[1]._fromDistance, bands[std::size(bands) - 1u]._fromDistance * 4.f };
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u) == bands[1]._minExtent);
         CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
+    }
+
+    TEST_CASE("Marked casters are drawn at any size, except into the farthest cascades", "[lighting][shadows]")
+    {
+        const auto& bands = Config::Lighting::CSM_CASTER_SIZE_BANDS;
+        // Once a band stops drawing marked casters, no farther one draws them again.
+        bool drawsMarked = true;
+        for (const Config::Lighting::CSMCasterSizeBand& band : bands)
+        {
+            CHECK((drawsMarked || !band._drawsMarkedCasters));
+            drawsMarked = band._drawsMarkedCasters;
+        }
+        CHECK(bands[0]._drawsMarkedCasters);
+        CHECK_FALSE(drawsMarked);
+
+        F32 splitEnds[std::size(bands)]{};
+        for (size_t i = 1u; i < std::size(bands); ++i)
+        {
+            splitEnds[i - 1u] = bands[i]._fromDistance;
+        }
+        for (U8 cascade = 0u; cascade < std::size(bands); ++cascade)
+        {
+            const Config::Lighting::CSMCasterSizeBand& band = bands[cascade];
+            CHECK(&ShadowMap::CascadeCasterSizeBand(splitEnds, cascade) == &band);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, false) == band._minExtent);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, true) == (band._drawsMarkedCasters ? 0.f : band._minExtent));
+        }
+
+        // World AO holds the shape of the surroundings, so a small moving object must not make it redraw.
+        CHECK((ShadowMap::WorldAOCullFlags() & to_base(CullOptions::KEEP_ANY_SIZE_CASTERS)) == 0u);
+    }
+
+    TEST_CASE("A small empty parent does not hide a marked caster below it", "[lighting][shadows]")
+    {
+        const U16 defaults = to_base(CullOptions::DEFAULT_CULL_OPTIONS);
+        const U16 keepsMarked = defaults | to_base(CullOptions::KEEP_ANY_SIZE_CASTERS);
+
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, true, false));
+        CHECK(RenderPassCuller::KeepAnySize(keepsMarked, false, true));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(keepsMarked, false, false));
+        CHECK_FALSE(RenderPassCuller::KeepAnySize(defaults, true, true));
     }
 
     TEST_CASE("A signed near offset cannot reverse the light when the eye crosses the centre", "[lighting][shadows][cascade-cache]")

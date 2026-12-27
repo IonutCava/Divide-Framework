@@ -35,6 +35,7 @@
 
 #include "PreRenderBatch.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 
 namespace Divide {
 
@@ -161,7 +162,7 @@ private:
     [[nodiscard]] U32 activeFilterMask() const noexcept
     {
         const U32 cameraDepthOfField = _depthOfFieldOverridden ? (1u << to_U32(FilterType::FILTER_DEPTH_OF_FIELD)) : 0u;
-        return _filterStack | _overrideFilterStack | cameraDepthOfField;
+        return (_filterStack | _overrideFilterStack | cameraDepthOfField) & ~_preRenderBatch.failedFilters();
     }
 
     PreRenderBatch _preRenderBatch;
@@ -195,7 +196,10 @@ private:
     bool _depthOfFieldOverridden = false;
 
     Pipeline* _drawPipeline = nullptr;
+    /// Values every view starts from
     UniformData _uniformData;
+    /// All views are recorded before the first one is submitted, so each view's commands read their own copy
+    UniformDataSnapshots _viewUniforms{ Config::MAX_LOCAL_PLAYER_COUNT };
     GFX::SetCameraCommand _setCameraCmd;
 };
 
