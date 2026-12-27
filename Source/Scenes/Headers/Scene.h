@@ -338,10 +338,15 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebaseSimulationDefault( const SceneGraphNode&  node,
                                       U32                    transformPartsMask,
                                       const TransformValues& values );
-        /// Keeps the authored world pose, whatever the simulation did to either parent
-        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// Local values that keep the node's authored places under another parent, whatever the simulation did to either parent.
+        /// False if there are none, for example because that parent has a scale of zero
+        [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                                         const SceneGraphNode& newParent,
+                                                         AuthoredTransform&    authoredOut ) const;
+        void onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
         void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
 
@@ -471,7 +476,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void               applySimulationReset();
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
-        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
+                                                   TransformValues AuthoredTransform::* source,
+                                                   TransformValues&                     worldOut ) const;
 
     protected:
         Project&         _parent;
@@ -494,6 +501,8 @@ class Scene : public Resource, public PlatformContextComponent {
         static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
+        std::string _icon;
+
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;

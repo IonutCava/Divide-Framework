@@ -213,6 +213,7 @@ namespace Divide
     {
         U32 _staticMask = 0u;
         U32 _dynamicMask = 0u;
+        PlayerIndex _player = 0u; // Whose view the cascades are fitted to
 
         [[nodiscard]] constexpr U32 updateMask() const noexcept
         {
@@ -277,11 +278,11 @@ namespace Divide
 
     [[nodiscard]] constexpr ShadowRefreshPlan BuildShadowRefreshPlan(const U8 layerCount, const U32 dirtyLayers,
                                                                        const bool cacheValid, const bool staticDirty,
-                                                                       const bool dynamicDirty) noexcept
+                                                                       const bool dynamicDirty, const PlayerIndex player = 0u) noexcept
     {
         const U32 staticMask = ShadowLayerUpdateMask(layerCount, dirtyLayers, cacheValid, staticDirty);
         // A rebuilt static base must have dynamic casters composited again too.
-        return {staticMask, staticMask | ShadowLayerUpdateMask(layerCount, dirtyLayers, cacheValid, dynamicDirty)};
+        return {staticMask, staticMask | ShadowLayerUpdateMask(layerCount, dirtyLayers, cacheValid, dynamicDirty), player};
     }
 
     [[nodiscard]] constexpr F32 ShadowBlurTexelScale(const U8 firstLayer) noexcept

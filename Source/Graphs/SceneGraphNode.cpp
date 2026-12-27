@@ -421,6 +421,14 @@ void SceneGraphNode::setParentInternal()
                         name().c_str(), newParent->name().c_str());
     }
 
+    AuthoredTransform authoredTransform{};
+    if ( rebaseSimulationDefault && !sceneGraph()->parentScene().tryReparentAuthoredTransform( *this, *newParent, authoredTransform ) )
+    {
+        Console::errorfn("Cannot preserve the authored transform of scene node {} under parent {}",
+                         name().c_str(), newParent->name().c_str());
+        return;
+    }
+
     SceneGraphNode* oldParent = _parent;
     if ( oldParent == nullptr )
     {
@@ -477,7 +485,7 @@ void SceneGraphNode::setParentInternal()
     }
     if ( rebaseSimulationDefault )
     {
-        sceneGraph()->parentScene().rebaseReparentedSimulationDefault( *this, oldParent );
+        sceneGraph()->parentScene().onNodeReparented( *this, authoredTransform );
     }
 }
 
