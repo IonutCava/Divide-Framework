@@ -33,4 +33,15 @@ namespace Divide
         _tickRate = std::isfinite( rate ) ? std::clamp( rate, 1.f - MAX_TICK_RATE_CHANGE, 1.f + MAX_TICK_RATE_CHANGE ) : 1.f;
     }
 
+    U64 LoopTimingData::waitForNextTickUS( const U64 elapsedUS ) const noexcept
+    {
+        U64 waitUS = Time::SecondsToMicroseconds<U64>( 1 ) / Config::TARGET_FRAME_RATE;
+        if ( !_freezeGameTime )
+        {
+            const U64 untilTickUS = _accumulator < FIXED_UPDATE_RATE_US ? FIXED_UPDATE_RATE_US - _accumulator : 0u;
+            waitUS = std::min( waitUS, to_U64( to_D64( untilTickUS ) / _tickRate ) );
+        }
+        return waitUS > elapsedUS ? waitUS - elapsedUS : 0u;
+    }
+
 } //namespace Divide

@@ -218,7 +218,6 @@ namespace Divide
                                       ImGuiCustom::g_ImAllocatorFreeFunc,
                                       &ImGuiCustom::g_ImAllocatorUserData );
 #endif //ENABLE_MIMALLOC
-        ImGuiFs::Dialog::ExtraWindowFlags |= ImGuiWindowFlags_NoSavedSettings;
 
         _menuBar = std::make_unique<MenuBar>( context, true );
         _statusBar = std::make_unique<StatusBar>( context );
@@ -1228,6 +1227,12 @@ namespace Divide
     void Editor::toggleInternal( const bool state )
     {
         DIVIDE_ASSERT(state != running());
+
+        if ( state && !_context.gfx().canRender() )
+        {
+            Console::printfn( LOCALE_STR( "EDITOR_CLOSED_WITHOUT_RENDERING" ) );
+            return;
+        }
 
         auto& sMgr = _context.kernel().projectManager();
         Scene* activeScene = sMgr->activeProject()->getActiveScene();
