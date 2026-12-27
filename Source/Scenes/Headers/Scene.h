@@ -499,6 +499,8 @@ class Scene : public Resource, public PlatformContextComponent {
         static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
+        std::string _icon;
+
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;
