@@ -250,6 +250,12 @@ namespace Divide
 
     bool OpenFileInProgram(const std::string_view program, const std::string_view file)
     {
+#if defined(IS_MACOS_BUILD)
+        if (program.ends_with(".app"))
+        {
+            return std::system(Util::StringFormat("open -a {} {}", ShellQuote(program), ShellQuote(file)).c_str()) == 0;
+        }
+#endif //IS_MACOS_BUILD
         const string quotedProgram = ShellQuote(program);
         return std::system(Util::StringFormat("command -v {} >/dev/null 2>&1 && ({} {} >/dev/null 2>&1 &)", quotedProgram, quotedProgram, ShellQuote(file)).c_str()) == 0;
     }

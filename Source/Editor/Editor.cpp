@@ -218,7 +218,6 @@ namespace Divide
                                       ImGuiCustom::g_ImAllocatorFreeFunc,
                                       &ImGuiCustom::g_ImAllocatorUserData );
 #endif //ENABLE_MIMALLOC
-        ImGuiFs::Dialog::ExtraWindowFlags |= ImGuiWindowFlags_NoSavedSettings;
 
         _menuBar = std::make_unique<MenuBar>( context, true );
         _statusBar = std::make_unique<StatusBar>( context );
