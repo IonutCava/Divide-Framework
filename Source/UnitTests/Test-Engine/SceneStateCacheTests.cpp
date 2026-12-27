@@ -654,6 +654,63 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "Attaching a node to a view takes it out of the world's lighting and ray queries", "[scene_graph][view_attachment]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "ViewAttachmentTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* weapon = addNode( *graph.getRoot(), "Weapon" );
+            SceneGraphNode* sight  = addNode( *weapon, "Sight" );
+            RenderingComponent& rendering = *weapon->get<RenderingComponent>();
+
+            const auto hits = [&graph]()
+            {
+                const Ray ray{ float4{ 0.f, 0.f, 10.f, 1.f }, float4{ WORLD_Z_NEG_AXIS, 0.f } };
+                vector<SGNRayResult> results;
+                graph.getRoot()->intersect( GetIntersectionRay( ray ), float2{ 0.f, 100.f }, true, results );
+                vector<I64> ret;
+                std::ranges::transform( results, std::back_inserter( ret ), []( const SGNRayResult& it ) { return it.sgnGUID; } );
+                return ret;
+            };
+            const vector<I64> both{ weapon->getGUID(), sight->getGUID() };
+            REQUIRE( hits() == both );
+
+            const U64 inWorld = graph.worldAORevision();
+            ViewAttachment attachment{ ._player = 0u };
+            rendering.setViewAttachment( attachment, false );
+            const U64 attached = graph.worldAORevision();
+            CHECK( attached != inWorld );
+            CHECK( hits() == vector<I64>{ sight->getGUID() } );
+
+            // The pose changes every frame while the node stays out of the world
+            attachment._poseTranslation.set( 0.f, 0.1f, 0.f );
+            rendering.setViewAttachment( attachment, false );
+            CHECK( graph.worldAORevision() == attached );
+
+            rendering.setViewAttachment( attachment, true );
+            CHECK( hits().empty() );
+
+            rendering.setViewAttachment( {}, true );
+            CHECK( graph.worldAORevision() != attached );
+            CHECK( hits() == both );
+        } );
+    }
+
     TEST_CASE( "The saved state of a scene graph returns to the nodes it came from", "[scene_graph][serialisation]" )
     {
         WithProject( []( PlatformContext& context, Project& project )

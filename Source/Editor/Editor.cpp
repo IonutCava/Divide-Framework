@@ -25,6 +25,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/Headers/StatusBar.h"
+#include "GUI/Headers/GUI.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
@@ -1298,7 +1299,7 @@ namespace Divide
             _context.kernel().applyMainWindowChrome( false );
             // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
-            textInputWindow( nullptr );
+            _context.app().windowManager().requestTextInput( InputConsumerType::Editor, false );
             for ( ImGuiContext* imguiContext : _imguiContexts )
             {
                 if ( imguiContext != nullptr )
@@ -1475,16 +1476,7 @@ namespace Divide
                 wantsTextInput = wantsTextInput || context->WantTextInputNextFrame > 0;
             }
         }
-        if ( wantsTextInput )
-        {
-            WindowManager& windowManager = _context.app().windowManager();
-            const DisplayWindow* focused = windowManager.getFocusedWindow();
-            textInputWindow( focused != nullptr ? focused : windowManager.mainWindow() );
-        }
-        else
-        {
-            textInputWindow( nullptr );
-        }
+        _context.app().windowManager().requestTextInput( InputConsumerType::Editor, wantsTextInput );
 
         nodePreviewWindowVisible(false);
 
@@ -2247,32 +2239,6 @@ namespace Divide
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
     }
 
-    void Editor::textInputWindow( const DisplayWindow* window ) noexcept
-    {
-        const U32 windowID = window != nullptr ? window->windowID() : 0u;
-        if ( windowID == _textInputWindowID )
-        {
-            return;
-        }
-
-        // Keep a window SDL would not change as the target, so the next update retries it. Log the first failure only.
-        if ( _textInputWindowID != 0u &&
-             !WindowManager::SetTextInput( _context.app().windowManager().getWindowByID( _textInputWindowID ), false, !_textInputFailed ) )
-        {
-            _textInputFailed = true;
-            return;
-        }
-        _textInputWindowID = 0u;
-
-        if ( window != nullptr && !WindowManager::SetTextInput( window, true, !_textInputFailed ) )
-        {
-            _textInputFailed = true;
-            return;
-        }
-        _textInputWindowID = windowID;
-        _textInputFailed = false;
-    }
-
     void Editor::copyPlayerCamToEditorCam() noexcept
     {
         _editorCamera->fromSnapshot( Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true )->snapshot() );
@@ -2308,6 +2274,7 @@ namespace Divide
         {
             updateEditorFocus();
         }
+        _context.gui().releaseEditBoxFocus(); // CEGUI does not see this click, and the drag needs the keys
         _frameSceneSeconds = 0.f;
         _cameraControl.drag( drag );
         return true;
@@ -2367,7 +2334,7 @@ namespace Divide
         {
             return true;
         }
-        if ( !usesEditorCamera() )
+        if ( !usesEditorCamera() || _context.gui().isEditBoxFocused() )
         {
             return false;
         }
@@ -2405,6 +2372,7 @@ namespace Divide
             _windowFocusState._focusedScenePreview = false;
             _windowFocusState._focusedNodePreview  = false;
             updateEditorFocus();
+            _context.gui().releaseEditBoxFocus();
         }
         return true;
     }
@@ -2880,6 +2848,12 @@ namespace Divide
             if (SetFocus(_windowFocusState))
             {
                 updateEditorFocus();
+            }
+
+            // CEGUI does not see clicks on the editor's windows
+            if ( !_windowFocusState._focusedScenePreview )
+            {
+                _context.gui().releaseEditBoxFocus();
             }
         }
 
