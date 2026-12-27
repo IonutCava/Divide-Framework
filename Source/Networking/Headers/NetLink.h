@@ -96,16 +96,12 @@ namespace Divide::Networking
     /// How a bad network treats the datagrams one end sends
     struct LinkConditions
     {
-        /// The same seed, conditions and datagrams give the same result
-        U32 _seed = 1u;
-        /// Every datagram waits this long
-        U16 _delayTicks = 0u;
-        /// And up to this much longer, each by its own amount, so they can also arrive in another order
-        U16 _jitterTicks       = 0u;
-        U8 _lossPercent        = 0u;
-        U8 _duplicatePercent   = 0u;
-        /// Datagrams that wait REORDER_TICKS longer, so later ones overtake them
-        U8 _reorderPercent = 0u;
+        U32 _seed            = 1u; // The same seed, conditions and datagrams give the same result
+        U16 _delayTicks      = 0u; // Every datagram waits this long
+        U16 _jitterTicks     = 0u; // And up to this much longer, each by its own amount, so they can also change their order
+        U8 _lossPercent      = 0u;
+        U8 _duplicatePercent = 0u;
+        U8 _reorderPercent   = 0u; // Datagrams that wait REORDER_TICKS longer, so later ones overtake them
 
         static constexpr U16 REORDER_TICKS = 3u;
 
@@ -135,9 +131,10 @@ namespace Divide::Networking
         struct Waiting
         {
             std::array<Byte, Config::Networking::MAX_DATAGRAM_BYTES> _bytes;
-            size_t _size  = 0u;
-            U32 _dueTick  = 0u;
-            U32 _sequence = 0u;
+            size_t _size    = 0u; // 0 if the slot is free
+            U64 _sequence   = 0u;
+            U32 _heldAt     = 0u;
+            U32 _delayTicks = 0u;
         };
 
         [[nodiscard]] bool roll( U8 percent ) noexcept;
@@ -145,13 +142,12 @@ namespace Divide::Networking
         void hold( std::span<const Byte> datagram ) noexcept;
         void release() noexcept;
 
-        /// A free slot has size 0
         std::array<Waiting, Config::Networking::MAX_QUEUED_DATAGRAMS> _waiting{};
         NetLink& _link;
         U64 _randomState;
+        U64 _nextSequence = 0u;
         LinkConditions _conditions;
         U32 _tick          = 0u;
-        U32 _nextSequence  = 0u;
         U32 _lostDatagrams = 0u;
     };
 } // namespace Divide::Networking
