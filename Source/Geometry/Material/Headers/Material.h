@@ -620,8 +620,8 @@ class Material final : public CachedResource {
     /// Value of s_shaderEpoch that this material's shaders were requested for
     U32 _shaderEpoch{ s_shaderEpoch.load( std::memory_order_relaxed ) };
     U32 _debugViewEpoch{ 0u }; ///< Value of s_debugViewEpoch when _debugView was set
-    std::atomic_bool _extensionsDirty{ false };
     MaterialDebugFlag _debugView{ MaterialDebugFlag::COUNT };
+    std::atomic_bool _extensionsDirty{ false };
     bool _renderStatesUpdated{ false };
 
     /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
