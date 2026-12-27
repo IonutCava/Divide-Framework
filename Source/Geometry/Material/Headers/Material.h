@@ -323,7 +323,6 @@ class Material final : public CachedResource {
     [[nodiscard]] static bool DrawnByMaterialShaders(MaterialDebugFlag flag) noexcept;
     /// False for the views that need the whole picture
     [[nodiscard]] static bool ShownOnOneMaterial(MaterialDebugFlag flag) noexcept;
-    /// Turns off the views that single materials show
     static void ClearDebugViews() noexcept;
     /// True if a material got a view of its own since the last ClearDebugViews()
     [[nodiscard]] static bool HasDebugViews() noexcept;

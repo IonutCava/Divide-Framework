@@ -48,11 +48,13 @@ void main() {
     // Ignore threads that map to areas beyond the bounds of our HDR image
     if (gl_GlobalInvocationID.x < dim.x && gl_GlobalInvocationID.y < dim.y) {
         const vec4 screenColour = texelFetch(s_texColor, ivec2(gl_GlobalInvocationID.xy), 0);
-        const uint binIndex = IsDebugPixel(screenColour.a) ? 0u : colorToBin(screenColour.rgb, u_params.x, u_params.y);
+        if (!IsDebugPixel(screenColour.a)) {
+            const uint binIndex = colorToBin(screenColour.rgb, u_params.x, u_params.y);
 
-        // We use an atomic add to ensure we don't write to the same bin in our
-        // histogram from two different threads at the same time.
-        atomicAdd(histogramShared[binIndex], 1);
+            // We use an atomic add to ensure we don't write to the same bin in our
+            // histogram from two different threads at the same time.
+            atomicAdd(histogramShared[binIndex], 1);
+        }
     }
     // Wait for all threads in the work group to reach this point before adding our
     // local histogram to the global one
@@ -76,14 +78,20 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_DRAW, SSBO_0, std430) coherent ACCESS_RW buff
 };
 
 shared float histogramShared[GROUP_SIZE];
+shared uint countedPixels;
 
 layout(local_size_x = GROUP_SIZE, local_size_y = 1, local_size_z = 1) in;
 void main() {
     // Get the count from the histogram buffer
     uint countForThisBin = histogram[gl_LocalInvocationIndex];
     histogramShared[gl_LocalInvocationIndex] = float(countForThisBin) * float(gl_LocalInvocationIndex);
+    if (gl_LocalInvocationIndex == 0) {
+        countedPixels = 0u;
+    }
 
     barrier();
+
+    atomicAdd(countedPixels, countForThisBin);
 
     // Reset the count stored in the buffer in anticipation of the next pass
     histogram[gl_LocalInvocationIndex] = 0;
@@ -98,11 +106,12 @@ void main() {
     }
 
     // We only need to calculate this once, so only a single thread is needed.
-    if (gl_LocalInvocationIndex == 0) {
+    // Without any counted pixel, the last value stays. dvd_timeCoeff is 1 if there is none yet.
+    if (gl_LocalInvocationIndex == 0 && (countedPixels > 0u || dvd_timeCoeff >= 1.f)) {
         // Here we take our weighted sum and divide it by the number of pixels
         // that had luminance greater than zero (since the index == 0, we can
         // use countForThisBin to find the number of black pixels)
-        float weightedLogAverage = (histogramShared[0] / max(dvd_numPixels - float(countForThisBin), 1.0f)) - 1.0f;
+        float weightedLogAverage = (histogramShared[0] / max(float(countedPixels - countForThisBin), 1.0f)) - 1.0f;
 
         // Map from our histogram space to actual luminance
         float weightedAvgLum = exp2(((weightedLogAverage / 254.0f) * dvd_logLumRange) + dvd_minLogLum );

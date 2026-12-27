@@ -64,12 +64,17 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
         return false;
     }
 
+    const vec4 hitColour = texelFetch(texScreen, texel, 0);
+    if (IsDebugPixel(hitColour.a))
+    {
+        return false;
+    }
+
     colour = textureLod(texScreen, uv, lod).rgb;
     if (lod > 1.f)
     {
         // Use the exact texel that passed the depth test. Even there, MSAA can resolve a background
         // depth with a mix of background and foreground colour, so check for a nearer silhouette.
-        const vec3 hitColour = texelFetch(texScreen, texel, 0).rgb;
         const vec4 neighbourDepths = vec4(
             textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(-1, 0)).r,
             textureLodOffset(texPreviousDepth, uv, 0.f, ivec2( 1, 0)).r,
@@ -77,7 +82,7 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
             textureLodOffset(texPreviousDepth, uv, 0.f, ivec2(0,  1)).r);
         const vec4 distances = ViewDistanceFromDepth(neighbourDepths, previousProjectionMatrix);
         const float foregroundGap = getSSRForegroundGap(storedViewDepth, distances, texel, size);
-        confidence *= getSSRHistoryConfidence(Luminance(hitColour), Luminance(colour), lod, foregroundGap / depthTolerance);
+        confidence *= getSSRHistoryConfidence(Luminance(hitColour.rgb), Luminance(colour), lod, foregroundGap / depthTolerance);
     }
     return true;
 }

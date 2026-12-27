@@ -3,7 +3,7 @@
 
 #include "depthConvention.cmn"
 
-// Screen alpha of the pixels that show a material debug view. Exposure, fog, bloom, blur and tone mapping leave them out.
+// Screen alpha of the pixels that show a material debug view. Exposure, reflections, fog, bloom, blur and tone mapping leave them out.
 // Pixels that only partly show one, such as resolved MSAA edges, count as normal.
 #define DEBUG_PIXEL_ALPHA -1.f
 #define IsDebugPixel(ALPHA) ((ALPHA) < -0.99f)
