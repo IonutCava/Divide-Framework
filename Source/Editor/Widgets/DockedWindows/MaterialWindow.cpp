@@ -180,7 +180,13 @@ namespace Divide
         {
             return FieldRow( label, values, [speed]( F32& value )
             {
-                return Util::DragScalar( "##value", ImGuiDataType_Float, &value, speed, nullptr, nullptr, "%.3f" );
+                return Util::DragScalar( "##value",           //label
+                                         ImGuiDataType_Float, //dataType
+                                         &value,              //data
+                                         speed,               //speed
+                                         nullptr,             //min
+                                         nullptr,             //max
+                                         "%.3f" );            //format
             } );
         }
 
@@ -1283,15 +1289,14 @@ namespace Divide
         const bool filterChanged = FieldRow( "Filter", std::span{ &sampler._magFilter, 1u }, []( TextureFilter& value )
         {
             const bool changed = EnumCombo( value, []( const TextureFilter filter ) { return FILTER_NAMES[to_base( filter )]; } );
-            Tooltip( "How the texture looks up close. Pixelated keeps every texel sharp." );
+            Tooltip( "Pixelated keeps every texel sharp up close. Smooth blends them, near and far." );
             return changed;
         } );
         if ( filterChanged )
         {
-            const SamplerDescriptor defaults{};
-            sampler._minFilter       = defaults._minFilter;
-            sampler._mipSampling     = defaults._mipSampling;
-            sampler._anisotropyLevel = sampler._magFilter == TextureFilter::NEAREST ? U8{ 0u } : defaults._anisotropyLevel;
+            const bool isPixelated = sampler._magFilter == TextureFilter::NEAREST;
+            sampler._minFilter       = isPixelated ? sampler._minFilter : TextureFilter::LINEAR;
+            sampler._anisotropyLevel = isPixelated ? U8{ 0u } : SamplerDescriptor{}._anisotropyLevel;
         }
         if ( edgesChanged || filterChanged )
         {
