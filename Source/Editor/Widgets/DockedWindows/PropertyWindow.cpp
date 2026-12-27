@@ -1777,16 +1777,7 @@ namespace Divide
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 // Undo must not retain zBiasPtr (stack local). Capture material + pass only.
-                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
-                {
-                    return [material, tempPass]( const void* data )
-                    {
-                        const F32 value = *static_cast<const F32*>(data);
-                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
-                        block._zBias = value;
-                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
-                    };
-                };
+                tempField._undoDataSetterFactory = RenderStateUndoFactory( material, tempPass, &RenderStateBlock::_zBias );
                 changed = processField( tempField ) || changed;
                 stateBlock._zBias = zBias;
             }
@@ -1809,16 +1800,7 @@ namespace Divide
                     block._zUnits = value;
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
-                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
-                {
-                    return [material, tempPass]( const void* data )
-                    {
-                        const F32 value = *static_cast<const F32*>(data);
-                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
-                        block._zUnits = value;
-                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
-                    };
-                };
+                tempField._undoDataSetterFactory = RenderStateUndoFactory( material, tempPass, &RenderStateBlock::_zUnits );
                 changed = processField( tempField ) || changed;
                 stateBlock._zUnits = zUnits;
             }

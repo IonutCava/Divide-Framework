@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "ECS/Components/Headers/EditorComponent.h"
 #include "Geometry/Material/Headers/Material.h"
 
 namespace Divide
@@ -24,6 +25,21 @@ namespace Divide
                 setByHandAfter = ( material->editedRenderStateFields( pass ) & field ) != 0u;
             }
             material->restoreRenderStateField( pass, block, field, undo ? setByHandBefore : setByHandAfter );
+        };
+    }
+
+    /// The same for an EditorComponentField. Make the factory before the edit as well: the field calls it afterwards.
+    template<typename T>
+    [[nodiscard]] EditorComponentField::UndoSetterFactory RenderStateUndoFactory( Material* material, const RenderStagePass pass, T RenderStateBlock::* const property )
+    {
+        return [material, pass, property]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue ) -> EditorComponentField::UndoSetter
+        {
+            return [material, pass, property]( const void* data )
+            {
+                RenderStateBlock block = material->getOrCreateRenderStateBlock( pass );
+                block.*property = *static_cast<const T*>( data );
+                material->setRenderStateBlock( block, pass._stage, pass._passType, pass._variant );
+            };
         };
     }
 }
