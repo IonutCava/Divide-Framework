@@ -135,6 +135,11 @@ namespace Divide {
         bool setClearColour(const UColour4& colour) { return setClearColour(Util::ToFloatColour(colour)); }
         bool setClearDepth(F32 value);
 
+        /// Contexts do not share pixel store state, so a worker thread gets the values of its own context here, not those of
+        /// the tracked one.
+        [[nodiscard]] PixelAlignment& packAlignment() noexcept;
+        [[nodiscard]] PixelAlignment& unpackAlignment() noexcept;
+
         inline const RenderStateBlock& getActiveState() const { return _activeState; }
 
         bool setAlphaToCoverage(bool state);
@@ -184,8 +189,8 @@ namespace Divide {
         size_t _drawIndirectBufferOffset{0u};
         bool _hasDrawIndirectBuffer{false}; // False also if the bound one has no memory
 
-        PixelAlignment _packAlignment{};
-        PixelAlignment _unpackAlignment{};
+        PixelAlignment _mainPackAlignment{}; // of the main context, use packAlignment() instead
+        PixelAlignment _mainUnpackAlignment{};
 
         gl46core::GLuint _activeShaderProgramHandle{ 0u };
         gl46core::GLuint _activeShaderPipelineHandle{ 0u };

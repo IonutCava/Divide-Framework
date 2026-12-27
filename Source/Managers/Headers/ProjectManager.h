@@ -59,6 +59,9 @@ namespace Divide
         [[nodiscard]] static bool serializeSceneCache( Scene* activeScene, ByteBuffer& dataOut );
         // File I/O only; safe on any thread.
         [[nodiscard]] static bool writeSceneCache( const ResourcePath& path, ByteBuffer& data );
+        /// Advances the autosave timer by one frame and returns whether an autosave is due. Never due if the scene does
+        /// not save its state
+        [[nodiscard]] static bool AutoSaveDue( U64& timerUSInOut, U64 deltaTimeUS, bool savesState ) noexcept;
         /// Puts a copy of the backup in the place of a current save that can't be read
         [[nodiscard]] static bool restoreBackupSave( const ResourcePath& path );
         /// The editor's own moves only: the rest of the save and its backup stays as it is
