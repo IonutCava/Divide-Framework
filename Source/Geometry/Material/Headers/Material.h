@@ -193,7 +193,7 @@ class Material final : public CachedResource {
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
         PROPERTY_RW(F32, occlusionStrength, 1.0f);
         /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
-        PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+        PROPERTY_R(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
         /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
         /// the base colour, and the diffuse term fades. There is no refraction (Docs/Decisions/0011-gltf-asset-conventions.md)
         PROPERTY_R(F32, transmission, 0.f);
@@ -277,6 +277,7 @@ class Material final : public CachedResource {
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
+        void alphaCutoff( F32 cutoff ) noexcept;
         void transmission(F32 factor) noexcept;
 
     protected:
