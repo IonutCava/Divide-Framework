@@ -106,7 +106,7 @@ void main() {
     }
 
     // We only need to calculate this once, so only a single thread is needed.
-    if (gl_LocalInvocationIndex == 0) {
+    if (gl_LocalInvocationIndex == 0 && countedPixels > 0u) {
         // Here we take our weighted sum and divide it by the number of pixels
         // that had luminance greater than zero (since the index == 0, we can
         // use countForThisBin to find the number of black pixels)
