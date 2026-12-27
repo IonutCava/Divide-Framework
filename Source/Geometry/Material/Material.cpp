@@ -386,7 +386,6 @@ namespace Divide
     bool Material::load( PlatformContext& context )
     {
         _context = &context.gfx();
-        properties().receivesShadows( context.config().rendering.shadowMapping.enabled );
 
         return CachedResource::load( context );
     }
@@ -1249,9 +1248,10 @@ namespace Divide
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "TRANSPARENCY_PASS", true );
         }
+        const bool isBlendedPass = renderStagePass._passType == RenderPassType::OIT_PASS ||
+                                   renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS;
         // Only the blended colour passes see the background a transmissive material lets through
-        if ( properties().transmission() > 0.f &&
-             (renderStagePass._passType == RenderPassType::OIT_PASS || renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS) )
+        if ( properties().transmission() > 0.f && isBlendedPass )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_TRANSMISSION", true );
         }
@@ -1346,8 +1346,7 @@ namespace Divide
                 // The alpha-tested colour pass applies its own cutoff, so it can feed alpha-to-coverage.
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_PASS", true );
             }
-            else if ( ( properties().overrides().useAlphaDiscard() || isAlphaTested() ) &&
-                      renderStagePass._passType != RenderPassType::OIT_PASS )
+            else if ( ( properties().overrides().useAlphaDiscard() || isAlphaTested() ) && !isBlendedPass )
             {
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_ALPHA_DISCARD", true );
             }

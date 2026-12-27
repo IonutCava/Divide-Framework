@@ -1709,6 +1709,20 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
 }
 
+bool ImageData::loadDataMap( PlatformContext& context, const ResourcePath& path, const std::string_view name )
+{
+    ImportOptions options{};
+    options._alphaChannelTransparency = false;
+    options._outputFormat             = ImageOutputFormat::UNCOMPRESSED;
+    return loadFromFile( context,   //context
+                         false,     //srgb
+                         0u,        //refWidth
+                         0u,        //refHeight
+                         path,      //path
+                         name,      //name
+                         options ); //options
+}
+
 bool ImageData::decodeSource( const std::span<const U8> source, const ImportOptions& options, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
 {
     const string fullPath = (_path / _name).string();
@@ -2360,7 +2374,9 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
                 CompressionSettings settings{};
                 settings._format = BlockFormat::BC7;
                 settings._srgb = srgb;
+                settings._alphaIsOpacity = alphaIsOpacity;
                 settings._generateMips = false;
+                // This result is not cached, so every load pays for it
                 settings._fast = true;
                 vector<vector<Byte>> encoded;
                 if ( !CompressMipChain( decoded, width, height, settings, encoded ) ||

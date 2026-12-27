@@ -7,6 +7,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/ThreadPoolSizing.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
@@ -36,6 +37,9 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
 namespace Divide {
+
+static_assert( ThreadPoolSizing::RENDER_WORKERS >= to_base( RenderStage::COUNT ) + RenderViewSchedule::LANE_COUNT - 1u,
+               "Too few render workers for every stage task and the extra recording lanes of one stage" );
 
 struct RenderPassManager::ViewRecording
 {
@@ -250,10 +254,7 @@ void RenderPassManager::startRenderTasks(const RenderParams& params, TaskPool& p
                                                _stageRecordingUS[i] += to_U64( Time::App::ElapsedMicroseconds() - recordingStartUS );
                                            }
 
-                                           _stageSchedule.complete( i, [this, &pool]( const U8 readyStage )
-                                           {
-                                               pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
-                                           } );
+                                           releaseDependentStages( static_cast<RenderStage>(i) );
                                        });
     }
 
@@ -714,6 +715,15 @@ void RenderPassManager::beginViewBatch( const RenderStage stage, const PlayerInd
     batch._player = player;
     batch._usedViews = 0u;
     batch._schedule.reset();
+}
+
+void RenderPassManager::releaseDependentStages( const RenderStage stage )
+{
+    TaskPool& pool = _parent.platformContext().taskPool( TaskPoolType::RENDERER );
+    _stageSchedule.complete( to_base( stage ), [this, &pool]( const U8 readyStage )
+    {
+        pool.enqueueJoined( *_renderPassData[readyStage]._workTask, TaskPriority::DONT_CARE_NO_IDLE );
+    } );
 }
 
 void RenderPassManager::finishViewBatch( const RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut )

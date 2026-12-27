@@ -96,6 +96,50 @@ namespace Divide
         CHECK( backward.tm_sec == 59 );
     }
 
+    TEST_CASE( "The sky light follows the sun in small steps, and in smaller ones while the sun is low", "[sun][sky]" )
+    {
+        using namespace Config::DayNight;
+        const auto direction = []( const F32 altitude )
+        {
+            const F32 radians = Angle::to_RADIANS( Angle::DEGREES_F{ altitude } ).value;
+            return float3{ std::cos( radians ), std::sin( radians ), 0.f };
+        };
+        const auto capturesBetween = [&direction]( const F32 from, const F32 to )
+        {
+            U32 count = 0u;
+            float3 captured = direction( from );
+            for ( U32 i = 1u; i <= 1000u; ++i )
+            {
+                const float3 sun = direction( from + ( to - from ) * to_F32( i ) / 1000.f );
+                if ( SkyLightOutdated( captured, sun ) )
+                {
+                    captured = sun;
+                    ++count;
+                }
+            }
+            return count;
+        };
+
+        CHECK( SkyLightOutdated( VECTOR3_ZERO, direction( 45.f ) ) );
+        for ( const F32 altitude : { -80.f, -5.f, 0.f, 5.f, 45.f, 89.f } )
+        {
+            CAPTURE( altitude );
+            const bool lowSun = altitude > SKY_LIGHT_LOW_SUN_MIN_DEGREES && altitude < SKY_LIGHT_LOW_SUN_MAX_DEGREES;
+            const F32 step = lowSun ? SKY_LIGHT_LOW_SUN_STEP_DEGREES : SKY_LIGHT_SUN_STEP_DEGREES;
+            CHECK_FALSE( SkyLightOutdated( direction( altitude ), direction( altitude ) ) );
+            for ( const F32 side : { -1.f, 1.f } )
+            {
+                CHECK_FALSE( SkyLightOutdated( direction( altitude + side * step * 0.9f ), direction( altitude ) ) );
+                CHECK( SkyLightOutdated( direction( altitude + side * step * 1.1f ), direction( altitude ) ) );
+            }
+        }
+
+        CHECK( capturesBetween( 9.f, -11.f ) >= 30u );
+        CHECK( capturesBetween( -11.f, 9.f ) >= 30u );
+        CHECK( capturesBetween( 60.f, 40.f ) <= 7u );
+        CHECK( capturesBetween( -40.f, -60.f ) <= 7u );
+    }
+
     TEST_CASE( "Sun declination matches the solstices and the March equinox", "[sun][determinism]" )
     {
         const SimpleTime noon{ 12u, 0u };

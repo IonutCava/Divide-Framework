@@ -131,6 +131,14 @@ namespace Divide
         }
     }
 
+    void JoltWaterVolumes::setShown( const U32 slot, const bool state ) noexcept
+    {
+        if ( slot < _volumes.size() && _volumes[slot]._inUse )
+        {
+            _volumes[slot]._shown = state;
+        }
+    }
+
     U32 JoltWaterVolumes::applyBuoyancy(JPH::PhysicsSystem& physics,
                                         const JPH::BroadPhaseLayerFilter& broadPhaseFilter,
                                         const JPH::ObjectLayerFilter& objectFilter,
