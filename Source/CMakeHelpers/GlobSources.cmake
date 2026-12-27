@@ -1019,6 +1019,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/BlockArrayTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
+                        UnitTests/Test-Engine/CameraLimitTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
