@@ -12,6 +12,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
+#include "Scenes/Headers/Scene.h"
 
 #include <cstdarg>
 #include <cinttypes>
@@ -26,6 +27,7 @@ namespace Divide::RenderSmokeTest
 {
     std::atomic<U32> RuntimeOptions::g_options{ 0u };
     std::atomic<U8> RuntimeOptions::g_msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+    std::atomic<U8> RuntimeOptions::g_logicalCores{ 0u };
 
     void UpdateCaptureTiming( LoopTimingData& timing, const U64 elapsedTimeUSApp, const U32 presentsBefore ) noexcept
     {
@@ -106,6 +108,7 @@ namespace Divide::RenderSmokeTest
             bool _skipCaptureFrame{ false };
             bool _frameCaptureTruncated{ false };
             bool _normalStop{ false };
+            bool _userQuit{ false };
         };
 
         [[nodiscard]] U32 ProgressCount( const Runtime& state ) noexcept
@@ -291,6 +294,7 @@ namespace Divide::RenderSmokeTest
         bool hasMidFrameAllocs = false;
         bool hasCameraScript = false;
         bool hasCameraStep = false;
+        bool    hasResetSimulation = false;
         bool hasCaptureEvery = false;
         bool hasCaptureRange = false;
         bool hasBestPractices = false;
@@ -520,6 +524,19 @@ namespace Divide::RenderSmokeTest
                 }
                 options._msaaSamples = to_U8( samples );
             }
+            else if ( argument.starts_with( "--smokeLogicalCores=" ) )
+            {
+                sawOption = true;
+                U32 logicalCores = 0u;
+                if ( options._logicalCores != 0u ||
+                     !ParseCount( argument.substr( std::string_view{ "--smokeLogicalCores=" }.size() ), logicalCores ) ||
+                     logicalCores == 0u || logicalCores > MAX_LOGICAL_CORES )
+                {
+                    errorOut = "Invalid or duplicate --smokeLogicalCores option (expected 1 to 64)";
+                    return ParseResult::ERROR;
+                }
+                options._logicalCores = to_U8( logicalCores );
+            }
             else if ( argument == "--smokeMusic" )
             {
                 sawOption = true;
@@ -611,6 +628,19 @@ namespace Divide::RenderSmokeTest
                 options._cameraStepUS = stepUS;
                 hasCameraStep = true;
             }
+            else if ( argument.starts_with( "--smokeResetSimulationAt=" ) )
+            {
+                sawOption   = true;
+                U32 present = 0u;
+                if ( hasResetSimulation ||
+                     !ParseCount( argument.substr( std::string_view{ "--smokeResetSimulationAt=" }.size() ), present ) )
+                {
+                    errorOut = "Invalid or duplicate --smokeResetSimulationAt option";
+                    return ParseResult::ERROR;
+                }
+                options._resetSimulationAtPresent = present;
+                hasResetSimulation                = true;
+            }
             else if ( argument.starts_with( "--smokeFixedCaptureStep" ) )
             {
                 sawOption = true;
@@ -678,7 +708,7 @@ namespace Divide::RenderSmokeTest
 
         if ( options._backend == Backend::NONE )
         {
-            const std::array<std::pair<bool, const char*>, 20> needsPictures
+            const std::array<std::pair<bool, const char*>, 21> needsPictures
             {{
                 { options._windowCapture,                             "--smokeWindowCapture" },
                 { options._renderDocCapture,                          "--smokeRenderDocCapture" },
@@ -690,6 +720,7 @@ namespace Divide::RenderSmokeTest
                 { options._pausedEditor,                              "--smokeEditorPaused" },
                 { options._freezeSimulation,                          "--smokeFreezeSimulation" },
                 { options._fixedCaptureStep,                          "--smokeFixedCaptureStep" },
+                { options._resetSimulationAtPresent != 0u,            "--smokeResetSimulationAt" },
                 { options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG,   "--smokeMSAASamples" },
                 { options._midFrameAllocs != MidFrameAllocMode::OFF,  "--smokeMidFrameAllocs" },
                 { hasExpectedGPU,                                     "--smokeExpectedGPU" },
@@ -739,6 +770,12 @@ namespace Divide::RenderSmokeTest
         if ( options._disableBindingCache && !options._perfMode )
         {
             errorOut = "--smokeDisableBindingCache requires --smokePerfMode";
+            return ParseResult::ERROR;
+        }
+
+        if ( options._logicalCores != 0u && !options._perfMode )
+        {
+            errorOut = "--smokeLogicalCores requires --smokePerfMode";
             return ParseResult::ERROR;
         }
 
@@ -839,6 +876,33 @@ namespace Divide::RenderSmokeTest
             return ParseResult::ERROR;
         }
 
+        if ( hasResetSimulation )
+        {
+            if ( options._resetSimulationAtPresent == 0u ||
+                 options._resetSimulationAtPresent >= options._targetPresents )
+            {
+                errorOut = "--smokeResetSimulationAt must be greater than 0 and less than --smokeFrames";
+                return ParseResult::ERROR;
+            }
+            if ( options._pausedEditor )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeEditorPaused";
+                return ParseResult::ERROR;
+            }
+            // The reset restores the player camera, so the script's timeline and the capture metadata would stop matching the image
+            if ( hasCameraScript )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeCameraScript";
+                return ParseResult::ERROR;
+            }
+            // Reset zeroes scene time, while the fixed capture clock still follows the present count
+            if ( options._fixedCaptureStep )
+            {
+                errorOut = "--smokeResetSimulationAt cannot be combined with --smokeFixedCaptureStep";
+                return ParseResult::ERROR;
+            }
+        }
+
         if ( hasCaptureEvery || hasCaptureRange )
         {
             FrameCaptureRange& range = options._frameCapture;
@@ -914,9 +978,10 @@ namespace Divide::RenderSmokeTest
 
     void Progress::reset( const U32 targetPresents, const bool requireWindowCapture ) noexcept
     {
-        _targetPresents = targetPresents;
-        _requireWindowCapture = requireWindowCapture;
-        _countTicks = false;
+        _targetPresents          = targetPresents;
+        _requireWindowCapture    = requireWindowCapture;
+        _simulationResetConsumed = false;
+        _countTicks              = false;
         _presentCount.store( 0u );
         _tickCount.store( 0u );
         _sceneReady.store( false );
@@ -932,6 +997,17 @@ namespace Divide::RenderSmokeTest
     {
         reset( targetTicks );
         _countTicks = true;
+    }
+
+    bool Progress::consumeSimulationReset( const U32 atPresent ) noexcept
+    {
+        if ( atPresent == 0u || _simulationResetConsumed || presentCount() < atPresent )
+        {
+            return false;
+        }
+
+        _simulationResetConsumed = true;
+        return true;
     }
 
     void Progress::markSceneReady() noexcept
@@ -1627,6 +1703,7 @@ namespace Divide::RenderSmokeTest
                                      bit( options._frameCapture._every != 0u, OptionBit::FRAME_CAPTURE ),
                                      std::memory_order_relaxed );
             RuntimeOptions::g_msaaSamples.store( options._msaaSamples, std::memory_order_relaxed );
+            RuntimeOptions::g_logicalCores.store( options._logicalCores, std::memory_order_relaxed );
         }
         char msaaText[8]{ "config" };
         if ( state._options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG )
@@ -2073,6 +2150,32 @@ namespace Divide::RenderSmokeTest
         return State()._options._cameraStepUS;
     }
 
+    void ReportSimulationReset( const Divide::Scene& scene )
+    {
+        if ( Enabled() )
+        {
+            constexpr std::string_view FORMAT =
+                "[SimulationReset] captured={} rebased={} restored={} memoryBytes={} captureMs={} resetMs={}";
+            const auto& stats = scene.simulationBaseline().stats();
+            Console::printfn( FORMAT,                    //format
+                              stats._capturedTransforms, //args
+                              stats._rebasedTransforms,  //args
+                              stats._restoredTransforms, //args
+                              stats._memoryBytes,        //args
+                              stats._captureMS,          //args
+                              stats._resetMS );          //args
+        }
+    }
+
+    void OnSceneFrameStart( Divide::Scene& scene )
+    {
+        Runtime& state = State();
+        if ( state._progress.consumeSimulationReset( state._options._resetSimulationAtPresent ) )
+        {
+            scene.requestSimulationReset();
+        }
+    }
+
     void ReportCameraScriptStart( const size_t keyCount, const U64 durationUS ) noexcept
     {
         if ( !CameraScriptRequested() )
@@ -2161,18 +2264,27 @@ namespace Divide::RenderSmokeTest
         }
     }
 
-    std::string FormatResultRecord( const Options& options, const bool success, const U32 progress )
+    std::string FormatResultRecord( const Options& options, const std::string_view status, const U32 progress )
     {
         const bool pictures = options._backend != Backend::NONE;
         return fmt::format( "run_id={}\nstatus={}\nbackend={}\n{}={}\ntarget={}\ncapture={}\nwindow_capture={}\n",
                             options._runID,
-                            success ? "success" : "failed",
+                            status,
                             BackendName( options._backend ),
                             ProgressUnit( options._backend ),
                             progress,
                             options._targetPresents,
                             pictures ? "scene.png" : "not_applicable",
                             !pictures ? "not_applicable" : options._windowCapture ? "editor.png" : "not_requested" );
+    }
+
+    void RecordUserQuit() noexcept
+    {
+        if ( Enabled() )
+        {
+            State()._userQuit = true;
+            Emit( "USER_QUIT %s=%u", ProgressUnit( State()._options._backend ), ProgressCount( State() ) );
+        }
     }
 
     bool Complete( const bool engineClean ) noexcept
@@ -2184,7 +2296,8 @@ namespace Divide::RenderSmokeTest
             return engineClean;
         }
 
-        const bool renderSuccess = IsSuccessfulResult( engineClean, state._normalStop, state._progress.readyToStop() );
+        const RunOutcome outcome = ClassifyResult( engineClean, state._normalStop, state._progress.readyToStop(), state._userQuit );
+        const bool renderSuccess = outcome == RunOutcome::SUCCESS;
         if ( renderSuccess && state._pendingSceneChecks.load( std::memory_order_relaxed ) > 0u )
         {
             Fail( "scene_check", "a scene self-check (see the scene's log) was still pending when the run stopped", SCENE_CHECK_FAILURE_EXIT );
@@ -2223,7 +2336,8 @@ namespace Divide::RenderSmokeTest
         const std::string_view warmup = Warmup::FormatReport( Warmup::GetCounters().report(), warmupLine );
         Emit( "%.*s", to_I32( warmup.size() ), warmup.data() );
 
-        Emit( "RESULT status=%s %s=%u", success ? "success" : "failed", ProgressUnit( state._options._backend ), ProgressCount( state ) );
+        const char* const status = success ? "success" : outcome == RunOutcome::USER_CLOSED ? "user_closed" : "failed";
+        Emit( "RESULT status=%s %s=%u", status, ProgressUnit( state._options._backend ), ProgressCount( state ) );
 
         const std::filesystem::path resultPath = std::filesystem::path{ state._options._outputDirectory } / "result.txt";
         std::FILE* output = OpenSharedOutput( resultPath );
@@ -2233,7 +2347,7 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        const std::string base = FormatResultRecord( state._options, success, ProgressCount( state ) );
+        const std::string base = FormatResultRecord( state._options, status, ProgressCount( state ) );
         const bool baseWritten = std::fwrite( base.data(), 1u, base.size(), output ) == base.size();
         if ( CameraScriptRequested() || FreezeSimulationRequested() || FrameCaptureRequested() )
         {
@@ -2266,7 +2380,7 @@ namespace Divide::RenderSmokeTest
             std::fprintf( stderr, "Render smoke test could not finish its result record.\n" );
             return false;
         }
-        return success;
+        return success || outcome == RunOutcome::USER_CLOSED;
     }
 
     std::FILE* BeginFailure( const char* kind ) noexcept

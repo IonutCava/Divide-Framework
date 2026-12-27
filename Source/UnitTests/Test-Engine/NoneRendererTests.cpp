@@ -5,6 +5,7 @@
 #include "Core/Headers/Application.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Editor/Headers/Editor.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -34,6 +35,15 @@ namespace Divide
             timing.accumulator( FIXED_UPDATE_RATE_US - 5000u );
             CHECK( timing.waitForNextTickUS( 0u ) == 5000u );
             CHECK( timing.waitForNextTickUS( 3000u ) == 2000u );
+        }
+
+        SECTION( "It wakes up in time when ticks come faster or slower than normal" )
+        {
+            timing.accumulator( FIXED_UPDATE_RATE_US - 5000u );
+            timing.tickRate( 1.05f );
+            CHECK( timing.waitForNextTickUS( 0u ) == 4761u );
+            timing.tickRate( 0.95f );
+            CHECK( timing.waitForNextTickUS( 0u ) == 5263u );
         }
 
         SECTION( "It does not sleep when a tick is late" )
@@ -96,6 +106,18 @@ namespace Divide
         {
             ResourceCache::Stop();
         };
+
+        SECTION( "The editor stays closed" )
+        {
+            if constexpr ( Config::Build::ENABLE_EDITOR )
+            {
+                Editor& editor = context.editor();
+                editor.toggle( true );
+                editor.idle(); // opens a queued editor
+                CHECK_FALSE( editor.running() );
+                CHECK_FALSE( editor.inEditMode() );
+            }
+        }
 
         SECTION( "Buffers can be written and read" )
         {

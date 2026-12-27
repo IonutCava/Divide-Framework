@@ -10,6 +10,7 @@
 
 namespace Divide
 {
+    class Scene;
     struct LoopTimingData;
     enum class MaterialDebugFlag : U8;
 }
@@ -108,6 +109,9 @@ namespace Divide::RenderSmokeTest
     /// Options::_msaaSamples value when the run keeps rendering.MSAASamples from Config/Config.xml
     inline constexpr U8 MSAA_SAMPLES_FROM_CONFIG = U8_MAX;
 
+    /// Highest --smokeLogicalCores value
+    inline constexpr U8 MAX_LOGICAL_CORES = 64u;
+
     [[nodiscard]] constexpr bool IsValidMSAASampleCount( const U32 samples ) noexcept
     {
         return samples == 0u || samples == 2u || samples == 4u || samples == 8u || samples == 16u;
@@ -127,8 +131,11 @@ namespace Divide::RenderSmokeTest
         FrameCaptureRange _frameCapture{};
         /// Simulation ticks on the None backend
         U32 _targetPresents{ 300u };
+        U32     _resetSimulationAtPresent{ 0u }; ///< 0: no reset
         Backend _backend{ Backend::VULKAN };
         U8 _msaaSamples{ MSAA_SAMPLES_FROM_CONFIG };
+        // Perf mode only: runs as if the machine had this many CPU threads. Zero uses all of them.
+        U8 _logicalCores{ 0u };
         bool _debugger{ false };
         bool _windowCapture{ false };
         bool _supervisorGate{ false };
@@ -282,6 +289,23 @@ namespace Divide::RenderSmokeTest
         return engineClean && normalStop && ready;
     }
 
+    enum class RunOutcome : U8
+    {
+        SUCCESS = 0,
+        FAILED,
+        /// The user confirmed quitting before the target and the engine shut down cleanly
+        USER_CLOSED
+    };
+
+    [[nodiscard]] constexpr RunOutcome ClassifyResult( const bool engineClean, const bool normalStop, const bool ready, const bool userQuit ) noexcept
+    {
+        if ( IsSuccessfulResult( engineClean, normalStop, ready ) )
+        {
+            return RunOutcome::SUCCESS;
+        }
+        return engineClean && normalStop && userQuit ? RunOutcome::USER_CLOSED : RunOutcome::FAILED;
+    }
+
     class FirstFailureLatch
     {
     public:
@@ -303,6 +327,7 @@ namespace Divide::RenderSmokeTest
         void reset( U32 targetPresents, bool requireWindowCapture = false ) noexcept;
         /// For sessions without pictures: the run is complete after targetTicks simulation ticks of a ready scene
         void resetForTicks( U32 targetTicks ) noexcept;
+        [[nodiscard]] bool consumeSimulationReset( U32 atPresent ) noexcept;
         void markSceneReady() noexcept;
         void beginFrame() noexcept;
         void markSceneFrame() noexcept;
@@ -334,6 +359,7 @@ namespace Divide::RenderSmokeTest
         std::atomic_bool _failed{ false };
         bool _requireWindowCapture;
         bool _countTicks{ false };
+        bool             _simulationResetConsumed{ false };
     };
 
     namespace RuntimeOptions
@@ -366,6 +392,8 @@ namespace Divide::RenderSmokeTest
         extern std::atomic<U32> g_options;
         // Written once by Configure() with g_options; MSAA_SAMPLES_FROM_CONFIG unless the run overrides it.
         extern std::atomic<U8> g_msaaSamples;
+        // Written once by Configure() with g_options; zero unless the run limits its CPU threads.
+        extern std::atomic<U8> g_logicalCores;
 
         [[nodiscard]] inline bool HasOption( const OptionBit option ) noexcept
         {
@@ -394,6 +422,7 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] inline bool APISyncValidationRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_VALIDATION ); }
     [[nodiscard]] inline bool APISyncDebugOutputRequested() noexcept { return RuntimeOptions::HasOption( RuntimeOptions::OptionBit::API_SYNC_DEBUG_OUTPUT ); }
     [[nodiscard]] inline U8 RequestedMSAASamples() noexcept { return RuntimeOptions::g_msaaSamples.load( std::memory_order_relaxed ); }
+    [[nodiscard]] inline U8 RequestedLogicalCores() noexcept { return RuntimeOptions::g_logicalCores.load( std::memory_order_relaxed ); }
     [[nodiscard]] inline bool MidFrameAllocsActive() noexcept
     {
 #if DVD_ALLOCATION_TRACKING
@@ -560,6 +589,8 @@ namespace Divide::RenderSmokeTest
     [[nodiscard]] bool SceneReady() noexcept;
     [[nodiscard]] const std::string& CameraScriptSource() noexcept;
     [[nodiscard]] U64 CameraStepUS() noexcept;
+    void                             ReportSimulationReset( const Divide::Scene& scene );
+    void                             OnSceneFrameStart( Divide::Scene& scene );
     void ReportCameraScriptStart( size_t keyCount, U64 durationUS ) noexcept;
     void ReportCameraScriptEnd( U32 present ) noexcept;
     /// True if the counted present should be saved to frames/ and the byte limit has not been reached
@@ -569,7 +600,9 @@ namespace Divide::RenderSmokeTest
     void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
     void RecordAppStop( bool normalStop ) noexcept;
     /// The first lines of result.txt. progress is in the backend's own unit
-    [[nodiscard]] std::string FormatResultRecord( const Options& options, bool success, U32 progress );
+    [[nodiscard]] std::string FormatResultRecord( const Options& options, std::string_view status, U32 progress );
+    void RecordUserQuit() noexcept;
+    /// Whether the process may exit with code 0: after a success or a clean user stop
     [[nodiscard]] bool Complete( bool engineClean ) noexcept;
 
     [[nodiscard]] std::FILE* BeginFailure( const char* kind ) noexcept;

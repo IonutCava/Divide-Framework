@@ -93,7 +93,6 @@ namespace Divide
         _texture = _background != nullptr ? SDL_CreateTextureFromSurface( _renderer, _background ) : nullptr;
         if ( _texture == nullptr )
         {
-            // A host does not need the logo
             Console::printfn( LOCALE_STR( "NO_LOGO_WITHOUT_RENDERING" ), SDL_GetError() );
             closeRenderingAPI();
             return ErrorCode::NO_ERR;
@@ -145,6 +144,10 @@ namespace Divide
     bool NONE_API::setScissorInternal( [[maybe_unused]] const Rect<I32>& newScissor ) noexcept
     {
         return true;
+    }
+
+    void NONE_API::setFrontFaceFlipped( [[maybe_unused]] const bool flipped ) noexcept
+    {
     }
 
     void NONE_API::onThreadCreated( [[maybe_unused]] const size_t threadIndex, [[maybe_unused]] const std::thread::id& threadID ) noexcept
