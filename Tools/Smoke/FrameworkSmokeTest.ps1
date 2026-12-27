@@ -1061,20 +1061,28 @@ exit $LASTEXITCODE
         [IO.File]::Delete((Join-Path ([IO.Path]::GetDirectoryName($script:gpuSlot.Name)) 'recovery.pending'))
     }
 
+    # Sharing delete lets the file's owner replace or remove it during the read
+    function Read-SharedText([string] $Path)
+    {
+        $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        try { return [IO.StreamReader]::new($stream).ReadToEnd() }
+        finally { $stream.Dispose() }
+    }
+
     # A resumed graphics run still collects its logs from this checkout, and a None run would overwrite them
     function Assert-NoUncollectedLogs([string] $QueueDirectory)
     {
         if ($Backend -ne 'None') { return }
         try
         {
-            $owner = [IO.File]::ReadAllText((Join-Path $QueueDirectory 'recovery.pending'))
-            $interrupted = [IO.File]::ReadAllText((Join-Path $owner 'state.json')) | ConvertFrom-Json
+            $owner = Read-SharedText ([IO.Path]::Combine($QueueDirectory, 'recovery.pending'))
+            $interrupted = Read-SharedText ([IO.Path]::Combine($owner, 'state.json')) | ConvertFrom-Json
         }
         # The run that owns the marker can finish and remove it at any moment
         catch [IO.IOException], [UnauthorizedAccessException] { return }
         if ($interrupted.phase -eq 'running' -and
             ([string]$interrupted.renderer).StartsWith($script:Repo + '\', [StringComparison]::OrdinalIgnoreCase) -and
-            -not [IO.Directory]::Exists((Join-Path $interrupted.attempt 'logs-after')))
+            -not [IO.Directory]::Exists([IO.Path]::Combine($interrupted.attempt, 'logs-after')))
         {
             throw "The logs of an interrupted graphics run are still in this checkout. Resume the supervisor at '$owner' first."
         }
