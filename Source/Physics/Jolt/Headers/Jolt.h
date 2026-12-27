@@ -74,6 +74,7 @@ public:
     [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
     [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
     void applySceneSettings(const PhysicsSceneSettings& settings) override;
+    void               resetSimulationState() override;
 
     [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
 
@@ -82,7 +83,7 @@ public:
     [[nodiscard]] PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp) override;
 
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
-    void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
+    void debugDraw( const float3& cameraPosition, bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) override;
 
     [[nodiscard]] bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint) override;
     U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange) override;

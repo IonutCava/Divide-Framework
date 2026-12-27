@@ -30,6 +30,7 @@ namespace Divide
         [[nodiscard]] Edges Resize( const Edges& edges, const float2& size ) noexcept;
 
         void SaveEdges( const Edges& edges, const XML::Node& pt );
+        [[nodiscard]] bool HasEdges( const XML::Node& pt );
         [[nodiscard]] std::optional<Edges> LoadEdges( const XML::Node& pt );
     }
 }

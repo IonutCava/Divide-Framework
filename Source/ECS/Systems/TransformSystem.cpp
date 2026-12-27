@@ -145,6 +145,21 @@ namespace Divide {
         }
     }
 
+    void TransformSystem::resolveAndSnapAll()
+    {
+        refreshComponentCache();
+
+        Update( 0.f );
+        PostUpdate( 0.f );
+
+        for ( TransformComponent* comp : _componentCache )
+        {
+            comp->_local._previousValues      = comp->_local._values;
+            comp->_world._previousValues      = comp->_world._values;
+            comp->_world._historyNeedsAdvance = false;
+        }
+    }
+
     void TransformSystem::computeWorldMatrix(TransformComponent* comp) const
     {
         const auto getParent = [](const TransformComponent& transform) -> TransformComponent*
@@ -198,6 +213,13 @@ namespace Divide {
         return false;
     }
 
+    bool TransformSystem::DropSavedEdit(ByteBuffer& bufferInOut)
+    {
+        bufferInOut.readSkip<decltype(BYTE_BUFFER_VERSION_ECS_MANAGER)>();
+        TransformComponent::SkipSavedHeader(bufferInOut);
+        return TransformEdit::DropSaved(bufferInOut);
+    }
+
     void TransformSystem::onSceneFileWriteEnd(const std::span<const XML::WrittenNode> writtenNodes)
     {
         refreshComponentCache();
@@ -209,5 +231,12 @@ namespace Divide {
             const bool written = it != writtenNodes.end() && it->_guid == guid;
             comp->_edit.onFileWriteEnd(written ? it->_transformFileID : 0u);
         }
+    }
+
+    bool TransformSystem::hasEdits()
+    {
+        refreshComponentCache();
+
+        return std::ranges::any_of(_componentCache, [](const TransformComponent* comp) { return comp->_edit.edited(); });
     }
 } //namespace Divide
