@@ -1823,17 +1823,28 @@ namespace Divide
             RenderStateBlock expectedDepth = colour;
             expectedDepth._zFunc = ComparisonFunction::LEQUAL;
             expectedDepth._depthWriteEnabled = true;
+            expectedDepth._stencilWriteMask = 0u;
             CHECK( material.getOrCreateRenderStateBlock( depthPass ) == expectedDepth );
         };
 
-        constexpr std::array<void ( * )( RenderStateBlock& ), 6> edits =
+        constexpr std::array<void ( * )( RenderStateBlock& ), 7> edits =
         {
             []( RenderStateBlock& state ) { state._zFunc = ComparisonFunction::ALWAYS; },
             []( RenderStateBlock& state ) { state._depthWriteEnabled = !state._depthWriteEnabled; },
             []( RenderStateBlock& state ) { state._depthTestEnabled = false; },
             []( RenderStateBlock& state ) { state._zBias = 1.f; state._zUnits = 2.f; },
             []( RenderStateBlock& state ) { state._cullMode = CullMode::FRONT; },
-            []( RenderStateBlock& state ) { state._fillMode = FillMode::WIREFRAME; }
+            []( RenderStateBlock& state ) { state._fillMode = FillMode::WIREFRAME; },
+            // A stencil write by the depth pass would make the colour pass fail this test
+            []( RenderStateBlock& state )
+            {
+                state._stencilEnabled   = true;
+                state._stencilFunc      = ComparisonFunction::NEQUAL;
+                state._stencilPassOp    = StencilOperation::REPLACE;
+                state._stencilRef       = 1u;
+                state._stencilMask      = 1u;
+                state._stencilWriteMask = 1u;
+            }
         };
 
         for ( const RenderStagePass& editedPass : { depthPass, colourPass } )
@@ -1884,6 +1895,31 @@ namespace Divide
         colour._zBias = 1.f;
         biased.setRenderStateBlock( colour, colourPass._stage, colourPass._passType );
         CHECK( COMPARE( biased.getOrCreateRenderStateBlock( depthPass )._zBias, 1.f ) );
+
+        // A second edit keeps the first one, which pairing hides
+        Material editedTwice{ ResourceDescriptor<Material>{ "alpha-tested-second-edit-test" } };
+        makeCutout( editedTwice );
+        RenderStateBlock depth = editedTwice.getOrCreateRenderStateBlock( depthPass );
+        depth._zBias = 1.f;
+        editedTwice.setRenderStateBlock( depth, depthPass._stage, depthPass._passType );
+        depth = editedTwice.getOrCreateRenderStateBlock( depthPass );
+        REQUIRE( COMPARE( depth._zBias, 0.f ) );
+        depth._fillMode = FillMode::WIREFRAME;
+        editedTwice.setRenderStateBlock( depth, depthPass._stage, depthPass._passType );
+        checkPaired( editedTwice );
+
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        editedTwice.saveToXML( savedMaterial );
+        Material loaded{ ResourceDescriptor<Material>{ "alpha-tested-second-edit-load-test" } };
+        loaded.loadFromXML( savedMaterial );
+        loaded.properties().alphaTested( false );
+        auto ret = loaded.update( 0u );
+        DIVIDE_UNUSED( ret );
+        loaded.clearRenderStates();
+        depth = loaded.getOrCreateRenderStateBlock( depthPass );
+        CHECK( COMPARE( depth._zBias, 1.f ) );
+        CHECK( depth._fillMode == FillMode::WIREFRAME );
     }
 
     TEST_CASE( "Alpha-tested material state survives XML round trips", "[materials][alpha_test]" )
