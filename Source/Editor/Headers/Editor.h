@@ -237,6 +237,7 @@ namespace Divide
             NodePreview,
             SceneView,
             Diagnostics,
+            DayNight,
             COUNT
         };
 
@@ -254,7 +255,7 @@ namespace Divide
             bool _hoveredScenePreview{ false };
             bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
-            ImVec2 _scaledMousePos{ 0.f, 0.f };
+            ImVec2 _scaledMousePos{ 0.f, 0.f }; ///< In the display size of the gizmo
         };
 
     public:
@@ -306,6 +307,7 @@ namespace Divide
 
         void infiniteGridAxisWidth( const F32 value ) noexcept;
         void infiniteGridScale( const F32 value ) noexcept;
+        void gizmoThickness( F32 value ) noexcept;
 
         void showStatusMessage( std::string_view message, F32 durationMS, bool error ) const noexcept;
 
@@ -374,7 +376,6 @@ namespace Divide
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
-        [[nodiscard]] static ImGuiViewport* FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window );
 
         [[nodiscard]] U32 saveItemCount() const noexcept;
 
@@ -396,8 +397,9 @@ namespace Divide
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
         PROPERTY_RW( bool, infiniteGridEnabledNode, true );
-        PROPERTY_R( F32, infiniteGridAxisWidth, 2.f );
-        PROPERTY_R( F32, infiniteGridScale, 1.f );
+        PROPERTY_R( F32, infiniteGridAxisWidth, Config::Editor::GRID_AXIS_WIDTH );
+        PROPERTY_R( F32, infiniteGridScale, Config::Editor::GRID_SCALE );
+        PROPERTY_R( F32, gizmoThickness, Config::Editor::GIZMO_THICKNESS );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
         /// Draw the scene's sky behind the previewed node. When off, nodePreviewBGColour fills the background instead.
         PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
@@ -504,6 +506,7 @@ namespace Divide
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
+        bool           _resetLayout = false;
         bool           _isScenePaused = false;
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
@@ -808,6 +811,16 @@ namespace Divide
             [[nodiscard]] static bool memoryEditorEnabled( const Editor& editor ) noexcept
             {
                 return editor._showMemoryEditor;
+            }
+
+            [[nodiscard]] static const auto& dockedWindows( const Editor& editor ) noexcept
+            {
+                return editor._dockedWindows;
+            }
+
+            static void resetLayout( Editor& editor ) noexcept
+            {
+                editor._resetLayout = true;
             }
 
             [[nodiscard]] static bool& sampleWindowEnabled( Editor& editor ) noexcept
