@@ -1626,7 +1626,7 @@ exit $LASTEXITCODE
         $messageID = if ($debuggerSignature) { 'debugger' }
                      elseif ($fields.ContainsKey('message_id')) { $fields['message_id'] }
                      else { $Kind }
-        $stable = ($raw -split "`r?`n" | Where-Object { $_ -notmatch '^(run_id|presents|thread|object type)=' }) -join "`n"
+        $stable = ($raw -split "`r?`n" | Where-Object { $_ -notmatch '^(run_id|presents|ticks|thread|object type)=' }) -join "`n"
         if (-not $debuggerSignature)
         {
             $stable = $stable -replace '0x[0-9a-fA-F]+', '<handle>' -replace '\b[0-9]{6,}\b', '<number>'
