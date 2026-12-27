@@ -58,7 +58,7 @@
 #define CSM_CASTER_OCCLUSION(PREDICTED, STORED, TOLERANCE) clamp(((PREDICTED) - (STORED)) / (TOLERANCE) - 1.f, 0.f, 1.f)
 // Leave the lit half of a texel edge to the moments. Remove light once the receiver is more than half occluded.
 #define CSM_CASTER_BOUND(OCCLUDED) clamp(2.f * (1.f - (OCCLUDED)), 0.f, 1.f)
-// Wider filters and penumbrae keep their moments: the 2x2 texels no longer cover the footprint.
+// That bound fades out for wider filters and penumbrae: the 2x2 texels no longer cover the footprint.
 #define CSM_CASTER_BOUND_WEIGHT(FILTER_TEXELS) (1.f - clamp((FILTER_TEXELS) - 1.f, 0.f, 1.f))
 #define CSM_CASTER_WIDE_BOUND(OCCLUDED) clamp(4.f * (1.f - (OCCLUDED)), 0.f, 1.f) // Dark once every place under the filter is
 // How far the MEAN depth of a filter lies in front of the receiver's plane, OFFSET texels from where that plane has RECEIVER_DEPTH

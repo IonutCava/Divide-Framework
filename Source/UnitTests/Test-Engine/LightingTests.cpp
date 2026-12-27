@@ -1157,7 +1157,7 @@ namespace Divide
         CHECK(CSM_CASTER_BOUND(0.75f) == Catch::Approx(0.5f));
         CHECK(CSM_CASTER_BOUND(1.f) == 0.f);
 
-        // Filters and penumbrae wider than the 2x2 texels keep their moments.
+        // The bound fades out for filters and penumbrae wider than the 2x2 texels.
         CHECK(CSM_CASTER_BOUND_WEIGHT(0.f) == 1.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.f) == 1.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
