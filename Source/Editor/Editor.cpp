@@ -24,6 +24,7 @@
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/Headers/StatusBar.h"
+#include "GUI/Headers/GUI.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
@@ -514,7 +515,6 @@ namespace Divide
 
         ImGuiPlatformIO& platform_io = editorContext->PlatformIO;
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        const ResourcePath defaultLayout = Paths::g_xmlDataLocation / Paths::Editor::g_saveLocation / "ImGui.ini";
         io.IniFilename = nullptr;
         if ( _context.kernel().userDataEnabled() )
         {
@@ -524,10 +524,6 @@ namespace Divide
                 _layoutFile = (editorPath / "ImGui.ini").string();
                 io.IniFilename = _layoutFile.c_str();
             }
-        }
-        if ( io.IniFilename == nullptr || !fileExists( ResourcePath{ _layoutFile } ) )
-        {
-            ImGui::LoadIniSettingsFromDisk( defaultLayout.string().c_str() );
         }
         createFontTexture(io);
         initBasicImGUIState( io, platform_io, true, _imguiStringBuffers[to_base(ImGuiContextType::Editor)] );
@@ -824,6 +820,7 @@ namespace Divide
         gizmoContext->Viewports[0]->PlatformHandle = _mainWindow;
 
         _gizmo = std::make_unique<Gizmo>( *this, gizmoContext, 0.3f );
+        _gizmo->thickness( _gizmoThickness );
 
         SDL_SetHint( SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1" );
 
@@ -842,7 +839,9 @@ namespace Divide
 
         descriptor.position = ImVec2( 0, 0 );
         descriptor.size = ImVec2( 300, 550 );
-        descriptor.minSize = ImVec2( 200, 200 );
+        descriptor.name = ICON_FK_SUN_O " Day/Night";
+        _dockedWindows[to_base( WindowType::DayNight )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::DayNight );
+
         descriptor.name = ICON_FK_PICTURE_O " PostFX Settings";
         _dockedWindows[to_base( WindowType::PostFX )] = std::make_unique<PostFXWindow>( *this, _context, descriptor );
 
@@ -1244,7 +1243,7 @@ namespace Divide
             _context.kernel().applyMainWindowChrome( false );
             // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
-            textInputWindow( nullptr );
+            _context.app().windowManager().requestTextInput( InputConsumerType::Editor, false );
             for ( ImGuiContext* imguiContext : _imguiContexts )
             {
                 if ( imguiContext != nullptr )
@@ -1431,16 +1430,7 @@ namespace Divide
                 wantsTextInput = wantsTextInput || context->WantTextInputNextFrame > 0;
             }
         }
-        if ( wantsTextInput )
-        {
-            WindowManager& windowManager = _context.app().windowManager();
-            const DisplayWindow* focused = windowManager.getFocusedWindow();
-            textInputWindow( focused != nullptr ? focused : windowManager.mainWindow() );
-        }
-        else
-        {
-            textInputWindow( nullptr );
-        }
+        _context.app().windowManager().requestTextInput( InputConsumerType::Editor, wantsTextInput );
 
         nodePreviewWindowVisible(false);
 
@@ -1609,16 +1599,20 @@ namespace Divide
         const F32 originalSize = style.WindowMinSize.x;
         style.WindowMinSize.x = 300.f;
         const ImGuiID dockspace_id = ImGui::GetID( "EditorDockspace" );
-        DockedWindow::BuildDefaultLayoutIfNeeded( dockspace_id, workRect.GetSize(), {
-            _dockedWindows[to_base( WindowType::ContentExplorer )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::Output )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::SolutionExplorer )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::PostFX )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::Properties )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::NodePreview )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::SceneView )]->descriptor().name.c_str(),
-            _dockedWindows[to_base( WindowType::Diagnostics )]->descriptor().name.c_str()
-        } );
+        const auto windowName = [this]( const WindowType type ) { return _dockedWindows[to_base( type )]->descriptor().name.c_str(); };
+        const DockedWindow::DefaultLayoutWindows layoutWindows
+        {
+            ._content     = windowName( WindowType::ContentExplorer ),
+            ._output      = windowName( WindowType::Output ),
+            ._solution    = windowName( WindowType::SolutionExplorer ),
+            ._postFX      = windowName( WindowType::PostFX ),
+            ._properties  = windowName( WindowType::Properties ),
+            ._preview     = windowName( WindowType::NodePreview ),
+            ._scene       = windowName( WindowType::SceneView ),
+            ._diagnostics = windowName( WindowType::Diagnostics ),
+            ._dayNight    = windowName( WindowType::DayNight )
+        };
+        DockedWindow::UpdateLayout( dockspace_id, workRect.GetSize(), layoutWindows, std::exchange( _resetLayout, false ) );
         ImGui::DockSpace( dockspace_id, ImVec2( 0.0f, 0.0f ), ImGuiDockNodeFlags_PassthruCentralNode );
         style.WindowMinSize.x = originalSize;
         if ( useClearColour )
@@ -1691,6 +1685,15 @@ namespace Divide
     {
         _infiniteGridScale = value;
         _gridSettingsDirty = true;
+    }
+
+    void Editor::gizmoThickness( const F32 value ) noexcept
+    {
+        _gizmoThickness = std::clamp( value, Config::Editor::GIZMO_MIN_THICKNESS, Config::Editor::GIZMO_MAX_THICKNESS );
+        if ( _gizmo != nullptr )
+        {
+            _gizmo->thickness( _gizmoThickness );
+        }
     }
 
     bool Editor::isNodeInView( const SceneGraphNode& node ) const noexcept
@@ -2188,32 +2191,6 @@ namespace Divide
         Attorney::GizmoEditor::updateSelections( _gizmo.get(), nodes );
     }
 
-    void Editor::textInputWindow( const DisplayWindow* window ) noexcept
-    {
-        const U32 windowID = window != nullptr ? window->windowID() : 0u;
-        if ( windowID == _textInputWindowID )
-        {
-            return;
-        }
-
-        // Keep a window SDL would not change as the target, so the next update retries it. Log the first failure only.
-        if ( _textInputWindowID != 0u &&
-             !WindowManager::SetTextInput( _context.app().windowManager().getWindowByID( _textInputWindowID ), false, !_textInputFailed ) )
-        {
-            _textInputFailed = true;
-            return;
-        }
-        _textInputWindowID = 0u;
-
-        if ( window != nullptr && !WindowManager::SetTextInput( window, true, !_textInputFailed ) )
-        {
-            _textInputFailed = true;
-            return;
-        }
-        _textInputWindowID = windowID;
-        _textInputFailed = false;
-    }
-
     void Editor::copyPlayerCamToEditorCam() noexcept
     {
         _editorCamera->fromCamera( *Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true ) );
@@ -2370,57 +2347,8 @@ namespace Divide
         return routeKey(wantsKeyboard() || ret);
     }
 
-    ImGuiViewport* Editor::FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window )
-    {
-        if ( window != nullptr )
-        {
-            for ( I32 i = 0; i != context->Viewports.Size; i++ )
-            {
-                const DisplayWindow* it = static_cast<DisplayWindow*>(context->Viewports[i]->PlatformHandleRaw);
-
-                if ( it != nullptr && it->getGUID() == window->getGUID() )
-                {
-                    return context->Viewports[i];
-                }
-            }
-        }
-
-        return nullptr;
-    }
-
     void Editor::updateFocusState( const ImVec2 mousePos )
     {
-        DisplayWindow* focusedWindow = g_windowManager->getFocusedWindow();
-        if ( focusedWindow == nullptr )
-        {
-            focusedWindow = g_windowManager->mainWindow();
-            DIVIDE_ASSERT( focusedWindow != nullptr );
-        }
-
-        Rect<I32> viewportSize( -1 );
-
-        ImGuiViewport* viewport = FindViewportByPlatformHandle( _imguiContexts[to_base( ImGuiContextType::Editor )], focusedWindow );
-        if ( viewport == nullptr )
-        {
-            viewportSize = 
-            {
-                0u,
-                0u,
-                focusedWindow->getDrawableSize().x,
-                focusedWindow->getDrawableSize().y
-            };
-        }
-        else
-        {
-            viewportSize =
-            {
-                viewport->Pos.x,
-                viewport->Pos.y,
-                viewport->Size.x,
-                viewport->Size.y
-            };
-        }
-
         const SceneViewWindow* sceneView = static_cast<SceneViewWindow*>(_dockedWindows[to_base( WindowType::SceneView )].get());
         _windowFocusState._hoveredScenePreview = sceneView->hovered() && HasArea( sceneView->sceneRect( true ) ) &&
                                                  sceneView->sceneRect( true ).contains( mousePos.x, mousePos.y );
@@ -2434,10 +2362,11 @@ namespace Divide
         const Rect<I32> previewRect = scenePreviewRect( true );
         if ( HasArea( previewRect ) )
         {
-            const float2 tempMousePos         = COORD_REMAP( int2( mousePos.x, mousePos.y ),
-                                                             previewRect,
-                                                             Rect<I32>( 0, 0, viewportSize.z, viewportSize.w ) );
-            _windowFocusState._scaledMousePos = ImVec2( tempMousePos.x, tempMousePos.y );
+            const ImVec2 gizmoSize            = _imguiContexts[to_base( ImGuiContextType::Gizmo )]->IO.DisplaySize;
+            const float2 scaledMousePos       = COORD_REMAP( float2( mousePos.x, mousePos.y ),
+                                                             Rect<F32>( previewRect ),
+                                                             Rect<F32>( 0.f, 0.f, gizmoSize.x, gizmoSize.y ) );
+            _windowFocusState._scaledMousePos = ImVec2( scaledMousePos.x, scaledMousePos.y );
         }
     }
 
@@ -2620,6 +2549,12 @@ namespace Divide
             if (SetFocus(_windowFocusState))
             {
                 updateEditorFocus();
+            }
+
+            // CEGUI does not see clicks on the editor's windows
+            if ( !_windowFocusState._focusedScenePreview )
+            {
+                _context.gui().releaseEditBoxFocus();
             }
         }
 
@@ -3547,6 +3482,7 @@ namespace Divide
         settings.putAttribute( "grid", "enabled_node", infiniteGridEnabledNode() );
         settings.putAttribute( "grid", "axisWidth", infiniteGridAxisWidth() );
         settings.putAttribute( "grid", "scale", infiniteGridScale() );
+        settings.putAttribute( "gizmo", "thickness", gizmoThickness() );
         settings.putAttribute( "nodeBGColour", "r", nodePreviewBGColour().r );
         settings.putAttribute( "nodeBGColour", "g", nodePreviewBGColour().g );
         settings.putAttribute( "nodeBGColour", "b", nodePreviewBGColour().b );
@@ -3601,6 +3537,7 @@ namespace Divide
             infiniteGridEnabledNode( grid.attribute( "enabled_node", infiniteGridEnabledNode() ) );
             infiniteGridAxisWidth( grid.attribute( "axisWidth", infiniteGridAxisWidth() ) );
             infiniteGridScale( grid.attribute( "scale", infiniteGridScale() ) );
+            gizmoThickness( editor.child( "gizmo" ).attribute( "thickness", gizmoThickness() ) );
             const XML::Node colour = editor.child( "nodeBGColour" );
             _nodePreviewBGColour.set( colour.attribute( "r", nodePreviewBGColour().r ),
                                       colour.attribute( "g", nodePreviewBGColour().g ),
