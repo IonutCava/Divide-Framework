@@ -176,6 +176,7 @@ class Scene : public Resource, public PlatformContextComponent {
         {
             // Largest members first to minimise padding.
             std::tm _timeOfDay{};
+            float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
             SimpleLocation _location = { 51.4545f, -2.5879f };
@@ -222,6 +223,10 @@ class Scene : public Resource, public PlatformContextComponent {
         /// The application has lost or gained focus
         virtual void onChangeFocus(bool hasFocus);
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
+        /// Once per player per present, paused or not, after look input and before that player's view is built. A camera
+        /// that follows simulated state goes here, interpolated by GFXDevice::FrameInterpolationFactor(). The player pass
+        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns an override camera (editor or scene) while one is set.
+        virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState(U64 deltaTimeUS);
 
@@ -242,6 +247,7 @@ class Scene : public Resource, public PlatformContextComponent {
         bool setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive, vector<SceneGraphNode*>* committedOut = nullptr);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
+        [[nodiscard]] bool physicsToolsAvailable() const;
         /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;

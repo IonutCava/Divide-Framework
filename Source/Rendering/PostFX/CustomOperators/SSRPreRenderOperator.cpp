@@ -52,17 +52,11 @@ SSRPreRenderOperator::SSRPreRenderOperator(GFXDevice& context, PreRenderBatch& p
 
 SSRPreRenderOperator::~SSRPreRenderOperator()
 {
-    WAIT_FOR_CONDITION(ready());
     DestroyResource(_ssrShader);
 }
 bool SSRPreRenderOperator::ready() const noexcept
 {
-    if (Get(_ssrShader)->getState() == ResourceState::RES_LOADED)
-    {
-        return PreRenderOperator::ready();
-    }
-
-    return false;
+    return IsLoaded(_ssrShader) && PreRenderOperator::ready();
 }
 
 void SSRPreRenderOperator::parametersChanged()
