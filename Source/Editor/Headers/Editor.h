@@ -411,16 +411,16 @@ namespace Divide
         void queueSimulationSteps( U32 steps );
         void onSimulationStepTicked() noexcept;
         void onNodeTransformEdited( const SceneGraphNode& node, U32 partsMask ) const;
-        /// Undo and redo put back the default an edit replaced, not the live value it started from
-        void                          onNodeTransformRestored( const SceneGraphNode&  node,
-                                                               U32                    partsMask,
-                                                               const TransformValues& defaultValues ) const;
-        [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
-        [[nodiscard]] U32             simulationRun() const noexcept;
-        [[nodiscard]] bool            simulationBaselineActive() const noexcept;
-        [[nodiscard]] SceneGraphNode* findSceneNode( I64 guid ) const;
-        void                          onSceneDefaultEdited( SceneDefaultsField field );
-        [[nodiscard]] Scene*          activeSceneOrNull() const noexcept;
+        /// Undo and redo put back the authored values an edit replaced, not the live value it started from
+        void                            onNodeTransformRestored( const SceneGraphNode&    node,
+                                                                 U32                      partsMask,
+                                                                 const AuthoredTransform& authored ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] U32               simulationRun() const noexcept;
+        [[nodiscard]] bool              simulationBaselineActive() const noexcept;
+        [[nodiscard]] SceneGraphNode*   findSceneNode( I64 guid ) const;
+        void                            onSceneDefaultEdited( SceneDefaultsField field );
+        [[nodiscard]] Scene*            activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         void saveNode( const SceneGraphNode* sgn );
@@ -464,7 +464,7 @@ namespace Divide
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
-        PROPERTY_INTERNAL( bool, sceneGizmoEnabled, false );
+        PROPERTY_INTERNAL( bool, sceneGizmoEnabled, true );
 
     protected:
         void renderDrawList( ImDrawData* pDrawData, I64 bufferGUID, const Rect<I32>& targetViewport, bool editorPass, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
@@ -605,18 +605,18 @@ namespace Divide
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
-            static void OnNodeTransformRestored( const Editor&          editor,
-                                                 const SceneGraphNode&  node,
-                                                 const U32              partsMask,
-                                                 const TransformValues& defaultValues )
+            static void OnNodeTransformRestored( const Editor&            editor,
+                                                 const SceneGraphNode&    node,
+                                                 const U32                partsMask,
+                                                 const AuthoredTransform& authored )
             {
-                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+                editor.onNodeTransformRestored( node, partsMask, authored );
             }
 
-            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
-                                                                             const SceneGraphNode& node )
+            [[nodiscard]] static AuthoredTransform GetAuthoredTransform( const Editor&         editor,
+                                                                         const SceneGraphNode& node )
             {
-                return editor.simulationDefaultTransform( node );
+                return editor.authoredTransform( node );
             }
 
             [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept
@@ -770,18 +770,18 @@ namespace Divide
                 editor.onNodeTransformEdited( node, partsMask );
             }
 
-            static void OnNodeTransformRestored( const Editor&          editor,
-                                                 const SceneGraphNode&  node,
-                                                 const U32              partsMask,
-                                                 const TransformValues& defaultValues )
+            static void OnNodeTransformRestored( const Editor&            editor,
+                                                 const SceneGraphNode&    node,
+                                                 const U32                partsMask,
+                                                 const AuthoredTransform& authored )
             {
-                editor.onNodeTransformRestored( node, partsMask, defaultValues );
+                editor.onNodeTransformRestored( node, partsMask, authored );
             }
 
-            [[nodiscard]] static TransformValues SimulationDefaultTransform( const Editor&         editor,
-                                                                             const SceneGraphNode& node )
+            [[nodiscard]] static AuthoredTransform GetAuthoredTransform( const Editor&         editor,
+                                                                         const SceneGraphNode& node )
             {
-                return editor.simulationDefaultTransform( node );
+                return editor.authoredTransform( node );
             }
 
             [[nodiscard]] static U32 SimulationRun( const Editor& editor ) noexcept

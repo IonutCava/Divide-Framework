@@ -49,11 +49,9 @@ class OutputWindow final : public DockedWindow {
         void drawInternal() override;
         void backgroundUpdateInternal() override;
         void PrintText(const Console::OutputEntry& entry);
-        static I32 TextEditCallback(const ImGuiInputTextCallbackData* data) noexcept;
 
     protected:
         void clearLog();
-        void executeCommand(const char* command_line);
         [[nodiscard]] size_t displayEntryCount() const noexcept;
         [[nodiscard]] size_t displayReadIndex() const noexcept;
         [[nodiscard]] bool passesFilters(const OutputLogQueue::Entry& entry) const;
@@ -73,7 +71,6 @@ class OutputWindow final : public DockedWindow {
         bool _scrollToBottom = false;
         bool _newEntries = false;
         I32 _lastDrawnFrame = -1;
-        char _inputBuf[256];
         ImGuiTextFilter _filter;
         std::array<bool, 3> _severityEnabled{ true, true, true };
         std::array<size_t, 3> _severityCounts{};
