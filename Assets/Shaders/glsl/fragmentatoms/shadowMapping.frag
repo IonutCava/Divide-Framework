@@ -152,7 +152,7 @@ float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, CSM_CASTER_DEPTH) uniform sampler2DArray layeredCasterDepths;
 
 // Materials with transparency skip it: mostly foliage, which layers many costly fragments out in the open.
-#if !defined(DISABLE_WORLD_AO) && !defined(HAS_TRANSPARENCY)
+#if !defined(HAS_TRANSPARENCY)
 #define CSM_CASTER_CHECK_WIDE
 #endif
 
@@ -176,8 +176,8 @@ vec2 casterOcclusion(in vec2 texel, in vec2 centre, in float layer, in vec2 size
 
 // Visibility bound from the unfiltered caster depths under the filter, tested against the receiver's plane.
 // lightU, lightV and lightZ are the world-space gradients of the shadow map's u, v and depth.
-// momentsMean is the mean depth under the filter. roofed is the weight of the strict check across it.
-float casterDepthBound(in vec3 coords, in float receiverDepth, in float momentsMean, in vec3 lightU, in vec3 lightV, in vec3 lightZ,
+// mean is the mean depth under the filter, after the uv it was read at. roofed is the weight of the strict check across it.
+float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 mean, in vec3 lightU, in vec3 lightV, in vec3 lightZ,
                        in vec3 normal, in float filterTexels, in float roofed)
 {
     const vec2 size = vec2(textureSize(layeredCasterDepths, 0).xy);
@@ -195,7 +195,8 @@ float casterDepthBound(in vec3 coords, in float receiverDepth, in float momentsM
     }
     const float placesBound = CSM_CASTER_WIDE_BOUND(casters.x / (CSM_FILTER_TAPS + 1));
     // Under the open sky the places may miss gaps between leaves, but those still show in the mean
-    const float litShare = CSM_CASTER_LIT_SHARE(receiverDepth - momentsMean, casters.x, casters.y);
+    const float meanGap = CSM_CASTER_MEAN_GAP(receiverDepth, depthPerTexel, (mean.xy - coords.xy) * size, mean.z);
+    const float litShare = CSM_CASTER_LIT_SHARE(meanGap, casters.x, casters.y);
     const float wideBound = mix(max(placesBound, CSM_CASTER_OPEN_BOUND(litShare)), placesBound, roofed);
 #else //CSM_CASTER_CHECK_WIDE
     const float wideBound = 1.f;
@@ -305,8 +306,8 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         if (softness.w > 0.f)
         {
             const vec3 casterCoords = vec3(shadowCoord.xy + lookupOffset.xy, coords.z);
-            visibility = min(visibility, casterDepthBound(casterCoords, currentDepth + lookupOffset.z, moments.x, lightU, lightV, depthGradient,
-                                                          normal, filterUV * resolution, roofed));
+            visibility = min(visibility, casterDepthBound(casterCoords, currentDepth + lookupOffset.z, vec3(coords.xy, moments.x),
+                                                          lightU, lightV, depthGradient, normal, filterUV * resolution, roofed));
         }
         return true;
     }
@@ -367,7 +368,7 @@ float directionalShadowVisibility(in int shadowIndex, in float TanAcosNdotL, in 
     // Penumbra cap in metres shared by every cascade (0 if hard), computed per light on the CPU.
     const float maxPenumbraMetres = properties.dvd_shadowLightSoftness.z;
     const vec3 normal = shadowReceiverNormal(normalWV, properties.dvd_shadowLightDirection.xyz, positionDx.xyz, positionDy.xyz);
-    // World AO holds no trees, so leaf shade keeps its soft edges
+    // World AO holds no trees, so the ground below them does not count as roofed
 #if defined(CSM_CASTER_CHECK_WIDE)
     const float roofed = 1.f - getWorldAO(positionDx, positionDy);
 #else //CSM_CASTER_CHECK_WIDE

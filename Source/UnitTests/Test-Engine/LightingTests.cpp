@@ -1214,12 +1214,42 @@ namespace Divide
             CHECK(CSM_CASTER_OPEN_BOUND(share) == Catch::Approx(1.f));
         }
 
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(meanGap({ { rod, 0.8f } }), { rod, rod, rod, rod, rod })) == Catch::Approx(0.5f));
+
         // Places that are lit themselves count as much as the ones between them.
         CHECK(litShare(meanGap({ { rod, 0.6f } }), { rod, rod, rod, 0.f, 0.f }) == Catch::Approx(0.4f));
 
         // Nothing in front of the receiver, or a filter that reaches behind it: fully lit.
         CHECK(CSM_CASTER_OPEN_BOUND(litShare(0.f, { 0.f, 0.f, 0.f, 0.f, 0.f })) == 1.f);
         CHECK(CSM_CASTER_OPEN_BOUND(litShare(-banner, { banner, 0.f, 0.f, 0.f, 0.f })) == 1.f);
+    }
+
+    TEST_CASE("The mean depth of a shadow filter is measured from the receiver's own plane", "[lighting][shadows][csm]")
+    {
+        using std::max;
+        constexpr F32 texel = 1.f / 2048.f; // Depth that one texel spans in the world
+        constexpr F32 blockerGap = 4.f * texel;
+        const auto dot = [](const F32 a, const F32 b) { return a * b; };
+
+        // A blocker parallel to a slope hides all of it. The caster places and the moments are read at different shares of
+        // the receiver's offset, on whichever side of the surface it lies.
+        for (const F32 degrees : { 0.f, 30.f, 60.f, 75.f })
+        {
+            for (const F32 side : { 1.f, -1.f })
+            {
+                CAPTURE(degrees, side);
+                const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+                const F32 depthPerTexel = std::tan(angle) * texel;
+                const F32 offsetTexels = side * std::sin(angle) * std::sin(angle);
+                const F32 receiverDepth = 0.5f - side * std::sin(angle) * std::cos(angle) * texel;
+                const auto stored = [&](const F32 x) { return 0.5f + depthPerTexel * x - blockerGap; };
+
+                const F32 placeGap = receiverDepth - stored(offsetTexels);
+                const F32 momentsTexels = offsetTexels * CSM_MOMENTS_OFFSET_SCALE;
+                const F32 meanGap = CSM_CASTER_MEAN_GAP(receiverDepth, depthPerTexel, momentsTexels - offsetTexels, stored(momentsTexels));
+                CHECK(CSM_CASTER_LIT_SHARE(meanGap, 5.f, 5.f * placeGap) == Catch::Approx(0.f).margin(1e-2f));
+            }
+        }
     }
 
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")

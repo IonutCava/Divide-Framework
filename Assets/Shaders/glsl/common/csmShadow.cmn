@@ -61,6 +61,8 @@
 // Wider filters and penumbrae keep their moments: the 2x2 texels no longer cover the footprint.
 #define CSM_CASTER_BOUND_WEIGHT(FILTER_TEXELS) (1.f - clamp((FILTER_TEXELS) - 1.f, 0.f, 1.f))
 #define CSM_CASTER_WIDE_BOUND(OCCLUDED) clamp(4.f * (1.f - (OCCLUDED)), 0.f, 1.f) // Dark once every place under the filter is
+// How far the MEAN depth of a filter lies in front of the receiver's plane, OFFSET texels from where that plane has RECEIVER_DEPTH
+#define CSM_CASTER_MEAN_GAP(RECEIVER_DEPTH, DEPTH_PER_TEXEL, OFFSET, MEAN) ((RECEIVER_DEPTH) + dot(DEPTH_PER_TEXEL, OFFSET) - (MEAN))
 // Lit share of a filter whose mean depth lies MEAN_GAP in front of the receiver, when casters shade OCCLUDED of it from GAP / OCCLUDED away
 #define CSM_CASTER_LIT_SHARE(MEAN_GAP, OCCLUDED, GAP) (1.f - (MEAN_GAP) * (OCCLUDED) / max((GAP), 1e-9f))
 #define CSM_CASTER_OPEN_BOUND(LIT_SHARE) clamp(((LIT_SHARE) - 0.1f) / 0.2f, 0.f, 1.f) // A few places only estimate it
