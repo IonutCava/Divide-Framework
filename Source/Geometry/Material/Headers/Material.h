@@ -374,6 +374,7 @@ class Material final : public CachedResource {
     void restoreRenderStateField( const RenderStagePass& renderStagePass, const RenderStateBlock& source, U32 field, bool setByHand );
     /// Mask of the fields that were set by hand, see ChangedFields
     [[nodiscard]] U32 editedRenderStateFields( const RenderStagePass& renderStagePass ) const noexcept;
+    void applyRenderStateEdits( const RenderStagePass& renderStagePass, RenderStateBlock& blockInOut ) const noexcept;
 
     void getData(U32 bestProbeID, NodeMaterialData& dataOut);
 
@@ -528,7 +529,7 @@ class Material final : public CachedResource {
     [[nodiscard]] bool acceptsXML( const XML::Node& node ) const;
     void loadXMLData( const XML::Node& node );
     /// The colour pass of a depth-first cutout needs the exact depth of its depth pass, whatever states were saved or edited.
-    /// So the depth pass takes its whole state from the colour pass, apart from the depth comparison and writes.
+    /// So the depth pass takes its whole state from the colour pass, apart from the depth comparison and the depth and stencil writes.
     void matchAlphaTestedDepthPass( RenderStagePass renderStagePass, RenderStateBlock& blockInOut );
     void saveRenderStatesToXML( const XML::Node& node ) const;
     void loadRenderStatesFromXML( const XML::Node& node );

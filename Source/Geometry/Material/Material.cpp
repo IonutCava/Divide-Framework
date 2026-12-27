@@ -1717,6 +1717,19 @@ namespace Divide
         return ret;
     }
 
+    void Material::applyRenderStateEdits( const RenderStagePass& renderStagePass, RenderStateBlock& blockInOut ) const noexcept
+    {
+        for ( const RenderStateEdit& edit : _renderStateEdits )
+        {
+            if ( edit._stagePass._stage == renderStagePass._stage &&
+                 edit._stagePass._passType == renderStagePass._passType &&
+                 edit._stagePass._variant == renderStagePass._variant )
+            {
+                CopyFields( edit._block, edit._fields, blockInOut );
+            }
+        }
+    }
+
     void Material::restoreRenderStateField( const RenderStagePass& renderStagePass, const RenderStateBlock& source, const U32 field, const bool setByHand )
     {
         const RenderStagePass stagePass{ ._stage = renderStagePass._stage, ._passType = renderStagePass._passType, ._variant = renderStagePass._variant };
@@ -1954,15 +1967,7 @@ namespace Divide
         if ( !isSet )
         {
             ret = computeRenderState( renderStagePass );
-            for ( const RenderStateEdit& edit : _renderStateEdits )
-            {
-                if ( edit._stagePass._stage == renderStagePass._stage &&
-                     edit._stagePass._passType == renderStagePass._passType &&
-                     edit._stagePass._variant == renderStagePass._variant )
-                {
-                    CopyFields( edit._block, edit._fields, ret );
-                }
-            }
+            applyRenderStateEdits( renderStagePass, ret );
             isSet = true;
         }
 
