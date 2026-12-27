@@ -34,7 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_EDITOR_OPTIONS_WINDOW_H
 
 #include "Core/Headers/PlatformContextComponent.h"
-#include <ImGuiMisc/imguifilesystem/imguifilesystem.h>
+#include "Platform/Headers/NativeFileDialog.h"
 
 namespace Divide {
 class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
@@ -48,12 +48,11 @@ class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
     void drawAppearance();
     void drawGrid();
     void drawGizmo();
-    /// Returns true when the user wants to pick a text editor
-    [[nodiscard]] bool drawExternalTools();
+    void drawExternalTools();
     void drawButtons(bool& open);
 
  private:
-    ImGuiFs::Dialog _fileOpenDialog;
+    NativeFileDialog _textEditorDialog;
     std::string _externalTextEditorPathDraft; ///< Empty for the system's default
     std::string _defaultTextEditorLabel;
     F32 _initialGridAxisWidth = 0.f;
@@ -62,7 +61,6 @@ class EditorOptionsWindow final : public PlatformContextComponent, NonMovable {
     I32 _initialTheme = 0;
     I32 _initialUIScalePercent = 100;
     bool _sessionOpen = false;
-    bool _openDialog = false;
 };
 
 FWD_DECLARE_MANAGED_CLASS(EditorOptionsWindow);
