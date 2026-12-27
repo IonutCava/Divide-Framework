@@ -4,6 +4,7 @@
 #define _NODE_DATA_DEFINITION_CMN_
 
 #include "nodeDataInput.cmn"
+#include "viewAttachment.cmn"
 
 #define _transformIdx x
 #define _materialIdx y
@@ -14,7 +15,7 @@
 
 struct TransformData
 {
-    float4 _position; // (w - unused)
+    float4 _position; // (w - view-attached nodes only: projection scale, otherwise 0)
     float4 _scale;    // (w - unused)
     float4 _rotation;
 };

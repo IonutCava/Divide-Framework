@@ -129,6 +129,67 @@ namespace Divide
         CHECK( material.getOrCreateRenderStateBlock( selected )._fillMode == FillMode::SOLID );
     }
 
+    TEST_CASE( "Undo and redo of a render state also restore whether it was set by hand", "[editor][undo][materials]" )
+    {
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-undo" } };
+        UndoManager history( 2u );
+        const auto edit = [&material, &history, pass]( const CullMode mode )
+        {
+            RenderStateBlock state = material.getOrCreateRenderStateBlock( pass );
+            UndoEntry<I32> entry;
+            entry._oldVal     = to_I32( state._cullMode );
+            entry._newVal     = to_I32( mode );
+            entry._dataSetter = RenderStateUndoSetter( &material, pass, &RenderStateBlock::_cullMode );
+            state._cullMode   = mode;
+            material.setRenderStateBlock( state, pass._stage, pass._passType, pass._variant );
+            history.registerUndoEntry( entry );
+        };
+        const auto cullMode = [&material, pass]( const bool doubleSided )
+        {
+            material.properties().doubleSided( doubleSided );
+            material.clearRenderStates();
+            return material.getOrCreateRenderStateBlock( pass )._cullMode;
+        };
+
+        // Making the material double-sided changes the computed value from BACK to NONE. Undo does not know about it.
+        REQUIRE( cullMode( false ) == CullMode::BACK );
+        edit( CullMode::NONE );
+
+        SECTION( "An earlier edit stays" )
+        {
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            edit( CullMode::FRONT );
+            REQUIRE( history.Undo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+        }
+        SECTION( "An earlier edit comes back when a later one had removed it" )
+        {
+            edit( CullMode::BACK );
+            REQUIRE( material.editedRenderStateFields( pass ) == 0u );
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Undo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+            REQUIRE( history.Redo() );
+            CHECK( material.editedRenderStateFields( pass ) == 0u );
+        }
+        SECTION( "Without an earlier edit nothing stays" )
+        {
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Undo() );
+            CHECK( material.editedRenderStateFields( pass ) == 0u );
+            CHECK( cullMode( true ) == CullMode::NONE );
+            CHECK( cullMode( false ) == CullMode::BACK );
+        }
+        SECTION( "Redo brings the edit back" )
+        {
+            REQUIRE( history.Undo() );
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Redo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+        }
+    }
+
     TEST_CASE("Undo and redo retain capacity and discard superseded history", "[editor][undo]")
     {
         UndoManager history(2u);
