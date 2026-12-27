@@ -414,7 +414,7 @@ namespace Divide
             const bool cacheValid = ShadowMap::tryReuseShadowMaps( *light );
             const U8 layerCount = to_U8(ShadowMap::getLightLayerRequirements(*light));
             const ShadowRefreshPlan refreshPlan = BuildShadowRefreshPlan(
-                layerCount, light->shadowLayersDirty(), cacheValid, light->staticShadowsDirty(), light->dynamicShadowsDirty());
+                layerCount, light->shadowLayersDirty(), cacheValid, light->staticShadowsDirty(), light->dynamicShadowsDirty(), playerPass);
             const U32 updateMask = refreshPlan.updateMask();
             const bool reuseCached = updateMask == 0u;
             if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )

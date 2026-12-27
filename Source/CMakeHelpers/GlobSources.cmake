@@ -844,6 +844,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
+                              Rendering/Lighting/Headers/CascadeGridAnchor.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
                               Rendering/Decals/Headers/DecalPool.h
@@ -1019,8 +1020,10 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/BlockArrayTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
+                        UnitTests/Test-Engine/CameraLimitTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
+                        UnitTests/Test-Engine/SavedStateSettingTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
                         UnitTests/Test-Engine/CameraFoVTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
@@ -1053,6 +1056,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/LoopTimingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
+                        UnitTests/Test-Engine/NavMeshQueryTests.cpp
+                        UnitTests/Test-Engine/NavMeshTestHelpers.h
                         UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/GLTFSampleAssetTests.cpp
                         UnitTests/Test-Engine/MathMatrixTests.cpp
