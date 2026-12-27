@@ -928,6 +928,12 @@ exit $LASTEXITCODE
                 Copy-Item -LiteralPath $source -Destination (Join-Path $Destination $name)
             }
         }
+        [IO.File]::WriteAllText((Join-Path $Destination 'complete'), '')
+    }
+
+    function Test-LogsCopied([string] $Attempt)
+    {
+        return [IO.File]::Exists([IO.Path]::Combine($Attempt, 'logs-after', 'complete'))
     }
 
     function Save-SourceState([string] $Attempt)
@@ -1073,16 +1079,29 @@ exit $LASTEXITCODE
     function Assert-NoUncollectedLogs([string] $QueueDirectory)
     {
         if ($Backend -ne 'None') { return }
-        try
+        for ($try = 1; ; $try++)
         {
-            $owner = Read-SharedText ([IO.Path]::Combine($QueueDirectory, 'recovery.pending'))
-            $interrupted = Read-SharedText ([IO.Path]::Combine($owner, 'state.json')) | ConvertFrom-Json
+            $owner = 'unknown'
+            try
+            {
+                $owner = Read-SharedText ([IO.Path]::Combine($QueueDirectory, 'recovery.pending'))
+                $interrupted = Read-SharedText ([IO.Path]::Combine($owner, 'state.json')) | ConvertFrom-Json
+                break
+            }
+            # The run that owns the marker can finish and remove it at any moment
+            catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return }
+            catch [IO.IOException], [UnauthorizedAccessException]
+            {
+                if ($try -eq 20)
+                {
+                    throw "Cannot tell whether the interrupted graphics run at '$owner' still has its logs in this checkout: $($_.Exception.Message)"
+                }
+                Start-Sleep -Milliseconds 100
+            }
         }
-        # The run that owns the marker can finish and remove it at any moment
-        catch [IO.IOException], [UnauthorizedAccessException] { return }
         if ($interrupted.phase -eq 'running' -and
             ([string]$interrupted.renderer).StartsWith($script:Repo + '\', [StringComparison]::OrdinalIgnoreCase) -and
-            -not [IO.Directory]::Exists([IO.Path]::Combine($interrupted.attempt, 'logs-after')))
+            -not (Test-LogsCopied $interrupted.attempt))
         {
             throw "The logs of an interrupted graphics run are still in this checkout. Resume the supervisor at '$owner' first."
         }
@@ -2662,7 +2681,7 @@ exit $LASTEXITCODE
             Enter-SmokeGpuQueue -Recovery
             $progress = Get-Progress $script:State.attempt
             if ($progress.GPU) { $script:State.gpu = $progress.GPU }
-            if (-not [IO.Directory]::Exists((Join-Path $script:State.attempt 'logs-after')))
+            if (-not (Test-LogsCopied $script:State.attempt))
             {
                 Copy-Logs (Join-Path $script:State.attempt 'logs-after')
             }
