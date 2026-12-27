@@ -87,6 +87,7 @@ namespace Divide
         void drawThumbnail( Handle<Texture> image, TextureSlot slot );
         [[nodiscard]] bool drawImageButtons( Material& material, TextureSlot slot );
         [[nodiscard]] bool drawPlacement( Material& material, TextureSlot slot );
+        [[nodiscard]] bool drawSampler( Material& material, TextureSlot slot );
         void drawTransparencyAndRelief();
         void drawRendering();
         void drawShaderProgram( Material& material );

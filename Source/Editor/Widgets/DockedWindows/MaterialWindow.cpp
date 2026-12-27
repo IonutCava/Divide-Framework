@@ -44,6 +44,12 @@ namespace Divide
         };
         static_assert( std::size( IMAGE_NAMES ) == to_base( TextureSlot::COUNT ) );
 
+        constexpr const char* WRAP_NAMES[] = { "Stretch", "Border", "Repeat", "Mirror", "Mirror once" };
+        static_assert( std::size( WRAP_NAMES ) == to_base( TextureWrap::COUNT ) );
+
+        constexpr const char* FILTER_NAMES[] = { "Smooth", "Pixelated" };
+        static_assert( std::size( FILTER_NAMES ) == to_base( TextureFilter::COUNT ) );
+
         /// In the order of MaterialSetting
         constexpr const char* SETTING_NAMES[] =
         {
@@ -141,7 +147,8 @@ namespace Divide
         }
 
         /// A name with one field for each value
-        [[nodiscard]] bool DragRow( const char* label, const std::span<F32> values, const F32 speed )
+        template<typename Value, size_t Count>
+        [[nodiscard]] bool FieldRow( const char* label, const std::span<Value, Count> values, const auto& drawField )
         {
             const F32 left = ImGui::GetCursorPosX();
             const F32 spacing = ImGui::GetStyle().ItemInnerSpacing.x;
@@ -162,11 +169,19 @@ namespace Divide
                 }
                 ImGui::PushID( to_I32( i ) );
                 ImGui::SetNextItemWidth( width );
-                changed = Util::DragScalar( "##value", ImGuiDataType_Float, &values[i], speed, nullptr, nullptr, "%.3f" ) || changed;
+                changed = drawField( values[i] ) || changed;
                 ImGui::PopID();
             }
             ImGui::PopID();
             return changed;
+        }
+
+        [[nodiscard]] bool DragRow( const char* label, const std::span<F32> values, const F32 speed )
+        {
+            return FieldRow( label, values, [speed]( F32& value )
+            {
+                return Util::DragScalar( "##value", ImGuiDataType_Float, &value, speed, nullptr, nullptr, "%.3f" );
+            } );
         }
 
         /// A swatch that opens the colour picker, followed by the channels
@@ -1224,7 +1239,7 @@ namespace Divide
         const Material::TextureInfo& info = material.getTextureInfo( slot );
         const bool isPlaced = info._uvSet != 0u || !info._uvTransform.isIdentity();
         const ImGuiTreeNodeFlags open = isPlaced ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None;
-        if ( !ImGui::TreeNodeEx( "Placement", ImGuiTreeNodeFlags_SpanAvailWidth | open ) )
+        if ( !ImGui::TreeNodeEx( "Placement and filter", ImGuiTreeNodeFlags_SpanAvailWidth | open ) )
         {
             return false;
         }
@@ -1245,13 +1260,46 @@ namespace Divide
             transform._rotation = RotationFromDegrees( degrees );
             changed = true;
         }
+        const bool sampled = drawSampler( material, slot );
         ImGui::EndDisabled();
         ImGui::TreePop();
         if ( changed )
         {
             material.setTextureUVMapping( slot, to_U8( uvSet ), transform );
         }
-        return changed;
+        return changed || sampled;
+    }
+
+    bool MaterialWindow::drawSampler( Material& material, const TextureSlot slot )
+    {
+        SamplerDescriptor sampler = material.getTextureInfo( slot )._sampler;
+        std::array<TextureWrap, 2u> edges = { sampler._wrapU, sampler._wrapV };
+        const bool edgesChanged = FieldRow( "Edges", std::span{ edges }, []( TextureWrap& value )
+        {
+            const bool changed = EnumCombo( value, []( const TextureWrap wrap ) { return WRAP_NAMES[to_base( wrap )]; } );
+            Tooltip( "What follows beyond the edges of the texture: left and right, then top and bottom" );
+            return changed;
+        } );
+        const bool filterChanged = FieldRow( "Filter", std::span{ &sampler._magFilter, 1u }, []( TextureFilter& value )
+        {
+            const bool changed = EnumCombo( value, []( const TextureFilter filter ) { return FILTER_NAMES[to_base( filter )]; } );
+            Tooltip( "How the texture looks up close. Pixelated keeps every texel sharp." );
+            return changed;
+        } );
+        if ( filterChanged )
+        {
+            const SamplerDescriptor defaults{};
+            sampler._minFilter       = defaults._minFilter;
+            sampler._mipSampling     = defaults._mipSampling;
+            sampler._anisotropyLevel = sampler._magFilter == TextureFilter::NEAREST ? U8{ 0u } : defaults._anisotropyLevel;
+        }
+        if ( edgesChanged || filterChanged )
+        {
+            sampler._wrapU = edges[0];
+            sampler._wrapV = edges[1];
+            material.setSampler( slot, sampler );
+        }
+        return edgesChanged || filterChanged;
     }
 
     void MaterialWindow::drawTransparencyAndRelief()
