@@ -798,7 +798,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 _projectManager->updateSceneState( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 if ( RenderSmokeTest::Enabled() ) [[unlikely]]
                 {
-                    RenderSmokeTest::RecordTick( _timingData.freezeGameTime() );
+                    RenderSmokeTest::RecordTick( evt._time._game._deltaTimeUS == 0u );
                 }
                 if ( !fixedCaptureStep )
                 {

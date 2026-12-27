@@ -1061,6 +1061,25 @@ exit $LASTEXITCODE
         [IO.File]::Delete((Join-Path ([IO.Path]::GetDirectoryName($script:gpuSlot.Name)) 'recovery.pending'))
     }
 
+    # A resumed graphics run still collects its logs from this checkout, and a None run would overwrite them
+    function Assert-NoUncollectedLogs([string] $QueueDirectory)
+    {
+        if ($Backend -ne 'None') { return }
+        try
+        {
+            $owner = [IO.File]::ReadAllText((Join-Path $QueueDirectory 'recovery.pending'))
+            $interrupted = [IO.File]::ReadAllText((Join-Path $owner 'state.json')) | ConvertFrom-Json
+        }
+        # The run that owns the marker can finish and remove it at any moment
+        catch [IO.IOException], [UnauthorizedAccessException] { return }
+        if ($interrupted.phase -eq 'running' -and
+            ([string]$interrupted.renderer).StartsWith($script:Repo + '\', [StringComparison]::OrdinalIgnoreCase) -and
+            -not [IO.Directory]::Exists((Join-Path $interrupted.attempt 'logs-after')))
+        {
+            throw "The logs of an interrupted graphics run are still in this checkout. Resume the supervisor at '$owner' first."
+        }
+    }
+
     function Assert-NoConflictingRenderer([string] $Executable, [switch] $ThisCheckoutOnly)
     {
         $expected = [IO.Path]::GetFileName($Executable)
@@ -2340,6 +2359,7 @@ exit $LASTEXITCODE
         Write-Timeline "Recovered interrupted attempt: kind=$kind signature=$signature $script:ProgressUnit=$($progress.Presents)."
     }
 
+    Assert-NoUncollectedLogs (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Divide\SmokeQueue')
     $script:EventLogWarning = $false
     if ([IO.File]::Exists($script:StatePath))
     {
