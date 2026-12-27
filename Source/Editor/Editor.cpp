@@ -45,11 +45,11 @@ namespace Divide
 {
     namespace
     {
-        const string g_editorFontFile{ "Roboto-Medium.ttf" };
-        const string g_editorFontFileBold{ "OpenSans-Bold.ttf" };
+        const string g_editorFontFile{ EditorFonts::REGULAR };
+        const string g_editorFontFileBold{ EditorFonts::BOLD };
         const string g_editorLogFontFile{ "Cousine-Regular.ttf" };
         const string g_editorIconFile{ FONT_ICON_FILE_NAME_FK };
-        const string g_editorSaveFile{ "Editor.xml" };
+        const string g_editorSaveFile{ EditorTheme::SETTINGS_FILE_NAME };
 
         WindowManager* g_windowManager = nullptr;
 
@@ -85,6 +85,16 @@ namespace Divide
 
             const TextureDescriptor& descriptor = tex->descriptor();
             return descriptor._packing == GFXImagePacking::NORMALIZED && !IsRenderTargetAttachment( descriptor );
+        }
+
+        [[nodiscard]] bool IsLayeredTexture( const TextureType type ) noexcept
+        {
+            return type == TextureType::TEXTURE_2D_ARRAY || IsCubeTexture( type );
+        }
+
+        [[nodiscard]] bool HasPreview( const TextureType type ) noexcept
+        {
+            return type == TextureType::TEXTURE_2D || IsLayeredTexture( type );
         }
 
         [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
@@ -240,41 +250,38 @@ namespace Divide
 
     void Editor::createFontTexture(ImGuiIO& io)
     {
-        constexpr F32 fontSize = 13.f;
-        constexpr F32 fontSizeBold = 16.f;
-        constexpr F32 logFontSize = 12.f;
-        constexpr F32 iconSize = 16.f;
-        const string textFontPath = ( Paths::g_fontsPath / g_editorFontFile ).string();
+        constexpr F32 LOG_FONT_SIZE = 12.f;
+        const string textFontPath     = ( Paths::g_fontsPath / g_editorFontFile ).string();
         const string textFontBoldPath = ( Paths::g_fontsPath / g_editorFontFileBold ).string();
-        const string logFontPath = ( Paths::g_fontsPath / g_editorLogFontFile ).string();
-        const string iconFontPath = ( Paths::g_fontsPath / g_editorIconFile ).string();
+        const string logFontPath      = ( Paths::g_fontsPath / g_editorLogFontFile ).string();
+        const string iconFontPath     = ( Paths::g_fontsPath / g_editorIconFile ).string();
 
-        ImFontConfig font_cfg;
-        font_cfg.OversampleH = font_cfg.OversampleV = 1;
-        font_cfg.PixelSnapH = true;
-        font_cfg.SizePixels = fontSize;
-        font_cfg.EllipsisChar = (ImWchar)0x0085;
-        font_cfg.GlyphOffset.y = 1.0f * IM_TRUNC( font_cfg.SizePixels / fontSize ); // Add +1 offset per fontSize units
-        ImFormatString( font_cfg.Name,
-                        IM_ARRAYSIZE( font_cfg.Name ),
+        ImFontConfig fontConfig;
+        fontConfig.OversampleH   = fontConfig.OversampleV = 1;
+        fontConfig.PixelSnapH    = true;
+        fontConfig.SizePixels    = EditorFonts::TEXT_SIZE;
+        fontConfig.EllipsisChar  = static_cast<ImWchar>( 0x0085 );
+        fontConfig.GlyphOffset.y = 1.f;
+        ImFormatString( fontConfig.Name,
+                        IM_ARRAYSIZE( fontConfig.Name ),
                         "%s, %dpx",
                         g_editorFontFile.c_str(),
-                        (int)font_cfg.SizePixels );
+                        to_I32( fontConfig.SizePixels ) );
 
         io.Fonts->Clear();
-        io.Fonts->AddFontFromFileTTF( textFontPath.c_str(), fontSize, &font_cfg );
+        io.Fonts->AddFontFromFileTTF( textFontPath.c_str(), EditorFonts::TEXT_SIZE, &fontConfig );
 
-        font_cfg.MergeMode = true;
-        font_cfg.SizePixels = iconSize;
-        font_cfg.GlyphOffset.y = 1.0f * IM_TRUNC( font_cfg.SizePixels / iconSize ); // Add +1 offset per 16 units
+        fontConfig.MergeMode     = true;
+        fontConfig.SizePixels    = EditorFonts::ICON_SIZE;
+        fontConfig.GlyphOffset.y = 1.f;
 
-        static const ImWchar icons_ranges[] = { ICON_MIN_FK, ICON_MAX_FK, 0 };
-        io.Fonts->AddFontFromFileTTF( iconFontPath.c_str(), iconSize, &font_cfg, icons_ranges );
+        static constexpr ImWchar ICON_RANGES[] = { ICON_MIN_FK, ICON_MAX_FK, 0 };
+        io.Fonts->AddFontFromFileTTF( iconFontPath.c_str(), EditorFonts::ICON_SIZE, &fontConfig, ICON_RANGES );
 
-        font_cfg.MergeMode = false;
-        font_cfg.SizePixels = fontSizeBold;
-        font_cfg.GlyphOffset.y = 0.f;
-        io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), fontSizeBold, &font_cfg );
+        fontConfig.MergeMode     = false;
+        fontConfig.SizePixels    = EditorFonts::HEADING_SIZE;
+        fontConfig.GlyphOffset.y = 0.f;
+        io.Fonts->AddFontFromFileTTF( textFontBoldPath.c_str(), EditorFonts::HEADING_SIZE, &fontConfig );
 
         // Append the log font without changing the regular or bold font slots.
         DIVIDE_ASSERT( io.Fonts->Fonts.Size == OutputWindow::LOG_FONT_INDEX );
@@ -282,8 +289,8 @@ namespace Divide
         logFontConfig.OversampleH = logFontConfig.OversampleV = 1;
         logFontConfig.PixelSnapH = true;
         ImFormatString( logFontConfig.Name, IM_ARRAYSIZE( logFontConfig.Name ), "%s, %dpx",
-                        g_editorLogFontFile.c_str(), to_I32( logFontSize ) );
-        io.Fonts->AddFontFromFileTTF( logFontPath.c_str(), logFontSize, &logFontConfig );
+                        g_editorLogFontFile.c_str(), to_I32( LOG_FONT_SIZE ) );
+        io.Fonts->AddFontFromFileTTF( logFontPath.c_str(), LOG_FONT_SIZE, &logFontConfig );
 
         io.Fonts->TexDesiredFormat = ImTextureFormat_RGBA32;
     }
@@ -1139,43 +1146,52 @@ namespace Divide
             return;
         }
 
-        if ( TransformComponent* transform = node.get<TransformComponent>() )
-        {
-            Attorney::TransformComponentEditor::onEdited( *transform );
-        }
-
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
             scene->rebaseSimulationDefault( node, partsMask );
         }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            Attorney::TransformComponentEditor::onEdited( *transform, authoredTransform( node )._default, partsMask );
+        }
     }
 
-    void Editor::onNodeTransformRestored( const SceneGraphNode&  node,
-                                          const U32              partsMask,
-                                          const TransformValues& defaultValues ) const
+    void Editor::onNodeTransformRestored( const SceneGraphNode&    node,
+                                          const U32                partsMask,
+                                          const AuthoredTransform& authored ) const
     {
         if ( _simulationState == SimulationState::PLAYING )
         {
             return;
         }
 
-        if ( TransformComponent* transform = node.get<TransformComponent>() )
-        {
-            Attorney::TransformComponentEditor::onEdited( *transform );
-        }
-
         Scene* scene = activeSceneOrNull();
         if ( scene != nullptr )
         {
-            scene->rebaseSimulationDefault( node, partsMask, defaultValues );
+            scene->rebaseSimulationDefault( node, partsMask, authored._default );
+        }
+
+        if ( TransformComponent* transform = node.get<TransformComponent>() )
+        {
+            TransformValues edit = authoredTransform( node )._edit;
+            CopyTransformParts( edit, authored._edit, partsMask );
+            Attorney::TransformComponentEditor::onEdited( *transform, edit, partsMask );
         }
     }
 
-    TransformValues Editor::simulationDefaultTransform( const SceneGraphNode& node ) const
+    AuthoredTransform Editor::authoredTransform( const SceneGraphNode& node ) const
     {
         const Scene* scene = activeSceneOrNull();
-        return scene != nullptr ? scene->simulationDefaultTransform( node ) : node.get<TransformComponent>()->getLocalValues();
+        if ( scene != nullptr )
+        {
+            return scene->authoredTransform( node );
+        }
+
+        const TransformValues values =
+            Attorney::TransformComponentEditor::pendingLocalValues( *node.get<TransformComponent>() );
+        return { ._default = values, ._edit = values };
     }
 
     U32 Editor::simulationRun() const noexcept
@@ -1248,7 +1264,6 @@ namespace Divide
 
             _context.config().save();
             playerState.overrideCamera( nullptr );
-            sceneGizmoEnabled( false );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
             if ( !_context.kernel().projectManager()->resetSelection( 0, true ) )
@@ -1269,8 +1284,7 @@ namespace Divide
                 setSimulationPaused( true );
             }
             playerState.overrideCamera( editorCamera() );
-            sceneGizmoEnabled( true );
-            activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
+            activeScene->state()->renderState().toggleOption( SceneRenderState::RenderOptions::SELECTION_GIZMO, simulationPaused() );
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->init();
       
             if ( !_axisGizmo )
@@ -1504,14 +1518,12 @@ namespace Divide
                     {
                         activeScene->state()->renderState().enableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
                     }
-                    sceneGizmoEnabled( true );
                 }
                 else
                 {
                     allGizmosEnabled = activeScene->state()->renderState().isEnabledOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
                     activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
                     activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
-                    sceneGizmoEnabled( false );
                 }
             }
 
@@ -1718,16 +1730,16 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        const bool infiniteGridEnabled = stage == RenderStage::NODE_PREVIEW
-                                                ? infiniteGridEnabledNode()
-                                                : infiniteGridEnabledScene();
-
-        if ( !sceneGizmoEnabled() && !infiniteGridEnabled )
+        if ( !running() || !_isScenePaused )
         {
             return;
         }
 
-        if ( running() && infiniteGridEnabled && _infiniteGridPrimitive && _isScenePaused )
+        const bool infiniteGridEnabled = stage == RenderStage::NODE_PREVIEW
+                                                ? infiniteGridEnabledNode()
+                                                : infiniteGridEnabledScene();
+
+        if ( infiniteGridEnabled && _infiniteGridPrimitive )
         {
             _infiniteGridPrimitive->getCommandBuffer( bufferInOut, memCmdInOut );
         }
@@ -2114,16 +2126,26 @@ namespace Divide
                     if ( imguiTexID != crtImguiTexID )
                     {
                         const Handle<Texture> tex = from_TexID( imguiTexID );
+                        const Texture* texPtr = tex != INVALID_HANDLE<Texture> ? Get( tex ) : nullptr;
+                        const bool isLayered = texPtr != nullptr && IsLayeredTexture( texPtr->descriptor()._texType );
+                        const bool isFlat = texPtr != nullptr && texPtr->descriptor()._texType == TextureType::TEXTURE_2D;
 
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
 
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, (tex == INVALID_HANDLE<Texture> ? Texture::DefaultTexture2D() : tex), _editorSampler );
+                            Set(binding._data, (isFlat ? tex : Texture::DefaultTexture2D()), _editorSampler );
                         }
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
+                            if ( isLayered )
+                            {
+                                Set(binding._data, IsCubeTexture( texPtr->descriptor()._texType ) ? texPtr->getView( TextureType::TEXTURE_2D_ARRAY ) : texPtr->getView(), _editorSampler);
+                            }
+                            else
+                            {
+                                Set(binding._data, Texture::DefaultTexture2DArray(), Texture::DefaultSampler());
+                            }
                         }
                         crtImguiTexID = imguiTexID;
                         newCommand = true;
@@ -2921,52 +2943,13 @@ namespace Divide
 
         const ImDrawCallback toggleColours =  []( [[maybe_unused]] const ImDrawList* parent_list, const ImDrawCmd* imCmd ) -> void
         {
-            static SamplerDescriptor defaultSampler {};
-
             IMGUICallbackData* data = static_cast<IMGUICallbackData*>(imCmd->UserCallbackData);
 
             DIVIDE_ASSERT( data->_cmdBuffer != nullptr );
             GFX::CommandBuffer& buffer = *(data->_cmdBuffer);
 
-            bool isArrayTexture = false;
-            if ( data->_texture != INVALID_HANDLE<Texture> )
-            {
-                Texture* tex = Get(data->_texture);
-
-                const TextureType texType = tex->descriptor()._texType;
-                const bool isTextureArray = IsArrayTexture( texType );
-                const bool isTextureCube = IsCubeTexture( texType );
-
-                if ( isTextureArray || isTextureCube )
-                {
-                    isArrayTexture = true;
-
-                    auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( buffer );
-                    {
-                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                        const ImageView texView = Get(Texture::DefaultTexture2D())->getView(TextureType::TEXTURE_2D,
-                                                                                            { 0u, 1u },
-                                                                                            { 0u, 1u });
-                        Set( binding._data, texView, Texture::DefaultSampler() );
-                    }
-                    {
-                        DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
-
-                        if ( isTextureCube )
-                        {
-                            const ImageView texView = tex->getView( TextureType::TEXTURE_2D_ARRAY,
-                                                                                    { 0u, tex->mipCount() },
-                                                                                    { 0u, ALL_LAYERS });
-
-                            Set( binding._data, texView, defaultSampler );
-                        }
-                        else
-                        {
-                            Set( binding._data, tex->getView(), defaultSampler );
-                        }
-                    }
-                }
-            }
+            const Texture* tex = data->_texture != INVALID_HANDLE<Texture> ? Get( data->_texture ) : nullptr;
+            const bool isArrayTexture = tex != nullptr && IsLayeredTexture( tex->descriptor()._texType );
 
             GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_fastData = IMGUICallbackToPushConstants( *data, isArrayTexture );
         };
@@ -2999,6 +2982,10 @@ namespace Divide
 
             g_modalTextureData._texture = tex;
             g_modalTextureData._isDepthTexture = IsDepthTexture( texPtr->descriptor()._packing );
+            if ( !HasPreview( texPtr->descriptor()._texType ) )
+            {
+                ImGui::Text( "No preview for %s textures", Names::textureType[to_base( texPtr->descriptor()._texType )] );
+            }
             
             const U8 numChannels = NumChannels( texPtr->descriptor()._baseFormat );
 
@@ -3054,10 +3041,10 @@ namespace Divide
             ImGui::Text( "Flip: " );
             ImGui::SameLine();
             ImGui::ToggleButton( "Flip", &g_modalTextureData._flip );
-            if ( IsArrayTexture( texPtr->descriptor()._texType ) )
+            if ( IsLayeredTexture( texPtr->descriptor()._texType ) )
             {
                 isArray = true;
-                U32 maxLayers = texPtr->depth();
+                U32 maxLayers = texPtr->layerCount();
                 if ( IsCubeTexture( texPtr->descriptor()._texType ) )
                 {
                     maxLayers *= 6u;
@@ -3091,7 +3078,8 @@ namespace Divide
 
             if ( nonDefaultColours )
             {
-                ImGui::GetWindowDrawList()->AddCallback( toggleColours, &g_modalTextureData );
+                // Copied into the draw list: another preview window can change the shared state before the callback runs
+                ImGui::GetWindowDrawList()->AddCallback( toggleColours, &g_modalTextureData, sizeof( g_modalTextureData ) );
             }
 
             F32 aspect = 1.0f;
@@ -3514,7 +3502,6 @@ namespace Divide
         const XML::Node editor = settings._document.root().ensureChild( "editor" );
         settings.put( "showMemEditor", _showMemoryEditor );
         settings.put( "showSampleWindow", _showSampleWindow );
-        settings.put( "theme", std::string_view{ EditorTheme::NAMES[_currentTheme] } );
         settings.put( "uiScalePercent", _uiScalePercent );
         settings.put( "textEditor", _externalTextEditorPath.string() );
         settings.put( "lastOpenSceneName", _lastOpenSceneName );
@@ -3537,7 +3524,17 @@ namespace Divide
             }
         }
 
-        return settings.write( Paths::g_userDataLocation / Paths::Editor::g_saveLocation, g_editorSaveFile.c_str() );
+        // A launcher may have changed the shared theme since this editor opened.
+        const ResourcePath saved = Paths::g_userDataLocation / Paths::Editor::g_saveLocation / g_editorSaveFile;
+        const std::optional<I32> savedTheme = _themeEdited ? std::nullopt : EditorTheme::SavedPreference( saved, settings._defaults );
+        const I32 theme = EditorTheme::ThemeToSave( _currentTheme, _themeEdited, savedTheme );
+        settings.put( "theme", std::string_view{ EditorTheme::NAMES[theme] } );
+        if ( !settings.write( Paths::g_userDataLocation / Paths::Editor::g_saveLocation, g_editorSaveFile.c_str() ) )
+        {
+            return false;
+        }
+        _themeEdited = false;
+        return true;
     }
 
     bool Editor::loadFromXML()
@@ -3600,6 +3597,7 @@ namespace Divide
             }
         }
 
+        _themeEdited  = false;
         _appliedTheme = EditorTheme::Resolve( _currentTheme, _systemTheme.load( std::memory_order_relaxed ) );
         applyUIScale();
         return true;

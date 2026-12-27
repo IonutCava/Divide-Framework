@@ -54,6 +54,8 @@ set( CORE_SOURCE_HEADERS Core/Debugging/Headers/DebugInterface.h
                          Core/Headers/Application.inl
                          Core/Headers/DisplayManager.h
                          Core/Headers/DisplayManager.inl
+                         Core/Headers/BlockArray.h
+                         Core/Headers/BlockArray.inl
                          Core/Headers/ByteBuffer.inl
                          Core/Headers/ByteBuffer.h
                          Core/Headers/Configuration.h
@@ -315,6 +317,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 )
 
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
+                           Editor/Headers/EditorAppearance.h
                            Editor/Headers/Editor.inl
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
@@ -340,6 +343,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 )
 
 set( EDITOR_SOURCE Editor/Editor.cpp
+                   Editor/EditorAppearance.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/DockedWindow.cpp
@@ -593,6 +597,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/File/Headers/ResourcePath.h
                              Platform/Headers/ConditionalWait.h
                              Platform/Headers/DisplayWindow.h
+                             Platform/Headers/WindowChrome.h
                              Platform/Headers/DisplayWindow.inl
                              Platform/Headers/EnumFlags.inl
                              Platform/Headers/PlatformDataTypes.h
@@ -739,6 +744,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
 
 set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/DisplayWindow.cpp
+                     Platform/WindowChrome.cpp
                      Platform/PlatformDataTypes.cpp
                      Platform/PlatformDefines.cpp
                      Platform/PlatformDefinesUnix.cpp
@@ -842,6 +848,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Camera/Headers/Frustum.h
                               Rendering/Headers/ClipRegion.h
                               Rendering/Headers/Renderer.h
+                              Rendering/Lighting/Headers/CascadeGridAnchor.h
                               Rendering/Lighting/Headers/ClusteredLighting.h
                               Rendering/Decals/Headers/DecalDefinitionAsset.h
                               Rendering/Decals/Headers/DecalPool.h
@@ -1014,10 +1021,13 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AnimationTests.cpp
                         UnitTests/Test-Engine/SkeletalAnimationTests.cpp
                         UnitTests/Test-Engine/AudioTests.cpp
+                        UnitTests/Test-Engine/BlockArrayTests.cpp
                         UnitTests/Test-Engine/BoundsTests.cpp
                         UnitTests/Test-Engine/ByteBufferTests.cpp
+                        UnitTests/Test-Engine/CameraLimitTests.cpp
                         UnitTests/Test-Engine/CameraLookLockTests.cpp
                         UnitTests/Test-Engine/SceneSelectionTests.cpp
+                        UnitTests/Test-Engine/SavedStateSettingTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
                         UnitTests/Test-Engine/CameraFoVTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
@@ -1045,9 +1055,13 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
+                        UnitTests/Test-Engine/KernelShutdownTests.cpp
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
+                        UnitTests/Test-Engine/LoopTimingTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
+                        UnitTests/Test-Engine/NavMeshQueryTests.cpp
+                        UnitTests/Test-Engine/NavMeshTestHelpers.h
                         UnitTests/Test-Engine/NavMeshTests.cpp
                         UnitTests/Test-Engine/GLTFSampleAssetTests.cpp
                         UnitTests/Test-Engine/MathMatrixTests.cpp
@@ -1092,6 +1106,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/WarmupCountersTests.cpp
                         UnitTests/Test-Engine/WarmupRevealGateTests.cpp
                         UnitTests/Test-Engine/SunTests.cpp
+                        UnitTests/Test-Engine/SkinMathTests.cpp
                         UnitTests/Test-Engine/SkyTests.cpp
                         UnitTests/Test-Engine/WaterTests.cpp
                         UnitTests/Test-Engine/XMLParserTests.cpp
