@@ -219,6 +219,11 @@ namespace Divide
     {
     }
 
+    const char* MaterialWindow::ShadingName( const Material& material ) noexcept
+    {
+        return material.hasOwnShaders() ? "Own shaders" : SHADING_MODE_NAMES[to_base( material.properties().shadingMode() )];
+    }
+
     void MaterialWindow::onRemoveComponent( const EditorComponent& comp )
     {
         const I64 guid = comp.getGUID();
@@ -522,8 +527,7 @@ namespace Divide
 
         const I32 changes = std::popcount( _changedSinceSave );
         const char* shaderState = material.shaderPending( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) ? ", building its shader" : "";
-        const char* shading = material.hasOwnShaders() ? "Own shaders" : SHADING_MODE_NAMES[to_base( material.properties().shadingMode() )];
-        ImGui::TextDisabled( "%s, %s%s", shading, SurfaceKind( material ), shaderState );
+        ImGui::TextDisabled( "%s, %s%s", ShadingName( material ), SurfaceKind( material ), shaderState );
         if ( changes > 0 )
         {
             ImGui::SameLine();

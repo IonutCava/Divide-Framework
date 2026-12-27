@@ -29,6 +29,9 @@ namespace Divide
 
         MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor );
 
+        /// The shading mode as the window shows it
+        [[nodiscard]] static const char* ShadingName( const Material& material ) noexcept;
+
         void onRemoveComponent( const EditorComponent& comp ) override;
 
         /// Shows the material of the node and brings the window to the front
