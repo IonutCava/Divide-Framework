@@ -304,6 +304,7 @@ namespace Decals
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
     constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    constexpr U8 VEGETATION_LAYER_MASK = 2u; // trunks and rocks, unless their material sets one
     /// Layer width and height of the colour, normal and surface arrays. Every source image is resized to its array's size.
     constexpr U16 COLOUR_ARRAY_SIZE = 1024u;
     constexpr U16 NORMAL_ARRAY_SIZE = 1024u;
@@ -333,7 +334,7 @@ namespace TextureCache
     /// Bump when cached texture data changes encoding or must be regenerated
     constexpr U32 VERSION = 5u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
-    constexpr U32 PROFILE_VERSION = 2u;
+    constexpr U32 PROFILE_VERSION = 3u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
@@ -575,6 +576,11 @@ constexpr U32 MAX_POOLED_TASKS = 1 << 16;
 constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
 constexpr size_t TASK_BODY_INLINE_BYTES = 64u;
 constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
+
+/// How long a task pool worker sleeps without work before it wakes to reset its frame arena and check the worker limit
+constexpr U32 TASK_WORKER_IDLE_WAIT_MS = 100u;
+/// How many times a worker checks for new work before it sleeps
+constexpr I32 TASK_WORKER_SPIN_COUNT = 1000;
 
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
