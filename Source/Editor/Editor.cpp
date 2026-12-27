@@ -2532,6 +2532,41 @@ namespace Divide
         return _keyRouting.routeWhileClosed( to_U8( key._key ), key._state == Input::InputState::PRESSED );
     }
 
+    void Editor::releaseUIKey( const Input::KeyCode key )
+    {
+        for ( ImGuiContext* ctx : _imguiContexts )
+        {
+            ImGuiIO& io = ctx->IO;
+            if ( key == Input::KeyCode::KC_LCONTROL || key == Input::KeyCode::KC_RCONTROL )
+            {
+                io.AddKeyEvent( ImGuiMod_Ctrl, false );
+            }
+            if ( key == Input::KeyCode::KC_LSHIFT || key == Input::KeyCode::KC_RSHIFT )
+            {
+                io.AddKeyEvent( ImGuiMod_Shift, false );
+            }
+            if ( key == Input::KeyCode::KC_LMENU || key == Input::KeyCode::KC_RMENU )
+            {
+                io.AddKeyEvent( ImGuiMod_Alt, false );
+            }
+            if ( key == Input::KeyCode::KC_LWIN || key == Input::KeyCode::KC_RWIN )
+            {
+                io.AddKeyEvent( ImGuiMod_Super, false );
+            }
+            io.AddKeyEvent( DivideKeyToImGuiKey( key ), false );
+        }
+    }
+
+    bool Editor::onLockedOutKey( Input::KeyEvent& argInOut )
+    {
+        // ImGui saw the press before the lock started
+        if ( argInOut._state == Input::InputState::RELEASED && _keyRouting.forwardedPress( to_U8( argInOut._key ) ) )
+        {
+            releaseUIKey( argInOut._key );
+        }
+        return routeKeyWhileClosed( argInOut );
+    }
+
     /// Key pressed: return true if input was consumed
     bool Editor::onKeyInternal( Input::KeyEvent& argInOut )
     {
@@ -2566,25 +2601,7 @@ namespace Divide
             }
             if (!isPressed && _keyRouting.forwardedPress(keyIndex))
             {
-                ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-                if (argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL)
-                {
-                    io.AddKeyEvent(ImGuiMod_Ctrl, false);
-                }
-                if (argInOut._key == Input::KeyCode::KC_LSHIFT || argInOut._key == Input::KeyCode::KC_RSHIFT)
-                {
-                    io.AddKeyEvent(ImGuiMod_Shift, false);
-                }
-                if (argInOut._key == Input::KeyCode::KC_LMENU || argInOut._key == Input::KeyCode::KC_RMENU)
-                {
-                    io.AddKeyEvent(ImGuiMod_Alt, false);
-                }
-                if (argInOut._key == Input::KeyCode::KC_LWIN || argInOut._key == Input::KeyCode::KC_RWIN)
-                {
-                    io.AddKeyEvent(ImGuiMod_Super, false);
-                }
-                const ImGuiKey imguiKey = DivideKeyToImGuiKey(argInOut._key);
-                io.AddKeyEvent(imguiKey, false);
+                releaseUIKey( argInOut._key );
             }
             return routeKey(isPressed && onSceneViewKey(argInOut, flyKey));
         }

@@ -271,7 +271,7 @@ namespace Divide
         void update( U64 deltaTimeUS );
         /// Gets every key event, also while the editor is closed or locked out of the input
         void trackKey( const Input::KeyEvent& key ) noexcept;
-        /// Key routing only, for key events that arrive while the editor is closed
+        /// Key routing only, for key events that arrive while the editor is closed or locked out
         [[nodiscard]] bool routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept;
         /// Render any editor specific element that needs to be part of the scene (e.g. Control Gizmo)
         void drawScreenOverlay( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const;
@@ -330,6 +330,7 @@ namespace Divide
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
+        [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
         [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
         [[nodiscard]] bool onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut) override;
         [[nodiscard]] bool onJoystickPovMovedInternal(Input::JoystickEvent& argInOut) override;
@@ -450,6 +451,7 @@ namespace Divide
         [[nodiscard]] bool dialogOpen() const noexcept;
         [[nodiscard]] bool onMenuKey( const Input::KeyEvent& key );
         [[nodiscard]] bool onToolKey( const Input::KeyEvent& key );
+        void releaseUIKey( Input::KeyCode key );
         void updateEditorCamera( F32 deltaSeconds );
         /// Shows the selected nodes, or the whole scene if there are none
         void frameSelection();
