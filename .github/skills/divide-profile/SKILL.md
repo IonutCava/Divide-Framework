@@ -19,6 +19,7 @@ $perf.OutputRoot = $run.OutputRoot + '-release-perf'
 
 - Use comparable repeated runs. `-PerfMode` disables API validation, so keep a separate validation run. Inspect `[PerfMetrics]` in the captured logs. Compare frame distributions and account for warm-up.
 - For decals, compare `[DecalMetrics]` across matched views. It is printed only under `-PerfMode`, and only `active`, `visible` and `capped` carry data until runtime spawning exists. Check per-view limits separately from [cluster overflow](../divide-visual-debug/SKILL.md#clustered-decals).
+- `[PerfMetrics] mainThreadMS` splits the main thread's frame into [phases](../../../Source/Core/Time/Headers/MainThreadTimings.h) that never overlap. `inputAge` is the time from reading the input a frame uses until the GPU finishes that frame. Compare both before and after any change to threading or frame pacing.
 - Add `-GpuScopeTimings` in a separate matched run for GPU pass costs. CPU scopes include waits and driver work. Parallel stage durations overlap. Never sum them as frame latency.
 - Add `-LogicalCores 8` to measure as a CPU with 8 threads. It limits the engine to the first 8 threads of this machine and sizes the task and physics pools to match. Core speed and cache size stay those of this machine.
 - To investigate first-use stalls, use a separate Vulkan diagnostic with `-TracePipelines` and compare warm-up counters across reveal. Keep driver-cache warmth distinct from engine-cache warmth.
