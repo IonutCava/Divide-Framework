@@ -239,7 +239,6 @@ namespace Divide
             }
             if ( open )
             {
-                // COUNT comes first: it turns the view off
                 for ( U8 i = 0u; i <= to_U8( MaterialDebugFlag::COUNT ); ++i )
                 {
                     const MaterialDebugFlag view = i == 0u ? MaterialDebugFlag::COUNT : static_cast<MaterialDebugFlag>(i - 1u);

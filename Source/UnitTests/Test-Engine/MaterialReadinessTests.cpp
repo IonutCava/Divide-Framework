@@ -2665,7 +2665,6 @@ namespace Divide
         CHECK( shown.getProgramHandle( colourPass ) == mainHandle );
         CHECK( other.getProgramHandle( colourPass ) == mainHandle );
 
-        // A cleared material can show a view again
         shown.debugView( MaterialDebugFlag::NORMALS );
         CHECK( shown.debugView() == MaterialDebugFlag::NORMALS );
         CHECK( other.debugView() == MaterialDebugFlag::COUNT );
