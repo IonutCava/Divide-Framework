@@ -26,7 +26,7 @@ namespace Divide::Attorney
         static void Edit( TransformComponent& transformInOut, const TransformValues& values )
         {
             transformInOut.setTransform( values );
-            transformInOut._edit.onEdited();
+            transformInOut._edit.onEdited( values, to_U32( TransformType::ALL ) );
         }
 
         static void EndFileWrite( TransformComponent& transformInOut, const bool written )

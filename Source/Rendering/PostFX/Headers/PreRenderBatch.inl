@@ -63,8 +63,8 @@ namespace Divide {
         return _sceneEdges;
     }
 
-    [[nodiscard]] inline Handle<Texture> PreRenderBatch::luminanceTex() const noexcept {
-        return _currentLuminance[0u];
+    [[nodiscard]] inline Handle<Texture> PreRenderBatch::luminanceTex(const PlayerIndex idx) const noexcept {
+        return _currentLuminance[idx];
     }
 
 }; //namespace Divide

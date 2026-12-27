@@ -246,8 +246,9 @@ namespace Divide
         }
 
         Handle<Material> newInstance = INVALID_HANDLE<Material>;
-        const bool allowXMLOverrides = _nodeType == SceneNodeType::TYPE_SUBMESH;
-        if ( Material::Clone(material, newInstance, (_parentSGN->name() + "_instance").c_str(), allowXMLOverrides) &&
+        const bool   allowXMLOverrides = _nodeType == SceneNodeType::TYPE_SUBMESH;
+        const string suffix            = Util::StringFormat( "{}_instance_{}", _parentSGN->name(), _parentSGN->getGUID() );
+        if ( Material::Clone( material, newInstance, suffix, allowXMLOverrides ) &&
              newInstance != INVALID_HANDLE<Material> )
         {
             if ( _materialInstance != INVALID_HANDLE<Material> )
@@ -994,8 +995,9 @@ namespace Divide
         {
             RenderStagePass preparedPass = stagePass;
             preparedPass._passType = RenderPassType::MAIN_PASS;
-            pkg.drawCommandsOverride(getDrawPackage(preparedPass).drawCommandsOverride());
-            pkg.lodLevel( getDrawPackage( preparedPass ).lodLevel() );
+            const RenderPackage& preparedPackage = getDrawPackage( preparedPass );
+            pkg.drawCommandsOverride( preparedPackage.drawCommandsOverride() );
+            pkg.lodLevel( preparedPackage.lodLevel() );
         }
         const bool uniformIndirection = RequiresUniformIndirection( isInstanced(), _instanceShaderBuffer != nullptr );
         SetNodeIndirectionIndex( pkg, uniformIndirection, _indirectionBufferEntry );

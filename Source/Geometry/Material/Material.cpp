@@ -626,6 +626,10 @@ namespace Divide
         texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
         texInfo._ptr = texture;
         _extensionsDirty.store( true, std::memory_order_release );
+        if ( textureUsageSlot == TextureSlot::UNIT0 )
+        {
+            _albedoSortKey.store( hasTexture ? resource->getGUID() : I64_LOWEST, std::memory_order_relaxed );
+        }
 
         if ( textureUsageSlot == TextureSlot::METALNESS ||
              textureUsageSlot == TextureSlot::ROUGHNESS )
@@ -1248,9 +1252,10 @@ namespace Divide
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "TRANSPARENCY_PASS", true );
         }
+        const bool isBlendedPass = renderStagePass._passType == RenderPassType::OIT_PASS ||
+                                   renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS;
         // Only the blended colour passes see the background a transmissive material lets through
-        if ( properties().transmission() > 0.f &&
-             (renderStagePass._passType == RenderPassType::OIT_PASS || renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS) )
+        if ( properties().transmission() > 0.f && isBlendedPass )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_TRANSMISSION", true );
         }
@@ -1345,8 +1350,7 @@ namespace Divide
                 // The alpha-tested colour pass applies its own cutoff, so it can feed alpha-to-coverage.
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_PASS", true );
             }
-            else if ( ( properties().overrides().useAlphaDiscard() || isAlphaTested() ) &&
-                      renderStagePass._passType != RenderPassType::OIT_PASS )
+            else if ( ( properties().overrides().useAlphaDiscard() || isAlphaTested() ) && !isBlendedPass )
             {
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_ALPHA_DISCARD", true );
             }
@@ -1619,6 +1623,7 @@ namespace Divide
         {
             DestroyResource(tex._ptr);
         }
+        _albedoSortKey.store( I64_LOWEST, std::memory_order_relaxed );
         s_extensionPool.release( _extensionOffset.exchange( 0u, std::memory_order_acq_rel ) );
 
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
@@ -1794,7 +1799,17 @@ namespace Divide
     void Material::invalidateDescriptorSets() noexcept
     {
         _coverageRevision.fetch_add(1u, std::memory_order_relaxed);
-        _resourceBindings = {};
+        for ( auto& passBindings : _resourceBindings )
+        {
+            for ( auto& fallbackBindings : passBindings )
+            {
+                for ( CachedResourceBindings& cached : fallbackBindings )
+                {
+                    cached._currentRecord.store( nullptr, std::memory_order_relaxed );
+                    cached._bindings.reset();
+                }
+            }
+        }
         _descriptorSetMainPass._bindingCount = 0u;
         _descriptorSetSecondaryPass._bindingCount = 0u;
         _descriptorSetPrePass._bindingCount = 0u;
@@ -1911,16 +1926,8 @@ namespace Divide
 
     void Material::getSortKeys( const RenderStagePass renderStagePass, I64& shaderKey, I64& textureKey, bool& transparencyFlag ) const
     {
-        shaderKey = shaderInfo( renderStagePass )._shaderKeyCache;
-        SharedLock<SharedMutex> r_lock( _textureLock );
-        if ( _textures[to_base( TextureSlot::UNIT0 )]._ptr != INVALID_HANDLE<Texture> )
-        {
-            textureKey = Get(_textures[to_base( TextureSlot::UNIT0 )]._ptr)->getGUID();
-        }
-        else
-        {
-            textureKey = I64_LOWEST;
-        }
+        shaderKey        = shaderInfo( renderStagePass )._shaderKeyCache;
+        textureKey       = _albedoSortKey.load( std::memory_order_relaxed );
         transparencyFlag = hasTransparency();
     }
 
@@ -2128,10 +2135,18 @@ namespace Divide
                                      : renderStagePass._stage == RenderStage::DISPLAY ? 2u : 3u;
         const size_t visibilityIndex = properties().texturesInFragmentStageOnly() ? 0u : 1u;
 
+        CachedResourceBindings& cachedBindings = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
+        // The package's own reference keeps its record alive, so the same address always means the same bindings
+        if ( bindingsInOut != nullptr &&
+             bindingsInOut.get() == cachedBindings._currentRecord.load( std::memory_order_relaxed ) ) [[likely]]
+        {
+            return true;
+        }
+
         ResourceBindingHandle released;
+        ResourceBindingHandle& cached = cachedBindings._bindings;
         {
             SharedLock<SharedMutex> lock( _textureLock );
-            const ResourceBindingHandle& cached = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
             if ( cached != nullptr )
             {
                 if ( bindingsInOut != cached )
@@ -2143,7 +2158,6 @@ namespace Divide
             }
         }
         LockGuard<SharedMutex> lock( _textureLock );
-        ResourceBindingHandle& cached = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
         if ( cached == nullptr )
         {
             DescriptorSet bindings{};
@@ -2174,6 +2188,7 @@ namespace Divide
                 textures.push_back( Texture::DefaultTexture2DArray() );
             }
             cached = CreateResourceBindings( bindings, { textures.data(), textures.size() } );
+            cachedBindings._currentRecord.store( cached.get(), std::memory_order_relaxed );
         }
         if ( bindingsInOut != cached )
         {

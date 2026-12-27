@@ -348,7 +348,7 @@ void SceneGraphNode::ChildContainer::restore()
 {
     while ( _count < _data.size() )
     {
-        const U32 index = std::min( _count, _data[_count]->_removedIndex );
+        const U32 index = std::min( _count.load(), _data[_count]->_removedIndex );
         std::rotate( _data.begin() + index, _data.begin() + _count, _data.begin() + _count + 1 );
         ++_count;
     }
@@ -421,6 +421,14 @@ void SceneGraphNode::setParentInternal()
                         name().c_str(), newParent->name().c_str());
     }
 
+    AuthoredTransform authoredTransform{};
+    if ( rebaseSimulationDefault && !sceneGraph()->parentScene().tryReparentAuthoredTransform( *this, *newParent, authoredTransform ) )
+    {
+        Console::errorfn("Cannot preserve the authored transform of scene node {} under parent {}",
+                         name().c_str(), newParent->name().c_str());
+        return;
+    }
+
     SceneGraphNode* oldParent = _parent;
     if ( oldParent == nullptr )
     {
@@ -477,7 +485,7 @@ void SceneGraphNode::setParentInternal()
     }
     if ( rebaseSimulationDefault )
     {
-        sceneGraph()->parentScene().rebaseReparentedSimulationDefault( *this, oldParent );
+        sceneGraph()->parentScene().onNodeReparented( *this, authoredTransform );
     }
 }
 
@@ -1750,7 +1758,10 @@ void SceneGraphNode::SendEvent(ECS::CustomEvent&& event)
     if (_sceneGraph != nullptr)
     {
         _events.push(MOV(event));
-        Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        if (_events.requestDrain())
+        {
+            Attorney::SceneGraphSGN::onNodeEvent(_sceneGraph, this);
+        }
     }
 }
 
