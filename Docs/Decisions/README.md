@@ -47,6 +47,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0055 · View-attached nodes](0055-view-attached-nodes.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
 - [0059 · Render thread](0059-render-thread.md)
+- [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
 - [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)
 
 ## Recording a decision
