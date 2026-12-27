@@ -54,6 +54,7 @@ namespace Divide {
                 if ( it != s_shaderNameMap.cend() && isUpToDate( it->second ) )
                 {
                     ret._shader = static_cast<vkShader*>( it->second.get() );
+                    ret._shader->registerParent( parent );
                 }
             }
 
@@ -68,13 +69,14 @@ namespace Divide {
                 ShaderModule_uptr& shader_ptr = s_shaderNameMap[ret._fileHash];
                 if ( !isUpToDate( shader_ptr ) )
                 {
+                    RetireLocked( shader_ptr );
                     shader_ptr = MOV( candidate );
                 }
                 ret._shader = static_cast<vkShader*>( shader_ptr.get() );
+                ret._shader->registerParent( parent );
             }
         }
 
-        ret._shader->registerParent( parent );
         return ret;
     }
 
@@ -187,7 +189,12 @@ namespace Divide {
                         if ( stage._fileHash == _ID( loadData._shaderName.c_str() ) )
                         {
                             targetGeneration = overwrite ? stage._generation + 1u : stage._generation;
+                            vkShader* const previousShader = stage._shader;
                             stage = vkShader::LoadShader( _context, this, targetGeneration, loadData );
+                            if ( stage._shader != previousShader )
+                            {
+                                previousShader->deregisterParent( this );
+                            }
                             found = true;
                             break;
                         }

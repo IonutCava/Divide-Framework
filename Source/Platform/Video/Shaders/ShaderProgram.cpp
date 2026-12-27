@@ -1240,6 +1240,7 @@ namespace Divide
     std::atomic_bool ShaderModule::s_modulesRemoved;
     SharedMutex ShaderModule::s_shaderNameLock;
     NO_DESTROY ShaderModule::ShaderMap ShaderModule::s_shaderNameMap;
+    NO_DESTROY vector<ShaderModule_uptr> ShaderModule::s_retiredModules;
 
     void ShaderModule::Idle( const bool fast )
     {
@@ -1253,6 +1254,13 @@ namespace Divide
         if ( s_modulesRemoved.compare_exchange_strong(expected, false) )
         {
             LockGuard<SharedMutex> w_lock( s_shaderNameLock );
+            dvd_erase_if( s_retiredModules,
+                          []( const ShaderModule_uptr& module )
+                          {
+                              LockGuard<Mutex> parentLock( module->_parentLock );
+                              return module->_parents.empty();
+                          } );
+
             for ( auto it = s_shaderNameMap.begin(); it != s_shaderNameMap.end(); )
             {
                 ShaderModule* shaderModule = it->second.get();
@@ -1278,6 +1286,16 @@ namespace Divide
     {
         LockGuard<SharedMutex> w_lock( s_shaderNameLock );
         s_shaderNameMap.clear();
+        s_retiredModules.clear();
+    }
+
+    void ShaderModule::RetireLocked( ShaderModule_uptr& module )
+    {
+        if ( module != nullptr )
+        {
+            s_retiredModules.push_back( MOV( module ) );
+            s_modulesRemoved.store( true );
+        }
     }
 
     ShaderModule* ShaderModule::GetShader( const std::string_view name )

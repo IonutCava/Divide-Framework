@@ -1009,6 +1009,7 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
         auto& shader_ptr = s_shaderNameMap[ret._fileHash];
         if (shader_ptr == nullptr || shader_ptr->generation() < ret._generation )
         {
+            RetireLocked( shader_ptr );
             shader_ptr.reset( new glShader( context, name, ret._generation ) );
 
             // At this stage, we have a valid Shader object, so load the source code
@@ -1025,9 +1026,9 @@ glShaderEntry glShader::LoadShader(GFXDevice& context,
         }
 
         ret._shader = static_cast<glShader*>(shader_ptr.get());
+        ret._shader->registerParent(program);
     }
 
-    ret._shader->registerParent(program);
     return ret;
 }
 

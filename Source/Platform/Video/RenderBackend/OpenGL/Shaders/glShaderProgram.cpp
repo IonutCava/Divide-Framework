@@ -222,7 +222,12 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
                 if ( stage._fileHash == _ID ( loadDataPerFile._programName.c_str()) )
                 {
                     targetGeneration = overwrite ? stage._generation + 1u : stage._generation;
+                    glShader* const previousShader = stage._shader;
                     stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData );
+                    if ( stage._shader != previousShader )
+                    {
+                        previousShader->deregisterParent( this );
+                    }
                     found = true;
                     break;
                 }

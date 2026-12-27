@@ -194,6 +194,9 @@ namespace Divide
     protected:
         static ShaderModule* GetShaderLocked( const std::string_view name );
 
+        /// Call before replacing a module, with s_shaderNameLock held. The module lives on until the last program using it lets go.
+        static void RetireLocked( ShaderModule_uptr& module );
+
     protected:
         Mutex _parentLock;
         fixed_vector<ShaderProgram*, 4, true> _parents;
@@ -202,6 +205,7 @@ namespace Divide
         /// Shader cache
         static std::atomic_bool s_modulesRemoved;
         static ShaderMap s_shaderNameMap;
+        static vector<ShaderModule_uptr> s_retiredModules;
         static SharedMutex s_shaderNameLock;
     };
 
