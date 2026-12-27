@@ -192,8 +192,8 @@ namespace Divide
 
     TEST_CASE( "Undo of a render state that a depth-first cutout hides restores the saved value", "[editor][undo][materials]" )
     {
-        constexpr RenderStagePass depthPass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
-        const auto zBiasAfterReload = []( const Material& material )
+        const RenderStagePass depthPass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const auto zBiasAfterReload = [depthPass]( const Material& material )
         {
             XML::Document tree;
             const XML::Node savedMaterial = tree.root().appendChild( "Material" );
