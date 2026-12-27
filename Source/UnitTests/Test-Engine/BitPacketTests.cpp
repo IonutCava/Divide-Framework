@@ -18,6 +18,18 @@ namespace Divide
             COUNT
         };
 
+        enum FixedSwitch : U8
+        {
+            FIXED_OFF = 0u,
+            FIXED_ON
+        };
+
+        enum UnfixedSwitch
+        {
+            UNFIXED_OFF = 0,
+            UNFIXED_ON
+        };
+
         using Metres  = Wire::Fixed<-1024, 1024, 4096>;
         using Percent = Wire::Ranged<0, 100>;
 
@@ -204,6 +216,22 @@ namespace Divide
     static_assert( !Wire::ExactSteps<-2048, 0, 16384u> );
     static_assert( !Wire::ExactSteps<0, 1, 3u> );
 
+    static_assert( Wire::WireType<Wire::Raw<8>, U8> );
+    static_assert( !Wire::WireType<Wire::Raw<9>, U8> );
+    static_assert( !Wire::WireType<Wire::Raw<32>, I32> );
+    static_assert( Wire::WireType<Wire::Ranged<-128, 127>, I8> );
+    static_assert( !Wire::WireType<Wire::Ranged<-129, 0>, I8> );
+    static_assert( !Wire::WireType<Wire::Ranged<-1, 1>, U32> );
+    static_assert( !Wire::WireType<Wire::Ranged<0, 2>, bool> );
+    static_assert( !Wire::WireType<Wire::Raw<9>, Fruit> );
+    static_assert( Wire::WireType<Wire::Raw<2>, FixedSwitch> );
+    static_assert( !Wire::WireType<Wire::Raw<2>, UnfixedSwitch> );
+    static_assert( !Wire::WireType<Wire::Raw<8>, F32> );
+
+    static_assert( OffsetCode( 5u, 3, 100u ) == 8u );
+    static_assert( OffsetCode( 1u, std::numeric_limits<I64>::max(), 100u ) == 100u );
+    static_assert( OffsetCode( U32_MAX, std::numeric_limits<I64>::min(), U32_MAX ) == 0u );
+
     TEST_CASE( "Decoded wire values encode to themselves", "[bit-packet]" )
     {
         CheckCodes<Wire::Ranged<0, 100>, U8>( 100u );
@@ -246,6 +274,9 @@ namespace Divide
     {
         CHECK( Metres::Encode( 5000.f )._code == Metres::MAX_CODE );
         CHECK( Metres::Encode( -5000.f )._code == 0u );
+        CHECK( Wire::Raw<32>::Encode( std::numeric_limits<U64>::max() )._code == U32_MAX );
+        CHECK( Wire::Raw<32>::Encode( std::numeric_limits<U64>::max() )._wasClamped );
+        CHECK( Wire::Raw<32>::Encode( std::numeric_limits<I64>::min() )._code == 0u );
         for ( const F32 value : { NOT_A_NUMBER, ENDLESS, -ENDLESS } )
         {
             CHECK( Metres::Encode( value )._wasClamped );

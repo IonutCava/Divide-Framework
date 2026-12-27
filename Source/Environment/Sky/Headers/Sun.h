@@ -55,6 +55,9 @@ namespace Divide {
     /// into Config::DayNight::SUN_YEAR, so a cycle that crosses the year boundary never leaves the sun year.
     void NormalizeSunDateTime( std::tm& dateTime ) noexcept;
 
+    /// Takes unit vectors towards the sun, or a zero `capturedSunDirection` if nothing has been captured yet
+    [[nodiscard]] bool SkyLightOutdated( const float3& capturedSunDirection, const float3& sunDirection ) noexcept;
+
     struct SunPosition
     {
         /// Hours the clocks at a longitude are ahead of UTC, without summer time and national borders
@@ -64,6 +67,7 @@ namespace Divide {
 
     struct Sun
     {
+        [[nodiscard]] static F32 AmbientShare(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         void SetLocation(Angle::DEGREES_F longitude, Angle::DEGREES_F latitude) noexcept;
         void SetDate(const struct tm &dateTime) noexcept;
