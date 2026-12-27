@@ -566,7 +566,9 @@ namespace Divide
                 const Handle<TransformNode> crate = CreateResource( ResourceDescriptor<TransformNode>{ "Crate" } );
                 if ( Get( crate )->getMaterialTemplate() == INVALID_HANDLE<Material> )
                 {
-                    Get( crate )->setMaterialTemplate( CreateResource( ResourceDescriptor<Material>{ "CrateMaterial" } ) );
+                    const Handle<Material> material = CreateResource( ResourceDescriptor<Material>{ "CrateMaterial" } );
+                    Get( material )->setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+                    Get( crate )->setMaterialTemplate( material );
                 }
 
                 SceneGraphNodeDescriptor descriptor{};
