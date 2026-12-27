@@ -4,7 +4,7 @@
 [![macOS arm64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-arm64.yml?branch=master&label=macOS%20arm64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-arm64.yml)
 [![macOS x64](https://img.shields.io/github/actions/workflow/status/IonutCava/Divide-Framework/Master-MacOS-x86_64.yml?branch=master&label=macOS%20x64&logo=github)](https://github.com/IonutCava/Divide-Framework/actions/workflows/Master-MacOS-x86_64.yml)
 
-# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+# Divide-Framework [![MIT Licensed](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Sponsor](https://img.shields.io/github/sponsors/IonutCava?label=Sponsor&logo=githubsponsors)](https://github.com/sponsors/IonutCava)
 
 Website: [divide-studio.com](https://www.divide-studio.com) · [Media Gallery](https://divide-studio.co.uk/index.php/media-gallery) · [Doxygen](https://www.divide-studio.co.uk/DoxyGen/index.html)
 
@@ -50,7 +50,7 @@ If you plan to use any parts of this code in a commercial product, a couple of t
 | :---: | :---: |
 | ![Neon Alley](https://divide-studio.co.uk/images/divide_framework/showcase-neon-alley-v2b.webp) | ![Canopy vegetation](https://divide-studio.co.uk/images/divide_framework/showcase-canopy.webp) |
 | **Rectangular area light & contact-hardening shadows** | **Global illumination · Sealed room** *(experimental)* |
-| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room.webp) |
+| ![Rectangular area light](https://divide-studio.co.uk/images/divide_framework/showcase-light-rectangle.webp) | ![Global illumination sealed room](https://divide-studio.co.uk/images/divide_framework/showcase-gi-sealed-room-v2.webp) |
 | **glTF 2.0 PBR ("A Beautiful Game")** | **TestPBR · Metallic & roughness chart** |
 | ![glTF PBR camera orbit](https://divide-studio.co.uk/images/divide_framework/showcase-camera-orbit.webp) | ![TestPBR materials](https://divide-studio.co.uk/images/divide_framework/showcase-testpbr.webp) |
 | **God rays · Sponza** | **Volumetric lighting · Sponza** |
@@ -81,7 +81,7 @@ See the [component map](Docs/Architecture/index.md) for source locations, the [g
 * **Particles & animation:** particle emitters/generators and flat-skeleton skeletal animation with sampled clips and joint bounds
 
 ### Simulation, Physics, Scripting, AI & Audio
-* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools (grab, drag, poke, spawn, grenades)
+* **Physics (Jolt):** rigid bodies, broadphase collision queries, character controller component, and play-mode physics tools for scenes that opt in (grab, drag, poke, spawn, grenades)
 * **Scripting (Luau):** project-authorised fixed-step scene scripts, keyframed camera tracks/animators, and PostFX fade bindings
 * **AI & navigation:** Recast/Detour navigation meshes, tiled navmesh caching, crowd simulation, and a GOAP planner
 * **Audio & networking:** spatialized audio via SDL3_mixer (FLAC, Vorbis, FluidSynth) and OpenAL Soft backends; client/server networking over Boost.Asio
@@ -137,14 +137,10 @@ Run `node Tools/Validation/CheckAssetPaths.mjs` after staging changes to check t
   cmake --build --preset windows-msvc-debug-editor --target Divide-Project-Manager
   .\Output\Build\windows-msvc-editor\bin\Debug\Divide-Project-Manager.exe
   ```
-* **Project Manager & `RUN.bat`:**
-  * Building `Divide-Project-Manager` also builds `Divide-Framework` in the same configuration and places it beside the launcher.
-  * `RUN.bat` launches the Release manager from `Output\Build\windows-msvc-editor\bin\Release`, falling back to an existing Debug build. Use `RUN.bat -D` (or `Debug`) for Debug, or `RUN.bat -R` (or `Release`) for Release.
-  * If no suitable executable exists, `RUN.bat` configures `windows-msvc-editor` and builds `Divide-Project-Manager` with the matching build preset (requires a developer command prompt with CMake and Ninja on `PATH`).
-  * The manager includes a button to open the framework workspace in VS Code when detected.
+* From PowerShell, use [`.\BUILD.bat` or `.\RUN.bat`](#project-manager-shortcuts). The build script locates the Visual Studio x64 C++ tools automatically.
 
 ### Linux
-Install the [native packages used by Linux CI](.github/actions/build-tools/linux/action.yml). From the repository root, build and start the Project Manager with GCC (or replace `gcc` with `clang` for Clang presets):
+Install the [native packages used by Linux CI](.github/actions/build-tools/linux/action.yml). Run `./RUN.sh` from the repository root or build and start the Project Manager manually with GCC (or replace `gcc` with `clang` for Clang presets):
 
 ```sh
 cmake --preset linux-gcc-editor
@@ -153,13 +149,33 @@ cmake --build --preset linux-gcc-debug-editor --target Divide-Project-Manager
 ```
 
 ### macOS
-Install the Xcode Command Line Tools and the Homebrew prerequisites used by macOS CI (`nasm`, `autoconf`, `autoconf-archive`, `automake`, `libtool`, `bison` with `brew link --force bison`; see [build setup](.github/actions/build-setup/macos/action.yml) and [CMake build](.github/actions/cmake-build/macos/action.yml)). Run these commands from the repository root on Apple Silicon; on Intel Macs, replace `arm64` with `x86_64` in all three commands:
+Install the Xcode Command Line Tools and the Homebrew prerequisites used by macOS CI (`nasm`, `autoconf`, `autoconf-archive`, `automake`, `libtool`, `bison` with `brew link --force bison`; see [build setup](.github/actions/build-setup/macos/action.yml) and [CMake build](.github/actions/cmake-build/macos/action.yml)). Run `./RUN.sh` from the repository root on either architecture. For a manual build on Apple Silicon, use the commands below. On Intel Macs, replace `arm64` with `x86_64` in all three commands:
 
 ```sh
 cmake --preset macos-clang-arm64-editor
 cmake --build --preset macos-clang-arm64-debug-editor --target Divide-Project-Manager
 ./Output/Build/macos-clang-arm64-editor/bin/Debug/Divide-Project-Manager
 ```
+
+### Project Manager shortcuts
+
+| Action | Windows (PowerShell) | Linux and macOS |
+|---|---|---|
+| Build or update the Release editor and Project Manager | [`.\BUILD.bat`](BUILD.bat) | [`./BUILD.sh`](BUILD.sh) |
+| Launch the Project Manager | [`.\RUN.bat`](RUN.bat) | [`./RUN.sh`](RUN.sh) |
+
+Install the prerequisites above first. BUILD uses MSVC on Windows, GCC on Linux
+and the current architecture's Clang preset on macOS. It configures the build
+directory when needed, builds the requested configuration and prints the output
+directory without launching anything. Run BUILD again after source changes.
+Building `Divide-Project-Manager` also builds `Divide-Framework` in the same
+configuration and places it beside the launcher.
+
+RUN reuses a matching Project Manager and engine. With no option, `-R` or
+`Release`, it prefers Release and falls back to an existing Debug pair. Linux
+checks GCC then Clang for each configuration. If no suitable pair exists, RUN
+calls BUILD first. Both commands accept `-D` or `Debug` to require Debug, and
+`--help` for usage.
 
 ### Running unit tests
 Internal Catch2 unit tests (`BUILD_TESTING_INTERNAL`) are enabled by default. Building `--target Divide-Project-Manager` alone does not build the test executables, so build `Divide-Test-Platform` and `Divide-Test-Engine` (or build the default target without `--target`) before running the matching test preset from the repository root:
@@ -184,9 +200,28 @@ CMake generates a Doxyfile in the build directory from [Tools/Doxygen/Doxyfile.i
 
 ## Selecting a project and scene
 
-In the Project Manager, select a project in the left column, choose a scene tile on the right, select **Editor** or **Game**, then click **Launch**. The project list scrolls independently; **Duplicate** and **Delete** below it require a selection, and the default project cannot be deleted. **Open VS Code** opens the framework workspace without launching a scene; when VS Code is not detected, the disabled button explains why in its tooltip.
+The Project Manager starts with the editor's saved theme and UI scale. Use the sun,
+moon or monitor in the title bar to select Light, Dark or System. The choice is
+saved for both programs. System follows changes to the OS appearance.
+
+Select a project, choose a scene tile, select **Editor** or **Game**, then click **Launch**. In a narrow window, switch between **Projects** and **Scenes** with the button below the toolbar.
+
+The project list scrolls independently. **Duplicate** and **Delete** below it
+require a selection, and the default project cannot be deleted.
+
+The workspace button opens the checkout in VS Code when available. Otherwise it
+uses the first detected editor or the system file manager. Use the arrow beside it to
+rescan supported editors and choose one, or select **Open Folder**. If a supported editor
+is missing, add its executable to your `PATH` and restart the Project Manager.
 
 Bundled projects under `Projects/` include `Default`, `Feature Tests`, `Games` (e.g. `WarScene`), and `Rendering Experiments` (e.g. `TestPBR`, `TestGLTF`, `TestDecals`, `TestOIT`, `LocalEmitters`).
+
+To change a launcher image, set `<Icon>icon.png</Icon>` inside `<config>` in the
+[project configuration](Projects/Games/config.xml). The path is relative to the project folder.
+For a scene, put `<Icon>preview.jpg</Icon>` alongside `<assets>` in its
+[scene XML](Projects/Games/Scenes/WarScene.xml). The path is relative to the matching
+[scene folder](Projects/Games/Scenes/WarScene/). Use a transparent PNG for a project
+and a small landscape screenshot for a scene. Reopen the launcher to see changes.
 
 To bypass the launcher, run the built engine from the repository root with explicit startup flags. For example, with the Windows Debug editor preset:
 

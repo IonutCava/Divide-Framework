@@ -8,18 +8,128 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/FieldEditStarts.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/XMLParser.h"
 
 #include <charconv>
 #include <imgui_internal.h>
 
 namespace Divide
 {
+    TEST_CASE( "Launcher theme updates preserve saved editor preferences", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+
+        std::string error;
+        constexpr std::string_view SETTINGS =
+            "<editor><theme>Light</theme><uiScalePercent>150</uiScalePercent><grid enabled_scene='true'/></editor>";
+        SECTION( "Updating an existing setting" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is missing" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is unreadable" )
+        {
+            constexpr std::string_view TRUNCATED = "<editor><theme>Li";
+            REQUIRE( writeFile( directory, "Editor.xml", TRUNCATED.data(), TRUNCATED.size(), FileType::TEXT ) == FileError::NONE );
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "First run" )
+        {
+            REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            XML::Document saved;
+            REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+            CHECK( saved.root().child( "editor" ).child( "theme" ).text() == "System" );
+            return;
+        }
+        SECTION( "An unreadable document must not be replaced" )
+        {
+            constexpr std::string_view INVALID = "<editor>";
+            REQUIRE( writeFile( directory, "Editor.xml", INVALID.data(), INVALID.size(), FileType::TEXT ) == FileError::NONE );
+            CHECK_FALSE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            CHECK_FALSE( error.empty() );
+            std::string original;
+            REQUIRE( readFile( directory / "Editor.xml", FileType::TEXT, original ) == FileError::NONE );
+            CHECK( original == INVALID );
+            return;
+        }
+
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_DARK, error ) );
+        XML::Document saved;
+        REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+        const XML::Node editor = saved.root().child( "editor" );
+        CHECK( editor.child( "theme" ).text() == "Dark" );
+        CHECK( editor.child( "uiScalePercent" ).value( 0 ) == 150 );
+        CHECK( editor.child( "grid" ).attribute( "enabled_scene", false ) );
+    }
+
+    TEST_CASE( "The editor keeps a launcher theme until its own theme is changed", "[editor]" )
+    {
+        using namespace EditorTheme;
+        CHECK( ThemeToSave( DIVIDE_LIGHT, false, DIVIDE_DARK ) == DIVIDE_DARK );
+        CHECK( ThemeToSave( DIVIDE_LIGHT, true, DIVIDE_DARK ) == DIVIDE_LIGHT );
+        CHECK( ThemeToSave( SYSTEM, false, std::nullopt ) == SYSTEM );
+    }
+
+    TEST_CASE( "Repeated editor saves keep a launcher theme equal to the shared default", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-saves-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+        constexpr std::string_view SHARED = "<editor><theme>System</theme></editor>";
+        REQUIRE( writeFile( directory, "Shared.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
+        XML::Document shared{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( shared.load( directory / "Shared.xml", XML::Whitespace::TRIM ) );
+        const XML::Node defaults = shared.root().child( "editor" );
+        const ResourcePath file = directory / EditorTheme::SETTINGS_FILE_NAME;
+
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+
+        std::string error;
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_LIGHT, error ) );
+        CHECK( EditorTheme::SavedPreference( file, defaults ) == EditorTheme::DIVIDE_LIGHT );
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+
+        for ( I32 save = 0; save < 2; ++save )
+        {
+            CAPTURE( save );
+            const I32 theme = EditorTheme::ThemeToSave( EditorTheme::DIVIDE_LIGHT, false, EditorTheme::SavedPreference( file, defaults ) );
+            CHECK( theme == EditorTheme::SYSTEM );
+
+            XML::detail::SerializerContext settings;
+            settings._rootNodeName = "editor";
+            settings._defaults     = defaults;
+            const XML::Node editor = settings._document.root().ensureChild( "editor" );
+            REQUIRE( editor.valid() );
+            settings.put( "theme", std::string_view{ EditorTheme::NAMES[theme] } );
+            REQUIRE( settings.write( directory, EditorTheme::SETTINGS_FILE_NAME ) );
+        }
+
+        constexpr std::string_view UNRELATED = "<other/>";
+        REQUIRE( writeFile( directory, EditorTheme::SETTINGS_FILE_NAME, UNRELATED.data(), UNRELATED.size(), FileType::TEXT ) == FileError::NONE );
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+    }
+
     TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();
@@ -96,6 +206,68 @@ namespace Divide
         CHECK( EditorTheme::FromName( "" ) == EditorTheme::SYSTEM );
         CHECK( EditorTheme::FromName( "2" ) == EditorTheme::SYSTEM );
         CHECK( EditorTheme::FromName( "99" ) == EditorTheme::SYSTEM );
+    }
+
+    TEST_CASE( "Property field edits that overlap within a frame each undo to their own start", "[editor]" )
+    {
+        constexpr I64        owner = 7;
+        FieldEditStarts<I32> starts;
+        CHECK( starts.update( 10, owner, 1u, 0u, false ) == nullptr );
+
+        // Focus moves to a field drawn earlier: it activates before the field it left reports its deactivation
+        CHECK( starts.update( 20, owner, 2u, 0u, false ) == nullptr );
+        const I32* first = starts.update( 25, owner, 0u, 1u, false );
+        REQUIRE( first != nullptr );
+        CHECK( *first == 10 );
+
+        // Focus moves between components of one field: one call ends the old edit and begins the next
+        const I32* second = starts.update( 30, owner, 3u, 2u, false );
+        REQUIRE( second != nullptr );
+        CHECK( *second == 20 );
+        const I32* third = starts.update( 35, owner, 0u, 3u, false );
+        REQUIRE( third != nullptr );
+        CHECK( *third == 30 );
+        CHECK( starts.update( 35, owner, 0u, 3u, false ) == nullptr );
+
+        // Focus moves to a field drawn later: the left field reports its deactivation first
+        CHECK( starts.update( 40, owner, 4u, 0u, false ) == nullptr );
+        const I32* fourth = starts.update( 45, owner, 0u, 4u, false );
+        REQUIRE( fourth != nullptr );
+        CHECK( *fourth == 40 );
+        CHECK( starts.update( 50, owner, 5u, 0u, false ) == nullptr );
+        const I32* fifth = starts.update( 55, owner, 0u, 5u, false );
+        REQUIRE( fifth != nullptr );
+        CHECK( *fifth == 50 );
+    }
+
+    TEST_CASE( "A property field revisited without an edit undoes to its latest start", "[editor]" )
+    {
+        constexpr I64        owner = 7;
+        FieldEditStarts<I32> starts;
+        CHECK( starts.update( 10, owner, 1u, 0u, false ) == nullptr );
+        CHECK( starts.update( 15, owner, 1u, 0u, false ) == nullptr );
+        const I32* start = starts.update( 18, owner, 0u, 1u, false );
+        REQUIRE( start != nullptr );
+        CHECK( *start == 15 );
+    }
+
+    TEST_CASE( "Property field edit starts belong to their node and end on Play", "[editor]" )
+    {
+        FieldEditStarts<I32> starts;
+        CHECK( starts.update( 10, 7, 1u, 0u, false ) == nullptr );
+        CHECK( starts.update( 12, 8, 0u, 1u, false ) == nullptr );
+
+        CHECK( starts.update( 10, 7, 1u, 0u, false ) == nullptr );
+        starts.clear();
+        CHECK( starts.update( 12, 7, 0u, 1u, false ) == nullptr );
+    }
+
+    TEST_CASE( "A property reset with no open edit starts from the current values", "[editor]" )
+    {
+        FieldEditStarts<I32> starts;
+        const I32*           start = starts.update( 4, 7, 0u, 0u, true );
+        REQUIRE( start != nullptr );
+        CHECK( *start == 4 );
     }
 
     TEST_CASE( "Spatial changes coalesce until the gizmo is idle", "[editor][threading][render_smoke]" )
@@ -543,6 +715,32 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Default integer field formats print and parse the full 64-bit range", "[editor]" )
+    {
+        const auto checkRoundTrip = []( const ImGuiDataType dataType, const auto value, const bool hex, const char* expected )
+        {
+            const char* format = Util::GetFormat( dataType, "", hex );
+            const string text = Util::FormatFieldValue( dataType, &value, format );
+            CHECK( text == expected );
+
+            std::remove_const_t<decltype( value )> parsed{};
+            ImGui::DataTypeApplyFromText( text.c_str(), dataType, &parsed, format );
+            CHECK( parsed == value );
+        };
+
+        checkRoundTrip( ImGuiDataType_U64, U64_MAX, false, "18446744073709551615" );
+        checkRoundTrip( ImGuiDataType_U64, U64{ 1u } << 32u, false, "4294967296" );
+        checkRoundTrip( ImGuiDataType_U64, U64{ 1u } << 32u, true, "0000000100000000" );
+        checkRoundTrip( ImGuiDataType_S64, std::numeric_limits<I64>::lowest(), false, "-9223372036854775808" );
+        checkRoundTrip( ImGuiDataType_S64, I64{ 1 } << 32, true, "0000000100000000" );
+        checkRoundTrip( ImGuiDataType_S64, I64{ -1 }, true, "FFFFFFFFFFFFFFFF" );
+        checkRoundTrip( ImGuiDataType_S32, I32{ -1 }, true, "FFFFFFFF" );
+        checkRoundTrip( ImGuiDataType_U32, U32_MAX, false, "4294967295" );
+        checkRoundTrip( ImGuiDataType_S32, std::numeric_limits<I32>::lowest(), false, "-2147483648" );
+
+        CHECK( std::string_view{ Util::GetFormat( ImGuiDataType_U64, "%.2e", false ) } == "%.2e" );
+    }
+
     TEST_CASE( "Field edits on tiny floats count as changes for the setter and undo history", "[editor]" )
     {
         CHECK_FALSE( Util::FieldValueUnchanged( 1e-7f, 5e-8f ) );
@@ -621,6 +819,28 @@ namespace Divide
         CHECK( routing.forwardedPress(key) );
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
+    }
+
+    TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
+    {
+        using EditorShortcuts::HistoryAction;
+        using EditorShortcuts::HistoryShortcut;
+        constexpr U16 leftCtrl = to_base( Input::KeyModifier::LCTRL );
+        constexpr U16 rightCtrl = to_base( Input::KeyModifier::RCTRL );
+        constexpr U16 shift = to_base( Input::KeyModifier::LSHIFT );
+
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, true, true ) == HistoryAction::UNDO );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, true ) == HistoryAction::REDO );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, to_U16( leftCtrl | shift ), true, true ) == HistoryAction::UNDO );
+
+        // Releases, plain letters, other Ctrl chords, AltGr and play mode leave the key to its normal owner
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, false, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, 0u, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, shift, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_X, leftCtrl, true, true ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, leftCtrl, true, false ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Y, rightCtrl, true, false ) == HistoryAction::NONE );
+        CHECK( HistoryShortcut( Input::KeyCode::KC_Z, to_U16( leftCtrl | to_base( Input::KeyModifier::RALT ) ), true, true ) == HistoryAction::NONE );
     }
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )

@@ -37,11 +37,6 @@ namespace
         descriptor.waitForReady(false);
         return CreateResource(descriptor, taskCounter);
     }
-
-    [[nodiscard]] bool IsLoaded(const Handle<ShaderProgram> shader)
-    {
-        return shader != INVALID_HANDLE<ShaderProgram> && Get(shader)->getState() == ResourceState::RES_LOADED;
-    }
 }
 
 VolumetricScatterPreRenderOperator::VolumetricScatterPreRenderOperator(GFXDevice& context, PreRenderBatch& parent, std::atomic_uint& taskCounter)
@@ -94,8 +89,6 @@ VolumetricScatterPreRenderOperator::VolumetricScatterPreRenderOperator(GFXDevice
     _marchShader = CreateVariant("VolumetricScatterMarch", "March", marchDefines, taskCounter);
     _temporalShader = CreateVariant("VolumetricScatterTemporal", "Temporal", {}, taskCounter);
     _compositeShader = CreateVariant("VolumetricScatterComposite", "Composite", {}, taskCounter);
-
-    WAIT_FOR_CONDITION(ready());
 
     PipelineDescriptor pipelineDescriptor{};
     pipelineDescriptor._stateBlock = _context.get2DStateBlock();
@@ -265,7 +258,7 @@ bool VolumetricScatterPreRenderOperator::execute(const PlayerIndex idx, const Ca
     }
 
     { // March
-        ShadowMap::bindShadowMaps(bufferInOut);
+        ShadowMap::bindShadowMaps(idx, bufferInOut);
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
         renderPassCmd->_target = _march._targetID;

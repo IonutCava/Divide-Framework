@@ -256,7 +256,9 @@ struct DirectoryEntry
 [[nodiscard]] size_t numberOfFilesInDirectory(const ResourcePath& path);
 
 /// Read the contents of a file into an ifstream. Will not close the stream!
-[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut);
+[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& streamOut);
+/// Read a complete native path without converting its filename to the system narrow encoding.
+[[nodiscard]] FileError readFile( const ResourcePath& path, FileType fileType, std::string& contentOut );
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, Byte* contentOut, size_t& sizeInOut);
@@ -285,6 +287,9 @@ struct DirectoryEntry
 [[nodiscard]] FileError copyDirectory(const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite);
 
 [[nodiscard]] FileError findFile(const ResourcePath& filePath, std::string_view fileName, string& foundPath);
+
+/// True for the name of an entry directly inside its folder: not empty, "." or "..", and without path separators or a drive colon.
+[[nodiscard]] bool isPlainFileName( std::string_view name ) noexcept;
 
 [[nodiscard]] bool hasExtension(std::string_view fileName, std::string_view extensionNoDot);
 

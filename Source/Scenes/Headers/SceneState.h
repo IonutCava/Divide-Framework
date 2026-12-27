@@ -43,7 +43,6 @@ FWD_DECLARE_MANAGED_CLASS(AudioDescriptor);
 
 enum class MusicType : U8 {
     TYPE_BACKGROUND = 0,
-    TYPE_COMBAT,
     COUNT
 };
 
@@ -94,6 +93,10 @@ namespace XML
 [[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );
 void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
 
+/// Reads a scene's `<savedState enabled="..." />`, see SceneState::saveLoadDisabled. A scene without it saves its state
+[[nodiscard]] bool LoadSavedStateEnabled( const XML::Node& sceneTree );
+void SaveSavedStateEnabled( const XML::Node& sceneTree, bool enabled );
+
 class Scene;
 class LightPool;
 class RenderPass;
@@ -119,7 +122,9 @@ class SceneRenderState : public SceneComponent {
         RENDER_WIREFRAME = toBit(7),
         SELECTION_GIZMO = toBit(8),
         ALL_GIZMOS = toBit(9),
-        COUNT = 9
+        /// Show/hide the shapes that physics uses
+        RENDER_COLLIDERS = toBit(10),
+        COUNT = 10
     };
 
     explicit SceneRenderState(Scene& parentScene) noexcept;
@@ -156,8 +161,6 @@ enum class MoveDirection : I8
     NEGATIVE = -1,
     POSITIVE = 1
 };
-
-constexpr F32 DEFAULT_PLAYER_HEIGHT = 1.82f;
 
 struct MoveDirectionRequest
 {
@@ -232,8 +235,6 @@ struct SceneStatePerPlayer {
     MovementStack _zoom;
 
     POINTER_RW(Camera, overrideCamera, nullptr);
-
-    const F32 _headHeight = DEFAULT_PLAYER_HEIGHT;
 };
 
 using WaterBodyDataContainer = std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT>;
@@ -267,7 +268,7 @@ class SceneState : public SceneComponent {
     [[nodiscard]] inline const WaterBodyDataContainer& waterBodies() const noexcept { return _waterBodies; }
 
     PROPERTY_RW(U8, playerPass, 0u);
-    PROPERTY_RW(bool, saveLoadDisabled, false);
+    PROPERTY_RW(bool, saveLoadDisabled, false); // the scene starts from its files; an older saved state is left alone
     PROPERTY_RW(F32, windSpeed, 1.0f);
     PROPERTY_RW(F32, windDirX, 0.1f);
     PROPERTY_RW(F32, windDirZ, 0.7f);
@@ -275,6 +276,7 @@ class SceneState : public SceneComponent {
     PROPERTY_RW(F32, minShadowVariance, 0.0000001f);
     PROPERTY_RW(bool, screenshotRequestQueued, false);
     PROPERTY_RW(PhysicsSceneSettings, physicsSettings);
+    PROPERTY_RW(bool, physicsPlayToolsEnabled, false); ///< Editor builds only
 
 protected:
     SceneRenderState _renderState;

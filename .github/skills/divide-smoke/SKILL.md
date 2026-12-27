@@ -11,7 +11,7 @@ Choose the smallest scene that exercises the change. Check its [project data](..
 
 | Project | Useful scenes |
 |---|---|
-| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/Smoke/CameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
+| [Rendering Experiments](../../../Projects/Rendering%20Experiments/Scenes/) | `TestPBR`, `TestLegacyMaterials`, `TestGLTF`, `TestReflections`, `LightEngine` for clustered lights, [LocalEmitters](../../../Projects/Rendering%20Experiments/Scenes/LocalEmitters/) with its [fixed camera](../../../Tools/Smoke/CameraTracks/local-emitters.camtrack) for local shadows, [ShadowContacts](../../../Projects/Rendering%20Experiments/Scenes/ShadowContacts/) for leaks, [TestDecals](../divide-visual-debug/SKILL.md#clustered-decals) for decal culling, `TestOIT` for transparency, `TestHighlights` for outlines, `TestDepthPrecision` for depth precision at range, `test-particles` and `test-particles-stress` |
 | [Feature Tests](../../../Projects/Feature%20Tests/Scenes/) | `TestPhysics` and `TestNavigation` |
 | [Games](../../../Projects/Games/Scenes/) | `WarScene` for general coverage |
 
@@ -54,6 +54,7 @@ $run = @{
 
 - For a first run on an unfamiliar machine, check the debugger and process supervision with `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -PreflightOnly` before the diagnostic. Preflight alone provides no rendering evidence.
 - Require exit 0 and a completion entry for the current run in `timeline.log`. A successful diagnostic leaves `state.json` at `needs_fix` because full acceptance is outstanding. Inspect `scene.png` and `editor.png` in the recorded attempt directory. The supervisor's focused tests do not cover the full [test suite](../divide-build-test/SKILL.md).
+- To end a run early by hand, quit from the editor and confirm with Yes. The supervisor then exits 3 with `state.json` at `stopped_by_user` (or `stopped_no_progress` during an approved stalled diagnostic) and no GPU recovery. Rerun with the same root to continue. Closing the window any other way counts as an unexpected exit.
 - For full acceptance run `.\Tools\Smoke\FrameworkSmokeTest.ps1 @run -MinimumPresents 300` without diagnostic switches. Confirm `success` in `state.json`. Use `-Revalidate` to repeat after changing a previously accepted build.
 - For an OpenGL comparison use a separate root, `-Backend OpenGL` and `-ExpectedGPU` with the 32 hexadecimal digits after `GPU uuid=` in the Vulkan attempt's `events.log`. Keep the scene, camera, resolution and settings matched.
 

@@ -8,6 +8,24 @@
 
 namespace Divide
 {
+    void CopyTransformParts( TransformValues&       target,
+                             const TransformValues& source,
+                             const U32              transformTypeMask ) noexcept
+    {
+        if ( ( transformTypeMask & to_U32( TransformType::TRANSLATION ) ) != 0u )
+        {
+            target._translation = source._translation;
+        }
+        if ( ( transformTypeMask & to_U32( TransformType::ROTATION ) ) != 0u )
+        {
+            target._orientation = source._orientation;
+        }
+        if ( ( transformTypeMask & to_U32( TransformType::SCALE ) ) != 0u )
+        {
+            target._scale = source._scale;
+        }
+    }
+
     DVD_INSTANTIATE_SGN_COMPONENT_NODE_OPS(TransformComponent);
 
     TransformComponent::TransformComponent(SceneGraphNode* parentSGN, PlatformContext& context)
@@ -54,12 +72,7 @@ namespace Divide
 
         _editorComponent.onChangedCbk([this](const std::string_view field)
         {
-            if (field == "Transform")
-            {
-                setTransformDirty(TransformType::ALL);
-                _edit.onEdited();
-            }
-            else if (field == "Recompute World Matrix")
+            if (field == "Transform" || field == "Recompute World Matrix")
             {
                 setTransformDirty(TransformType::ALL);
             }
@@ -611,7 +624,7 @@ namespace Divide
     {
         if (Parent::saveCache(outputBuffer))
         {
-            _edit.save(pendingLocalValues(), outputBuffer);
+            _edit.save(outputBuffer);
             return true;
         }
 
