@@ -1538,7 +1538,7 @@ namespace Divide
 
     void PropertyWindow::drawMaterialCard( const I64 nodeGUID, Material& material )
     {
-        ImGui::Text( "Material: %s", TypeUtil::ShadingModeToString( material.properties().shadingMode() ) );
+        ImGui::Text( "Material: %s", MaterialWindow::ShadingName( material ) );
         if ( ImGui::Button( ICON_FK_PAINT_BRUSH " Edit Material...", ImVec2( -FLT_MIN, 0.f ) ) )
         {
             Attorney::EditorPropertyWindow::materialWindow( _parent )->editMaterial( nodeGUID );
