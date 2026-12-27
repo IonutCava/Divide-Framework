@@ -57,7 +57,7 @@ namespace Divide
             MessageFormat{ ._maxBits = MaxBits<Letter>(), ._isReliable = true }
         };
 
-        constexpr size_t IDLE_BITS = 38u;
+        constexpr size_t IDLE_BITS = 42u;
         constexpr size_t FULL_BITS = IDLE_BITS + 5u + 3u * 32u;
         constexpr U32 WRONG_VALUE  = 0xBAD0BAD0u;
 
@@ -74,7 +74,7 @@ namespace Divide
         void WriteFullHeader( BitWriter& writer, const FullHeader& header )
         {
             const auto low = header._lowBits.value_or( std::array{ header._sequence, header._confirmed, header._tick } );
-            writer.write( low[0] & 1023u, 10u );
+            writer.write( low[0] & 16383u, 14u );
             writer.write( low[1] & 1023u, 10u );
             writer.write( header._confirmedOld, 8u );
             writer.write( low[2] & 1023u, 10u );
@@ -145,7 +145,7 @@ namespace Divide
             }
         };
 
-        /// Lets nothing through while it is cut
+        /// Lets nothing through while it is cut, but remembers the last datagram all the same
         class CuttableLink final : public NetLink
         {
         public:
@@ -154,14 +154,23 @@ namespace Divide
             {
             }
 
-            [[nodiscard]] bool send( const std::span<const Byte> datagram ) noexcept override { return _isCut || _link.send( datagram ); }
+            [[nodiscard]] bool send( const std::span<const Byte> datagram ) noexcept override
+            {
+                std::ranges::copy( datagram, _lastBytes.begin() );
+                _lastSize = datagram.size();
+                return _isCut || _link.send( datagram );
+            }
             [[nodiscard]] size_t receive( const std::span<Byte> datagramOut ) noexcept override { return _link.receive( datagramOut ); }
             void advance( const U32 tick ) noexcept override { _link.advance( tick ); }
             [[nodiscard]] bool isOpen() const noexcept override { return _link.isOpen(); }
 
+            [[nodiscard]] vector<Byte> last() const { return { _lastBytes.data(), _lastBytes.data() + _lastSize }; }
+
             bool _isCut = false;
 
         private:
+            std::array<Byte, Config::Networking::MAX_DATAGRAM_BYTES> _lastBytes{};
+            size_t _lastSize = 0u;
             NetLink& _link;
         };
 
@@ -273,7 +282,7 @@ namespace Divide
         CHECK( client._channel.counters()._resentMessages == 0u );
     }
 
-    TEST_CASE( "A datagram without messages costs five bytes", "[net-channel]" )
+    TEST_CASE( "A datagram without messages costs six bytes", "[net-channel]" )
     {
         const auto session = std::make_unique<Session>();
         session->step( 1u, 1u );
@@ -288,7 +297,7 @@ namespace Divide
 
     TEST_CASE( "Reliable messages arrive once and in order over a bad network", "[net-channel]" )
     {
-        // Long enough for the 10 bit sequence and the 8 bit message number to wrap several times
+        // Long enough for the 10 bit confirmed sequence and the 8 bit message number to wrap several times
         constexpr U32 TICKS      = 4000u;
         constexpr U32 QUIET      = 300u;
         constexpr U32 FIRST_TICK = 70'000u;
@@ -460,7 +469,7 @@ namespace Divide
     TEST_CASE( "A silence longer than the sequence numbers never delivers anything twice", "[net-channel]" )
     {
         // A game ends the connection long before, but only by looking at silentTicks
-        for ( const U32 lost : { 255u, 256u, 257u, 511u, 512u, 513u, 700u, 1023u, 1024u, 1025u, 1500u } )
+        for ( const U32 lost : { 255u, 256u, 257u, 511u, 512u, 513u, 700u, 1023u, 1024u, 1025u, 1500u, 16'384u } )
         {
             INFO( "Lost " << lost );
             const auto session = std::make_unique<Session>();
@@ -505,6 +514,68 @@ namespace Divide
             step( false );
             CHECK( client._channel.counters()._sentBits - before == IDLE_BITS + 5u + MaxBits<Number>() );
         }
+    }
+
+    TEST_CASE( "A copy that comes late never passes for a new datagram", "[net-channel]" )
+    {
+        constexpr U32 LONGEST = 16'127u; // Datagrams after the original, over 4 minutes at 60 Hz
+        constexpr U32 TICKS   = 17'000u; // Until the sequence has wrapped
+
+        const auto session = std::make_unique<Session>( LinkConditions{}, 2u * TICKS );
+        End& client = session->_client;
+        End& host   = session->_host;
+        vector<Byte> copy;
+        U32 copies = 0u;
+        U32 queued = 0u;
+        for ( U32 tick = 1u; tick <= TICKS; ++tick )
+        {
+            if ( tick % 4u == 0u )
+            {
+                session->expect( client._channel.queue( NOTE, 0u, Number{ queued++ } ) );
+            }
+            session->step( tick, tick );
+            if ( tick == 8u )
+            {
+                copy = client._link.last();
+            }
+            if ( !copy.empty() && copies <= LONGEST )
+            {
+                session->expect( session->_connection.client().send( copy ) );
+                ++copies;
+            }
+        }
+        CHECK( session->_failures == 0u );
+        CHECK( host._channel.counters()._staleDatagrams == copies );
+        CHECK( host._channel.counters()._receivedDatagrams == TICKS );
+        CHECK( IsComplete( host._listener.of( NOTE ), queued ) );
+    }
+
+    TEST_CASE( "A datagram from before a jump of the tick is not read as a later one", "[net-channel]" )
+    {
+        // Half the range of the tick's low bits, or just less
+        const U32 jump = GENERATE( 61u, 300u, 510u, 511u, 512u, 5000u );
+        CAPTURE( jump );
+        const auto session = std::make_unique<Session>();
+        End& client = session->_client;
+        End& host   = session->_host;
+        for ( U32 tick = 80u; tick < 90u; ++tick )
+        {
+            session->step( tick, tick );
+        }
+        client._link._isCut = true;
+        session->step( 90u, 90u );
+        const vector<Byte> late = client._link.last();
+        client._link._isCut     = false;
+        session->step( 100u, 91u );
+        session->step( 100u + jump, 92u );
+
+        CHECK( session->_connection.client().send( late ) );
+        session->step( 101u + jump, 93u );
+        CHECK( host._channel.counters()._staleDatagrams == 1u );
+        const vector<Heard> states = host._listener.of( STATE );
+        CHECK( states.size() == 13u );
+        CHECK( std::ranges::all_of( states, []( const Heard& heard ) { return heard._message._tick == heard._value; } ) );
+        CHECK( session->_failures == 0u );
     }
 
     TEST_CASE( "A side that stands still for long and then answers the oldest datagrams confirms only those", "[net-channel]" )

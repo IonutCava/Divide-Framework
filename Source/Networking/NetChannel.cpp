@@ -7,7 +7,8 @@ namespace Divide::Networking
     namespace
     {
         // The header: which datagram this is, the newest one received, the ones before it, and the sender's tick
-        constexpr U8 SEQUENCE_BITS      = 10u;
+        constexpr U8 SEQUENCE_BITS      = 14u; // Old copies pass for new ones only after 16,128 others
+        constexpr U8 CONFIRMED_BITS     = 10u;
         constexpr U8 CONFIRMED_OLD_BITS = 8u;
         constexpr U8 TICK_BITS          = 10u;
 
@@ -41,10 +42,10 @@ namespace Divide::Networking
         constexpr U32 MAX_TICK_STEP = 60u;
         /// Low bits only mean something to a peer that knows roughly where this side is. The header is sent in full when the sequence,
         /// the tick or the sequence it confirms is further than this from the last one the peer is known to have.
-        constexpr U32 MAX_UNCONFIRMED = 1u << ( std::min( SEQUENCE_BITS, TICK_BITS ) - 2u );
+        constexpr U32 MAX_UNCONFIRMED = 1u << ( std::min( CONFIRMED_BITS, TICK_BITS ) - 2u );
         static_assert( MAX_UNCONFIRMED + MAX_TICK_STEP < 1u << ( TICK_BITS - 1u ) );
         /// With more datagrams than this unconfirmed, a short header could mean an old one or a new one
-        constexpr U32 MAX_SHORT_CONFIRMATION = ( 1u << SEQUENCE_BITS ) - MAX_UNCONFIRMED;
+        constexpr U32 MAX_SHORT_CONFIRMATION = ( 1u << CONFIRMED_BITS ) - MAX_UNCONFIRMED;
 
         [[nodiscard]] constexpr U32 LowBits( const U32 value, const U8 bits ) noexcept
         {
@@ -133,7 +134,7 @@ namespace Divide::Networking
 
         _datagram = BitWriter{ _storage };
         _datagram.write( LowBits( _sequence, SEQUENCE_BITS ), SEQUENCE_BITS );
-        _datagram.write( LowBits( _receivedSequence, SEQUENCE_BITS ), SEQUENCE_BITS );
+        _datagram.write( LowBits( _receivedSequence, CONFIRMED_BITS ), CONFIRMED_BITS );
         _datagram.write( LowBits( _receivedOld, CONFIRMED_OLD_BITS ), CONFIRMED_OLD_BITS );
         _datagram.write( LowBits( tick, TICK_BITS ), TICK_BITS );
         const bool isFarAhead = _sequence - _confirmedSequence > MAX_UNCONFIRMED ||
@@ -294,7 +295,7 @@ namespace Divide::Networking
     bool NetChannel::readHeader( BitReader& packet, Header& headerOut ) const noexcept
     {
         const U32 sequence      = packet.read( SEQUENCE_BITS );
-        const U32 confirmed     = packet.read( SEQUENCE_BITS );
+        const U32 confirmed     = packet.read( CONFIRMED_BITS );
         headerOut._confirmedOld = packet.read( CONFIRMED_OLD_BITS );
         const U32 tick          = packet.read( TICK_BITS );
 
@@ -308,14 +309,14 @@ namespace Divide::Networking
             packet               = next;
             const bool isSame    = LowBits( headerOut._tick, TICK_BITS ) == tick &&
                                    LowBits( headerOut._sequence, SEQUENCE_BITS ) == sequence &&
-                                   LowBits( headerOut._confirmed, SEQUENCE_BITS ) == confirmed;
+                                   LowBits( headerOut._confirmed, CONFIRMED_BITS ) == confirmed;
             return !packet.hasFailed() && isSame && headerOut._sequence != 0u && headerOut._confirmed <= _sequence;
         }
 
         headerOut._tick     = Nearest( tick, _peerTick, TICK_BITS );
         headerOut._sequence = Nearest( sequence, _receivedSequence, SEQUENCE_BITS );
         // The newest datagram with these low bits that was ever sent
-        headerOut._confirmed = _sequence - LowBits( _sequence - confirmed, SEQUENCE_BITS );
+        headerOut._confirmed = _sequence - LowBits( _sequence - confirmed, CONFIRMED_BITS );
 
         // Both wrap to huge numbers if the peer names a datagram from before the first
         const bool isSequenceValid  = headerOut._sequence != 0u && headerOut._sequence <= _receivedSequence + ( 1u << SEQUENCE_BITS );
@@ -328,7 +329,8 @@ namespace Divide::Networking
     {
         if ( header._sequence > _receivedSequence )
         {
-            return false;
+            // The peer writes a full header when it is this far ahead, so this is a copy from long ago
+            return !header._isFull && header._sequence - _receivedSequence > MAX_UNCONFIRMED;
         }
         const U32 age = _receivedSequence - header._sequence;
         return age == 0u || age > CONFIRMED_OLD_BITS || ( _receivedOld >> ( age - 1u ) & 1u ) != 0u || header._sequence < _peerJumpSequence;
@@ -492,7 +494,7 @@ namespace Divide::Networking
         {
             // The one that was newest becomes a bit as well
             _receivedOld = step > CONFIRMED_OLD_BITS ? 0u : ( _receivedOld << 1u | 1u ) << ( step - 1u );
-            if ( header._tick != Nearest( LowBits( header._tick, TICK_BITS ), _peerTick, TICK_BITS ) )
+            if ( header._isFull && header._tick - _peerTick > MAX_TICK_STEP )
             {
                 _peerJumpSequence = header._sequence;
             }
