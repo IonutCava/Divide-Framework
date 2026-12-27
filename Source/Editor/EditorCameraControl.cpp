@@ -205,8 +205,9 @@ namespace Divide
         const F32 halfHorizontalFoV = std::atan( std::tan( halfVerticalFoV ) * camera.snapshot()._aspectRatio );
 
         _velocity      = VECTOR3_ZERO;
-        _pivotDistance = std::max( radius / std::sin( std::min( halfVerticalFoV, halfHorizontalFoV ) ),
-                                   radius + camera.snapshot()._zPlanes.min * 2.f );
+        _pivotDistance = std::max( { radius / std::sin( std::min( halfVerticalFoV, halfHorizontalFoV ) ),
+                                     radius + camera.snapshot()._zPlanes.min * 2.f,
+                                     MIN_PIVOT_DISTANCE } );
         const float2 zPlanes = camera.snapshot()._zPlanes;
         if ( const F32 farEdge = _pivotDistance + radius; farEdge > zPlanes.max )
         {

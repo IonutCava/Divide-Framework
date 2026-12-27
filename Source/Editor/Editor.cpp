@@ -2223,6 +2223,7 @@ namespace Divide
 
     void Editor::copyPlayerCamToEditorCam() noexcept
     {
+        _frameSceneSeconds = 0.f;
         _editorCamera->fromSnapshot( Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true )->snapshot() );
     }
 

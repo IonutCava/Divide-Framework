@@ -220,6 +220,15 @@ namespace Divide
             CHECK( view.eye().z < closest );
         }
 
+        SECTION( "Zooming in on something small gets closer to it" )
+        {
+            const float3 centre{ 0.f, 0.f, -20.f };
+            view._control.frame( view._camera, BoundingSphere{ centre, 0.05f } );
+            const F32 framed = view.eye().distance( centre );
+            view._control.onWheel( view._camera, 1 );
+            CHECK( view.eye().distance( centre ) < framed );
+        }
+
         SECTION( "It changes the speed while the camera looks around, within limits" )
         {
             const float3 eye = view.eye();
