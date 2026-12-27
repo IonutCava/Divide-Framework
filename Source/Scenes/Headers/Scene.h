@@ -332,10 +332,15 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebaseSimulationDefault( const SceneGraphNode&  node,
                                       U32                    transformPartsMask,
                                       const TransformValues& values );
-        /// Keeps the authored world pose, whatever the simulation did to either parent
-        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// Local values that keep the node's authored places under another parent, whatever the simulation did to either parent.
+        /// False if there are none, for example because that parent has a scale of zero
+        [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                                         const SceneGraphNode& newParent,
+                                                         AuthoredTransform&    authoredOut ) const;
+        void onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
         void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
 
@@ -384,7 +389,6 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
         void       onNodeRemoved( SceneGraphNode* node );
-        void       clearFlashlight( PlayerIndex idx );
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
@@ -424,7 +428,6 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Editor rules in the editor's edit mode, gameplay rules otherwise
         [[nodiscard]] PickQuery selectionQuery() const;
         void clearHoverTarget(PlayerIndex idx);
-        void toggleFlashlight(PlayerIndex idx);
 
         void addPlayerInternal(bool queue);
         void removePlayerInternal(PlayerIndex idx);
@@ -467,7 +470,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void               applySimulationReset();
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
-        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
+                                                   TransformValues AuthoredTransform::* source,
+                                                   TransformValues&                     worldOut ) const;
 
     protected:
         Project&         _parent;
@@ -485,13 +490,13 @@ class Scene : public Resource, public PlatformContextComponent {
         std::array<Selections,      Config::MAX_LOCAL_PLAYER_COUNT> _tempSelection;
         std::array<I64,             Config::MAX_LOCAL_PLAYER_COUNT> _currentHoverTarget;
         std::array<DragSelectData,  Config::MAX_LOCAL_PLAYER_COUNT> _dragSelectData;
-        std::array<SceneGraphNode*, Config::MAX_LOCAL_PLAYER_COUNT> _flashLight;
-        std::array<U32,             Config::MAX_LOCAL_PLAYER_COUNT> _cameraUpdateListeners;
         /// One bit per player slot that a queued add has claimed but the project manager has not filled yet
         U8 _reservedPlayerSlots = 0u;
         static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
+        std::string _icon;
+
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;
