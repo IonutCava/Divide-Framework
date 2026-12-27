@@ -11,7 +11,8 @@
 #if defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TO_COVERAGE)
 #define DebugColourAlpha(ALPHA) (ALPHA)
 #else //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
-#define DebugColourAlpha(ALPHA) DEBUG_PIXEL_ALPHA
+// The scattering view replaces the whole picture later, so its pixels stay normal
+#define DebugColourAlpha(ALPHA) (dvd_MaterialDebugFlag == DEBUG_VOLUMETRIC_SCATTERING ? (ALPHA) : DEBUG_PIXEL_ALPHA)
 #endif //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
 
 // The scene-wide view wins over the material's own

@@ -270,11 +270,17 @@ void main(void) {
         return;
     }
 
+    int usedSamples = 1;
     for (int i = 1; i < nSamples; ++i) {
         const vec2 offset = velocity * (float(i) / float(nSamples - 1) - 0.5f);
-        _outColour += texture(texScreen, screenTexCoords + offset);
+        const vec4 tap = texture(texScreen, screenTexCoords + offset);
+        if (!IsDebugPixel(tap.a))
+        {
+            _outColour += tap;
+            ++usedSamples;
+        }
     }
 
-    _outColour /= float(nSamples);
+    _outColour /= float(usedSamples);
     _outColour.a = 1.f;
 }
