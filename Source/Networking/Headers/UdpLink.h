@@ -52,8 +52,7 @@ namespace Divide::Networking
     private:
         [[nodiscard]] boost::system::error_code open( const Endpoint& like ) noexcept;
 
-        /// One byte more than allowed, which shows a datagram that is too large
-        std::array<Byte, UDP_HEADER_BYTES + Config::Networking::MAX_DATAGRAM_BYTES + 1u> _received{};
+        std::array<Byte, UDP_HEADER_BYTES + Config::Networking::MAX_DATAGRAM_BYTES + 1u> _received{}; // The last byte shows one that is too large
         boost::asio::io_context _context{};
         boost::asio::ip::udp::socket _socket;
         U32 _foreignDatagrams = 0u;
@@ -83,8 +82,8 @@ namespace Divide::Networking
         /// False once the host has closed the connection
         [[nodiscard]] bool isOpen() const noexcept override { return _isOpen; }
 
-        /// The host has let this link in
-        [[nodiscard]] bool isConnected() const noexcept { return _isConnected; }
+        /// The host has let this link in and has not closed it since
+        [[nodiscard]] bool isConnected() const noexcept { return _isConnected && _isOpen; }
         /// Nobody has answered for several seconds, which the log also says once. The link goes on knocking.
         [[nodiscard]] bool isUnanswered() const noexcept;
         [[nodiscard]] U32 foreignDatagrams() const noexcept { return _socket.foreignDatagrams(); }
@@ -96,13 +95,10 @@ namespace Divide::Networking
         DatagramQueue _incoming{};
         UdpSocket _socket{};
         UdpSocket::Endpoint _host{};
-        /// Comes back with the host's answers, which shows that they belong to this link
-        U64 _salt         = 0u;
-        /// 0 until the host has sent one
-        U64 _token        = 0u;
+        U64 _salt         = 0u; // Comes back with the host's answers, which shows that they belong to this link
+        U64 _token        = 0u; // 0 until the host has sent one
         U32 _knockTick    = 0u;
-        /// Until the first answer
-        U32 _knocks       = 0u;
+        U32 _knocks       = 0u; // Until the first answer
         bool _mustKnock   = true;
         bool _isConnected = false;
         bool _isOpen      = false;
@@ -145,11 +141,9 @@ namespace Divide::Networking
             enum class State : U8
             {
                 FREE = 0u,
-                /// Until accept
-                WAITING,
+                WAITING, // Until accept
                 ACCEPTED,
-                /// The other end has left. The owner has not closed the link yet.
-                LEFT
+                LEFT     // The other end has left. The owner has not closed the link yet.
             };
 
             [[nodiscard]] bool send( std::span<const Byte> datagram ) noexcept override;
@@ -159,20 +153,17 @@ namespace Divide::Networking
 
             DatagramQueue _incoming{};
             UdpSocket::Endpoint _remote{};
-            /// The one the other end reaches
-            UdpSocket* _socket = nullptr;
-            /// Of the first knock that proved the address. Later ones can bring a newer token.
-            U64 _token         = 0u;
-            /// Tells the connections of one address apart, and both ends know it from the first knock on
-            U64 _salt          = 0u;
+            UdpSocket* _socket = nullptr; // The one the other end reaches
+            U64 _token         = 0u;      // Of the first knock that proved the address. Later ones can bring a newer token.
+            U64 _salt          = 0u;      // Tells the connections of one address apart. Both ends know it from the first knock on.
             State _state       = State::FREE;
         };
 
         struct Departure
         {
-            U64 _salt = 0u;
-            /// 0 for none
-            U32 _tick = 0u;
+            U64 _salt    = 0u;
+            U32 _tick    = 0u;
+            bool _isUsed = false;
         };
 
         [[nodiscard]] boost::system::error_code listen( U16 port, ListenScope scope ) noexcept;
@@ -189,10 +180,8 @@ namespace Divide::Networking
 
         std::array<UdpSocket, 2> _sockets;
         std::array<std::unique_ptr<Link>, Config::Networking::MAX_UDP_LINKS> _links;
-        /// The last ones, oldest first from _nextDeparture
-        std::array<Departure, Config::Networking::MAX_UDP_DEPARTURES> _departures{};
-        /// Never leaves this machine
-        HashKey _secret;
+        std::array<Departure, Config::Networking::MAX_UDP_DEPARTURES> _departures{}; // Oldest first from _nextDeparture
+        HashKey _secret; // Never leaves this machine
         size_t _nextDeparture = 0u;
         U32 _tick             = 0u;
     };

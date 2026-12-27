@@ -577,7 +577,7 @@ namespace Divide::Networking
 
     void UdpHost::remember( const U64 salt ) noexcept
     {
-        _departures[_nextDeparture] = { ._salt = salt, ._tick = _tick };
+        _departures[_nextDeparture] = { ._salt = salt, ._tick = _tick, ._isUsed = true };
         _nextDeparture = ( _nextDeparture + 1u ) % _departures.size();
     }
 
@@ -585,7 +585,7 @@ namespace Divide::Networking
     {
         return std::ranges::any_of( _departures, [&]( const Departure& departure )
         {
-            return departure._salt == salt && departure._tick != 0u && _tick - departure._tick <= MAX_TOKEN_TICKS;
+            return departure._isUsed && departure._salt == salt && _tick - departure._tick <= MAX_TOKEN_TICKS;
         } );
     }
 

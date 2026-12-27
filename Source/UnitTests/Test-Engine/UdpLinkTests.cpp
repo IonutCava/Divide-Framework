@@ -573,6 +573,7 @@ namespace Divide
             host.step();
         }
         CHECK_FALSE( host._client->isOpen() );
+        CHECK_FALSE( host._client->isConnected() );
     }
 
     TEST_CASE( "A joining machine knocks at once with its first token, however often that comes", "[udp-link]" )
@@ -712,6 +713,32 @@ namespace Divide
         }
         CHECK( ask( 2u, ask( 2u, 0u )._token )._kind == WELCOME );
         CHECK( network._host->accept() != nullptr );
+    }
+
+    TEST_CASE( "A machine that leaves when the tick starts again at 0 is remembered as well", "[udp-link]" )
+    {
+        Network network;
+        Stranger stranger( network._host->port() );
+        const auto ask = [&]( const U64 token )
+        {
+            std::optional<Answer> answer;
+            stranger.send( Knock( 1u, token ) );
+            REQUIRE( network.until( {}, [&]() { answer = stranger.read(); return answer.has_value(); } ) );
+            return *answer;
+        };
+        REQUIRE( ask( ask( 0u )._token )._kind == WELCOME );
+        const NetLink* const link = network._host->accept();
+        REQUIRE( link != nullptr );
+
+        for ( U32 i = 0u; i < 3u; ++i )
+        {
+            stranger.send( Goodbye( 1u ) );
+        }
+        // Long enough for all of them to arrive before one single tick
+        std::this_thread::sleep_for( std::chrono::milliseconds( 20 ) );
+        network._host->update( 0u );
+        CHECK_FALSE( link->isOpen() );
+        CHECK( network._host->foreignDatagrams() == 0u );
     }
 
     TEST_CASE( "Foreign datagrams are dropped, counted and harm no connection", "[udp-link]" )
