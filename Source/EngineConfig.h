@@ -872,6 +872,10 @@ namespace DayNight {
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
 
+    /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
+    /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
+    constexpr F32 SUN_STEP_DEGREES = 0.02f;
+
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below
     constexpr F32 SKY_LIGHT_LOW_SUN_MIN_DEGREES = -12.f;
