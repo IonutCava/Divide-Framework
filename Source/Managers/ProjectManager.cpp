@@ -1089,20 +1089,6 @@ namespace Divide
             positionOut = Lerp( world._previousValues._translation, world._values._translation, interpolationFactor );
             return true;
         }, interpolationFactor );
-
-        // Depth of field is a global PostFX setting, so only the camera rendering the first player drives it
-        PostFX& postFX = _parent.platformContext().gfx().getRenderer().postFX();
-        constexpr PlayerIndex firstPlayer = 0u;
-        const Camera* renderCamera = activePlayerCount() > firstPlayer ? playerCamera( firstPlayer, false ) : nullptr;
-        float2 depthOfField{};
-        if ( renderCamera != nullptr && CameraAnimator::GetDepthOfField( *renderCamera, depthOfField ) )
-        {
-            postFX.depthOfFieldOverride( depthOfField );
-        }
-        else
-        {
-            postFX.clearDepthOfFieldOverride();
-        }
     }
 
     void ProjectManager::drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -1183,36 +1169,6 @@ namespace Divide
     void ProjectManager::editorPreviewNode( const I64 editorPreviewNode ) noexcept
     {
         activeProject()->getActiveScene()->state()->renderState().singleNodeRenderGUID( editorPreviewNode );
-    }
-
-    BoundingSphere ProjectManager::moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        BoundingSphere bSphere;
-        float3 targetPos = WORLD_Z_NEG_AXIS;
-        float3 eyePos = VECTOR3_ZERO;
-
-        if ( camera == nullptr )
-        {
-            camera = playerCamera();
-        }
-
-        /// Root node just means a teleport to (0,0,0)
-        if ( targetNode->parent() != nullptr )
-        {
-            bSphere = SceneGraph::GetBounds(targetNode);
-            targetPos = bSphere._sphere.center;
-            eyePos = targetPos - (bSphere._sphere.radius * 1.5f * camera->viewMatrix().getForwardDirection());
-        }
-        else
-        {
-            bSphere.setCenter(VECTOR3_ZERO);
-            bSphere.setRadius(1.f);
-        }
-
-        camera->lookAt( eyePos, targetPos );
-        return bSphere;
     }
 
     bool ProjectManager::saveNode( const SceneGraphNode* targetNode )
@@ -1431,6 +1387,7 @@ namespace Divide
             return true;
         }
 
+        onSelectionPruned( *scene, idx ); // Locked nodes stay selected
         return false;
     }
 

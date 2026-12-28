@@ -694,6 +694,30 @@ void Kernel::onLoop()
     }
 }
 
+void Kernel::recordSimulationPerf( const U64 frameTickUS )
+{
+    // Means per simulated frame over the interval, then reset. Frozen and minimised frames run no ticks and are not counted.
+    constexpr U32 LOG_INTERVAL = 64u;
+
+    _simulationPerf._totalUS += frameTickUS;
+    _simulationPerf._maxFrameUS = std::max( _simulationPerf._maxFrameUS, frameTickUS );
+    if ( ++_simulationPerf._frames < LOG_INTERVAL )
+    {
+        return;
+    }
+
+    const SimulationPerfCounters& perf = _simulationPerf;
+    Console::printfn( "[PerfMetrics] simulation frames={} ticks={} tickHz={} frameMS mean={:.3f} max={:.3f} tickMS mean={:.3f} max={:.3f}",
+                      perf._frames,
+                      perf._ticks,
+                      TICKS_PER_SECOND,
+                      Time::MicrosecondsToMilliseconds<D64>( perf._totalUS ) / to_D64( perf._frames ),
+                      Time::MicrosecondsToMilliseconds<D64>( perf._maxFrameUS ),
+                      perf._ticks > 0u ? Time::MicrosecondsToMilliseconds<D64>( perf._totalUS ) / to_D64( perf._ticks ) : 0.0,
+                      Time::MicrosecondsToMilliseconds<D64>( perf._maxTickUS ) );
+    _simulationPerf = {};
+}
+
 bool Kernel::mainLoopScene(FrameEvent& evt)
 {
     PROFILE_SCOPE_AUTO( Profiler::Category::IO );
@@ -744,7 +768,8 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
             _timingData.updateLoops(0u);
 
-            constexpr U8 MAX_FRAME_SKIP = 4u;
+            const bool measureTicks = RenderSmokeTest::PerfModeRequested();
+            U64 frameTickUS = 0u;
 
             {
                 PROFILE_SCOPE("GUI Update", Profiler::Category::IO );
@@ -769,6 +794,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                 PROFILE_SCOPE("Run Update Loop", Profiler::Category::IO);
                 // Everything inside here should use fixed timesteps, apart from GFX updates which should use both!
                 // Some things (e.g. tonemapping) need to resolve even if the simulation is paused (might not remain true in the future)
+                const auto tickStart = measureTicks ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
 
                 if (_timingData.updateLoops() == 0u)
                 {
@@ -796,25 +822,39 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
 
                 // Update the scene state based on current time (e.g. animation matrices)
                 _projectManager->updateSceneState( evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
+                if ( RenderSmokeTest::Enabled() ) [[unlikely]]
+                {
+                    RenderSmokeTest::RecordTick( evt._time._game._deltaTimeUS == 0u );
+                }
                 if ( !fixedCaptureStep )
                 {
                     Attorney::GFXDeviceKernel::update( _platformContext.gfx(), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                 }
 
-                _timingData.updateLoops(_timingData.updateLoops() + 1u);
-                _timingData.accumulator(_timingData.accumulator() - FIXED_UPDATE_RATE_US);
+                if ( measureTicks ) [[unlikely]]
+                {
+                    const U64 tickUS = to_U64( std::chrono::duration_cast<std::chrono::microseconds>( std::chrono::steady_clock::now() - tickStart ).count() );
+                    frameTickUS += tickUS;
+                    _simulationPerf._maxTickUS = std::max( _simulationPerf._maxTickUS, tickUS );
+                    ++_simulationPerf._ticks;
+                }
+
+                const bool canTickAgain = _timingData.finishTick();
                 cameraSimTicksThisFrame = _timingData.updateLoops();
 
-                const U8 loopCount = _timingData.updateLoops();
-                if (loopCount == 1u)
+                if ( cameraSimTicksThisFrame == 1u )
                 {
                     _sceneUpdateLoopTimer.stop();
                 }
-                else if (loopCount == MAX_FRAME_SKIP)
+                if ( !canTickAgain )
                 {
-                    _timingData.accumulator(FIXED_UPDATE_RATE_US);
                     break;
                 }
+            }
+
+            if ( measureTicks ) [[unlikely]]
+            {
+                recordSimulationPerf( frameTickUS );
             }
         }
 
@@ -1119,7 +1159,8 @@ void Kernel::warmup()
     }
 
     Attorney::ProjectManagerKernel::initPostLoadState( _projectManager.get(), _openEditorAtStartup );
-    if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() && _splashScenePresented )
+    if ( RenderSmokeTest::Enabled() && keepAlive() && _projectManager->loadComplete() &&
+         ( _splashScenePresented || !_platformContext.gfx().canRender() ) )
     {
         _platformContext.gfx().queueMaterialDebugFlag( RenderSmokeTest::MaterialView() );
         RenderSmokeTest::MarkSceneReady();
@@ -1375,7 +1416,9 @@ ErrorCode Kernel::initialize(const string& entryPoint)
 
     if ( RenderSmokeTest::Enabled() )
     {
-        const bool vulkan = RenderSmokeTest::SelectedBackend() == RenderSmokeTest::Backend::VULKAN;
+        const RenderSmokeTest::Backend backend = RenderSmokeTest::SelectedBackend();
+        const bool vulkan = backend == RenderSmokeTest::Backend::VULKAN;
+        const bool pictures = backend != RenderSmokeTest::Backend::NONE;
         const bool perfMode = RenderSmokeTest::PerfModeRequested();
         if ( !Config::Build::IS_EDITOR_BUILD || ( vulkan && !perfMode && !Config::ENABLE_GPU_VALIDATION ) ||
              startup._editor == StartupLaunch::EditorOverride::DISABLE ||
@@ -1386,10 +1429,10 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         }
 
         // Apply the smoke backend override in memory only.
-        config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : RenderAPI::OpenGL );
+        config.runtime.targetRenderingAPI = to_U8( vulkan ? RenderAPI::Vulkan : pictures ? RenderAPI::OpenGL : RenderAPI::None );
         // Perf mode measures renderer cost without validation layers / GL debug output; the smoke options pin each
         // validation feature independently of Config/Config.xml.
-        config.debug.renderer.enableRenderAPIDebugging = !perfMode;
+        config.debug.renderer.enableRenderAPIDebugging = pictures && !perfMode;
         config.debug.renderer.enableRenderAPIBestPractices = RenderSmokeTest::APIBestPracticesRequested();
         config.debug.renderer.enableRenderAPISyncValidation = RenderSmokeTest::APISyncValidationRequested();
         config.debug.renderer.enableSynchronousRenderAPIDebugging = RenderSmokeTest::APISyncDebugOutputRequested();
@@ -1815,8 +1858,9 @@ bool Kernel::onKeyInternal( Input::KeyEvent& argInOut )
 {
     if constexpr ( Config::Build::ENABLE_EDITOR )
     {
-        // A closed editor takes no input, but the release of a key it consumed before closing is still its own
         Editor& editor = _platformContext.editor();
+        editor.trackKey( argInOut );
+        // A closed editor takes no input, but the release of a key it consumed before closing is still its own
         if ( !editor.processInput() && editor.routeKeyWhileClosed( argInOut ) )
         {
             return true;

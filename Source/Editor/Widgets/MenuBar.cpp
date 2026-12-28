@@ -214,6 +214,7 @@ namespace Divide
         const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext( _context.editor(), Editor::ImGuiContextType::Editor );
         const bool modifierPressed = imguiContext.IO.KeyShift;
         _titleDragArea = {};
+        run( std::exchange( _queuedCommand, Command::NONE ) );
 
         if ( readOnly )
         {
@@ -270,7 +271,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
 
                         ImGui::CloseCurrentPopup();
@@ -401,7 +402,8 @@ namespace Divide
                 Util::OpenCenteredPopup( "Confirm Quit" );
                 if ( ImGui::BeginPopupModal( "Confirm Quit", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::Text( "Are you sure you want to quit?" );
+                    const bool unsaved = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+                    ImGui::Text( unsaved ? "Are you sure you want to quit? You have unsaved changes!" : "Are you sure you want to quit?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
                     // Quitting stays allowed while the editor is read-only; deleting the cache does not
@@ -418,7 +420,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( unsaved ? Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) : Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
@@ -438,7 +440,8 @@ namespace Divide
                 Util::OpenCenteredPopup( "Confirm Restart" );
                 if ( ImGui::BeginPopupModal( "Confirm Restart", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::Text( "Are you sure you want to restart the application?" );
+                    const bool unsaved = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+                    ImGui::Text( unsaved ? "Are you sure you want to restart the application? You have unsaved changes!" : "Are you sure you want to restart the application?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
                     ImGui::Checkbox("Clear All Cache Items", &clearCache);
@@ -452,7 +455,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( unsaved ? Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) : Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _restartPopup = false;
@@ -665,6 +668,41 @@ namespace Divide
         if (readOnly)
         {
             ImGui::EndDisabled();
+        }
+    }
+
+    void MenuBar::run( const Command command )
+    {
+        const bool unsavedChanges = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+        const bool isDefaultScene = Attorney::EditorGeneralWidget::isDefaultScene( _context.editor() );
+
+        switch ( command )
+        {
+            case Command::NEW_SCENE:
+            {
+                if ( unsavedChanges && !isDefaultScene )
+                {
+                    saveAndDrawModalPopup();
+                }
+                _newScenePopup = true;
+            } break;
+            case Command::SAVE_SCENE:
+            {
+                if ( isDefaultScene )
+                {
+                    _saveSceneAsPopup = true;
+                }
+                else if ( unsavedChanges )
+                {
+                    saveAndDrawModalPopup();
+                }
+                else
+                {
+                    Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "There are no changes to save", Time::SecondsToMilliseconds<F32>( 3.f ), false );
+                }
+            } break;
+            case Command::SAVE_SCENE_AS: _saveSceneAsPopup = true; break;
+            default: break;
         }
     }
 
@@ -1337,11 +1375,7 @@ namespace Divide
 
             if ( ImGui::MenuItem( "New Scene", "Ctrl+N", false, true ) )
             {
-                if ( hasUnsavedElements && !isDefaultScene )
-                {
-                    saveAndDrawModalPopup();
-                }
-                _newScenePopup = true;
+                run( Command::NEW_SCENE );
             }
 
             const SceneEntries& sceneList = Attorney::EditorMenuBar::getSceneList( _context.editor() );
@@ -1372,15 +1406,15 @@ namespace Divide
                 ImGui::EndMenu();
             }
 
-            if ( ImGui::MenuItem( modifierPressed ? (ICON_FK_FLOPPY_O" Save Scene (Forced)") : (ICON_FK_FLOPPY_O" Save Scene"), "", false, hasUnsavedElements || isDefaultScene || modifierPressed ) )
+            if ( ImGui::MenuItem( modifierPressed ? (ICON_FK_FLOPPY_O" Save Scene (Forced)") : (ICON_FK_FLOPPY_O" Save Scene"), "Ctrl+S", false, hasUnsavedElements || isDefaultScene || modifierPressed ) )
             {
-                if ( isDefaultScene )
+                if ( modifierPressed && !isDefaultScene )
                 {
-                    _saveSceneAsPopup = true;
+                    saveAndDrawModalPopup();
                 }
                 else
                 {
-                    saveAndDrawModalPopup();
+                    run( Command::SAVE_SCENE );
                 }
             }
             if ( modifierPressed )
@@ -1388,9 +1422,9 @@ namespace Divide
                 Util::AddUnderLine();
             }
 
-            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As" ) )
+            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As", "Ctrl+Shift+S" ) )
             {
-                _saveSceneAsPopup = true;
+                run( Command::SAVE_SCENE_AS );
             }
 
             ImGui::Separator();
@@ -1543,7 +1577,7 @@ namespace Divide
         if ( ImGui::BeginMenu( "Edit" ) )
         {
             const bool editing = _context.editor().simulationPaused();
-            if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Undo", "Ctrl+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Undo() )
                 {
@@ -1551,7 +1585,7 @@ namespace Divide
                 }
             }
 
-            if ( ImGui::MenuItem( "Redo", "CTRL+Y", false, editing && _context.editor().RedoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Redo", "Ctrl+Y", false, editing && _context.editor().RedoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Redo() )
                 {
@@ -1561,15 +1595,15 @@ namespace Divide
 
             ImGui::Separator();
 
-            if ( ImGui::MenuItem( "Cut", "CTRL+X", false, false ) )
+            if ( ImGui::MenuItem( "Cut", "Ctrl+X", false, false ) )
             {
             }
 
-            if ( ImGui::MenuItem( "Copy", "CTRL+C", false, false ) )
+            if ( ImGui::MenuItem( "Copy", "Ctrl+C", false, false ) )
             {
             }
 
-            if ( ImGui::MenuItem( "Paste", "CTRL+V", false, false ) )
+            if ( ImGui::MenuItem( "Paste", "Ctrl+V", false, false ) )
             {
             }
 

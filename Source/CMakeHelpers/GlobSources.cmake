@@ -323,6 +323,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
 set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/EditorAppearance.h
                            Editor/Headers/Editor.inl
+                           Editor/Headers/EditorCameraControl.h
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/OutputLogQueue.h
@@ -348,6 +349,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 
 set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorAppearance.cpp
+                   Editor/EditorCameraControl.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/DockedWindow.cpp
@@ -365,7 +367,8 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/DockedWindows/SolutionExplorerWindow.cpp
 )
 
-set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
+set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
+                                Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
                                 Environment/Terrain/Headers/InfinitePlane.h
                                 Environment/Terrain/Headers/Terrain.h
@@ -381,7 +384,8 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Water/Headers/Water.h
 )
 
-set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
+set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
+                        Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
                         Environment/Terrain/InfinitePlane.cpp
                         Environment/Terrain/Terrain.cpp
@@ -529,19 +533,27 @@ set( MANAGERS_SOURCE Managers/FrameListenerManager.cpp
                      Managers/ProjectManager.cpp
 )
 
-set( NETWORKING_SOURCE_HEADERS Networking/Headers/Client.h
+set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
+                               Networking/Headers/Client.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
                                Networking/Headers/FileTransfer.h
+                               Networking/Headers/NetLink.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
+                               Networking/Headers/WireDelta.h
+                               Networking/Headers/WireTypes.h
+                               Networking/Headers/WireTypes.inl
 )
 
-set( NETWORKING_SOURCE Networking/Client.cpp
+set( NETWORKING_SOURCE Networking/BitPacket.cpp
+                       Networking/Client.cpp
                        Networking/Connection.cpp
                        Networking/FileTransfer.cpp
+                       Networking/NetLink.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
+                       Networking/WireDelta.cpp
 )
 
 set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
@@ -889,6 +901,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
                               Rendering/PostFX/Headers/PreRenderOperator.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
+                              Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/RenderPass.h
@@ -917,6 +930,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
                       Rendering/PostFX/ToneMapSettings.cpp
+                      Rendering/PostFX/ViewEffects.cpp
                       Rendering/PostFX/CustomOperators/BloomPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
@@ -1022,6 +1036,8 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/ConsoleScope.h
+                        UnitTests/Test-Engine/AnimationTestAccess.h
+                        UnitTests/Test-Engine/BitPacketTests.cpp
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AITeamTests.cpp
@@ -1038,6 +1054,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/SavedStateSettingTests.cpp
                         UnitTests/Test-Engine/SceneFogTests.cpp
                         UnitTests/Test-Engine/CameraFoVTests.cpp
+                        UnitTests/Test-Engine/CameraTargetTests.cpp
                         UnitTests/Test-Engine/CameraTrackTests.cpp
                         UnitTests/Test-Engine/CameraTrailTests.cpp
                         UnitTests/Test-Engine/CameraUpdateListenerTests.cpp
@@ -1050,6 +1067,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ViewAttachmentTests.cpp
                         UnitTests/Test-Engine/DDSConversionSchedulingTests.cpp
                         UnitTests/Test-Engine/ECSComponentTests.cpp
+                        UnitTests/Test-Engine/EditorCameraControlTests.cpp
                         UnitTests/Test-Engine/EditorTests.cpp
                         UnitTests/Test-Engine/EasingTests.cpp
                         UnitTests/Test-Engine/FrameArenaTests.cpp
@@ -1079,6 +1097,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NetLinkTests.cpp
                         UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
@@ -1112,6 +1131,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
+                        UnitTests/Test-Engine/ViewEffectsTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp

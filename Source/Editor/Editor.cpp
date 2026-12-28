@@ -11,6 +11,7 @@
 #include "Core/Headers/RenderSmokeTest.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 
+#include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Systems/Headers/ECSManager.h"
 #include "Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h"
@@ -35,6 +36,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Scenes/Headers/SceneInput.h"
 
 #include "Utility/Headers/XMLParser.h"
 
@@ -133,6 +135,60 @@ namespace Divide
         [[nodiscard]] inline bool Focused( const Editor::FocusedWindowState& state ) noexcept
         {
             return state._focusedNodePreview || state._focusedScenePreview;
+        }
+
+        /// Select, move, rotate and scale, in the order of the toolbar
+        constexpr std::array TOOL_KEYS{ Input::KeyCode::KC_Q, Input::KeyCode::KC_W, Input::KeyCode::KC_E, Input::KeyCode::KC_R };
+
+        constexpr U16 CTRL_MODIFIERS    = to_base( Input::KeyModifier::LCTRL )  | to_base( Input::KeyModifier::RCTRL );
+        constexpr U16 SHIFT_MODIFIERS   = to_base( Input::KeyModifier::LSHIFT ) | to_base( Input::KeyModifier::RSHIFT );
+        constexpr U16 COMMAND_MODIFIERS = CTRL_MODIFIERS |
+                                          to_base( Input::KeyModifier::LALT )  | to_base( Input::KeyModifier::RALT )  |
+                                          to_base( Input::KeyModifier::LGUI )  | to_base( Input::KeyModifier::RGUI );
+
+        [[nodiscard]] MenuBar::Command MenuCommandForKey( const Input::KeyEvent& key ) noexcept
+        {
+            const U16 modifiers = key._modMask & COMMAND_MODIFIERS;
+            if ( modifiers == 0u || ( modifiers & ~CTRL_MODIFIERS ) != 0u )
+            {
+                return MenuBar::Command::NONE;
+            }
+            const bool shift = ( key._modMask & SHIFT_MODIFIERS ) != 0u;
+            switch ( key._key )
+            {
+                case Input::KeyCode::KC_S: return shift ? MenuBar::Command::SAVE_SCENE_AS : MenuBar::Command::SAVE_SCENE;
+                case Input::KeyCode::KC_N: return shift ? MenuBar::Command::NONE : MenuBar::Command::NEW_SCENE;
+                default:                   return MenuBar::Command::NONE;
+            }
+        }
+
+        [[nodiscard]] EditorCameraControl::Drag CameraDragForButton( const Input::MouseButton button, const bool altHeld ) noexcept
+        {
+            switch ( button )
+            {
+                case Input::MouseButton::MB_Right:  return EditorCameraControl::Drag::LOOK;
+                case Input::MouseButton::MB_Middle: return EditorCameraControl::Drag::PAN;
+                case Input::MouseButton::MB_Left:   return altHeld ? EditorCameraControl::Drag::ORBIT : EditorCameraControl::Drag::NONE;
+                default:                            return EditorCameraControl::Drag::NONE;
+            }
+        }
+
+        /// The sky and infinite planes surround the camera, so they have no part in it
+        [[nodiscard]] BoundingSphere SceneBounds( const SceneGraph& graph )
+        {
+            vector<SceneGraphNode*> nodes;
+            graph.getNodesByType( { SceneNodeType::TYPE_SPHERE_3D, SceneNodeType::TYPE_BOX_3D, SceneNodeType::TYPE_QUAD_3D, SceneNodeType::TYPE_SUBMESH, SceneNodeType::TYPE_TERRAIN, SceneNodeType::TYPE_WATER }, nodes );
+
+            vector<BoundingBox> objects;
+            objects.reserve( nodes.size() );
+            for ( const SceneGraphNode* node : nodes )
+            {
+                if ( const BoundsComponent* bounds = node->get<BoundsComponent>() )
+                {
+                    objects.push_back( bounds->getBoundingBox() );
+                }
+            }
+            return OverviewBounds( objects );
         }
     } // namespace
 
@@ -374,15 +430,15 @@ namespace Divide
         _editorCamera = Camera::CreateCamera( "Editor Camera", Camera::Mode::FREE_FLY );
         _editorCamera->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
         _editorCamera->setGlobalAxis( true, false, false );
-        _editorCamera->setEye( 0.f, 20.f, 60.f );
-        _editorCamera->setRotation( 0.f, 15.f, 0.f );
-        _editorCamera->speedFactor().turn = 45.f;
+        _editorCamera->speedFactor().move = Config::EditorCamera::DEFAULT_SPEED;
+        _editorCamera->speedFactor().turn = Config::EditorCamera::KEY_TURN_SPEED;
         _editorCamera->followsSimulationPause( false );
 
         _nodePreviewCamera = Camera::CreateCamera( "Node Preview Camera", Camera::Mode::ORBIT );
         _nodePreviewCamera->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
         _nodePreviewCamera->followsSimulationPause( false );
         _nodePreviewCamera->setGlobalAxis(true, false, false);
+        _nodePreviewCamera->setRotation( 0.f, 15.f, 0.f );
         _nodePreviewCamera->speedFactor().turn = 125.f;
         _nodePreviewCamera->speedFactor().zoom = 175.f;
 
@@ -1243,6 +1299,7 @@ namespace Divide
         SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
         if ( !state )
         {
+            stopCameraDrag();
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
             _context.kernel().applyMainWindowChrome( false );
@@ -1369,16 +1426,6 @@ namespace Divide
         static bool allGizmosEnabled = false;
 
         Time::ScopedTimer timer( _editorUpdateTimer );
-
-        if ( _syncEditorCamToPlayerCam )
-        {
-            const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
-            if ( playerCam != nullptr )
-            {
-                _editorCamera->fromCamera( *playerCam );
-                _syncEditorCamToPlayerCam = false;
-            }
-        }
 
         for ( ImGuiContext* context : _imguiContexts )
         {
@@ -1521,7 +1568,7 @@ namespace Divide
                 }
             }
 
-            static bool movedToNode = false;
+            static I64 framedNodeGUID = -1;
             if ( !_isScenePaused || stepQueue() > 0 )
             {
                 // The preview only shows a node while the simulation is paused; otherwise it shows its empty state
@@ -1529,7 +1576,7 @@ namespace Divide
                 Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), 0 );
                 playerState.overrideCamera( nullptr );
                 nodePreviewCamera()->setTarget( nullptr );
-                movedToNode = false;
+                framedNodeGUID = -1;
             }
             else
             {
@@ -1538,15 +1585,19 @@ namespace Divide
                 {
                     _nodePreviewHasNode = _previewNode != nullptr;
                     Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewNode == nullptr ? 0 : _previewNode->getGUID() );
-                    if ( !movedToNode && _previewNode != nullptr )
+                    if ( _previewNode == nullptr )
                     {
-                        teleportToNode( nodePreviewCamera(), _previewNode );
+                        nodePreviewCamera()->setTarget( nullptr );
+                        framedNodeGUID = -1;
+                    }
+                    else if ( framedNodeGUID != _previewNode->getGUID() )
+                    {
                         nodePreviewCamera()->setTarget( _previewNode->get<TransformComponent>() );
                         const F32 radius = SceneGraph::GetBounds( _previewNode )._sphere.radius;
                         nodePreviewCamera()->minRadius( radius * 0.75f );
                         nodePreviewCamera()->maxRadius( radius * 10.f );
-                        nodePreviewCamera()->curRadius( radius );
-                        movedToNode = true;
+                        nodePreviewCamera()->curRadius( radius * 2.f );
+                        framedNodeGUID = _previewNode->getGUID();
                     }
                 }
                 else
@@ -1554,9 +1605,11 @@ namespace Divide
                     _nodePreviewHasNode = false;
                     Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), -1 );
                     nodePreviewCamera()->setTarget( nullptr );
-                    movedToNode = false;
+                    framedNodeGUID = -1;
                 }
             }
+
+            updateEditorCamera( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
 
             if ( _gridSettingsDirty )
             {
@@ -2198,19 +2251,248 @@ namespace Divide
 
     void Editor::copyPlayerCamToEditorCam() noexcept
     {
-        _editorCamera->fromCamera( *Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true ) );
+        _frameSceneSeconds = 0.f;
+        _editorCamera->fromSnapshot( Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true )->snapshot() );
     }
 
-    void Editor::setEditorCamLookAt( const float3& eye,
-                                     const float3& fwd,
-                                     const float3& up )
+    bool Editor::usesEditorCamera() const noexcept
     {
-        _editorCamera->lookAt( eye, fwd, up );
+        return inEditMode() && stepQueue() == 0u && !( nodePreviewWindowVisible() && _windowFocusState._focusedNodePreview );
     }
 
-    void Editor::setEditorCameraSpeed( const float3& speed ) noexcept
+    bool Editor::beginCameraDrag( const Input::MouseButtonEvent& button )
     {
-        _editorCamera->speedFactor( speed );
+        using Drag = EditorCameraControl::Drag;
+
+        if ( _cameraControl.drag() != Drag::NONE )
+        {
+            return true;
+        }
+        if ( !inEditMode() || stepQueue() > 0u || !_windowFocusState._hoveredScenePreview )
+        {
+            return false;
+        }
+
+        const Drag drag = CameraDragForButton( button.button(), _cameraControl.altHeld() );
+        Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+        const PlayerIndex player = activeScene->input()->getPlayerIndexForDevice( button._deviceType, button._deviceIndex );
+        if ( drag == Drag::NONE || activeScene->physicsToolsOwnMouse( player ) || !activeScene->lockCameraToPlayerMouse( player, true ) )
+        {
+            return false;
+        }
+
+        if ( SetFocus( _windowFocusState ) )
+        {
+            updateEditorFocus();
+        }
+        _context.gui().releaseEditBoxFocus(); // CEGUI does not see this click, and the drag needs the keys
+        _frameSceneSeconds = 0.f;
+        _cameraControl.drag( drag );
+        return true;
+    }
+
+    bool Editor::endCameraDrag( const Input::MouseButtonEvent& button )
+    {
+        using Drag = EditorCameraControl::Drag;
+
+        const Drag drag = _cameraControl.drag();
+        if ( drag == Drag::NONE || CameraDragForButton( button.button(), drag == Drag::ORBIT ) != drag )
+        {
+            return false;
+        }
+        stopCameraDrag();
+        return true;
+    }
+
+    void Editor::stopCameraDrag()
+    {
+        if ( _cameraControl.drag() != EditorCameraControl::Drag::NONE )
+        {
+            _cameraControl.drag( EditorCameraControl::Drag::NONE );
+            _context.kernel().projectManager()->activeProject()->getActiveScene()->unlockAllCameraLook( Scene::CameraUnlockCursor::RESTORE_LOOK_START );
+        }
+    }
+
+    bool Editor::onCameraWheel( const Input::MouseMoveEvent& wheel )
+    {
+        if ( !inEditMode() || stepQueue() > 0u || !( _windowFocusState._hoveredScenePreview || _cameraControl.drag() != EditorCameraControl::Drag::NONE ) )
+        {
+            return false;
+        }
+
+        const Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+        if ( activeScene->physicsToolsOwnMouse( activeScene->input()->getPlayerIndexForDevice( wheel._deviceType, wheel._deviceIndex ) ) )
+        {
+            return false;
+        }
+
+        _frameSceneSeconds = 0.f;
+        _cameraControl.onWheel( *_editorCamera, wheel.state().Wheel.yTicks );
+        return true;
+    }
+
+    bool Editor::onSceneViewKey( const Input::KeyEvent& key, const bool flyKey )
+    {
+        if ( !inEditMode() || stepQueue() > 0u )
+        {
+            return false;
+        }
+        if ( _cameraControl.drag() == EditorCameraControl::Drag::LOOK )
+        {
+            return flyKey;
+        }
+        if ( !key._isRepeat && onMenuKey( key ) )
+        {
+            return true;
+        }
+        if ( !usesEditorCamera() || _context.gui().isEditBoxFocused() )
+        {
+            return false;
+        }
+        if ( !key._isRepeat && onToolKey( key ) )
+        {
+            return true;
+        }
+
+        if ( _keyRouting.mayAct( to_U8( key._key ), key._isRepeat ) )
+        {
+            switch ( key._key )
+            {
+                case Input::KeyCode::KC_ADD:      _cameraControl.adjustSpeed( *_editorCamera, 1 ); return true;
+                case Input::KeyCode::KC_SUBTRACT: _cameraControl.adjustSpeed( *_editorCamera, -1 ); return true;
+                default: break;
+            }
+        }
+        // The scene would move the camera with these
+        return flyKey && ( key._modMask & COMMAND_MODIFIERS ) == 0u;
+    }
+
+    bool Editor::dialogOpen() const noexcept
+    {
+        return _showOptionsWindow || !_imguiContexts[to_base( ImGuiContextType::Editor )]->OpenPopupStack.empty();
+    }
+
+    bool Editor::onMenuKey( const Input::KeyEvent& key )
+    {
+        const MenuBar::Command command = MenuCommandForKey( key );
+        if ( command == MenuBar::Command::NONE || dialogOpen() )
+        {
+            return false;
+        }
+        _menuBar->queuedCommand( command );
+        // The dialog it opens needs the keyboard
+        if ( Focused( _windowFocusState ) )
+        {
+            _windowFocusState._focusedScenePreview = false;
+            _windowFocusState._focusedNodePreview  = false;
+            updateEditorFocus();
+            _context.gui().releaseEditBoxFocus();
+        }
+        return true;
+    }
+
+    bool Editor::onToolKey( const Input::KeyEvent& key )
+    {
+        if ( ( key._modMask & COMMAND_MODIFIERS ) != 0u || dialogOpen() )
+        {
+            return false;
+        }
+
+        if ( key._key == Input::KeyCode::KC_F )
+        {
+            frameSelection();
+            return true;
+        }
+        if ( key._key == Input::KeyCode::KC_ESCAPE )
+        {
+            // A drag of the gizmo or of a field still works on the selection
+            const ImGuiContext& imgui = *_imguiContexts[to_base( ImGuiContextType::Editor )];
+            if ( _gizmo->isUsing() || ( imgui.ActiveId != 0u && imgui.IO.MouseDown[ImGuiMouseButton_Left] ) )
+            {
+                return false;
+            }
+            ProjectManager* projectManager = _context.kernel().projectManager().get();
+            if ( projectManager->activeProject()->getActiveScene()->getCurrentSelection()._selectionCount == 0u )
+            {
+                return false;
+            }
+            const bool cleared = projectManager->resetSelection( 0, false ); // Locked nodes stay selected
+            DIVIDE_UNUSED( cleared );
+            return true;
+        }
+
+        const auto tool = eastl::find( std::cbegin( TOOL_KEYS ), std::cend( TOOL_KEYS ), key._key );
+        if ( tool == std::cend( TOOL_KEYS ) )
+        {
+            return false;
+        }
+        if ( !_gizmo->isUsing() )
+        {
+            static_cast<SceneViewWindow*>( _dockedWindows[to_base( WindowType::SceneView )].get() )->selectTool( to_I32( std::distance( std::cbegin( TOOL_KEYS ), tool ) ) - 1 );
+        }
+        return true;
+    }
+
+    void Editor::updateEditorCamera( const F32 deltaSeconds )
+    {
+        const Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+        if ( _cameraControl.drag() != EditorCameraControl::Drag::NONE && ( !usesEditorCamera() || !activeScene->cameraLookLock().anyLocked() ) )
+        {
+            stopCameraDrag();
+        }
+
+        if ( _frameSceneSeconds > 0.f && activeScene->loadComplete() )
+        {
+            _frameSceneSeconds -= deltaSeconds;
+            const CameraSnapshot& defaults = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->snapshot();
+            const Camera* playerCam = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true );
+            _editorCamera->setProjection( defaults._aspectRatio,
+                                          Angle::DEGREES_F{ Config::EditorCamera::VERTICAL_FOV_DEGREES },
+                                          playerCam != nullptr ? playerCam->snapshot()._zPlanes : defaults._zPlanes );
+            frameScene();
+        }
+
+        _cameraControl.update( *_editorCamera, deltaSeconds );
+    }
+
+    void Editor::frameSelection()
+    {
+        const Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+        const Selections& selections = activeScene->getCurrentSelection();
+
+        std::optional<BoundingSphere> bounds;
+        for ( U8 i = 0u; i < selections._selectionCount; ++i )
+        {
+            const SceneGraphNode* node = activeScene->sceneGraph()->findNode( selections._selections[i] );
+            if ( node == nullptr || node->parent() == nullptr )
+            {
+                continue;
+            }
+            const BoundingSphere nodeBounds = SceneGraph::GetBounds( node );
+            if ( bounds )
+            {
+                bounds->add( nodeBounds );
+            }
+            else
+            {
+                bounds = nodeBounds;
+            }
+        }
+
+        if ( bounds )
+        {
+            _frameSceneSeconds = 0.f;
+            _cameraControl.frame( *_editorCamera, *bounds );
+        }
+        else
+        {
+            frameScene();
+        }
+    }
+
+    void Editor::frameScene()
+    {
+        _cameraControl.frameFromHome( *_editorCamera, SceneBounds( *_context.kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph() ) );
     }
 
     bool Editor::Undo()
@@ -2251,9 +2533,49 @@ namespace Divide
         return false;
     }
 
+    void Editor::trackKey( const Input::KeyEvent& key ) noexcept
+    {
+        _cameraControl.onKey( key._key, key._state == Input::InputState::PRESSED );
+    }
+
     bool Editor::routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept
     {
         return _keyRouting.routeWhileClosed( to_U8( key._key ), key._state == Input::InputState::PRESSED );
+    }
+
+    void Editor::releaseUIKey( const Input::KeyCode key )
+    {
+        for ( ImGuiContext* ctx : _imguiContexts )
+        {
+            ImGuiIO& io = ctx->IO;
+            if ( key == Input::KeyCode::KC_LCONTROL || key == Input::KeyCode::KC_RCONTROL )
+            {
+                io.AddKeyEvent( ImGuiMod_Ctrl, false );
+            }
+            if ( key == Input::KeyCode::KC_LSHIFT || key == Input::KeyCode::KC_RSHIFT )
+            {
+                io.AddKeyEvent( ImGuiMod_Shift, false );
+            }
+            if ( key == Input::KeyCode::KC_LMENU || key == Input::KeyCode::KC_RMENU )
+            {
+                io.AddKeyEvent( ImGuiMod_Alt, false );
+            }
+            if ( key == Input::KeyCode::KC_LWIN || key == Input::KeyCode::KC_RWIN )
+            {
+                io.AddKeyEvent( ImGuiMod_Super, false );
+            }
+            io.AddKeyEvent( DivideKeyToImGuiKey( key ), false );
+        }
+    }
+
+    bool Editor::onLockedOutKey( Input::KeyEvent& argInOut )
+    {
+        // ImGui saw the press before the lock started
+        if ( argInOut._state == Input::InputState::RELEASED && _keyRouting.forwardedPress( to_U8( argInOut._key ) ) )
+        {
+            releaseUIKey( argInOut._key );
+        }
+        return routeKeyWhileClosed( argInOut );
     }
 
     /// Key pressed: return true if input was consumed
@@ -2265,9 +2587,14 @@ namespace Divide
         {
             return _keyRouting.route(keyIndex, isPressed, consume);
         };
+        const bool flyKey = EditorCameraControl::IsFlyKey( argInOut._key );
         // While playing, editing is off, so the game keeps Ctrl+Z and Ctrl+Y
         const auto applyHistoryShortcut = [&]()
         {
+            if ( !_keyRouting.mayAct( keyIndex, argInOut._isRepeat ) )
+            {
+                return false;
+            }
             switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
             {
                 case EditorShortcuts::HistoryAction::UNDO: return Undo();
@@ -2285,27 +2612,9 @@ namespace Divide
             }
             if (!isPressed && _keyRouting.forwardedPress(keyIndex))
             {
-                ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-                if (argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL)
-                {
-                    io.AddKeyEvent(ImGuiMod_Ctrl, false);
-                }
-                if (argInOut._key == Input::KeyCode::KC_LSHIFT || argInOut._key == Input::KeyCode::KC_RSHIFT)
-                {
-                    io.AddKeyEvent(ImGuiMod_Shift, false);
-                }
-                if (argInOut._key == Input::KeyCode::KC_LMENU || argInOut._key == Input::KeyCode::KC_RMENU)
-                {
-                    io.AddKeyEvent(ImGuiMod_Alt, false);
-                }
-                if (argInOut._key == Input::KeyCode::KC_LWIN || argInOut._key == Input::KeyCode::KC_RWIN)
-                {
-                    io.AddKeyEvent(ImGuiMod_Super, false);
-                }
-                const ImGuiKey imguiKey = DivideKeyToImGuiKey(argInOut._key);
-                io.AddKeyEvent(imguiKey, false);
+                releaseUIKey( argInOut._key );
             }
-            return routeKey(false);
+            return routeKey(isPressed && onSceneViewKey(argInOut, flyKey));
         }
         // While playing, keys reach the editor's UI only when it has focus (the game viewport is not focused),
         // so menu-bar and dialog controls stay keyboard accessible without the gizmo or undo stealing game keys.
@@ -2318,7 +2627,11 @@ namespace Divide
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
-        const bool ret = applyHistoryShortcut();
+        bool ret = applyHistoryShortcut();
+        if ( !ret && isPressed && !argInOut._isRepeat && editing )
+        {
+            ret = onMenuKey( argInOut ) || ( !io.WantTextInput && onToolKey( argInOut ) );
+        }
 
         if ( argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL )
         {
@@ -2455,8 +2768,19 @@ namespace Divide
 
     bool Editor::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
     {
+        if ( argInOut._wheelEvent && onCameraWheel( argInOut ) )
+        {
+            return true;
+        }
+
         if ( !argInOut._wheelEvent )
         {
+            if ( _cameraControl.drag() != EditorCameraControl::Drag::NONE )
+            {
+                _cameraControl.onMouseMoved( *_editorCamera, argInOut.state().X.rel, argInOut.state().Y.rel, to_F32( scenePreviewRect( false ).w ) );
+                return true;
+            }
+
             if ( WindowManager::IsRelativeMouseMode(_mainWindow) )
             {
                 return false;
@@ -2533,6 +2857,12 @@ namespace Divide
 
     bool Editor::onMouseButtonInternal( Input::MouseButtonEvent& argInOut)
     {
+        const bool isPressed = argInOut.pressedState() == Input::InputState::PRESSED;
+        if ( isPressed ? beginCameraDrag( argInOut ) : endCameraDrag( argInOut ) )
+        {
+            return true;
+        }
+
         if ( WindowManager::IsRelativeMouseMode(_mainWindow) )
         {
             // Camera look can start during a gizmo drag. The scene owns the mouse then, but the drag still has to end
@@ -2547,7 +2877,6 @@ namespace Divide
             }
             return false;
         }
-        const bool isPressed = argInOut.pressedState() == Input::InputState::PRESSED;
 
         if ( !isPressed )
         {
@@ -2860,8 +3189,7 @@ namespace Divide
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
-        // Players can be queued and added after the switch, so the copy waits for one in update()
-        _syncEditorCamToPlayerCam = newScene != nullptr;
+        _frameSceneSeconds = newScene != nullptr ? Config::EditorCamera::FRAME_SCENE_SECONDS : 0.f;
 
         _simulationStopStatusPending = false;
         if ( _simulationState == SimulationState::PAUSED && running() )
@@ -3306,9 +3634,17 @@ namespace Divide
         return Attorney::ProjectManagerEditor::getEnvProbes( _context.kernel().projectManager().get() );
     }
 
-    BoundingSphere Editor::teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const
+    void Editor::showNode( const SceneGraphNode* sgn )
     {
-        return Attorney::ProjectManagerCameraAccessor::moveCameraToNode( _context.kernel().projectManager().get(), camera, sgn );
+        if ( sgn->parent() == nullptr )
+        {
+            frameScene();
+        }
+        else
+        {
+            _frameSceneSeconds = 0.f;
+            _cameraControl.frame( *_editorCamera, SceneGraph::GetBounds( sgn ) );
+        }
     }
 
     void Editor::onRemoveComponent( const EditorComponent& comp ) const
@@ -3483,6 +3819,7 @@ namespace Divide
         settings.put( "uiScalePercent", _uiScalePercent );
         settings.put( "textEditor", _externalTextEditorPath.string() );
         settings.put( "lastOpenSceneName", _lastOpenSceneName );
+        settings.put( "cameraSpeed", _editorCamera->speedFactor().move );
         settings.putAttribute( "grid", "enabled_scene", infiniteGridEnabledScene() );
         settings.putAttribute( "grid", "enabled_node", infiniteGridEnabledNode() );
         settings.putAttribute( "grid", "axisWidth", infiniteGridAxisWidth() );
@@ -3537,6 +3874,8 @@ namespace Divide
             {
                 _lastOpenSceneName.assign( scene.text().data(), scene.text().size() );
             }
+            F32& cameraSpeed = _editorCamera->speedFactor().move;
+            cameraSpeed = CLAMPED( editor.child( "cameraSpeed" ).value( cameraSpeed ), Config::EditorCamera::MIN_SPEED, Config::EditorCamera::MAX_SPEED );
             const XML::Node grid = editor.child( "grid" );
             infiniteGridEnabledScene( grid.attribute( "enabled_scene", infiniteGridEnabledScene() ) );
             infiniteGridEnabledNode( grid.attribute( "enabled_node", infiniteGridEnabledNode() ) );
