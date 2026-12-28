@@ -9,6 +9,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 
 #include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/PostFX/Headers/PreRenderBatch.h"
@@ -22,10 +23,14 @@ namespace {
     // Values of ownFocus in DepthOfField.glsl. Zero is the lens look.
     constexpr F32 g_ownFocusGather = 1.f;
     constexpr F32 g_ownFocusSmooth = 2.f;
+
+    // Largest blur radius of the shared settings and of camera tracks, as a share of the view's height
+    constexpr F32 SHARED_RADIUS = 0.03f;
 }
 
 DoFPreRenderOperator::DoFPreRenderOperator(GFXDevice& context, PreRenderBatch& parent, std::atomic_uint& taskCounter)
     : PreRenderOperator(context, parent, FilterType::FILTER_DEPTH_OF_FIELD, taskCounter)
+    , _bokeh(context, taskCounter)
 {
     ShaderModuleDescriptor vertModule = {};
     vertModule._moduleType = ShaderType::VERTEX;
@@ -112,11 +117,12 @@ bool DoFPreRenderOperator::ready() const noexcept
 void DoFPreRenderOperator::parametersChanged() noexcept
 {
     const auto& params = _context.context().config().rendering.postFX.dof;
+    _sharedAperture = TypeUtil::StringToAperture( params.fStop );
 
     _constants.data[0]._vec[0].zw = params.focalPoint;
     _constants.data[0]._vec[1].z = params.focalDepth;
     _constants.data[0]._vec[1].w = params.focalLength;
-    _constants.data[0]._vec[2].x = g_FStopValues[to_base( TypeUtil::StringToFStops( params.fStop ) )];
+    _constants.data[0]._vec[2].x = _sharedAperture;
     _constants.data[0]._vec[2].y = params.ndofstart;
     _constants.data[0]._vec[2].z = params.ndofdist;
     _constants.data[0]._vec[2].w = params.fdofstart;
@@ -127,6 +133,12 @@ void DoFPreRenderOperator::parametersChanged() noexcept
     _constants.data[1]._vec[0].x = params.manualdof ? 1.f : 0.f;
     _constants.data[1]._vec[0].y = params.vignetting ? 1.f : 0.f;
     _constants.data[1]._vec[0].z = params.autoFocus ? 1.f : 0.f;
+
+    _sharedBlur._highlights = params.highlights;
+    _sharedBlur._rim        = params.discRim;
+    _sharedBlur._catEye     = params.catEye;
+    _sharedBlur._blades     = params.blades;
+    _sharedBlur._type       = TypeUtil::StringToDepthOfFieldBlurType( params.blurType );
 }
 
 void DoFPreRenderOperator::reshape(const U16 width, const U16 height)
@@ -136,6 +148,89 @@ void DoFPreRenderOperator::reshape(const U16 width, const U16 height)
 }
 
 bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
+{
+    const DepthOfFieldBlur blur = _parent.parent().recordedViewEffects()._blur.value_or( _sharedBlur );
+    const bool isWarmingUp = Warmup::GetRevealGate().armed();
+    const bool wantsBokeh = blur._type == DepthOfFieldBlurType::BOKEH;
+    if ( !_bokehReady && ( wantsBokeh || isWarmingUp ) )
+    {
+        _bokehReady = _bokeh.ready();
+    }
+    const bool isBokeh = wantsBokeh && _bokehReady;
+
+    // The type may change during play. Draw both behind the splash, the chosen one last.
+    if ( isBokeh && isWarmingUp )
+    {
+        drawStandard( cameraSnapshot, input, output, bufferInOut );
+    }
+    if ( isBokeh || ( isWarmingUp && _bokehReady ) )
+    {
+        _bokeh.execute( bokehFocus( cameraSnapshot ), //focus
+                        blur,                         //blur
+                        input,                        //input
+                        _parent.getLinearDepthRT(),   //linearDepth
+                        output,                       //output
+                        bufferInOut );                //bufferInOut
+    }
+    if ( !isBokeh )
+    {
+        drawStandard( cameraSnapshot, input, output, bufferInOut );
+    }
+    return true;
+}
+
+BokehFocus DoFPreRenderOperator::bokehFocus(const CameraSnapshot& cameraSnapshot) const
+{
+    const ResolvedViewEffects& view = _parent.parent().recordedViewEffects();
+    if ( view._focus )
+    {
+        return
+        {
+            ._focalDepth = view._focus->_focalDepth,
+            ._nearStart  = view._focus->_nearStart,
+            ._nearRange  = view._focus->_nearRange,
+            ._farStart   = view._focus->_farStart,
+            ._farRange   = view._focus->_farRange,
+            ._nearRadius = std::clamp( view._focus->_nearRadius, 0.f, ViewDepthOfField::MAX_RADIUS ) * view._depthOfField,
+            ._farRadius  = std::clamp( view._focus->_farRadius, 0.f, ViewDepthOfField::MAX_RADIUS ) * view._depthOfField
+        };
+    }
+
+    const auto& params = _context.context().config().rendering.postFX.dof;
+    BokehFocus focus
+    {
+        ._focalDepth = params.focalDepth,
+        ._nearRadius = SHARED_RADIUS * view._depthOfField,
+        ._farRadius  = SHARED_RADIUS * view._depthOfField,
+        ._showFocus  = params.debugFocus
+    };
+    if ( view._lens )
+    {
+        focus._focalDepth = view._lens->x;
+        focus._lens       = LensFrom( FocalLengthMM( cameraSnapshot._fov ), view._lens->y );
+    }
+    else
+    {
+        if ( params.autoFocus )
+        {
+            focus._autoFocusPoint = params.focalPoint;
+        }
+        if ( params.manualdof )
+        {
+            focus._nearStart = params.ndofstart;
+            focus._nearRange = params.ndofdist;
+            focus._farStart  = params.fdofstart;
+            focus._farRange  = params.fdofdist;
+        }
+        else
+        {
+            focus._lens = LensFrom( params.focalLength, _sharedAperture );
+        }
+    }
+    return focus;
+}
+
+void DoFPreRenderOperator::drawStandard(const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) const
 {
     PushConstantsStruct constants = _constants;
     constants.data[0]._vec[1].xy = cameraSnapshot._zPlanes;
@@ -165,7 +260,7 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
     if ( !view._focus )
     {
         drawPass( constants, input, output, false, bufferInOut );
-        return true;
+        return;
     }
 
     // The first pass takes few samples in a pattern that turns from pixel to pixel. The second averages neighbouring patterns.
@@ -177,8 +272,6 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
     drawPass( constants, input, gathered, true, bufferInOut );
     constants.data[1]._vec[1].x = g_ownFocusSmooth;
     drawPass( constants, gathered, output, false, bufferInOut );
-
-    return true;
 }
 
 void DoFPreRenderOperator::drawPass(const PushConstantsStruct& constants,

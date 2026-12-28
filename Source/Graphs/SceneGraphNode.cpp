@@ -100,10 +100,7 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        if (_sceneGraph != nullptr)
-        {
-            _sceneGraph->invalidateWorldAO();
-        }
+        invalidateWorldAO();
     }
 }
 
@@ -150,10 +147,7 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        if (_sceneGraph != nullptr)
-        {
-            _sceneGraph->invalidateWorldAO();
-        }
+        invalidateWorldAO();
     }
 }
 
@@ -255,6 +249,14 @@ SceneGraphNode::~SceneGraphNode()
     }
 
     RemoveAllComponents();
+}
+
+void SceneGraphNode::invalidateWorldAO() const noexcept
+{
+    if (_sceneGraph != nullptr && !isDetached())
+    {
+        _sceneGraph->invalidateWorldAO();
+    }
 }
 
 void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
@@ -361,11 +363,16 @@ void SceneGraphNode::setParent( SceneGraphNode* parent, const bool defer, const 
         Console::errorfn("Cannot reparent scene node {} to a null parent", name().c_str());
         return;
     }
+    // Detached roots have no GUID registration for deferred parent lookup.
+    if ( isDetached() != parent->isDetached() || ( isDetached() && defer ) )
+    {
+        return;
+    }
     _queuedNewParent = parent->getGUID();
     _rebaseSimulationDefaultOnParentChange = rebaseSimulationDefault;
     if (!defer)
     {
-        setParentInternal();
+        setParentInternal( isDetached() ? parent : nullptr );
     }
     else
     {
@@ -373,7 +380,7 @@ void SceneGraphNode::setParent( SceneGraphNode* parent, const bool defer, const 
     }
 }
 
-void SceneGraphNode::setParentInternal()
+void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
 {
     if (_queuedNewParent == -1)
     {
@@ -383,7 +390,7 @@ void SceneGraphNode::setParentInternal()
     const bool rebaseSimulationDefault     = _rebaseSimulationDefaultOnParentChange;
     _rebaseSimulationDefaultOnParentChange = false;
 
-    SceneGraphNode* newParent = sceneGraph()->findNode(_queuedNewParent);
+    SceneGraphNode* newParent = immediateParent != nullptr ? immediateParent : sceneGraph()->findNode( _queuedNewParent );
     _queuedNewParent = -1;
 
     if (newParent == nullptr)
@@ -1042,12 +1049,12 @@ void SceneGraphNode::processEvents()
                 if ( static_cast<Flags>(evt._flag) == Flags::VEGETATION_TREE ||
                      static_cast<Flags>(evt._flag) == Flags::IS_CONTAINER )
                 {
-                    sceneGraph()->invalidateWorldAO();
+                    invalidateWorldAO();
                 }
                 else if ( static_cast<Flags>(evt._flag) == Flags::ACTIVE ||
                           static_cast<Flags>(evt._flag) == Flags::LOADING )
                 {
-                    sceneGraph()->invalidateWorldAO();
+                    invalidateWorldAO();
                 }
                 else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE ||
                           static_cast<Flags>(evt._flag) == Flags::VISIBILITY_LOCKED )
@@ -1276,6 +1283,18 @@ SceneGraphNode* SceneGraphNode::addChildNode( const SceneGraphNodeDescriptor& de
     if ( simulationRemoved() )
     {
         return nullptr;
+    }
+
+    if ( isDetached() ) [[unlikely]]
+    {
+        SceneGraphNodeDescriptor child = descriptor;
+        child._isDetached     = true;
+        child._persistOnReset = true;
+        child._componentMask &= to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) |
+                                to_base( ComponentType::RENDERING ) | to_base( ComponentType::ANIMATION );
+        child._serialize      = false;
+        child._usageContext   = NodeUsageContext::NODE_DYNAMIC;
+        return addChildNode( _sceneGraph->createSceneGraphNode( _context, _sceneGraph, child ) );
     }
 
     // If we did not supply a custom name use the SceneNode's name

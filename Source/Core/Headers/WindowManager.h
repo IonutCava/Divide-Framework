@@ -88,6 +88,7 @@ public:
     static float2 GetGlobalCursorPosition() noexcept;
     static U32 GetMouseState(float2& pos, bool global) noexcept;
     static void SetCaptureMouse(bool state) noexcept;
+    [[nodiscard]] static bool HasKeyboardFocus() noexcept; ///< True if any of our windows has the focus, even before its focus event arrives
 
     //Returns null if no window is currently focused
     inline DisplayWindow* getFocusedWindow() noexcept;

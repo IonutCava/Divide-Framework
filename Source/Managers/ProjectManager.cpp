@@ -70,6 +70,7 @@ namespace Divide
             temp._distanceToCameraSq = bComp == nullptr
                                            ? 0.f
                                            : bComp->getBoundingBox().nearestPoint( cameraEye ).distanceSquared( cameraEye );
+            nodesOut.reserveForAppend( 1u );
             nodesOut.append( temp );
         }
 
@@ -1318,18 +1319,24 @@ namespace Divide
         }
     }
 
-    void ProjectManager::findNode( const float3& cameraEye, const I64 nodeGUID, const bool includeSky, VisibleNodeList<>& nodesOut )
+    void ProjectManager::findNode( const float3& cameraEye,
+                                   const I64 nodeGUID,
+                                   SceneGraphNode* const detachedRoot,
+                                   const bool includeSky,
+                                   VisibleNodeList<>& nodesOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         if ( nodeGUID != -1 )
         {
-            SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
-            SceneGraphNode* sgn = sceneGraph->findNode( nodeGUID );
+            SceneGraph*     sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
+            SceneGraphNode* sgn        = detachedRoot;
+            if ( sgn == nullptr || sgn->getGUID() != nodeGUID )
+            {
+                sgn = sceneGraph->findNodeByGUID( nodeGUID );
+            }
             if ( sgn != nullptr )
             {
-                // A preview adds a subtree and optionally the sky, all of them scene graph nodes
-                nodesOut.reserveForAppend( sceneGraph->getTotalNodeCount() );
                 AppendPreviewSubtree( sgn, cameraEye, nodesOut );
 
                 if ( includeSky )
