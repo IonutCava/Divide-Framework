@@ -54,7 +54,9 @@ namespace Names {
 
 class Light;
 class DirectionalLightComponent;
+enum class CasterSizeCull : U8;
 class BoundingBox;
+class BoundingSphere;
 class Camera;
 struct CameraSnapshot;
 struct CascadeGridAnchor;
@@ -63,6 +65,7 @@ class SceneRenderState;
 struct WorldAOCacheKey;
 struct WorldAOLevelData;
 class WorldAOGenerator;
+struct ShadowRefreshFeedback;
 struct ShadowRefreshPlan;
 struct ShadowStaticCacheKey;
 
@@ -110,7 +113,14 @@ protected:
     explicit ShadowMapGenerator(GFXDevice& context, ShadowType type) noexcept;
 
     friend class ShadowMap;
-    virtual void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) = 0;
+    /// Returns the layers it redrew: the plan's update mask plus any of its view layers whose view changed.
+    [[nodiscard]] virtual U32 render( const Camera& playerCamera,
+                                      Light& light,
+                                      U16 lightIndex,
+                                      ShadowRefreshFeedback& feedbackOut,
+                                      GFX::CommandBuffer& bufferInOut,
+                                      GFX::MemoryBarrierCommand& memCmdInOut,
+                                      const ShadowRefreshPlan& refreshPlan ) = 0;
 
     virtual void updateMSAASampleCount([[maybe_unused]] const U8 sampleCount) { }
     virtual void finishRender() { }
@@ -199,10 +209,15 @@ NOINITVTABLE_CLASS(ShadowMap)
     // far distance from the camera in metres; a cascade starts where the previous one ends.
     [[nodiscard]] static const Config::Lighting::CSMCasterSizeBand& CascadeCasterSizeBand( std::span<const F32> splitEnds,
                                                                                            U8 cascade ) noexcept;
-    // Smallest caster extent drawn into a cascade. shadowAtAnySize: SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE of the caster.
+    // Smallest caster extent drawn into a cascade
     [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds,
                                                      U8 cascade,
-                                                     bool shadowAtAnySize = false ) noexcept;
+                                                     CasterSizeCull sizeCull ) noexcept;
+    // Mask of the cascades that draw a caster. shadowMatrices holds one BiasedViewProjection per cascade.
+    [[nodiscard]] static U32 CascadesReachedBy( std::span<const mat4<F32>> shadowMatrices,
+                                                std::span<const F32> splitEnds,
+                                                const BoundingSphere& caster,
+                                                CasterSizeCull sizeCull ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
@@ -230,7 +245,14 @@ NOINITVTABLE_CLASS(ShadowMap)
     static bool freeShadowMapOffset(const Light& light);
     static bool tryReuseShadowMaps(const Light& light);
     static bool markShadowMapsUsed(Light& light);
-    static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
+    /// refreshedLayersOut receives the layers that were redrawn, which can be none when only the view was in question.
+    static bool generateShadowMaps( const Camera& playerCamera,
+                                    Light& light,
+                                    ShadowRefreshFeedback& feedbackOut,
+                                    GFX::CommandBuffer& bufferInOut,
+                                    GFX::MemoryBarrierCommand& memCmdInOut,
+                                    const ShadowRefreshPlan& refreshPlan,
+                                    U32& refreshedLayersOut );
     static void finishShadowMaps();
     /// Returns the number of slots that contribute volumetric scattering.
     [[nodiscard]] static U32 writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;

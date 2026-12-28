@@ -1705,6 +1705,7 @@ namespace Divide
         {
             BoundingSphere _volume;
             bool _isStatic = false;
+            CasterSizeCull _sizeCull = CasterSizeCull::ALL_BANDS;
         };
 
         const BoundingSphere before{ float3{ 1.f, 0.f, 0.f }, 1.f };
@@ -1714,7 +1715,7 @@ namespace Divide
         const std::array<MovedShadowCaster, 2u> casters
         {
             MovedShadowCaster{ ._volume = after, ._previousVolume = before, ._isStatic = true },
-            MovedShadowCaster{ ._volume = posed, ._poseInterpolates = true }
+            MovedShadowCaster{ ._volume = posed, ._sizeCull = CasterSizeCull::UNMARKED_BANDS, ._poseInterpolates = true }
         };
 
         vector<Volume> pending{};
@@ -1728,11 +1729,14 @@ namespace Divide
         CHECK( pending[1]._isStatic );
         CHECK( pending[2]._volume._sphere.center.x == 3.f );
         CHECK_FALSE( pending[2]._isStatic );
+        CHECK( pending[1]._sizeCull == CasterSizeCull::ALL_BANDS );
+        CHECK( pending[2]._sizeCull == CasterSizeCull::UNMARKED_BANDS );
 
         // Only the caster whose pose interpolates is queued again for the next frame
         interpolating.requeue( pending );
         REQUIRE( pending.size() == 4u );
         CHECK( pending[3]._volume._sphere.center.x == 3.f );
+        CHECK( pending[3]._sizeCull == CasterSizeCull::UNMARKED_BANDS );
     }
 
     TEST_CASE("Cluster light budgets always resolve to a valid limit", "[lighting][clusters]")
@@ -1973,6 +1977,7 @@ namespace Divide
         {
             BoundingSphere _volume;
             bool _staticSource;
+            CasterSizeCull _sizeCull;
         };
         const BoundingSphere oldVolume{ float3{ 0.f, 0.f, 0.f }, 1.f };
         const BoundingSphere newVolume{ float3{ 100.f, 0.f, 0.f }, 1.f };
@@ -1982,12 +1987,14 @@ namespace Divide
         ShadowMovementBatch batch;
 
         const auto active = batch.begin(pending.size());
-        AppendShadowVolumeChange(pending, oldVolume, true, newVolume, false);
+        AppendShadowVolumeChange(pending, oldVolume, true, newVolume, false, CasterSizeCull::NONE);
         CHECK(active._count == 0u);
         CHECK(batch.finish(pending.size()) == 0u);
         REQUIRE(pending.size() == 2u);
         CHECK(pending[0]._staticSource);
         CHECK_FALSE(pending[1]._staticSource);
+        CHECK(pending[0]._sizeCull == CasterSizeCull::NONE);
+        CHECK(pending[1]._sizeCull == CasterSizeCull::NONE);
         CHECK(ShadowVolumeAffectsLight(false, pending[0]._volume, oldLight));
         CHECK_FALSE(ShadowVolumeAffectsLight(false, pending[1]._volume, oldLight));
         CHECK_FALSE(ShadowVolumeAffectsLight(false, pending[0]._volume, newLight));
@@ -2587,7 +2594,16 @@ namespace Divide
         };
         CHECK(largestShiftOfTwo(0u, 1u) < 0.25f);
         CHECK(largestShiftOfTwo(0u, 0u) > 0.25f);
-        CHECK(BuildShadowRefreshPlan(4u, 0u, false, false, false, 1u)._player == 1u);
+        const ShadowRefreshPlan secondPlayer = BuildShadowRefreshPlan(4u,    //layerCount
+                                                                      0u,    //dirtyLayers
+                                                                      true,  //cacheValid
+                                                                      false, //staticDirty
+                                                                      false, //dynamicDirty
+                                                                      0u,    //pendingCascades
+                                                                      0u,    //dynamicLayers
+                                                                      true,  //viewDirty
+                                                                      1u);   //player
+        CHECK(secondPlayer._player == 1u);
     }
 
     TEST_CASE("The shadow grid only changes its anchor together with the light direction", "[lighting][shadows][cascade-cache]")
@@ -2748,15 +2764,15 @@ namespace Divide
         // Four cascades where the second ends just short of the second band: it starts close to the camera and keeps the
         // nearest threshold. Each later cascade takes the band its start distance falls in, not the one its index names.
         const F32 splitEnds[]{ bands[1]._fromDistance - 5.f, bands[1]._fromDistance + 1.f, bands[2]._fromDistance + 1.f, 1000.f };
-        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 0u) == bands[0]._minExtent);
-        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 1u) == bands[0]._minExtent);
-        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 2u) == bands[1]._minExtent);
-        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 3u) == bands[2]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 0u, CasterSizeCull::ALL_BANDS) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 1u, CasterSizeCull::ALL_BANDS) == bands[0]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 2u, CasterSizeCull::ALL_BANDS) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, 3u, CasterSizeCull::ALL_BANDS) == bands[2]._minExtent);
 
         // A cascade starting exactly at a band edge takes that band; one starting past the last band keeps the last.
         const F32 edges[]{ bands[1]._fromDistance, bands[std::size(bands) - 1u]._fromDistance * 4.f };
-        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u) == bands[1]._minExtent);
-        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u) == previousExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 1u, CasterSizeCull::ALL_BANDS) == bands[1]._minExtent);
+        CHECK(ShadowMap::CascadeMinCasterExtent(edges, 2u, CasterSizeCull::ALL_BANDS) == previousExtent);
     }
 
     TEST_CASE("Marked casters are drawn at any size, except into the farthest cascades", "[lighting][shadows]")
@@ -2781,8 +2797,9 @@ namespace Divide
         {
             const Config::Lighting::CSMCasterSizeBand& band = bands[cascade];
             CHECK(&ShadowMap::CascadeCasterSizeBand(splitEnds, cascade) == &band);
-            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, false) == band._minExtent);
-            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, true) == (band._drawsMarkedCasters ? 0.f : band._minExtent));
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, CasterSizeCull::ALL_BANDS) == band._minExtent);
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, CasterSizeCull::UNMARKED_BANDS) == (band._drawsMarkedCasters ? 0.f : band._minExtent));
+            CHECK(ShadowMap::CascadeMinCasterExtent(splitEnds, cascade, CasterSizeCull::NONE) == 0.f);
         }
 
         // World AO holds the shape of the surroundings, so a small moving object must not make it redraw.

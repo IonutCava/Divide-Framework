@@ -2314,6 +2314,19 @@ namespace Divide
                                                            drawTranslucents, //drawTranslucents
                                                            bufferInOut,      //bufferInOut
                                                            memCmdInOut );    //memCmdInOut
+        if ( params._dynamicNodesOut != nullptr )
+        {
+            // Only the nodes that draw are left in the list.
+            for ( size_t i = 0u; i < _visibleNodesCache.size(); ++i )
+            {
+                const SceneGraphNode* node = _visibleNodesCache.node( i )._node;
+                if ( node != nullptr && node->usageContext() != NodeUsageContext::NODE_STATIC )
+                {
+                    *params._dynamicNodesOut = true;
+                    break;
+                }
+            }
+        }
 
         // The bins now hold every prepared node, so empty bins mean their passes would draw nothing.
         const RenderQueue& preparedQueue = *_renderQueue;
