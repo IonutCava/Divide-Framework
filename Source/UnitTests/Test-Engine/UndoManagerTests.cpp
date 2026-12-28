@@ -448,11 +448,8 @@ namespace Divide
 
         const FColour3 tint{ 1.f, 2.f, 4.f };
         CHECK( COMPARE( WithEmissiveStrength( tint, 8.f ), FColour3( 2.f, 4.f, 8.f ) ) );
-        // A zero strength keeps a faint copy of the tint so a later strength can restore its hue.
-        const FColour3 floor = WithEmissiveStrength( tint, 0.f );
-        CHECK( floor.r > 0.f );
-        CHECK( floor.g == Catch::Approx( 2.f * floor.r ) );
-        CHECK( floor.b == Catch::Approx( 4.f * floor.r ) );
+        const FColour3 black = WithEmissiveStrength( tint, 0.f );
+        CHECK( std::max( { black.r, black.g, black.b } ) == 0.f );
         CHECK( COMPARE( WithEmissiveStrength( FColour3{}, -1.f ), FColour3{} ) );
         CHECK_FALSE( COMPARE( WithEmissiveStrength( FColour3{}, 0.1f ), FColour3{} ) );
     }

@@ -43,6 +43,9 @@ namespace Divide
         /// The look at the last save. Keeps the current one if there is none yet, so call it before a change
         Look savedLook( const RenderingComponent& owner );
 
+        /// Call before undo and redo, to register an edit that still goes on. False if its control is held and would write its value again
+        [[nodiscard]] bool readyForHistory();
+
     protected:
         void drawInternal() override;
 
@@ -53,6 +56,7 @@ namespace Divide
             DELEGATE_STD<void> _registerUndo;
             U32 _field{ 0u };
             bool _drawn{ false };
+            bool _held{ false }; ///< By the mouse, or typed into
         };
 
         struct FieldInfo
@@ -90,7 +94,7 @@ namespace Divide
         void renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* fieldLock = nullptr );
 
         /// Call right after the value of a field is drawn
-        void trackEdit( bool changed, bool active, const auto& makeRegisterUndo );
+        void trackEdit( bool changed, bool held, bool pickerOpen, const auto& makeRegisterUndo );
         void finishPendingEdit();
         void rememberState();
         void registerLookUndo( const char* name, U64 settings );

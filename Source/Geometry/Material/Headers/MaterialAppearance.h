@@ -72,6 +72,8 @@ namespace Divide
         /// The settings in which the material differs now
         [[nodiscard]] U64 changedSettings( const Material& material ) const;
 
+        [[nodiscard]] const Material::Properties& properties() const noexcept { return _properties; }
+
     private:
         struct Image
         {

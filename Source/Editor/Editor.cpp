@@ -2507,8 +2507,19 @@ namespace Divide
         _cameraControl.frameFromHome( *_editorCamera, SceneBounds( *_context.kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph() ) );
     }
 
+    bool Editor::readyForHistory()
+    {
+        MaterialWindow* materials = materialWindow();
+        return materials == nullptr || materials->readyForHistory();
+    }
+
     bool Editor::Undo()
     {
+        if ( !readyForHistory() )
+        {
+            return false;
+        }
+
         if ( _undoManager->Undo() )
         {
             if ( _undoManager->lastActionEditsScene() )
@@ -2528,6 +2539,11 @@ namespace Divide
 
     bool Editor::Redo()
     {
+        if ( !readyForHistory() )
+        {
+            return false;
+        }
+
         if ( _undoManager->Redo() )
         {
             if ( _undoManager->lastActionEditsScene() )
