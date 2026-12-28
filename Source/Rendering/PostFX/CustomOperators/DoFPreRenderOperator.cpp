@@ -9,6 +9,7 @@
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
+#include "Rendering/PostFX/Headers/PostFX.h"
 #include "Rendering/PostFX/Headers/PreRenderBatch.h"
 
 namespace Divide {
@@ -66,6 +67,11 @@ DoFPreRenderOperator::DoFPreRenderOperator(GFXDevice& context, PreRenderBatch& p
     fragModule._defines.emplace_back("vignetting uint(PushData1[0].y)");
     //use autofocus in shader? disable if you use external focalDepth value
     fragModule._defines.emplace_back("autofocus uint(PushData1[0].z)");
+    fragModule._defines.emplace_back("strength PushData1[0].w");
+    // A view's own focus replaces the lens look: no fringing, highlight gain or lens vignette
+    fragModule._defines.emplace_back("ownFocus uint(PushData1[1].x)");
+    fragModule._defines.emplace_back("nearRadius PushData1[1].y");
+    fragModule._defines.emplace_back("farRadius PushData1[1].z");
 
     ShaderProgramDescriptor shaderDescriptor = {};
     shaderDescriptor._modules.push_back(vertModule);
@@ -116,27 +122,6 @@ void DoFPreRenderOperator::parametersChanged() noexcept
     _constants.data[1]._vec[0].x = params.manualdof ? 1.f : 0.f;
     _constants.data[1]._vec[0].y = params.vignetting ? 1.f : 0.f;
     _constants.data[1]._vec[0].z = params.autoFocus ? 1.f : 0.f;
-
-    if ( _cameraOverride.has_value() )
-    {
-        cameraOverride( *_cameraOverride );
-    }
-}
-
-void DoFPreRenderOperator::cameraOverride( const float2 focalDepthAndAperture ) noexcept
-{
-    _cameraOverride = focalDepthAndAperture;
-    _constants.data[0]._vec[1].z = focalDepthAndAperture.x;
-    _constants.data[0]._vec[2].x = focalDepthAndAperture.y;
-    // Aperture only affects the physical model; force it on so the override is not a no-op in manual DoF
-    _constants.data[1]._vec[0].x = 0.f;
-    _constants.data[1]._vec[0].z = 0.f;
-}
-
-void DoFPreRenderOperator::clearCameraOverride() noexcept
-{
-    _cameraOverride.reset();
-    parametersChanged();
 }
 
 void DoFPreRenderOperator::reshape(const U16 width, const U16 height)
@@ -147,7 +132,30 @@ void DoFPreRenderOperator::reshape(const U16 width, const U16 height)
 
 bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
 {
-    _constants.data[0]._vec[1].xy = cameraSnapshot._zPlanes;
+    PushConstantsStruct constants = _constants;
+    constants.data[0]._vec[1].xy = cameraSnapshot._zPlanes;
+
+    const ResolvedViewEffects& view = _parent.parent().recordedViewEffects();
+    constants.data[1]._vec[0].w = view._depthOfField;
+    constants.data[1]._vec[1].x = view._focus ? 1.f : 0.f;
+    if ( view._focus )
+    {
+        constants.data[0]._vec[1].z = view._focus->_focalDepth;
+        constants.data[0]._vec[2].y = view._focus->_nearStart;
+        constants.data[0]._vec[2].z = std::max( view._focus->_nearRange, EPSILON_F32 );
+        constants.data[0]._vec[2].w = view._focus->_farStart;
+        constants.data[0]._vec[3].x = std::max( view._focus->_farRange, EPSILON_F32 );
+        constants.data[1]._vec[1].y = std::clamp( view._focus->_nearRadius, 0.f, ViewDepthOfField::MAX_RADIUS );
+        constants.data[1]._vec[1].z = std::clamp( view._focus->_farRadius, 0.f, ViewDepthOfField::MAX_RADIUS );
+    }
+    else if ( view._lens )
+    {
+        // Aperture only affects the physical model
+        constants.data[0]._vec[1].z = view._lens->x;
+        constants.data[0]._vec[2].x = view._lens->y;
+        constants.data[1]._vec[0].x = 0.f;
+        constants.data[1]._vec[0].z = 0.f;
+    }
 
     const auto& screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
     const auto& extraAtt = _parent.getLinearDepthRT()._rt->getAttachment(RTAttachmentType::COLOUR);
@@ -172,8 +180,7 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
     GFX::EnqueueCommand(bufferInOut, beginRenderPassCmd);
 
     GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _pipeline;
-    GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_fastData = _constants;
-    
+    GFX::EnqueueCommand<GFX::SendPushConstantsCommand>(bufferInOut)->_fastData = constants;
 
     GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
     GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
