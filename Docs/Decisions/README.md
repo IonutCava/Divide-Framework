@@ -50,6 +50,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0059 · Render thread](0059-render-thread.md)
 - [0061 · Packed network datagrams](0061-packed-network-datagrams.md)
 - [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
+- [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)
 - [0067 · Low-latency mode](0067-low-latency-mode.md)
 - [0068 · Post effects per local player](0068-post-effects-per-player.md)
 

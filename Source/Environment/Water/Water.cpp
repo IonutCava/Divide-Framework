@@ -616,11 +616,8 @@ namespace Divide
             renderParams._context.blurTarget(refractionTargetHandle,
                                              refractionBlurBuffer,
                                              refractionTargetHandle,
-                                             RTAttachmentType::COLOUR,
-                                             RTColourAttachmentSlot::SLOT_0,
                                              _blurKernelSize,
                                              true,
-                                             1,
                                              bufferInOut);
         }
 
@@ -761,11 +758,8 @@ namespace Divide
             renderParams._context.blurTarget( reflectionTargetHandle,
                                               reflectionBlurBuffer,
                                               reflectionTargetHandle,
-                                              RTAttachmentType::COLOUR,
-                                              RTColourAttachmentSlot::SLOT_0,
                                               _blurKernelSize,
                                               true,
-                                              1,
                                               bufferInOut );
         }
 

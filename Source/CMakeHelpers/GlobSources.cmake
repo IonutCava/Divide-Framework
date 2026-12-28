@@ -367,7 +367,8 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/DockedWindows/SolutionExplorerWindow.cpp
 )
 
-set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
+set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
+                                Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
                                 Environment/Terrain/Headers/InfinitePlane.h
                                 Environment/Terrain/Headers/Terrain.h
@@ -383,7 +384,8 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/Sky.h
                                 Environment/Water/Headers/Water.h
 )
 
-set( ENVIRONMENT_SOURCE Environment/Sky/Sky.cpp
+set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
+                        Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
                         Environment/Terrain/InfinitePlane.cpp
                         Environment/Terrain/Terrain.cpp
@@ -536,6 +538,7 @@ set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
                                Networking/Headers/FileTransfer.h
+                               Networking/Headers/NetLink.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
                                Networking/Headers/WireDelta.h
@@ -547,6 +550,7 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/Client.cpp
                        Networking/Connection.cpp
                        Networking/FileTransfer.cpp
+                       Networking/NetLink.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
                        Networking/WireDelta.cpp
@@ -1092,6 +1096,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NetLinkTests.cpp
                         UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
