@@ -2289,51 +2289,69 @@ namespace Divide
         CHECK( ShadowLayerOwner( 7, 0u, VIEWS ) != ShadowLayerOwner( 7, 1u, VIEWS ) );
     }
 
+    namespace
+    {
+        struct SlotTable
+        {
+            static constexpr U8 VIEWS = Config::MAX_LOCAL_PLAYER_COUNT;
+            static constexpr U8 CASCADES = 4u;
+            static constexpr U16 EXPIRED = ShadowMap::MAX_SHADOW_FRAME_LIFETIME;
+
+            struct Layer
+            {
+                I64 _lightGUID = -1;
+                U16 _lifetime = EXPIRED;
+                U16 _contentLayers = 0u;
+            };
+
+            [[nodiscard]] size_t reserve( const I64 light, const U8 view )
+            {
+                const size_t offset = FindAvailableShadowLayers( _layers, CASCADES, EXPIRED );
+                for ( size_t i = offset; i < std::min<size_t>( offset + CASCADES, _layers.size() ); ++i )
+                {
+                    _layers[i] = { ShadowLayerOwner( light, view, VIEWS ), 0u, CASCADES };
+                }
+                return offset;
+            }
+
+            [[nodiscard]] bool keeps( const I64 light, const U8 view, const size_t offset )
+            {
+                return TryReuseShadowLayers( _layers, ShadowLayerOwner( light, view, VIEWS ), offset, CASCADES, CASCADES );
+            }
+
+            void release( const I64 light, const U8 firstView )
+            {
+                ReleaseShadowViews( _layers, light, firstView, VIEWS, EXPIRED );
+            }
+
+            std::array<Layer, 2u * CASCADES> _layers{};
+        };
+    }
+
     TEST_CASE( "Players and lights that go give up their shadow slots at once", "[lighting][shadows][csm][split-screen]" )
     {
-        constexpr U8 VIEWS = Config::MAX_LOCAL_PLAYER_COUNT;
-        constexpr U8 CASCADES = 4u;
-        constexpr U16 EXPIRED = ShadowMap::MAX_SHADOW_FRAME_LIFETIME;
         constexpr I64 SUN = 7;
         constexpr I64 MOON = 8;
-        struct Layer
-        {
-            I64 _lightGUID = -1;
-            U16 _lifetime = EXPIRED;
-            U16 _contentLayers = 0u;
-        };
-        std::array<Layer, 2u * CASCADES> layers{};
-        const auto reserve = [&layers]( const I64 light, const U8 view )
-        {
-            const size_t offset = FindAvailableShadowLayers( layers, CASCADES, EXPIRED );
-            REQUIRE( offset != layers.size() );
-            std::fill_n( layers.begin() + offset, CASCADES, Layer{ ShadowLayerOwner( light, view, VIEWS ), 0u, CASCADES } );
-            return offset;
-        };
-        const auto keeps = [&layers]( const I64 light, const U8 view, const size_t offset )
-        {
-            return TryReuseShadowLayers( layers, ShadowLayerOwner( light, view, VIEWS ), offset, CASCADES, CASCADES );
-        };
-
-        const size_t first = reserve( SUN, 0u );
-        const size_t second = reserve( SUN, 1u );
+        SlotTable slots{};
+        const size_t first = slots.reserve( SUN, 0u );
+        const size_t second = slots.reserve( SUN, 1u );
 
         // The second player leaves. A caster that moves now only reaches the first player's view.
-        ReleaseShadowViews( layers, SUN, U8{ 1u }, VIEWS, EXPIRED );
-        CHECK( keeps( SUN, 0u, first ) );
-        const bool cacheValid = keeps( SUN, 1u, second );
+        slots.release( SUN, 1u );
+        CHECK( slots.keeps( SUN, 0u, first ) );
+        const bool cacheValid = slots.keeps( SUN, 1u, second );
         CHECK_FALSE( cacheValid );
         // Back at the same place with nothing marked dirty, the player gets every cascade redrawn, its static base too.
-        const ShadowRefreshPlan plan = BuildShadowRefreshPlan( CASCADES, 0u, cacheValid, false, false );
-        CHECK( plan._staticMask == ShadowLayerMask( CASCADES ) );
-        CHECK( plan.updateMask() == ShadowLayerMask( CASCADES ) );
-        CHECK( reserve( SUN, 1u ) == second );
+        const ShadowRefreshPlan plan = BuildShadowRefreshPlan( SlotTable::CASCADES, 0u, cacheValid, false, false );
+        CHECK( plan._staticMask == ShadowLayerMask( SlotTable::CASCADES ) );
+        CHECK( plan.updateMask() == ShadowLayerMask( SlotTable::CASCADES ) );
+        CHECK( slots.reserve( SUN, 1u ) == second );
 
         // Both slots are taken. A light that replaces another one does not wait for the old layers to age.
-        CHECK( FindAvailableShadowLayers( layers, CASCADES, U16{ 1u } ) == layers.size() );
-        ReleaseShadowViews( layers, SUN, U8{ 0u }, VIEWS, EXPIRED );
-        CHECK( reserve( MOON, 0u ) == first );
-        CHECK( reserve( MOON, 1u ) == second );
+        CHECK( slots.reserve( MOON, 0u ) == slots._layers.size() );
+        slots.release( SUN, 0u );
+        CHECK( slots.reserve( MOON, 0u ) == first );
+        CHECK( slots.reserve( MOON, 1u ) == second );
     }
 
     TEST_CASE( "Any shadow map resolution setting gives a size that can be created", "[lighting][shadows][csm]" )
