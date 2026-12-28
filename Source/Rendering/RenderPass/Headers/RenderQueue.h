@@ -106,7 +106,8 @@ class RenderQueue final : public KernelComponent {
                 }
                 default:
                 {
-                    return ForPass( stagePass, RenderBinContent::OPAQUE );
+                    const U16 alphaTestedBins = HasAlphaTestedDepthPass( stagePass._stage ) ? ForPass( stagePass, RenderBinContent::ALPHA_TESTED )._binMask : U16_ZERO;
+                    return { stagePass, to_U16( ForPass( stagePass, RenderBinContent::OPAQUE )._binMask | alphaTestedBins ) };
                 }
             }
         }
@@ -114,6 +115,14 @@ class RenderQueue final : public KernelComponent {
         [[nodiscard]] constexpr bool includes( const RenderBinType binType ) const noexcept
         {
             return binType != RenderBinType::COUNT && ( _binMask & BinBit( binType ) ) != 0u;
+        }
+
+        /// Alpha-tested geometry whose material has no depth pass of its own writes its depth in the colour pass
+        [[nodiscard]] static constexpr bool SkipsPrePass( const RenderStagePass stagePass,
+                                                          const RenderBinType binType,
+                                                          const bool hasAlphaTestedDepthPass ) noexcept
+        {
+            return binType == RenderBinType::ALPHA_TESTED && stagePass._passType == RenderPassType::PRE_PASS && !hasAlphaTestedDepthPass;
         }
 
         [[nodiscard]] static constexpr bool RequiresMaterialForPreparation( const RenderStagePass stagePass,
@@ -126,6 +135,11 @@ class RenderQueue final : public KernelComponent {
                 return true;
             }
 
+            if ( binType == RenderBinType::ALPHA_TESTED && HasAlphaTestedDepthPass( stagePass._stage ) && stagePass._passType == RenderPassType::PRE_PASS )
+            {
+                return drawState;
+            }
+
             const bool transparencyPass = stagePass._passType == RenderPassType::OIT_PASS ||
                                           stagePass._passType == RenderPassType::TRANSPARENCY_PASS;
             return drawState && ForPass( stagePass, transparencyPass ? RenderBinContent::TRANSLUCENT : RenderBinContent::OPAQUE ).includes( binType );
@@ -136,6 +150,8 @@ class RenderQueue final : public KernelComponent {
     explicit RenderQueue(Kernel& parent, RenderStage stage);
 
     [[nodiscard]] static RenderBinType getBinForNode(const SceneGraphNode* node, Handle<Material> matInstance);
+    /// The order a pass draws a bin in unless the caller asks for another one
+    [[nodiscard]] static RenderingOrder GetSortOrder( RenderStagePass stagePass, RenderBinType rbType );
     /// Single threaded, before a parallel addNodeToQueue fill: makes room for `maxItems` more nodes in every bin selected by `binMask`.
     /// Which bin a node lands in is only known while filling, so the bound is the number of nodes that will be added, not a per-bin count.
     void reserveForAppend(U32 maxItems, U16 binMask = PopulateQueueParams::ALL_BINS);
@@ -157,8 +173,6 @@ class RenderQueue final : public KernelComponent {
     size_t getSortedQueues(const vector<RenderBinType>& binTypes, RenderBin::SortedQueues& queuesOut) const;
 
   private:
-
-    [[nodiscard]] RenderingOrder getSortOrder(RenderStagePass stagePass, RenderBinType rbType) const;
 
     [[nodiscard]] FORCE_INLINE RenderBin& getBin(const RenderBinType rbType) noexcept { return _renderBins[to_base(rbType)]; }
   private:
