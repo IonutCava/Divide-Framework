@@ -102,7 +102,9 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 //linear depth
 layout(location = 0) out float _output;
 
+#define MAX_HALF_FLOAT 65504.f
+
 void main() {
     const float depth = texture(texDepth, VAR._texCoord).r;
-    _output = ToLinearDepth(depth, _zPlanes);
+    _output = min(ToLinearDepth(depth, _zPlanes), MAX_HALF_FLOAT);
 }

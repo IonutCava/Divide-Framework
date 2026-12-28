@@ -257,8 +257,9 @@ class Scene : public Resource, public PlatformContextComponent {
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
         [[nodiscard]] bool physicsToolsAvailable() const;
-        /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
+        /// True while the player's physics play tool takes the mouse: with the cursor off the editor windows, or anywhere during a grab
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
+        [[nodiscard]] bool physicsGrabActive(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool applySelection);
@@ -464,7 +465,6 @@ class Scene : public Resource, public PlatformContextComponent {
 
     private:
         void processInternalTimers( U64 appDeltaUS, U64 gameDeltaUS, vector<TimerStruct>& timers );
-        [[nodiscard]] Camera* cameraForInput(PlayerIndex idx) const;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
