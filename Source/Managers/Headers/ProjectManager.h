@@ -392,6 +392,7 @@ namespace Divide
         [[nodiscard]] LightDataBinding prepareLightData( RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
         [[nodiscard]] Camera* playerCamera( bool skipOverride = false ) const noexcept;
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
+        [[nodiscard]] I64 playerNodeGUID( PlayerIndex idx ) const noexcept; ///< -1 for an empty slot
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
         [[nodiscard]] Camera* displayCamera( PlayerIndex idx ) const noexcept;
         void currentPlayerPass( PlayerIndex idx );
@@ -580,6 +581,11 @@ namespace Divide
             static Camera* playerCamera( const Divide::ProjectManager* mgr, PlayerIndex idx, bool skipOverride = false ) noexcept
             {
                 return mgr->playerCamera( idx, skipOverride );
+            }
+
+            [[nodiscard]] static I64 playerNodeGUID( const Divide::ProjectManager* mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr->playerNodeGUID( idx );
             }
 
             static void editorPreviewNode( Divide::ProjectManager* mgr, const I64 editorPreviewNode )

@@ -1153,7 +1153,7 @@ namespace Divide
     {
         const ProjectManager* projectManager = _context.kernel().projectManager().get();
         if ( projectManager == nullptr || projectManager->activeProject() == nullptr ||
-             activeSceneOrNull() == nullptr || projectManager->activePlayerCount() == 0u )
+             activeSceneOrNull() == nullptr )
         {
             return {};
         }
@@ -1199,12 +1199,16 @@ namespace Divide
 
         UndoEntry<CameraPose> undo{};
         undo._name       = "Copy editor camera to player";
-        undo._ownerGUID  = _activeSceneUndoGUID;
+        undo._ownerGUID  = Attorney::ProjectManagerEditor::playerNodeGUID( _context.kernel().projectManager().get(), 0u );
         undo._oldVal     = previousPose;
         undo._newVal     = CaptureCameraPose( *cameras._gameplay );
         undo._dataSetter = [this]( const CameraPose& pose )
         {
             restorePlayerCameraPose( pose );
+        };
+        undo._canApply   = [this]
+        {
+            return canRestorePlayerCameraPose();
         };
         registerUndoEntry( undo );
         unsavedSceneChanges( true );
@@ -1229,6 +1233,34 @@ namespace Divide
             camera->updateLookAt();
         }
         unsavedSceneChanges( true );
+    }
+
+    bool Editor::canRestorePlayerCameraPose() const noexcept
+    {
+        if ( activeSceneOrNull() == nullptr )
+        {
+            return false;
+        }
+
+        const SceneViewCamera::CameraPair cameras
+        {
+            _editorCamera,
+            Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0u, true )
+        };
+        const SceneViewCamera::PoseAccess access = cameras.access( false );
+        // A simulation restores its baseline when it ends, whatever drives the camera now
+        return access == SceneViewCamera::PoseAccess::WRITABLE ||
+               ( access == SceneViewCamera::PoseAccess::DRIVEN && simulationBaselineActive() );
+    }
+
+    void Editor::onPlayerRemoved( const PlayerIndex idx, const I64 nodeGUID )
+    {
+        // The next player in this slot must not get the camera pose of the one who left
+        _undoManager->removeEntriesForOwner( nodeGUID );
+        if ( idx == 0u )
+        {
+            _cameraLinkEnabled = false;
+        }
     }
 
     const Camera* Editor::effectiveSceneViewCamera() const noexcept
@@ -2696,7 +2728,7 @@ namespace Divide
             return true;
         }
 
-        showStatusMessage( "Nothing to Undo", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->UndoStackSize() == 0u ? "Nothing to Undo" : "This change can't be undone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 
@@ -2715,7 +2747,7 @@ namespace Divide
             return true;
         }
 
-        showStatusMessage( "Nothing to Redo", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->RedoStackSize() == 0u ? "Nothing to Redo" : "This change can't be redone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 

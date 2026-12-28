@@ -80,6 +80,11 @@ namespace Divide
                 editorInOut._cameraLinkEnabled = true;
             }
 
+            [[nodiscard]] static SceneViewCamera::CameraPair Cameras( const Editor& editor )
+            {
+                return editor.sceneViewCameras();
+            }
+
             [[nodiscard]] static bool CamerasLinked( const Editor& editor )
             {
                 return editor._cameraLinkEnabled;
@@ -284,11 +289,18 @@ namespace Divide
                 sceneGraph()->unload();
             }
 
-            [[nodiscard]] Camera& addPlayer()
+            [[nodiscard]] Camera& addPlayer( const PlayerIndex expectedSlot )
             {
                 addPlayerInternal( false );
-                REQUIRE( _scenePlayers[0] != nullptr );
-                return *_scenePlayers[0]->camera();
+                REQUIRE( _scenePlayers[expectedSlot] != nullptr );
+                return *_scenePlayers[expectedSlot]->camera();
+            }
+
+            void removePlayer( const PlayerIndex slot )
+            {
+                removePlayerInternal( slot );
+                _parent.parent().idle();
+                REQUIRE( _scenePlayers[slot] == nullptr );
             }
         };
 
@@ -1793,7 +1805,7 @@ namespace Divide
 
             PlayerScene scene{ context, project };
             Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
-            Camera& player = scene.addPlayer();
+            Camera& player = scene.addPlayer( 0u );
             Camera  view{ "undo-editor-view", Camera::Mode::FREE_FLY };
 
             Editor& editor = context.editor();
@@ -1839,6 +1851,38 @@ namespace Divide
                 EditorTestAccess::CopyCamera( editor, false );
                 REQUIRE( editor.Undo() );
                 CHECK_FALSE( editor.Undo() );
+            }
+
+            SECTION( "Another player takes the slot" )
+            {
+                using PoseAccess = SceneViewCamera::PoseAccess;
+
+                const Camera& other = scene.addPlayer( 1u );
+                EditorTestAccess::CopyCamera( editor, false );
+                EditorTestAccess::LinkCameras( editor );
+                scene.removePlayer( 0u );
+                REQUIRE( scene.playerCount() == 1u );
+                CHECK( scene.playerCamera( 0u, true ) == nullptr );
+                CHECK( scene.playerCamera( 1u, true ) == &other );
+                CHECK( EditorTestAccess::Cameras( editor ).access( false ) == PoseAccess::NO_CAMERA );
+                CHECK( EditorTestAccess::Cameras( editor ).access( true ) == PoseAccess::NO_CAMERA );
+                CHECK_FALSE( EditorTestAccess::CamerasLinked( editor ) );
+
+                Camera& next = scene.addPlayer( 0u );
+                next.setEye( float3{ 7.f, 8.f, 9.f } );
+                CHECK_FALSE( editor.Undo() );
+                CHECK( next.snapshot()._eye == float3{ 7.f, 8.f, 9.f } );
+            }
+
+            SECTION( "A camera track drives the player" )
+            {
+                EditorTestAccess::CopyCamera( editor, false );
+                player.mode( Camera::Mode::SCRIPTED );
+                CHECK_FALSE( editor.Undo() );
+                CHECK( player.snapshot()._eye == viewEye );
+                player.mode( Camera::Mode::FREE_FLY );
+                REQUIRE( editor.Undo() );
+                CHECK( player.snapshot()._eye == playerEye );
             }
 
             SECTION( "Editor to player during a simulation" )

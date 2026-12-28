@@ -1166,12 +1166,19 @@ namespace Divide
 
     Camera* ProjectManager::playerCamera( const PlayerIndex idx, const bool skipOverride ) const noexcept
     {
-        if ( activePlayerCount() <= idx )
+        Scene* activeScene = activeProject()->getActiveScene();
+        if ( activeScene == nullptr )
         {
             return nullptr;
         }
 
-        Scene* activeScene = activeProject()->getActiveScene();
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeScene );
+        // A player who leaves keeps their slot empty, so the player count is not an index bound
+        if ( idx >= players.size() || players[idx] == nullptr )
+        {
+            return nullptr;
+        }
+
         if ( !skipOverride )
         {
             Camera* overrideCamera = activeScene->state()->playerState( idx ).overrideCamera();
@@ -1181,7 +1188,13 @@ namespace Divide
             }
         }
 
-        return Attorney::SceneProjectManager::getPlayers(activeScene)[idx]->camera();
+        return players[idx]->camera();
+    }
+
+    I64 ProjectManager::playerNodeGUID( const PlayerIndex idx ) const noexcept
+    {
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+        return idx < players.size() && players[idx] != nullptr ? players[idx]->getBoundNode()->getGUID() : I64{ -1 };
     }
 
     Camera* ProjectManager::playerCamera( const bool skipOverride ) const noexcept
