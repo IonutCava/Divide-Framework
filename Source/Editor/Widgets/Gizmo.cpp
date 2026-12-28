@@ -499,52 +499,25 @@ namespace Divide
         io.KeyCtrl = io.KeyShift = io.KeyAlt = io.KeySuper = false;
     }
 
-    void Gizmo::onKeyInternal(const Input::KeyEvent& arg, bool pressed)
+    void Gizmo::onKeyInternal( const Input::KeyEvent& arg, const bool pressed, const KeyRouting& routing )
     {
         ImGuiIO& io = _imguiContext->IO;
-
-        if (arg._key == Input::KeyCode::KC_LCONTROL || arg._key == Input::KeyCode::KC_RCONTROL)
-        {
-            io.AddKeyEvent(ImGuiMod_Ctrl, pressed);
-        }
-        if (arg._key == Input::KeyCode::KC_LSHIFT || arg._key == Input::KeyCode::KC_RSHIFT)
-        {
-            io.AddKeyEvent(ImGuiMod_Shift, pressed);
-        }
-        if (arg._key == Input::KeyCode::KC_LMENU || arg._key == Input::KeyCode::KC_RMENU)
-        {
-            io.AddKeyEvent(ImGuiMod_Alt, pressed);
-        }
-        if (arg._key == Input::KeyCode::KC_LWIN || arg._key == Input::KeyCode::KC_RWIN)
-        {
-            io.AddKeyEvent(ImGuiMod_Super, pressed);
-        }
-        const ImGuiKey imguiKey = DivideKeyToImGuiKey(arg._key);
-        io.AddKeyEvent(imguiKey, pressed);
-        io.SetKeyEventNativeData(imguiKey, arg._sdlKey, arg._sdlScancode, arg._sdlScancode);
+        AddImGuiKeyEvent( io, arg._key, pressed, routing );
+        io.SetKeyEventNativeData( DivideKeyToImGuiKey( arg._key ), arg._sdlKey, arg._sdlScancode, arg._sdlScancode );
     }
 
-    bool Gizmo::onKeyDown(Input::KeyEvent& argInOut)
+    void Gizmo::onKeyDown( const Input::KeyEvent& arg, const KeyRouting& routing )
     {
-        if (!isActive())
+        if ( isActive() )
         {
-            return false;
+            onKeyInternal( arg, true, routing );
         }
-
-        onKeyInternal(argInOut, true);
-        return false;
     }
 
-    bool Gizmo::onKeyUp(Input::KeyEvent& argInOut)
+    void Gizmo::onKeyUp( const Input::KeyEvent& arg, const KeyRouting& routing )
     {
-        if (!isActive())
-        {
-            return false;
-        }
-
-        onKeyInternal(argInOut, false);
-
-        return false;
+        // The press can be from before the gizmo was turned off
+        onKeyInternal( arg, false, routing );
     }
 
     bool Gizmo::onMouseButtonPressed( Input::MouseButtonEvent& argInOut ) noexcept

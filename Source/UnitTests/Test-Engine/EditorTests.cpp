@@ -821,6 +821,50 @@ namespace Divide
         CHECK_FALSE( routing.forwardedPress(key) );
     }
 
+    TEST_CASE( "A modifier stays held until both of its keys are released", "[editor][input]" )
+    {
+        using Input::KeyCode;
+        const auto [left, right, modifier] = GENERATE( table<KeyCode, KeyCode, ImGuiKey>( {
+            { KeyCode::KC_LCONTROL, KeyCode::KC_RCONTROL, ImGuiMod_Ctrl },
+            { KeyCode::KC_LSHIFT,   KeyCode::KC_RSHIFT,   ImGuiMod_Shift },
+            { KeyCode::KC_LMENU,    KeyCode::KC_RMENU,    ImGuiMod_Alt },
+            { KeyCode::KC_LWIN,     KeyCode::KC_RWIN,     ImGuiMod_Super } } ) );
+        const bool leftFirst = GENERATE( true, false );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+
+        KeyRouting routing;
+        const auto held = [&]( const KeyCode key, const bool pressed )
+        {
+            AddImGuiKeyEvent( io, key, pressed, routing );
+            if ( pressed )
+            {
+                routing.markForwarded( to_U8( key ) );
+            }
+            auto consumed = routing.route( to_U8( key ), pressed, true );
+            DIVIDE_UNUSED( consumed );
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+            return ( io.KeyMods & modifier ) != 0;
+        };
+
+        CHECK( held( left, true ) );
+        CHECK( held( right, true ) );
+        CHECK( held( leftFirst ? left : right, false ) );
+        CHECK_FALSE( held( leftFirst ? right : left, false ) );
+    }
+
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
     {
         using EditorShortcuts::HistoryAction;

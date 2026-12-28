@@ -511,6 +511,7 @@ namespace Divide
         U64            _sceneEdits      = 0u; ///< Edits made so far, in any scene
         U64            _savedSceneEdits = 0u; ///< How many of them need no more saving
         U32            _stepQueue = 1u;
+        U32            _cameraDragButtons = 0u; ///< Mouse buttons whose release belongs to a camera drag, as it took the press
         F32            _queuedDPIValue = -1.f;
         F32            _monitorDPIScale = 1.f;
         F32            _appliedEffectiveScale = -1.f;
