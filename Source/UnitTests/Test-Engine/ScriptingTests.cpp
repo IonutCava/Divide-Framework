@@ -1019,6 +1019,17 @@ TEST_CASE( "A script gives its own depth of field the look of a lens", "[scripti
     REQUIRE( input.call( setBokeh, 0, 6 ) );
     REQUIRE( input.call( input.findFunction( "clearOne" ), 0, 1 ) );
     CHECK_FALSE( fixture.effects( 0u )._depthOfField.has_value() );
+
+    // A simulation reset or a new player takes the script's focus away, and a newer one belongs to its writer
+    REQUIRE( input.call( setAll, 0 ) );
+    fixture.effects( 0u ) = {};
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 0 ) );
+    CHECK( fixture.effects( 0u ) == ViewEffects{} );
+
+    REQUIRE( input.call( setAll, 0 ) );
+    fixture.effects( 0u )._depthOfField = ViewDepthOfField{ ._focalDepth = 3.f };
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 0 ) );
+    CHECK( *fixture.effects( 0u )._depthOfField == ViewDepthOfField{ ._focalDepth = 3.f } );
 }
 
 TEST_CASE( "Player effect calls refuse bad input, log it once and allocate nothing", "[scripting][view-effects]" )

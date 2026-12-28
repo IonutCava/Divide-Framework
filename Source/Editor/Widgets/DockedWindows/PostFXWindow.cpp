@@ -480,13 +480,33 @@ namespace
             const bool isBokeh = blurType == to_I32( DepthOfFieldBlurType::BOKEH );
             if ( isBokeh )
             {
-                dirty = Util::SliderFloat( "Highlights", &params.highlights, 0.f, 1.f ) || dirty;
-                dirty = Util::SliderFloat( "Disc Rim", &params.discRim, 0.f, 1.f ) || dirty;
-                dirty = Util::SliderFloat( "Cat Eye", &params.catEye, 0.f, 1.f ) || dirty;
+                const auto shareSlider = [&dirty]( const char* label, F32& share )
+                {
+                    F32 value = share;
+                    if ( Util::SliderFloat( label,                         //label
+                                            &value,                        //value
+                                            0.f,                           //min
+                                            1.f,                           //max
+                                            "%.3f",                        //format
+                                            ImGuiSliderFlags_AlwaysClamp ) //flags
+                         && std::isfinite( value ) )
+                    {
+                        share = value;
+                        dirty = true;
+                    }
+                };
+                shareSlider( "Highlights", params.highlights );
+                shareSlider( "Disc Rim", params.discRim );
+                shareSlider( "Cat Eye", params.catEye );
 
                 const bool isRound = params.blades < DepthOfFieldBlur::MIN_BLADES;
                 I32 blades = isRound ? DepthOfFieldBlur::MIN_BLADES - 1 : params.blades;
-                if ( Util::SliderInt( "Aperture Blades", &blades, DepthOfFieldBlur::MIN_BLADES - 1, DepthOfFieldBlur::MAX_BLADES, isRound ? "Round" : "%d" ) )
+                if ( Util::SliderInt( "Aperture Blades",                //label
+                                      &blades,                          //value
+                                      DepthOfFieldBlur::MIN_BLADES - 1, //min
+                                      DepthOfFieldBlur::MAX_BLADES,     //max
+                                      isRound ? "Round" : "%d",         //format
+                                      ImGuiSliderFlags_AlwaysClamp ) )  //flags
                 {
                     params.blades = blades < DepthOfFieldBlur::MIN_BLADES ? U8{ 0u } : to_U8( blades );
                     dirty = true;

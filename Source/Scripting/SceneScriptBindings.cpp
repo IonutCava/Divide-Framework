@@ -143,12 +143,13 @@ bool SceneScriptBindings::registerWith( Script& script )
         {
             CheckFinite( value );
         }
-        if ( playerEffects( script, player ) == nullptr || !_writtenEffects[to_size( player )]._depthOfField )
+        const ViewEffects* effects = playerEffects( script, player );
+        if ( effects == nullptr || !effects->_depthOfField || effects->_depthOfField != _writtenEffects[to_size( player )]._depthOfField )
         {
             return false;
         }
 
-        ViewDepthOfField depthOfField = *_writtenEffects[to_size( player )]._depthOfField;
+        ViewDepthOfField depthOfField = *effects->_depthOfField;
         depthOfField._blur = DepthOfFieldBlur
         {
             ._highlights = highlights,

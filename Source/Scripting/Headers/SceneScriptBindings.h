@@ -43,9 +43,9 @@ class TransformComponent;
 ///                                              metres, then the largest radius as a share of
 ///                                              the view's height; see ViewDepthOfField
 ///   setPlayerBokeh(player, highlights, rim, catEye, blades)
-///                                              -> true if this script set that player's depth
-///                                              of field, which then blurs like a lens until it
-///                                              is set again; see DepthOfFieldBlur
+///                                              -> true if that player's depth of field is still
+///                                              the one this script set. It then blurs like a lens
+///                                              until it is set again; see DepthOfFieldBlur
 ///   setPlayerMotionBlur(player, strength)
 ///   setPlayerNoise(player, strength)
 ///   setPlayerVignette(player, strength, colour)
