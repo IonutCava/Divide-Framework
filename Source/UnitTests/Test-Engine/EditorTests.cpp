@@ -813,15 +813,6 @@ namespace Divide
         CHECK( sawDefault );
     }
 
-    TEST_CASE( "Scene view camera resolves only a live player", "[editor]" )
-    {
-        CHECK( SceneViewCamera::ResolvePlayer( 0u, 0u ) == SceneViewCamera::NO_PLAYER );
-        CHECK( SceneViewCamera::ResolvePlayer( 1u, 0u ) == 0 );
-        CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
-        CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
-        CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
-    }
-
     TEST_CASE( "Scene View links poses without taking control of gameplay cameras", "[editor][camera]" )
     {
         Camera editor{ "link-editor", Camera::Mode::FREE_FLY };

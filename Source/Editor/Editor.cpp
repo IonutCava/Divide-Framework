@@ -1271,8 +1271,7 @@ namespace Divide
             return nullptr;
         }
 
-        const I32 player = SceneViewCamera::ResolvePlayer( projectManager->activePlayerCount(), projectManager->playerPass() );
-        return player == SceneViewCamera::NO_PLAYER ? nullptr : activeSceneOrNull()->displayCamera( to_U8( player ) );
+        return projectManager->activePlayerCount() > 0u ? activeSceneOrNull()->displayCamera() : nullptr;
     }
 
     void Editor::updateEditorFocus()

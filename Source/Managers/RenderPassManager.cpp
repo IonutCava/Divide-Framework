@@ -272,6 +272,8 @@ void RenderPassManager::render(const RenderParams& params)
     const Memory::ScopedAllocationTag allocTag{ Memory::AllocationPhase::RENDER_RECORDING };
     PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+    _currentView = params._playerPass;
+
     // The pass timers are shared by every player pass, and a timer has one parent: the first player's render timer.
     if (params._parentTimer != nullptr && params._playerPass == 0u && !params._parentTimer->hasChildTimer(*_renderPassTimer))
     {
@@ -747,7 +749,7 @@ void RenderPassManager::doCustomPass(Camera* const camera, RenderPassParams para
     }
 
     RenderPassExecutor& executor = *_executors[to_base( stage )];
-    executor.doCustomPass(playerPass, camera, params, bufferInOut, memCmdInOut);
+    executor.doCustomPass(_currentView, camera, params, bufferInOut, memCmdInOut);
     const auto source = executor.passData();
     const auto destination = getPassForStage( stage ).getPassData();
     *destination._lastCommandCount = *source._lastCommandCount;

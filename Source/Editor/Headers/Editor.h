@@ -76,8 +76,6 @@ namespace Divide
 
     namespace SceneViewCamera
     {
-        constexpr I32 NO_PLAYER = -1;
-
         [[nodiscard]] constexpr U8 ViewCount( const U8 players, const Camera* editingCamera ) noexcept
         {
             return editingCamera != nullptr && players > 0u ? 1u : players;
@@ -109,13 +107,6 @@ namespace Divide
             [[nodiscard]] CopyResult copy( bool toEditor ) const;
             [[nodiscard]] CopyResult syncFrom( const Camera& view ) const;
         };
-
-        /// The player whose camera the scene view shows is the one the last render pass used,
-        /// or none if that player no longer exists.
-        [[nodiscard]] constexpr I32 ResolvePlayer( const U8 activePlayerCount, const U8 playerPass ) noexcept
-        {
-            return playerPass < activePlayerCount ? to_I32( playerPass ) : NO_PLAYER;
-        }
     }
 
     namespace EditorShortcuts

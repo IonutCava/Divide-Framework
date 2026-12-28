@@ -337,6 +337,8 @@ namespace Divide
         [[nodiscard]] SceneEnvironmentProbePool* getEnvProbes() const noexcept;
 
         [[nodiscard]] U8 activePlayerCount() const noexcept;
+        /// The slot of the player shown in this view. Views have no gaps, but slots do once a player leaves
+        [[nodiscard]] PlayerIndex playerSlot( U8 view ) const noexcept;
 
         public:  /// Input
          [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
@@ -396,6 +398,7 @@ namespace Divide
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
         [[nodiscard]] Camera* displayCamera( PlayerIndex idx ) const noexcept;
         void currentPlayerPass( PlayerIndex idx );
+        void refreshPlayerPass() noexcept; ///< The updates before the next view must not use a player who left
         bool saveNode( const SceneGraphNode* targetNode );
         NodeLoadResult loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;

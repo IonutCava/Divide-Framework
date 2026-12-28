@@ -994,6 +994,7 @@ namespace Divide
             }
 
             Scene* activeScene = activeProject()->getActiveScene();
+            refreshPlayerPass();
             if ( RenderSmokeTest::Enabled() ) [[unlikely]]
             {
                 RenderSmokeTest::OnSceneFrameStart( *activeScene );
@@ -1100,7 +1101,7 @@ namespace Divide
 
         if ( RenderSmokeTest::CameraScriptRequested() ) [[unlikely]]
         {
-            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? displayCamera( 0u ) : nullptr );
+            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? displayCamera( playerSlot( 0u ) ) : nullptr );
         }
 
         const SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
@@ -1195,6 +1196,27 @@ namespace Divide
     {
         const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
         return idx < players.size() && players[idx] != nullptr ? players[idx]->getBoundNode()->getGUID() : I64{ -1 };
+    }
+
+    PlayerIndex ProjectManager::playerSlot( U8 view ) const noexcept
+    {
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+        for ( PlayerIndex slot = 0u; slot < players.size(); ++slot )
+        {
+            if ( players[slot] != nullptr && view-- == 0u )
+            {
+                return slot;
+            }
+        }
+        return Config::MAX_LOCAL_PLAYER_COUNT;
+    }
+
+    void ProjectManager::refreshPlayerPass() noexcept
+    {
+        if ( playerCamera( _currentPlayerPass, true ) == nullptr && activePlayerCount() > 0u )
+        {
+            _currentPlayerPass = playerSlot( 0u );
+        }
     }
 
     Camera* ProjectManager::playerCamera( const bool skipOverride ) const noexcept

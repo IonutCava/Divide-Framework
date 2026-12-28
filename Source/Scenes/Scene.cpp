@@ -3388,14 +3388,13 @@ namespace Divide
             return false;
         }
 
-        const U8 currentPlayerCount = playerCount();
         for ( U8 i = 0; i < previousPlayerCount; ++i )
         {
             U8 currentPlayerIndex = 0u;
             float3 camPos{};
             quatf camOrientation{};
             inputBuffer >> currentPlayerIndex >> camPos >> camOrientation;
-            if ( currentPlayerIndex < currentPlayerCount )
+            if ( currentPlayerIndex < _scenePlayers.size() && _scenePlayers[currentPlayerIndex] != nullptr )
             {
                 Camera* cam = _scenePlayers[currentPlayerIndex]->camera();
                 cam->setEye( camPos );
