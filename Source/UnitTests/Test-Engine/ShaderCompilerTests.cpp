@@ -8,12 +8,17 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
+#include "Platform/Video/RenderBackend/None/Headers/NonePlaceholderObjects.h"
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkResources.h"
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
@@ -676,6 +681,72 @@ TEST_CASE( "Shader recompiles skip programs that are no longer registered", "[sh
     std::array<std::byte, 1u> placeholder{};
     const ShaderProgram* const unloaded = reinterpret_cast<const ShaderProgram*>( &placeholder[0] );
     CHECK( Attorney::ShaderProgramTestAccess::RetainRegisteredProgram( unloaded ) == INVALID_HANDLE<ShaderProgram> );
+}
+
+namespace
+{
+    class CountedShaderModule final : public ShaderModule
+    {
+      public:
+        CountedShaderModule( GFXDevice& context, const std::string_view name, U32& liveCount )
+            : ShaderModule( context, name )
+            , _liveCount( liveCount )
+        {
+            ++_liveCount;
+        }
+
+        ~CountedShaderModule() override
+        {
+            --_liveCount;
+        }
+
+        static ShaderModule* Store( GFXDevice& context, const std::string_view name, U32& liveCount )
+        {
+            LockGuard<SharedMutex> lock( s_shaderNameLock );
+            return StoreLocked( _ID( name ), std::make_unique<CountedShaderModule>( context, name, liveCount ) );
+        }
+
+      private:
+        U32& _liveCount;
+    };
+}
+
+TEST_CASE( "A replaced shader module stays alive until the last program using it lets go", "[shader]" )
+{
+    platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
+    Application app;
+    Kernel kernel{ EngineCommandLine{}, app };
+    PlatformContext& context = kernel.platformContext();
+    U32 liveCount = 0u;
+    SCOPE_EXIT
+    {
+        ShaderModule::DestroyStaticData();
+        Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+        context.terminate();
+    };
+
+    constexpr std::string_view NAME = "replaced-shader-module-test";
+    noShaderProgram reloaded{ context, ResourceDescriptor<ShaderProgram>{ "reloaded" } };
+    noShaderProgram untouched{ context, ResourceDescriptor<ShaderProgram>{ "untouched" } };
+
+    ShaderModule* const oldModule = CountedShaderModule::Store( context.gfx(), NAME, liveCount );
+    oldModule->registerParent( &reloaded );
+    oldModule->registerParent( &untouched );
+
+    ShaderModule* const newModule = CountedShaderModule::Store( context.gfx(), NAME, liveCount );
+    newModule->registerParent( &reloaded );
+    REQUIRE( liveCount == 2u );
+    CHECK( newModule->generation() == oldModule->generation() + 1u );
+
+    oldModule->deregisterParent( &reloaded );
+    ShaderModule::Idle( false );
+    REQUIRE( liveCount == 2u );
+
+    oldModule->deregisterParent( &untouched );
+    ShaderModule::Idle( false );
+    CHECK( liveCount == 1u );
+    CHECK( ShaderModule::GetShader( NAME ) == newModule );
 }
 
 TEST_CASE( "Only the indirect term carries ambient occlusion: direct light, emission and fog are not dimmed", "[shader][ssao]" )

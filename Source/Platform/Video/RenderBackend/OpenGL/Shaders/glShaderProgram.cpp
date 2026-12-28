@@ -216,20 +216,23 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
             DIVIDE_ASSERT(!loadDataPerFile._modules.empty());
 
             bool found = false;
-            U32 targetGeneration = 0u;
             for ( glShaderEntry& stage : _shaderStage )
             {
                 if ( stage._fileHash == _ID ( loadDataPerFile._programName.c_str()) )
                 {
-                    targetGeneration = overwrite ? stage._generation + 1u : stage._generation;
-                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData );
+                    glShader* const previousShader = stage._shader;
+                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData );
+                    if ( stage._shader != previousShader )
+                    {
+                        previousShader->deregisterParent( this );
+                    }
                     found = true;
                     break;
                 }
             }
             if (!found )
             {
-                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData) );
+                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData) );
             }
         }
 
