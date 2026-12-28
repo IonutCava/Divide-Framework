@@ -31,6 +31,12 @@ namespace Divide
             return FStops::COUNT;
         }
 
+        F32 StringToAperture( const string& name )
+        {
+            const FStops stop = StringToFStops( name );
+            return g_FStopValues[to_base( stop == FStops::COUNT ? FStops::F_1_4 : stop )];
+        }
+
         const char* CameraModeToString( const Camera::Mode mode ) noexcept
         {
             return Names::cameraMode[to_base( mode )];

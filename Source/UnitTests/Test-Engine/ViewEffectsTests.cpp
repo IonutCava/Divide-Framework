@@ -3,8 +3,11 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
+#include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/PostFX/CustomOperators/Headers/BokehBlur.h"
 #include "Rendering/PostFX/Headers/ViewEffects.h"
 #include "Scenes/Headers/SceneState.h"
+#include "../../../Assets/Shaders/glsl/common/bokehLens.cmn"
 
 namespace Divide
 {
@@ -14,6 +17,13 @@ namespace Divide
         [[nodiscard]] FColour3 Faded( const FColour3& pixel, const ScreenFade& fade )
         {
             return pixel * (1.f - fade._strength) + fade._colour * fade._strength;
+        }
+
+        [[nodiscard]] F32 LensRadius( const F32 focalLengthMM, const F32 aperture, const F32 depth, const F32 focus )
+        {
+            using std::abs, std::max;
+            const BokehLens lens = LensFrom( focalLengthMM, aperture );
+            return BOKEH_LENS_RADIUS( lens._blur, lens._focalLength, depth, focus );
         }
     }
 
@@ -109,6 +119,76 @@ namespace Divide
         REQUIRE( ended._focus.has_value() );
         CHECK( ended._focus->_focalDepth == 40.f );
         CHECK( ended._depthOfField == 0.5f );
+    }
+
+    TEST_CASE( "The look of a blur comes from whoever sets the focus", "[post-fx][view-effects][bokeh]" )
+    {
+        constexpr DepthOfFieldBlur round{ ._type = DepthOfFieldBlurType::BOKEH };
+        constexpr DepthOfFieldBlur bladed{ ._blades = 6u, ._type = DepthOfFieldBlurType::BOKEH };
+
+        ViewEffects view{};
+        view._depthOfField = ViewDepthOfField{ ._blur = bladed };
+        CHECK( ResolveViewEffects( {}, {}, view )._blur == bladed );
+        CHECK( ResolveViewEffects( {}, { ._blur = round, ._lens = float2{ 5.f, 2.8f } }, view )._blur == round );
+
+        // Unset leaves the choice to the shared settings
+        CHECK_FALSE( ResolveViewEffects( {}, { ._lens = float2{ 5.f, 2.8f } }, view )._blur.has_value() );
+        CHECK_FALSE( ResolveViewEffects( { ._depthOfField = true }, {}, {} )._blur.has_value() );
+    }
+
+    TEST_CASE( "Blur types keep their names and unknown names are standard", "[post-fx][bokeh]" )
+    {
+        for ( U8 i = 0u; i < to_base( DepthOfFieldBlurType::COUNT ); ++i )
+        {
+            const auto type = static_cast<DepthOfFieldBlurType>( i );
+            CHECK( TypeUtil::StringToDepthOfFieldBlurType( TypeUtil::DepthOfFieldBlurTypeToString( type ) ) == type );
+        }
+        CHECK( TypeUtil::StringToDepthOfFieldBlurType( "" ) == DepthOfFieldBlurType::STANDARD );
+        CHECK( TypeUtil::StringToDepthOfFieldBlurType( "ROUND" ) == DepthOfFieldBlurType::STANDARD );
+    }
+
+    TEST_CASE( "A bokeh disc covers a bounded number of texels at every resolution", "[post-fx][bokeh]" )
+    {
+        CHECK( BokehTexelSize( 0.f ) == 2u );
+        for ( const F32 viewHeight : { 360.f, 720.f, 1080.f, 1440.f, 2160.f, 4320.f } )
+        {
+            CAPTURE( viewHeight );
+            const F32 radius = ViewDepthOfField::MAX_RADIUS * viewHeight;
+            CHECK( radius / BokehTexelSize( radius ) <= 8.f );
+        }
+    }
+
+    TEST_CASE( "Bokeh follows the lens equation", "[post-fx][bokeh]" )
+    {
+        // 50 mm at f/2, focused at 5.05 m: a far point covers 50 * 50 / (2 * 5000) = 0.25 mm of a 24 mm high image
+        CHECK( LensRadius( 50.f, 2.f, 1e6f, 5.05f ) == Catch::Approx( 0.25f * 0.5f / 24.f ) );
+        CHECK( LensRadius( 50.f, 4.f, 20.f, 5.f ) == Catch::Approx( LensRadius( 50.f, 2.f, 20.f, 5.f ) * 0.5f ) );
+        // A close shot: 50 * 50 / 8 * 10 / (110 * 50) = 0.568 mm
+        CHECK( LensRadius( 50.f, 8.f, 0.11f, 0.1f ) * 1080.f == Catch::Approx( 12.784f ).epsilon( 0.001f ) );
+        CHECK( LensRadius( 50.f, 8.f, 0.1f, 0.1f ) == 0.f );
+        CHECK( LensRadius( 0.f, 8.f, 10.f, 1.f ) == 0.f );
+        for ( const F32 focus : { 0.f, 0.02f, 0.05f } )
+        {
+            CAPTURE( focus );
+            CHECK( std::isfinite( LensRadius( 50.f, 1.4f, 10.f, focus ) ) );
+            CHECK( LensRadius( 50.f, 1.4f, 10.f, focus ) >= LensRadius( 50.f, 1.4f, 10.f, 0.06f ) );
+        }
+        // The largest depth that the linear depth pass writes
+        CHECK( LensRadius( 50.f, 2.f, 65504.f, 65504.f ) == 0.f );
+        CHECK( LensRadius( 50.f, 2.f, 10.f, 65504.f ) == Catch::Approx( 0.125f * 0.5f / 24.f ).epsilon( 0.001f ) );
+        CHECK( FocalLengthMM( Angle::DEGREES_F{ 90.f } ) == Catch::Approx( 12.f ) );
+        CHECK( FocalLengthMM( Angle::DEGREES_F{ 20.f } ) > FocalLengthMM( Angle::DEGREES_F{ 60.f } ) );
+    }
+
+    TEST_CASE( "An aperture that is not a known stop is the widest one", "[post-fx][camera]" )
+    {
+        CHECK( TypeUtil::StringToAperture( "f/8" ) == 8.f );
+        CHECK( TypeUtil::StringToAperture( "f/32" ) == 32.f );
+        for ( const char* name : { "f/3", "NONE", "" } )
+        {
+            CAPTURE( name );
+            CHECK( TypeUtil::StringToAperture( name ) == 1.4f );
+        }
     }
 
     TEST_CASE( "A window fade covers a view's own fade", "[post-fx][view-effects]" )

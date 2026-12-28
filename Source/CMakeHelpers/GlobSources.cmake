@@ -892,6 +892,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Lighting/ShadowMapping/Headers/SingleShadowMapGenerator.h
                               Rendering/Lighting/ShadowMapping/Headers/WorldAOGenerator.h
                               Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/BokehBlur.h
                               Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h
@@ -904,6 +905,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
                               Rendering/PostFX/Headers/PreRenderOperator.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
+                              Rendering/PostFX/Headers/DepthOfFieldBlur.h
                               Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
@@ -933,8 +935,10 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
                       Rendering/PostFX/ToneMapSettings.cpp
+                      Rendering/PostFX/DepthOfFieldBlur.cpp
                       Rendering/PostFX/ViewEffects.cpp
                       Rendering/PostFX/CustomOperators/BloomPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/BokehBlur.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/MotionBlurPreRenderOperator.cpp
