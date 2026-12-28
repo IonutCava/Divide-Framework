@@ -39,6 +39,7 @@ namespace Divide
 constexpr U32 TICKS_PER_SECOND = Config::TARGET_FRAME_RATE / Config::TICK_DIVISOR;
 constexpr U64 FIXED_UPDATE_RATE_US = Time::SecondsToMicroseconds<U64>( 1 ) / TICKS_PER_SECOND;
 constexpr U64 MAX_FRAME_TIME_US = Time::MillisecondsToMicroseconds<U64>( 250 );
+constexpr U8 MAX_TICKS_PER_FRAME = 6u; // Real time down to 10 fps at 60 Hz; below that the simulation slows down
 constexpr F32 MAX_TICK_RATE_CHANGE = 0.05f; // Either side of 1
 
 struct LoopTimingData
@@ -67,6 +68,9 @@ struct LoopTimingData
     [[nodiscard]] F32 alpha() const noexcept;
 
     void update( U64 elapsedTimeUSApp, U64 fixedGameTickDurationUS ) noexcept;
+
+    /// Counts a tick that ran. False once the frame has had MAX_TICKS_PER_FRAME, which leaves at most one tick for the next frame
+    [[nodiscard]] bool finishTick() noexcept;
 
     /// How long a loop that draws nothing can sleep without delaying a tick. `elapsedUS` is the time since this frame's update().
     /// Never longer than a frame at TARGET_FRAME_RATE, because the network is served once per loop
