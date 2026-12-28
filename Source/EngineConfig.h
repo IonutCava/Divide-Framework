@@ -395,6 +395,12 @@ namespace Animation
     constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
 } // namespace Animation
 
+namespace Blur
+{
+    /// GFXDevice::blurTarget reaches at most this many texels to each side of a pixel, whatever the content asks for
+    constexpr I32 MAX_KERNEL_SIZE = 32;
+} // namespace Blur
+
 namespace Water
 {
     /// Upper bound of the editor slider for the exponent of the water's sun highlight
