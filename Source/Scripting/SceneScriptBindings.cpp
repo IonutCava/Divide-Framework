@@ -72,6 +72,7 @@ namespace
         "fadeToBlack",
         "fadeFromBlack",
         "setPlayerDepthOfField",
+        "setPlayerBokeh",
         "setPlayerMotionBlur",
         "setPlayerNoise",
         "setPlayerVignette",
@@ -135,6 +136,29 @@ bool SceneScriptBindings::registerWith( Script& script )
                 ._farRadius  = farSide.z
             };
         } );
+    } ) && ret;
+    ret = script.registerFunction( "setPlayerBokeh", [this, &script]( const I32 player, const F32 highlights, const F32 rim, const F32 catEye, const I32 blades )
+    {
+        for ( const F32 value : { highlights, rim, catEye } )
+        {
+            CheckFinite( value );
+        }
+        const ViewEffects* effects = playerEffects( script, player );
+        if ( effects == nullptr || !effects->_depthOfField || effects->_depthOfField != _writtenEffects[to_size( player )]._depthOfField )
+        {
+            return false;
+        }
+
+        ViewDepthOfField depthOfField = *effects->_depthOfField;
+        depthOfField._blur = DepthOfFieldBlur
+        {
+            ._highlights = highlights,
+            ._rim        = rim,
+            ._catEye     = catEye,
+            ._blades     = to_U8( std::clamp( blades, 0, to_I32( DepthOfFieldBlur::MAX_BLADES ) ) ),
+            ._type       = DepthOfFieldBlurType::BOKEH
+        };
+        return changePlayerEffects( script, player, [&depthOfField]( ViewEffects& effects ) { effects._depthOfField = depthOfField; } );
     } ) && ret;
     ret = script.registerFunction( "setPlayerMotionBlur", [this, &script]( const I32 player, const F32 strength )
     {

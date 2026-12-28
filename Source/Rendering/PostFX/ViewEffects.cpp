@@ -53,11 +53,13 @@ namespace Divide
         if ( camera._lens )
         {
             ret._lens         = camera._lens;
+            ret._blur         = camera._blur;
             ret._depthOfField = 1.f;
         }
         else if ( view._depthOfField )
         {
             ret._focus        = view._depthOfField;
+            ret._blur         = view._depthOfField->_blur;
             ret._depthOfField = Strength( view._depthOfField->_strength );
         }
         else

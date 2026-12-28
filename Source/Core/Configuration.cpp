@@ -196,6 +196,11 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.dof.vignetting);
     GET_PARAM(rendering.postFX.dof.debugFocus);
     GET_PARAM(rendering.postFX.dof.manualdof);
+    GET_PARAM(rendering.postFX.dof.blurType);
+    GET_PARAM(rendering.postFX.dof.highlights);
+    GET_PARAM(rendering.postFX.dof.discRim);
+    GET_PARAM(rendering.postFX.dof.catEye);
+    GET_PARAM(rendering.postFX.dof.blades);
     GET_PARAM(rendering.postFX.ssr.enabled);
     GET_PARAM(rendering.postFX.ssr.maxDistance);
     GET_PARAM(rendering.postFX.ssr.jitterAmount);
@@ -404,6 +409,11 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.dof.vignetting);
     PUT_PARAM(rendering.postFX.dof.debugFocus);
     PUT_PARAM(rendering.postFX.dof.manualdof);
+    PUT_PARAM(rendering.postFX.dof.blurType);
+    PUT_PARAM(rendering.postFX.dof.highlights);
+    PUT_PARAM(rendering.postFX.dof.discRim);
+    PUT_PARAM(rendering.postFX.dof.catEye);
+    PUT_PARAM(rendering.postFX.dof.blades);
     PUT_PARAM(rendering.postFX.ssr.enabled);
     PUT_PARAM(rendering.postFX.ssr.maxDistance);
     PUT_PARAM(rendering.postFX.ssr.jitterAmount);
