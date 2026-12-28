@@ -458,6 +458,10 @@ namespace Divide
 
         // Before the hook, which may start its own fade
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        {
+            state()->playerState( i ).viewEffects( {} );
+        }
 
         _physicsPlayTools->onSimulationReset();
         _sceneGraph->restoreSimulationNodes();
@@ -1988,15 +1992,6 @@ namespace Divide
             {
                 editor.nodePreviewCamera()->updateLookAt();
             }
-        }
-
-        if ( state()->playerState().cameraUnderwater() )
-        {
-            _context.gfx().getRenderer().postFX().pushFilter( FilterType::FILTER_UNDERWATER );
-        }
-        else
-        {
-            _context.gfx().getRenderer().postFX().popFilter( FilterType::FILTER_UNDERWATER );
         }
     }
 
