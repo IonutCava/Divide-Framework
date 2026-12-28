@@ -95,26 +95,7 @@ namespace Divide
         _shaderConstants.data[0]._vec[1].z = 0.f;
         _shaderConstants.data[0]._vec[1].w = 0.f;
 
-        std::array<float2*, 12> blurSizeConstants = {
-                &_shaderConstants.data[0]._vec[2].xy,
-                &_shaderConstants.data[0]._vec[2].zw,
-                &_shaderConstants.data[0]._vec[3].xy,
-                &_shaderConstants.data[0]._vec[3].zw,
-                &_shaderConstants.data[1]._vec[0].xy,
-                &_shaderConstants.data[1]._vec[0].zw,
-                &_shaderConstants.data[1]._vec[1].xy,
-                &_shaderConstants.data[1]._vec[1].zw,
-                &_shaderConstants.data[1]._vec[2].xy,
-                &_shaderConstants.data[1]._vec[2].zw,
-                &_shaderConstants.data[1]._vec[3].xy,
-                &_shaderConstants.data[1]._vec[3].zw
-        };
-
-        blurSizeConstants[0]->set( 1.f / g_shadowSettings.csm.shadowMapResolution );
-        for ( size_t i = 1u; i < blurSizeConstants.size(); ++i )
-        {
-            blurSizeConstants[i]->set((*blurSizeConstants[i - 1]) * 0.5f);
-        }
+        updateBlurOffsets( rt->getWidth() );
 
         SamplerDescriptor sampler{};
         sampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
@@ -185,6 +166,40 @@ namespace Divide
         }
 
         WAIT_FOR_CONDITION( _blurPipelineAO != nullptr );
+    }
+
+    void CascadedShadowMapsGenerator::updateBlurOffsets( const U16 resolution ) noexcept
+    {
+        std::array<float2*, 12> blurSizeConstants = {
+                &_shaderConstants.data[0]._vec[2].xy,
+                &_shaderConstants.data[0]._vec[2].zw,
+                &_shaderConstants.data[0]._vec[3].xy,
+                &_shaderConstants.data[0]._vec[3].zw,
+                &_shaderConstants.data[1]._vec[0].xy,
+                &_shaderConstants.data[1]._vec[0].zw,
+                &_shaderConstants.data[1]._vec[1].xy,
+                &_shaderConstants.data[1]._vec[1].zw,
+                &_shaderConstants.data[1]._vec[2].xy,
+                &_shaderConstants.data[1]._vec[2].zw,
+                &_shaderConstants.data[1]._vec[3].xy,
+                &_shaderConstants.data[1]._vec[3].zw
+        };
+
+        blurSizeConstants[0]->set( 1.f / resolution );
+        for ( size_t i = 1u; i < blurSizeConstants.size(); ++i )
+        {
+            blurSizeConstants[i]->set((*blurSizeConstants[i - 1]) * 0.5f);
+        }
+    }
+
+    bool CascadedShadowMapsGenerator::updateLayout( const CSMSlotLayout& layout )
+    {
+        const bool drawUsable = _drawBufferDepth._rt->resizeLayers( layout._resolution, layout._resolution, 1u );
+        const bool blurUsable = _blurBuffer._rt->resizeLayers( layout._resolution, layout._resolution, layout._cascadesPerSlot );
+        updateBlurOffsets( layout._resolution );
+        // Every slot's layers moved or were cleared.
+        _staticLayers = {};
+        return drawUsable && blurUsable;
     }
 
     CascadedShadowMapsGenerator::~CascadedShadowMapsGenerator()
@@ -273,7 +288,7 @@ namespace Divide
             const ShadowCasterBounds& previous = light.cascadeBoundsFeedback()[cascadeIterator];
             const bool fit = cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] && previous._valid;
             const float3 lightPosition = ShadowMap::FitCascadeCamera( *lightCam, sliceSphere, light.directionCache(),
-                light.csmNearClipOffset(), g_shadowSettings.csm.shadowMapResolution, fit ? &previous._bounds : nullptr,
+                light.csmNearClipOffset(), ShadowMap::CSMLayout()._resolution, fit ? &previous._bounds : nullptr,
                 light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M, &light.cascadeGrid( refreshPlan._player, cascadeIterator ) );
 
             light.setShadowLightPos( cascadeIterator, lightPosition );
@@ -313,7 +328,7 @@ namespace Divide
         params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
         const U16 layerOffset = dirLight.getShadowArrayOffset();
-        const U16 layerCount  = ShadowMap::CSMLayerCount( ShadowMap::CSMCascadesPerLight() );
+        const U16 layerCount  = ShadowMap::CSMLayout().layerCount();
         if ( !DIVIDE_ASSERT( to_size( layerOffset ) + numSplits <= layerCount, "CSM shadow cache layers out of range" ) )
         {
             return 0u;

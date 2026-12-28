@@ -453,6 +453,56 @@ namespace Divide
         return std::clamp( splitCount, U8{ 1u }, maxCascades );
     }
 
+    /// The size of a shadow map whose setting may hold any value: a power of two that every device supports
+    [[nodiscard]] constexpr U16 ShadowMapResolution( const U32 configured ) noexcept
+    {
+        return static_cast<U16>( nextPOW2( std::clamp( configured,
+                                                       Config::Lighting::MIN_SHADOW_MAP_RESOLUTION,
+                                                       Config::Lighting::MAX_SHADOW_MAP_RESOLUTION ) ) );
+    }
+
+    /// How the cascaded shadow maps are split between the directional lights and local players (decision 0053).
+    struct CSMSlotLayout
+    {
+        U16 _resolution = 0u;
+        U8 _slotCount = 0u;
+        U8 _cascadesPerSlot = 0u;
+
+        [[nodiscard]] constexpr U16 layerCount() const noexcept
+        {
+            return static_cast<U16>( _slotCount * _cascadesPerSlot );
+        }
+
+        [[nodiscard]] constexpr bool operator==( const CSMSlotLayout& ) const noexcept = default;
+    };
+
+    /// Slots start at minSlots and double until every light and player pair has one. Each doubling halves the cascade
+    /// resolution, down to minResolution, so the maps never grow past the minSlots layout until the floor is reached.
+    [[nodiscard]] constexpr CSMSlotLayout ComputeCSMSlotLayout( const U8 directionalLights,
+                                                                const U8 localPlayers,
+                                                                const U8 cascadesPerSlot,
+                                                                const U16 configuredResolution,
+                                                                const U8 minSlots,
+                                                                const U16 minResolution ) noexcept
+    {
+        const U32 pairs = U32{ std::max( directionalLights, U8{ 1u } ) } * std::max( localPlayers, U8{ 1u } );
+        const U32 floor = std::min( configuredResolution, minResolution );
+        U32 slots = std::max( minSlots, U8{ 1u } );
+        U32 resolution = configuredResolution;
+        while ( slots < pairs )
+        {
+            slots *= 2u;
+            resolution = std::max( resolution / 2u, floor );
+        }
+        return { static_cast<U16>( resolution ), static_cast<U8>( slots ), cascadesPerSlot };
+    }
+
+    /// Owner of a slot's shadow layers: one light seen by one local player. Other light types use view 0.
+    [[nodiscard]] constexpr I64 ShadowLayerOwner( const I64 lightGUID, const U8 view, const U8 viewCount ) noexcept
+    {
+        return lightGUID * viewCount + view;
+    }
+
     template<typename Bounds>
     [[nodiscard]] bool ShadowVolumeAffectsLight(const bool directional, const Bounds& volume,
                                                  const Bounds& lightBounds) noexcept
@@ -502,6 +552,16 @@ namespace Divide
                 layer._lightGUID = -1;
                 layer._contentLayers = 0u;
             }
+        }
+    }
+
+    /// Releases what a light holds for `firstView` and every later one
+    template<typename Layers, typename Lifetime>
+    void ReleaseShadowViews( Layers& layers, const I64 lightGUID, const U8 firstView, const U8 viewCount, const Lifetime expired ) noexcept
+    {
+        for ( U8 view = firstView; view < viewCount; ++view )
+        {
+            ReleaseShadowLayers( layers, ShadowLayerOwner( lightGUID, view, Config::MAX_LOCAL_PLAYER_COUNT ), expired );
         }
     }
 

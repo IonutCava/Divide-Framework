@@ -1306,6 +1306,7 @@ namespace Divide
         if ( !state )
         {
             stopCameraDrag();
+            _cameraDragButtons = 0u;
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
             _context.kernel().applyMainWindowChrome( false );
@@ -1316,7 +1317,7 @@ namespace Divide
             {
                 if ( imguiContext != nullptr )
                 {
-                    imguiContext->IO.ClearInputKeys();
+                    ClearImGuiInput( imguiContext->IO );
                     // The text field that had focus is gone: don't let the reopened editor's first update act on it
                     imguiContext->WantTextInputNextFrame = -1;
                 }
@@ -2553,24 +2554,7 @@ namespace Divide
     {
         for ( ImGuiContext* ctx : _imguiContexts )
         {
-            ImGuiIO& io = ctx->IO;
-            if ( key == Input::KeyCode::KC_LCONTROL || key == Input::KeyCode::KC_RCONTROL )
-            {
-                io.AddKeyEvent( ImGuiMod_Ctrl, false );
-            }
-            if ( key == Input::KeyCode::KC_LSHIFT || key == Input::KeyCode::KC_RSHIFT )
-            {
-                io.AddKeyEvent( ImGuiMod_Shift, false );
-            }
-            if ( key == Input::KeyCode::KC_LMENU || key == Input::KeyCode::KC_RMENU )
-            {
-                io.AddKeyEvent( ImGuiMod_Alt, false );
-            }
-            if ( key == Input::KeyCode::KC_LWIN || key == Input::KeyCode::KC_RWIN )
-            {
-                io.AddKeyEvent( ImGuiMod_Super, false );
-            }
-            io.AddKeyEvent( DivideKeyToImGuiKey( key ), false );
+            AddImGuiKeyEvent( ctx->IO, key, false, _keyRouting );
         }
     }
 
@@ -2626,10 +2610,13 @@ namespace Divide
         // so menu-bar and dialog controls stay keyboard accessible without the gizmo or undo stealing game keys.
         const bool editing = simulationPaused();
 
-        const bool gizmoConsumed = editing && (isPressed ? _gizmo->onKeyDown(argInOut) : _gizmo->onKeyUp(argInOut));
-        if (gizmoConsumed)
+        if ( !isPressed )
         {
-            return routeKey(true);
+            _gizmo->onKeyUp( argInOut, _keyRouting );
+        }
+        else if ( editing )
+        {
+            _gizmo->onKeyDown( argInOut, _keyRouting );
         }
 
         ImGuiIO& io = _imguiContexts[to_base(ImGuiContextType::Editor)]->IO;
@@ -2639,25 +2626,8 @@ namespace Divide
             ret = onMenuKey( argInOut ) || ( !io.WantTextInput && onToolKey( argInOut ) );
         }
 
-        if ( argInOut._key == Input::KeyCode::KC_LCONTROL || argInOut._key == Input::KeyCode::KC_RCONTROL )
-        {
-            io.AddKeyEvent( ImGuiMod_Ctrl, isPressed);
-        }
-        if ( argInOut._key == Input::KeyCode::KC_LSHIFT || argInOut._key == Input::KeyCode::KC_RSHIFT )
-        {
-            io.AddKeyEvent( ImGuiMod_Shift, isPressed);
-        }
-        if ( argInOut._key == Input::KeyCode::KC_LMENU || argInOut._key == Input::KeyCode::KC_RMENU )
-        {
-            io.AddKeyEvent( ImGuiMod_Alt, isPressed);
-        }
-        if ( argInOut._key == Input::KeyCode::KC_LWIN || argInOut._key == Input::KeyCode::KC_RWIN )
-        {
-            io.AddKeyEvent( ImGuiMod_Super, isPressed);
-        }
-        const ImGuiKey imguiKey = DivideKeyToImGuiKey( argInOut._key );
-        io.AddKeyEvent( imguiKey, isPressed);
-        io.SetKeyEventNativeData( imguiKey, argInOut._sdlKey, argInOut._sdlScancode, argInOut._sdlScancode);
+        AddImGuiKeyEvent( io, argInOut._key, isPressed, _keyRouting );
+        io.SetKeyEventNativeData( DivideKeyToImGuiKey( argInOut._key ), argInOut._sdlKey, argInOut._sdlScancode, argInOut._sdlScancode);
         if ( isPressed )
         {
             _keyRouting.markForwarded( keyIndex );
@@ -2692,6 +2662,40 @@ namespace Divide
                                                              Rect<F32>( 0.f, 0.f, gizmoSize.x, gizmoSize.y ) );
             _windowFocusState._scaledMousePos = ImVec2( scaledMousePos.x, scaledMousePos.y );
         }
+    }
+
+    void Editor::sendMousePosition( const ImVec2 mousePos )
+    {
+        updateFocusState( mousePos );
+
+        { // Update Editor State
+            ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Editor )];
+            if ( !ctx->IO.WantSetMousePos )
+            {
+                ctx->IO.AddMousePosEvent( _windowFocusState._globalMousePos.x,
+                                          _windowFocusState._globalMousePos.y );
+            }
+        }
+        { // Update Gizmo State
+            ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
+            if ( !ctx->IO.WantSetMousePos )
+            {
+                ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x,
+                                          _windowFocusState._scaledMousePos.y );
+            }
+        }
+    }
+
+    void Editor::restoreMousePosition()
+    {
+        if ( ImGui::IsMousePosValid( &_imguiContexts[to_base( ImGuiContextType::Editor )]->IO.MousePos ) )
+        {
+            return;
+        }
+
+        float2 mousePos{};
+        WindowManager::GetMouseState( mousePos, true );
+        sendMousePosition( ImVec2( mousePos.x, mousePos.y ) );
     }
 
     void Editor::remapAbsolutePosition(Input::MouseEvent& eventInOut) const noexcept
@@ -2816,27 +2820,12 @@ namespace Divide
                 tempCoords = { posGlobal.x, posGlobal.y };
             }
 
-            updateFocusState( tempCoords );
-
-            { // Update Editor State
-                ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Editor )];
-                if ( !ctx->IO.WantSetMousePos )
-                {
-                    ctx->IO.AddMousePosEvent( _windowFocusState._globalMousePos.x,
-                                              _windowFocusState._globalMousePos.y );
-                }
-            }
-            { // Update Gizmo State
-                ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
-                if ( !ctx->IO.WantSetMousePos )
-                {
-                    ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x,
-                                              _windowFocusState._scaledMousePos.y );
-                }
-            }
+            sendMousePosition( tempCoords );
         }
         else
         {
+            restoreMousePosition();
+
             const I32 HTicks = argInOut.state().Wheel.xTicks;
             const I32 VTicks = argInOut.state().Wheel.yTicks;
 
@@ -2864,25 +2853,43 @@ namespace Divide
     bool Editor::onMouseButtonInternal( Input::MouseButtonEvent& argInOut)
     {
         const bool isPressed = argInOut.pressedState() == Input::InputState::PRESSED;
-        if ( isPressed ? beginCameraDrag( argInOut ) : endCameraDrag( argInOut ) )
+        const U32 button = toBit( to_U32( argInOut.button() ) );
+        const bool cameraDrag = isPressed ? beginCameraDrag( argInOut )
+                                          : ( endCameraDrag( argInOut ) || ( _cameraDragButtons & button ) != 0u );
+        _cameraDragButtons = isPressed && cameraDrag ? ( _cameraDragButtons | button )
+                                                     : ( _cameraDragButtons & ~button );
+        if ( cameraDrag )
         {
             return true;
         }
 
+        const auto forwardToUI = [this, &argInOut, isPressed]()
+        {
+            const auto it = std::ranges::find( g_editorButtons, argInOut.button() );
+            if ( it == std::end( g_editorButtons ) )
+            {
+                return;
+            }
+            const I32 uiButton = to_I32( std::distance( std::begin( g_editorButtons ), it ) );
+            for ( ImGuiContext* ctx : _imguiContexts )
+            {
+                ctx->IO.AddMouseButtonEvent( uiButton, isPressed );
+            }
+        };
+
         if ( WindowManager::IsRelativeMouseMode(_mainWindow) )
         {
-            // Camera look can start during a gizmo drag. The scene owns the mouse then, but the drag still has to end
-            if ( argInOut.button() == Input::MouseButton::MB_Left && argInOut.pressedState() == Input::InputState::RELEASED )
+            // The scene owns the mouse now, but the UI and the gizmo may have seen the press
+            if ( !isPressed )
             {
-                for ( ImGuiContext* ctx : _imguiContexts )
-                {
-                    ctx->IO.AddMouseButtonEvent( ImGuiMouseButton_Left, false );
-                }
+                forwardToUI();
                 const bool dragFinished = _gizmo->onMouseButtonReleased( argInOut );
                 DIVIDE_UNUSED( dragFinished );
             }
             return false;
         }
+
+        restoreMousePosition();
 
         if ( !isPressed )
         {
@@ -2898,17 +2905,7 @@ namespace Divide
             }
         }
 
-        for ( ImGuiContext* ctx : _imguiContexts )
-        {
-            for ( size_t i = 0; i < g_editorButtons.size(); ++i )
-            {
-                if (argInOut.button() == g_editorButtons[i] )
-                {
-                    ctx->IO.AddMouseButtonEvent( to_I32( i ), isPressed);
-                    break;
-                }
-            }
-        }
+        forwardToUI();
 
         if (isPressed )
         {

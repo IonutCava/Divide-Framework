@@ -759,6 +759,14 @@ namespace Lighting {
     /// Used for CSM or PSSM to determine the maximum number of frustum splits
     constexpr U8 MAX_CSM_SPLITS_PER_LIGHT = 4u;
 
+    /// Fewest directional shadow slots the cascaded shadow maps hold, as a power of two. A slot is one shadow-casting
+    /// directional light seen by one local player and holds one layer per cascade (decision 0053).
+    constexpr U8 MIN_CSM_SLOTS = 2u;
+    /// Smallest cascade resolution that halving for extra slots reaches. A lower configured resolution is kept as is.
+    constexpr U16 MIN_CSM_SLOT_RESOLUTION = 512u;
+    constexpr U32 MIN_SHADOW_MAP_RESOLUTION = 16u;
+    constexpr U32 MAX_SHADOW_MAP_RESOLUTION = 4096u;
+
     /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
     constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
 
@@ -874,6 +882,10 @@ namespace Networking {
     constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
     /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
     constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
+    /// Packed size of a message that a channel keeps until the peer confirms it
+    constexpr size_t MAX_RELIABLE_MESSAGE_BYTES = 256u;
+    /// Reliable messages a channel keeps in each direction. A power of two
+    constexpr size_t MAX_RELIABLE_MESSAGES = 128u;
 } // namespace Networking
 
 namespace Scripting {

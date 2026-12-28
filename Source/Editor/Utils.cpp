@@ -109,6 +109,46 @@ namespace ImGui
 
 namespace Divide
 {
+    namespace
+    {
+        struct ModifierKeys
+        {
+            Input::KeyCode _left;
+            Input::KeyCode _right;
+            ImGuiKey       _combined;
+        };
+
+        constexpr std::array MODIFIER_KEYS
+        {
+            ModifierKeys{ Input::KeyCode::KC_LCONTROL, Input::KeyCode::KC_RCONTROL, ImGuiMod_Ctrl },
+            ModifierKeys{ Input::KeyCode::KC_LSHIFT,   Input::KeyCode::KC_RSHIFT,   ImGuiMod_Shift },
+            ModifierKeys{ Input::KeyCode::KC_LMENU,    Input::KeyCode::KC_RMENU,    ImGuiMod_Alt },
+            ModifierKeys{ Input::KeyCode::KC_LWIN,     Input::KeyCode::KC_RWIN,     ImGuiMod_Super }
+        };
+    }
+
+    void AddImGuiKeyEvent( ImGuiIO& io, const Input::KeyCode key, const bool pressed, const KeyRouting& routing )
+    {
+        for ( const ModifierKeys& modifier : MODIFIER_KEYS )
+        {
+            if ( key == modifier._left || key == modifier._right )
+            {
+                const Input::KeyCode otherSide = key == modifier._left ? modifier._right : modifier._left;
+                io.AddKeyEvent( modifier._combined, pressed || routing.forwardedPress( to_U8( otherSide ) ) );
+                break;
+            }
+        }
+        io.AddKeyEvent( DivideKeyToImGuiKey( key ), pressed );
+    }
+
+    void ClearImGuiInput( ImGuiIO& io )
+    {
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+        // macOS: a Ctrl + left click that ImGui turned into a right click waits for its release
+        io.MouseCtrlLeftAsRightClick = false;
+    }
 
     ImGuiKey DivideKeyToImGuiKey( const Input::KeyCode key ) noexcept
     {
