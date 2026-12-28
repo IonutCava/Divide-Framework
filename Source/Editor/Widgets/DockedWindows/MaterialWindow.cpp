@@ -688,7 +688,7 @@ namespace Divide
         Tooltip( _copied == nullptr ? "Copy a material first" : "Give the copied settings and textures to this material" );
 
         SameLineIfRoom( buttonWidth( APPLY ) );
-        ImGui::BeginDisabled( _locked || material.unique() );
+        ImGui::BeginDisabled( _locked );
         if ( ImGui::Button( APPLY ) )
         {
             _recipients = sharingOwners();
@@ -703,7 +703,7 @@ namespace Divide
             ImGui::OpenPopup( "##apply" );
         }
         ImGui::EndDisabled();
-        Tooltip( material.unique() ? "This material is unique" : "Give settings of this material to the objects that started with the same one" );
+        Tooltip( "Give settings of this material to the objects that started with the same one" );
 
         SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
         const bool isSaved = !material.ignoreXMLData();
@@ -823,6 +823,8 @@ namespace Divide
         ImGui::BeginDisabled( _locked || _chosen == 0u );
         if ( ImGui::Button( "Apply" ) )
         {
+            // An undo may have made one of them unique since the popup opened
+            erase_if( _recipients, [owners = sharingOwners()]( const I64 nodeGUID ) { return std::ranges::find( owners, nodeGUID ) == owners.end(); } );
             applyLook( "Apply to all", std::make_shared<const MaterialAppearance>( material ), _chosen, _recipients );
             ImGui::CloseCurrentPopup();
         }

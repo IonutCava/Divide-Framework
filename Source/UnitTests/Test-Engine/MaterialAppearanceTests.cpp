@@ -92,6 +92,10 @@ namespace Divide
         look.applyTo( target );
         CHECK( look.changedSettings( target ) == 0u );
         CHECK( SavedMaterial( target ).toString( XML::Indent::FOUR_SPACES ) == savedSource.toString( XML::Indent::FOUR_SPACES ) );
+
+        Material reloaded{ ResourceDescriptor<Material>{ "appearance-reloaded" } };
+        reloaded.loadFromXML( savedSource.root().child( "Material" ) );
+        CHECK( look.changedSettings( reloaded ) == 0u );
     }
 
     TEST_CASE( "Settings that a material works out itself are worked out again after a look is applied", "[materials][material_appearance]" )
@@ -322,10 +326,16 @@ namespace Divide
         reloaded->loadFromXML( savedWithImage.root().child( "Material" ) );
         CHECK( reloaded->getTexture( SLOT ) == image );
 
-        // Stop also takes away an image that was set since
+        // An older file doesn't know an image that the model or the scene's code sets
         reloaded->restoreFromXML( savedNeverSet.root().child( "Material" ) );
-        CHECK( reloaded->getTexture( SLOT ) == INVALID_HANDLE<Texture> );
-        CHECK( SavedMaterial( *reloaded ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
+        CHECK( reloaded->getTexture( SLOT ) == image );
+
+        // Restoring takes away an image that was only chosen since
+        const auto chosen = newMaterial( "images-chosen", false );
+        MaterialAppearance{ *withImage }.applyTo( *chosen );
+        REQUIRE( chosen->getTexture( SLOT ) == image );
+        chosen->restoreFromXML( savedNeverSet.root().child( "Material" ) );
+        CHECK( SavedMaterial( *chosen ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
 
         // A look without the image also empties the slot for good, and undoing the first image leaves no trace
         const auto pasted = newMaterial( "images-pasted", true );

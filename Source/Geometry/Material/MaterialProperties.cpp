@@ -332,6 +332,8 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("ignoreTexDiffuseAlpha").setValue(overrides().ignoreTexDiffuseAlpha());
 
+    node.ensureChild( "albedoAlphaIsOpacity" ).setValue( albedoAlphaIsOpacity() );
+
     node.ensureChild("bumpMethod").setText(TypeUtil::BumpMethodToString(bumpMethod()));
 
     node.ensureChild("parallaxFactor").setValue(parallaxFactor());
@@ -439,6 +441,8 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     }
 
     ignoreTexDiffuseAlpha(node.child("ignoreTexDiffuseAlpha").value<bool>(overrides().ignoreTexDiffuseAlpha()));
+
+    albedoAlphaIsOpacity( node.child( "albedoAlphaIsOpacity" ).value<bool>( albedoAlphaIsOpacity() ) );
 
     bumpMethod(TypeUtil::StringToBumpMethod(node.child("bumpMethod").textOr(TypeUtil::BumpMethodToString(bumpMethod()))));
 

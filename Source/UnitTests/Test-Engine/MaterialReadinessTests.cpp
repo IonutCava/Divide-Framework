@@ -14,6 +14,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/MaterialAppearance.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -1459,6 +1460,8 @@ namespace Divide
         Material* instanceMaterial = Get( instance );
         REQUIRE( instanceMaterial->ignoreXMLData() == !allowXMLOverrides );
         CHECK( instanceMaterial->hasOwnShaders() );
+        CHECK( MaterialAppearance{ *instanceMaterial }.fits( *instanceMaterial ) ); // Objects that started with the same material share its shaders
+        CHECK_FALSE( MaterialAppearance{ *instanceMaterial }.fits( Material{ ResourceDescriptor<Material>{ "other-material" } } ) );
 
         XML::Document overrides;
         const XML::Node overrideMaterial = overrides.root().appendChild( "Material" );
