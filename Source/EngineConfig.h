@@ -765,7 +765,7 @@ namespace Lighting {
     /// Smallest cascade resolution that halving for extra slots reaches. A lower configured resolution is kept as is.
     constexpr U16 MIN_CSM_SLOT_RESOLUTION = 512u;
     constexpr U32 MIN_SHADOW_MAP_RESOLUTION = 16u;
-    constexpr U32 MAX_SHADOW_MAP_RESOLUTION = 8192u;
+    constexpr U32 MAX_SHADOW_MAP_RESOLUTION = 4096u;
 
     /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
     constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
