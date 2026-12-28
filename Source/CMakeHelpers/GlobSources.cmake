@@ -538,6 +538,7 @@ set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
                                Networking/Headers/FileTransfer.h
+                               Networking/Headers/NetLink.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
                                Networking/Headers/WireDelta.h
@@ -549,6 +550,7 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/Client.cpp
                        Networking/Connection.cpp
                        Networking/FileTransfer.cpp
+                       Networking/NetLink.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
                        Networking/WireDelta.cpp
@@ -1094,6 +1096,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NetLinkTests.cpp
                         UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
