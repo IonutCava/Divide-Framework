@@ -14,6 +14,7 @@
 #include "Editor/Headers/ModelSpawnQueue.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
@@ -1160,6 +1161,110 @@ namespace Divide
         io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
         frame();
         CHECK( ImGui::IsMouseClicked( ImGuiMouseButton_Left ) );
+    }
+
+    TEST_CASE( "Dragging a panel border lists the size of every panel it touches", "[editor]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.ConfigFlags  |= ImGuiConfigFlags_DockingEnable;
+        io.DisplaySize  = ImVec2( 1000.f, 600.f );
+
+        ImGuiID top    = 0u;
+        ImGuiID bottom = 0u;
+        ImGuiID right  = 0u;
+        std::string tooltip;
+        const auto frame = [&io, &top, &bottom, &right, &tooltip, context]()
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos( ImVec2( 0.f, 0.f ) );
+            ImGui::SetNextWindowSize( io.DisplaySize );
+            ImGui::Begin( "Host", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBringToFrontOnFocus );
+            const ImGuiID dockspace = ImGui::GetID( "Dockspace" );
+            if ( top == 0u )
+            {
+                ImGui::DockBuilderAddNode( dockspace, ImGuiDockNodeFlags_DockSpace );
+                ImGui::DockBuilderSetNodeSize( dockspace, io.DisplaySize );
+                ImGui::DockBuilderSplitNode( dockspace, ImGuiDir_Left, 0.4f, &top, &right );
+                ImGui::DockBuilderSplitNode( top, ImGuiDir_Down, 0.3f, &bottom, &top );
+                ImGui::DockBuilderDockWindow( "Top", top );
+                ImGui::DockBuilderDockWindow( "Bottom", bottom );
+                ImGui::DockBuilderDockWindow( "Right", right );
+                ImGui::DockBuilderFinish( dockspace );
+            }
+            ImGui::DockSpace( dockspace );
+            for ( const char* name : { "Top", "Bottom", "Right" } )
+            {
+                ImGui::Begin( name );
+                ImGui::End();
+            }
+            ImGui::SetNextWindowPos( ImVec2( 600.f, 200.f ), ImGuiCond_FirstUseEver );
+            ImGui::SetNextWindowSize( ImVec2( 200.f, 150.f ), ImGuiCond_FirstUseEver );
+            ImGui::Begin( "Floating" );
+            ImGui::End();
+
+            ImGui::LogToBuffer();
+            DockedWindow::DrawResizeTooltip();
+            tooltip = context->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::End();
+            ImGui::EndFrame();
+        };
+        const auto drag = [&io, &frame, &tooltip]( const ImVec2 from, const ImVec2 to )
+        {
+            io.AddMouseButtonEvent( ImGuiMouseButton_Left, false );
+            io.AddMousePosEvent( from.x, from.y );
+            frame();
+            frame();
+            CHECK( tooltip.find( " x " ) == std::string::npos );
+            io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+            frame();
+            io.AddMousePosEvent( to.x, to.y );
+            frame();
+            frame();
+            frame();
+        };
+        const auto lists = []( const char* name, const ImVec2 size )
+        {
+            return Catch::Matchers::ContainsSubstring( Util::StringFormat( "{} | {:.0f} x {:.0f}", name, size.x, size.y ).c_str() );
+        };
+        const auto nodeSize = []( const ImGuiID id ) { return ImGui::DockBuilderGetNode( id )->Size; };
+
+        frame();
+        frame();
+        const ImVec2 topSize   = nodeSize( top );
+        const ImRect topBounds = ImGui::DockBuilderGetNode( top )->Rect();
+
+        drag( ImVec2( topBounds.Max.x + 1.f, 100.f ), ImVec2( topBounds.Max.x + 51.f, 100.f ) );
+        CHECK( nodeSize( top ).x == topSize.x + 50.f );
+        CHECK_THAT( tooltip, lists( "Top", nodeSize( top ) ) );
+        CHECK_THAT( tooltip, lists( "Bottom", nodeSize( bottom ) ) );
+        CHECK_THAT( tooltip, lists( "Right", nodeSize( right ) ) );
+
+        drag( ImVec2( 100.f, topBounds.Max.y + 1.f ), ImVec2( 100.f, topBounds.Max.y - 39.f ) );
+        CHECK( nodeSize( top ).y == topSize.y - 40.f );
+        CHECK_THAT( tooltip, lists( "Top", nodeSize( top ) ) );
+        CHECK_THAT( tooltip, lists( "Bottom", nodeSize( bottom ) ) );
+        CHECK( tooltip.find( "Right" ) == std::string::npos );
+
+        drag( ImVec2( 799.f, 275.f ), ImVec2( 829.f, 275.f ) );
+        const ImVec2 floatingSize = ImGui::FindWindowByName( "Floating" )->Size;
+        CHECK( floatingSize.x == 230.f );
+        CHECK_THAT( tooltip, lists( "Floating", floatingSize ) );
+        CHECK( tooltip.find( "Top" ) == std::string::npos );
     }
 
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )

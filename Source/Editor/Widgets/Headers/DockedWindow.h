@@ -82,6 +82,8 @@ class DockedWindow : NonCopyable, NonMovable {
         static void FocusOnFirstDraw(bool& pending) noexcept;
         /// Builds the default layout if there is no saved one, or if reset is set
         static void UpdateLayout(ImGuiID dockspace, ImVec2 size, const DefaultLayoutWindows& windows, bool reset);
+        /// While a panel's border is dragged, lists the size of every panel that border touches
+        static void DrawResizeTooltip();
 
         [[nodiscard]] virtual string name() const { return _descriptor.name; }
 

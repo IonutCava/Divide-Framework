@@ -1766,6 +1766,7 @@ namespace Divide
         }
 
         _optionsWindow->draw( _showOptionsWindow );
+        DockedWindow::DrawResizeTooltip();
         ImGui::End();
 
         return true;
