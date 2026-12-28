@@ -33,6 +33,10 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
             materialCopy._diffuseColour = vec3(1.f);
             materialCopy._emissive = vec3(0.f);
             debugColour = dvd_AmbientColour.rgb * materialCopy._diffuseColour * materialCopy._occlusion;
+#if defined(ENABLE_VERTEX_OCCLUSION)
+            // The ambient term is indirect light, so it takes the same factor getIndirectOcclusion() applies.
+            debugColour *= VAR._vertexOcclusion;
+#endif //ENABLE_VERTEX_OCCLUSION
             debugColour = getLightContribution(materialCopy, normalWV, viewVec, dvd_ReceivesShadows(materialData), positionDx, positionDy, debugColour);
         } break;
         case DEBUG_SPECULAR:

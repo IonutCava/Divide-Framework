@@ -159,6 +159,10 @@ class SceneGraph final : NonCopyable,
         }
     }
 
+    void setNodeDrawsViews(SceneGraphNode* node, bool drawsViews);
+    /// In the order they were listed, which decides who gets a render target. Leaves out nodes the simulation removed
+    void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
+
     size_t getTotalNodeCount() const noexcept;
 
     void onNetworkSend(U32 frameCount);
@@ -226,6 +230,7 @@ class SceneGraph final : NonCopyable,
     void unregisterCollisionNode(I64 guid);
     void unregisterCollisionSubtree(const SceneGraphNode& node);
     void updateCollisionUsageContext(I64 guid, bool isStatic);
+    void updateCollisionListener(I64 guid, bool hasListener);
 
     static void HandleIntersection( const IntersectionRecord& intersection );
 
@@ -248,6 +253,7 @@ class SceneGraph final : NonCopyable,
     IntersectionContainer _intersectionsCache;
     std::array<vector<SceneGraphNode*>, to_base(SceneNodeType::COUNT)> _nodesByType;
     hashMap<I64, SceneGraphNode*> _nodesByGUID;
+    vector<SceneGraphNode*> _nodesDrawingViews; ///< Guarded by _nodesByTypeLock
 
     mutable Mutex _nodeCreateMutex;
     mutable SharedMutex _nodesByTypeLock;
@@ -312,11 +318,12 @@ class SceneGraphSGN
         sceneGraph->onNodeSpatialChange(node, poseInterpolates);
     }
 
+    /// Call it once per drain request, so that a node is queued at most once and never needs a search
     static void onNodeEvent(Divide::SceneGraph* sceneGraph, SceneGraphNode* node)
     {
         LockGuard<Mutex> w_lock(sceneGraph->_nodeEventLock);
-        insert_unique(sceneGraph->_nodeEventQueue, node);
-    } 
+        sceneGraph->_nodeEventQueue.push_back(node);
+    }
     
     static void onNodeParentChange(Divide::SceneGraph* sceneGraph, SceneGraphNode* node)
     {
@@ -367,6 +374,11 @@ class SceneGraphRigidBodyComponent
     static void onNodeCollisionRemoved(Divide::SceneGraph* sceneGraph, const I64 guid)
     {
         sceneGraph->unregisterCollisionNode(guid);
+    }
+
+    static void onNodeCollisionListenerChanged(Divide::SceneGraph* sceneGraph, const I64 guid, const bool hasListener)
+    {
+        sceneGraph->updateCollisionListener(guid, hasListener);
     }
 
     friend class Divide::RigidBodyComponent;

@@ -63,9 +63,10 @@ class DockedWindow : NonCopyable, NonMovable {
             const char* _solution;
             const char* _postFX;
             const char* _properties;
-            const char* _nodePreview;
+            const char* _preview;
             const char* _scene;
             const char* _diagnostics;
+            const char* _dayNight;
             bool _migratePreview = true;
         };
 
@@ -79,7 +80,8 @@ class DockedWindow : NonCopyable, NonMovable {
         void backgroundUpdate();
 
         static void FocusOnFirstDraw(bool& pending) noexcept;
-        static void BuildDefaultLayoutIfNeeded(ImGuiID dockspace, ImVec2 size, const DefaultLayoutWindows& windows);
+        /// Builds the default layout if there is no saved one, or if reset is set
+        static void UpdateLayout(ImGuiID dockspace, ImVec2 size, const DefaultLayoutWindows& windows, bool reset);
 
         [[nodiscard]] virtual string name() const { return _descriptor.name; }
 

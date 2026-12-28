@@ -4,6 +4,8 @@
 #ifndef DVD_SCRIPTING_SCENE_SCRIPT_BINDINGS_H_
 #define DVD_SCRIPTING_SCENE_SCRIPT_BINDINGS_H_
 
+#include "Rendering/PostFX/Headers/ViewEffects.h"
+
 namespace Divide {
 
 class Light;
@@ -33,8 +35,34 @@ class TransformComponent;
 ///   getRectangleRadiance(handle)            -> colour multiplier for an active
 ///                                              rectangular emitter, otherwise zero
 ///   setRectangleRadiance(handle, value)     finite, non-negative, in float range
+///   emitParticleBurst(handle, count)        -> true if queued on an active, enabled particle emitter
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
 ///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
+///   setPlayerDepthOfField(player, strength, focus, near, far)
+///                                              near and far are vectors: start and range in
+///                                              metres, then the largest radius as a share of
+///                                              the view's height; see ViewDepthOfField
+///   setPlayerMotionBlur(player, strength)
+///   setPlayerNoise(player, strength)
+///   setPlayerVignette(player, strength, colour)
+///   setPlayerUnderwater(player, strength)
+///   setPlayerFade(player, strength, colour)  covers that player's view only
+///   clearPlayerEffect(player, name)         name as in the calls above, such as "Noise"
+///   clearPlayerEffects(player)
+///
+/// Player effects replace the shared ones in one local player's view, counted from 0.
+/// Call them when a value changes; there is no need to repeat them. A value lasts until
+/// the script changes or clears it, one of its calls fails, it is reloaded or destroyed,
+/// the simulation is reset, or the player or the scene goes. The effect is then unset
+/// again, and after a reset a script that keeps running has to set it anew. C++ code
+/// writes the same values: the last write wins, and clearing leaves a newer C++ value
+/// alone, so give each value one owner. Strengths are clamped to [0, 1] and colours are linear RGB in
+/// [0, 1]. The calls return false while that player is not in the game and while the
+/// script body runs. Other bad input raises a Luau error, which is logged once.
+///
+/// Bursts take a positive U32 count and return false for invalid numbers, unavailable
+/// emitters and calls during load or reload. Requests combine on the next nonzero
+/// simulation step. Particles beyond the available capacity are dropped.
 ///
 /// Fades take positive finite seconds of simulation time. Inactive scenes, calls
 /// during a project transition and calls while the script body runs (at load or
@@ -48,8 +76,12 @@ class TransformComponent;
 class SceneScriptBindings
 {
 public:
-    /// With no scene graph, findNode finds nothing and every handle is invalid
-    explicit SceneScriptBindings( SceneGraph* sceneGraph );
+    /// Returns nullptr for a player who is not in the game
+    using FindPlayerEffects = DELEGATE<ViewEffects*, PlayerIndex>;
+
+    /// With no scene graph, findNode finds nothing and every handle is invalid. Player effects are those of the graph's
+    /// scene unless `findPlayerEffects` is set.
+    explicit SceneScriptBindings( SceneGraph* sceneGraph, FindPlayerEffects&& findPlayerEffects = {} );
 
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
@@ -78,7 +110,16 @@ public:
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
 
 private:
+    [[nodiscard]] bool emitParticleBurst( const Script& script, D64 handle, D64 count );
     [[nodiscard]] bool fade( const Script& script, bool toBlack, D64 seconds ) const;
+    [[nodiscard]] ViewEffects* findPlayerEffects( PlayerIndex idx ) const;
+    /// nullptr if that player's view cannot change now
+    [[nodiscard]] ViewEffects* playerEffects( const Script& script, I32 player );
+    template<typename Change>
+    [[nodiscard]] bool changePlayerEffects( const Script& script, I32 player, Change&& change );
+    [[nodiscard]] bool clearPlayerEffects( const Script& script, I32 player, std::string_view name );
+    /// Unsets every value the script set, in every view
+    void releasePlayerEffects();
 
     struct NodeEntry
     {
@@ -111,8 +152,12 @@ private:
 
     using InitialWrites = fixed_vector<InitialValues, 32, true>;
     [[nodiscard]] InitialValues& initialValues( I32 handle );
+    /// What the script set last, to tell its values from those of others. A simulation reset, or a player replaced with
+    /// no call in between, keeps the old record, so an equal value from a second owner still ends with the script.
+    std::array<ViewEffects, Config::MAX_LOCAL_PLAYER_COUNT> _writtenEffects;
     InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
+    FindPlayerEffects _findPlayerEffects;
     SceneGraph* _sceneGraph{ nullptr };
 };
 

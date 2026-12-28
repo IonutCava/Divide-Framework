@@ -75,6 +75,9 @@ namespace Divide
         staticShadowsDirty( false );
         dynamicShadowsDirty( false );
         shadowLayersDirty( 0u );
+        pendingShadowCascades( 0u );
+        dynamicShadowLayersDirty( 0u );
+        shadowViewDirty( false );
     }
 
     inline U16 Light::getShadowArrayOffset() const noexcept

@@ -193,7 +193,7 @@ class Material final : public CachedResource {
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
         PROPERTY_RW(F32, occlusionStrength, 1.0f);
         /// Alpha below this is cut away by an alpha-tested material (glTF alphaCutoff)
-        PROPERTY_RW(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
+        PROPERTY_R(F32, alphaCutoff, Config::ALPHA_DISCARD_THRESHOLD);
         /// glTF KHR_materials_transmission factor. Above 0 the material blends: the background shows through, tinted by
         /// the base colour, and the diffuse term fades. There is no refraction (Docs/Decisions/0011-gltf-asset-conventions.md)
         PROPERTY_R(F32, transmission, 0.f);
@@ -277,6 +277,7 @@ class Material final : public CachedResource {
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
         void albedoAlphaIsOpacity(bool state) noexcept;
         void baseColour(const FColour4& colour) noexcept;
+        void alphaCutoff( F32 cutoff ) noexcept;
         void transmission(F32 factor) noexcept;
 
     protected:
@@ -327,6 +328,7 @@ class Material final : public CachedResource {
     [[nodiscard]] U32 update(U64 deltaTimeUS);
 
     void rebuild();
+    /// Drop the computed states so that they follow the material's current properties. Fields set by hand stay.
     void clearRenderStates();
     void updateCullState();
 
@@ -366,7 +368,13 @@ class Material final : public CachedResource {
 
     /// Add the specified renderStateBlock to specific RenderStagePass parameters. Use "COUNT" and/or "g_AllVariantsID" for global options
     /// e.g. a RenderPassType::COUNT will use the block in the specified stage+variant combo but for all of the passes
+    /// Only the fields that differ from the computed state are kept and saved. The material goes on computing the others.
     void setRenderStateBlock(const RenderStateBlock& renderStateBlock, RenderStage stage, RenderPassType pass, RenderStagePass::VariantType variant = RenderStagePass::VariantType::COUNT);
+    /// For undo and redo: a field that does not count as set by hand gets its computed value instead of the one in source
+    void restoreRenderStateField( const RenderStagePass& renderStagePass, const RenderStateBlock& source, U32 field, bool setByHand );
+    /// Mask of the fields that were set by hand, see ChangedFields
+    [[nodiscard]] U32 editedRenderStateFields( const RenderStagePass& renderStagePass ) const noexcept;
+    void applyRenderStateEdits( const RenderStagePass& renderStagePass, RenderStateBlock& blockInOut ) const noexcept;
 
     void getData(U32 bestProbeID, NodeMaterialData& dataOut);
 
@@ -394,8 +402,10 @@ class Material final : public CachedResource {
     [[nodiscard]] Handle<ShaderProgram> drawProgramHandle(RenderStagePass renderStagePass) const noexcept;
     [[nodiscard]] Handle<ShaderProgram> computeAndGetProgramHandle(RenderStagePass renderStagePass);
     [[nodiscard]] bool hasTransparency() const noexcept;
-    /// Transparent and flagged as alpha tested: drawn as a depth-writing cutout after the opaque main pass
+    /// Transparent and flagged as alpha tested: drawn as a cutout outside the opaque pre-pass
     [[nodiscard]] bool isAlphaTested() const noexcept;
+    /// Alpha tested and drawn depth first in this stage, so its colour pass neither cuts out nor writes depth
+    [[nodiscard]] bool hasAlphaTestedDepthPass(RenderStage stage) const noexcept;
     /// Alpha-tested materials use alpha-to-coverage when the stage pass renders into a multisampled target
     [[nodiscard]] bool usesAlphaToCoverage(RenderStagePass renderStagePass) const noexcept;
     [[nodiscard]] bool isReflective() const noexcept;
@@ -497,7 +507,7 @@ class Material final : public CachedResource {
     /// Mask of the texture slots, by TextureSlot bit, that the program declares and the material may leave empty
     [[nodiscard]] static U16 FallbackTextureSlots( const ShaderProgramDescriptor& shaderDescriptor ) noexcept;
     /// True when the stage pass draws alpha-tested geometry into a multisampled target
-    [[nodiscard]] static bool AlphaToCoverageTarget(RenderStagePass renderStagePass, const Configuration& config) noexcept;
+    [[nodiscard]] static bool AlphaToCoverageTarget(RenderStagePass renderStagePass, bool depthFirst, const Configuration& config) noexcept;
     /// True when the stage pass computes roughness from the material: the display pre-pass fills the G-buffer with it,
     /// and every colour pass shades from it except the opaque display pass, which reads the G-buffer back
     [[nodiscard]] static bool ComputesRoughness(RenderStagePass renderStagePass, bool alphaTested) noexcept;
@@ -514,8 +524,13 @@ class Material final : public CachedResource {
 
     [[nodiscard]] const ShaderProgramInfo& debugShaderInfo(RenderStagePass renderStagePass) const;
 
+    [[nodiscard]] RenderStateBlock computeRenderState( RenderStagePass renderStagePass );
+
     [[nodiscard]] bool acceptsXML( const XML::Node& node ) const;
     void loadXMLData( const XML::Node& node );
+    /// The colour pass of a depth-first cutout needs the exact depth of its depth pass, whatever states were saved or edited.
+    /// So the depth pass takes its whole state from the colour pass, apart from the depth comparison and the depth and stencil writes.
+    void matchAlphaTestedDepthPass( RenderStagePass renderStagePass, RenderStateBlock& blockInOut );
     void saveRenderStatesToXML( const XML::Node& node ) const;
     void loadRenderStatesFromXML( const XML::Node& node );
 
@@ -545,6 +560,21 @@ class Material final : public CachedResource {
         bool _isSet{false};
     };
 
+    struct RenderStateEdit
+    {
+        RenderStateBlock _block{};
+        U32 _fields{ 0u }; ///< The fields of _block that were set by hand, see ChangedFields
+        RenderStagePass _stagePass{};
+    };
+
+    struct CachedResourceBindings
+    {
+        /// Needs the texture lock
+        ResourceBindingHandle _bindings{};
+        /// The record that _bindings refers to. A package that holds this one is up to date, which it can check without the lock.
+        std::atomic<const ResourceBindingSet*> _currentRecord{ nullptr };
+    };
+
     StatePassesPerStage<ShaderProgramInfo> _shaderInfo{};
     /// Display colour programs with the material debug views compiled in, built the first time a view needs them
     StateVariantsPerPass<ShaderProgramInfo> _debugShaderInfo{};
@@ -557,18 +587,22 @@ class Material final : public CachedResource {
 
     mutable SharedMutex _instanceLock;
     vector<Handle<Material>> _instances{};
+    vector<RenderStateEdit> _renderStateEdits{};
 
     std::array<TextureInfo, to_base(TextureSlot::COUNT)> _textures;
     /// [pass][fallback slots: none, albedo and opacity, plus normal map][texture visibility]
-    std::array<std::array<std::array<ResourceBindingHandle, 2u>, 3u>, 4u> _resourceBindings{};
+    std::array<std::array<std::array<CachedResourceBindings, 2u>, 3u>, 4u> _resourceBindings{};
 
     size_t _shaderAttributesHash{ 0u };
     std::atomic<U64> _coverageRevision{1u};
+    /// GUID of the albedo texture, or I64_LOWEST without one. Render bins sort by it and read it without the texture lock.
+    std::atomic<I64> _albedoSortKey{ I64_LOWEST };
     /// Offset of the material's block in ExtensionPool(), 0 when it has none
     std::atomic<U32> _extensionOffset{ 0u };
     /// Value of s_shaderEpoch that this material's shaders were requested for
     U32 _shaderEpoch{ s_shaderEpoch.load( std::memory_order_relaxed ) };
     std::atomic_bool _extensionsDirty{ false };
+    bool _renderStatesUpdated{ false };
 
     /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
     static std::atomic<U32> s_shaderEpoch;

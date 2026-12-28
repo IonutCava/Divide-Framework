@@ -99,7 +99,7 @@ namespace Divide
         bool               _isDetached    = false;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
         bool               _generated      = false;
-        bool               _persistOnReset = false;
+        bool               _persistOnReset = false; ///< Keep the node even if it was added while the simulation runs. Needed for the parts a node adds itself
         bool               _restoreOnReset = true; ///< Bring the node back if gameplay removed it
 
     };
@@ -167,7 +167,9 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
-            U32 _count{ 0u }; ///< Live children. Removed authored ones follow them in _data until Stop
+            /// Live children. Removed authored ones follow them in _data until Stop.
+            /// Changes under the lock, but a caller that only asks whether there are any children can read it without
+            std::atomic<U32> _count{ 0u };
 
             void append( SceneGraphNode* child );
             void suspend( SceneGraphNode* child );

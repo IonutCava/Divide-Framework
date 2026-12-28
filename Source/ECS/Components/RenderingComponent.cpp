@@ -16,6 +16,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
@@ -245,8 +246,9 @@ namespace Divide
         }
 
         Handle<Material> newInstance = INVALID_HANDLE<Material>;
-        const bool allowXMLOverrides = _nodeType == SceneNodeType::TYPE_SUBMESH;
-        if ( Material::Clone(material, newInstance, (_parentSGN->name() + "_instance").c_str(), allowXMLOverrides) &&
+        const bool   allowXMLOverrides = _nodeType == SceneNodeType::TYPE_SUBMESH;
+        const string suffix            = Util::StringFormat( "{}_instance_{}", _parentSGN->name(), _parentSGN->getGUID() );
+        if ( Material::Clone( material, newInstance, suffix, allowXMLOverrides ) &&
              newInstance != INVALID_HANDLE<Material> )
         {
             if ( _materialInstance != INVALID_HANDLE<Material> )
@@ -742,7 +744,8 @@ namespace Divide
                                               ? cameraSnapshot._eye
                                               : sceneRenderState.parentScene().playerCamera()->snapshot()._eye;
                 const SceneNodeRenderState& renderState = _parentSGN->getNode<>().renderState();
-                if ( renderState.lod0OnCollision() && bComp->getBoundingBox().containsPoint( cameraEye ) )
+                // An attached node is held in front of the camera, and its bounds are in view space
+                if ( _viewAttachment.attached() || (renderState.lod0OnCollision() && bComp->getBoundingBox().containsPoint( cameraEye )) )
                 {
                     lodLevel = 0u;
                 }
@@ -993,8 +996,9 @@ namespace Divide
         {
             RenderStagePass preparedPass = stagePass;
             preparedPass._passType = RenderPassType::MAIN_PASS;
-            pkg.drawCommandsOverride(getDrawPackage(preparedPass).drawCommandsOverride());
-            pkg.lodLevel( getDrawPackage( preparedPass ).lodLevel() );
+            const RenderPackage& preparedPackage = getDrawPackage( preparedPass );
+            pkg.drawCommandsOverride( preparedPackage.drawCommandsOverride() );
+            pkg.lodLevel( preparedPackage.lodLevel() );
         }
         const bool uniformIndirection = RequiresUniformIndirection( isInstanced(), _instanceShaderBuffer != nullptr );
         SetNodeIndirectionIndex( pkg, uniformIndirection, _indirectionBufferEntry );
@@ -1066,6 +1070,18 @@ namespace Divide
             g_renderPackageCount.fetch_add( 1u, std::memory_order_relaxed );
         }
         return package;
+    }
+
+    void RenderingComponent::setReflectionCallback( const RenderCallback& cbk )
+    {
+        _reflectionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
+    }
+
+    void RenderingComponent::setRefractionCallback( const RenderCallback& cbk )
+    {
+        _refractionCallback = cbk;
+        _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _reflectionCallback || _refractionCallback );
     }
 
     bool RenderingComponent::updateReflection( const ReflectorType reflectorType,
@@ -1187,6 +1203,36 @@ namespace Divide
         return false;
     }
 
+    void RenderingComponent::setViewAttachment( const ViewAttachment& attachment, const bool recursive )
+    {
+        const bool wasAttached = _viewAttachment.attached();
+        _viewAttachment = attachment;
+
+        if ( wasAttached != attachment.attached() )
+        {
+            invalidateSceneLighting();
+            if ( const TransformComponent* tComp = _parentSGN->get<TransformComponent>(); wasAttached && tComp != nullptr )
+            {
+                _reflectionProbePosition = tComp->getWorldPosition();
+            }
+        }
+
+        if ( recursive )
+        {
+            ForEachChildRenderable( *_parentSGN, [&attachment]( RenderingComponent& child ) { child.setViewAttachment( attachment, true ); } );
+        }
+    }
+
+    void RenderingComponent::setHiddenFromPlayer( const PlayerIndex player, const bool recursive )
+    {
+        _hiddenFromPlayer = player;
+
+        if ( recursive )
+        {
+            ForEachChildRenderable( *_parentSGN, [player]( RenderingComponent& child ) { child.setHiddenFromPlayer( player, true ); } );
+        }
+    }
+
     void RenderingComponent::updateNearestProbes( const float3& position )
     {
         _reflectionProbePosition = position;
@@ -1303,7 +1349,11 @@ namespace Divide
             {
                 const TransformComponent* tComp = static_cast<TransformComponent*>(data._sourceCmp);
                 DIVIDE_ASSERT( tComp != nullptr );
-                updateNearestProbes( tComp->getWorldPosition() );
+                // An attached node takes its probe from the eye of the view that draws it
+                if ( !_viewAttachment.attached() )
+                {
+                    updateNearestProbes( tComp->getWorldPosition() );
+                }
 
                 _axisGizmoLinesDescriptor.worldMatrix = GetMat4( tComp->getWorldOrientation() );
                 _axisGizmoLinesDescriptor.worldMatrix.setTranslation( tComp->getWorldPosition() );
