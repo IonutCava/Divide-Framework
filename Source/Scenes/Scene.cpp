@@ -2087,6 +2087,7 @@ namespace Divide
         }
 
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        _lightPool->releaseShadowMaps();
         _aiManager->pauseUpdate( true );
         sceneGraph()->GetECSManager().sceneActive( false );
 

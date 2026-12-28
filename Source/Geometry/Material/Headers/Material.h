@@ -319,6 +319,14 @@ class Material final : public CachedResource {
     static void SelectDebugView(MaterialDebugFlag flag) noexcept;
     /// True for the views that the material shaders draw. The others are drawn by post-processing.
     [[nodiscard]] static bool DrawnByMaterialShaders(MaterialDebugFlag flag) noexcept;
+    /// False for the views that need the whole picture
+    [[nodiscard]] static bool ShownOnOneMaterial(MaterialDebugFlag flag) noexcept;
+    static void ClearDebugViews() noexcept;
+    /// True if a material got a view of its own since the last ClearDebugViews()
+    [[nodiscard]] static bool HasDebugViews() noexcept;
+    /// Shows a view on this material alone, COUNT for none. A scene-wide view wins. Neither saved nor cloned.
+    void debugView(MaterialDebugFlag flag) noexcept;
+    [[nodiscard]] MaterialDebugFlag debugView() const noexcept;
     [[nodiscard]] U64 coverageRevision() const noexcept { return _coverageRevision.load(std::memory_order_relaxed); }
     static bool Clone(Handle<Material> src, Handle<Material>& dst, std::string_view nameSuffix, bool allowXMLOverrides = false);
 
@@ -601,12 +609,16 @@ class Material final : public CachedResource {
     std::atomic<U32> _extensionOffset{ 0u };
     /// Value of s_shaderEpoch that this material's shaders were requested for
     U32 _shaderEpoch{ s_shaderEpoch.load( std::memory_order_relaxed ) };
+    U32 _debugViewEpoch{ 0u }; ///< Value of s_debugViewEpoch when _debugView was set
+    MaterialDebugFlag _debugView{ MaterialDebugFlag::COUNT };
     std::atomic_bool _extensionsDirty{ false };
     bool _renderStatesUpdated{ false };
 
     /// Counts global shader rebuilds. A material that is behind neither draws nor counts as up to date until it recomputes its shaders.
     static std::atomic<U32> s_shaderEpoch;
     static std::atomic_bool s_debugViewActive;
+    static std::atomic_bool s_hasDebugViews;
+    static std::atomic<U32> s_debugViewEpoch; ///< Counts ClearDebugViews() calls
     /// A smoke run that starts in a view waits for the debug programs instead of drawing with the main ones
     static bool s_debugViewRequired;
     static MaterialExtensionPool s_extensionPool;

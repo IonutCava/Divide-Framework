@@ -1817,6 +1817,11 @@ namespace Divide
                         _context.gfx().queueMaterialDebugFlag( debug ? flag : MaterialDebugFlag::COUNT );
                     }
                 }
+                ImGui::Separator();
+                if ( ImGui::MenuItem( "Clear views of single materials", "", false, Material::HasDebugViews() ) )
+                {
+                    Material::ClearDebugViews();
+                }
                 ImGui::EndMenu();
             }
 
