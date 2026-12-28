@@ -1387,6 +1387,7 @@ namespace Divide
             return true;
         }
 
+        onSelectionPruned( *scene, idx ); // Locked nodes stay selected
         return false;
     }
 

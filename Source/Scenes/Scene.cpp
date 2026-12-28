@@ -98,6 +98,23 @@ namespace Divide
                 ForEachSimulationNode( *children._data[i], func );
             }
         }
+
+        /// Also clears everything below the node, except for the kept nodes and what is below those
+        void ClearSelectionFlags( SceneGraphNode& node, const Selections& kept )
+        {
+            node.clearFlag( SceneGraphNode::Flags::HOVERED, false );
+            node.clearFlag( SceneGraphNode::Flags::SELECTED, false );
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex>               r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                if ( !kept.contains( children._data[i]->getGUID() ) )
+                {
+                    ClearSelectionFlags( *children._data[i], kept );
+                }
+            }
+        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -762,6 +779,7 @@ namespace Divide
                 .setAttribute( "timeFactor",
                                savingDefaults ? _simulationBaseline.sceneDefaults()._dayNightSpeedFactor
                                               : _dayNightData._speedFactor );
+            SaveCloudDrift( pt, _dayNightData._cloudDrift );
         }
 
         sceneGraph()->saveToXML( sceneLocation, assetsFile, snapshotOut );
@@ -830,6 +848,7 @@ namespace Divide
         _dayNightData._location._latitude = pt.child("dayNight").child("location").attribute<F32>("latitude", _dayNightData._location._latitude);
         _dayNightData._location._longitude = pt.child("dayNight").child("location").attribute<F32>("longitude", _dayNightData._location._longitude);
         _dayNightData._speedFactor = pt.child("dayNight").child("timeOfDay").attribute("timeFactor", _dayNightData._speedFactor);
+        _dayNightData._cloudDrift = LoadCloudDrift( pt );
         _dayNightData._resetTime = true;
 
         FogDetails fogDefaults{};
@@ -2038,6 +2057,18 @@ namespace Divide
         return _context.gfx().getRenderer().postFX().setSceneFade( getGUID(), toBlack, durationMS );
     }
 
+    ViewEffects* Scene::playerViewEffects( const PlayerIndex idx ) noexcept
+    {
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr && player->index() == idx )
+            {
+                return &state()->playerState( idx ).viewEffects();
+            }
+        }
+        return nullptr;
+    }
+
     void Scene::onRemoveActive()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
@@ -2603,21 +2634,13 @@ namespace Divide
                 _dayNightData._timeAccumulatorHour += addTime;
                 updateSun = _dayNightData._sunClock.advance( addTime );
 
-                // Real-time cloud drift (independent of the day/night speed factor).
-                // ~0.01 coverage/s => 0.1↔0.9 sweep in about 80 s: visible, not flicker.
-                constexpr F32 cloudDriftPerSecond = 0.01f;
-                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                if ( atmosphere._cloudCoverage > 0.9f && _dayNightData._increaseWeatherScale )
+                // Real-time cloud drift, independent of the day/night speed factor
+                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
                 {
-                    _dayNightData._increaseWeatherScale = false;
+                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
                 }
-                else if ( atmosphere._cloudCoverage < 0.1f && !_dayNightData._increaseWeatherScale )
-                {
-                    _dayNightData._increaseWeatherScale = true;
-                }
-                atmosphere._cloudCoverage += deltaSeconds * (_dayNightData._increaseWeatherScale ? cloudDriftPerSecond : -cloudDriftPerSecond);
-
-                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
             if ( updateSun )
@@ -2877,18 +2900,30 @@ namespace Divide
 
         tempSelections = {};
 
-        for ( U8 i = 0; i < selectionCount; ++i )
+        std::array<SceneGraphNode*, Selections::MAX_SELECTIONS> clearedNodes{};
+        U8 clearedCount = 0u;
+
+        for ( U8 i = 0u; i < selectionCount; ++i )
         {
             SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
-            if ( node != nullptr && (!node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) || resetIfLocked) )
+            if ( node == nullptr )
             {
-                node->clearFlag( SceneGraphNode::Flags::HOVERED, true );
-                node->clearFlag( SceneGraphNode::Flags::SELECTED, true );
+                continue;
             }
-            else if ( node != nullptr )
+
+            if ( node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) && !resetIfLocked )
             {
                 tempSelections._selections[tempSelections._selectionCount++] = node->getGUID();
             }
+            else
+            {
+                clearedNodes[clearedCount++] = node;
+            }
+        }
+
+        for ( U8 i = 0u; i < clearedCount; ++i )
+        {
+            ClearSelectionFlags( *clearedNodes[i], tempSelections );
         }
 
         playerSelections = tempSelections;

@@ -447,7 +447,8 @@ namespace Divide
         void stopCameraDrag();
         [[nodiscard]] bool onCameraWheel( const Input::MouseMoveEvent& wheel );
         [[nodiscard]] bool onSceneViewKey( const Input::KeyEvent& key, bool flyKey );
-        /// Selects a transform tool or shows the selection. Returns true if the key is one of these shortcuts
+        [[nodiscard]] bool dialogOpen() const noexcept;
+        [[nodiscard]] bool onMenuKey( const Input::KeyEvent& key );
         [[nodiscard]] bool onToolKey( const Input::KeyEvent& key );
         void releaseUIKey( Input::KeyCode key );
         void updateEditorCamera( F32 deltaSeconds );
