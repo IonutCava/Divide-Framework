@@ -44,7 +44,7 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texSmall;
 
 layout(location = 0) out vec4 _colourOut;
 
-//How much brighter highlights may make a blurred area
+//How much more light than it has a highlight may add to a blurred area
 #define MAX_GAIN 6.f
 
 //Distance from the centre of a disc, stretched so that it reaches the radius at the edge of the aperture
@@ -80,7 +80,8 @@ void main()
     //over darker surroundings, but change nothing where everything is equally bright, at any exposure.
     vec4 plain = vec4(0.f);
     vec4 bright = vec4(0.f);
-    const int reach = int(ceil(own.a));
+    float darkness = 0.f;
+    const int reach = int(own.a + 0.75f);
     for (int y = -reach; y <= reach; ++y)
     {
         for (int x = -reach; x <= reach; ++x)
@@ -93,7 +94,7 @@ void main()
             const vec4 colour = texelFetch(texSmall, texel, 0);
             const float dist = ApertureDistance(vec2(-x, -y), colour.a, squeeze);
             //A texel lights only its own disc, so sharp texels stay out of blurred ones
-            float weight = Saturate(min(colour.a, own.a) - dist + 0.5f);
+            float weight = Saturate((min(colour.a, own.a) - dist) / 1.5f + 0.5f);
             if (x == 0 && y == 0)
             {
                 weight = 1.f;
@@ -103,6 +104,7 @@ void main()
             const float luma = GET_LUMA_VEC3(colour.rgb);
             plain += vec4(colour.rgb, 1.f) * weight;
             bright += vec4(colour.rgb, 1.f) * weight * luma * luma;
+            darkness += weight / max(luma, M_EPSILON);
         }
     }
 
@@ -110,8 +112,9 @@ void main()
     if (bright.a > 0.f)
     {
         const vec3 highlight = bright.rgb / bright.a;
-        const float limit = GET_LUMA_VEC3(result) * MAX_GAIN / max(GET_LUMA_VEC3(highlight), M_EPSILON);
-        result = mix(result, highlight * min(limit, 1.f), highlights);
+        const float surroundings = plain.a / darkness;
+        const float limit = mix(surroundings, GET_LUMA_VEC3(result), MAX_GAIN);
+        result = mix(result, highlight * min(limit / max(GET_LUMA_VEC3(highlight), M_EPSILON), 1.f), highlights);
     }
     _colourOut = vec4(result, own.a);
 }
