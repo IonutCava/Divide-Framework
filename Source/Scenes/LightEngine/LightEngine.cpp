@@ -232,6 +232,8 @@ void LightEngine::loadBindingCheck()
     }
     _bindingCheck._destroyedNodeGUID = destroyedNode->getGUID();
 
+    // A script calls into its bindings when it is destroyed, so a repeated load must drop the script first
+    _bindingCheck._script.reset();
     _bindingCheck._bindings = std::make_unique<SceneScriptBindings>(_sceneGraph.get());
     _bindingCheck._script = std::make_unique<Script>(scriptPath.string());
     if (!_bindingCheck._bindings->registerWith(*_bindingCheck._script) ||
@@ -300,6 +302,20 @@ void LightEngine::runBindingCheckStep()
         if (data._emissiveAndParallax != float4(g_bindingCheckEmission * 4.f, g_bindingCheckParallax))
         {
             failBindingCheck("the node's render data has incorrect emission or parallax");
+        }
+
+        ViewEffects expectedEffects{};
+        expectedEffects._noise        = 0.25f;
+        expectedEffects._fadeStrength = 0.75f;
+        expectedEffects._fadeColour   = { 0.f, 0.f, 1.f };
+        const ViewEffects& effects = state()->playerState(0u).viewEffects();
+        if (!script.call(script.findFunction("setEffects")) || effects != expectedEffects)
+        {
+            failBindingCheck("the player effect calls did not set player 0's effects");
+        }
+        if (!script.call(script.findFunction("clearEffects")) || effects != ViewEffects{})
+        {
+            failBindingCheck("clearPlayerEffects did not unset player 0's effects");
         }
 
         // Applied at frame end, so the next steps see the node gone and the rotations committed
