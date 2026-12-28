@@ -385,7 +385,6 @@ namespace Divide
         for ( Light* light : sortedLights )
         {
             light->shadowPropertyIndex( -1 );
-            // Each player sees a directional light through its own cascades and shadow layers.
             light->shadowView( light->getLightType() == LightType::DIRECTIONAL ? to_U8( playerPass ) : 0u );
             if ( movementSnapshot._invalidateAll || renderPolicyChanged )
             {
@@ -934,23 +933,36 @@ namespace Divide
             }
         }
 
-        const CSMSlotLayout previous = ShadowMap::CSMLayout();
         const CSMSlotLayout layout = ShadowMap::RequiredCSMLayout( _context.config(), directionalCasters, localPlayerCount );
-        if ( !ShadowMap::updateCSMLayout( _context.gfx(), layout ) )
-        {
-            return;
-        }
+        const bool shadowMapsRecreated = ShadowMap::updateCSMLayout( _context.gfx(), layout );
 
         SharedLock<SharedMutex> r_lock( _lightLock );
         for ( Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
         {
-            if ( previous._cascadesPerSlot != layout._cascadesPerSlot )
+            // A light of a scene that was loading or inactive missed the changes made meanwhile.
+            DirectionalLightComponent& sun = static_cast<DirectionalLightComponent&>( *light );
+            if ( sun.csmSplitCount() != layout._cascadesPerSlot )
             {
-                static_cast<DirectionalLightComponent*>( light )->setCascadeCount( layout._cascadesPerSlot );
+                ReleaseShadowSlots( sun, 0u );
+                sun.setCascadeCount( layout._cascadesPerSlot );
             }
-            // The shadow maps dropped every reservation and cached base.
-            light->clearShadowArrayOffsets();
-            light->invalidateShadows();
+            if ( shadowMapsRecreated )
+            {
+                sun.clearShadowArrayOffsets();
+                sun.invalidateShadows();
+            }
+        }
+    }
+
+    void LightPool::releaseShadowMaps()
+    {
+        SharedLock<SharedMutex> r_lock( _lightLock );
+        for ( const LightList& lights : _lights )
+        {
+            for ( Light* light : lights )
+            {
+                ReleaseShadowSlots( *light, 0u );
+            }
         }
     }
 

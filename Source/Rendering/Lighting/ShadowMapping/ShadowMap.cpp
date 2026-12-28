@@ -719,11 +719,8 @@ namespace Divide
         const ShadowType sType = getShadowTypeForLightType( light.getLightType() );
 
         LockGuard<Mutex> w_lock( s_shadowMapUsageLock );
-        ReleaseShadowViews( s_shadowMapLifetime[to_U32( sType )], //layers
-                            light.getGUID(),                      //lightGUID
-                            firstView,                            //firstView
-                            light.shadowViewCount(),              //viewCount
-                            MAX_SHADOW_FRAME_LIFETIME );          //expired
+        LayerLifetimeMask& layers = s_shadowMapLifetime[to_U32( sType )];
+        ReleaseShadowViews( layers, light.getGUID(), firstView, light.shadowViewCount(), MAX_SHADOW_FRAME_LIFETIME );
     }
 
     bool ShadowMap::tryReuseShadowMaps( const Light& light )

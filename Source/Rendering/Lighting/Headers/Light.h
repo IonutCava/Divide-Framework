@@ -184,8 +184,7 @@ public:
    protected:
     LightPool& _parentPool;
     vector<ShadowView> _shadowViews;
-    /// Shared by every view: x = light type, z = bias, w = strength. y, the layer offset, is per view.
-    float4 _shadowDetails{0.f, -1.f, 0.f, 1.f};
+    float4 _shadowDetails{0.f, -1.f, 0.f, 1.f}; ///< x = light type, z = bias, w = strength. y is per view
     ShadowRangeState _shadowRangeState;
     UColour4  _colour;
     LightType _type{LightType::COUNT};
