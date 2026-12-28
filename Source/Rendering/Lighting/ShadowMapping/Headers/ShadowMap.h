@@ -258,7 +258,8 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     static void bindShadowMaps(PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut);
     static U32  getLightLayerRequirements(const Light& light);
-    static bool freeShadowMapOffset(const Light& light);
+    /// Releases the layers that the light holds for `firstView` and every later one
+    static void freeShadowMapOffset(const Light& light, U8 firstView = 0u);
     static bool tryReuseShadowMaps(const Light& light);
     static bool markShadowMapsUsed(Light& light);
     /// refreshedLayersOut receives the layers that were redrawn, which can be none when only the view was in question.
@@ -325,7 +326,6 @@ NOINITVTABLE_CLASS(ShadowMap)
 
   protected:
       static bool commitLayerRange(Light& light);
-      static bool freeShadowMapOffsetLocked(const Light& light);
       static bool tryReuseShadowMapsLocked(const Light& light);
       static void setDebugViewLightLocked(GFXDevice& context, Light* light);
 

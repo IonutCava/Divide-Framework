@@ -72,6 +72,19 @@ namespace Divide
             }
         }
 
+        void ReleaseShadowSlots( Light& light, const U8 firstView )
+        {
+            if ( light.hasShadowArrayOffset( firstView ) )
+            {
+                ShadowMap::freeShadowMapOffset( light, firstView );
+                light.clearShadowArrayOffsets( firstView );
+            }
+            if ( light.getLightType() == LightType::DIRECTIONAL )
+            {
+                static_cast<DirectionalLightComponent&>( light ).forgetCasterBounds( firstView );
+            }
+        }
+
         FORCE_INLINE I32 GetMaxLights( const LightType type ) noexcept
         {
             switch ( type )
@@ -247,6 +260,7 @@ namespace Divide
         {
             setDebugLightLocked( nullptr );
         }
+        ShadowMap::freeShadowMapOffset( light );
         _lights[to_U32( light.getLightType() )].erase( it );
         _totalLightCount -= 1u;
         return true;
@@ -412,12 +426,7 @@ namespace Divide
             const LightContribution output = contribution( *light );
             if ( !light->enabled() || !light->castsShadows() || !output._visible )
             {
-                if ( light->hasShadowArrayOffset() )
-                {
-                    // Releases the layers of every player's view.
-                    DIVIDE_EXPECTED_CALL( ShadowMap::freeShadowMapOffset( *light ) );
-                    light->clearShadowArrayOffsets();
-                }
+                ReleaseShadowSlots( *light, 0u );
                 continue;
             }
 
@@ -914,8 +923,10 @@ namespace Divide
         U8 directionalCasters = 0u;
         {
             SharedLock<SharedMutex> r_lock( _lightLock );
-            for ( const Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
+            for ( Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
             {
+                // Nothing keeps the shadows of a player who left up to date, so they must not find them on return.
+                ReleaseShadowSlots( *light, localPlayerCount );
                 if ( light->enabled() && light->castsShadows() )
                 {
                     ++directionalCasters;

@@ -121,10 +121,10 @@ public:
     [[nodiscard]] U8 shadowViewCount() const noexcept;
     /// Marks the static and dynamic shadows of every view dirty, for changes that do not depend on the player.
     void invalidateShadows() noexcept;
-    /// Forgets the shadow layers of every view, after they were released or the shadow maps were recreated.
-    void clearShadowArrayOffsets() noexcept;
-    /// True while any view holds shadow layers.
-    [[nodiscard]] bool hasShadowArrayOffset() const noexcept;
+    /// Forgets the shadow layers of `firstView` and every later one, after they were released or the shadow maps were recreated.
+    void clearShadowArrayOffsets( U8 firstView = 0u ) noexcept;
+    /// True while `firstView` or a later one holds shadow layers.
+    [[nodiscard]] bool hasShadowArrayOffset( U8 firstView = 0u ) const noexcept;
 
 
 public:

@@ -453,6 +453,14 @@ namespace Divide
         return std::clamp( splitCount, U8{ 1u }, maxCascades );
     }
 
+    /// The size of a shadow map whose setting may hold any value: a power of two that every device supports
+    [[nodiscard]] constexpr U16 ShadowMapResolution( const U32 configured ) noexcept
+    {
+        return static_cast<U16>( nextPOW2( std::clamp( configured,
+                                                       Config::Lighting::MIN_SHADOW_MAP_RESOLUTION,
+                                                       Config::Lighting::MAX_SHADOW_MAP_RESOLUTION ) ) );
+    }
+
     /// How the cascaded shadow maps are split between the directional lights and local players (decision 0053).
     struct CSMSlotLayout
     {
@@ -544,6 +552,16 @@ namespace Divide
                 layer._lightGUID = -1;
                 layer._contentLayers = 0u;
             }
+        }
+    }
+
+    /// Releases what a light holds for `firstView` and every later one
+    template<typename Layers, typename Lifetime>
+    void ReleaseShadowViews( Layers& layers, const I64 lightGUID, const U8 firstView, const U8 viewCount, const Lifetime expired ) noexcept
+    {
+        for ( U8 view = firstView; view < viewCount; ++view )
+        {
+            ReleaseShadowLayers( layers, ShadowLayerOwner( lightGUID, view, Config::MAX_LOCAL_PLAYER_COUNT ), expired );
         }
     }
 

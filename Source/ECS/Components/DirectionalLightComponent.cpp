@@ -45,7 +45,6 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
         Util::StringFormatTo( sceneFitField._name, "Fit CSM To AABB [ {} ]", cascade);
         sceneFitField._data = &_csmUseSceneAABBFit[cascade];
         sceneFitField._type = EditorComponentFieldType::PUSH_TYPE;
-        sceneFitField._readOnly = cascade >= csmSplitCount();
         sceneFitField._basicType = PushConstantType::BOOL;
 
         editorComponent().registerField(MOV(sceneFitField));
@@ -105,16 +104,31 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
 void DirectionalLightComponent::setCascadeCount(const U8 cascadeCount)
 {
     csmSplitCount(CSMCascadeCount(cascadeCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
-    for (vector<ShadowCasterBounds>& feedback : _cascadeBoundsFeedback)
+    for (U8 cascade = 0u; cascade < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++cascade)
     {
-        feedback.clear();
-        feedback.resize(csmSplitCount());
+        for (EditorComponentField& field : editorComponent().fields())
+        {
+            if (field._data == &_csmUseSceneAABBFit[cascade])
+            {
+                field._readOnly = cascade >= csmSplitCount();
+            }
+        }
     }
+    forgetCasterBounds(0u);
     for (auto& radii : _cascadeRadii)
     {
         radii.fill(0.f);
     }
     invalidateShadows();
+}
+
+void DirectionalLightComponent::forgetCasterBounds(const U8 firstView)
+{
+    for (size_t view = firstView; view < _cascadeBoundsFeedback.size(); ++view)
+    {
+        _cascadeBoundsFeedback[view].clear();
+        _cascadeBoundsFeedback[view].resize(csmSplitCount());
+    }
 }
 
 void DirectionalLightComponent::lockDirection(const bool state) noexcept {

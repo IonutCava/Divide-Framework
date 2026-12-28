@@ -138,20 +138,21 @@ namespace Divide
         }
     }
 
-    inline void Light::clearShadowArrayOffsets() noexcept
+    inline void Light::clearShadowArrayOffsets( const U8 firstView ) noexcept
     {
-        for ( ShadowView& view : _shadowViews )
+        for ( size_t i = firstView; i < _shadowViews.size(); ++i )
         {
+            ShadowView& view = _shadowViews[i];
             view._properties._lightDetails.y = -1.f;
             view._properties._dirty = true;
         }
     }
 
-    inline bool Light::hasShadowArrayOffset() const noexcept
+    inline bool Light::hasShadowArrayOffset( const U8 firstView ) const noexcept
     {
-        for ( const ShadowView& view : _shadowViews )
+        for ( size_t i = firstView; i < _shadowViews.size(); ++i )
         {
-            if ( view._properties._lightDetails.y >= 0.f )
+            if ( _shadowViews[i]._properties._lightDetails.y >= 0.f )
             {
                 return true;
             }

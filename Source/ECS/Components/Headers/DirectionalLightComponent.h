@@ -55,6 +55,7 @@ BEGIN_COMPONENT_EXT1(DirectionalLight, ComponentType::DIRECTIONAL_LIGHT, Light)
     [[nodiscard]] F32& cascadeRadius(const U8 split) noexcept { return _cascadeRadii[shadowView()][split]; }
     /// Follows a change of the configured cascade count. The caller recreates the shadow layers.
     void setCascadeCount(U8 cascadeCount);
+    void forgetCasterBounds(U8 firstView);
     [[nodiscard]] CascadeGridAnchor& cascadeGrid(const PlayerIndex player, const U8 split) noexcept { return _cascadeGrids.at(player, split); }
 
     PROPERTY_RW(U8, csmSplitCount, 3u);

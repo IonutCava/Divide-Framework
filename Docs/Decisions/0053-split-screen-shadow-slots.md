@@ -15,6 +15,7 @@ Assign [cascade layers](../../Source/Rendering/Lighting/ShadowMapping/ShadowMap.
 - A player's pass draws and samples only its own slots. The refresh and cache state of 0047 belongs to the slot, not the light.
 - The live and cached cascades hold the same slots at the same resolution. A slot holds one layer per cascade.
 - There are at least two slots. When the active light and player pairs need more, the slot count doubles to the next power of two and every directional cascade halves its resolution, down to a fixed floor ([`MIN_CSM_SLOT_RESOLUTION`](../../Source/EngineConfig.h)). When fewer pairs are active, the count shrinks and the resolution returns.
+- A player who leaves and a light that is removed give up their slots at once. A returning player starts with an empty slot, because nothing kept the old one up to date.
 - The rule follows `Config::MAX_LOCAL_PLAYER_COUNT` and the directional light limit. No player count is special-cased.
 - A change in the slot count, the cascade resolution or the number of cascades per light recreates the cascade targets and drops every cached base.
 
