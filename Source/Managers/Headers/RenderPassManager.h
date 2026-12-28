@@ -72,8 +72,10 @@ namespace Divide
         float3 _minExtents{ 0.f, 0.f, 0.f };
         ShadowCasterBounds* _shadowBoundsFeedback{ nullptr };
         bool* _pendingShaderOut{ nullptr };
+        bool* _dynamicNodesOut{ nullptr }; ///< Set when the pass sees a node that is not static, left untouched otherwise
         const SceneGraphNode* _sourceNode{ nullptr }; // Node that triggered the pass (a light for shadows, a reflector for reflection or refraction); may be null
         Str<64> _passName{};
+        SceneGraphNode* _singleNodeRoot{ nullptr }; // Optional detached root borrowed for this pass.
         I64 _singleNodeRenderGUID{ -1 };  //-1 = none;
         /// Single node passes only: also draw the scene's sky behind the node
         bool _singleNodeIncludeSky{ false };
@@ -95,6 +97,7 @@ namespace Divide
                        1 << to_base( Flags::DRAW_STATIC_NODES ) |
                        1 << to_base( Flags::DRAW_TRANSLUCENT_NODES );
 
+        PlayerIndex _eyePlayer{ViewAttachment::NO_PLAYER}; // Set by RenderPassManager when the view uses this player's own camera
         bool _refreshLightData{true};
         U16 _cullFlags{to_base(CullOptions::DEFAULT_CULL_OPTIONS)};
         bool _useMSAA{false};
@@ -124,7 +127,7 @@ namespace Divide
 
         /// Add a new pass that will run once for each of the RenderStages specified
         /// dependencies: stages submitted to the GPU before this one.
-        /// recordingDependencies: stages whose CPU recording must complete first (subset of dependencies).
+        /// recordingDependencies: stages that must finish recording, or call releaseDependentStages, before this one records (subset of dependencies).
         RenderPass& setRenderPass( RenderStage renderStage, const vector<RenderStage>& dependencies = {}, const vector<RenderStage>& recordingDependencies = {} );
 
         [[nodiscard]] U32 getLastTotalBinSize( RenderStage renderStage ) const noexcept;
@@ -136,6 +139,9 @@ namespace Divide
         void doCustomPass( Camera* const camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void beginViewBatch( RenderStage stage, PlayerIndex player, GFX::CommandBuffer& destination );
         void finishViewBatch( RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut );
+        /// Lets the stages that depend on this one's recording start now instead of when it ends. Call it from the stage's own
+        /// recording, once everything those stages read is in place.
+        void releaseDependentStages( RenderStage stage );
         void postInit();
 
         private:

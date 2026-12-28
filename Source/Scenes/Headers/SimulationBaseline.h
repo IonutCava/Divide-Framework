@@ -72,6 +72,16 @@ enum class SceneDefaultsField : U8
 
 [[nodiscard]] SimulationResetPolicy ResetPolicyFor( ComponentType type ) noexcept;
 
+/// Local values of a node without what the simulation did to it.
+/// The two differ if a game save restored an edit that the scene file does not have
+struct AuthoredTransform
+{
+    TransformValues _default; ///< What a reset restores
+    TransformValues _edit;    ///< What the saved scene state keeps, or the default without an edit
+
+    bool operator==( const AuthoredTransform& other ) const = default;
+};
+
 class SimulationBaseline
 {
   public:

@@ -342,7 +342,7 @@ void main()
                             gl_in[3].gl_Position.xyz,
                             gl_TessCoord.xy);
     _out._texCoord = WorldXZtoHeightUV(pos.xz);
-    // Copy out of the coherent buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
+    // Copy out of the buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
     TransformData nodeTransform = dvd_Transforms[TRANSFORM_IDX]._transform;
     _out._vertexW = Transform(dvd_terrainWorld * vec4(pos.x, GetHeight(_out._texCoord), pos.z, 1.0f), nodeTransform);
     _out._vertexWV = dvd_ViewMatrix * _out._vertexW;
@@ -354,6 +354,7 @@ void main()
     _out._tbnWV = mat3(1.f);
     _out._indirectionIDs = _in[0]._indirectionIDs;
     _out._LoDLevel = tcs_ringID[0];
+    _out._viewAttached = 0u;
 
 #if defined(TOGGLE_DEBUG) || defined(TOGGLE_TESS_LEVEL)
     tes_debugColour = LerpDebugColours(tcs_debugColour[0], gl_TessCoord.xy);

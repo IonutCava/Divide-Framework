@@ -36,6 +36,7 @@
 #include "NodeBufferedData.h"
 #include "RenderPass.h"
 #include "RenderBin.h"
+#include "RenderQueue.h"
 #include "Core/Headers/RingBuffer.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Platform/Video/Headers/RenderPackage.h"
@@ -381,6 +382,21 @@ public:
         }
     }
 
+    /// Visits the highlighted nodes in bins that the pass skips. Outlines draw them with that pass's packages.
+    template<typename Callback>
+    static void VisitHighlightOnlyNodes( const VisibleNodeList<>& nodes, const RenderStagePass stagePass, Callback&& callback )
+    {
+        const RenderQueue::PopulateQueueParams drawnBins = RenderQueue::PopulateQueueParams::DrawnBins( stagePass );
+        for ( size_t i = 0u; i < nodes.size(); ++i )
+        {
+            const VisibleNode& node = nodes.node( i );
+            if ( node._highlightChannel != Config::Stencil::NO_HIGHLIGHT_CHANNEL && !drawnBins.includes( node._binType ) )
+            {
+                callback( node );
+            }
+        }
+    }
+
     explicit RenderPassExecutor(RenderPassManager& parent, GFXDevice& context, RenderStage stage, U8 lane = 0u, U8 laneCount = 1u);
 
     void doCustomPass(PlayerIndex idx, Camera* camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut);
@@ -437,7 +453,14 @@ private:
                   GFX::CommandBuffer& bufferInOut,
                   GFX::MemoryBarrierCommand& memCmdInOut);
 
-    /// Draws alpha-tested geometry before the opaque main pass. It writes its own depth (and velocity for the display stage).
+    /// Adds alpha-tested geometry to the opaque pre-pass depth, so that its colour pass shades only what is visible.
+    void alphaTestedDepthPass(const RenderPassParams& params,
+                              const CameraSnapshot& cameraSnapshot,
+                              GFX::CommandBuffer& bufferInOut,
+                              GFX::MemoryBarrierCommand& memCmdInOut);
+
+    /// Draws alpha-tested geometry before the opaque main pass. It writes velocity for the display stage, and its own depth
+    /// for stages without an alpha-tested depth pass.
     void alphaTestedPass(const RenderPassParams& params,
                          const CameraSnapshot& cameraSnapshot,
                          RenderTarget& target,
@@ -486,6 +509,7 @@ private:
                                        const RenderPassParams& params,
                                        bool doPrePass,
                                        bool doOITPass,
+                                       bool drawTranslucents,
                                        GFX::CommandBuffer& bufferInOut,
                                        GFX::MemoryBarrierCommand& memCmdInOut);
 
@@ -495,6 +519,7 @@ private:
                                      bool hasInvalidNodes,
                                      const bool doPrePass,
                                      const bool doOITPass,
+                                     const bool drawTranslucents,
                                      GFX::CommandBuffer& bufferInOut,
                                      GFX::MemoryBarrierCommand& memCmdInOut);
 
@@ -533,6 +558,7 @@ private:
 
     RenderQueue_uptr _renderQueue{nullptr};
     LightDataBinding _lightDataBinding{};
+    const CameraSnapshot* _viewCamera{ nullptr }; // Set only while drawing a local player's own view
     UniformDataSnapshots _occlusionSnapshots;
     /// Recorded draws read these copies of their packages' uniforms, which later player passes prepare again
     UniformDataSnapshots _drawSnapshots;
@@ -550,7 +576,7 @@ private:
         RenderPackage* _pkg{ nullptr };
         const Pipeline* _markPipeline{ nullptr };
         const Pipeline* _outlinePipeline{ nullptr };
-        bool _usesMainPass{ false };
+        bool _usesMainPassTargets{ false };
     };
     vector<HighlightDraw> _highlightDraws{};
 

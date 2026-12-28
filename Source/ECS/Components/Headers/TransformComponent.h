@@ -39,6 +39,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 namespace Divide 
 {
+class Editor;
 class PhysicsAsset;
 class PhysicsAPIWrapper;
 class PhysicsCharacter;
@@ -253,15 +254,20 @@ namespace Attorney
         {
             return comp.pendingLocalValues();
         }
+        static void onEdited(TransformComponent& comp, const TransformValues& values, const U32 partsMask)
+        {
+            comp._edit.onEdited(values, partsMask);
+        }
         /// The values are the exact numbers in the scene file
         static void onFileRead(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
         {
             comp._edit.onFileRead(TransformEdit::FileID(position, orientation, scale));
         }
-        static void onFileWriteStart(TransformComponent& comp, const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale) noexcept
+        static void onFileWriteStart(TransformComponent& comp, const TransformValues& values, const vec3<Angle::DEGREES_F>& orientation) noexcept
         {
-            comp._edit.onFileWriteStart(TransformEdit::FileID(position, orientation, scale));
+            comp._edit.onFileWriteStart(TransformEdit::FileID(values._translation, orientation, values._scale), values);
         }
+        friend class Divide::Editor;
         friend class Divide::EditorComponent;
     };
 
@@ -275,6 +281,10 @@ namespace Attorney
         [[nodiscard]] static U64 pendingFileID(const TransformComponent& comp) noexcept
         {
             return comp._edit.pendingFileID();
+        }
+        [[nodiscard]] static bool edited(const TransformComponent& comp) noexcept
+        {
+            return comp._edit.edited();
         }
         
         [[nodiscard]] static bool prepareParentChange(const TransformComponent& comp, const SceneGraphNode* oldParent,
@@ -316,6 +326,14 @@ namespace Attorney
         [[nodiscard]] static TransformValues PendingLocalValues( const TransformComponent& comp )
         {
             return comp.pendingLocalValues();
+        }
+        [[nodiscard]] static const TransformValues* EditedValues( const TransformComponent& comp ) noexcept
+        {
+            return comp._edit.editedValues();
+        }
+        static void OnEdited( TransformComponent& compInOut, const TransformValues& values )
+        {
+            compInOut._edit.onEdited( values, to_U32( TransformType::ALL ) );
         }
         friend class Divide::Scene;
     };

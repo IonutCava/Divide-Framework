@@ -47,6 +47,7 @@ namespace Divide::Networking
         catch (std::exception& e)
         {
             Console::errorfn(LOCALE_STR("CLIENT_EXCEPTION"), e.what());
+            _connection.reset();
             return false;
         }
 
