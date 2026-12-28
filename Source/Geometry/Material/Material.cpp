@@ -2540,7 +2540,8 @@ namespace Divide
         for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot slot = static_cast<TextureSlot>( i );
-            if ( !node.child( "texture" ).child( TypeUtil::TextureSlotToString( slot ) ) )
+            const bool isChosen = getTexture( slot ) != INVALID_HANDLE<Texture> && !getTextureInfo( slot )._setByContent;
+            if ( isChosen && !node.child( "texture" ).child( TypeUtil::TextureSlotToString( slot ) ) )
             {
                 setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
             }

@@ -441,7 +441,8 @@ class Material final : public CachedResource {
     void saveToXML( const XML::Node& node ) const;
     /// Applies the node as a patch: absent elements keep their current values
     void loadFromXML( const XML::Node& node );
-    /// Restores a complete saved state; unlike loadFromXML, an absent decal mask returns the mask to inherited
+    /// Restores a saved state: unlike loadFromXML, it also takes away a decal mask and textures that were only chosen since.
+    /// Textures that the model or the scene's code sets stay, because an older file doesn't know them
     void restoreFromXML( const XML::Node& node );
     void computeShaderCBK( ComputeShaderCBK callback );
 
