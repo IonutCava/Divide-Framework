@@ -1046,6 +1046,11 @@ U32 WindowManager::GetMouseState(float2& pos, const bool global) noexcept
     return to_U32(SDL_GetMouseState(&pos.x, &pos.y));
 }
 
+bool WindowManager::HasKeyboardFocus() noexcept
+{
+    return SDL_GetKeyboardFocus() != nullptr;
+}
+
 void WindowManager::SetCaptureMouse(const bool state) noexcept
 {
     SDL_CaptureMouse(state);

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/RenderPass.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/NodeBufferedData.h"
 
 #include "Core/Headers/Kernel.h"
@@ -153,13 +154,15 @@ namespace Divide
                 {
                     PROFILE_SCOPE( "RenderPass - Node Preview", Profiler::Category::Scene );
                     const Editor& editor = _context.context().editor();
-                    if (editor.running() && editor.nodePreviewWindowVisible())
+                    if ( editor.running() && editor.nodePreviewWindowVisible() && editor.nodePreviewHasNode() )
                     {
                         RenderPassParams params = {};
                         SetDefaultDrawDescriptor(params);
 
                         params._singleNodeRenderGUID = renderState.singleNodeRenderGUID();
-                        params._singleNodeIncludeSky = editor.nodePreviewRenderSky();
+                        params._singleNodeRoot       = editor.previewMeshNode();
+                        params._singleNodeIncludeSky = false;
+                        params._refreshLightData     = FeaturesForStage( _stageFlag )._sceneLighting;
                         params._minExtents.set( 1.0f );
                         params._stagePass = { _stageFlag, RenderPassType::COUNT };
                         params._target = editor.getNodePreviewTarget()._targetID;
