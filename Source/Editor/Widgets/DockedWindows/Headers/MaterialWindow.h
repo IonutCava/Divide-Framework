@@ -50,6 +50,7 @@ namespace Divide
 
     protected:
         void drawInternal() override;
+        void backgroundUpdateInternal() override;
 
     private:
         /// A change that still goes on, such as a slider drag. It gets one undo entry when it ends
