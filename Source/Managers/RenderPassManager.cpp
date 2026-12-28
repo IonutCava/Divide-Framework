@@ -51,10 +51,12 @@ struct RenderPassManager::ViewRecording
     GFX::CommandBuffer _commands;
     GFX::MemoryBarrierCommand _memory;
     size_t _position = 0u;
+    bool* _pendingShaderOut = nullptr;
+    bool* _dynamicNodesOut = nullptr;
     U32 _commandCount = 0u;
     U32 _nodeCount = 0u;
     bool _pendingShader = false;
-    bool* _pendingShaderOut = nullptr;
+    bool _dynamicNodes = false;
 };
 
 void SetDefaultDrawDescriptor( RenderPassParams& params )
@@ -308,6 +310,8 @@ void RenderPassManager::render(const RenderParams& params)
 
     if ( params._playerPass == 0u )
     {
+        // Nothing this frame recorded the CSM targets yet, so they can be recreated here.
+        activeLightPool.updateCSMLayout( projectManager->activePlayerCount() );
         ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
     }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
@@ -598,9 +602,9 @@ void RenderPassManager::logPerfMetrics()
         const Time::MainThreadTimings::Summary& phase = mainThread._phases[i];
         mainThreadPhases.append( Util::StringFormat( " {}={:.2f}/{:.2f}", Time::Names::mainThreadPhase[i], phase._medianMS, phase._p99MS ) );
     }
-    Console::printfn( "[PerfMetrics] mainThreadMS median/p99 frames={} frame={:.2f}/{:.2f}{} inputAge={:.2f}/{:.2f} inputAgeFrames={}",
+    Console::printfn( "[PerfMetrics] mainThreadMS median/p99 frames={} frame={:.2f}/{:.2f}{} inputAge={:.2f}/{:.2f} inputAgeFrames={} framesInFlight={}",
                       mainThread._frameCount, mainThread._frame._medianMS, mainThread._frame._p99MS, mainThreadPhases,
-                      mainThread._inputAge._medianMS, mainThread._inputAge._p99MS, mainThread._inputAgeCount );
+                      mainThread._inputAge._medianMS, mainThread._inputAge._p99MS, mainThread._inputAgeCount, _context.framesInFlight() );
 
     FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
     const U64 pacingFrame = GFXDevice::FrameCount();
@@ -721,6 +725,12 @@ void RenderPassManager::doCustomPass(Camera* const camera, RenderPassParams para
         {
             view._params._pendingShaderOut = &view._pendingShader;
         }
+        view._dynamicNodes = false;
+        view._dynamicNodesOut = params._dynamicNodesOut;
+        if ( params._dynamicNodesOut != nullptr )
+        {
+            view._params._dynamicNodesOut = &view._dynamicNodes;
+        }
         view._lightData = params._refreshLightData
             ? Attorney::ProjectManagerRenderPass::prepareLightData( _parent.projectManager().get(), params._stagePass, view._camera, memCmdInOut )
             : LightDataBinding{};
@@ -796,6 +806,10 @@ void RenderPassManager::finishViewBatch( const RenderStage stage, GFX::MemoryBar
         if ( view._pendingShaderOut != nullptr )
         {
             *view._pendingShaderOut |= view._pendingShader;
+        }
+        if ( view._dynamicNodesOut != nullptr )
+        {
+            *view._dynamicNodesOut |= view._dynamicNodes;
         }
     }
     if ( batch._usedViews > 0u )
