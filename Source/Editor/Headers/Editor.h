@@ -387,6 +387,9 @@ namespace Divide
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
+        void sendMousePosition( ImVec2 mousePos );
+        /// Closing the editor clears ImGui's mouse position, and a click or a wheel turn can come before the next move
+        void restoreMousePosition();
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
@@ -520,6 +523,7 @@ namespace Divide
         U64            _sceneEdits      = 0u; ///< Edits made so far, in any scene
         U64            _savedSceneEdits = 0u; ///< How many of them need no more saving
         U32            _stepQueue = 1u;
+        U32            _cameraDragButtons = 0u; ///< Mouse buttons whose release belongs to a camera drag, as it took the press
         F32            _queuedDPIValue = -1.f;
         F32            _monitorDPIScale = 1.f;
         F32            _appliedEffectiveScale = -1.f;

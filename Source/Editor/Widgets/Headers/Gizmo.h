@@ -45,6 +45,7 @@ namespace Divide {
     class Editor;
     class Camera;
     class DisplayWindow;
+    class KeyRouting;
     class SceneGraphNode;
     struct SizeChangeParams;
     struct GizmoUndoState;
@@ -114,8 +115,8 @@ namespace Divide {
 
         [[nodiscard]] bool onMouseButtonPressed(Input::MouseButtonEvent& argInOut) noexcept;
         [[nodiscard]] bool onMouseButtonReleased(Input::MouseButtonEvent& argInOut) noexcept;
-        [[nodiscard]] bool onKeyUp(Input::KeyEvent& argInOut);
-        [[nodiscard]] bool onKeyDown(Input::KeyEvent& argInOut);
+        void onKeyUp( const Input::KeyEvent& arg, const KeyRouting& routing );
+        void onKeyDown( const Input::KeyEvent& arg, const KeyRouting& routing );
 
     protected:
         void update(U64 deltaTimeUS);
@@ -140,7 +141,7 @@ namespace Divide {
         void onResolutionChange(const SizeChangeParams& params) noexcept;
         void onWindowSizeChange(const SizeChangeParams& params) noexcept;
 
-        void onKeyInternal(const Input::KeyEvent& arg, bool pressed);
+        void onKeyInternal( const Input::KeyEvent& arg, bool pressed, const KeyRouting& routing );
 
     private:
         struct SelectedNode {
