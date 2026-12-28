@@ -426,6 +426,72 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Clearing the selection keeps the locked nodes and tells which ones are left", "[scene][selection]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            ProjectManager& manager = project.parent();
+            TestScene scene{ context, project, { "ROOT", 0, false, { { "Locked" }, { "Free" } } } };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene.scene() );
+            SceneGraphNode& locked = scene.node( { 0u } );
+            SceneGraphNode& free   = scene.node( { 1u } );
+            locked.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
+
+            vector<SceneGraphNode*> selection;
+            const size_t callback = manager.addSelectionCallback( [&selection]( const PlayerIndex, const vector<SceneGraphNode*>& nodes ) { selection = nodes; } );
+            SCOPE_EXIT
+            {
+                manager.removeSelectionCallback( callback );
+            };
+
+            manager.setSelected( 0u, { &locked, &free }, false );
+            REQUIRE( selection.size() == 2u );
+
+            CHECK_FALSE( manager.resetSelection( 0u, false ) );
+            CHECK( selection == vector<SceneGraphNode*>{ &locked } );
+            CHECK_FALSE( free.hasFlag( SceneGraphNode::Flags::SELECTED ) );
+
+            CHECK( manager.resetSelection( 0u, true ) );
+            CHECK( selection.empty() );
+        } );
+    }
+
+    TEST_CASE( "A locked node stays marked as selected when its parent or its child is cleared", "[scene][selection]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            constexpr auto SELECTED = SceneGraphNode::Flags::SELECTED;
+
+            ProjectManager& manager = project.parent();
+            TestScene scene{ context, project, { "ROOT", 0, false, { { "Parent", 0, false, { { "Child", 0, false, { { "Part" } } } } } } } };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene.scene() );
+            SceneGraphNode& parent = scene.node( { 0u } );
+            SceneGraphNode& child  = scene.node( { 0u, 0u } );
+            SceneGraphNode& part   = scene.node( { 0u, 0u, 0u } );
+
+            manager.setSelected( 0u, { &child }, true ); // A click in the scene view also marks everything below the node
+            manager.setSelected( 0u, { &parent }, false );
+            REQUIRE( part.hasFlag( SELECTED ) );
+
+            SECTION( "Locked child" )
+            {
+                child.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED, false );
+                CHECK_FALSE( manager.resetSelection( 0u, false ) );
+                CHECK_FALSE( parent.hasFlag( SELECTED ) );
+                CHECK( child.hasFlag( SELECTED ) );
+                CHECK( part.hasFlag( SELECTED ) );
+            }
+            SECTION( "Locked parent" )
+            {
+                parent.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED, false );
+                CHECK_FALSE( manager.resetSelection( 0u, false ) );
+                CHECK( parent.hasFlag( SELECTED ) );
+                CHECK_FALSE( child.hasFlag( SELECTED ) );
+                CHECK_FALSE( part.hasFlag( SELECTED ) );
+            }
+        } );
+    }
+
     TEST_CASE( "A render switch changes the nodes below it, but its undo and its file keep their own values", "[scene_graph][editor][serialisation]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
