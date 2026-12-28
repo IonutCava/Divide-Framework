@@ -190,6 +190,73 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Undo of a render state that a depth-first cutout hides restores the saved value", "[editor][undo][materials]" )
+    {
+        const RenderStagePass depthPass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const auto zBiasAfterReload = [depthPass]( const Material& material )
+        {
+            XML::Document tree;
+            const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+            material.saveToXML( savedMaterial );
+            Material loaded{ ResourceDescriptor<Material>{ "hidden-render-state-load" } };
+            loaded.loadFromXML( savedMaterial );
+            loaded.properties().alphaTested( false );
+            const U32 updateResult = loaded.update( 0u );
+            DIVIDE_UNUSED( updateResult );
+            loaded.clearRenderStates();
+            return loaded.getOrCreateRenderStateBlock( depthPass )._zBias;
+        };
+
+        Material material{ ResourceDescriptor<Material>{ "hidden-render-state-undo" } };
+        material.properties().alphaTested( true );
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+        const U32 updateResult = material.update( 0u );
+        DIVIDE_UNUSED( updateResult );
+        REQUIRE( material.hasAlphaTestedDepthPass( depthPass._stage ) );
+
+        UndoManager history( 2u );
+        const auto edit = [&material, &history, depthPass]( const F32 newValue )
+        {
+            RenderStateBlock state = material.getOrCreateRenderStateBlock( depthPass );
+            const F32 oldValue     = state._zBias;
+            // The property panel makes the factory before the edit and calls it afterwards
+            const EditorComponentField::UndoSetterFactory factory = RenderStateUndoFactory( &material, depthPass, &RenderStateBlock::_zBias );
+            state._zBias = newValue;
+            material.setRenderStateBlock( state, depthPass._stage, depthPass._passType, depthPass._variant );
+            REQUIRE( COMPARE( material.getOrCreateRenderStateBlock( depthPass )._zBias, 0.f ) );
+
+            UndoEntry<F32> entry;
+            entry._oldVal     = oldValue;
+            entry._newVal     = newValue;
+            entry._dataSetter = [setter = factory( &oldValue, &newValue )]( const F32& value ) { setter( &value ); };
+            history.registerUndoEntry( entry );
+        };
+
+        edit( 1.f );
+        CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+
+        SECTION( "Without an earlier edit nothing stays" )
+        {
+            REQUIRE( history.Undo() );
+            CHECK( material.editedRenderStateFields( depthPass ) == 0u );
+            CHECK( COMPARE( zBiasAfterReload( material ), 0.f ) );
+            REQUIRE( history.Redo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+        }
+        SECTION( "An earlier hidden edit comes back" )
+        {
+            edit( 2.f );
+            CHECK( COMPARE( zBiasAfterReload( material ), 2.f ) );
+            REQUIRE( history.Undo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+            REQUIRE( history.Undo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 0.f ) );
+            REQUIRE( history.Redo() );
+            REQUIRE( history.Redo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 2.f ) );
+        }
+    }
+
     TEST_CASE("Undo and redo retain capacity and discard superseded history", "[editor][undo]")
     {
         UndoManager history(2u);
