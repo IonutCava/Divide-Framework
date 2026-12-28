@@ -35,6 +35,7 @@ class TransformComponent;
 ///   getRectangleRadiance(handle)            -> colour multiplier for an active
 ///                                              rectangular emitter, otherwise zero
 ///   setRectangleRadiance(handle, value)     finite, non-negative, in float range
+///   emitParticleBurst(handle, count)        -> true if queued on an active, enabled particle emitter
 ///   fadeToBlack(seconds)                  -> true if started, holds black until reversed
 ///   fadeFromBlack(seconds)                -> true if reversing this scene's fade
 ///   setPlayerDepthOfField(player, strength, focus, near, far)
@@ -58,6 +59,10 @@ class TransformComponent;
 /// [0, 1]. The calls return false while that player is not in the game and while the
 /// script body runs. Other bad input raises a Luau error, which is logged once.
 ///
+/// Bursts take a positive U32 count and return false for invalid numbers, unavailable
+/// emitters and calls during load or reload. Requests combine on the next nonzero
+/// simulation step. Particles beyond the available capacity are dropped.
+///
 /// Fades take positive finite seconds of simulation time. Inactive scenes, calls
 /// during a project transition and calls while the script body runs (at load or
 /// hot reload) return false. Invalid durations raise a Luau error.
@@ -80,6 +85,9 @@ public:
     /// The bindings must outlive the script they are registered with.
     bool registerWith( Script& script );
 
+    /// Publish initialization writes only if the entire scene body evaluates successfully.
+    [[nodiscard]] bool evaluateBody( Script& script );
+
     [[nodiscard]] I32 findNode( std::string_view name );
     [[nodiscard]] vec3<F32> getPosition( I32 handle );
     void setPosition( I32 handle, vec3<F32> position );
@@ -101,6 +109,7 @@ public:
     [[nodiscard]] static std::span<const char* const> CallNames() noexcept;
 
 private:
+    [[nodiscard]] bool emitParticleBurst( const Script& script, D64 handle, D64 count );
     [[nodiscard]] bool fade( const Script& script, bool toBlack, D64 seconds ) const;
     [[nodiscard]] ViewEffects* findPlayerEffects( PlayerIndex idx ) const;
     /// nullptr if that player's view cannot change now
@@ -127,9 +136,25 @@ private:
     [[nodiscard]] RectangleEmitter* activeRectangle( I32 handle );
 
 private:
+    struct InitialValues
+    {
+        I32 _handle{ -1 };
+        std::optional<float3> _position;
+        std::optional<float3> _rotation;
+        std::optional<float3> _scale;
+        std::optional<float3> _emissive;
+        std::optional<float3> _colour;
+        std::optional<F32> _intensity;
+        std::optional<F32> _range;
+        std::optional<F32> _radiance;
+    };
+
+    using InitialWrites = fixed_vector<InitialValues, 32, true>;
+    [[nodiscard]] InitialValues& initialValues( I32 handle );
     /// What the script set last, to tell its values from those of others. A player replaced with no call in between keeps the
     /// old record, so an equal value from a second owner still ends with the script.
     std::array<ViewEffects, Config::MAX_LOCAL_PLAYER_COUNT> _writtenEffects;
+    InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
     FindPlayerEffects _findPlayerEffects;
     SceneGraph* _sceneGraph{ nullptr };

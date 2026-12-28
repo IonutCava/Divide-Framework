@@ -118,6 +118,10 @@ namespace Divide
     /// The single fade that looks like `view` with `window` on top
     [[nodiscard]] ScreenFade CombineFades( const ScreenFade& view, const ScreenFade& window ) noexcept;
 
+    /// Alternates, so that every run of quiet frames draws with and without depth of field. The later ones, of which the last is
+    /// shown, keep a depth of field that is on.
+    [[nodiscard]] bool RunsDepthOfFieldBehindSplash( bool isOn, U64 frame, U32 quietFrames ) noexcept;
+
 } //namespace Divide
 
 #endif //DVD_VIEW_EFFECTS_H_

@@ -5,6 +5,7 @@
 #include "Headers/Script.h"
 
 #include "Core/Headers/Console.h"
+#include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/Scene.h"
 
@@ -67,6 +68,7 @@ namespace
         "setLightRange",
         "getRectangleRadiance",
         "setRectangleRadiance",
+        "emitParticleBurst",
         "fadeToBlack",
         "fadeFromBlack",
         "setPlayerDepthOfField",
@@ -107,6 +109,10 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setLightRange", [this]( const I32 handle, const F32 range ) { setLightRange( handle, range ); } ) && ret;
     ret = script.registerFunction( "getRectangleRadiance", [this]( const I32 handle ) { return getRectangleRadiance( handle ); } ) && ret;
     ret = script.registerFunction( "setRectangleRadiance", [this]( const I32 handle, const D64 radiance ) { setRectangleRadiance( handle, radiance ); } ) && ret;
+    ret = script.registerFunction( "emitParticleBurst", [this, &script]( const D64 handle, const D64 count )
+    {
+        return emitParticleBurst( script, handle, count );
+    } ) && ret;
     ret = script.registerFunction( "fadeToBlack", [this, &script]( const D64 seconds ) { return fade( script, true, seconds ); } ) && ret;
     ret = script.registerFunction( "fadeFromBlack", [this, &script]( const D64 seconds ) { return fade( script, false, seconds ); } ) && ret;
     ret = script.registerFunction( "setPlayerDepthOfField", [this, &script]( const I32 player, const F32 strength, const F32 focus, const vec3<F32> nearSide, const vec3<F32> farSide )
@@ -182,6 +188,26 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "clearPlayerEffects", [this, &script]( const I32 player ) { return clearPlayerEffects( script, player, {} ); } ) && ret;
     script.onInterrupted( [this]() { releasePlayerEffects(); } );
     return ret;
+}
+
+bool SceneScriptBindings::emitParticleBurst( const Script& script, const D64 handle, const D64 count )
+{
+    I32 nodeHandle    = 0;
+    U32 particleCount = 0u;
+    if ( script.runningBody() || !ScriptDetail::NumberTo( handle, nodeHandle ) ||
+         !ScriptDetail::NumberTo( count, particleCount ) )
+    {
+        return false;
+    }
+
+    const NodeEntry* node = entry( nodeHandle );
+    if ( node == nullptr || !node->_node->hasFlag( SceneGraphNode::Flags::ACTIVE ) ||
+         node->_node->getNode().type() != SceneNodeType::TYPE_PARTICLE_EMITTER )
+    {
+        return false;
+    }
+
+    return node->_node->getNode<ParticleEmitter>().queueBurst( particleCount );
 }
 
 bool SceneScriptBindings::fade( const Script& script, const bool toBlack, const D64 seconds ) const
@@ -280,6 +306,73 @@ void SceneScriptBindings::releasePlayerEffects()
     }
 }
 
+SceneScriptBindings::InitialValues& SceneScriptBindings::initialValues( const I32 handle )
+{
+    for ( InitialValues& values : *_initialWrites )
+    {
+        if ( values._handle == handle )
+        {
+            return values;
+        }
+    }
+    InitialValues& values = _initialWrites->emplace_back();
+    values._handle = handle;
+    return values;
+}
+
+bool SceneScriptBindings::evaluateBody( Script& script )
+{
+    InitialWrites writes;
+    {
+        _initialWrites = &writes;
+        SCOPE_EXIT
+        {
+            _initialWrites = nullptr;
+        };
+        if ( !script.eval() )
+        {
+            return false;
+        }
+    }
+
+    for ( const InitialValues& values : writes )
+    {
+        if ( values._position )
+        {
+            setPosition( values._handle, *values._position );
+        }
+        if ( values._rotation )
+        {
+            setRotation( values._handle, values._rotation->x, values._rotation->y, values._rotation->z );
+        }
+        if ( values._scale )
+        {
+            setScale( values._handle, *values._scale );
+        }
+        if ( values._emissive )
+        {
+            setEmissive( values._handle, *values._emissive );
+        }
+        if ( values._colour )
+        {
+            setLightColour( values._handle, *values._colour );
+        }
+        if ( values._intensity )
+        {
+            setLightIntensity( values._handle, *values._intensity );
+        }
+        if ( values._range )
+        {
+            setLightRange( values._handle, *values._range );
+        }
+        if ( values._radiance )
+        {
+            setRectangleRadiance( values._handle, *values._radiance );
+        }
+    }
+    return true;
+}
+
 I32 SceneScriptBindings::findNode( const std::string_view name )
 {
     SceneGraphNode* node = _sceneGraph != nullptr ? _sceneGraph->findNode( Str<128>( name.data(), name.size() ) ) : nullptr;
@@ -333,6 +426,13 @@ vec3<F32> SceneScriptBindings::getPosition( const I32 handle )
 
     // Pending values include changes not yet applied by the transform system, such as a
     // position set earlier in the same frame
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._position )
+        {
+            return *value;
+        }
+    }
     return Attorney::TransformComponentScript::pendingLocalValues( *node->_transform )._translation;
 }
 
@@ -341,6 +441,11 @@ void SceneScriptBindings::setPosition( const I32 handle, const vec3<F32> positio
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._position = position;
+            return;
+        }
         node->_transform->setPosition( position );
     }
 }
@@ -350,6 +455,11 @@ void SceneScriptBindings::setRotation( const I32 handle, const F32 yaw, const F3
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._rotation = float3{ yaw, pitch, roll };
+            return;
+        }
         node->_transform->setRotation( Angle::DEGREES_F( pitch ), Angle::DEGREES_F( yaw ), Angle::DEGREES_F( roll ) );
     }
 }
@@ -359,6 +469,11 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_transform != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._scale = scale;
+            return;
+        }
         node->_transform->setScale( scale );
     }
 }
@@ -367,6 +482,13 @@ vec3<F32> SceneScriptBindings::getEmissive( const I32 handle )
 {
     const NodeEntry* node = entry( handle );
     const RenderingComponent* rendering = node != nullptr ? node->_node->get<RenderingComponent>() : nullptr;
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._emissive )
+        {
+            return *value;
+        }
+    }
     return rendering != nullptr ? rendering->getEmissive() : VECTOR3_ZERO;
 }
 
@@ -383,6 +505,11 @@ void SceneScriptBindings::setEmissive( const I32 handle, const vec3<F32> colour 
     {
         throw std::invalid_argument( "setEmissive: each colour channel must be finite and non-negative" );
     }
+    if ( _initialWrites != nullptr )
+    {
+        initialValues( handle )._emissive = colour;
+        return;
+    }
     rendering->setEmissiveOverride( colour );
 }
 
@@ -398,12 +525,24 @@ void SceneScriptBindings::setLightColour( const I32 handle, const vec3<F32> colo
     {
         throw std::invalid_argument( "setLightColour: each colour channel must be finite and in [0, 1]" );
     }
+    if ( _initialWrites != nullptr )
+    {
+        initialValues( handle )._colour = colour;
+        return;
+    }
     node->_light->setDiffuseColour( colour );
 }
 
 F32 SceneScriptBindings::getLightIntensity( const I32 handle )
 {
     const NodeEntry* node = entry( handle );
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._intensity )
+        {
+            return *value;
+        }
+    }
     return node != nullptr && node->_light != nullptr ? node->_light->intensity() : 0.f;
 }
 
@@ -412,6 +551,11 @@ void SceneScriptBindings::setLightIntensity( const I32 handle, const F32 intensi
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._intensity = intensity;
+            return;
+        }
         node->_light->intensity( intensity );
     }
 }
@@ -421,6 +565,11 @@ void SceneScriptBindings::setLightRange( const I32 handle, const F32 range )
     const NodeEntry* node = entry( handle );
     if ( node != nullptr && node->_light != nullptr )
     {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._range = range;
+            return;
+        }
         node->_light->range( range );
     }
 }
@@ -440,6 +589,13 @@ RectangleEmitter* SceneScriptBindings::activeRectangle( const I32 handle )
 F32 SceneScriptBindings::getRectangleRadiance( const I32 handle )
 {
     const RectangleEmitter* rectangle = activeRectangle( handle );
+    if ( _initialWrites != nullptr && handle >= 0 && to_size( handle ) < _nodes.size() )
+    {
+        if ( const auto& value = initialValues( handle )._radiance )
+        {
+            return *value;
+        }
+    }
     return rectangle != nullptr ? rectangle->_radiance : 0.f;
 }
 
@@ -455,6 +611,11 @@ void SceneScriptBindings::setRectangleRadiance( const I32 handle, const D64 radi
     if ( !(radiance >= 0.0 && radiance <= F32_MAX) )
     {
         throw std::invalid_argument( "setRectangleRadiance: radiance must be finite, non-negative and in float range" );
+    }
+    if ( _initialWrites != nullptr )
+    {
+        initialValues( handle )._radiance = to_F32( radiance );
+        return;
     }
     rectangle->_radiance = to_F32( radiance );
 }

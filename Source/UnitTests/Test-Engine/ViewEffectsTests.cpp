@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Rendering/PostFX/Headers/ViewEffects.h"
 #include "Scenes/Headers/SceneState.h"
 
@@ -152,6 +153,26 @@ namespace Divide
         players[0].resetAll();
         CHECK( players[0].viewEffects() == ViewEffects{} );
         CHECK( players[1].viewEffects() == view );
+    }
+
+    TEST_CASE( "Every reveal warms up motion blur with and without depth of field", "[post-fx][view-effects][warmup]" )
+    {
+        const bool isOn      = GENERATE( false, true );
+        const U64 firstFrame = GENERATE( 0u, 1u );
+        CAPTURE( isOn, firstFrame );
+
+        Warmup::RevealGate gate;
+        gate.arm( 0u );
+        bool drawnWith = false, drawnWithout = false, runs = false;
+        for ( U64 frame = firstFrame; gate.armed(); ++frame )
+        {
+            runs = RunsDepthOfFieldBehindSplash( isOn, frame, gate.quietFrames() );
+            ( runs ? drawnWith : drawnWithout ) = true;
+            DIVIDE_UNUSED( gate.endFrame( true, false, 1u, Config::Startup::SPLASH_REVEAL_SETTLE_FRAMES, U64_MAX ) );
+        }
+        CHECK( drawnWith );
+        CHECK( drawnWithout );
+        CHECK( ( runs || !isOn ) );
     }
 
 } //namespace Divide
