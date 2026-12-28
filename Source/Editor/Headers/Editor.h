@@ -202,6 +202,14 @@ namespace Divide
     ImGui::ImTextureID to_TexID(Handle<Texture> handle);
     Handle<Texture> from_TexID(ImGui::ImTextureID texID);
 
+    enum class SceneCopyResult : U8
+    {
+        FAILED = 0,
+        SAVED,
+        OUTDATED, ///< Saved but not opened: the scene was edited meanwhile
+        COUNT
+    };
+
     class Editor final : public PlatformContextComponent,
                          public FrameListener,
                          public Input::InputAggregatorInterface,
@@ -364,11 +372,11 @@ namespace Divide
         [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
         [[nodiscard]] U32               simulationRun() const noexcept;
         [[nodiscard]] bool              simulationBaselineActive() const noexcept;
+        [[nodiscard]] bool              modalDialogOpen() const; ///< The scene must not change meanwhile
         [[nodiscard]] SceneGraphNode*   findSceneNode( I64 guid ) const;
         void                            onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene*            activeSceneOrNull() const noexcept;
 
-        BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         /// Moves the editor's camera to the node, or shows the whole scene for the root
         void showNode( const SceneGraphNode* sgn );
         void saveNode( const SceneGraphNode* sgn );
@@ -422,6 +430,7 @@ namespace Divide
 
         /// Saves all new changes to the current scene and uses the provided callbacks to return progress messages. msgCallback gets called per save-step/process, finishCallback gets called once at the end
         [[nodiscard]] bool saveSceneChanges( const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback );
+        [[nodiscard]] bool saveSceneCopy( const SceneEntry& copy, bool openCopy, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, SceneCopyResult>& finishCallback );
         [[nodiscard]] bool switchScene( const SceneEntry& scene, bool createIfNotExists = false );
         [[nodiscard]] bool openProject( const ProjectID& projectID );
         /// Returns true if the window was closed
@@ -587,6 +596,11 @@ namespace Divide
             [[nodiscard]] static bool SimulationBaselineActive( const Editor& editor ) noexcept
             {
                 return editor.simulationBaselineActive();
+            }
+
+            [[nodiscard]] static bool ModalDialogOpen( const Editor& editor )
+            {
+                return editor.modalDialogOpen();
             }
 
             [[nodiscard]] static SceneGraphNode* FindSceneNode( const Editor& editor, const I64 guid )
@@ -950,6 +964,11 @@ namespace Divide
             [[nodiscard]] static bool saveSceneChanges( Editor& editor, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, bool>& finishCallback )
             {
                 return editor.saveSceneChanges( msgCallback, finishCallback );
+            }
+
+            [[nodiscard]] static bool saveSceneCopy( Editor& editor, const SceneEntry& copy, const bool openCopy, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, SceneCopyResult>& finishCallback )
+            {
+                return editor.saveSceneCopy( copy, openCopy, msgCallback, finishCallback );
             }
 
             static bool switchScene( Editor& editor, const SceneEntry& scene, bool createIfNotExists )

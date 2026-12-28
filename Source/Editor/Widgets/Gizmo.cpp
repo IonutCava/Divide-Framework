@@ -158,6 +158,7 @@ namespace Divide
         io.DisplayFramebufferScale = ImVec2( targetViewport.sizeX / io.DisplaySize.x, targetViewport.sizeY / io.DisplaySize.y );
 
         ScopedImGuiContext ctx(_imguiContext);
+        ImGuizmo::Enable( !Attorney::EditorGizmo::ModalDialogOpen( _parent ) );
         manipulateSelection( *camera );
         Attorney::EditorGizmo::renderDrawList( _parent, ImGui::GetDrawData(), 1, targetViewport, bufferInOut, memCmdInOut);
     }

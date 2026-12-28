@@ -171,6 +171,11 @@ namespace Divide
         return position;
     }
 
+    // ShadowStaticCacheKey tells the bands apart by their minimum extent alone.
+    static_assert( std::ranges::adjacent_find( Config::Lighting::CSM_CASTER_SIZE_BANDS,
+                                               std::ranges::greater_equal{},
+                                               &Config::Lighting::CSMCasterSizeBand::_minExtent ) == std::ranges::end( Config::Lighting::CSM_CASTER_SIZE_BANDS ) );
+
     const Config::Lighting::CSMCasterSizeBand& ShadowMap::CascadeCasterSizeBand( const std::span<const F32> splitEnds,
                                                                                  const U8 cascade ) noexcept
     {
@@ -189,10 +194,28 @@ namespace Divide
 
     F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds,
                                            const U8 cascade,
-                                           const bool shadowAtAnySize ) noexcept
+                                           const CasterSizeCull sizeCull ) noexcept
     {
         const Config::Lighting::CSMCasterSizeBand& band = CascadeCasterSizeBand( splitEnds, cascade );
-        return shadowAtAnySize && band._drawsMarkedCasters ? 0.f : band._minExtent;
+        const bool sizeCulled = sizeCull == CasterSizeCull::ALL_BANDS || (sizeCull == CasterSizeCull::UNMARKED_BANDS && !band._drawsMarkedCasters);
+        return sizeCulled ? band._minExtent : 0.f;
+    }
+
+    U32 ShadowMap::CascadesReachedBy( const std::span<const mat4<F32>> shadowMatrices,
+                                      const std::span<const F32> splitEnds,
+                                      const BoundingSphere& caster,
+                                      const CasterSizeCull sizeCull ) noexcept
+    {
+        U32 reached = 0u;
+        for ( U8 i = 0u; i < shadowMatrices.size(); ++i )
+        {
+            const F32 minCasterExtent = CascadeMinCasterExtent( splitEnds, i, sizeCull );
+            if ( CSMCasterReachesCascade( shadowMatrices[i], caster._sphere.center, caster._sphere.radius, minCasterExtent ) )
+            {
+                reached |= 1u << i;
+            }
+        }
+        return reached;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
@@ -814,8 +837,15 @@ namespace Divide
         return true;
     }
 
-    bool ShadowMap::generateShadowMaps( const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan )
+    bool ShadowMap::generateShadowMaps( const Camera& playerCamera,
+                                        Light& light,
+                                        ShadowRefreshFeedback& feedbackOut,
+                                        GFX::CommandBuffer& bufferInOut,
+                                        GFX::MemoryBarrierCommand& memCmdInOut,
+                                        const ShadowRefreshPlan& refreshPlan,
+                                        U32& refreshedLayersOut )
     {
+        refreshedLayersOut = 0u;
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         const U8 shadowTypeIdx = to_base( getShadowTypeForLightType( light.getLightType() ) );
@@ -827,7 +857,13 @@ namespace Divide
 
         if ( markShadowMapsUsed( light ) ) [[likely]]
         {
-            s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera, light, s_shadowPassIndex[shadowTypeIdx]++, pendingCastersOut, bufferInOut, memCmdInOut, refreshPlan );
+            refreshedLayersOut = s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera,                       //playerCamera
+                                                                               light,                              //light
+                                                                               s_shadowPassIndex[shadowTypeIdx]++, //lightIndex
+                                                                               feedbackOut,                        //feedbackOut
+                                                                               bufferInOut,                        //bufferInOut
+                                                                               memCmdInOut,                        //memCmdInOut
+                                                                               refreshPlan );                      //refreshPlan
             return true;
         }
 

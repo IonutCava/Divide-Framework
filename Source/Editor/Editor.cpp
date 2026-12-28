@@ -438,6 +438,7 @@ namespace Divide
         _nodePreviewCamera->fromCamera( *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT ) );
         _nodePreviewCamera->followsSimulationPause( false );
         _nodePreviewCamera->setGlobalAxis(true, false, false);
+        _nodePreviewCamera->setRotation( 0.f, 15.f, 0.f );
         _nodePreviewCamera->speedFactor().turn = 125.f;
         _nodePreviewCamera->speedFactor().zoom = 175.f;
 
@@ -1258,6 +1259,12 @@ namespace Divide
         return scene != nullptr && scene->simulationBaseline().active();
     }
 
+    bool Editor::modalDialogOpen() const
+    {
+        const ScopedImGuiContext ctx( _imguiContexts[to_base( ImGuiContextType::Editor )] );
+        return ImGui::GetTopMostPopupModal() != nullptr;
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();
@@ -1568,7 +1575,7 @@ namespace Divide
                 }
             }
 
-            static bool movedToNode = false;
+            static I64 framedNodeGUID = -1;
             if ( !_isScenePaused || stepQueue() > 0 )
             {
                 // The preview only shows a node while the simulation is paused; otherwise it shows its empty state
@@ -1576,7 +1583,7 @@ namespace Divide
                 Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), 0 );
                 playerState.overrideCamera( nullptr );
                 nodePreviewCamera()->setTarget( nullptr );
-                movedToNode = false;
+                framedNodeGUID = -1;
             }
             else
             {
@@ -1585,15 +1592,19 @@ namespace Divide
                 {
                     _nodePreviewHasNode = _previewNode != nullptr;
                     Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewNode == nullptr ? 0 : _previewNode->getGUID() );
-                    if ( !movedToNode && _previewNode != nullptr )
+                    if ( _previewNode == nullptr )
                     {
-                        teleportToNode( nodePreviewCamera(), _previewNode );
+                        nodePreviewCamera()->setTarget( nullptr );
+                        framedNodeGUID = -1;
+                    }
+                    else if ( framedNodeGUID != _previewNode->getGUID() )
+                    {
                         nodePreviewCamera()->setTarget( _previewNode->get<TransformComponent>() );
                         const F32 radius = SceneGraph::GetBounds( _previewNode )._sphere.radius;
                         nodePreviewCamera()->minRadius( radius * 0.75f );
                         nodePreviewCamera()->maxRadius( radius * 10.f );
-                        nodePreviewCamera()->curRadius( radius );
-                        movedToNode = true;
+                        nodePreviewCamera()->curRadius( radius * 2.f );
+                        framedNodeGUID = _previewNode->getGUID();
                     }
                 }
                 else
@@ -1601,7 +1612,7 @@ namespace Divide
                     _nodePreviewHasNode = false;
                     Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), -1 );
                     nodePreviewCamera()->setTarget( nullptr );
-                    movedToNode = false;
+                    framedNodeGUID = -1;
                 }
             }
 
@@ -2574,7 +2585,7 @@ namespace Divide
             {
                 return false;
             }
-            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
+            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() && !modalDialogOpen() ) )
             {
                 case EditorShortcuts::HistoryAction::UNDO: return Undo();
                 case EditorShortcuts::HistoryAction::REDO: return Redo();
@@ -3107,6 +3118,23 @@ namespace Divide
         return true;
     }
 
+    bool Editor::saveSceneCopy( const SceneEntry& copy, const bool openCopy, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, SceneCopyResult>& finishCallback )
+    {
+        // Opening the copy drops edits made while its files are written
+        const auto onFinished = [this, copy, openCopy, finishCallback, edits = _sceneEdits, sceneGUID = _activeSceneUndoGUID]( const bool saved )
+        {
+            const bool outdated = edits != _sceneEdits || sceneGUID != _activeSceneUndoGUID;
+            const SceneCopyResult savedResult = openCopy && outdated ? SceneCopyResult::OUTDATED : SceneCopyResult::SAVED;
+            finishCallback( saved ? savedResult : SceneCopyResult::FAILED );
+            if ( saved && openCopy && !outdated )
+            {
+                const bool switching = switchScene( copy );
+                DIVIDE_UNUSED( switching );
+            }
+        };
+        return _context.kernel().projectManager()->saveActiveSceneCopy( copy, msgCallback, onFinished );
+    }
+
     bool Editor::openProject(const ProjectID& projectID)
     {
         return _context.kernel().projectManager()->loadProject(projectID, true) == ErrorCode::NO_ERR;
@@ -3637,11 +3665,6 @@ namespace Divide
             _frameSceneSeconds = 0.f;
             _cameraControl.frame( *_editorCamera, SceneGraph::GetBounds( sgn ) );
         }
-    }
-
-    BoundingSphere Editor::teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const
-    {
-        return Attorney::ProjectManagerCameraAccessor::moveCameraToNode( _context.kernel().projectManager().get(), camera, sgn );
     }
 
     void Editor::onRemoveComponent( const EditorComponent& comp ) const

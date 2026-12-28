@@ -231,6 +231,12 @@ namespace Physics
     constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
     /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
     constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
+    /// Nodes one character can be told to pass through
+    constexpr U8 MAX_CHARACTER_IGNORED_NODES = 8u;
+    /// Collision shapes a character keeps ready, so switching between a few heights does not allocate
+    constexpr U8 CHARACTER_SHAPE_CACHE_SIZE = 4u;
+    /// Room for contacts in a saved character state: about nine touching surfaces. More are counted and logged, not saved.
+    constexpr size_t CHARACTER_STATE_CONTACT_BYTES = 768u;
 
     /// Play-mode physics tools (editor builds): one drag slot per local player
     constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
@@ -376,6 +382,7 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
@@ -393,6 +400,12 @@ namespace Animation
     /// Maximum number of keys per generated greybox channel
     constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
 } // namespace Animation
+
+namespace Blur
+{
+    /// GFXDevice::blurTarget reaches at most this many texels to each side of a pixel, whatever the content asks for
+    constexpr I32 MAX_KERNEL_SIZE = 32;
+} // namespace Blur
 
 namespace Water
 {
@@ -613,6 +626,10 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 /// Maximum number of active frames until we start waiting on a fence/sync
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
+/// The same limit for low-latency projects: the frame being built and at most one more that the GPU still has to finish
+constexpr U8 LOW_LATENCY_FRAMES_IN_FLIGHT = 2u;
+static_assert( LOW_LATENCY_FRAMES_IN_FLIGHT > 0u && LOW_LATENCY_FRAMES_IN_FLIGHT < MAX_FRAMES_IN_FLIGHT );
+
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
 /// TICK_DIVISOR = 1 ticks at the target frame rate (60Hz). See Docs/Decisions/0046-fixed-tick-rate.md.
 constexpr U8 TICK_DIVISOR = 1u;
@@ -640,6 +657,10 @@ constexpr I32 TASK_WORKER_SPIN_COUNT = 1000;
 
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
+
+/// How many nodes a view updates the transforms and materials of in one piece. Only the first view to reach a node in a frame updates it,
+/// so most views have little to do, and handing over a smaller piece and waiting for it takes longer than doing it.
+constexpr U32 NODE_DATA_PARTITION_SIZE = 256u;
 
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
@@ -848,6 +869,15 @@ namespace Networking {
     constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
     /// How long a peer may take to finish a graceful disconnect before its connection is closed anyway
     constexpr U32 GRACEFUL_CLOSE_TIMEOUT_MS = 10'000u;
+
+    /// Largest datagram of a NetLink. Stays below the size at which common internet paths split or drop UDP packets
+    constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
+    /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
+    constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
+    /// Packed size of a message that a channel keeps until the peer confirms it
+    constexpr size_t MAX_RELIABLE_MESSAGE_BYTES = 256u;
+    /// Reliable messages a channel keeps in each direction. A power of two
+    constexpr size_t MAX_RELIABLE_MESSAGES = 128u;
 } // namespace Networking
 
 namespace Scripting {
@@ -886,6 +916,12 @@ namespace DayNight {
     constexpr U8 DEFAULT_SUN_MONTH = 6u;
     /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
     constexpr I32 SUN_YEAR = 2025;
+
+    /// Default scene weather: cloud coverage sweeps between these bounds, 0.1 to 0.9 in about 80 s. Scenes override it in
+    /// `<dayNight><clouds>`
+    constexpr F32 CLOUD_DRIFT_COVERAGE_PER_SECOND = 0.01f;
+    constexpr F32 CLOUD_DRIFT_MIN_COVERAGE = 0.1f;
+    constexpr F32 CLOUD_DRIFT_MAX_COVERAGE = 0.9f;
 } // namespace DayNight
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!
