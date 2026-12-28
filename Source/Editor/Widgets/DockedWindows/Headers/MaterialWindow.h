@@ -42,6 +42,8 @@ namespace Divide
         /// Call before a save, and give the result to onSceneSaved once the files are written
         [[nodiscard]] vector<SavedLook> looksToSave() const;
         void onSceneSaved( const vector<SavedLook>& looks );
+        /// The look at the last save. Keeps the current one if there is none yet, so call it before a change
+        Look savedLook( const RenderingComponent& owner );
 
     protected:
         void drawInternal() override;
@@ -103,8 +105,6 @@ namespace Divide
         void registerLookUndo( const char* name, U64 settings );
         /// One undo step for all nodes together
         void applyLook( const char* name, const Look& look, U64 settings, std::span<const I64> nodeGUIDs );
-        /// The look at the last save. Keeps the current one if there is none yet, so call it before a change
-        Look savedLook( const RenderingComponent& owner );
 
     private:
         vector<SavedLook> _savedLooks;
