@@ -769,14 +769,15 @@ namespace Divide
     class ShadowDirectionalSettingsState
     {
       public:
-        [[nodiscard]] bool update(const F32 nearClipOffset, const std::array<bool, SplitCount>& sceneFit) noexcept
+        [[nodiscard]] bool update(const F32 nearClipOffset, const std::array<bool, SplitCount>& sceneFit, const bool softSource) noexcept
         {
             const bool changed = !_valid || !COMPARE_TOLERANCE(_nearClipOffset, nearClipOffset, SHADOW_DISTANCE_TOLERANCE) ||
-                                 _sceneFit != sceneFit;
+                                 _sceneFit != sceneFit || _softSource != softSource;
             if (changed)
             {
                 _nearClipOffset = nearClipOffset;
                 _sceneFit = sceneFit;
+                _softSource = softSource;
                 _valid = true;
             }
             return changed;
@@ -785,6 +786,7 @@ namespace Divide
       private:
         std::array<bool, SplitCount> _sceneFit{};
         F32 _nearClipOffset = 0.f;
+        bool _softSource = false; // The blur stores different caster depths for soft shadows
         bool _valid = false;
     };
 }
