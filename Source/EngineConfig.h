@@ -851,8 +851,8 @@ namespace Networking {
 
     /// Largest datagram of a NetLink. Stays below the size at which common internet paths split or drop UDP packets
     constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
-    /// Datagrams that wait in one direction of a link before it drops more
-    constexpr size_t MAX_QUEUED_DATAGRAMS = 64u;
+    /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
+    constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
 } // namespace Networking
 
 namespace Scripting {

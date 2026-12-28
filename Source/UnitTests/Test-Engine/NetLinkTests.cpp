@@ -2,6 +2,7 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Headers/LoopTimingData.h"
 #include "Networking/Headers/NetLink.h"
 
 namespace Divide
@@ -185,6 +186,22 @@ namespace Divide
         ReceiveNumbers( connection->host(), numbers );
         CHECK( numbers.size() == Config::Networking::MAX_QUEUED_DATAGRAMS );
         CHECK( std::ranges::is_sorted( numbers ) );
+    }
+
+    TEST_CASE( "The longest delays lose nothing at one datagram per tick", "[net-link]" )
+    {
+        const std::optional<LinkConditions> conditions = ParseLinkConditions( "delay=1000,jitter=1000,reorder=100", TICKS_PER_SECOND );
+        REQUIRE( conditions.has_value() );
+        const auto connection = std::make_unique<LoopbackConnection>();
+        const auto link       = std::make_unique<ConditionedLink>( connection->client(), *conditions );
+        vector<U32> numbers;
+        for ( U32 tick = 1u; tick <= 10u * TICKS_PER_SECOND; ++tick )
+        {
+            link->advance( tick );
+            REQUIRE( SendNumber( *link, tick ) );
+            ReceiveNumbers( connection->host(), numbers );
+        }
+        CHECK( link->lostDatagrams() == 0u );
     }
 
     TEST_CASE( "Link conditions are read from text or refused whole", "[net-link]" )
