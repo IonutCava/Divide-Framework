@@ -123,6 +123,12 @@ struct Selections
     std::array<I64, MAX_SELECTIONS> _selections = create_array<MAX_SELECTIONS, I64>(-1);
     U8 _selectionCount = 0u;
 
+    [[nodiscard]] bool contains(const I64 guid) const noexcept
+    {
+        const auto end = _selections.cbegin() + _selectionCount;
+        return std::find(_selections.cbegin(), end, guid) != end;
+    }
+
     /// Removes every entry for guid; the last entry fills each gap, so order is not kept
     void remove(const I64 guid) noexcept
     {
