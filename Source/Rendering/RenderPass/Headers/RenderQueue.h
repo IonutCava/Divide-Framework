@@ -86,6 +86,31 @@ class RenderQueue final : public KernelComponent {
             return { stagePass, to_U16( ALL_BINS & ~( BinBit( RenderBinType::ALPHA_TESTED ) | BinBit( RenderBinType::TRANSLUCENT ) ) ) };
         }
 
+        /// Every bin with nodes that the pass draws, whatever content it draws them as. Other nodes need no draw commands for it.
+        [[nodiscard]] static constexpr PopulateQueueParams DrawnBins( const RenderStagePass stagePass ) noexcept
+        {
+            switch ( stagePass._passType )
+            {
+                case RenderPassType::OIT_PASS:
+                case RenderPassType::TRANSPARENCY_PASS:
+                {
+                    // Shadow stages draw their translucent casters in the main pass.
+                    return IsShadowPass( stagePass ) ? PopulateQueueParams{ stagePass, 0u }
+                                                     : ForPass( stagePass, RenderBinContent::TRANSLUCENT );
+                }
+                case RenderPassType::MAIN_PASS:
+                {
+                    // The alpha-tested pass draws main pass packages.
+                    return { stagePass, to_U16( ForPass( stagePass, RenderBinContent::OPAQUE )._binMask |
+                                                ForPass( stagePass, RenderBinContent::ALPHA_TESTED )._binMask ) };
+                }
+                default:
+                {
+                    return ForPass( stagePass, RenderBinContent::OPAQUE );
+                }
+            }
+        }
+
         [[nodiscard]] constexpr bool includes( const RenderBinType binType ) const noexcept
         {
             return binType != RenderBinType::COUNT && ( _binMask & BinBit( binType ) ) != 0u;

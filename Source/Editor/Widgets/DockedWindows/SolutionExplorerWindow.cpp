@@ -120,7 +120,7 @@ namespace Divide {
             const bool isSubMesh = node.type() == SceneNodeType::TYPE_SUBMESH;
             const bool isRoot = sgn->parent() == nullptr;
 
-            ImGui::Text(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
+            ImGui::TextUnformatted(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
             ImGui::Separator();
             // Reset restores local transforms, not parents, so a reparent made while playing could not be undone by Stop
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
@@ -352,7 +352,12 @@ namespace Divide {
         if (_content == Content::Diagnostics)
         {
             sampleFrameTime();
-            drawDiagnostics(activeScene);
+            drawDiagnostics();
+            return;
+        }
+        if (_content == Content::DayNight)
+        {
+            drawDayNight(activeScene);
             return;
         }
 
@@ -449,7 +454,7 @@ namespace Divide {
         }
     }
 
-    void SolutionExplorerWindow::drawDiagnostics(Scene* activeScene)
+    void SolutionExplorerWindow::drawDiagnostics()
     {
         if (!ImGui::BeginChild("DiagnosticsContent", ImVec2(0.f, 0.f)))
         {
@@ -634,6 +639,37 @@ namespace Divide {
             ImGui::NewLine();
             ImGui::Text("GPU Frame Time: %.2f ms", perfMetrics._gpuTimeInMS);
             ImGui::NewLine();
+
+            static Time::MainThreadTimings::Report mainThread{};
+            constexpr U32 mainThreadRefreshFrames = 16u;
+            if (_frameTimeIndex % mainThreadRefreshFrames == 0u)
+            {
+                mainThread = context().kernel().mainThreadTimings().report();
+            }
+            ImGui::Text("Main Thread: %.2f ms (99%%: %.2f ms)", mainThread._frame._medianMS, mainThread._frame._p99MS);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Median over the last %u frames, then the time 99%% of them stay under.", mainThread._frameCount);
+            }
+            ImGui::Indent();
+            for (size_t i = 0u; i < mainThread._phases.size(); ++i)
+            {
+                ImGui::Text("%s: %.2f ms (99%%: %.2f ms)", Time::Names::mainThreadPhase[i], mainThread._phases[i]._medianMS, mainThread._phases[i]._p99MS);
+            }
+            ImGui::Unindent();
+            if (mainThread._inputAgeCount > 0u)
+            {
+                ImGui::Text("Input Age: %.2f ms (99%%: %.2f ms)", mainThread._inputAge._medianMS, mainThread._inputAge._p99MS);
+            }
+            else
+            {
+                ImGui::TextUnformatted("Input Age: not available");
+            }
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Time from reading the input a frame uses until the GPU finishes that frame.");
+            }
+            ImGui::NewLine();
             bool pipelineStats = context().gfx().queryPipelineStatistics();
             if (!pipelineStats)
             {
@@ -715,106 +751,113 @@ namespace Divide {
                 context().pfx().updateTimeStep(1.f);
             }
         }
+        ImGui::EndChild();
+    }
 
-        if (ImGui::CollapsingHeader( ICON_FK_SUN_O " / " ICON_FK_MOON_O " Day/Night Settings", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+    void SolutionExplorerWindow::drawDayNight(Scene* activeScene)
+    {
+        if (!ImGui::BeginChild("DayNightContent", ImVec2(0.f, 0.f)))
         {
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 labelWidth = std::max(ImGui::CalcTextSize("Longitude").x, ImGui::CalcTextSize("Time factor").x);
-            ImGui::PushItemWidth(std::max(1.f, ImGui::GetContentRegionAvail().x - labelWidth - style.ItemInnerSpacing.x));
-            bool dayNightEnabled = activeScene->dayNightCycleEnabled();
-            const char* cycleLabel = ImGui::GetContentRegionAvail().x >= ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Enable day/night cycle").x
-                                   ? "Enable day/night cycle###DayNightCycle" : "Day/night###DayNightCycle";
-            if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
-            {
-                activeScene->dayNightCycleEnabled(dayNightEnabled);
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
-            }
-
-            ImGui::Text(ICON_FK_CLOCK_O" Time of Day:");
-            SimpleTime time = activeScene->getTimeOfDay();
-            SimpleLocation location = activeScene->getGeographicLocation();
-
-            constexpr U8 min = 0u;
-            constexpr U8 maxHour = 23u;
-            constexpr U8 maxMinute = 59u;
-
-            const bool hourChanged = Util::SliderScalar("Hour", ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
-            const bool minutesChanged = Util::SliderScalar("Minute", ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
-            if (hourChanged || minutesChanged)
-            {
-                activeScene->setTimeOfDay(time);
-                Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
-                                                                     hourChanged ? SceneDefaultsField::TIME_HOUR
-                                                                                 : SceneDefaultsField::TIME_MINUTE );
-            }
-
-            SimpleDate date = activeScene->getSunDate();
-            constexpr U8 minDate = 1u;
-            constexpr U8 maxDay = 31u;
-            constexpr U8 maxMonth = 12u;
-            const bool dayChanged = Util::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
-            const bool monthChanged = Util::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
-            if (dayChanged || monthChanged)
-            {
-                activeScene->setSunDate(date);
-                Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
-                                                                     dayChanged ? SceneDefaultsField::SUN_DAY
-                                                                                : SceneDefaultsField::SUN_MONTH );
-            }
-            F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
-            if (Util::InputFloat("Time factor", &timeFactor))
-            {
-                activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
-                Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
-                                                                     SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR );
-            }
-
-            ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
-            const bool latitudeChanged = Util::SliderFloat("Latitude", &location._latitude, -90.f, 90.f, "%.6f");
-            const bool longitudeChanged = Util::SliderFloat("Longitude", &location._longitude, -180.f, 180.f, "%.6f");
-            if (latitudeChanged || longitudeChanged)
-            {
-                activeScene->setGeographicLocation(location);
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
-            }
-
-            if ( ImGui::CollapsingHeader( "Day/Night details", ImGuiTreeNodeFlags_SpanAvailWidth ) )
-            {
-                const SunInfo sun = activeScene->getCurrentSunDetails();
-                const float3 sunPosition = activeScene->getSunPosition();
-                const float3 sunDirection = activeScene->getSunDirection();
-
-                const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( sun.altitude );
-                const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( sun.azimuth );
-                const Angle::DEGREES_F twilightDegrees{ -18.f };
-                const Angle::DEGREES_F sunriseAzimuth{ 70.f };
-                const Angle::DEGREES_F sunsetAzimuth{ 280.f };
-                const bool isNight = sunAltitude < twilightDegrees;
-                const bool isTwilight = IS_IN_RANGE_INCLUSIVE( sunAltitude, twilightDegrees, Angle::DEGREES_F{0.f} );
-                const bool isDawn = isTwilight && sunAzimuth < sunriseAzimuth;
-                const bool isDusk = isTwilight && sunAzimuth > sunsetAzimuth;
-
-                {
-                    ImGui::TextWrapped(ICON_FK_CLOCK_O" Sunset: %02d:%02d | Sunrise: %02d:%02d | Noon: %02d:%02d",
-                                       sun.sunsetTime._hour, sun.sunsetTime._minutes,
-                                       sun.sunriseTime._hour, sun.sunriseTime._minutes,
-                                       sun.noonTime._hour, sun.noonTime._minutes);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun Pos|Dir: (%1.2f, %1.2f, %1.2f) | (%1.2f, %1.2f, %1.2f)", sunPosition.x, sunPosition.y,sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun altitude | Max altitude : (%3.2f | %3.2f) degrees", sunAltitude.value, sun.altitudeMax.value);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun azimuth | Declination : (%3.2f | %3.2f) degrees", sunAzimuth.value, sun.declination.value);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_MOON_O" Time of day: %s", isNight ? "Night" : isDawn ? "Dawn" : isDusk ? "Dusk" : "Day");
-                }
-            }
-            ImGui::PopItemWidth();
+            ImGui::EndChild();
+            return;
         }
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 labelWidth = std::max(ImGui::CalcTextSize("Longitude").x, ImGui::CalcTextSize("Time factor").x);
+        ImGui::PushItemWidth(std::max(1.f, ImGui::GetContentRegionAvail().x - labelWidth - style.ItemInnerSpacing.x));
+        bool dayNightEnabled = activeScene->dayNightCycleEnabled();
+        const char* cycleLabel = ImGui::GetContentRegionAvail().x >= ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Enable day/night cycle").x
+                               ? "Enable day/night cycle###DayNightCycle" : "Day/night###DayNightCycle";
+        if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
+        {
+            activeScene->dayNightCycleEnabled(dayNightEnabled);
+            Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+        }
+
+        ImGui::Text(ICON_FK_CLOCK_O" Time of Day:");
+        SimpleTime time = activeScene->getTimeOfDay();
+        SimpleLocation location = activeScene->getGeographicLocation();
+
+        constexpr U8 min = 0u;
+        constexpr U8 maxHour = 23u;
+        constexpr U8 maxMinute = 59u;
+
+        const bool hourChanged = Util::SliderScalar("Hour", ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
+        const bool minutesChanged = Util::SliderScalar("Minute", ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
+        if (hourChanged || minutesChanged)
+        {
+            activeScene->setTimeOfDay(time);
+            Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                 hourChanged ? SceneDefaultsField::TIME_HOUR
+                                                                             : SceneDefaultsField::TIME_MINUTE );
+        }
+
+        SimpleDate date = activeScene->getSunDate();
+        constexpr U8 minDate = 1u;
+        constexpr U8 maxDay = 31u;
+        constexpr U8 maxMonth = 12u;
+        const bool dayChanged = Util::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
+        const bool monthChanged = Util::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
+        if (dayChanged || monthChanged)
+        {
+            activeScene->setSunDate(date);
+            Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                 dayChanged ? SceneDefaultsField::SUN_DAY
+                                                                            : SceneDefaultsField::SUN_MONTH );
+        }
+        F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
+        if (Util::InputFloat("Time factor", &timeFactor))
+        {
+            activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
+            Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                 SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR );
+        }
+
+        ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
+        const bool latitudeChanged = Util::SliderFloat("Latitude", &location._latitude, -90.f, 90.f, "%.6f");
+        const bool longitudeChanged = Util::SliderFloat("Longitude", &location._longitude, -180.f, 180.f, "%.6f");
+        if (latitudeChanged || longitudeChanged)
+        {
+            activeScene->setGeographicLocation(location);
+            Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+        }
+
+        if ( ImGui::CollapsingHeader( "Day/Night details", ImGuiTreeNodeFlags_SpanAvailWidth ) )
+        {
+            const SunInfo sun = activeScene->getCurrentSunDetails();
+            const float3 sunPosition = activeScene->getSunPosition();
+            const float3 sunDirection = activeScene->getSunDirection();
+
+            const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( sun.altitude );
+            const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( sun.azimuth );
+            const Angle::DEGREES_F twilightDegrees{ -18.f };
+            const Angle::DEGREES_F sunriseAzimuth{ 70.f };
+            const Angle::DEGREES_F sunsetAzimuth{ 280.f };
+            const bool isNight = sunAltitude < twilightDegrees;
+            const bool isTwilight = IS_IN_RANGE_INCLUSIVE( sunAltitude, twilightDegrees, Angle::DEGREES_F{0.f} );
+            const bool isDawn = isTwilight && sunAzimuth < sunriseAzimuth;
+            const bool isDusk = isTwilight && sunAzimuth > sunsetAzimuth;
+
+            {
+                ImGui::TextWrapped(ICON_FK_CLOCK_O" Sunset: %02d:%02d | Sunrise: %02d:%02d | Noon: %02d:%02d",
+                                   sun.sunsetTime._hour, sun.sunsetTime._minutes,
+                                   sun.sunriseTime._hour, sun.sunriseTime._minutes,
+                                   sun.noonTime._hour, sun.noonTime._minutes);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_SUN_O" Sun Pos|Dir: (%1.2f, %1.2f, %1.2f) | (%1.2f, %1.2f, %1.2f)", sunPosition.x, sunPosition.y,sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_SUN_O" Sun altitude | Max altitude : (%3.2f | %3.2f) degrees", sunAltitude.value, sun.altitudeMax.value);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_SUN_O" Sun azimuth | Declination : (%3.2f | %3.2f) degrees", sunAzimuth.value, sun.declination.value);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_MOON_O" Time of day: %s", isNight ? "Night" : isDawn ? "Dawn" : isDusk ? "Dusk" : "Day");
+            }
+        }
+        ImGui::PopItemWidth();
         ImGui::EndChild();
     }
 
@@ -891,7 +934,8 @@ namespace Divide {
 
         if (ImGui::BeginPopupModal("Confirm Remove", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Are you sure you want remove the selected node [ %zu ]?", _nodeToRemove);
+            const SceneGraphNode* node = context().kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph()->findNodeByGUID( _nodeToRemove );
+            ImGui::Text( "Are you sure you want to remove [ %s ]?", node != nullptr ? node->name().c_str() : "" );
             ImGui::Separator();
 
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
@@ -903,7 +947,7 @@ namespace Divide {
             ImGui::SameLine();
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
             ImGui::BeginDisabled( simulationPlaying );
-            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
+            const bool confirmed = Util::DangerButton( "Yes", ImVec2( 120, 0 ) );
             ImGui::EndDisabled();
             if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
@@ -1207,7 +1251,7 @@ namespace Divide {
     }
     void SolutionExplorerWindow::goToNode(const SceneGraphNode* sgn) const
     {
-        Attorney::EditorSolutionExplorerWindow::teleportToNode(_parent, _parent.editorCamera(), sgn);
+        Attorney::EditorSolutionExplorerWindow::showNode(_parent, sgn);
     }
 
     void SolutionExplorerWindow::saveNode(const SceneGraphNode* sgn) const
