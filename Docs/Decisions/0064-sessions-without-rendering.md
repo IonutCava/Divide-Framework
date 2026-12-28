@@ -28,6 +28,9 @@ time and memory, so it is for tests, not for hosts.
 
 ## Consequences
 
+The framework smoke can run such a session. It counts simulation ticks instead of presents, and the Windows supervisor
+runs it under its own process name so that nobody in the GPU queue waits for it.
+
 A host starts faster and needs a fraction of the memory. Errors in shaders and images stay unnoticed there. A new
 feature that computes game state while rendering will not work on a host, so compute it in the simulation. Work that
 only feeds pictures and starts outside the placeholders needs a `canRender()` check.
