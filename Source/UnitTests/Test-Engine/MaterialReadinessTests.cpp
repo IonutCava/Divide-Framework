@@ -1334,10 +1334,27 @@ namespace Divide
         xmlTexture.ensureChild( "path" ).setText( directory.string() );
         xmlTexture.ensureChild( "usage" ).setText( "REPLACE" );
         Material loaded{ ResourceDescriptor<Material>{ "xml-texture-material" } };
+
+        // Its entries carry no texture type, so a cube set by code must not turn into a flat array
+        ResourceDescriptor<Texture> cubeDescriptor{ "xml-cube" };
+        cubeDescriptor.assetName( "large.pgm,large.pgm,large.pgm,large.pgm,large.pgm,large.pgm" );
+        cubeDescriptor.assetLocation( directory );
+        cubeDescriptor._propertyDescriptor._texType = TextureType::TEXTURE_CUBE_ARRAY;
+        REQUIRE( loaded.setTexture( TextureSlot::UNIT0, cubeDescriptor, {}, TextureOperation::NONE ) );
+        const Handle<Texture> cube = loaded.getTexture( TextureSlot::UNIT0 );
+        const XML::Node xmlCube = xmlMaterial.ensureChild( "texture" ).ensureChild( "UNIT0" );
+        xmlCube.ensureChild( "name" ).setText( "small.pgm,small.pgm,small.pgm,small.pgm,small.pgm,small.pgm" );
+        xmlCube.ensureChild( "path" ).setText( directory.string() );
+
         loaded.loadFromXML( xmlMaterial );
-        SCOPE_EXIT { loaded.setTexture( TextureSlot::ROUGHNESS, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ); };
+        SCOPE_EXIT
+        {
+            loaded.setTexture( TextureSlot::ROUGHNESS, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+            loaded.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+        };
         CHECK( loaded.getTexture( TextureSlot::ROUGHNESS ) != INVALID_HANDLE<Texture> );
         CHECK( loaded.getTextureInfo( TextureSlot::ROUGHNESS )._operation == TextureOperation::REPLACE );
+        CHECK( loaded.getTexture( TextureSlot::UNIT0 ) == cube );
     }
 
     TEST_CASE( "A retained reference keeps a cached resource loaded", "[resources][shader]" )
