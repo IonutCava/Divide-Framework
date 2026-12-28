@@ -7,6 +7,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Headers/RenderSmokeTest.h"
+#include "Core/Headers/ThreadPoolSizing.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
@@ -32,10 +33,14 @@
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
 namespace Divide {
+
+static_assert( ThreadPoolSizing::RENDER_WORKERS >= to_base( RenderStage::COUNT ) + RenderViewSchedule::LANE_COUNT - 1u,
+               "Too few render workers for every stage task and the extra recording lanes of one stage" );
 
 struct RenderPassManager::ViewRecording
 {
@@ -46,10 +51,12 @@ struct RenderPassManager::ViewRecording
     GFX::CommandBuffer _commands;
     GFX::MemoryBarrierCommand _memory;
     size_t _position = 0u;
+    bool* _pendingShaderOut = nullptr;
+    bool* _dynamicNodesOut = nullptr;
     U32 _commandCount = 0u;
     U32 _nodeCount = 0u;
     bool _pendingShader = false;
-    bool* _pendingShaderOut = nullptr;
+    bool _dynamicNodes = false;
 };
 
 void SetDefaultDrawDescriptor( RenderPassParams& params )
@@ -303,6 +310,8 @@ void RenderPassManager::render(const RenderParams& params)
 
     if ( params._playerPass == 0u )
     {
+        // Nothing this frame recorded the CSM targets yet, so they can be recreated here.
+        activeLightPool.updateCSMLayout( projectManager->activePlayerCount() );
         ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
     }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
@@ -348,7 +357,21 @@ void RenderPassManager::render(const RenderParams& params)
             PROFILE_SCOPE("PostFX: CommandBuffer build", Profiler::Category::Scene);
             Time::ScopedTimer time(*_postFxRenderTimer);
             const auto& renderState = Attorney::ProjectManagerRenderPass::renderState( projectManager );
-            _context.getRenderer().postFX().apply( params._playerPass, cam->snapshot(), renderState.toneMapSettings(), *postFXCmdBuffer );
+            const SceneStatePerPlayer& playerState = Attorney::ProjectManagerRenderPass::playerState( projectManager );
+
+            CameraViewEffects cameraEffects{ ._isUnderwater = playerState.cameraUnderwater() };
+            float2 lens{};
+            if ( CameraAnimator::GetDepthOfField( *cam, lens, cameraEffects._blur ) )
+            {
+                cameraEffects._lens = lens;
+            }
+
+            _context.getRenderer().postFX().apply( params._playerPass,            //idx
+                                                   cam->snapshot(),               //cameraSnapshot
+                                                   renderState.toneMapSettings(), //sceneSettings
+                                                   cameraEffects,                 //cameraEffects
+                                                   playerState.viewEffects(),     //viewEffects
+                                                   *postFXCmdBuffer );            //bufferInOut
         }
         {
             PROFILE_SCOPE("In-game GUI overlays", Profiler::Category::Scene);
@@ -571,6 +594,18 @@ void RenderPassManager::logPerfMetrics()
     Console::printfn( "[PerfMetrics] lodLevels frames={} display: {}renderPackages={} packageBytes={} nodeBytes={}", recordedFrames, displayLoDs,
                       RenderingComponent::RenderPackageCount(), RenderingComponent::RenderPackageBytes(), renderedNodeBytes );
 
+    // Median / 99th percentile over the last frames. Each phase is summarised on its own, so the medians don't add up exactly.
+    const Time::MainThreadTimings::Report mainThread = _context.context().kernel().mainThreadTimings().report();
+    string mainThreadPhases;
+    for ( size_t i = 0u; i < mainThread._phases.size(); ++i )
+    {
+        const Time::MainThreadTimings::Summary& phase = mainThread._phases[i];
+        mainThreadPhases.append( Util::StringFormat( " {}={:.2f}/{:.2f}", Time::Names::mainThreadPhase[i], phase._medianMS, phase._p99MS ) );
+    }
+    Console::printfn( "[PerfMetrics] mainThreadMS median/p99 frames={} frame={:.2f}/{:.2f}{} inputAge={:.2f}/{:.2f} inputAgeFrames={} framesInFlight={}",
+                      mainThread._frameCount, mainThread._frame._medianMS, mainThread._frame._p99MS, mainThreadPhases,
+                      mainThread._inputAge._medianMS, mainThread._inputAge._p99MS, mainThread._inputAgeCount, _context.framesInFlight() );
+
     FrameSlotIdleStats& slotIdles = _context.frameSlotIdleStats();
     const U64 pacingFrame = GFXDevice::FrameCount();
     Console::printfn( "[FramePacing] frames={} slotBusyIdles={} idleSumMS={:.2f} idleMaxMS={:.2f}", slotIdles.windowFrames( pacingFrame ),
@@ -655,8 +690,14 @@ const RenderPass& RenderPassManager::getPassForStage(const RenderStage renderSta
     return *_renderPassData[to_base(renderStage)]._pass;
 }
 
-void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
+void RenderPassManager::doCustomPass(Camera* const camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut)
 {
+    ProjectManager* projectManager = _parent.projectManager().get();
+    const PlayerIndex playerPass = projectManager->playerPass();
+    // Compare the cameras, not their poses: the editor can copy a player's pose into its own camera
+    const Camera* ownCamera = projectManager->activeProject()->getActiveScene()->playerCamera( playerPass, true );
+    params._eyePlayer = camera == ownCamera ? playerPass : ViewAttachment::NO_PLAYER;
+
     const RenderStage stage = params._stagePass._stage;
     ViewBatch& batch = _viewBatches[to_base( stage )];
     if ( batch._destination != nullptr )
@@ -684,6 +725,12 @@ void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParam
         {
             view._params._pendingShaderOut = &view._pendingShader;
         }
+        view._dynamicNodes = false;
+        view._dynamicNodesOut = params._dynamicNodesOut;
+        if ( params._dynamicNodesOut != nullptr )
+        {
+            view._params._dynamicNodesOut = &view._dynamicNodes;
+        }
         view._lightData = params._refreshLightData
             ? Attorney::ProjectManagerRenderPass::prepareLightData( _parent.projectManager().get(), params._stagePass, view._camera, memCmdInOut )
             : LightDataBinding{};
@@ -691,7 +738,6 @@ void RenderPassManager::doCustomPass(Camera* const camera, const RenderPassParam
         return;
     }
 
-    const PlayerIndex playerPass = _parent.projectManager()->playerPass();
     RenderPassExecutor& executor = *_executors[to_base( stage )];
     executor.doCustomPass(playerPass, camera, params, bufferInOut, memCmdInOut);
     const auto source = executor.passData();
@@ -760,6 +806,10 @@ void RenderPassManager::finishViewBatch( const RenderStage stage, GFX::MemoryBar
         if ( view._pendingShaderOut != nullptr )
         {
             *view._pendingShaderOut |= view._pendingShader;
+        }
+        if ( view._dynamicNodesOut != nullptr )
+        {
+            *view._dynamicNodesOut |= view._dynamicNodes;
         }
     }
     if ( batch._usedViews > 0u )

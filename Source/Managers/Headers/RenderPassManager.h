@@ -72,6 +72,7 @@ namespace Divide
         float3 _minExtents{ 0.f, 0.f, 0.f };
         ShadowCasterBounds* _shadowBoundsFeedback{ nullptr };
         bool* _pendingShaderOut{ nullptr };
+        bool* _dynamicNodesOut{ nullptr }; ///< Set when the pass sees a node that is not static, left untouched otherwise
         const SceneGraphNode* _sourceNode{ nullptr }; // Node that triggered the pass (a light for shadows, a reflector for reflection or refraction); may be null
         Str<64> _passName{};
         I64 _singleNodeRenderGUID{ -1 };  //-1 = none;
@@ -95,6 +96,7 @@ namespace Divide
                        1 << to_base( Flags::DRAW_STATIC_NODES ) |
                        1 << to_base( Flags::DRAW_TRANSLUCENT_NODES );
 
+        PlayerIndex _eyePlayer{ViewAttachment::NO_PLAYER}; // Set by RenderPassManager when the view uses this player's own camera
         bool _refreshLightData{true};
         U16 _cullFlags{to_base(CullOptions::DEFAULT_CULL_OPTIONS)};
         bool _useMSAA{false};

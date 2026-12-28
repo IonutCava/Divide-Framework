@@ -421,6 +421,14 @@ void SceneGraphNode::setParentInternal()
                         name().c_str(), newParent->name().c_str());
     }
 
+    AuthoredTransform authoredTransform{};
+    if ( rebaseSimulationDefault && !sceneGraph()->parentScene().tryReparentAuthoredTransform( *this, *newParent, authoredTransform ) )
+    {
+        Console::errorfn("Cannot preserve the authored transform of scene node {} under parent {}",
+                         name().c_str(), newParent->name().c_str());
+        return;
+    }
+
     SceneGraphNode* oldParent = _parent;
     if ( oldParent == nullptr )
     {
@@ -477,7 +485,7 @@ void SceneGraphNode::setParentInternal()
     }
     if ( rebaseSimulationDefault )
     {
-        sceneGraph()->parentScene().rebaseReparentedSimulationDefault( *this, oldParent );
+        sceneGraph()->parentScene().onNodeReparented( *this, authoredTransform );
     }
 }
 
@@ -889,7 +897,11 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
     }
     else
     {
-        const BoundsComponent* bounds = get<BoundsComponent>();
+        // The bounds of a view-attached node are in view space, so a world space ray says nothing about it.
+        // Nodes below it can still be in the world.
+        const RenderingComponent* rendering = get<RenderingComponent>();
+        const bool viewAttached = rendering != nullptr && rendering->viewAttachment().attached();
+        const BoundsComponent* bounds = viewAttached ? nullptr : get<BoundsComponent>();
         const bool traverseChildren = bounds == nullptr ||
                                       bounds->getBoundingSphere().intersect(ray, 0.f, range.max).hit;
 
@@ -1037,7 +1049,8 @@ void SceneGraphNode::processEvents()
                 {
                     sceneGraph()->invalidateWorldAO();
                 }
-                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE )
+                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE ||
+                          static_cast<Flags>(evt._flag) == Flags::VISIBILITY_LOCKED )
                 {
                     if ( const BoundsComponent* bounds = get<BoundsComponent>(); bounds != nullptr )
                     {
@@ -1296,6 +1309,12 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
     }
 
     const RenderingComponent* rendering = get<RenderingComponent>();
+    if ( rendering != nullptr &&
+         !DrawsInView( rendering->viewAttachment()._player, rendering->hiddenFromPlayer(), params._viewPlayer, params._eyePlayer ) )
+    {
+        return FrustumCollision::FRUSTUM_OUT;
+    }
+
     if (params._stagePass._stage == RenderStage::SHADOW &&
         (rendering == nullptr || !IsShadowCaster(_node->type(),
             rendering->renderOptionEnabled(RenderingComponent::RenderOptions::CAST_SHADOWS))))
@@ -1369,7 +1388,14 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
                               SQUARED( closest.z - params._rangeCameraEyePos.z );
         }
 
-        if (!IS_IN_RANGE_INCLUSIVE(rangeDistanceSQ, minDistanceSQ, maxDistanceSQ))
+        // The bounds are in view space, so their distance to the eye means nothing
+        const bool viewAttached = rComp->viewAttachment().attached();
+        if ( viewAttached )
+        {
+            rangeDistanceSQ = 0.f;
+        }
+
+        if (!viewAttached && !IS_IN_RANGE_INCLUSIVE(rangeDistanceSQ, minDistanceSQ, maxDistanceSQ))
         {
             return FrustumCollision::FRUSTUM_OUT;
         }
@@ -1427,6 +1453,11 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
     const BoundsComponent* bComp = get<BoundsComponent>();
     // We may also not have a BoundsComponent for whatever reason
     if ( bComp == nullptr )
+    {
+        return FrustumCollision::FRUSTUM_IN;
+    }
+
+    if ( const RenderingComponent* rendering = get<RenderingComponent>(); rendering != nullptr && rendering->viewAttachment().attached() )
     {
         return FrustumCollision::FRUSTUM_IN;
     }

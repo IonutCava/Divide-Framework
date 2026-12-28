@@ -54,13 +54,30 @@
 #define CSM_CASTER_DEPTH_TOLERANCE (4.f / 65535.f)
 // Receivers whose plane changes depth faster per texel are close to edge-on to the light.
 #define CSM_CASTER_MAX_SLOPE 0.01f
+// The MSAA resolve averages depths, so a texel that a caster only partly covers gets one between both surfaces. Its variance
+// then exceeds the quarter of the squared slope that computeMoments stores for a single surface. One standard deviation
+// behind the mean lies in front of the far surface only where the caster covers more than half of the texel. With a smaller
+// share it can lie behind that surface, so REACH limits it.
+#define CSM_STORED_CASTER_DEPTH(MEAN, VARIANCE, SLOPE_SQ, REACH) \
+    ((VARIANCE) > max(0.3f * (SLOPE_SQ), 2.f * CSM_BLUR_VARIANCE_EPSILON) ? max(min((MEAN) + sqrt(VARIANCE), (REACH)), (MEAN)) : (MEAN))
+// How far back the farthest neighbour's surface can lie one texel further on. Its variance holds its slope, but also leaves
+// that cover it in part. Those cover the texel as well, so the reach grows by no more than the step between the two means.
+#define CSM_SURFACE_REACH(FARTHEST, FARTHEST_VARIANCE, MEAN) \
+    ((FARTHEST) + min(min(2.f * sqrt(max((FARTHEST_VARIANCE), CSM_BLUR_VARIANCE_EPSILON)), (FARTHEST) - (MEAN)), CSM_CASTER_MAX_SLOPE))
 // A caster occludes once it lies one tolerance in front of the receiver's plane, fully at two.
 #define CSM_CASTER_OCCLUSION(PREDICTED, STORED, TOLERANCE) clamp(((PREDICTED) - (STORED)) / (TOLERANCE) - 1.f, 0.f, 1.f)
-// Leave the lit half of a texel edge to the moments. Remove light once the receiver is more than half occluded.
+// Leave the lit half of an edge to the moments. Remove light once more than half of the filter is occluded.
 #define CSM_CASTER_BOUND(OCCLUDED) clamp(2.f * (1.f - (OCCLUDED)), 0.f, 1.f)
-// Wider filters and penumbrae keep their moments: the 2x2 texels no longer cover the footprint.
-#define CSM_CASTER_BOUND_WEIGHT(FILTER_TEXELS) (1.f - clamp((FILTER_TEXELS) - 1.f, 0.f, 1.f))
+// Narrower soft shadows would show the shadow map's texels as steps along their edges
+#define CSM_MIN_FILTER_TEXELS 2.f
+// That bound fades out for filters and penumbrae wider than FULL_TEXELS: the places no longer cover the footprint.
+#define CSM_CASTER_BOUND_WEIGHT(FILTER_TEXELS, FULL_TEXELS) (1.f - clamp((FILTER_TEXELS) - (FULL_TEXELS), 0.f, 1.f))
 #define CSM_CASTER_WIDE_BOUND(OCCLUDED) clamp(4.f * (1.f - (OCCLUDED)), 0.f, 1.f) // Dark once every place under the filter is
+// How far the MEAN depth of a filter lies in front of the receiver's plane, OFFSET texels from where that plane has RECEIVER_DEPTH
+#define CSM_CASTER_MEAN_GAP(RECEIVER_DEPTH, DEPTH_PER_TEXEL, OFFSET, MEAN) ((RECEIVER_DEPTH) + dot(DEPTH_PER_TEXEL, OFFSET) - (MEAN))
+// Lit share of a filter whose mean depth lies MEAN_GAP in front of the receiver, when casters shade OCCLUDED of it from GAP / OCCLUDED away
+#define CSM_CASTER_LIT_SHARE(MEAN_GAP, OCCLUDED, GAP) (1.f - (MEAN_GAP) * (OCCLUDED) / max((GAP), 1e-9f))
+#define CSM_CASTER_OPEN_BOUND(LIT_SHARE) clamp(((LIT_SHARE) - 0.1f) / 0.2f, 0.f, 1.f) // A few places only estimate it
 #define CSM_FILTER_TAPS 4
 
 #endif //_CSM_SHADOW_CMN_

@@ -307,6 +307,11 @@ vec3 gradeDisplay(in vec3 colour)
 void main()
 {
     const vec4 inputColour = texture(texScreen, VAR._texCoord);
+    if (IsDebugPixel(inputColour.a))
+    {
+        _colourOut = vec4(inputColour.rgb, Luminance(inputColour.rgb));
+        return;
+    }
 
     vec3 bloomColour = texture(texBloom, VAR._texCoord).rgb;
     vec3 screenColour = mix(inputColour.rgb, bloomColour, vec3(bloomStrength));

@@ -541,18 +541,19 @@ namespace Divide
         constexpr std::array cases{
             TestCase{ 0u,  0u, 4u,  4u, 2u },
             TestCase{ 16u, 0u, 4u,  4u, 2u },
-            TestCase{ 17u, 0u, 4u,  4u, 2u },
-            TestCase{ 18u, 0u, 5u,  4u, 2u },
-            TestCase{ 20u, 0u, 7u,  4u, 2u },
-            TestCase{ 21u, 0u, 8u,  4u, 2u },
-            TestCase{ 24u, 0u, 8u,  6u, 3u },
-            TestCase{ 32u, 0u, 8u, 13u, 4u },
-            TestCase{ 32u, 4u, 4u, 17u, 4u },
-            TestCase{ 32u, 1u, 4u, 17u, 4u },
-            TestCase{ 32u, 9u, 8u, 13u, 4u },
-            TestCase{ 40u, 0u, 8u, 21u, 4u },
-            TestCase{ 128u, 0u, 8u, 109u, 4u },
-            TestCase{ 18u, 8u, 5u,  4u, 2u }
+            TestCase{ 19u, 0u, 4u,  4u, 2u },
+            TestCase{ 20u, 0u, 5u,  4u, 2u },
+            TestCase{ 22u, 0u, 7u,  4u, 2u },
+            TestCase{ 23u, 0u, 8u,  4u, 2u },
+            TestCase{ 24u, 0u, 8u,  4u, 3u },
+            TestCase{ 26u, 0u, 8u,  6u, 3u },
+            TestCase{ 32u, 0u, 8u, 11u, 4u },
+            TestCase{ 32u, 4u, 4u, 15u, 4u },
+            TestCase{ 32u, 1u, 4u, 15u, 4u },
+            TestCase{ 32u, 9u, 8u, 11u, 4u },
+            TestCase{ 40u, 0u, 8u, 19u, 4u },
+            TestCase{ 128u, 0u, 8u, 107u, 4u },
+            TestCase{ 20u, 8u, 5u,  4u, 2u }
         };
 
         for ( const TestCase& test : cases )
