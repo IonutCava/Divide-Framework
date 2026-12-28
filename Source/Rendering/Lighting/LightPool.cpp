@@ -335,7 +335,8 @@ namespace Divide
                                (filter.sky ? toBit(7) : 0u) |
                                (filter.particles ? toBit(8) : 0u) |
                                (filter.grassInstances ? toBit(9) : 0u) |
-                               (filter.treeInstances ? toBit(10) : 0u);
+                               (filter.treeInstances ? toBit(10) : 0u) |
+                               (shadowSettings.csm.softShadows ? toBit(11) : 0u); // The blur stores different caster depths
         const auto& visibilityDistances = _lightingFrame._visibilityDistances;
         const std::array<U8, 3> sampleCounts{shadowSettings.csm.MSAASamples, shadowSettings.point.MSAASamples,
                                            shadowSettings.spot.MSAASamples};
@@ -863,7 +864,7 @@ namespace Divide
         {
             auto& directional = *static_cast<DirectionalLightComponent*>( light );
             directionalSettingsChanged = directional._shadowDirectionalSettings.update(
-                directional.csmNearClipOffset(), directional.csmUseSceneAABBFit() );
+                directional.csmNearClipOffset(), directional.csmUseSceneAABBFit(), directional.shadowSourceAngle() > 0.f );
         }
         if ( rangeChanged || directionalSettingsChanged )
         {
