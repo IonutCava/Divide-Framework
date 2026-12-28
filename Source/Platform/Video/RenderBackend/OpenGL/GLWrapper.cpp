@@ -243,7 +243,7 @@ namespace Divide
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             GLStateTracker& stateTracker = GL_API::GetStateTracker();
-            const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
+            const PixelAlignment previousPackAlignment = stateTracker.packAlignment();
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
             const ImageReadbackData data = texture->readData( 0u, {} );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
@@ -992,6 +992,39 @@ namespace Divide
         return mustWait && gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u ) == gl46core::GL_TIMEOUT_EXPIRED;
     }
 
+    void GL_API::CompleteEndFrameFence()
+    {
+        auto& sync = s_stateTracker._endFrameFences.front();
+        s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
+        ++s_stateTracker._endFrameFencesCompleted;
+        for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
+        {
+            allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
+        }
+        DestroyFenceSync( sync.first );
+        s_stateTracker._endFrameFences.pop();
+    }
+
+    bool GL_API::WaitForEndFrameFences()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // The wait can only flush the fences from the context that created them
+        if ( !Runtime::isMainThread() ||
+             SDL_GL_GetCurrentContext() != GLUtil::s_glMainRenderWindow->userData()._glContext )
+        {
+            return false;
+        }
+
+        bool completed = false;
+        while ( !s_stateTracker._endFrameFences.empty() && WaitForUniformFence( s_stateTracker._endFrameFences.front().first ) )
+        {
+            CompleteEndFrameFence();
+            completed = true;
+        }
+        return completed;
+    }
+
     bool GL_API::frameStarted()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -1045,14 +1078,7 @@ namespace Divide
             if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED ||
                  ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && mustWait && WaitForUniformFence( sync.first ) ) )
             {
-                s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
-                ++s_stateTracker._endFrameFencesCompleted;
-                for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
-                {
-                    allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
-                }
-                DestroyFenceSync( sync.first );
-                s_stateTracker._endFrameFences.pop();
+                CompleteEndFrameFence();
             }
             else if ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && !mustWait )
             {
@@ -1067,7 +1093,11 @@ namespace Divide
 
         LockManager::CleanExpiredSyncObjects( RenderAPI::OpenGL, s_stateTracker._lastSyncedFrameNumber.load( std::memory_order_relaxed ) );
 
-        glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
+        {
+            // Shader compilation is CPU work, not a wait for the GPU
+            const Time::ScopedMainThreadPhase compilePhase{ _context.context().kernel().mainThreadTimings(), Time::MainThreadPhase::OTHER };
+            glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
+        }
 
         return true;
     }
@@ -1307,6 +1337,10 @@ namespace Divide
         {
             return false;
         }
+        if ( isEnabledOption( cmd, CmdRenderOptions::RENDER_INDIRECT ) && !s_stateTracker._hasDrawIndirectBuffer ) [[unlikely]]
+        {
+            return false;
+        }
 
         if ( cmd._sourceBuffersCount == 0u )
         {
@@ -1358,6 +1392,10 @@ namespace Divide
             activeConfig._buffer = static_cast<glGPUBuffer*>(buffer);
             glBufferImpl* impl = activeConfig._buffer->_internalBuffer.get();
             DIVIDE_GPU_ASSERT(impl != nullptr, "GL_API::Draw - GPU buffer has no internal implementation!");
+            if ( !impl->hasPersistentMapping() ) [[unlikely]]
+            {
+                return false;
+            }
 
             const size_t elementSizeInBytes = impl->_params._elementSize;
             activeConfig._bindIdx = activeConfig._buffer->_bindConfig._bindIdx;
@@ -1769,10 +1807,8 @@ namespace Divide
                 const GFX::ComputeMipMapsCommand* crtCmd = cmd->As<GFX::ComputeMipMapsCommand>();
 
                 ResourcePtr<Texture> tex = Get(crtCmd->_texture);
-                const U16 texLayers = IsCubeTexture( tex->descriptor()._texType ) ? tex->depth() * 6u : tex->depth();
-                const U16 layerCount = crtCmd->_layerRange._count == ALL_LAYERS ? texLayers : crtCmd->_layerRange._count;
 
-                if ( crtCmd->_layerRange._offset == 0 && layerCount >= texLayers )
+                if ( Texture::CoversAllLayers( tex->layerCount(), crtCmd->_layerRange ) )
                 {
                     PROFILE_SCOPE( "GL: In-place computation - Full", Profiler::Category::Graphics );
                     gl46core::glGenerateTextureMipmap( static_cast<glTexture*>(tex)->textureHandle() );
@@ -2049,6 +2085,9 @@ namespace Divide
             {
                 gl46core::glGenQueries( to_I32( queries.size() ), queries.data() );
             }
+            gl46core::GLint timestampBits = 0;
+            gl46core::glGetQueryiv( gl46core::GL_TIMESTAMP, gl46core::GL_QUERY_COUNTER_BITS, &timestampBits );
+            _gpuClock.setup( to_U32( timestampBits ), 1.f );
             _passTimestampQueriesCreated = true;
         }
 
@@ -2066,6 +2105,8 @@ namespace Divide
         _passTimestampCounts[slot] = 0u;
         frameNumberOut = _passTimestampFrames[slot];
         _passTimestampFrames[slot] = frameNumber;
+        _lastRecordingStartNS = std::exchange( _recordingStartsNS[slot], SDL_GetTicksNS() );
+        _lastFrameEndResolved = false;
         if ( count == 0u )
         {
             return 0u;
@@ -2083,13 +2124,34 @@ namespace Divide
         gl46core::GLuint64 first = 0u;
         gl46core::glGetQueryObjectui64v( queries[0], gl46core::GL_QUERY_RESULT, &first );
         outMS[0] = 0.f;
+        gl46core::GLuint64 value = first;
         for ( U32 i = 1u; i < count; ++i )
         {
-            gl46core::GLuint64 value = 0u;
             gl46core::glGetQueryObjectui64v( queries[i], gl46core::GL_QUERY_RESULT, &value );
             outMS[i] = value >= first ? to_F32( to_D64( value - first ) * 1e-6 ) : 0.f;
         }
+        _lastFrameEndTicks    = value;
+        _lastFrameEndNumber   = frameNumberOut;
+        _lastFrameEndResolved = true;
         return count;
+    }
+
+    U64 GL_API::readFrameFinishedNS( U64& frameNumberOut )
+    {
+        if ( !_lastFrameEndResolved )
+        {
+            return 0u;
+        }
+
+        _gpuClock.refresh( GFXDevice::FrameCount(), []( U64& ticksOut )
+        {
+            gl46core::GLint64 ticks = 0;
+            gl46core::glGetInteger64v( gl46core::GL_TIMESTAMP, &ticks );
+            ticksOut = to_U64( ticks );
+            return ticks > 0;
+        } );
+        frameNumberOut = _lastFrameEndNumber;
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks, _lastRecordingStartNS );
     }
 
     void GL_API::initDescriptorSets()
@@ -2501,6 +2563,12 @@ namespace Divide
     bool GL_API::setScissorInternal( const Rect<I32>& scissor )
     {
         return s_stateTracker.setScissor( scissor );
+    }
+
+    void GL_API::setFrontFaceFlipped( const bool flipped )
+    {
+        auto ret = s_stateTracker.setFrontFaceFlipped( flipped );
+        DIVIDE_UNUSED( ret );
     }
 
     ShaderResult GL_API::BindPipeline(GFXDevice& context, const Pipeline& pipeline )

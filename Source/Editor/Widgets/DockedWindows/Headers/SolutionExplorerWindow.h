@@ -49,7 +49,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       enum class Content : U8
       {
           Hierarchy,
-          Diagnostics
+          Diagnostics,
+          DayNight
       };
 
       struct FrameRateLimitState
@@ -100,7 +101,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
   protected:
       void backgroundUpdateInternal() override;
       void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
-      void drawDiagnostics(Scene* activeScene);
+      void drawDiagnostics();
+      void drawDayNight(Scene* activeScene);
       void drawFrameRateLimit();
       void sampleFrameTime();
       void releasePerformanceQueries();
