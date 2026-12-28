@@ -648,6 +648,14 @@ namespace Divide
             CHECK( ReadBinary( projects._scenes, "Foo.xml" ) == "mine" );
             CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
         }
+        SECTION( "a file that writing the scene would replace" )
+        {
+            WriteBinary( projects._scenes, "Foo.xml.tmp", "mine" );
+            CHECK_FALSE( projects.create( "foo" ) );
+            CHECK( ReadBinary( projects._scenes, "Foo.xml.tmp" ) == "mine" );
+            CHECK( numberOfFilesInDirectory( projects._scenes ) == 1u );
+            CHECK_FALSE( entryExists( projects._scenes / "foo" ) );
+        }
         SECTION( "a scene folder without its file" )
         {
             REQUIRE( createDirectory( projects._scenes / "Foo" ) == FileError::NONE );
@@ -682,6 +690,14 @@ namespace Divide
         SECTION( "a template without its file" )
         {
             REQUIRE( deleteFile( projects._templates, "Default.xml" ) == FileError::NONE );
+            CHECK_FALSE( projects.create( "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
+        }
+        SECTION( "a template with an empty file" )
+        {
+            REQUIRE( deleteFile( projects._templates, "Default.xml" ) == FileError::NONE );
+            REQUIRE( createNewFile( projects._templates / "Default.xml" ) );
             CHECK_FALSE( projects.create( "Foo" ) );
             CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
             CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
