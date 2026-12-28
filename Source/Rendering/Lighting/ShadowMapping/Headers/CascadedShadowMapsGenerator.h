@@ -86,6 +86,7 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
         ShadowCasterBounds _staticBounds{};
         ShadowCasterBounds* _combinedBounds = nullptr;
         bool* _pendingOut = nullptr;
+        bool _softShadows = false; ///< The blur stores the caster depths differently for them
         bool _pendingCasters = false;
         bool _rebuilt = false;
         bool _hasDrawnKey = false;

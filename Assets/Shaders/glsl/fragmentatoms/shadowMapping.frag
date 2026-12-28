@@ -183,8 +183,9 @@ vec2 casterOcclusion(in vec2 texel, in vec2 centre, in float layer, in vec2 size
 // Visibility bound from the unfiltered caster depths under the filter, tested against the receiver's plane.
 // lightU, lightV and lightZ are the world-space gradients of the shadow map's u, v and depth.
 // mean is the mean depth under the filter, after the uv it was read at. roofed is the weight of the strict check across it.
+// Below fullTexels of filter width the bound holds in full: one for hard shadows, CSM_MIN_FILTER_TEXELS for soft ones.
 float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 mean, in vec3 lightU, in vec3 lightV, in vec3 lightZ,
-                       in vec3 normal, in float filterTexels, in float roofed)
+                       in vec3 normal, in float filterTexels, in float fullTexels, in float roofed)
 {
     const vec2 size = vec2(textureSize(layeredCasterDepths, 0).xy);
 
@@ -199,17 +200,20 @@ float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 mean, in 
     {
         casters += casterOcclusion(texel + CSM_FILTER_TAP_OFFSETS[i] * filterTexels, texel, coords.z, size, receiverDepth, depthPerTexel);
     }
-    const float placesBound = CSM_CASTER_WIDE_BOUND(casters.x / (CSM_FILTER_TAPS + 1));
+    const float placesOccluded = casters.x / (CSM_FILTER_TAPS + 1);
+    const float occluded = fullTexels > 1.f ? placesOccluded : centre.x;
+    const float placesBound = CSM_CASTER_WIDE_BOUND(placesOccluded);
     // Under the open sky the places may miss gaps between leaves, but those still show in the mean
     const float meanGap = CSM_CASTER_MEAN_GAP(receiverDepth, depthPerTexel, (mean.xy - coords.xy) * size, mean.z);
     const float litShare = CSM_CASTER_LIT_SHARE(meanGap, casters.x, casters.y);
     const float wideBound = mix(max(placesBound, CSM_CASTER_OPEN_BOUND(litShare)), placesBound, roofed);
 #else //CSM_CASTER_CHECK_WIDE
+    const float occluded = centre.x;
     const float wideBound = 1.f;
 #endif //CSM_CASTER_CHECK_WIDE
     // Nearly edge-on to the light, or degenerate (NaN fails the test): leave it to the moments.
     const float slope = abs(depthPerTexel.x) + abs(depthPerTexel.y);
-    return slope < CSM_CASTER_MAX_SLOPE ? mix(wideBound, CSM_CASTER_BOUND(centre.x), CSM_CASTER_BOUND_WEIGHT(filterTexels)) : 1.f;
+    return slope < CSM_CASTER_MAX_SLOPE ? mix(wideBound, CSM_CASTER_BOUND(occluded), CSM_CASTER_BOUND_WEIGHT(filterTexels, fullTexels)) : 1.f;
 }
 
 float directionalPenumbraMetres(in vec4 softness, in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float receiverDepth,
@@ -295,13 +299,16 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const vec4 softness = properties.dvd_shadowLightSoftness;
         // The moments' filter width along its major axis, which the caster depths must cover.
         float filterUV = footprintMajorUV(uvDx, uvDy);
+        float fullTexels = 1.f;
         vec2 moments;
         if (maxPenumbraMetres > 0.f)
         {
             penumbraMetres = directionalPenumbraMetres(softness, coords, uvDx, uvDy, receiverDepth, sqrt(dot(depthGradient, depthGradient)),
                                                        uvPerMetre, maxPenumbraMetres, minVariance);
-            moments = sampleMomentsOverPenumbra(coords, uvDx, uvDy, penumbraMetres * uvPerMetre);
-            filterUV = max(filterUV, penumbraMetres * uvPerMetre);
+            const float widthUV = max(penumbraMetres * uvPerMetre, CSM_MIN_FILTER_TEXELS / resolution);
+            moments = sampleMomentsOverPenumbra(coords, uvDx, uvDy, widthUV);
+            filterUV = max(filterUV, widthUV);
+            fullTexels = CSM_MIN_FILTER_TEXELS;
         }
         else
         {
@@ -313,7 +320,7 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         {
             const vec3 casterCoords = vec3(shadowCoord.xy + lookupOffset.xy, coords.z);
             visibility = min(visibility, casterDepthBound(casterCoords, currentDepth + lookupOffset.z, vec3(coords.xy, moments.x),
-                                                          lightU, lightV, depthGradient, normal, filterUV * resolution, roofed));
+                                                          lightU, lightV, depthGradient, normal, filterUV * resolution, fullTexels, roofed));
         }
         return true;
     }

@@ -1152,7 +1152,7 @@ namespace Divide
         // Cascade 0 spans about 143 m of depth: a wall top 2.8 m in front fully occludes.
         CHECK(CSM_CASTER_OCCLUSION(0.5f, 0.5f - 2.8f / 143.f, tolerance) == 1.f);
 
-        // The lit half of each texel edge keeps the moments' visibility.
+        // The lit half of each edge keeps the moments' visibility.
         for (const F32 occluded : { 0.f, 0.25f, 0.5f })
         {
             CHECK(CSM_CASTER_BOUND(occluded) == 1.f);
@@ -1160,17 +1160,90 @@ namespace Divide
         CHECK(CSM_CASTER_BOUND(0.75f) == Catch::Approx(0.5f));
         CHECK(CSM_CASTER_BOUND(1.f) == 0.f);
 
-        // The bound fades out for filters and penumbrae wider than the 2x2 texels.
-        CHECK(CSM_CASTER_BOUND_WEIGHT(0.f) == 1.f);
-        CHECK(CSM_CASTER_BOUND_WEIGHT(1.f) == 1.f);
-        CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
-        CHECK(CSM_CASTER_BOUND_WEIGHT(2.f) == 0.f);
-        CHECK(CSM_CASTER_BOUND_WEIGHT(16.f) == 0.f);
+        // The bound holds in full for the narrowest soft shadow and fades out over the next texel of filter width.
+        for (const F32 fullTexels : { 1.f, CSM_MIN_FILTER_TEXELS })
+        {
+            CHECK(CSM_CASTER_BOUND_WEIGHT(0.f, fullTexels) == 1.f);
+            CHECK(CSM_CASTER_BOUND_WEIGHT(fullTexels, fullTexels) == 1.f);
+            CHECK(CSM_CASTER_BOUND_WEIGHT(fullTexels + 0.5f, fullTexels) == Catch::Approx(0.5f));
+            CHECK(CSM_CASTER_BOUND_WEIGHT(fullTexels + 1.f, fullTexels) == 0.f);
+            CHECK(CSM_CASTER_BOUND_WEIGHT(16.f, fullTexels) == 0.f);
+        }
 
         // Under a roof, a wide filter goes dark once every place is occluded. A lit quarter keeps its moments.
         CHECK(CSM_CASTER_WIDE_BOUND(1.f) == 0.f);
         CHECK(CSM_CASTER_WIDE_BOUND(0.75f) == 1.f);
         CHECK(CSM_CASTER_WIDE_BOUND(0.875f) == Catch::Approx(0.5f));
+    }
+
+    TEST_CASE("A caster occludes a shadow map texel only when it covers more than half of its samples", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        using std::max;
+        using std::min;
+        using std::sqrt;
+        constexpr F32 receiver = 0.5f;
+
+        struct Texel
+        {
+            F32 mean;
+            F32 variance;
+        };
+        // COVERED of SAMPLES show the NEAR surface, the others the FAR one
+        const auto resolve = [](const F32 nearDepth, const F32 farDepth, const U32 covered, const U32 samples)
+        {
+            const F32 share = to_F32(covered) / to_F32(samples);
+            const F32 mean = share * nearDepth + (1.f - share) * farDepth;
+            return Texel{ mean, share * nearDepth * nearDepth + (1.f - share) * farDepth * farDepth - mean * mean };
+        };
+        // The texel between a DARKER and a LIGHTER one, across a row of texels that are the same along the edge
+        const auto occlusion = [](const Texel darker, const Texel texel, const Texel lighter)
+        {
+            const F32 slope = max(std::abs(darker.mean - texel.mean), std::abs(lighter.mean - texel.mean));
+            const F32 reach = CSM_SURFACE_REACH(lighter.mean, lighter.variance, texel.mean);
+            const F32 stored = CSM_STORED_CASTER_DEPTH(texel.mean, texel.variance, slope * slope, reach);
+            return CSM_CASTER_OCCLUSION(receiver, std::round(min(stored, 1.f) * 65535.f) / 65535.f, CSM_CASTER_DEPTH_TOLERANCE);
+        };
+
+        for (const F32 gap : { 0.01f, 0.1f, 0.4f })
+        {
+            const Texel dark = resolve(receiver - gap, receiver, 1u, 1u);
+            const Texel lit = resolve(receiver - gap, receiver, 0u, 1u);
+            CHECK(occlusion(dark, lit, lit) == 0.f);
+            CHECK(occlusion(dark, dark, lit) == 1.f);
+            CHECK(occlusion(dark, resolve(receiver - gap, receiver, 1u, 2u), lit) == 0.f);
+            CHECK(occlusion(dark, resolve(receiver - gap, receiver, 1u, 4u), lit) == 0.f);
+            CHECK(occlusion(dark, resolve(receiver - gap, receiver, 2u, 4u), lit) == 0.f);
+            CHECK(occlusion(dark, resolve(receiver - gap, receiver, 3u, 4u), lit) == 1.f);
+        }
+
+        // A roof stays opaque below leaves that cover the same share of every texel, up to the edge of their cover
+        for (const F32 height : { 0.02f, 0.2f })
+        {
+            for (const U32 covered : { 1u, 2u, 3u, 4u })
+            {
+                const Texel roof = resolve(receiver - 0.002f - height, receiver - 0.002f, covered, 4u);
+                const Texel bare = resolve(receiver - 0.002f - height, receiver - 0.002f, 0u, 4u);
+                CHECK(occlusion(roof, roof, roof) == 1.f);
+                CHECK(occlusion(roof, roof, bare) == 1.f);
+            }
+        }
+        // So does a surface behind a slanted strip that is one texel wide
+        const Texel behind{ receiver - 0.002f, 0.f };
+        CHECK(occlusion(behind, Texel{ receiver - 0.003f, 0.25f * 0.008f * 0.008f }, behind) == 1.f);
+
+        // computeMoments adds a quarter of the squared slope to a single surface's variance. Such a surface keeps its own
+        // depth, next to a crease as well: its neighbour on the other side still shows the whole slope.
+        for (const F32 slope : { 0.f, 1e-4f, 0.01f, 0.2f })
+        {
+            CHECK(CSM_STORED_CASTER_DEPTH(receiver, 0.25f * slope * slope, slope * slope, 1.f) == receiver);
+        }
+        // Neither does the rounding of the second moment push it back
+        CHECK(CSM_STORED_CASTER_DEPTH(receiver, CSM_BLUR_VARIANCE_EPSILON, 0.f, 1.f) == receiver);
+
+        // On a slope the open texel next to an edge can lie closer to the light than the surface below the edge
+        const F32 slope = 0.005f;
+        CHECK(CSM_SURFACE_REACH(receiver - slope, 0.25f * slope * slope, receiver - 0.05f) >= receiver - 1e-6f);
     }
 
     TEST_CASE("Under the open sky, a wide filter goes dark only when its mean depth shows no gap either", "[lighting][shadows][csm]")
