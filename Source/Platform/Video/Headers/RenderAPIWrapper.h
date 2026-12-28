@@ -281,6 +281,9 @@ NOINITVTABLE_CLASS(RenderAPIWrapper) : NonCopyable
 public:
     virtual ~RenderAPIWrapper() = default;
 
+    /// False if nothing this backend is given can ever be seen, so work that only feeds pictures should be skipped
+    [[nodiscard]] virtual bool canRender() const noexcept { return true; }
+
 protected:
     friend class GFXDevice;
 

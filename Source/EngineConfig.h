@@ -86,7 +86,7 @@ namespace Assert {
 
 namespace Depth
 {
-    constexpr bool REVERSE_Z = false;
+    constexpr bool REVERSE_Z = true;
 } // namespace Depth
 
 namespace Profile
@@ -614,8 +614,8 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
-/// e.g. For TARGET_FRAME_RATE = 60, TICK_DIVISOR = 2 => update at 30Hz, render at 60Hz.
-constexpr U8 TICK_DIVISOR = 2u;
+/// TICK_DIVISOR = 1 ticks at the target frame rate (60Hz). See Docs/Decisions/0046-fixed-tick-rate.md.
+constexpr U8 TICK_DIVISOR = 1u;
 
 /// The minimum threshold needed for a threaded loop to use sleep. Update intervals below this threshold will not use sleep!
 constexpr U16 MIN_SLEEP_THRESHOLD_MS = 5u;
@@ -871,6 +871,10 @@ namespace DayNight {
 
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
+    /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
+    /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
+    constexpr F32 SUN_STEP_DEGREES = 0.02f;
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below

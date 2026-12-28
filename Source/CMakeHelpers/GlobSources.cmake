@@ -531,19 +531,25 @@ set( MANAGERS_SOURCE Managers/FrameListenerManager.cpp
                      Managers/ProjectManager.cpp
 )
 
-set( NETWORKING_SOURCE_HEADERS Networking/Headers/Client.h
+set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
+                               Networking/Headers/Client.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
                                Networking/Headers/FileTransfer.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
+                               Networking/Headers/WireDelta.h
+                               Networking/Headers/WireTypes.h
+                               Networking/Headers/WireTypes.inl
 )
 
-set( NETWORKING_SOURCE Networking/Client.cpp
+set( NETWORKING_SOURCE Networking/BitPacket.cpp
+                       Networking/Client.cpp
                        Networking/Connection.cpp
                        Networking/FileTransfer.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
+                       Networking/WireDelta.cpp
 )
 
 set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
@@ -607,6 +613,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Headers/DisplayWindow.inl
                              Platform/Headers/EnumFlags.inl
                              Platform/Headers/PlatformDataTypes.h
+                             Platform/Headers/NativeFileDialog.h
                              Platform/Headers/PlatformDefines.h
                              Platform/Headers/PlatformDefinesOS.h
                              Platform/Headers/PlatformDefinesUnix.h
@@ -751,6 +758,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
 
 set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/DisplayWindow.cpp
+                     Platform/NativeFileDialog.cpp
                      Platform/WindowChrome.cpp
                      Platform/PlatformDataTypes.cpp
                      Platform/PlatformDefines.cpp
@@ -889,6 +897,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
                               Rendering/PostFX/Headers/PreRenderOperator.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
+                              Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/RenderPass.h
@@ -917,6 +926,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
                       Rendering/PostFX/ToneMapSettings.cpp
+                      Rendering/PostFX/ViewEffects.cpp
                       Rendering/PostFX/CustomOperators/BloomPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
@@ -1022,6 +1032,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
                         UnitTests/Test-Engine/ConsoleScope.h
+                        UnitTests/Test-Engine/BitPacketTests.cpp
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AITeamTests.cpp
@@ -1080,6 +1091,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/ParallaxMathTests.cpp
@@ -1112,6 +1124,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/TransformTestHelpers.h
                         UnitTests/Test-Engine/UndoManagerTests.cpp
                         UnitTests/Test-Engine/UniformUploadPageCursorTests.cpp
+                        UnitTests/Test-Engine/ViewEffectsTests.cpp
                         UnitTests/Test-Engine/VulkanDeletionQueueTests.cpp
                         UnitTests/Test-Engine/VulkanImmediateSubmitTests.cpp
                         UnitTests/Test-Engine/VulkanTextureStagingTests.cpp
