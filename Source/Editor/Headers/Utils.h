@@ -54,6 +54,8 @@ namespace Divide {
     [[nodiscard]] ImGuiKey DivideKeyToImGuiKey(const Input::KeyCode key) noexcept;
     /// Ctrl, Shift, Alt and Super stay down until both sides are released
     void AddImGuiKeyEvent( ImGuiIO& io, Input::KeyCode key, bool pressed, const KeyRouting& routing );
+    /// Releases every key and mouse button, drops the waiting events and forgets the mouse position
+    void ClearImGuiInput( ImGuiIO& io );
 
 namespace Util {
     constexpr F32 LabelColumnWidth = 200.f;

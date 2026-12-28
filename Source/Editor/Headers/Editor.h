@@ -379,6 +379,9 @@ namespace Divide
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
+        void sendMousePosition( ImVec2 mousePos );
+        /// Closing the editor clears ImGui's mouse position, and a click or a wheel turn can come before the next move
+        void restoreMousePosition();
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );

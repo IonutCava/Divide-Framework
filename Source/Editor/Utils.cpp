@@ -141,6 +141,13 @@ namespace Divide
         io.AddKeyEvent( DivideKeyToImGuiKey( key ), pressed );
     }
 
+    void ClearImGuiInput( ImGuiIO& io )
+    {
+        io.ClearEventsQueue();
+        io.ClearInputKeys();
+        io.ClearInputMouse();
+    }
+
     ImGuiKey DivideKeyToImGuiKey( const Input::KeyCode key ) noexcept
     {
         switch ( key )

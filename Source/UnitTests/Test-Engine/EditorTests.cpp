@@ -865,6 +865,54 @@ namespace Divide
         CHECK_FALSE( held( leftFirst ? right : left, false ) );
     }
 
+    TEST_CASE( "The first click after the editor reopens counts, even if a button was held while it closed", "[editor][input]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        const bool pressSeen = GENERATE( false, true );
+        CAPTURE( pressSeen );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+
+        const auto frame = []()
+        {
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+        };
+
+        io.AddMousePosEvent( 50.f, 50.f );
+        frame();
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        io.AddKeyEvent( ImGuiKey_A, true );
+        if ( pressSeen )
+        {
+            frame();
+        }
+
+        // Closed here, and both releases are lost
+        ClearImGuiInput( io );
+        frame();
+        CHECK_FALSE( ImGui::IsMouseDown( ImGuiMouseButton_Left ) );
+        CHECK_FALSE( ImGui::IsKeyDown( ImGuiKey_A ) );
+
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        frame();
+        CHECK( ImGui::IsMouseClicked( ImGuiMouseButton_Left ) );
+    }
+
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
     {
         using EditorShortcuts::HistoryAction;

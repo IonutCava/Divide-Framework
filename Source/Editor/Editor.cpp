@@ -1310,7 +1310,7 @@ namespace Divide
             {
                 if ( imguiContext != nullptr )
                 {
-                    imguiContext->IO.ClearInputKeys();
+                    ClearImGuiInput( imguiContext->IO );
                     // The text field that had focus is gone: don't let the reopened editor's first update act on it
                     imguiContext->WantTextInputNextFrame = -1;
                 }
@@ -2653,6 +2653,40 @@ namespace Divide
         }
     }
 
+    void Editor::sendMousePosition( const ImVec2 mousePos )
+    {
+        updateFocusState( mousePos );
+
+        { // Update Editor State
+            ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Editor )];
+            if ( !ctx->IO.WantSetMousePos )
+            {
+                ctx->IO.AddMousePosEvent( _windowFocusState._globalMousePos.x,
+                                          _windowFocusState._globalMousePos.y );
+            }
+        }
+        { // Update Gizmo State
+            ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
+            if ( !ctx->IO.WantSetMousePos )
+            {
+                ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x,
+                                          _windowFocusState._scaledMousePos.y );
+            }
+        }
+    }
+
+    void Editor::restoreMousePosition()
+    {
+        if ( ImGui::IsMousePosValid( &_imguiContexts[to_base( ImGuiContextType::Editor )]->IO.MousePos ) )
+        {
+            return;
+        }
+
+        float2 mousePos{};
+        WindowManager::GetMouseState( mousePos, true );
+        sendMousePosition( ImVec2( mousePos.x, mousePos.y ) );
+    }
+
     void Editor::remapAbsolutePosition(Input::MouseEvent& eventInOut) const noexcept
     {
         int2 absPositionIn = { eventInOut.state().X.abs, eventInOut.state().Y.abs };
@@ -2775,27 +2809,12 @@ namespace Divide
                 tempCoords = { posGlobal.x, posGlobal.y };
             }
 
-            updateFocusState( tempCoords );
-
-            { // Update Editor State
-                ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Editor )];
-                if ( !ctx->IO.WantSetMousePos )
-                {
-                    ctx->IO.AddMousePosEvent( _windowFocusState._globalMousePos.x,
-                                              _windowFocusState._globalMousePos.y );
-                }
-            }
-            { // Update Gizmo State
-                ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Gizmo )];
-                if ( !ctx->IO.WantSetMousePos )
-                {
-                    ctx->IO.AddMousePosEvent( _windowFocusState._scaledMousePos.x,
-                                              _windowFocusState._scaledMousePos.y );
-                }
-            }
+            sendMousePosition( tempCoords );
         }
         else
         {
+            restoreMousePosition();
+
             const I32 HTicks = argInOut.state().Wheel.xTicks;
             const I32 VTicks = argInOut.state().Wheel.yTicks;
 
@@ -2858,6 +2877,8 @@ namespace Divide
             }
             return false;
         }
+
+        restoreMousePosition();
 
         if ( !isPressed )
         {
