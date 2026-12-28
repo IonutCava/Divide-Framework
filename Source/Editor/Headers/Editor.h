@@ -36,6 +36,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "EditorAppearance.h"
 #include "EditorCameraControl.h"
 #include "GizmoSelectionRefresh.h"
+#include "ModelSpawnQueue.h"
 #include "UndoManager.h"
 
 #include "Core/Headers/FrameListener.h"
@@ -274,8 +275,6 @@ namespace Divide
         friend class Attorney::EditorKernel;
         friend class Attorney::EditorTestAccess;
 
-        struct QueueModelSpawn;
-
         public:
         static std::array<const char*, 3> g_supportedExportPlatforms;
 
@@ -460,12 +459,10 @@ namespace Divide
         POINTER_R_IW( Camera, nodePreviewCamera, nullptr );
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
-        PROPERTY_RW( bool, infiniteGridEnabledNode, true );
         PROPERTY_R( F32, infiniteGridAxisWidth, Config::Editor::GRID_AXIS_WIDTH );
         PROPERTY_R( F32, infiniteGridScale, Config::Editor::GRID_SCALE );
         PROPERTY_R( F32, gizmoThickness, Config::Editor::GIZMO_THICKNESS );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
-        PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
@@ -484,7 +481,11 @@ namespace Divide
         /// Returns true if the model was queued
         [[nodiscard]] bool modalModelSpawn( Handle<Mesh> mesh, bool showSpawnModalFirst, const float3& scale, const float3& position);
         /// Return true if the model was spawned as a scene node
-        [[nodiscard]] bool spawnGeometry( SceneGraphNode& root, const QueueModelSpawn& model ) const;
+        [[nodiscard]] bool spawnGeometry( SceneGraphNode& root, const ModelSpawnRequest& model ) const;
+        /// Returns at once. The mesh is added once it has loaded, at the camera if there is no dialog
+        void requestModelSpawn( string assetName, bool showSpawnModalFirst );
+        void resolveModelSpawns();
+        void clearNodePreview();
         /// Return true if the specified node passed frustum culling during the main render pass
         [[nodiscard]] bool isNodeInView( const SceneGraphNode& node ) const noexcept;
 
@@ -597,14 +598,8 @@ namespace Divide
         CameraSnapshot _render2DSnapshot;
         RenderTargetHandle _nodePreviewRTHandle{};
 
-        struct QueueModelSpawn
-        {
-            Handle<Mesh> _mesh{ INVALID_HANDLE<Mesh> };
-            TransformValues transform{};
-            bool _showModal{true};
-        };
-
-        eastl::queue<QueueModelSpawn> _queuedModelSpawns;
+        ModelSpawnQueue  _modelSpawns;
+        std::atomic_uint _modelSpawnLoadTasks{ 0u };
 
     }; //Editor
 
@@ -1027,6 +1022,11 @@ namespace Divide
             [[nodiscard]] static bool modalModelSpawn( Editor& editor, Handle<Mesh> mesh, bool showSpawnModalFirst, const float3& scale, const float3& position )
             {
                 return editor.modalModelSpawn( mesh, showSpawnModalFirst, scale, position );
+            }
+
+            static void requestModelSpawn( Editor& editor, string assetName, const bool showSpawnModalFirst )
+            {
+                editor.requestModelSpawn( MOV( assetName ), showSpawnModalFirst );
             }
 
             [[nodiscard]] static ImGuiContext& getImGuiContext( Editor& editor, const Editor::ImGuiContextType type ) noexcept

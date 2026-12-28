@@ -326,6 +326,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/EditorCameraControl.h
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
+                           Editor/Headers/ModelSpawnQueue.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PropertyEditState.h
                            Editor/Headers/Sample.h
@@ -350,6 +351,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorAppearance.cpp
                    Editor/EditorCameraControl.cpp
+                   Editor/ModelSpawnQueue.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/DockedWindow.cpp

@@ -100,13 +100,6 @@ namespace Divide {
 
             return nullptr;
         }
-
-        [[nodiscard]] bool IsLoading( const ResourceState state ) noexcept
-        {
-            return state == ResourceState::RES_CREATED ||
-                   state == ResourceState::RES_LOADING ||
-                   state == ResourceState::RES_THREAD_LOADED;
-        }
     }
 
     ContentExplorerWindow::ContentExplorerWindow(Editor& parent, const Descriptor& descriptor)
@@ -311,10 +304,7 @@ namespace Divide {
 
         if ( _requestedPreviewDir != nullptr )
         {
-            _pendingPreviewMesh = getModelForPath( _requestedPreviewDir->_path,
-                                                   _selectedMesh->_path.string(),
-                                                   false,
-                                                   &_pendingPreviewLoadTasks );
+            _pendingPreviewMesh = LoadModel( ModelAssetName( _requestedPreviewDir->_path, _selectedMesh->_path.string() ), _pendingPreviewLoadTasks );
             _requestedPreviewDir = nullptr;
             if ( _pendingPreviewMesh == INVALID_HANDLE<Mesh> )
             {
@@ -636,33 +626,7 @@ namespace Divide {
                             }
                             else if ( doubleClicked )
                             {
-                                Handle<Mesh> mesh = getModelForPath( dir._path, file._path.string() );
-                                // The first click may have started a load for the preview
-                                while ( mesh != INVALID_HANDLE<Mesh> && IsLoading( ResourceCache::Inspect( mesh )._state ) )
-                                {
-                                    PlatformContextIdleCall();
-                                    std::this_thread::yield();
-                                }
-                                if ( mesh == INVALID_HANDLE<Mesh> || ResourceCache::Inspect( mesh )._state != ResourceState::RES_LOADED )
-                                {
-                                    DestroyResource( mesh );
-                                    Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                                      "Could not load mesh",
-                                                                                      Time::SecondsToMilliseconds<F32>( 3 ),
-                                                                                      true );
-                                }
-                                else if ( !Attorney::EditorGeneralWidget::modalModelSpawn( _parent,
-                                                                                           mesh,
-                                                                                           !imguiContext.IO.KeyShift,
-                                                                                           VECTOR3_UNIT,
-                                                                                           VECTOR3_ZERO ) )
-                                {
-                                    DestroyResource( mesh );
-                                    Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                                      "Could not spawn mesh",
-                                                                                      Time::SecondsToMilliseconds<F32>( 3 ),
-                                                                                      true );
-                                }
+                                Attorney::EditorGeneralWidget::requestModelSpawn( _parent, ModelAssetName( dir._path, file._path.string() ), !imguiContext.IO.KeyShift );
                             }
                             else if ( _selectedMesh != &file ||
                                       ( previewMeshNode() == nullptr && _requestedPreviewDir == nullptr && _pendingPreviewMesh == INVALID_HANDLE<Mesh> ) )
@@ -764,19 +728,21 @@ namespace Divide {
         return CreateResource(textureResource);
     }
 
-    Handle<Mesh> ContentExplorerWindow::getModelForPath( const ResourcePath& modelPath,
-                                                         const std::string_view modelName,
-                                                         const bool waitForReady,
-                                                         std::atomic_uint* const taskCounter ) const
+    string ContentExplorerWindow::ModelAssetName( const ResourcePath& modelPath, const std::string_view modelName )
     {
         string relativeName = ( modelPath / modelName ).getRelative( Paths::g_modelsLocation ).string();
         std::replace( relativeName.begin(), relativeName.end(), '\\', '/' );
-        ResourceDescriptor<Mesh> model( relativeName );
-        model.assetLocation( Paths::g_modelsLocation );
-        model.assetName( relativeName.c_str() );
-        model.flag( true );
-        model.waitForReady( waitForReady );
+        return relativeName;
+    }
 
-        return taskCounter != nullptr ? CreateResource( model, *taskCounter ) : CreateResource( model );
+    Handle<Mesh> ContentExplorerWindow::LoadModel( const string& assetName, std::atomic_uint& taskCounter )
+    {
+        ResourceDescriptor<Mesh> model( assetName );
+        model.assetLocation( Paths::g_modelsLocation );
+        model.assetName( assetName.c_str() );
+        model.flag( true );
+        model.waitForReady( false );
+
+        return CreateResource( model, taskCounter );
     }
 } //namespace Divide

@@ -106,6 +106,11 @@ namespace Divide {
         }
         void clearMeshPreview() noexcept;
 
+        /// The path below the models folder, with forward slashes
+        [[nodiscard]] static string ModelAssetName( const ResourcePath& modelPath, std::string_view modelName );
+        /// Returns at once. taskCounter drops back when the load has finished or failed.
+        [[nodiscard]] static Handle<Mesh> LoadModel( const string& assetName, std::atomic_uint& taskCounter );
+
     private:
         void getDirectoryStructureForPath(const ResourcePath& directoryPath, Directory& directoryOut) const;
         void printDirectoryStructure(const Directory& dir, bool open);
@@ -115,10 +120,6 @@ namespace Divide {
         void searchDirectory( const Directory& dir );
 
         Handle<Texture> getTextureForPath(const ResourcePath& texturePath, std::string_view textureName) const;
-        Handle<Mesh> getModelForPath( const ResourcePath& modelPath,
-                                      std::string_view modelName,
-                                      bool waitForReady = true,
-                                      std::atomic_uint* taskCounter = nullptr ) const;
         
     private:
         Handle<Texture> _fileIcon = INVALID_HANDLE<Texture>;

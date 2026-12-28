@@ -1018,9 +1018,10 @@ namespace Divide
         processInput(false);
         releaseIsolatedMouseButtons();
         onUnloadActiveScene();
-        for ( ; !_queuedModelSpawns.empty(); _queuedModelSpawns.pop() )
+        for ( resolveModelSpawns(); !_modelSpawns.empty(); resolveModelSpawns() )
         {
-            DestroyResource( _queuedModelSpawns.front()._mesh );
+            PlatformContextIdleCall();
+            std::this_thread::yield();
         }
 
         if ( _context.kernel().userDataEnabled() )
@@ -1336,6 +1337,7 @@ namespace Divide
         if ( !state )
         {
             stopCameraDrag();
+            _modelSpawns.cancel();
             _cameraDragButtons = 0u;
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
@@ -1952,28 +1954,7 @@ namespace Divide
 
     bool Editor::frameEnded( [[maybe_unused]] const FrameEvent& evt ) noexcept
     {
-        if ( !_queuedModelSpawns.empty() && _simulationState != SimulationState::PLAYING )
-        {
-            bool spawn = false;
-            Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
-            SceneGraphNode& rootNode = *activeScene->sceneGraph()->getRoot();
-
-            do
-            {
-                const QueueModelSpawn model = _queuedModelSpawns.front();
-                if ( !model._showModal)
-                {
-                    _queuedModelSpawns.pop();
-                    spawn = spawnGeometry(rootNode, model);
-                    if ( spawn )
-                    {
-                        unsavedSceneChanges( true );
-                    }
-                }
-
-
-            } while(spawn && !_queuedModelSpawns.empty());
-        }
+        resolveModelSpawns();
 
         // Hiding the editor can leave a cancelled load to drain after its callback returns.
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
@@ -3492,6 +3473,12 @@ namespace Divide
 
     void Editor::onUnloadActiveScene()
     {
+        _modelSpawns.cancel();
+        clearNodePreview();
+    }
+
+    void Editor::clearNodePreview()
+    {
         _previewNodeGUID    = _framedPreviewGUID = -1;
         _nodePreviewHasNode = false;
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
@@ -3503,7 +3490,7 @@ namespace Divide
 
     bool Editor::onChangeScene( Scene* newScene )
     {
-        onUnloadActiveScene();
+        clearNodePreview();
         // Drop scene-owned undo (fog colour, shadow bias/variance) before the old SceneState dies.
         if ( _activeSceneUndoGUID != -1 )
         {
@@ -3513,6 +3500,7 @@ namespace Divide
         const bool sceneChanged = newScene == nullptr || newScene->getGUID() != _activeSceneUndoGUID;
         if ( sceneChanged )
         {
+            _modelSpawns.cancel();
             unsavedSceneChanges( false );
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
@@ -3784,24 +3772,84 @@ namespace Divide
 
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        _queuedModelSpawns.push(QueueModelSpawn
+        ModelSpawnRequest request
         {
-            ._mesh = mesh,
-            .transform 
+            ._transform
             {
                 ._translation = position,
-                ._scale = scale,
+                ._scale       = scale
             },
+            ._mesh      = mesh,
             ._showModal = showSpawnModalFirst
-        });
+        };
 
-        if (!showSpawnModalFirst)
+        if ( !showSpawnModalFirst )
         {
-            const Camera * playerCam = Attorney::ProjectManagerCameraAccessor::playerCamera(_context.kernel().projectManager().get());
-            _queuedModelSpawns.back().transform._orientation = playerCam->snapshot()._orientation;
+            const Camera* playerCam = Attorney::ProjectManagerCameraAccessor::playerCamera( _context.kernel().projectManager().get() );
+            request._transform._orientation = playerCam->snapshot()._orientation;
         }
+        _modelSpawns.push( MOV( request ) );
 
         return true;
+    }
+
+    void Editor::requestModelSpawn( string assetName, const bool showSpawnModalFirst )
+    {
+        ModelSpawnRequest request{ ._assetName = MOV( assetName ), ._showModal = showSpawnModalFirst };
+        if ( !showSpawnModalFirst )
+        {
+            const CameraSnapshot& camera = Attorney::ProjectManagerCameraAccessor::playerCamera( _context.kernel().projectManager().get() )->snapshot();
+            request._transform._translation = camera._eye;
+            request._transform._orientation = camera._orientation;
+        }
+        _modelSpawns.push( MOV( request ) );
+        showStatusMessage( "Loading mesh", Time::SecondsToMilliseconds<F32>( 3 ), false );
+    }
+
+    void Editor::resolveModelSpawns()
+    {
+        const auto load = [this]( const string& assetName )
+        {
+            return ContentExplorerWindow::LoadModel( assetName, _modelSpawnLoadTasks );
+        };
+        const auto inspect = [this]( const Handle<Mesh> mesh )
+        {
+            const ResourceState state = ResourceCache::Inspect( mesh )._state;
+            if ( state == ResourceState::RES_LOADED )
+            {
+                return ModelSpawnQueue::LoadState::LOADED;
+            }
+            // A failed mesh stays in use until its load callback has run
+            const bool loading = IsLoading( state ) || _modelSpawnLoadTasks.load( std::memory_order_acquire ) != 0u;
+            return loading ? ModelSpawnQueue::LoadState::LOADING : ModelSpawnQueue::LoadState::FAILED;
+        };
+        const auto release = []( Handle<Mesh>& mesh )
+        {
+            DestroyResource( mesh );
+        };
+
+        if ( _modelSpawns.resolve( load, inspect, release ) > 0u )
+        {
+            showStatusMessage( "Could not load mesh", Time::SecondsToMilliseconds<F32>( 3 ), true );
+        }
+        if ( _simulationState == SimulationState::PLAYING )
+        {
+            return;
+        }
+
+        for ( const ModelSpawnRequest* next = _modelSpawns.front(); next != nullptr && !next->_showModal; next = _modelSpawns.front() )
+        {
+            ModelSpawnRequest model = _modelSpawns.takeFront();
+            const Scene* activeScene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+            if ( spawnGeometry( *activeScene->sceneGraph()->getRoot(), model ) )
+            {
+                unsavedSceneChanges( true );
+            }
+            else
+            {
+                DestroyResource( model._mesh );
+            }
+        }
     }
 
     void Editor::renderModelSpawnModal()
@@ -3812,11 +3860,19 @@ namespace Divide
         using ReturnTypeOfName = std::remove_cvref_t<std::invoke_result_t<decltype(&Resource::resourceName), Resource>>;
         static char inputBuf[ReturnTypeOfName::kMaxSize + 2] = {};
 
-        if ( _queuedModelSpawns.empty() || !_queuedModelSpawns.front()._showModal )
+        ModelSpawnRequest* const front = _modelSpawns.front();
+        if ( front == nullptr || !front->_showModal )
         {
+            // A scene change can drop the request, and an open modal would keep blocking the other windows
+            if ( ImGui::IsPopupOpen( "Spawn Entity" ) && ImGui::BeginPopupModal( "Spawn Entity" ) )
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            inputBuf[0] = '\0';
             return;
         }
-        QueueModelSpawn& modelSpawn = _queuedModelSpawns.front();
+        ModelSpawnRequest& modelSpawn = *front;
 
         Util::OpenCenteredPopup( "Spawn Entity" );
         if ( ImGui::BeginPopupModal( "Spawn Entity", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
@@ -3824,7 +3880,10 @@ namespace Divide
             DIVIDE_ASSERT(modelSpawn._mesh != INVALID_HANDLE<Mesh> );
             if ( Util::IsEmptyOrNull( inputBuf ) )
             {
-                strcpy( &inputBuf[0], Get(modelSpawn._mesh)->resourceName().c_str() );
+                const std::string_view assetName = Get( modelSpawn._mesh )->resourceName().c_str();
+                const std::string_view fileName  = assetName.substr( assetName.find_last_of( '/' ) + 1u );
+                const size_t           length    = fileName.copy( inputBuf, std::size( inputBuf ) - 1u );
+                inputBuf[length] = '\0';
             }
             ImGui::Text( "Spawn [ %s ]?", inputBuf );
             ImGui::Separator();
@@ -3832,22 +3891,22 @@ namespace Divide
             ImGui::Text( "Scale:" ); ImGui::SameLine();
             if ( uniformScaling )
             {
-                if ( Util::InputFloat("##Scale:", &modelSpawn.transform._scale.x, 0.f, 0.f, "%.5f") )
+                if ( Util::InputFloat("##Scale:", &modelSpawn._transform._scale.x, 0.f, 0.f, "%.5f") )
                 {
-                    modelSpawn.transform._scale.set(std::max(modelSpawn.transform._scale.x, EPSILON_F32));
+                    modelSpawn._transform._scale.set(std::max(modelSpawn._transform._scale.x, EPSILON_F32));
                 }
             }
             else
             {
                 if ( Util::InputScalarN( "##Scale:",                     //label
                                          ImGuiDataType_Float,            //dataType
-                                         modelSpawn.transform._scale._v, //data
+                                         modelSpawn._transform._scale._v, //data
                                          3,                              //components
                                          nullptr,                        //step
                                          nullptr,                        //stepFast
                                          "%.5f" ) )                      //format
                 {
-                    modelSpawn.transform._scale = Max(modelSpawn.transform._scale, VECTOR3_EPSILON);
+                    modelSpawn._transform._scale = Max(modelSpawn._transform._scale, VECTOR3_EPSILON);
                 }
             }
             if (ImGui::Checkbox("Uniform scaling", &uniformScaling))
@@ -3855,15 +3914,15 @@ namespace Divide
             }
 
             ImGui::Text( "Position:" ); ImGui::SameLine();
-            if ( Util::InputScalarN( "##Position:", ImGuiDataType_Float, modelSpawn.transform._translation._v, 3 ) )
+            if ( Util::InputScalarN( "##Position:", ImGuiDataType_Float, modelSpawn._transform._translation._v, 3 ) )
             {
             }
 
-            vec3<Angle::DEGREES_F> rotation = Angle::to_DEGREES(modelSpawn.transform._orientation.getEuler());
+            vec3<Angle::DEGREES_F> rotation = Angle::to_DEGREES(modelSpawn._transform._orientation.getEuler());
             ImGui::Text( "Rotation (euler):" ); ImGui::SameLine();
             if ( Util::InputScalarN( "##Rotation (euler):", ImGuiDataType_Float, &rotation.x.value, 3 ) )
             {
-                modelSpawn.transform._orientation.fromEuler(Angle::to_RADIANS(rotation));
+                modelSpawn._transform._orientation.fromEuler(Angle::to_RADIANS(rotation));
             }
             ImGui::Text( "Name:" ); ImGui::SameLine();
             if ( Util::InputText( "##Name:",
@@ -3893,8 +3952,8 @@ namespace Divide
 
             if ( cancelled )
             {
-                DestroyResource( modelSpawn._mesh );
-                _queuedModelSpawns.pop();
+                ModelSpawnRequest cancelledSpawn = _modelSpawns.takeFront();
+                DestroyResource( cancelledSpawn._mesh );
             }
 
             ImGui::EndPopup();
@@ -3908,7 +3967,7 @@ namespace Divide
         _statusBar->showMessage( message, durationMS, error );
     }
 
-    bool Editor::spawnGeometry( SceneGraphNode& root, const QueueModelSpawn& model ) const
+    bool Editor::spawnGeometry( SceneGraphNode& root, const ModelSpawnRequest& model ) const
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Scene);
 
@@ -3929,7 +3988,7 @@ namespace Divide
             const SceneGraphNode* node = root.addChildNode( nodeDescriptor );
             if ( node != nullptr )
             {
-                node->get<TransformComponent>()->setTransform(model.transform);
+                node->get<TransformComponent>()->setTransform(model._transform);
                 onNodeTransformEdited( *node, to_base( TransformType::ALL ) );
                 return true;
             }
@@ -4147,14 +4206,12 @@ namespace Divide
         settings.put( "lastOpenSceneName", _lastOpenSceneName );
         settings.put( "cameraSpeed", _editorCamera->speedFactor().move );
         settings.putAttribute( "grid", "enabled_scene", infiniteGridEnabledScene() );
-        settings.putAttribute( "grid", "enabled_node", infiniteGridEnabledNode() );
         settings.putAttribute( "grid", "axisWidth", infiniteGridAxisWidth() );
         settings.putAttribute( "grid", "scale", infiniteGridScale() );
         settings.putAttribute( "gizmo", "thickness", gizmoThickness() );
         settings.putAttribute( "nodeBGColour", "r", nodePreviewBGColour().r );
         settings.putAttribute( "nodeBGColour", "g", nodePreviewBGColour().g );
         settings.putAttribute( "nodeBGColour", "b", nodePreviewBGColour().b );
-        settings.putAttribute( "nodePreviewSky", "enabled", nodePreviewRenderSky() );
 
         if ( _recentSceneList.size() > 0u )
         {
@@ -4205,7 +4262,6 @@ namespace Divide
             cameraSpeed = CLAMPED( editor.child( "cameraSpeed" ).value( cameraSpeed ), Config::EditorCamera::MIN_SPEED, Config::EditorCamera::MAX_SPEED );
             const XML::Node grid = editor.child( "grid" );
             infiniteGridEnabledScene( grid.attribute( "enabled_scene", infiniteGridEnabledScene() ) );
-            infiniteGridEnabledNode( grid.attribute( "enabled_node", infiniteGridEnabledNode() ) );
             infiniteGridAxisWidth( grid.attribute( "axisWidth", infiniteGridAxisWidth() ) );
             infiniteGridScale( grid.attribute( "scale", infiniteGridScale() ) );
             gizmoThickness( editor.child( "gizmo" ).attribute( "thickness", gizmoThickness() ) );
@@ -4213,7 +4269,6 @@ namespace Divide
             _nodePreviewBGColour.set( colour.attribute( "r", nodePreviewBGColour().r ),
                                       colour.attribute( "g", nodePreviewBGColour().g ),
                                       colour.attribute( "b", nodePreviewBGColour().b ) );
-            _nodePreviewRenderSky = editor.child( "nodePreviewSky" ).attribute( "enabled", nodePreviewRenderSky() );
         };
 
         applySettings( _sharedSettings.root().child( "editor" ) );

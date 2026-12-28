@@ -196,7 +196,8 @@ vec3 studioSoftBox( in vec2 uv, in vec2 centre, in vec2 halfSize, in float blur,
 vec3 studioEnvironment( in vec3 direction, in float roughness )
 {
     const vec3  d        = normalize( direction );
-    const vec2  uv       = vec2( atan( d.x, d.z ) / ( 2.f * M_PI ) + 0.5f, asin( clamp( d.y, -1.f, 1.f ) ) / M_PI + 0.5f );
+    const float heading  = dot( d.xz, d.xz ) > 0.f ? atan( d.x, d.z ) : 0.f; // atan( 0, 0 ) is undefined
+    const vec2  uv       = vec2( heading / ( 2.f * M_PI ) + 0.5f, asin( clamp( d.y, -1.f, 1.f ) ) / M_PI + 0.5f );
     const float blur     = 0.012f + roughness * 0.16f;
     vec3        radiance = mix( vec3( 0.075f, 0.09f, 0.12f ), vec3( 0.42f, 0.49f, 0.60f ), smoothstep( -0.35f, 0.72f, d.y ) );
     radiance += studioSoftBox( uv, vec2( 0.35f, 0.67f ), vec2( 0.16f, 0.055f ), blur, vec3( 4.0f, 3.65f, 3.15f ) );

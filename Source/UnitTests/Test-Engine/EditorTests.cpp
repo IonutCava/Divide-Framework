@@ -11,6 +11,7 @@
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/FieldEditStarts.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
+#include "Editor/Headers/ModelSpawnQueue.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
@@ -857,6 +858,85 @@ namespace Divide
         routing.cancel();
         CHECK_FALSE( routing.route( MB_Left, true, false ) );
         CHECK_FALSE( routing.route( MB_Left, false, false ) );
+    }
+
+    TEST_CASE( "A mesh that is still loading is never added after a scene change", "[editor][resource]" )
+    {
+        using LoadState = ModelSpawnQueue::LoadState;
+        constexpr Handle<Mesh> PENDING_MESH{ ._generation = 1u, ._index = 7u };
+
+        ModelSpawnQueue queue;
+        LoadState state = LoadState::LOADING;
+        U32 loads = 0u, releases = 0u;
+        const auto resolve = [&]()
+        {
+            return queue.resolve( [&]( const string& ) { ++loads; return PENDING_MESH; },
+                                  [&]( const Handle<Mesh> mesh ) { CHECK( mesh == PENDING_MESH ); return state; },
+                                  [&]( Handle<Mesh>& mesh ) { CHECK( mesh == PENDING_MESH ); ++releases; mesh = INVALID_HANDLE<Mesh>; } );
+        };
+
+        queue.push( ModelSpawnRequest{ ._assetName = "large.gltf" } );
+        CHECK( loads == 0u );
+        CHECK( resolve() == 0u );
+        CHECK( resolve() == 0u );
+        CHECK( loads == 1u );
+        CHECK( queue.front() == nullptr );
+
+        SECTION( "The scene changes during the load" )
+        {
+            queue.cancel();
+            CHECK( resolve() == 0u );
+            CHECK( releases == 0u );
+            CHECK_FALSE( queue.empty() );
+
+            state = GENERATE( LoadState::LOADED, LoadState::FAILED );
+            CHECK( resolve() == 0u );
+            CHECK( queue.front() == nullptr );
+            CHECK( releases == 1u );
+            CHECK( queue.empty() );
+        }
+
+        SECTION( "The scene changes while the dialog is open" )
+        {
+            state = LoadState::LOADED;
+            CHECK( resolve() == 0u );
+            REQUIRE( queue.front() != nullptr );
+            CHECK( queue.front()->_showModal );
+            queue.cancel();
+            CHECK( queue.front() == nullptr );
+            CHECK( resolve() == 0u );
+            CHECK( releases == 1u );
+            CHECK( queue.empty() );
+        }
+
+        SECTION( "The load fails" )
+        {
+            state = LoadState::FAILED;
+            CHECK( resolve() == 1u );
+            CHECK( releases == 1u );
+            CHECK( queue.empty() );
+        }
+
+        SECTION( "The same scene stays open" )
+        {
+            state = LoadState::LOADED;
+            CHECK( resolve() == 0u );
+            REQUIRE( queue.front() != nullptr );
+            CHECK( queue.takeFront()._mesh == PENDING_MESH );
+            CHECK( releases == 0u );
+            CHECK( queue.empty() );
+        }
+    }
+
+    TEST_CASE( "A spawn request cancelled before its load starts never loads the mesh", "[editor][resource]" )
+    {
+        ModelSpawnQueue queue;
+        queue.push( ModelSpawnRequest{ ._assetName = "large.gltf" } );
+        queue.cancel();
+        CHECK( queue.resolve( []( const string& ) { FAIL( "loaded" ); return INVALID_HANDLE<Mesh>; },
+                              []( const Handle<Mesh> ) { return ModelSpawnQueue::LoadState::LOADED; },
+                              []( Handle<Mesh>& ) { FAIL( "released" ); } ) == 0u );
+        CHECK( queue.empty() );
     }
 
     TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )
