@@ -53,9 +53,10 @@ class TransformComponent;
 /// Player effects replace the shared ones in one local player's view, counted from 0.
 /// Call them when a value changes; there is no need to repeat them. A value lasts until
 /// the script changes or clears it, one of its calls fails, it is reloaded or destroyed,
-/// or the player or the scene goes. The effect is then unset again. C++ code writes the
-/// same values: the last write wins, and clearing leaves a newer C++ value alone, so give
-/// each value one owner. Strengths are clamped to [0, 1] and colours are linear RGB in
+/// the simulation is reset, or the player or the scene goes. The effect is then unset
+/// again, and after a reset a script that keeps running has to set it anew. C++ code
+/// writes the same values: the last write wins, and clearing leaves a newer C++ value
+/// alone, so give each value one owner. Strengths are clamped to [0, 1] and colours are linear RGB in
 /// [0, 1]. The calls return false while that player is not in the game and while the
 /// script body runs. Other bad input raises a Luau error, which is logged once.
 ///
@@ -151,8 +152,8 @@ private:
 
     using InitialWrites = fixed_vector<InitialValues, 32, true>;
     [[nodiscard]] InitialValues& initialValues( I32 handle );
-    /// What the script set last, to tell its values from those of others. A player replaced with no call in between keeps the
-    /// old record, so an equal value from a second owner still ends with the script.
+    /// What the script set last, to tell its values from those of others. A simulation reset, or a player replaced with
+    /// no call in between, keeps the old record, so an equal value from a second owner still ends with the script.
     std::array<ViewEffects, Config::MAX_LOCAL_PLAYER_COUNT> _writtenEffects;
     InitialWrites* _initialWrites{ nullptr };
     vector<NodeEntry> _nodes;
