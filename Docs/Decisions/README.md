@@ -41,6 +41,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0035 · Vulkan uploads on the transfer queue](0035-vulkan-transfer-queue-uploads.md)
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
+- [0039 · Colour grading in the tone map pass](0039-colour-grading-stage.md)
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
 - [0046 · Fixed tick rate](0046-fixed-tick-rate.md)
 - [0047 · Per-cascade directional shadow refresh](0047-per-cascade-shadow-refresh.md)
