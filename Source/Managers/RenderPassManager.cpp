@@ -301,7 +301,8 @@ void RenderPassManager::render(const RenderParams& params)
 
     const Camera* cam = Attorney::ProjectManagerRenderPass::DisplayCamera( projectManager );
     const I64 cameraGUID = cam->getGUID();
-    if ( _previousCameraGUID[params._playerPass] != cameraGUID )
+    const bool cameraCut = _previousCameraGUID[params._playerPass] != cameraGUID;
+    if ( cameraCut )
     {
         _context.invalidatePreviousDepthHistory( params._playerPass );
     }
@@ -310,7 +311,8 @@ void RenderPassManager::render(const RenderParams& params)
     const Scene& scene = *projectManager->activeProject()->getActiveScene();
     LightPool& activeLightPool = *scene.lightPool();
 
-    const CameraSnapshot& prevSnapshot = _context.getCameraSnapshot(params._playerPass);
+    // Motion vectors against another camera's matrices would smear the first frame after a cut
+    const CameraSnapshot& prevSnapshot = cameraCut ? cam->snapshot() : _context.getCameraSnapshot( params._playerPass );
     _context.setPreviousViewProjectionMatrix( params._playerPass, prevSnapshot._viewMatrix, prevSnapshot._projectionMatrix);
 
     if ( params._playerPass == 0u )
