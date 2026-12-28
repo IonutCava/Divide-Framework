@@ -218,14 +218,16 @@ namespace Divide
         [[nodiscard]] bool ColourField( F32* channels, const I32 count )
         {
             constexpr ImGuiColorEditFlags FLAGS = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_Float;
+            std::array<F32, 4> previous{};
+            std::copy_n( channels, count, previous.begin() );
             bool changed = count == 4 ? ImGui::ColorEdit4( "##picker", channels, FLAGS | ImGuiColorEditFlags_AlphaPreviewHalf )
                                       : ImGui::ColorEdit3( "##picker", channels, FLAGS );
             ImGui::SameLine( 0.f, ImGui::GetStyle().ItemInnerSpacing.x );
             ImGui::SetNextItemWidth( -FLT_MIN );
             changed = Util::InputScalarN( "##channels", ImGuiDataType_Float, channels, count ) || changed;
-            for ( F32& channel : std::span{ channels, to_size( count ) } )
+            for ( I32 i = 0; i < count; ++i )
             {
-                channel = std::max( channel, 0.f );
+                channels[i] = std::isfinite( channels[i] ) ? std::max( channels[i], 0.f ) : previous[i]; // ImGui also reads "nan" and "inf"
             }
             return changed;
         }
@@ -399,7 +401,7 @@ namespace Divide
         looks.reserve( _savedLooks.size() );
         for ( const SavedLook& saved : _savedLooks )
         {
-            if ( IsLoaded( saved._material ) )
+            if ( IsLoaded( saved._material ) && !Get( saved._material )->ignoreXMLData() )
             {
                 SavedLook& look = looks.emplace_back( saved );
                 look._look = std::make_shared<const MaterialAppearance>( *Get( saved._material ) );
@@ -562,12 +564,20 @@ namespace Divide
 
     bool MaterialWindow::readyForHistory()
     {
-        if ( _pendingEdit._held && visible() )
+        if ( _pendingEdit._held )
         {
             return false;
         }
         finishPendingEdit();
         return true;
+    }
+
+    void MaterialWindow::backgroundUpdateInternal()
+    {
+        if ( !visible() )
+        {
+            finishPendingEdit();
+        }
     }
 
     MaterialWindow::Look MaterialWindow::savedLook( const RenderingComponent& owner )
