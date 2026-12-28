@@ -1,7 +1,8 @@
 -- Fragment.Shrink
 
-//rgb: the blurred part of a texel, a: its blur radius in texels of this image, 0 if everything in it is sharp
+//rgb: the blurred part of a texel, a: its blur radius in texels of this image, 0 if nothing in it blurs
 
+#include "utility.cmn"
 #include "bokeh.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
@@ -17,7 +18,6 @@ void main()
     const float focusDepth = BokehFocusDepth(texLinearDepth);
 
     vec3 blurred = vec3(0.f);
-    vec3 all = vec3(0.f);
     float radii = 0.f;
     float weights = 0.f;
     for (int y = 0; y < side; ++y)
@@ -25,17 +25,20 @@ void main()
         for (int x = 0; x < side; ++x)
         {
             const ivec2 pixel = min(first + ivec2(x, y), last);
-            const vec3 colour = texelFetch(texScreen, pixel, 0).rgb;
+            const vec4 colour = texelFetch(texScreen, pixel, 0);
+            if (IsDebugPixel(colour.a))
+            {
+                continue;
+            }
             const float radius = BokehRadius(texelFetch(texLinearDepth, pixel, 0).r, focusDepth);
             const float weight = Saturate(radius - BOKEH_SHARP_PIXELS);
-            blurred += colour * weight;
+            blurred += colour.rgb * weight;
             radii += radius * weight;
             weights += weight;
-            all += colour;
         }
     }
 
-    _colourOut = weights > 0.f ? vec4(blurred / weights, radii / (weights * texelSize)) : vec4(all / (side * side), 0.f);
+    _colourOut = weights > 0.f ? vec4(blurred / weights, radii / (weights * texelSize)) : vec4(0.f);
 }
 
 -- Fragment.Gather
@@ -121,6 +124,7 @@ void main()
 
 -- Fragment.Combine
 
+#include "utility.cmn"
 #include "bokeh.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
@@ -133,7 +137,13 @@ void main()
 {
     const ivec2 screen = textureSize(texScreen, 0);
     const ivec2 pixel = min(ivec2(VAR._texCoord * screen), screen - 1);
-    vec3 colour = texelFetch(texScreen, pixel, 0).rgb;
+    const vec4 own = texelFetch(texScreen, pixel, 0);
+    if (IsDebugPixel(own.a))
+    {
+        _colourOut = own;
+        return;
+    }
+    vec3 colour = own.rgb;
     const float radius = BokehRadius(texelFetch(texLinearDepth, pixel, 0).r, BokehFocusDepth(texLinearDepth));
 
     if (radius > BOKEH_SHARP_PIXELS)
