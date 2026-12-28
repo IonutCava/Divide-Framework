@@ -193,6 +193,8 @@ namespace Divide
 
         /// A background scene load is running, or it finished and the main thread has not applied it yet.
         [[nodiscard]] bool sceneLoadInFlight() const noexcept { return _sceneLoad.inFlight(); }
+        /// Another scene is about to open or still loading, so edits of the active scene would be lost
+        [[nodiscard]] bool sceneSwitchPending() const noexcept { return IsSet( _sceneSwitchTarget ) || _sceneLoad.inFlight(); }
         /// Main thread. Applies a finished background load (unload previous, post-load, activate) and reports what happened.
         [[nodiscard]] SceneLoadPoll pollSceneLoad();
         /// Asks a queued load that has not started yet to give up (shutdown while loading).
@@ -212,6 +214,9 @@ namespace Divide
         PROPERTY_R_IW( ProjectID, id );
 
         PROPERTY_R(ScenePool, scenePool);
+
+        /// Trades some frame rate for newer input on screen: `<lowLatency>true</lowLatency>` in the project's config.xml.
+        PROPERTY_R_IW( bool, lowLatency, false );
 
       protected:
         [[nodiscard]] bool switchSceneInternal();
