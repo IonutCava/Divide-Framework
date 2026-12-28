@@ -72,7 +72,7 @@ class PropertyWindow final : public DockedWindow, public PlatformContextComponen
         [[nodiscard]] bool processBasicField(EditorComponentField& field);
         [[nodiscard]] bool processTransform(TransformComponent* transform, bool readOnly, bool hex);
         /// The material itself is edited in the MaterialWindow
-        void drawMaterialCard(I64 nodeGUID, Material& material);
+        void drawMaterialCard(const SceneGraphNode& node, Material& material);
 
     private:
         struct LockedComponent {

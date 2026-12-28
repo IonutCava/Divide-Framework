@@ -52,6 +52,19 @@ namespace Divide
         };
         static_assert( std::size( SETTING_NAMES ) == to_base( MaterialSetting::COUNT ) );
 
+        /// COUNT if the settings are not those of an image
+        [[nodiscard]] TextureSlot ImageOf( const U64 settings )
+        {
+            const I32 index = std::countr_zero( settings ) - to_I32( to_base( MaterialSetting::COUNT ) );
+            return index < 0 ? TextureSlot::COUNT : static_cast<TextureSlot>( index );
+        }
+
+        [[nodiscard]] bool HasOperation( const Material& material, const TextureSlot slot )
+        {
+            const bool isCombined = slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR;
+            return isCombined && material.getTexture( slot ) != INVALID_HANDLE<Texture>;
+        }
+
         [[nodiscard]] RenderingComponent* MaterialOwner( SceneGraphNode* node )
         {
             RenderingComponent* rendering = node == nullptr ? nullptr : node->get<RenderingComponent>();
@@ -602,12 +615,22 @@ namespace Divide
 
     void MaterialWindow::applyToInstances( const U64 settings )
     {
-        const MaterialAppearance look{ *Get( _material ) };
+        const Material& source = *Get( _material );
+        const MaterialAppearance look{ source };
+        const TextureSlot image = ImageOf( settings );
         for ( const RenderingComponent* owner : sharingOwners() )
         {
             auto ret = savedLook( *owner );
             DIVIDE_UNUSED( ret );
-            look.applyTo( *Get( owner->getMaterialInstance() ), settings );
+            Material& instance = *Get( owner->getMaterialInstance() );
+            if ( image != TextureSlot::COUNT )
+            {
+                instance.setTextureOperation( image, source.getTextureInfo( image )._operation ); // The instances keep their own textures
+            }
+            else
+            {
+                look.applyTo( instance, settings );
+            }
         }
         Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
     }
@@ -617,7 +640,8 @@ namespace Divide
     {
         const bool changedSinceSave = ( _changedSinceSave & info._settings ) != 0u;
         const bool replaced = info._replacedBy != TextureSlot::COUNT && Get( _material )->textureReplacesFactor( info._replacedBy );
-        const bool isImage = info._settings >= MaterialSettingBit( TextureSlot::UNIT0 );
+        const TextureSlot image = ImageOf( info._settings );
+        const bool isImage = image != TextureSlot::COUNT;
         const char* label = info._label != nullptr ? info._label : SETTING_NAMES[std::countr_zero( info._settings )];
         ImGui::PushID( label );
         DrawLabel( label, info._tooltip, changedSinceSave );
@@ -650,13 +674,13 @@ namespace Divide
         ImGui::EndDisabled();
         Tooltip( "Back to the last saved value" );
         ImGui::SameLine( 0.f, ImGui::GetStyle().ItemInnerSpacing.x );
-        ImGui::BeginDisabled( _locked );
+        ImGui::BeginDisabled( _locked || ( isImage && !HasOperation( *Get( _material ), image ) ) );
         if ( ImGui::SmallButton( "A" ) )
         {
             applyToInstances( info._settings );
         }
         ImGui::EndDisabled();
-        Tooltip( "Apply to all instances" );
+        Tooltip( isImage ? "Apply how the texture is combined to all instances" : "Apply to all instances" );
         ImGui::PopID();
     }
 
@@ -806,7 +830,7 @@ namespace Divide
         }
 
         bool changed = false;
-        if ( slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR )
+        if ( HasOperation( material, slot ) )
         {
             TextureOperation operation = info._operation;
             ImGui::SetNextItemWidth( -FLT_MIN );
@@ -1134,7 +1158,8 @@ namespace Divide
             return;
         }
 
-        const string title = Util::StringFormat( "Image Preview: {}", Get( image )->resourceName().c_str() );
+        Str<256> title = "Texture Preview: ";
+        title.append( Get( image )->resourceName().c_str() );
         const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,           //editor
                                                                              title.c_str(),     //modalName
                                                                              image,             //tex

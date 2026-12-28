@@ -664,7 +664,7 @@ namespace Divide
                     }
                     if ( field._type == EditorComponentFieldType::MATERIAL )
                     {
-                        drawMaterialCard( sgnNode->getGUID(), *field.getPtr<Material>() );
+                        drawMaterialCard( *sgnNode, *field.getPtr<Material>() );
                     }
                     else if ( processField( field ) && !field._readOnly )
                     {
@@ -1571,12 +1571,16 @@ namespace Divide
         return ret;
     }
 
-    void PropertyWindow::drawMaterialCard( const I64 nodeGUID, Material& material )
+    void PropertyWindow::drawMaterialCard( const SceneGraphNode& node, Material& material )
     {
+        MaterialWindow& materialWindow = *Attorney::EditorPropertyWindow::materialWindow( _parent );
+        auto look = materialWindow.savedLook( *node.get<RenderingComponent>() ); // "Receives Shadows" next to this card changes the material
+        DIVIDE_UNUSED( look );
+
         ImGui::Text( "Material: %s", MaterialWindow::ShadingName( material ) );
         if ( ImGui::Button( ICON_FK_PAINT_BRUSH " Edit Material...", ImVec2( -FLT_MIN, 0.f ) ) )
         {
-            Attorney::EditorPropertyWindow::materialWindow( _parent )->editMaterial( nodeGUID );
+            materialWindow.editMaterial( node.getGUID() );
         }
         if ( ImGui::IsItemHovered() )
         {
