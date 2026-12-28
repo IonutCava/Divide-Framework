@@ -20,14 +20,15 @@ namespace Divide
     {
         constexpr U8 g_maxSelectedNodes = 12;
         using TransformCache = std::array<TransformValues, g_maxSelectedNodes + 1>;
+        using AuthoredCache = std::array<AuthoredTransform, g_maxSelectedNodes + 1>;
         // GUIDs, resolved on replay, so an entry outliving its node (a Reset removes tool spawns) skips it
         using NodeCache = std::array<I64, g_maxSelectedNodes + 1>;
     }
 
     struct GizmoUndoState
     {
+        AuthoredCache  _authored;
         TransformCache _values;
-        TransformCache _defaults;
         NodeCache      _nodes;
         NodeCache      _parents;
         U32            _simulationRun{ 0u };
@@ -103,6 +104,12 @@ namespace Divide
         _enabled = state;
     }
 
+    void Gizmo::thickness( const F32 value ) noexcept
+    {
+        _thickness = value;
+        updateDisplaySize();
+    }
+
     void Gizmo::update( [[maybe_unused]] const U64 deltaTimeUS )
     {
         if ( _shouldRegisterUndo )
@@ -119,11 +126,25 @@ namespace Divide
 
     void Gizmo::onWindowSizeChange([[maybe_unused]] const SizeChangeParams& params) noexcept
     {
-        const DisplayWindow* mainWindow = static_cast<DisplayWindow*>(ImGui::GetMainViewport()->PlatformHandle);
-        const vec2<U16> size = mainWindow->getDrawableSize();
+        updateDisplaySize();
+    }
+
+    void Gizmo::updateDisplaySize() noexcept
+    {
+        const DisplayWindow* mainWindow = static_cast<DisplayWindow*>(_imguiContext->Viewports[0]->PlatformHandle);
+        const vec2<U16> size = mainWindow->getDimensions();
+        if ( size.width == 0u || size.height == 0u )
+        {
+            return;
+        }
+
+        // ImGuizmo's line widths and click distances are fixed pixel counts, so they cover more of a smaller display
+        ImGuiIO& io = _imguiContext->IO;
+        io.DisplaySize = ImVec2( size.width / _thickness, size.height / _thickness );
+        _imguiContext->Style.FontScaleMain = 1.f / _thickness;
 
         ScopedImGuiContext ctx(_imguiContext);
-        ImGuizmo::SetRect(0.f, 0.f, to_F32(size.width), to_F32(size.height));
+        ImGuizmo::SetRect( 0.f, 0.f, io.DisplaySize.x, io.DisplaySize.y );
     }
 
     void Gizmo::render( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -132,6 +153,9 @@ namespace Divide
         {
             return;
         }
+
+        ImGuiIO& io = _imguiContext->IO;
+        io.DisplayFramebufferScale = ImVec2( targetViewport.sizeX / io.DisplaySize.x, targetViewport.sizeY / io.DisplaySize.y );
 
         ScopedImGuiContext ctx(_imguiContext);
         ImGuizmo::Enable( !Attorney::EditorGizmo::ModalDialogOpen( _parent ) );
@@ -281,7 +305,7 @@ namespace Divide
             g_undoState._nodes.fill( -1 );
             g_undoState._parents.fill( -1 );
             g_undoState._values.back()   = node._initialValues;
-            g_undoState._defaults.back() = Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
+            g_undoState._authored.back() = Attorney::EditorGizmo::GetAuthoredTransform( _parent, sgn );
             g_undoState._nodes.back()    = sgn.getGUID();
             g_undoState._parents.back()  = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
             g_undoState._simulationRun   = Attorney::EditorGizmo::SimulationRun( _parent );
@@ -297,7 +321,7 @@ namespace Divide
 
         // Pending values: the write above is not resolved until the next transform update
         g_undoState._values.back()   = Attorney::TransformComponentGizmo::PendingLocalValues( *node.tComp );
-        g_undoState._defaults.back() = Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
+        g_undoState._authored.back() = Attorney::EditorGizmo::GetAuthoredTransform( _parent, sgn );
         _wasUsed = true;
 
         g_undoState._simulationRun = Attorney::EditorGizmo::SimulationRun( _parent );
@@ -329,9 +353,9 @@ namespace Divide
 
             // Only the operation's parts: the others may have changed since (a Stop restores them, for example)
             TransformValues values = Attorney::TransformComponentGizmo::PendingLocalValues( *tComp );
-            CopyTransformParts( values, fromDefaults ? data._defaults[i] : data._values[i], changedParts );
+            CopyTransformParts( values, fromDefaults ? data._authored[i]._default : data._values[i], changedParts );
             tComp->setTransform( values );
-            Attorney::EditorGizmo::OnNodeTransformRestored( _parent, *node, changedParts, data._defaults[i] );
+            Attorney::EditorGizmo::OnNodeTransformRestored( _parent, *node, changedParts, data._authored[i] );
         }
     }
 
@@ -347,12 +371,11 @@ namespace Divide
             U32 selectionCounter = 0u;
             for ( const SelectedNode& node : _selectedNodes )
             {
-                const SceneGraphNode& sgn             = *node.tComp->parentSGN();
-                g_undoState._values[selectionCounter] = node._initialValues;
-                g_undoState._defaults[selectionCounter] =
-                    Attorney::EditorGizmo::SimulationDefaultTransform( _parent, sgn );
-                g_undoState._nodes[selectionCounter]   = sgn.getGUID();
-                g_undoState._parents[selectionCounter] = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
+                const SceneGraphNode& sgn               = *node.tComp->parentSGN();
+                g_undoState._values[selectionCounter]   = node._initialValues;
+                g_undoState._authored[selectionCounter] = Attorney::EditorGizmo::GetAuthoredTransform( _parent, sgn );
+                g_undoState._nodes[selectionCounter]    = sgn.getGUID();
+                g_undoState._parents[selectionCounter]  = sgn.parent() != nullptr ? sgn.parent()->getGUID() : -1;
                 if ( ++selectionCounter == g_maxSelectedNodes )
                 {
                     break;
@@ -374,8 +397,8 @@ namespace Divide
 
             g_undoState._values[selectionCounter] =
                 Attorney::TransformComponentGizmo::PendingLocalValues( *node.tComp );
-            g_undoState._defaults[selectionCounter] =
-                Attorney::EditorGizmo::SimulationDefaultTransform( _parent, *node.tComp->parentSGN() );
+            g_undoState._authored[selectionCounter] =
+                Attorney::EditorGizmo::GetAuthoredTransform( _parent, *node.tComp->parentSGN() );
             if ( ++selectionCounter == g_maxSelectedNodes )
             {
                 break;
@@ -522,32 +545,7 @@ namespace Divide
 
         onKeyInternal(argInOut, false);
 
-        bool ret = false;
-        if ( _imguiContext->IO.KeyCtrl && !Attorney::EditorGizmo::ModalDialogOpen( _parent ) )
-        {
-            TransformSettings settings = _parent.getTransformSettings();
-            if (argInOut._key == Input::KeyCode::KC_T )
-            {
-                settings.currentGizmoOperation = ImGuizmo::TRANSLATE;
-                ret = true;
-            }
-            else if (argInOut._key == Input::KeyCode::KC_R )
-            {
-                settings.currentGizmoOperation = ImGuizmo::ROTATE;
-                ret = true;
-            }
-            else if (argInOut._key == Input::KeyCode::KC_S )
-            {
-                settings.currentGizmoOperation = ImGuizmo::SCALE;
-                ret = true;
-            }
-            if ( ret )
-            {
-                _parent.setTransformSettings( settings );
-            }
-        }
-
-        return ret;
+        return false;
     }
 
     bool Gizmo::onMouseButtonPressed( Input::MouseButtonEvent& argInOut ) noexcept

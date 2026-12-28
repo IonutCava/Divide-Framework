@@ -828,7 +828,7 @@ namespace Divide
 
     void ProjectManager::dropSavedTransformEdits( const Scene& scene )
     {
-        if ( parent().userDataEnabled() )
+        if ( parent().userDataEnabled() && !scene.state()->saveLoadDisabled() )
         {
             waitForSaveTask();
             LoadSave::dropTransformEdits( scene );
@@ -1076,14 +1076,10 @@ namespace Divide
         {
             sceneData->waterDetails( index, WaterBodyData{} );
         }
-        _saveTimer += deltaGameTimeUS;
-
-        if ( sceneSaveCacheEnabled() &&
-             _saveTimer >= Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 ) )
+        if ( LoadSave::AutoSaveDue( _saveTimer, deltaGameTimeUS, sceneSaveCacheEnabled() && !activeSceneState->saveLoadDisabled() ) )
         {
             // Serialized at frame end: the scene must not be read while the update loop is still changing it.
             _autoSaveQueued = true;
-            _saveTimer = 0ULL;
         }
         if ( dayNightData._skyInstance != nullptr )
         {
@@ -1117,20 +1113,6 @@ namespace Divide
             positionOut = Lerp( world._previousValues._translation, world._values._translation, interpolationFactor );
             return true;
         }, interpolationFactor );
-
-        // Depth of field is a global PostFX setting, so only the camera rendering the first player drives it
-        PostFX& postFX = _parent.platformContext().gfx().getRenderer().postFX();
-        constexpr PlayerIndex firstPlayer = 0u;
-        const Camera* renderCamera = activePlayerCount() > firstPlayer ? playerCamera( firstPlayer, false ) : nullptr;
-        float2 depthOfField{};
-        if ( renderCamera != nullptr && CameraAnimator::GetDepthOfField( *renderCamera, depthOfField ) )
-        {
-            postFX.depthOfFieldOverride( depthOfField );
-        }
-        else
-        {
-            postFX.clearDepthOfFieldOverride();
-        }
     }
 
     void ProjectManager::drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -1459,6 +1441,7 @@ namespace Divide
             return true;
         }
 
+        onSelectionPruned( *scene, idx ); // Locked nodes stay selected
         return false;
     }
 
@@ -1722,6 +1705,20 @@ namespace Divide
         const bool isTempFileReady = data.dumpToFile( path, g_tempSaveFile ) &&
                                      ( !fileExists( path / g_saveFile ) || moveFile( path, g_saveFile, path, g_bakSaveFile ) == FileError::NONE );
         return ReplaceSave( path, g_saveFile, isTempFileReady );
+    }
+
+    bool LoadSave::AutoSaveDue( U64& timerUSInOut, const U64 deltaTimeUS, const bool savesState ) noexcept
+    {
+        constexpr U64 INTERVAL_US = Time::SecondsToMicroseconds<U64>( Config::Build::IS_DEBUG_BUILD ? 5 : 10 );
+
+        timerUSInOut += deltaTimeUS;
+        if ( savesState && timerUSInOut < INTERVAL_US )
+        {
+            return false;
+        }
+
+        timerUSInOut = 0u;
+        return savesState;
     }
 
     bool LoadSave::restoreBackupSave( const ResourcePath& path )

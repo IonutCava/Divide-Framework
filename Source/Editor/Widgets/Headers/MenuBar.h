@@ -36,7 +36,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 
-#include <ImGuiMisc/imguifilesystem/imguifilesystem.h>
+struct ImVec4;
 
 namespace Divide
 {
@@ -51,11 +51,20 @@ namespace Divide
         };
 
     public:
+        enum class Command : U8 {
+            NONE = 0,
+            NEW_SCENE,
+            SAVE_SCENE,
+            SAVE_SCENE_AS
+        };
+
         explicit MenuBar(PlatformContext& context, bool mainMenu);
         ~MenuBar();
         void draw(bool readOnly, bool optionsOpen);
         void updateTitleDragArea() const;
         [[nodiscard]] static ImVec4 FrameTimingColour( F32 elapsedMS, I16 frameRateLimit );
+
+        PROPERTY_RW( Command, queuedCommand, Command::NONE ); ///< Runs with the next draw, for keyboard shortcuts
 
     protected:
         void drawFileMenu(bool modifierPressed);
@@ -76,6 +85,7 @@ namespace Divide
         void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
+        void run( Command command );
         void saveAndDrawModalPopup( const SceneEntry* copy = nullptr );
 
     protected:
@@ -96,9 +106,6 @@ namespace Divide
         Handle<Texture> _logoIcon = INVALID_HANDLE<Texture>;
         F32 _menuBarClipBottom = 0.f;
         Rect<I32> _titleDragArea{};
-        
-        ImGuiFs::Dialog _sceneOpenDialog;
-        ImGuiFs::Dialog _sceneSaveDialog;
     };
 
     FWD_DECLARE_MANAGED_CLASS(MenuBar);

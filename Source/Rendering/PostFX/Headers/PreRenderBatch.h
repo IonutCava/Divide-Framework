@@ -92,15 +92,18 @@ class PreRenderBatch {
 
     [[nodiscard]] RenderTargetHandle screenRT() const noexcept;
     [[nodiscard]] RenderTargetHandle edgesRT() const noexcept;
-    /// The first player's adapted luminance, for editor and debug previews
-    [[nodiscard]] Handle<Texture> luminanceTex() const noexcept;
+    /// Whether this player's view was drawn this frame or the last one
+    [[nodiscard]] bool viewActive(PlayerIndex idx) const noexcept;
+    /// The player's adapted luminance: a single texel
+    [[nodiscard]] Handle<Texture> luminanceTex(PlayerIndex idx) const noexcept;
     [[nodiscard]] Handle<Texture> ssrTexture(bool enabled) const noexcept;
     /// When SSAO is off its result target is never written, so lighting reads a white (unoccluded) texel instead
     [[nodiscard]] Handle<Texture> ssaoTexture(bool enabled) const noexcept;
 
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
 
-    [[nodiscard]] F32 adaptiveExposureValue() const noexcept;
+    /// The last value read back from `luminanceTex(idx)`. Every call asks for a new one.
+    [[nodiscard]] F32 adaptiveExposureValue(PlayerIndex idx) const noexcept;
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
 
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
@@ -176,8 +179,8 @@ class PreRenderBatch {
 
     RenderTargetHandle _sceneEdges{};
     RenderTargetHandle _linearDepthRT{};
-    F32 _adaptiveExposureValue{1.f};
-    mutable bool _adaptiveExposureValueNeedsUpdate{false};
+    std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValue = create_array<Config::MAX_LOCAL_PLAYER_COUNT, F32>( 1.f );
+    mutable std::array<bool, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValueNeedsUpdate{};
 };
 
 }  // namespace Divide

@@ -11,6 +11,12 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, SHADOW_LAYERED) uniform sampler2DArray    lay
 #include "spotShadowProjection.cmn"
 #include "csmShadow.cmn"
 #include "softShadows.cmn"
+#include "viewAttachment.cmn"
+
+float shadowClearance()
+{
+    return VAR._viewAttached != 0u ? VIEW_ATTACHED_SHADOW_CLEARANCE : 0.f;
+}
 
 float chebyshevUpperBound( in vec2 moments, in float distance, in float minVariance )
 {
@@ -39,7 +45,7 @@ float sampleWorldAOLevel(in int level, in vec2 uv, in float depth)
     const vec2 base = floor(texel);
     const vec2 f = texel - base;
     // Gathered at the corner the four texels share, so the footprint always matches the weights. Order: (0,1) (1,1) (1,0) (0,0).
-    const vec4 depths = textureGather(worldAODepthMaps, vec3((base + 1.f) / WORLD_AO_RESOLUTION, level));
+    const vec4 depths = LIGHT_DEPTH_FROM_DEVICE(textureGather(worldAODepthMaps, vec3((base + 1.f) / WORLD_AO_RESOLUTION, level)));
     const vec4 visible = step(vec4(depth), depths);
     const vec2 rows = visible.wx + (visible.zy - visible.wx) * f.x;
     return rows.x + (rows.y - rows.x) * f.y;
@@ -152,12 +158,12 @@ float footprintMajorUV(in vec2 uvDx, in vec2 uvDy)
 DESCRIPTOR_SET_RESOURCE(PER_FRAME, CSM_CASTER_DEPTH) uniform sampler2DArray layeredCasterDepths;
 
 // Materials with transparency skip it: mostly foliage, which layers many costly fragments out in the open.
-#if !defined(DISABLE_WORLD_AO) && !defined(HAS_TRANSPARENCY)
+#if !defined(HAS_TRANSPARENCY)
 #define CSM_CASTER_CHECK_WIDE
 #endif
 
-// Share of the 2x2 unfiltered caster depths around a texel position that lie in front of the receiver's plane
-float casterOcclusion(in vec2 texel, in vec2 centre, in float layer, in vec2 size, in float receiverDepth, in vec2 depthPerTexel)
+// The 2x2 unfiltered caster depths around a texel position: the share in front of the receiver's plane, and how far in front they lie on average
+vec2 casterOcclusion(in vec2 texel, in vec2 centre, in float layer, in vec2 size, in float receiverDepth, in vec2 depthPerTexel)
 {
     const vec2 base = floor(texel);
     const vec2 f = texel - base;
@@ -170,13 +176,14 @@ float casterOcclusion(in vec2 texel, in vec2 centre, in float layer, in vec2 siz
                                                 dot(depthPerTexel, offset + vec2(1.f, 0.f)),
                                                 dot(depthPerTexel, offset));
     const vec4 occlusion = CSM_CASTER_OCCLUSION(predicted, depths, CSM_CASTER_DEPTH_TOLERANCE);
-    return mix(mix(occlusion.w, occlusion.z, f.x), mix(occlusion.x, occlusion.y, f.x), f.y);
+    const vec4 weights = vec4((1.f - f.x) * f.y, f.x * f.y, f.x * (1.f - f.y), (1.f - f.x) * (1.f - f.y));
+    return vec2(dot(weights, occlusion), dot(weights, max(predicted - depths, 0.f)));
 }
 
 // Visibility bound from the unfiltered caster depths under the filter, tested against the receiver's plane.
 // lightU, lightV and lightZ are the world-space gradients of the shadow map's u, v and depth.
-// roofed is the weight of the check across the whole filter.
-float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 lightU, in vec3 lightV, in vec3 lightZ,
+// mean is the mean depth under the filter, after the uv it was read at. roofed is the weight of the strict check across it.
+float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 mean, in vec3 lightU, in vec3 lightV, in vec3 lightZ,
                        in vec3 normal, in float filterTexels, in float roofed)
 {
     const vec2 size = vec2(textureSize(layeredCasterDepths, 0).xy);
@@ -185,20 +192,24 @@ float casterDepthBound(in vec3 coords, in float receiverDepth, in vec3 lightU, i
     const vec3 vCrossN = cross(lightV, normal);
     const vec2 depthPerTexel = vec2(dot(lightZ, vCrossN), dot(lightZ, cross(normal, lightU))) / (dot(lightU, vCrossN) * size);
     const vec2 texel = coords.xy * size - 0.5f;
-    const float centre = casterOcclusion(texel, texel, coords.z, size, receiverDepth, depthPerTexel);
+    const vec2 centre = casterOcclusion(texel, texel, coords.z, size, receiverDepth, depthPerTexel);
 #if defined(CSM_CASTER_CHECK_WIDE)
-    float occluded = centre;
+    vec2 casters = centre;
     for (int i = 0; i < CSM_FILTER_TAPS; ++i)
     {
-        occluded += casterOcclusion(texel + CSM_FILTER_TAP_OFFSETS[i] * filterTexels, texel, coords.z, size, receiverDepth, depthPerTexel);
+        casters += casterOcclusion(texel + CSM_FILTER_TAP_OFFSETS[i] * filterTexels, texel, coords.z, size, receiverDepth, depthPerTexel);
     }
-    const float wideBound = mix(1.f, CSM_CASTER_WIDE_BOUND(occluded / (CSM_FILTER_TAPS + 1)), roofed);
+    const float placesBound = CSM_CASTER_WIDE_BOUND(casters.x / (CSM_FILTER_TAPS + 1));
+    // Under the open sky the places may miss gaps between leaves, but those still show in the mean
+    const float meanGap = CSM_CASTER_MEAN_GAP(receiverDepth, depthPerTexel, (mean.xy - coords.xy) * size, mean.z);
+    const float litShare = CSM_CASTER_LIT_SHARE(meanGap, casters.x, casters.y);
+    const float wideBound = mix(max(placesBound, CSM_CASTER_OPEN_BOUND(litShare)), placesBound, roofed);
 #else //CSM_CASTER_CHECK_WIDE
     const float wideBound = 1.f;
 #endif //CSM_CASTER_CHECK_WIDE
     // Nearly edge-on to the light, or degenerate (NaN fails the test): leave it to the moments.
     const float slope = abs(depthPerTexel.x) + abs(depthPerTexel.y);
-    return slope < CSM_CASTER_MAX_SLOPE ? mix(wideBound, CSM_CASTER_BOUND(centre), CSM_CASTER_BOUND_WEIGHT(filterTexels)) : 1.f;
+    return slope < CSM_CASTER_MAX_SLOPE ? mix(wideBound, CSM_CASTER_BOUND(centre.x), CSM_CASTER_BOUND_WEIGHT(filterTexels)) : 1.f;
 }
 
 float directionalPenumbraMetres(in vec4 softness, in vec3 coords, in vec2 uvDx, in vec2 uvDy, in float receiverDepth,
@@ -265,7 +276,7 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         const float scaleSq = CSM_DEPTH_SCALE_SQUARED(dot(depthGradient, depthGradient), referenceGradientSq);
         const float baseBias = clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.00001f);
         const float bias = CSM_DEPTH_BIAS_FOR_SCALE(baseBias, sqrt(scaleSq));
-        const float currentDepth = shadowCoord.z - bias;
+        const float currentDepth = shadowCoord.z - bias - shadowClearance() * sqrt(dot(depthGradient, depthGradient));
         const vec4 scDx = lightVP * positionDx;
         const vec4 scDy = lightVP * positionDy;
         const vec2 uvDx = (scDx.xy - shadowCoord.xy * scDx.w) / sc.w;
@@ -301,8 +312,8 @@ bool sampleDirectionalShadow(in CSMShadowProperties properties, in int split, in
         if (softness.w > 0.f)
         {
             const vec3 casterCoords = vec3(shadowCoord.xy + lookupOffset.xy, coords.z);
-            visibility = min(visibility, casterDepthBound(casterCoords, currentDepth + lookupOffset.z, lightU, lightV, depthGradient,
-                                                          normal, filterUV * resolution, roofed));
+            visibility = min(visibility, casterDepthBound(casterCoords, currentDepth + lookupOffset.z, vec3(coords.xy, moments.x),
+                                                          lightU, lightV, depthGradient, normal, filterUV * resolution, roofed));
         }
         return true;
     }
@@ -363,7 +374,7 @@ float directionalShadowVisibility(in int shadowIndex, in float TanAcosNdotL, in 
     // Penumbra cap in metres shared by every cascade (0 if hard), computed per light on the CPU.
     const float maxPenumbraMetres = properties.dvd_shadowLightSoftness.z;
     const vec3 normal = shadowReceiverNormal(normalWV, properties.dvd_shadowLightDirection.xyz, positionDx.xyz, positionDy.xyz);
-    // World AO holds no trees, so leaf shade keeps its soft edges
+    // World AO holds no trees, so the ground below them does not count as roofed
 #if defined(CSM_CASTER_CHECK_WIDE)
     const float roofed = 1.f - getWorldAO(positionDx, positionDy);
 #else //CSM_CASTER_CHECK_WIDE
@@ -686,7 +697,7 @@ float localShadowVisibility(in LocalShadow shadow, in vec2 centre, in vec3 halfU
     vec4 plane = vec4(0.f);
     float confidence = 0.f;
     float footprint = 0.f;
-    if (!prefiltered && hard < 1.f && support > 0.f && dvd_ProjectionMatrix[3][3] == 0.f)
+    if (!prefiltered && hard < 1.f && support > 0.f && dvd_ProjectionMatrix[3][3] == 0.f && VAR._viewAttached == 0u)
     {
         plane = localContactPlane(shadow, traceGap, receiver, confidence);
         // Project both distances onto the wall normal. The search range alone
@@ -769,7 +780,7 @@ float getShadowMultiplierSpot(in int shadowIndex, in float TanAcosNdotL, in vec4
     const vec4 source = properties.dvd_shadowLightPosition;
     const LocalShadow shadow = LocalShadow(VAR._vertexW.xyz - source.xyz, source.w, crtDetails, cross(positionDx.xyz, positionDy.xyz),
                                            max(dot(positionDx.xyz, positionDx.xyz), dot(positionDy.xyz, positionDy.xyz)),
-                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f), shadowIndex);
+                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f) + shadowClearance() / source.w, shadowIndex);
     const float ret = localShadowVisibility(shadow, moments, vec3(0.f), vec3(0.f), positionDx.xyz, positionDy.xyz);
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else
@@ -799,7 +810,7 @@ float getShadowMultiplierPoint(in int shadowIndex, in float TanAcosNdotL, in vec
     const vec2 moments = textureGrad(cubeDepthMaps, vec4(ray, crtDetails.y), positionDx.xyz, positionDy.xyz).rg;
     const LocalShadow shadow = LocalShadow(ray, source.w, crtDetails, planeNormal,
                                            max(dot(positionDx.xyz, positionDx.xyz), dot(positionDy.xyz, positionDy.xyz)),
-                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f), -1);
+                                           clamp(crtDetails.z * TanAcosNdotL, 0.f, 0.01f) + shadowClearance() / source.w, -1);
     const float ret = localShadowVisibility(shadow, moments, halfU, halfV, positionDx.xyz, positionDy.xyz);
     return Saturate(SHADOW_VISIBILITY_WITH_STRENGTH(ret, crtDetails.w));
 #else
