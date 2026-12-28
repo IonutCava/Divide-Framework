@@ -45,7 +45,7 @@ namespace
         }
         if (ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip(Util::StringFormat("Preview texture : {}", Get(tex)->assetName()).c_str());
+            ImGui::SetTooltip("%s", Util::StringFormat("Preview texture : {}", Get(tex)->assetName()).c_str());
         }
         if (readOnly)
         {
@@ -717,18 +717,30 @@ namespace
             const bool adaptiveExposure = ResolveToneMap( _context.config(), settings )._adaptive;
             ImGui::BeginDisabled( !adaptiveExposure );
             static I32 exposureRefreshFrameCount = 1;
-            static F32 exposure = 1.0f;
-            if (adaptiveExposure && --exposureRefreshFrameCount == 0)
+            static std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> exposure = create_array<Config::MAX_LOCAL_PLAYER_COUNT, F32>( 1.f );
+            const bool refreshExposure = adaptiveExposure && --exposureRefreshFrameCount == 0;
+            if (refreshExposure)
             {
-                exposure = batch.adaptiveExposureValue();
                 exposureRefreshFrameCount = g_exposureRefreshFrameCount;
             }
 
-            ImGui::Text("Average scene luminance: %5.3f", exposure);
             I32 id = 32132131;
-            if (PreviewTextureButton(id, batch.luminanceTex(), false))
+            for (PlayerIndex player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player)
             {
-                _previewTexture = batch.luminanceTex();
+                if (!batch.viewActive(player))
+                {
+                    continue;
+                }
+                if (refreshExposure)
+                {
+                    exposure[player] = batch.adaptiveExposureValue(player);
+                }
+
+                ImGui::Text("Average scene luminance (player %u): %5.3f", to_U32(player) + 1u, exposure[player]);
+                if (PreviewTextureButton(id, batch.luminanceTex(player), false))
+                {
+                    _previewTexture = batch.luminanceTex(player);
+                }
             }
             ImGui::EndDisabled();
         }
