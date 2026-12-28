@@ -821,6 +821,107 @@ namespace Divide
         CHECK_FALSE( routing.forwardedPress(key) );
     }
 
+    TEST_CASE( "A modifier stays held until both of its keys are released", "[editor][input]" )
+    {
+        using Input::KeyCode;
+        const auto [left, right, defaultModifier, macOSModifier] =
+            GENERATE( table<KeyCode, KeyCode, ImGuiKey, ImGuiKey>( {
+                { KeyCode::KC_LCONTROL, KeyCode::KC_RCONTROL, ImGuiMod_Ctrl,  ImGuiMod_Super },
+                { KeyCode::KC_LSHIFT,   KeyCode::KC_RSHIFT,   ImGuiMod_Shift, ImGuiMod_Shift },
+                { KeyCode::KC_LMENU,    KeyCode::KC_RMENU,    ImGuiMod_Alt,   ImGuiMod_Alt },
+                { KeyCode::KC_LWIN,     KeyCode::KC_RWIN,     ImGuiMod_Super, ImGuiMod_Ctrl } } ) );
+        const bool leftFirst = GENERATE( true, false );
+        const bool macOSBehaviours = GENERATE( false, true );
+        const ImGuiKey modifier = macOSBehaviours ? macOSModifier : defaultModifier;
+        CAPTURE( to_U32( modifier ), leftFirst, macOSBehaviours );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+        io.ConfigMacOSXBehaviors = macOSBehaviours;
+
+        KeyRouting routing;
+        const auto held = [&]( const KeyCode key, const bool pressed )
+        {
+            AddImGuiKeyEvent( io, key, pressed, routing );
+            if ( pressed )
+            {
+                routing.markForwarded( to_U8( key ) );
+            }
+            auto consumed = routing.route( to_U8( key ), pressed, true );
+            DIVIDE_UNUSED( consumed );
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+            return ( io.KeyMods & modifier ) != 0;
+        };
+
+        CHECK( held( left, true ) );
+        CHECK( held( right, true ) );
+        CHECK( held( leftFirst ? left : right, false ) );
+        CHECK_FALSE( held( leftFirst ? right : left, false ) );
+    }
+
+    TEST_CASE( "The first click after the editor reopens counts, even if a button was held while it closed", "[editor][input]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        const bool pressSeen = GENERATE( false, true );
+        const bool macOSBehaviours = GENERATE( false, true );
+        CAPTURE( pressSeen, macOSBehaviours );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+        io.ConfigMacOSXBehaviors = macOSBehaviours;
+
+        const auto frame = []()
+        {
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+        };
+
+        io.AddMousePosEvent( 50.f, 50.f );
+        frame();
+        // On macOS, ImGui turns Ctrl + left click into a right click
+        io.AddKeyEvent( ImGuiMod_Ctrl, true );
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        io.AddKeyEvent( ImGuiKey_A, true );
+        if ( pressSeen )
+        {
+            frame();
+        }
+
+        // Closed here, and both releases are lost
+        ClearImGuiInput( io );
+        frame();
+        CHECK_FALSE( ImGui::IsAnyMouseDown() );
+        CHECK_FALSE( ImGui::IsKeyDown( ImGuiKey_A ) );
+
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        frame();
+        CHECK( ImGui::IsMouseClicked( ImGuiMouseButton_Left ) );
+    }
+
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
     {
         using EditorShortcuts::HistoryAction;
