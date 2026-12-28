@@ -98,6 +98,23 @@ namespace Divide
                 ForEachSimulationNode( *children._data[i], func );
             }
         }
+
+        /// Also clears everything below the node, except for the kept nodes and what is below those
+        void ClearSelectionFlags( SceneGraphNode& node, const Selections& kept )
+        {
+            node.clearFlag( SceneGraphNode::Flags::HOVERED, false );
+            node.clearFlag( SceneGraphNode::Flags::SELECTED, false );
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex>               r_lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                if ( !kept.contains( children._data[i]->getGUID() ) )
+                {
+                    ClearSelectionFlags( *children._data[i], kept );
+                }
+            }
+        }
     }
 
     I64 Scene::DEFAULT_SCENE_GUID = 0;
@@ -458,6 +475,10 @@ namespace Divide
 
         // Before the hook, which may start its own fade
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
+        {
+            state()->playerState( i ).viewEffects( {} );
+        }
 
         _physicsPlayTools->onSimulationReset();
         _sceneGraph->restoreSimulationNodes();
@@ -758,6 +779,7 @@ namespace Divide
                 .setAttribute( "timeFactor",
                                savingDefaults ? _simulationBaseline.sceneDefaults()._dayNightSpeedFactor
                                               : _dayNightData._speedFactor );
+            SaveCloudDrift( pt, _dayNightData._cloudDrift );
         }
 
         sceneGraph()->saveToXML( sceneLocation, assetsFile, snapshotOut );
@@ -826,6 +848,7 @@ namespace Divide
         _dayNightData._location._latitude = pt.child("dayNight").child("location").attribute<F32>("latitude", _dayNightData._location._latitude);
         _dayNightData._location._longitude = pt.child("dayNight").child("location").attribute<F32>("longitude", _dayNightData._location._longitude);
         _dayNightData._speedFactor = pt.child("dayNight").child("timeOfDay").attribute("timeFactor", _dayNightData._speedFactor);
+        _dayNightData._cloudDrift = LoadCloudDrift( pt );
         _dayNightData._resetTime = true;
 
         FogDetails fogDefaults{};
@@ -1989,15 +2012,6 @@ namespace Divide
                 editor.nodePreviewCamera()->updateLookAt();
             }
         }
-
-        if ( state()->playerState().cameraUnderwater() )
-        {
-            _context.gfx().getRenderer().postFX().pushFilter( FilterType::FILTER_UNDERWATER );
-        }
-        else
-        {
-            _context.gfx().getRenderer().postFX().popFilter( FilterType::FILTER_UNDERWATER );
-        }
     }
 
     void Scene::onSetActive()
@@ -2041,6 +2055,18 @@ namespace Divide
             return false;
         }
         return _context.gfx().getRenderer().postFX().setSceneFade( getGUID(), toBlack, durationMS );
+    }
+
+    ViewEffects* Scene::playerViewEffects( const PlayerIndex idx ) noexcept
+    {
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr && player->index() == idx )
+            {
+                return &state()->playerState( idx ).viewEffects();
+            }
+        }
+        return nullptr;
     }
 
     void Scene::onRemoveActive()
@@ -2594,10 +2620,9 @@ namespace Divide
                 updateSun = true;
 
                 _dayNightData._resetTime = false;
-                _dayNightData._timeAccumulatorSec = 0.f;
                 _dayNightData._timeAccumulatorHour = 0.f;
 
-                _dayNightData._timeOfDay = MakeSunDateTime( _dayNightData._date, _dayNightData._time );
+                _dayNightData._sunClock.set( _dayNightData._date, _dayNightData._time );
             }
 
             if (!updateSun && !updateProbes)
@@ -2606,58 +2631,35 @@ namespace Divide
                 const F32 deltaSeconds = Time::MicrosecondsToSeconds<F32>( gameDeltaTimeUS );
                 const F32 addTime = speedFactor * deltaSeconds;
                 // Negative factors are supported (see setDayNightCycleTimeFactor).
-                if ( !IS_ZERO( addTime ) )
-                {
-                    _dayNightData._timeAccumulatorSec += addTime;
-                    _dayNightData._timeAccumulatorHour += addTime;
-                }
+                _dayNightData._timeAccumulatorHour += addTime;
+                updateSun = _dayNightData._sunClock.advance( addTime );
 
-                // Real-time cloud drift (independent of the day/night speed factor).
-                // ~0.01 coverage/s => 0.1↔0.9 sweep in about 80 s: visible, not flicker.
-                constexpr F32 cloudDriftPerSecond = 0.01f;
-                Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
-                if ( atmosphere._cloudCoverage > 0.9f && _dayNightData._increaseWeatherScale )
+                // Real-time cloud drift, independent of the day/night speed factor
+                if ( _dayNightData._cloudDrift._coveragePerSecond > 0.f )
                 {
-                    _dayNightData._increaseWeatherScale = false;
+                    Atmosphere atmosphere = _dayNightData._skyInstance->atmosphere();
+                    atmosphere._cloudCoverage = DriftCloudCoverage( atmosphere._cloudCoverage, _dayNightData._cloudDrift, _dayNightData._increaseWeatherScale, deltaSeconds );
+                    _dayNightData._skyInstance->setAtmosphere( atmosphere );
                 }
-                else if ( atmosphere._cloudCoverage < 0.1f && !_dayNightData._increaseWeatherScale )
-                {
-                    _dayNightData._increaseWeatherScale = true;
-                }
-                atmosphere._cloudCoverage += deltaSeconds * (_dayNightData._increaseWeatherScale ? cloudDriftPerSecond : -cloudDriftPerSecond);
-
-                _dayNightData._skyInstance->setAtmosphere( atmosphere );
             }
 
-            if ( std::abs( _dayNightData._timeAccumulatorSec ) > Time::Seconds<F32>( 1.f ) )
+            if ( updateSun )
             {
-                // Apply whole simulated seconds, keep the fractional remainder for the next tick.
-                const F32 elapsedSec = _dayNightData._timeAccumulatorSec;
-                const F32 wholeSeconds = std::trunc( elapsedSec );
-                _dayNightData._timeAccumulatorSec = elapsedSec - wholeSeconds;
-                updateSun = true;
-
-                _dayNightData._timeOfDay.tm_sec += to_I32( wholeSeconds );
-
-                // Probe refresh once per simulated hour (not once per second).
+                // Probe refresh once per simulated hour, not whenever the sun moves.
                 constexpr F32 secondsPerHour = Time::Seconds<F32>( 3600.f );
                 if ( std::abs( _dayNightData._timeAccumulatorHour ) >= secondsPerHour )
                 {
                     _dayNightData._timeAccumulatorHour = std::fmod( _dayNightData._timeAccumulatorHour, secondsPerHour );
                     updateProbes = true;
                 }
-            }
 
-            if (updateSun)
-            {
-                // Normalize first so hour/minute reflect carried seconds (and negative factors).
-                NormalizeSunDateTime( _dayNightData._timeOfDay );
-                _dayNightData._time._hour = to_U8( _dayNightData._timeOfDay.tm_hour );
-                _dayNightData._time._minutes = to_U8( _dayNightData._timeOfDay.tm_min );
-                _dayNightData._date._day = to_U8( _dayNightData._timeOfDay.tm_mday );
-                _dayNightData._date._month = to_U8( _dayNightData._timeOfDay.tm_mon + 1 );
+                std::tm timeOfDay = _dayNightData._sunClock.dateTime();
+                _dayNightData._time._hour = to_U8( timeOfDay.tm_hour );
+                _dayNightData._time._minutes = to_U8( timeOfDay.tm_min );
+                _dayNightData._date._day = to_U8( timeOfDay.tm_mday );
+                _dayNightData._date._month = to_U8( timeOfDay.tm_mon + 1 );
 
-                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &_dayNightData._timeOfDay, _dayNightData._location );
+                const SunInfo details = _dayNightData._skyInstance->setDateTimeAndLocation( &timeOfDay, _dayNightData._location, _dayNightData._sunClock.secondFraction() );
 
                 const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( details.altitude );
                 const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( details.azimuth );
@@ -2898,18 +2900,30 @@ namespace Divide
 
         tempSelections = {};
 
-        for ( U8 i = 0; i < selectionCount; ++i )
+        std::array<SceneGraphNode*, Selections::MAX_SELECTIONS> clearedNodes{};
+        U8 clearedCount = 0u;
+
+        for ( U8 i = 0u; i < selectionCount; ++i )
         {
             SceneGraphNode* node = sceneGraph()->findNode( playerSelections._selections[i] );
-            if ( node != nullptr && (!node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) || resetIfLocked) )
+            if ( node == nullptr )
             {
-                node->clearFlag( SceneGraphNode::Flags::HOVERED, true );
-                node->clearFlag( SceneGraphNode::Flags::SELECTED, true );
+                continue;
             }
-            else if ( node != nullptr )
+
+            if ( node->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED ) && !resetIfLocked )
             {
                 tempSelections._selections[tempSelections._selectionCount++] = node->getGUID();
             }
+            else
+            {
+                clearedNodes[clearedCount++] = node;
+            }
+        }
+
+        for ( U8 i = 0u; i < clearedCount; ++i )
+        {
+            ClearSelectionFlags( *clearedNodes[i], tempSelections );
         }
 
         playerSelections = tempSelections;
@@ -3225,7 +3239,6 @@ namespace Divide
             _dayNightData._time = skyInstance.GetTimeOfDay();
             _dayNightData._resetTime = true;
         }
-        _dayNightData._timeAccumulatorSec = Time::Seconds<F32>( 1.1f );
         _dayNightData._timeAccumulatorHour = 0.f;
         sunLight.lockDirection( true );
 
