@@ -16,6 +16,7 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Physics/Headers/PXDevice.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -525,6 +526,7 @@ namespace Divide
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
         invalidateWorldAO( *oldNode );
+        Camera::ReleaseTarget( oldNode->get<TransformComponent>() );
         if ( oldNode == _root )
         {
             return;

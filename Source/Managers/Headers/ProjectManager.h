@@ -193,6 +193,8 @@ namespace Divide
 
         /// A background scene load is running, or it finished and the main thread has not applied it yet.
         [[nodiscard]] bool sceneLoadInFlight() const noexcept { return _sceneLoad.inFlight(); }
+        /// Another scene is about to open or still loading, so edits of the active scene would be lost
+        [[nodiscard]] bool sceneSwitchPending() const noexcept { return IsSet( _sceneSwitchTarget ) || _sceneLoad.inFlight(); }
         /// Main thread. Applies a finished background load (unload previous, post-load, activate) and reports what happened.
         [[nodiscard]] SceneLoadPoll pollSceneLoad();
         /// Asks a queued load that has not started yet to give up (shutdown while loading).
@@ -212,6 +214,9 @@ namespace Divide
         PROPERTY_R_IW( ProjectID, id );
 
         PROPERTY_R(ScenePool, scenePool);
+
+        /// Trades some frame rate for newer input on screen: `<lowLatency>true</lowLatency>` in the project's config.xml.
+        PROPERTY_R_IW( bool, lowLatency, false );
 
       protected:
         [[nodiscard]] bool switchSceneInternal();
@@ -385,7 +390,6 @@ namespace Divide
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
         void currentPlayerPass( PlayerIndex idx );
-        BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode );
         NodeLoadResult loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
@@ -611,11 +615,6 @@ namespace Divide
             static Camera* playerCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx, const bool skipOverride = false ) noexcept
             {
                 return mgr.playerCamera( idx, skipOverride );
-            }
-
-            static BoundingSphere moveCameraToNode( const Divide::ProjectManager* mgr, Camera* camera, const SceneGraphNode* targetNode )
-            {
-                return mgr->moveCameraToNode( camera, targetNode );
             }
 
             friend class Divide::Scene;

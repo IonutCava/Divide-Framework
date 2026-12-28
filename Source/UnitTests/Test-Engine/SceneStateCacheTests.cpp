@@ -40,6 +40,11 @@ namespace Divide
                 return editorInOut.saveSceneChanges( onMessage, onFinished );
             }
 
+            [[nodiscard]] static bool SaveSceneCopy( Editor& editorInOut, const char* name, const bool openCopy, const DELEGATE<void, SceneCopyResult>& onFinished )
+            {
+                return editorInOut.saveSceneCopy( SceneEntry{ ._name = name }, openCopy, {}, onFinished );
+            }
+
             static void OnTransformEdited( const Editor& editor, const SceneGraphNode& node, const TransformType part )
             {
                 editor.onNodeTransformEdited( node, to_base( part ) );
@@ -426,6 +431,72 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Clearing the selection keeps the locked nodes and tells which ones are left", "[scene][selection]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            ProjectManager& manager = project.parent();
+            TestScene scene{ context, project, { "ROOT", 0, false, { { "Locked" }, { "Free" } } } };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene.scene() );
+            SceneGraphNode& locked = scene.node( { 0u } );
+            SceneGraphNode& free   = scene.node( { 1u } );
+            locked.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
+
+            vector<SceneGraphNode*> selection;
+            const size_t callback = manager.addSelectionCallback( [&selection]( const PlayerIndex, const vector<SceneGraphNode*>& nodes ) { selection = nodes; } );
+            SCOPE_EXIT
+            {
+                manager.removeSelectionCallback( callback );
+            };
+
+            manager.setSelected( 0u, { &locked, &free }, false );
+            REQUIRE( selection.size() == 2u );
+
+            CHECK_FALSE( manager.resetSelection( 0u, false ) );
+            CHECK( selection == vector<SceneGraphNode*>{ &locked } );
+            CHECK_FALSE( free.hasFlag( SceneGraphNode::Flags::SELECTED ) );
+
+            CHECK( manager.resetSelection( 0u, true ) );
+            CHECK( selection.empty() );
+        } );
+    }
+
+    TEST_CASE( "A locked node stays marked as selected when its parent or its child is cleared", "[scene][selection]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            constexpr auto SELECTED = SceneGraphNode::Flags::SELECTED;
+
+            ProjectManager& manager = project.parent();
+            TestScene scene{ context, project, { "ROOT", 0, false, { { "Parent", 0, false, { { "Child", 0, false, { { "Part" } } } } } } } };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene.scene() );
+            SceneGraphNode& parent = scene.node( { 0u } );
+            SceneGraphNode& child  = scene.node( { 0u, 0u } );
+            SceneGraphNode& part   = scene.node( { 0u, 0u, 0u } );
+
+            manager.setSelected( 0u, { &child }, true ); // A click in the scene view also marks everything below the node
+            manager.setSelected( 0u, { &parent }, false );
+            REQUIRE( part.hasFlag( SELECTED ) );
+
+            SECTION( "Locked child" )
+            {
+                child.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED, false );
+                CHECK_FALSE( manager.resetSelection( 0u, false ) );
+                CHECK_FALSE( parent.hasFlag( SELECTED ) );
+                CHECK( child.hasFlag( SELECTED ) );
+                CHECK( part.hasFlag( SELECTED ) );
+            }
+            SECTION( "Locked parent" )
+            {
+                parent.setFlag( SceneGraphNode::Flags::SELECTION_LOCKED, false );
+                CHECK_FALSE( manager.resetSelection( 0u, false ) );
+                CHECK( parent.hasFlag( SELECTED ) );
+                CHECK_FALSE( child.hasFlag( SELECTED ) );
+                CHECK_FALSE( part.hasFlag( SELECTED ) );
+            }
+        } );
+    }
+
     TEST_CASE( "A render switch changes the nodes below it, but its undo and its file keep their own values", "[scene_graph][editor][serialisation]" )
     {
         WithProject( []( PlatformContext& context, Project& project )
@@ -587,6 +658,63 @@ namespace Divide
 
             edited.properties().roughness( 0.75f );
             CHECK( other.properties().roughness() != 0.75f );
+        } );
+    }
+
+    TEST_CASE( "Attaching a node to a view takes it out of the world's lighting and ray queries", "[scene_graph][view_attachment]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "ViewAttachmentTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* weapon = addNode( *graph.getRoot(), "Weapon" );
+            SceneGraphNode* sight  = addNode( *weapon, "Sight" );
+            RenderingComponent& rendering = *weapon->get<RenderingComponent>();
+
+            const auto hits = [&graph]()
+            {
+                const Ray ray{ float4{ 0.f, 0.f, 10.f, 1.f }, float4{ WORLD_Z_NEG_AXIS, 0.f } };
+                vector<SGNRayResult> results;
+                graph.getRoot()->intersect( GetIntersectionRay( ray ), float2{ 0.f, 100.f }, true, results );
+                vector<I64> ret;
+                std::ranges::transform( results, std::back_inserter( ret ), []( const SGNRayResult& it ) { return it.sgnGUID; } );
+                return ret;
+            };
+            const vector<I64> both{ weapon->getGUID(), sight->getGUID() };
+            REQUIRE( hits() == both );
+
+            const U64 inWorld = graph.worldAORevision();
+            ViewAttachment attachment{ ._player = 0u };
+            rendering.setViewAttachment( attachment, false );
+            const U64 attached = graph.worldAORevision();
+            CHECK( attached != inWorld );
+            CHECK( hits() == vector<I64>{ sight->getGUID() } );
+
+            // The pose changes every frame while the node stays out of the world
+            attachment._poseTranslation.set( 0.f, 0.1f, 0.f );
+            rendering.setViewAttachment( attachment, false );
+            CHECK( graph.worldAORevision() == attached );
+
+            rendering.setViewAttachment( attachment, true );
+            CHECK( hits().empty() );
+
+            rendering.setViewAttachment( {}, true );
+            CHECK( graph.worldAORevision() != attached );
+            CHECK( hits() == both );
         } );
     }
 
@@ -1545,6 +1673,36 @@ namespace Divide
             // The spot light puts the angles of a file in order
             CHECK( light.coneCutoffAngle().value == 20.f );
             CHECK( light.outerConeCutoffAngle().value == 40.f );
+        } );
+    }
+
+    TEST_CASE( "A copy of a scene opens unless the scene was edited after the copy began", "[editor][scene_save]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            const bool openCopy = GENERATE( false, true );
+            const bool edited   = GENERATE( false, true );
+            CAPTURE( openCopy, edited );
+
+            SceneFiles files{ context, project };
+            TestScene scene{ context, project, { "ROOT", 0, false, { { "Lamp" } } } };
+            REQUIRE( files.save( scene ) );
+            files.open( scene );
+
+            Editor& editor = context.editor();
+            SceneCopyResult result = SceneCopyResult::COUNT;
+            REQUIRE( EditorTestAccess::SaveSceneCopy( editor, "Copy", openCopy, [&result]( const SceneCopyResult copyResult ) { result = copyResult; } ) );
+            if ( edited )
+            {
+                editor.registerUndoEntry( UndoEntry<I32>{} );
+            }
+            files.waitForSave();
+            CHECK( result == ( openCopy && edited ? SceneCopyResult::OUTDATED : SceneCopyResult::SAVED ) );
+            CHECK( project.sceneSwitchPending() == ( openCopy && !edited ) );
         } );
     }
 

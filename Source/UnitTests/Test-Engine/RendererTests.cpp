@@ -1547,6 +1547,54 @@ namespace Divide
         CHECK_FALSE(RenderBinGeometrySortKeyLess(laterVertex, first));
     }
 
+    TEST_CASE( "Render bin state order groups shaders and keeps transparency last on request", "[renderer][render-bin]" )
+    {
+        const auto makeItem = []( const I64 shaderKey, const F32 distanceSq, const bool hasTransparency )
+        {
+            RenderBinItem item{};
+            item._shaderKey          = shaderKey;
+            item._distanceToCameraSq = distanceSq;
+            item._hasTransparency    = hasTransparency;
+            return item;
+        };
+
+        // Two shaders alternate by distance. The lower shader key also has a transparent item.
+        const std::array<RenderBinItem, 5u> items
+        {
+            makeItem( 2, 1.f, false ),
+            makeItem( 1, 2.f, false ),
+            makeItem( 1, 0.f, true ),
+            makeItem( 2, 3.f, false ),
+            makeItem( 1, 4.f, false )
+        };
+
+        const auto distancesInOrder = [&items]( const auto& isLess )
+        {
+            std::array<RenderBinItem, 5u> sorted = items;
+            std::stable_sort( sorted.begin(), sorted.end(), isLess );
+
+            std::array<F32, 5u> distances{};
+            std::ranges::transform( sorted, distances.begin(), &RenderBinItem::_distanceToCameraSq );
+            return distances;
+        };
+
+        CHECK( distancesInOrder( RenderBinItemStateLess )          == std::array<F32, 5u>{ 0.f, 2.f, 4.f, 1.f, 3.f } );
+        CHECK( distancesInOrder( RenderBinItemStateAlphaLastLess ) == std::array<F32, 5u>{ 2.f, 4.f, 1.f, 3.f, 0.f } );
+    }
+
+    TEST_CASE( "Depth passes group draws by state except for the alpha-tested depth pass", "[renderer][render-bin]" )
+    {
+        constexpr RenderStagePass displayPrePass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        constexpr RenderStagePass displayColourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        constexpr RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS };
+
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::OPAQUE )          == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::OPAQUE )              == RenderingOrder::BY_STATE_ALPHA_LAST );
+        CHECK( RenderQueue::GetSortOrder( shadowPass, RenderBinType::ALPHA_TESTED )        == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayColourPass, RenderBinType::ALPHA_TESTED ) == RenderingOrder::BY_STATE );
+        CHECK( RenderQueue::GetSortOrder( displayPrePass, RenderBinType::ALPHA_TESTED )    == RenderingOrder::FRONT_TO_BACK );
+    }
+
     TEST_CASE("Shadow invalidation selects layers without hiding full cache changes", "[renderer][shadow]")
     {
         CHECK(ShadowLayerUpdateMask(4u, 1u, true, false) == 1u);
@@ -2703,38 +2751,26 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Blur passes record their constants before every draw", "[render_smoke][blur]" )
+    TEST_CASE( "Blur passes record their constants before the draw", "[render_smoke][blur]" )
     {
-        for ( const bool gaussian : { false, true } )
+        for ( const F32 direction : { 0.f, 1.f } )
         {
-            for ( const U8 layers : { U8{ 1u }, U8{ 3u } } )
-            {
-                for ( const F32 direction : { 0.f, 1.f } )
-                {
-                    CAPTURE( gaussian, layers, direction );
-                    PushConstantsStruct pushData{};
-                    pushData.data[0]._vec[0].w = 7.f;
-                    pushData.data[0]._vec[1].x = direction;
-                    pushData.data[0]._vec[1].y = to_F32( layers );
+            CAPTURE( direction );
+            PushConstantsStruct pushData{};
+            pushData.data[0]._vec[0].w = 7.f;
+            pushData.data[0]._vec[1].x = direction;
+            pushData.data[0]._vec[1].z = 1.f;
 
-                    GFX::CommandBuffer commands;
-                    GFX::RecordBlurDrawCommands( commands, pushData, gaussian, layers );
-                    const size_t drawCount = gaussian ? 1u : to_size( layers );
-                    REQUIRE( commands.commands().size() == drawCount * 2u );
-                    for ( size_t draw = 0u; draw < drawCount; ++draw )
-                    {
-                        auto* constants = commands.commands()[draw * 2u];
-                        const auto* command = commands.commands()[draw * 2u + 1u];
-                        REQUIRE( constants->type() == GFX::CommandType::SEND_PUSH_CONSTANTS );
-                        REQUIRE( command->type() == GFX::CommandType::DRAW_COMMANDS );
-                        const PushConstantsStruct& recorded = constants->As<GFX::SendPushConstantsCommand>()->_fastData;
-                        CHECK( recorded.data[0]._vec[0].x == ( gaussian ? 0.f : to_F32( draw ) ) );
-                        CHECK( recorded.data[0]._vec[0].w == 7.f );
-                        CHECK( recorded.data[0]._vec[1].x == direction );
-                        CHECK( recorded.data[0]._vec[1].y == to_F32( layers ) );
-                    }
-                }
-            }
+            GFX::CommandBuffer commands;
+            GFX::RecordBlurDrawCommands( commands, pushData );
+            REQUIRE( commands.commands().size() == 2u );
+            auto* constants = commands.commands()[0];
+            REQUIRE( constants->type() == GFX::CommandType::SEND_PUSH_CONSTANTS );
+            REQUIRE( commands.commands()[1]->type() == GFX::CommandType::DRAW_COMMANDS );
+            const PushConstantsStruct& recorded = constants->As<GFX::SendPushConstantsCommand>()->_fastData;
+            CHECK( recorded.data[0]._vec[0].w == 7.f );
+            CHECK( recorded.data[0]._vec[1].x == direction );
+            CHECK( recorded.data[0]._vec[1].z == 1.f );
         }
     }
 
@@ -2817,8 +2853,9 @@ namespace Divide
             CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } )._binMask == mainPassBins );
             if ( stage != RenderStage::SHADOW )
             {
+                const U16 depthPassBins = HasAlphaTestedDepthPass( stage ) ? selectedBins( RenderPassType::PRE_PASS, RenderBinContent::ALPHA_TESTED ) : U16_ZERO;
                 CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } )._binMask ==
-                       selectedBins( RenderPassType::PRE_PASS, RenderBinContent::OPAQUE ) );
+                       ( selectedBins( RenderPassType::PRE_PASS, RenderBinContent::OPAQUE ) | depthPassBins ) );
                 for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
                 {
                     CHECK( Params::DrawnBins( { stage, pass } )._binMask == selectedBins( pass, RenderBinContent::TRANSLUCENT ) );
@@ -2839,7 +2876,8 @@ namespace Divide
             for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
             {
                 CAPTURE( stage, bin );
-                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } ).includes( bin ) == ( !isTranslucent && !isAlphaTested ) );
+                CHECK( Params::DrawnBins( { stage, RenderPassType::PRE_PASS } ).includes( bin ) ==
+                       ( !isTranslucent && ( !isAlphaTested || HasAlphaTestedDepthPass( stage ) ) ) );
                 CHECK( Params::DrawnBins( { stage, RenderPassType::MAIN_PASS } ).includes( bin ) == !isTranslucent );
                 CHECK( Params::DrawnBins( { stage, RenderPassType::OIT_PASS } ).includes( bin ) == isTranslucent );
                 CHECK( Params::DrawnBins( { stage, RenderPassType::TRANSPARENCY_PASS } ).includes( bin ) == isTranslucent );
@@ -2943,11 +2981,16 @@ namespace Divide
             {
                 CAPTURE( stage, bin );
                 const bool translucent = bin == RenderBinType::TRANSLUCENT;
-                const bool inPrePass = !translucent && bin != RenderBinType::ALPHA_TESTED;
+                // Alpha-tested geometry joins the depth buffer in its own pass, where the stage has one.
+                const bool inPrePass = !translucent && ( bin != RenderBinType::ALPHA_TESTED || HasAlphaTestedDepthPass( stage ) );
                 // The alpha-tested pass draws main pass packages, so every bin needs its main pass material.
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 CHECK( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, true ) == inPrePass );
                 CHECK_FALSE( Params::RequiresMaterialForPreparation( { stage, RenderPassType::PRE_PASS }, bin, false ) );
+                // Only alpha-tested geometry without a depth pass stays out of it
+                CHECK( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, false ) == ( bin == RenderBinType::ALPHA_TESTED ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::PRE_PASS }, bin, true ) );
+                CHECK_FALSE( Params::SkipsPrePass( { stage, RenderPassType::MAIN_PASS }, bin, false ) );
                 for ( const RenderPassType pass : { RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
                 {
                     CHECK( Params::RequiresMaterialForPreparation( { stage, pass }, bin, true ) == translucent );
@@ -3302,6 +3345,51 @@ namespace Divide
         CHECK( loaded._stencilZFailOp == StencilOperation::INCR );
         CHECK( loaded._stencilPassOp == StencilOperation::REPLACE );
         CHECK( loaded == saved );
+    }
+
+    TEST_CASE( "Every render state field is compared, copied and saved", "[renderer][pipeline]" )
+    {
+        RenderStateBlock changed{};
+        // Names every field, so a new one fails to compile here until ForEachField in RenderStateBlock.cpp has it too
+        auto& [colourWrite, zBias, zUnits, tessControlPoints, stencilRef, stencilMask, stencilWriteMask,
+               zFunc, stencilFailOp, stencilPassOp, stencilZFailOp, stencilFunc, cullMode, fillMode,
+               frontFaceCCW, scissorTestEnabled, depthTestEnabled, depthWriteEnabled, stencilEnabled,
+               primitiveRestartEnabled, rasterizationEnabled] = changed;
+        colourWrite.b[2]        = U8_ZERO;
+        zBias                   = 1.f;
+        zUnits                  = 2.f;
+        tessControlPoints       = 3u;
+        stencilRef              = 4u;
+        stencilMask             = 5u;
+        stencilWriteMask        = 6u;
+        zFunc                   = ComparisonFunction::GREATER;
+        stencilFailOp           = StencilOperation::ZERO;
+        stencilPassOp           = StencilOperation::REPLACE;
+        stencilZFailOp          = StencilOperation::INCR;
+        stencilFunc             = ComparisonFunction::ALWAYS;
+        cullMode                = CullMode::FRONT;
+        fillMode                = FillMode::WIREFRAME;
+        frontFaceCCW            = !frontFaceCCW;
+        scissorTestEnabled      = !scissorTestEnabled;
+        depthTestEnabled        = !depthTestEnabled;
+        depthWriteEnabled       = !depthWriteEnabled;
+        stencilEnabled          = !stencilEnabled;
+        primitiveRestartEnabled = !primitiveRestartEnabled;
+        rasterizationEnabled    = !rasterizationEnabled;
+
+        const U32 fields = ChangedFields( changed, RenderStateBlock{} );
+        RenderStateBlock copied{};
+        CopyFields( changed, fields, copied );
+        CHECK( copied == changed );
+        CHECK( FieldAt( changed, &colourWrite.b[3] ) == FieldAt( changed, &colourWrite ) );
+        CHECK( FieldAt( changed, &cullMode ) == ChangedFields( RenderStateBlock{ ._cullMode = CullMode::FRONT }, RenderStateBlock{} ) );
+
+        XML::Document tree;
+        const XML::Node state = tree.root().appendChild( "state" );
+        SaveToXML( changed, state );
+        RenderStateBlock loaded{};
+        CHECK( LoadFromXML( state, loaded ) == fields );
+        CHECK( loaded == changed );
     }
 
     TEST_CASE( "Vulkan depth-stencil views attach both aspects and sample depth only", "[renderer][render_target][stencil]" )
