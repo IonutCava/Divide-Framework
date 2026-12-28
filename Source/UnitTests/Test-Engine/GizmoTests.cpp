@@ -433,15 +433,34 @@ namespace Divide
             session.dragBy( 60.f, 0.f );
             Input::KeyEvent key{ nullptr, 0u };
             key._key = Input::KeyCode::KC_LSHIFT;
-            CHECK_FALSE( session.gizmo().onKeyDown( key ) );
+            const KeyRouting routing;
+            session.gizmo().onKeyDown( key, routing );
             session.dragBy( 60.f, 0.f );
-            CHECK_FALSE( session.gizmo().onKeyUp( key ) );
+            session.gizmo().onKeyUp( key, routing );
             session.dragBy( 60.f, 0.f );
             session.release();
 
             REQUIRE( editor.UndoStackSize() == 1u );
             session.undo();
             CheckNear( first.transform().getLocalValues(), before );
+        }
+
+        SECTION( "A key released while the gizmo is off is no longer held" )
+        {
+            const std::array<const TransformOnlyNode*, 1> nodes{ &first };
+            session.select( nodes );
+            Input::KeyEvent key{ nullptr, 0u };
+            key._key = Input::KeyCode::KC_LSHIFT;
+            const KeyRouting routing;
+            session.gizmo().onKeyDown( key, routing );
+            session.frame();
+            REQUIRE( ImGui::GetIO().KeyShift );
+
+            session.gizmo().enable( false );
+            session.gizmo().onKeyUp( key, routing );
+            session.gizmo().enable( true );
+            session.frame();
+            CHECK_FALSE( ImGui::GetIO().KeyShift );
         }
 
         SECTION( "A press after a lost release starts a new entry" )
