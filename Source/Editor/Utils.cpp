@@ -930,6 +930,24 @@ namespace Divide
             } );
         }
 
+        bool SliderFloat3( const char* label,
+                           F32 values[3],
+                           const F32 min,
+                           const F32 max,
+                           const char* format,
+                           const ImGuiSliderFlags flags )
+        {
+            return DrawComponents( label, 3, [values, min, max, format, flags]( const I32 i )
+            {
+                return SliderFloat( "",         //label
+                                    &values[i], //value
+                                    min,        //min
+                                    max,        //max
+                                    format,     //format
+                                    flags );    //flags
+            } );
+        }
+
         bool SliderInt( const char* label,
                         I32* value,
                         const I32 min,
