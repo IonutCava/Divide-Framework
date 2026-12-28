@@ -475,6 +475,12 @@ namespace ColourGrading
     constexpr F32 MAX_VIBRANCE = 1.f;
 } // namespace ColourGrading
 
+namespace EditorPreview
+{
+    constexpr F32 ORBIT_DEGREES_PER_PIXEL = 0.25f;
+    constexpr F32 ZOOM_STEP_PER_TICK      = 0.9f;
+} // namespace EditorPreview
+
 /// Speeds are in metres per second and distances in metres
 namespace EditorCamera
 {
@@ -901,6 +907,15 @@ namespace Networking {
 
     /// Largest datagram of a NetLink. Stays below the size at which common internet paths split or drop UDP packets
     constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
+    /// Machines that a UdpHost lets in at once. More than play together, so the game can tell the others why they cannot
+    constexpr size_t MAX_UDP_LINKS = 8u;
+    /// Ended connections a UdpHost remembers, so that a late knock does not bring one back
+    constexpr size_t MAX_UDP_DEPARTURES = 64u;
+    /// Asked of the operating system for each direction of a UDP socket. It may give much less. Holds what two players send in 5 seconds
+    /// if every datagram is full. A side that stalls loses the rest, and channels send again what matters
+    constexpr I32 UDP_BUFFER_BYTES = 1024 * 1024;
+    /// Datagrams a UDP socket reads per tick. Limits what a flood costs
+    constexpr U32 MAX_UDP_READS_PER_TICK = 512u;
     /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
     constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
     /// Packed size of a message that a channel keeps until the peer confirms it

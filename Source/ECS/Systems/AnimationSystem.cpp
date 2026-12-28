@@ -161,6 +161,11 @@ namespace Divide {
         refreshComponentCache();
         for ( AnimationComponent* comp : _componentCache )
         {
+            if ( comp->parentSGN()->isDetached() )
+            {
+                continue;
+            }
+
             // A component that had not started playing starts with the first animation, as PreUpdate does
             const U32 startIndex =
                 comp->_simulationStartAnimationIndex == U32_MAX ? 0u : comp->_simulationStartAnimationIndex;
