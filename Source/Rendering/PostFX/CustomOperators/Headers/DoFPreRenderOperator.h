@@ -37,8 +37,6 @@
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
 #include "Platform/Video/Headers/PushConstants.h"
 
-#include <optional>
-
 namespace Divide {
 
 class DoFPreRenderOperator final : public PreRenderOperator {
@@ -50,9 +48,6 @@ class DoFPreRenderOperator final : public PreRenderOperator {
     void reshape(U16 width, U16 height) override;
 
     void parametersChanged() noexcept;
-    /// Focal depth (x, metres) and aperture (y, f-number) from a camera track. Forces the physical model and turns autofocus off.
-    void cameraOverride( float2 focalDepthAndAperture ) noexcept;
-    void clearCameraOverride() noexcept;
 
     [[nodiscard]] bool ready() const noexcept override;
 
@@ -60,7 +55,6 @@ class DoFPreRenderOperator final : public PreRenderOperator {
      Handle<ShaderProgram> _dofShader = INVALID_HANDLE<ShaderProgram>;
      Pipeline* _pipeline = nullptr;
      PushConstantsStruct _constants{};
-     std::optional<float2> _cameraOverride;
 };
 
 }  // namespace Divide
