@@ -95,6 +95,7 @@ namespace Divide
                        1 << to_base( Flags::DRAW_STATIC_NODES ) |
                        1 << to_base( Flags::DRAW_TRANSLUCENT_NODES );
 
+        PlayerIndex _eyePlayer{ViewAttachment::NO_PLAYER}; // Set by RenderPassManager when the view uses this player's own camera
         bool _refreshLightData{true};
         U16 _cullFlags{to_base(CullOptions::DEFAULT_CULL_OPTIONS)};
         bool _useMSAA{false};

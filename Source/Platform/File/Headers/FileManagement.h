@@ -256,12 +256,15 @@ struct DirectoryEntry
 [[nodiscard]] size_t numberOfFilesInDirectory(const ResourcePath& path);
 
 /// Read the contents of a file into an ifstream. Will not close the stream!
-[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut);
+[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& streamOut);
+/// Read a complete native path without converting its filename to the system narrow encoding.
+[[nodiscard]] FileError readFile( const ResourcePath& path, FileType fileType, std::string& contentOut );
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, Byte* contentOut, size_t& sizeInOut);
 
 [[nodiscard]] FileError openFile(const ResourcePath& filePath, std::string_view fileName);
+/// An empty cmd opens the file in the system's default text editor
 [[nodiscard]] FileError openFile(std::string_view cmd, const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError writeFile(const ResourcePath& filePath, std::string_view fileName, bufferPtr content, size_t length, FileType fileType);
