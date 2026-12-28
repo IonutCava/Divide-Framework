@@ -28,9 +28,9 @@ namespace Divide
         constexpr F32 g_verticalMargin = 50.f;
     }
 
-    WorldAOGenerator::WorldAOGenerator( GFXDevice& context )
+    WorldAOGenerator::WorldAOGenerator( GFXDevice& context, const PlayerIndex playerPass )
         : _context( context )
-        , _camera( Camera::CreateCamera( "WorldAOCamera", Camera::Mode::STATIC ) )
+        , _camera( Camera::CreateCamera( Util::StringFormat( "WorldAOCamera_{}", playerPass ).c_str(), Camera::Mode::STATIC ) )
     {
         // Shaders read single texels and filter the comparison themselves.
         SamplerDescriptor sampler{};
@@ -56,7 +56,7 @@ namespace Divide
             InternalRTAttachmentDescriptor{ depthDescriptor, sampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 }
         };
         desc._resolution.set( Config::Lighting::WORLD_AO_RESOLUTION );
-        desc._name = "WorldAO_DepthMap";
+        Util::StringFormatTo( desc._name, "WorldAO_DepthMap_{}", playerPass );
 
         _target = _context.renderTargetPool().allocateRT( desc );
     }

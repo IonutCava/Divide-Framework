@@ -250,12 +250,16 @@ namespace XML
         [[nodiscard]] static mat4<F32> Perspective( Angle::DEGREES_F fovy, F32 aspect, F32 zNear, F32 zFar ) noexcept;
         template<bool zeroToOneDepth = true, bool reverseDepth = Config::Depth::REVERSE_Z>
         [[nodiscard]] static mat4<F32> FrustumMatrix( F32 left, F32 right, F32 bottom, F32 top, F32 nearVal, F32 farVal ) noexcept;
+        /// A reflected view (see setReflection) reverses the winding of every triangle it projects
+        [[nodiscard]] static bool IsMirroredView( const mat4<F32>& viewMatrix ) noexcept;
 
     protected:
         bool updateFrustum();
         bool updateViewMatrix() noexcept;
         bool updateProjection() noexcept;
         void update() noexcept;
+
+        [[nodiscard]] bool followsTarget() const noexcept;
 
         [[nodiscard]] float3 worldForwardAxis() const noexcept;
         [[nodiscard]] float3 worldUpAxis()      const noexcept;
@@ -300,6 +304,8 @@ namespace XML
         static Camera* FindCamera( const U64 nameHash );
         /// Calls the visitor for every pooled camera while holding the pool's read lock. The visitor must not create or destroy cameras.
         static void ForEachCamera( const CameraVisitor& visitor );
+        /// Must be called before the target is destroyed
+        static void ReleaseTarget( const TransformComponent* target );
 
         static bool RemoveChangeListener( U32 id );
         static U32  AddChangeListener( const CameraListener& f );

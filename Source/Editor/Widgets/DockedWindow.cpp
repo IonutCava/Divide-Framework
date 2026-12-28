@@ -17,6 +17,39 @@
 
 namespace Divide {
 
+    namespace
+    {
+        /// The first window is the visible tab
+        void DockWindows( const ImGuiID node, const std::initializer_list<const char*> windows )
+        {
+            for ( const char* window : windows )
+            {
+                ImGui::DockBuilderDockWindow( window, node );
+            }
+            ImGui::DockBuilderGetNode( node )->SelectedTabId = ImHashStr( "#TAB", 4, ImHashStr( *windows.begin() ) );
+        }
+
+        /// A layout that was saved before a window existed gets it as a tab next to neighbour
+        void DockNewWindow( const ImGuiID dockspace, const char* window, const char* neighbour, const char* sceneWindow )
+        {
+            if ( ImGui::FindWindowSettingsByID( ImHashStr( window ) ) != nullptr )
+            {
+                return;
+            }
+
+            const ImGuiWindowSettings* neighbourSettings = ImGui::FindWindowSettingsByID( ImHashStr( neighbour ) );
+            const ImGuiWindowSettings* sceneSettings = ImGui::FindWindowSettingsByID( ImHashStr( sceneWindow ) );
+            ImGuiDockNode* node = neighbourSettings != nullptr ? ImGui::DockBuilderGetNode( neighbourSettings->DockId ) : nullptr;
+            if ( node != nullptr &&
+                ( sceneSettings == nullptr || sceneSettings->DockId != node->ID ) &&
+                !node->IsSplitNode() &&
+                ImGui::DockNodeGetRootNode( node )->ID == dockspace )
+            {
+                ImGui::DockBuilderDockWindow( window, node->ID );
+            }
+        }
+    }
+
     DockedWindow::DockedWindow(Editor& parent, Descriptor descriptor) noexcept
         : _parent(parent),
           _descriptor(MOV(descriptor))
@@ -65,51 +98,33 @@ namespace Divide {
         pending = false;
     }
 
-    void DockedWindow::BuildDefaultLayoutIfNeeded(const ImGuiID dockspace, const ImVec2 size, const DefaultLayoutWindows& windows)
+    void DockedWindow::UpdateLayout( const ImGuiID dockspace, const ImVec2 size, const DefaultLayoutWindows& windows, const bool reset )
     {
-        if (ImGui::DockBuilderGetNode(dockspace) != nullptr || !ImGui::GetCurrentContext()->SettingsWindows.empty())
+        if ( !reset && ( ImGui::DockBuilderGetNode( dockspace ) != nullptr || !ImGui::GetCurrentContext()->SettingsWindows.empty() ) )
         {
-            if (ImGui::FindWindowSettingsByID(ImHashStr(windows._diagnostics)) != nullptr)
-            {
-                return;
-            }
-
-            const ImGuiWindowSettings* solution = ImGui::FindWindowSettingsByID(ImHashStr(windows._solution));
-            const ImGuiWindowSettings* scene = ImGui::FindWindowSettingsByID(ImHashStr(windows._scene));
-            ImGuiDockNode* solutionDock = solution != nullptr ? ImGui::DockBuilderGetNode(solution->DockId) : nullptr;
-            if (solutionDock != nullptr &&
-                (scene == nullptr || scene->DockId != solution->DockId) &&
-                !solutionDock->IsSplitNode() &&
-                ImGui::DockNodeGetRootNode(solutionDock)->ID == dockspace)
-            {
-                ImGuiID diagnostics = 0u;
-                ImGui::DockBuilderSplitNode(solutionDock->ID, ImGuiDir_Down, 0.45f, &diagnostics, nullptr);
-                ImGui::DockBuilderDockWindow(windows._diagnostics, diagnostics);
-                ImGui::DockBuilderFinish(dockspace);
-            }
+            DockNewWindow( dockspace, windows._diagnostics, windows._output, windows._scene );
+            DockNewWindow( dockspace, windows._dayNight, windows._solution, windows._scene );
             return;
         }
 
-        ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
-        ImGui::DockBuilderSetNodeSize(dockspace, size);
+        ImGui::DockBuilderRemoveNode( dockspace );
+        ImGui::DockBuilderAddNode( dockspace, ImGuiDockNodeFlags_DockSpace );
+        ImGui::DockBuilderSetNodeSize( dockspace, size );
         ImGuiID centre = dockspace;
-        ImGuiID bottom = 0u;
+        ImGuiID bottomLeft = 0u;
+        ImGuiID bottomRight = 0u;
         ImGuiID left = 0u;
         ImGuiID right = 0u;
-        ImGui::DockBuilderSplitNode(centre, ImGuiDir_Down, 0.135f, &bottom, &centre);
-        ImGui::DockBuilderSplitNode(centre, ImGuiDir_Left, 0.17f, &left, &centre);
-        ImGui::DockBuilderSplitNode(centre, ImGuiDir_Right, 0.2f, &right, &centre);
-        ImGuiID diagnostics = 0u;
-        ImGui::DockBuilderSplitNode(left, ImGuiDir_Down, 0.45f, &diagnostics, &left);
-        ImGui::DockBuilderDockWindow(windows._content, bottom);
-        ImGui::DockBuilderDockWindow(windows._output, bottom);
-        ImGui::DockBuilderDockWindow(windows._solution, left);
-        ImGui::DockBuilderDockWindow(windows._postFX, left);
-        ImGui::DockBuilderDockWindow(windows._diagnostics, diagnostics);
-        ImGui::DockBuilderDockWindow(windows._properties, right);
-        ImGui::DockBuilderDockWindow(windows._preview, centre);
-        ImGui::DockBuilderDockWindow(windows._scene, centre);
-        ImGui::DockBuilderFinish(dockspace);
+        ImGui::DockBuilderSplitNode( centre, ImGuiDir_Down, 0.135f, &bottomLeft, &centre );
+        ImGui::DockBuilderSplitNode( bottomLeft, ImGuiDir_Right, 0.53f, &bottomRight, &bottomLeft );
+        ImGui::DockBuilderSplitNode( centre, ImGuiDir_Left, 0.17f, &left, &centre );
+        ImGui::DockBuilderSplitNode( centre, ImGuiDir_Right, 0.2f, &right, &centre );
+        DockWindows( left, { windows._solution, windows._postFX, windows._dayNight } );
+        DockWindows( right, { windows._properties } );
+        DockWindows( centre, { windows._scene, windows._preview } );
+        DockWindows( bottomLeft, { windows._output, windows._diagnostics } );
+        DockWindows( bottomRight, { windows._content } );
+        ImGui::DockBuilderFinish( dockspace );
     }
 
     void DockedWindow::draw(const bool readOnly)
