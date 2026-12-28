@@ -183,8 +183,52 @@ float vignette(in vec2 coord) {
     return outer > inner ? 1.f - smoothstep(inner, outer, dist) : 1.f - step(inner, dist);
 }
 
+#define OWN_FOCUS_SAMPLES 40
+#define GOLDEN_ANGLE 2.39996323f
+
+//blur radius of one texel as a share of the view's height
+float ownFocusRadius(in ivec2 coord)
+{
+    const float offset = texelFetch(texLinearDepth, coord, 0).r - focalDepth;
+    const float amount = offset > 0.f ? Saturate((offset - fdofstart) / fdofdist) * farRadius
+                                      : Saturate((-offset - ndofstart) / ndofdist) * nearRadius;
+    return amount * strength;
+}
+
+vec3 ownFocusBlur()
+{
+    const ivec2 texels = textureSize(texLinearDepth, 0);
+    const ivec2 centre = clamp(ivec2(VAR._texCoord * texels), ivec2(0), texels - 1);
+    vec3 col = texelFetch(texScreen, centre, 0).rgb;
+
+    const float radius = ownFocusRadius(centre) * texels.y;
+    if (radius < 0.5f)
+    {
+        return col;
+    }
+
+    float weights = 1.f;
+    for (int i = 0; i < OWN_FOCUS_SAMPLES; ++i)
+    {
+        const float dist = sqrt((float(i) + 0.5f) / OWN_FOCUS_SAMPLES) * radius;
+        const float angle = float(i) * GOLDEN_ANGLE;
+        const ivec2 coord = clamp(centre + ivec2(round(vec2(cos(angle), sin(angle)) * dist)), ivec2(0), texels - 1);
+        //a texel spreads no farther than its own blur, so sharp texels stay out of their blurred neighbours
+        const float weight = Saturate(ownFocusRadius(coord) * texels.y - dist + 0.5f);
+        col += texelFetch(texScreen, coord, 0).rgb * weight;
+        weights += weight;
+    }
+    return col / weights;
+}
+
 void main() 
 {
+    if (ownFocus != 0u)
+    {
+        _colourOut = vec4(ownFocusBlur(), 1.f);
+        return;
+    }
+
     //scene depth calculation
 #if defined(USE_DEPTH_BLUR)
     const float depth = bdepth(VAR._texCoord);
@@ -214,7 +258,7 @@ void main()
 
         blur = abs(a - b) * c;
     }
-    blur = Saturate(blur);
+    blur = Saturate(blur) * strength;
 
     // calculation of pattern for dithering
     const vec2 noise = rand(VAR._texCoord) * namount * blur;
@@ -257,7 +301,7 @@ void main()
     }
 
     if (vignetting != 0u) {
-        col *= vignette(VAR._texCoord);
+        col *= mix(1.f, vignette(VAR._texCoord), strength);
     }
 
     _colourOut = vec4(col, 1.0);

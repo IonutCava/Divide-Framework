@@ -931,6 +931,11 @@ namespace Divide
         }
     }
 
+    bool GUI::isEditBoxFocused() const
+    {
+        return _ceguiInput.isEditBoxFocused();
+    }
+
     void GUI::releaseEditBoxFocus()
     {
         _ceguiInput.releaseEditBoxFocus();

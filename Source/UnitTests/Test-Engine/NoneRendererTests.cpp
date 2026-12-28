@@ -46,6 +46,17 @@ namespace Divide
             CHECK( timing.waitForNextTickUS( 0u ) == 5263u );
         }
 
+        SECTION( "The fraction of a microsecond that a changed rate leaves over counts towards the next tick" )
+        {
+            timing.accumulator( FIXED_UPDATE_RATE_US - 16666u );
+            timing.tickRate( 0.9518f );
+            timing.update( 9274u, FIXED_UPDATE_RATE_US );
+            CHECK( timing.waitForNextTickUS( 8236u ) == 0u );
+
+            timing.update( 9274u + 8236u, FIXED_UPDATE_RATE_US );
+            CHECK( timing.accumulator() >= FIXED_UPDATE_RATE_US );
+        }
+
         SECTION( "It does not sleep when a tick is late" )
         {
             timing.accumulator( FIXED_UPDATE_RATE_US );
