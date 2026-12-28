@@ -43,6 +43,19 @@ namespace Divide
 
     namespace
     {
+        /// The cascades a moved dynamic caster now reaches, judged against the views they were last drawn from.
+        /// A cascade whose view moves this frame is redrawn for that reason anyway.
+        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster, const CasterSizeCull sizeCull ) noexcept
+        {
+            const U8 cascadeCount = std::min( light.csmSplitCount(), Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
+            std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
+            for ( U8 i = 0u; i < cascadeCount; ++i )
+            {
+                splitEnds[i] = light.getShadowFloatValues( i );
+            }
+            return ShadowMap::CascadesReachedBy( { light.getShadowProperties()._lightVP.data(), cascadeCount }, { splitEnds.data(), cascadeCount }, caster, sizeCull );
+        }
+
         /// intensity: the light's contribution after scene modulation (LightPool::contribution).
         [[nodiscard]] float4 ScatteringForLight( const Light& light, const F32 intensity ) noexcept
         {
@@ -56,6 +69,19 @@ namespace Divide
                 case LightType::DIRECTIONAL: return scattering( static_cast<const DirectionalLightComponent&>( light ) );
                 case LightType::SPOT: return scattering( static_cast<const SpotLightComponent&>( light ) );
                 default: return VECTOR4_ZERO;
+            }
+        }
+
+        void ReleaseShadowSlots( Light& light, const U8 firstView )
+        {
+            if ( light.hasShadowArrayOffset( firstView ) )
+            {
+                ShadowMap::freeShadowMapOffset( light, firstView );
+                light.clearShadowArrayOffsets( firstView );
+            }
+            if ( light.getLightType() == LightType::DIRECTIONAL )
+            {
+                static_cast<DirectionalLightComponent&>( light ).forgetCasterBounds( firstView );
             }
         }
 
@@ -234,17 +260,18 @@ namespace Divide
         {
             setDebugLightLocked( nullptr );
         }
+        ShadowMap::freeShadowMapOffset( light );
         _lights[to_U32( light.getLightType() )].erase( it );
         _totalLightCount -= 1u;
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const CasterSizeCull sizeCull )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        _movedSceneVolumes.push_back( { volume , staticSource } );
+        _movedSceneVolumes.push_back( { volume, staticSource, sizeCull } );
     }
 
     void LightPool::onVolumesMoved( const std::span<const MovedShadowCaster> casters )
@@ -267,12 +294,12 @@ namespace Divide
     }
 
     void LightPool::onVolumeChanged( const BoundingSphere& previous, const bool previousStatic,
-                                     const BoundingSphere& current, const bool currentStatic )
+                                     const BoundingSphere& current, const bool currentStatic, const CasterSizeCull sizeCull )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic );
+        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic, sizeCull );
     }
 
     void LightPool::invalidateShadowLayers(const BoundingSphere& volume, const U32 layerMask, const LightType lightType,
@@ -280,7 +307,7 @@ namespace Divide
     {
         DIVIDE_ASSERT(layerMask != 0u);
         LockGuard<SharedMutex> w_lock(_movedSceneVolumesLock);
-        _movedSceneVolumes.push_back({volume, false, layerMask, lightType, influenceBounds});
+        _movedSceneVolumes.push_back({ ._volume = volume, ._layerMask = layerMask, ._lightType = lightType, ._influenceBounds = influenceBounds });
     }
 
     //ToDo: Generate shadow maps in parallel - Ionut
@@ -308,7 +335,8 @@ namespace Divide
                                (filter.sky ? toBit(7) : 0u) |
                                (filter.particles ? toBit(8) : 0u) |
                                (filter.grassInstances ? toBit(9) : 0u) |
-                               (filter.treeInstances ? toBit(10) : 0u);
+                               (filter.treeInstances ? toBit(10) : 0u) |
+                               (shadowSettings.csm.softShadows ? toBit(11) : 0u); // The blur stores different caster depths
         const auto& visibilityDistances = _lightingFrame._visibilityDistances;
         const std::array<U8, 3> sampleCounts{shadowSettings.csm.MSAASamples, shadowSettings.point.MSAASamples,
                                            shadowSettings.spot.MSAASamples};
@@ -319,8 +347,8 @@ namespace Divide
         const F32 tessPixelScale = camera._projectionMatrix.m[0][0] * to_F32( _context.gfx().renderingResolution().width );
         F32& playerTessPixelScale = _shadowTessPixelScales[playerPass];
         const bool tessScaleChanged = !COMPARE_TOLERANCE( playerTessPixelScale, tessPixelScale, SHADOW_DISTANCE_TOLERANCE );
-        const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts ||
-                                         tessScaleChanged;
+        // These apply to every player's view; the tessellation scale only to this player's.
+        const bool renderPolicyChanged = _shadowRenderMask != renderMask || visibilityChanged || _shadowSampleCounts != sampleCounts;
         _shadowRenderMask = renderMask;
         _shadowSampleCounts = sampleCounts;
         if ( tessScaleChanged )
@@ -338,7 +366,7 @@ namespace Divide
         {
             _shadowRangeCameraEye = rangeCameraEye;
         }
-        const bool cameraChanged = _directionalShadowCamera.update(
+        const bool cameraChanged = _directionalShadowCameras[playerPass].update(
             camera._viewMatrix, camera._projectionMatrix, camera._zPlanes.x, camera._zPlanes.y );
 
         constexpr U8 stageIndex = to_U8( RenderStage::SHADOW );
@@ -358,23 +386,33 @@ namespace Divide
         for ( Light* light : sortedLights )
         {
             light->shadowPropertyIndex( -1 );
+            light->shadowView( light->getLightType() == LightType::DIRECTIONAL ? to_U8( playerPass ) : 0u );
             if ( movementSnapshot._invalidateAll || renderPolicyChanged )
+            {
+                light->invalidateShadows();
+            }
+            else if ( tessScaleChanged )
             {
                 light->staticShadowsDirty( true );
                 light->dynamicShadowsDirty( true );
             }
-            else if ( ( rangeCameraMoved && light->getLightType() == LightType::SPOT ) ||
-                      ( cameraChanged && light->getLightType() == LightType::DIRECTIONAL ) )
+            else if ( rangeCameraMoved && light->getLightType() == LightType::SPOT )
             {
                 // The static cache key decides whether the camera move invalidates the static base.
                 light->dynamicShadowsDirty( true );
+            }
+            else if ( cameraChanged && light->getLightType() == LightType::DIRECTIONAL )
+            {
+                // Cascades snap to a grid. Only those the move pushed onto a new cell are redrawn.
+                light->shadowViewDirty( true );
             }
         }
 
         struct ShadowRefresh
         {
-            Light* _light = nullptr;
-            bool _pendingCasters = false;
+            Light*                _light  = nullptr;
+            U32                   _layers = 0u;
+            ShadowRefreshFeedback _feedback{};
         };
         std::array<ShadowRefresh, Config::Lighting::MAX_SHADOW_CASTING_LIGHTS> refreshes{};
         size_t refreshCount = 0u;
@@ -388,13 +426,7 @@ namespace Divide
             const LightContribution output = contribution( *light );
             if ( !light->enabled() || !light->castsShadows() || !output._visible )
             {
-                const U16 crtShadowIOffset = light->getShadowArrayOffset();
-                if ( crtShadowIOffset != U16_MAX )
-                {
-                    DIVIDE_EXPECTED_CALL( ShadowMap::freeShadowMapOffset( *light ) );
-
-                    light->setShadowArrayOffset( U16_MAX );
-                }
+                ReleaseShadowSlots( *light, 0u );
                 continue;
             }
 
@@ -413,10 +445,17 @@ namespace Divide
 
             const bool cacheValid = ShadowMap::tryReuseShadowMaps( *light );
             const U8 layerCount = to_U8(ShadowMap::getLightLayerRequirements(*light));
-            const ShadowRefreshPlan refreshPlan = BuildShadowRefreshPlan(
-                layerCount, light->shadowLayersDirty(), cacheValid, light->staticShadowsDirty(), light->dynamicShadowsDirty(), playerPass);
+            const ShadowRefreshPlan refreshPlan = BuildShadowRefreshPlan( layerCount,                        //layerCount
+                                                                          light->shadowLayersDirty(),        //dirtyLayers
+                                                                          cacheValid,                        //cacheValid
+                                                                          light->staticShadowsDirty(),       //staticDirty
+                                                                          light->dynamicShadowsDirty(),      //dynamicDirty
+                                                                          light->pendingShadowCascades(),    //pendingCascades
+                                                                          light->dynamicShadowLayersDirty(), //dynamicLayers
+                                                                          light->shadowViewDirty(),          //viewDirty
+                                                                          playerPass );                      //player
             const U32 updateMask = refreshPlan.updateMask();
-            const bool reuseCached = updateMask == 0u;
+            const bool reuseCached = refreshPlan.candidateMask() == 0u;
             if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )
             {
                 Console::printfn( "[ShadowMetrics] frame={} type={} light={} name={} layers={} mask={} cacheValid={} fullInvalidation={} cameraChanged={} movedVolumes={} staticMask={} dynamicMask={}",
@@ -425,7 +464,15 @@ namespace Divide
                                   cameraChanged, movementSnapshot._count, refreshPlan._staticMask, refreshPlan._dynamicMask );
             }
             ShadowRefresh& refresh = refreshes[refreshCount];
-            if ( !reuseCached && !ShadowMap::generateShadowMaps( playerCamera, *light, refresh._pendingCasters, bufferInOut, memCmdInOut, refreshPlan ) )
+            refresh._feedback = {};
+            refresh._layers   = 0u;
+            if ( !reuseCached && !ShadowMap::generateShadowMaps( playerCamera,       //playerCamera
+                                                                 *light,             //light
+                                                                 refresh._feedback,  //feedbackOut
+                                                                 bufferInOut,        //bufferInOut
+                                                                 memCmdInOut,        //memCmdInOut
+                                                                 refreshPlan,        //refreshPlan
+                                                                 refresh._layers ) ) //refreshedLayersOut
             {
                 continue;
             }
@@ -481,15 +528,20 @@ namespace Divide
             {
                 refresh._light = light;
                 ++refreshCount;
-
+            }
+            // A view-only request can end with no layer redrawn.
+            if ( refresh._layers != 0u )
+            {
+                GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Shadow Mip Chain";
                 GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
                 computeMipMapsCommand._texture = ShadowMap::getShadowMap( lType )._rt->getAttachment( RTAttachmentType::COLOUR )->texture();
                 computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-                ForEachShadowLayerRange(updateMask, layerCount, [&](const U8 first, const U8 count)
+                ForEachShadowLayerRange(refresh._layers, layerCount, [&](const U8 first, const U8 count)
                 {
                     computeMipMapsCommand._layerRange = {to_U16(light->getShadowArrayOffset() + first), count};
                     GFX::EnqueueCommand(bufferInOut, computeMipMapsCommand);
                 });
+                GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
             }
         }
 
@@ -508,7 +560,9 @@ namespace Divide
         {
             ShadowRefresh& refresh = refreshes[i];
             refresh._light->cleanShadowProperties();
-            if ( refresh._pendingCasters )
+            refresh._light->pendingShadowCascades( refresh._feedback.pendingCascadeMask() );
+            refresh._light->dynamicShadowLayers( ShadowDynamicLayersAfterRefresh( refresh._light->dynamicShadowLayers(), refresh._layers, refresh._feedback.dynamicCascadeMask() ) );
+            if ( refresh._feedback._hasPendingCasters )
             {
                 refresh._light->dynamicShadowsDirty( true );
             }
@@ -810,16 +864,17 @@ namespace Divide
         {
             auto& directional = *static_cast<DirectionalLightComponent*>( light );
             directionalSettingsChanged = directional._shadowDirectionalSettings.update(
-                directional.csmNearClipOffset(), directional.csmUseSceneAABBFit() );
+                directional.csmNearClipOffset(), directional.csmUseSceneAABBFit(), directional.shadowSourceAngle() > 0.f );
         }
         if ( rangeChanged || directionalSettingsChanged )
         {
-            light->staticShadowsDirty( true );
-            light->dynamicShadowsDirty( true );
+            light->invalidateShadows();
         }
 
         if ( movedVolumeCount > 0u )
         {
+            U32 dynamicLayers = 0u;
+            bool dynamicCasterMoved = false;
             const BoundingSphere& lightBounds = light->boundingVolume();
             SharedLock<SharedMutex> r_lock( _movedSceneVolumesLock );
             DIVIDE_ASSERT( movedVolumeCount <= _movedSceneVolumes.size() );
@@ -840,6 +895,11 @@ namespace Divide
                     {
                         light->staticShadowsDirty( true );
                     }
+                    else if ( light->getLightType() == LightType::DIRECTIONAL )
+                    {
+                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume, volume._sizeCull );
+                        dynamicCasterMoved = true;
+                    }
                     else
                     {
                         light->dynamicShadowsDirty( true );
@@ -850,8 +910,61 @@ namespace Divide
                     }
                 }
             }
+            if ( dynamicCasterMoved )
+            {
+                light->dynamicShadowLayersDirty( light->dynamicShadowLayersDirty() | ShadowLayersForMovedCasters( dynamicLayers, light->dynamicShadowLayers() ) );
+            }
         }
         return light->staticShadowsDirty() || light->dynamicShadowsDirty();
+    }
+
+    void LightPool::updateCSMLayout( const U8 localPlayerCount )
+    {
+        U32 directionalCasters = 0u;
+        {
+            SharedLock<SharedMutex> r_lock( _lightLock );
+            for ( Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
+            {
+                // Nothing keeps the shadows of a player who left up to date, so they must not find them on return.
+                ReleaseShadowSlots( *light, localPlayerCount );
+                if ( light->enabled() && light->castsShadows() )
+                {
+                    ++directionalCasters;
+                }
+            }
+        }
+
+        const CSMSlotLayout layout = ShadowMap::RequiredCSMLayout( _context.config(), directionalCasters, localPlayerCount );
+        const bool shadowMapsRecreated = ShadowMap::updateCSMLayout( _context.gfx(), layout );
+
+        SharedLock<SharedMutex> r_lock( _lightLock );
+        for ( Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
+        {
+            // A light of a scene that was loading or inactive missed the changes made meanwhile.
+            DirectionalLightComponent& sun = static_cast<DirectionalLightComponent&>( *light );
+            if ( sun.csmSplitCount() != layout._cascadesPerSlot )
+            {
+                ReleaseShadowSlots( sun, 0u );
+                sun.setCascadeCount( layout._cascadesPerSlot );
+            }
+            if ( shadowMapsRecreated )
+            {
+                sun.clearShadowArrayOffsets();
+                sun.invalidateShadows();
+            }
+        }
+    }
+
+    void LightPool::releaseShadowMaps()
+    {
+        SharedLock<SharedMutex> r_lock( _lightLock );
+        for ( const LightList& lights : _lights )
+        {
+            for ( Light* light : lights )
+            {
+                ReleaseShadowSlots( *light, 0u );
+            }
+        }
     }
 
     void LightPool::preRenderAllPasses( const Camera* playerCamera, const LightingFrame& lightingFrame )

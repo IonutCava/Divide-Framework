@@ -259,6 +259,8 @@ namespace XML
         bool updateProjection() noexcept;
         void update() noexcept;
 
+        [[nodiscard]] bool followsTarget() const noexcept;
+
         [[nodiscard]] float3 worldForwardAxis() const noexcept;
         [[nodiscard]] float3 worldUpAxis()      const noexcept;
         [[nodiscard]] float3 worldRightAxis()   const noexcept;
@@ -302,6 +304,8 @@ namespace XML
         static Camera* FindCamera( const U64 nameHash );
         /// Calls the visitor for every pooled camera while holding the pool's read lock. The visitor must not create or destroy cameras.
         static void ForEachCamera( const CameraVisitor& visitor );
+        /// Must be called before the target is destroyed
+        static void ReleaseTarget( const TransformComponent* target );
 
         static bool RemoveChangeListener( U32 id );
         static U32  AddChangeListener( const CameraListener& f );

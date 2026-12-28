@@ -61,6 +61,19 @@ namespace Divide
         };
         static_assert( std::size( SETTING_NAMES ) == to_base( MaterialSetting::COUNT ) );
 
+        /// COUNT if the settings are not those of an image
+        [[nodiscard]] TextureSlot ImageOf( const U64 settings )
+        {
+            const I32 index = std::countr_zero( settings ) - to_I32( to_base( MaterialSetting::COUNT ) );
+            return index < 0 ? TextureSlot::COUNT : static_cast<TextureSlot>( index );
+        }
+
+        [[nodiscard]] bool HasOperation( const Material& material, const TextureSlot slot )
+        {
+            const bool isCombined = slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR;
+            return isCombined && material.getTexture( slot ) != INVALID_HANDLE<Texture>;
+        }
+
         [[nodiscard]] RenderingComponent* MaterialOwner( SceneGraphNode* node )
         {
             RenderingComponent* rendering = node == nullptr ? nullptr : node->get<RenderingComponent>();
@@ -1001,7 +1014,8 @@ namespace Divide
     {
         const bool changedSinceSave = ( _changedSinceSave & info._settings ) != 0u;
         const bool replaced = info._replacedBy != TextureSlot::COUNT && Get( _material )->textureReplacesFactor( info._replacedBy );
-        const bool isImage = info._settings >= MaterialSettingBit( TextureSlot::UNIT0 );
+        const TextureSlot image = ImageOf( info._settings );
+        const bool isImage = image != TextureSlot::COUNT;
         const char* label = info._label != nullptr ? info._label : SETTING_NAMES[std::countr_zero( info._settings )];
         ImGui::PushID( label );
         DrawLabel( label, info._tooltip, changedSinceSave );
@@ -1165,7 +1179,7 @@ namespace Divide
         bool changed = drawImageButtons( material, slot );
         if ( info._ptr != INVALID_HANDLE<Texture> )
         {
-            if ( slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR )
+            if ( HasOperation( material, slot ) )
             {
                 TextureOperation operation = info._operation;
                 ImGui::SetNextItemWidth( -FLT_MIN );
@@ -1501,9 +1515,11 @@ namespace Divide
     }
 
     template<typename Value, typename DrawValue>
-    void MaterialWindow::renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* const lockReason )
+    void MaterialWindow::renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* const fieldLock )
     {
         Material& material = *Get( _material );
+        const bool followsMainPass = _stagePass._passType == RenderPassType::PRE_PASS && material.hasAlphaTestedDepthPass( _stagePass._stage );
+        const char* const lockReason = followsMainPass ? "The depth pass of a cutout takes its states from the main pass" : fieldLock;
         ImGui::PushID( label );
         DrawLabel( label, lockReason, false );
         RenderStateBlock block = material.getOrCreateRenderStateBlock( _stagePass );
@@ -1554,6 +1570,9 @@ namespace Divide
 
         // See RenderPassExecutor::ConfigureOITCoverageMark
         const char* const stencilLock = _stagePass._passType == RenderPassType::OIT_PASS ? "The renderer sets the stencil itself in this pass" : nullptr;
+        // See Material::matchAlphaTestedDepthPass
+        const bool depthReady = _stagePass._passType == RenderPassType::MAIN_PASS && Get( _material )->hasAlphaTestedDepthPass( _stagePass._stage );
+        const char* const depthLock = depthReady ? "A cutout's depth is already set by its depth pass" : nullptr;
 
         renderStateField( "Cull mode", &RenderStateBlock::_cullMode, []( CullMode& value )
         {
@@ -1583,9 +1602,9 @@ namespace Divide
             }
             return changed;
         } );
-        renderStateField( "Depth test", &RenderStateBlock::_depthTestEnabled, Toggle );
-        renderStateField( "Depth write", &RenderStateBlock::_depthWriteEnabled, Toggle );
-        renderStateField( "Depth function", &RenderStateBlock::_zFunc, compare );
+        renderStateField( "Depth test", &RenderStateBlock::_depthTestEnabled, Toggle, depthLock );
+        renderStateField( "Depth write", &RenderStateBlock::_depthWriteEnabled, Toggle, depthLock );
+        renderStateField( "Depth function", &RenderStateBlock::_zFunc, compare, depthLock );
         renderStateField( "Depth bias slope", &RenderStateBlock::_zBias, []( F32& value ) { return DragField( value, 0.05f, 0.f, 1000.f ); } );
         renderStateField( "Depth bias units", &RenderStateBlock::_zUnits, []( F32& value ) { return DragField( value, 0.5f, 0.f, 65536.f ); } );
         renderStateField( "Scissor test", &RenderStateBlock::_scissorTestEnabled, Toggle );
@@ -1613,7 +1632,8 @@ namespace Divide
             return;
         }
 
-        const string title = Util::StringFormat( "Image Preview: {}", Get( image )->resourceName().c_str() );
+        Str<256> title = "Texture Preview: ";
+        title.append( Get( image )->resourceName().c_str() );
         const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,           //editor
                                                                              title.c_str(),     //modalName
                                                                              image,             //tex
