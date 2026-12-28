@@ -231,6 +231,12 @@ namespace Physics
     constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
     /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
     constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
+    /// Nodes one character can be told to pass through
+    constexpr U8 MAX_CHARACTER_IGNORED_NODES = 8u;
+    /// Collision shapes a character keeps ready, so switching between a few heights does not allocate
+    constexpr U8 CHARACTER_SHAPE_CACHE_SIZE = 4u;
+    /// Room for contacts in a saved character state: about nine touching surfaces. More are counted and logged, not saved.
+    constexpr size_t CHARACTER_STATE_CONTACT_BYTES = 768u;
 
     /// Play-mode physics tools (editor builds): one drag slot per local player
     constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
@@ -620,6 +626,10 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 /// Maximum number of active frames until we start waiting on a fence/sync
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
+/// The same limit for low-latency projects: the frame being built and at most one more that the GPU still has to finish
+constexpr U8 LOW_LATENCY_FRAMES_IN_FLIGHT = 2u;
+static_assert( LOW_LATENCY_FRAMES_IN_FLIGHT > 0u && LOW_LATENCY_FRAMES_IN_FLIGHT < MAX_FRAMES_IN_FLIGHT );
+
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
 /// TICK_DIVISOR = 1 ticks at the target frame rate (60Hz). See Docs/Decisions/0046-fixed-tick-rate.md.
 constexpr U8 TICK_DIVISOR = 1u;
@@ -647,6 +657,10 @@ constexpr I32 TASK_WORKER_SPIN_COUNT = 1000;
 
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
+
+/// How many nodes a view updates the transforms and materials of in one piece. Only the first view to reach a node in a frame updates it,
+/// so most views have little to do, and handing over a smaller piece and waiting for it takes longer than doing it.
+constexpr U32 NODE_DATA_PARTITION_SIZE = 256u;
 
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
