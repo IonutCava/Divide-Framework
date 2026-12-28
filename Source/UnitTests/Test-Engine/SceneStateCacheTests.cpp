@@ -10,6 +10,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
+#include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -20,8 +21,10 @@
 #include "Graphs/Headers/SceneStateCache.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Networking/Headers/Client.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Headers/PlatformRuntime.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
@@ -60,6 +63,26 @@ namespace Divide
             [[nodiscard]] static AuthoredTransform GetAuthoredTransform( const Editor& editor, const SceneGraphNode& node )
             {
                 return editor.authoredTransform( node );
+            }
+
+            static void SetEditorCamera( Editor& editorInOut, Camera* camera )
+            {
+                editorInOut._editorCamera = camera;
+            }
+
+            static void CopyCamera( Editor& editorInOut, const bool toEditor )
+            {
+                editorInOut.copySceneViewCamera( toEditor );
+            }
+
+            static void LinkCameras( Editor& editorInOut )
+            {
+                editorInOut._cameraLinkEnabled = true;
+            }
+
+            [[nodiscard]] static bool CamerasLinked( const Editor& editor )
+            {
+                return editor._cameraLinkEnabled;
             }
         };
     }
@@ -245,6 +268,29 @@ namespace Divide
             };
             body( context, *manager.activeProject() );
         }
+
+        class PlayerScene final : public Scene
+        {
+          public:
+            PlayerScene( PlatformContext& context, Project& project )
+                : Scene( context, project, SceneEntry{ ._name = "PlayerScene" } )
+            {
+                sceneGraph()->load();
+            }
+
+            ~PlayerScene() override
+            {
+                _scenePlayers.fill( nullptr );
+                sceneGraph()->unload();
+            }
+
+            [[nodiscard]] Camera& addPlayer()
+            {
+                addPlayerInternal( false );
+                REQUIRE( _scenePlayers[0] != nullptr );
+                return *_scenePlayers[0]->camera();
+            }
+        };
 
         /// Keeps the files and the saved states of the test project in a temporary folder and saves scenes on a worker thread
         class SceneFiles
@@ -1726,6 +1772,91 @@ namespace Divide
                 scene.edit( otherLamp, 5 );
                 CHECK( save() );
                 CHECK_FALSE( editor.unsavedSceneChanges() );
+            }
+        } );
+    }
+
+    TEST_CASE( "Undo and redo move the player camera between the poses around a copy", "[editor][camera]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            context.networking()._client = std::make_unique<Networking::Client>();
+            Camera::InitPool();
+            SCOPE_EXIT
+            {
+                Camera::DestroyPool();
+            };
+
+            PlayerScene scene{ context, project };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+            Camera& player = scene.addPlayer();
+            Camera  view{ "undo-editor-view", Camera::Mode::FREE_FLY };
+
+            Editor& editor = context.editor();
+            EditorTestAccess::SetEditorCamera( editor, &view );
+            SCOPE_EXIT
+            {
+                EditorTestAccess::SetEditorCamera( editor, nullptr );
+            };
+
+            const float3 playerEye{ 1.f, 2.f, 3.f };
+            const float3 viewEye{ 40.f, 50.f, 60.f };
+            player.setEye( playerEye );
+            player.setRotation( Angle::DEGREES_F{ 20.f }, Angle::DEGREES_F{ 10.f } );
+            view.setEye( viewEye );
+            view.setRotation( Angle::DEGREES_F{ 75.f }, Angle::DEGREES_F{ -30.f } );
+            player.updateLookAt();
+            view.updateLookAt();
+            const quatf playerOrientation = player.snapshot()._orientation;
+            const quatf viewOrientation   = view.snapshot()._orientation;
+            REQUIRE_FALSE( playerOrientation.compare( viewOrientation, 0.01f ) );
+
+            SECTION( "Editor to player" )
+            {
+                EditorTestAccess::CopyCamera( editor, false );
+                CHECK( editor.unsavedSceneChanges() );
+                REQUIRE( player.snapshot()._eye == viewEye );
+
+                player.setVerticalFoV( Angle::DEGREES_F{ 35.f } );
+                EditorTestAccess::LinkCameras( editor );
+                REQUIRE( editor.Undo() );
+                CHECK( player.snapshot()._eye == playerEye );
+                CHECK( player.snapshot()._orientation.compare( playerOrientation, 0.001f ) );
+                CHECK( F32{ player.snapshot()._fov } == Catch::Approx( 35.f ) );
+                CHECK( view.snapshot()._eye == viewEye );
+                // Link would copy the editor's pose over the restored one
+                CHECK_FALSE( EditorTestAccess::CamerasLinked( editor ) );
+
+                REQUIRE( editor.Redo() );
+                CHECK( player.snapshot()._eye == viewEye );
+                CHECK( player.snapshot()._orientation.compare( viewOrientation, 0.001f ) );
+
+                // A copy that moves nothing leaves nothing to undo
+                EditorTestAccess::CopyCamera( editor, false );
+                REQUIRE( editor.Undo() );
+                CHECK_FALSE( editor.Undo() );
+            }
+
+            SECTION( "Editor to player during a simulation" )
+            {
+                // Stop discards the copied pose
+                scene.simulationBaseline().begin( 1u );
+                EditorTestAccess::CopyCamera( editor, false );
+                CHECK( player.snapshot()._eye == viewEye );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+                CHECK_FALSE( editor.Undo() );
+            }
+
+            SECTION( "Player to editor" )
+            {
+                EditorTestAccess::CopyCamera( editor, true );
+                CHECK( view.snapshot()._eye == playerEye );
+                CHECK_FALSE( editor.unsavedSceneChanges() );
+                CHECK_FALSE( editor.Undo() );
             }
         } );
     }
