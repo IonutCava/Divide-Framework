@@ -36,6 +36,7 @@
 #include "Platform/Video/Buffers/RenderTarget/Headers/RenderTarget.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Platform/Video/Headers/DepthConvention.h"
+#include "Rendering/Lighting/Headers/ShadowPassState.h"
 
 namespace Divide {
 
@@ -54,7 +55,9 @@ namespace Names {
 
 class Light;
 class DirectionalLightComponent;
+enum class CasterSizeCull : U8;
 class BoundingBox;
+class BoundingSphere;
 class Camera;
 struct CameraSnapshot;
 struct CascadeGridAnchor;
@@ -63,6 +66,7 @@ class SceneRenderState;
 struct WorldAOCacheKey;
 struct WorldAOLevelData;
 class WorldAOGenerator;
+struct ShadowRefreshFeedback;
 struct ShadowRefreshPlan;
 struct ShadowStaticCacheKey;
 
@@ -110,7 +114,14 @@ protected:
     explicit ShadowMapGenerator(GFXDevice& context, ShadowType type) noexcept;
 
     friend class ShadowMap;
-    virtual void render(const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan) = 0;
+    /// Returns the layers it redrew: the plan's update mask plus any of its view layers whose view changed.
+    [[nodiscard]] virtual U32 render( const Camera& playerCamera,
+                                      Light& light,
+                                      U16 lightIndex,
+                                      ShadowRefreshFeedback& feedbackOut,
+                                      GFX::CommandBuffer& bufferInOut,
+                                      GFX::MemoryBarrierCommand& memCmdInOut,
+                                      const ShadowRefreshPlan& refreshPlan ) = 0;
 
     virtual void updateMSAASampleCount([[maybe_unused]] const U8 sampleCount) { }
     virtual void finishRender() { }
@@ -126,10 +137,16 @@ NOINITVTABLE_CLASS(ShadowMap)
 {
   public:
     static constexpr U8 MAX_SHADOW_FRAME_LIFETIME = 32u;
-    /// Most CSM layers the shadow maps can hold. They allocate CSMCascadesPerLight() layers per directional light.
-    static constexpr U8 CSM_LAYER_COUNT = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
-    /// Stage pass index of the world AO pass. It follows the cascade passes; its depth maps live in their own target.
-    static constexpr U8 WORLD_AO_PASS_INDEX = CSM_LAYER_COUNT;
+    /// Most CSM layers the slot layout can reach (decision 0053): every directional light seen by every local player.
+    static constexpr U16 CSM_LAYER_COUNT = ComputeCSMSlotLayout( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS,
+                                                                 Config::MAX_LOCAL_PLAYER_COUNT,
+                                                                 Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT,
+                                                                 Config::Lighting::MIN_CSM_SLOT_RESOLUTION,
+                                                                 Config::Lighting::MIN_CSM_SLOTS,
+                                                                 Config::Lighting::MIN_CSM_SLOT_RESOLUTION ).layerCount();
+    /// Stage pass index of the world AO pass. It follows the cascade passes, which are numbered per light within a
+    /// player's pass; its depth maps live in their own target.
+    static constexpr U8 WORLD_AO_PASS_INDEX = Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT;
     /// World AO draws depth only, so it takes the variant after the light types: materials keep one shader
     /// and one render state per variant, and every light type writes moments.
     static constexpr RenderStagePass::VariantType WORLD_AO_VARIANT = static_cast<RenderStagePass::VariantType>( ShadowType::COUNT );
@@ -143,16 +160,25 @@ NOINITVTABLE_CLASS(ShadowMap)
     [[nodiscard]] static TextureDescriptor CasterDepthDescriptor( U16 layerCount ) noexcept;
     [[nodiscard]] static SamplerDescriptor CasterDepthSampler() noexcept;
 
-    /// Shadow map layers reserved per directional light: the configured cascade count, fixed at start-up.
-    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept
+    /// The current split of the CSM targets into slots. It changes only through updateCSMLayout.
+    [[nodiscard]] static const CSMSlotLayout& CSMLayout() noexcept
     {
-        return s_csmCascadesPerLight;
+        return s_csmLayout;
     }
 
-    [[nodiscard]] static constexpr U16 CSMLayerCount( const U8 cascadesPerLight ) noexcept
+    /// Shadow map layers reserved per directional light and player: the configured cascade count.
+    [[nodiscard]] static U8 CSMCascadesPerLight() noexcept
     {
-        return to_U16( Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS * cascadesPerLight );
+        return s_csmLayout._cascadesPerSlot;
     }
+
+    /// The layout the current settings, shadow-casting directional lights and local players need.
+    [[nodiscard]] static CSMSlotLayout RequiredCSMLayout( const Configuration& config, U32 directionalLights, U8 localPlayers ) noexcept;
+    /// Recreates the CSM targets for a new layout and drops every directional layer reservation and cached base.
+    /// Main thread only, outside a shadow pass. Returns false when the layout is unchanged.
+    static bool updateCSMLayout( GFXDevice& context, const CSMSlotLayout& layout );
+    /// Owner of a light's layers in the shadow maps: per local player for a directional light (decision 0053).
+    [[nodiscard]] static I64 LayerOwner( const Light& light ) noexcept;
 
     [[nodiscard]] static constexpr RTBlitEntry ScratchBlit( const U16 destinationLayer ) noexcept
     {
@@ -199,10 +225,15 @@ NOINITVTABLE_CLASS(ShadowMap)
     // far distance from the camera in metres; a cascade starts where the previous one ends.
     [[nodiscard]] static const Config::Lighting::CSMCasterSizeBand& CascadeCasterSizeBand( std::span<const F32> splitEnds,
                                                                                            U8 cascade ) noexcept;
-    // Smallest caster extent drawn into a cascade. shadowAtAnySize: SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE of the caster.
+    // Smallest caster extent drawn into a cascade
     [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds,
                                                      U8 cascade,
-                                                     bool shadowAtAnySize = false ) noexcept;
+                                                     CasterSizeCull sizeCull ) noexcept;
+    // Mask of the cascades that draw a caster. shadowMatrices holds one BiasedViewProjection per cascade.
+    [[nodiscard]] static U32 CascadesReachedBy( std::span<const mat4<F32>> shadowMatrices,
+                                                std::span<const F32> splitEnds,
+                                                const BoundingSphere& caster,
+                                                CasterSizeCull sizeCull ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
@@ -227,10 +258,18 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     static void bindShadowMaps(PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut);
     static U32  getLightLayerRequirements(const Light& light);
-    static bool freeShadowMapOffset(const Light& light);
+    /// Releases the layers that the light holds for `firstView` and every later one
+    static void freeShadowMapOffset(const Light& light, U8 firstView = 0u);
     static bool tryReuseShadowMaps(const Light& light);
     static bool markShadowMapsUsed(Light& light);
-    static bool generateShadowMaps(const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan);
+    /// refreshedLayersOut receives the layers that were redrawn, which can be none when only the view was in question.
+    static bool generateShadowMaps( const Camera& playerCamera,
+                                    Light& light,
+                                    ShadowRefreshFeedback& feedbackOut,
+                                    GFX::CommandBuffer& bufferInOut,
+                                    GFX::MemoryBarrierCommand& memCmdInOut,
+                                    const ShadowRefreshPlan& refreshPlan,
+                                    U32& refreshedLayersOut );
     static void finishShadowMaps();
     /// Returns the number of slots that contribute volumetric scattering.
     [[nodiscard]] static U32 writeDirectionalShadows(const Configuration& config, const DirectionalShadowSources& sources, DirectionalShadowData& dataOut) noexcept;
@@ -287,7 +326,6 @@ NOINITVTABLE_CLASS(ShadowMap)
 
   protected:
       static bool commitLayerRange(Light& light);
-      static bool freeShadowMapOffsetLocked(const Light& light);
       static bool tryReuseShadowMapsLocked(const Light& light);
       static void setDebugViewLightLocked(GFXDevice& context, Light* light);
 
@@ -311,7 +349,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     using ShadowCameraPool = vector<Camera*>;
     static std::array<U16, to_base(ShadowType::COUNT)> s_shadowPassIndex;
     static std::array<ShadowCameraPool, to_base(ShadowType::COUNT)> s_shadowCameras;
-    static U8 s_csmCascadesPerLight;
+    static CSMSlotLayout s_csmLayout;
 };
 
 }  // namespace Divide

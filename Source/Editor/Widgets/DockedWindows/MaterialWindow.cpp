@@ -1241,11 +1241,7 @@ namespace Divide
                 if ( ImGui::Button( "Open source file" ) )
                 {
                     const ResourcePath& textEditor = Attorney::EditorGeneralWidget::externalTextEditorPath( _parent );
-                    if ( textEditor.empty() )
-                    {
-                        showStatus( "Choose a text editor in File > Editor options first.", true );
-                    }
-                    else if ( openFile( textEditor.string(), Paths::Shaders::GLSL::g_GLSLShaderLoc, module._sourceFile.c_str() ) != FileError::NONE )
+                    if ( openFile( textEditor.string(), Paths::Shaders::GLSL::g_GLSLShaderLoc, module._sourceFile.c_str() ) != FileError::NONE )
                     {
                         showStatus( "Couldn't open the source file.", true );
                     }
@@ -1269,9 +1265,11 @@ namespace Divide
     }
 
     template<typename Value, typename DrawValue>
-    void MaterialWindow::renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* const lockReason )
+    void MaterialWindow::renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* const fieldLock )
     {
         Material& material = *Get( _material );
+        const bool followsMainPass = _stagePass._passType == RenderPassType::PRE_PASS && material.hasAlphaTestedDepthPass( _stagePass._stage );
+        const char* const lockReason = followsMainPass ? "The depth pass of a cutout takes its states from the main pass" : fieldLock;
         ImGui::PushID( label );
         DrawLabel( label, lockReason, false );
         RenderStateBlock block = material.getOrCreateRenderStateBlock( _stagePass );
@@ -1322,6 +1320,9 @@ namespace Divide
 
         // See RenderPassExecutor::ConfigureOITCoverageMark
         const char* const stencilLock = _stagePass._passType == RenderPassType::OIT_PASS ? "The renderer sets the stencil itself in this pass" : nullptr;
+        // See Material::matchAlphaTestedDepthPass
+        const bool depthReady = _stagePass._passType == RenderPassType::MAIN_PASS && Get( _material )->hasAlphaTestedDepthPass( _stagePass._stage );
+        const char* const depthLock = depthReady ? "A cutout's depth is already set by its depth pass" : nullptr;
 
         renderStateField( "Cull mode", &RenderStateBlock::_cullMode, []( CullMode& value )
         {
@@ -1351,9 +1352,9 @@ namespace Divide
             }
             return changed;
         } );
-        renderStateField( "Depth test", &RenderStateBlock::_depthTestEnabled, Toggle );
-        renderStateField( "Depth write", &RenderStateBlock::_depthWriteEnabled, Toggle );
-        renderStateField( "Depth function", &RenderStateBlock::_zFunc, compare );
+        renderStateField( "Depth test", &RenderStateBlock::_depthTestEnabled, Toggle, depthLock );
+        renderStateField( "Depth write", &RenderStateBlock::_depthWriteEnabled, Toggle, depthLock );
+        renderStateField( "Depth function", &RenderStateBlock::_zFunc, compare, depthLock );
         renderStateField( "Depth bias slope", &RenderStateBlock::_zBias, []( F32& value ) { return DragField( value, 0.05f, 0.f, 1000.f ); } );
         renderStateField( "Depth bias units", &RenderStateBlock::_zUnits, []( F32& value ) { return DragField( value, 0.5f, 0.f, 65536.f ); } );
         renderStateField( "Scissor test", &RenderStateBlock::_scissorTestEnabled, Toggle );

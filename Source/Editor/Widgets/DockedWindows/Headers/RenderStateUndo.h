@@ -13,7 +13,10 @@ namespace Divide
         const auto& valueBefore    = std::invoke( property, before );
         const U32 field            = FieldAt( before, &valueBefore );
         const bool setByHandBefore = ( material->editedRenderStateFields( pass ) & field ) != 0u;
-        return [material, pass, property, oldValue = valueBefore, field, setByHandBefore, setByHandAfter = true]( const auto value ) mutable
+        // The material may show another value than the one set by hand
+        RenderStateBlock savedBefore = before;
+        material->applyRenderStateEdits( pass, savedBefore );
+        return [material, pass, property, oldValue = valueBefore, savedBefore, field, setByHandBefore, setByHandAfter = true]( const auto value ) mutable
         {
             RenderStateBlock block = material->getOrCreateRenderStateBlock( pass );
             auto& current = std::invoke( property, block );
@@ -23,7 +26,7 @@ namespace Divide
             {
                 setByHandAfter = ( material->editedRenderStateFields( pass ) & field ) != 0u;
             }
-            material->restoreRenderStateField( pass, block, field, undo ? setByHandBefore : setByHandAfter );
+            material->restoreRenderStateField( pass, undo ? savedBefore : block, field, undo ? setByHandBefore : setByHandAfter );
         };
     }
 }

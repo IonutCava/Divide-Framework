@@ -2,10 +2,10 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
-#if !defined(ALPHA_TEST_PASS)
+#if !defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY)
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
-#endif //!ALPHA_TEST_PASS
+#endif //!ALPHA_TEST_PASS || ALPHA_TEST_DEPTH_READY
 
 #include "output.frag"
 #include "BRDF.frag"
@@ -24,7 +24,10 @@ void main (void) {
 
     const vec3 texCoord = vec3( VAR._texCoord, 0 );
 
-#if defined(ALPHA_TEST_PASS)
+#if defined(ALPHA_TEST_DEPTH_READY)
+    // Its depth pass already cut this geometry out
+    vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, 1.f);
+#elif defined(ALPHA_TEST_PASS)
     // Cut out before fetching colour: most of a foliage card is discarded
     const float coverage = alphaTestCoverage(getAlpha(data, texCoord), dvd_AlphaCutoff(data));
     if (coverage <= 0.f)

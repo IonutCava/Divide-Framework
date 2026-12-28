@@ -342,6 +342,7 @@ bool Sky::load( PlatformContext& context )
     }
 
     std::atomic_uint loadTasks = 0u;
+    bool skyboxWasInCache = false;
 
     _skyboxSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
     _skyboxSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
@@ -402,7 +403,7 @@ bool Sky::load( PlatformContext& context )
         skyboxTexture._packing = GFXImagePacking::NORMALIZED_SRGB;
         skyboxTexture._textureOptions._alphaChannelTransparency = false;
 
-        _skybox = CreateResource( skyboxTextures, loadTasks );
+        _skybox = CreateResource( skyboxTextures, skyboxWasInCache, loadTasks );
     }
 
     const F32 radius = _diameter * 0.5f;
@@ -417,6 +418,18 @@ bool Sky::load( PlatformContext& context )
     skyPtr->renderState().drawState( false );
 
     WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+
+    const ResourceState skyboxState = ResourceCache::Inspect( _skybox )._state;
+    if ( skyboxState == ResourceState::RES_UNKNOWN || skyboxState == ResourceState::RES_THREAD_LOAD_FAILED || skyboxState == ResourceState::RES_LOAD_FAILED )
+    {
+        if ( skyboxWasInCache )
+        {
+            // A failed load releases only the reference of the sky that started it
+            DestroyResource( _skybox );
+        }
+        // The shader needs a cube even if a picture is missing. The load has already reported that
+        _skybox = GetResourceRef( Texture::DefaultTexture( TextureType::TEXTURE_CUBE_ARRAY, GFXDataFormat::UNSIGNED_BYTE, false ) );
+    }
 
     ResourceDescriptor<Material> skyMaterial( "skyMaterial_" + resourceName() );
     Handle<Material> skyMat = CreateResource( skyMaterial );
@@ -876,10 +889,10 @@ const SunInfo& Sky::setGeographicLocation( const SimpleLocation location ) noexc
     return getCurrentDetails();
 }
 
-const SunInfo& Sky::setDateTimeAndLocation( struct tm* dateTime, SimpleLocation location ) noexcept
+const SunInfo& Sky::setDateTimeAndLocation( struct tm* dateTime, SimpleLocation location, const D64 secondsAfter ) noexcept
 {
     _sun.SetLocation( location._longitude, location._latitude );
-    _sun.SetDate( *dateTime );
+    _sun.SetDate( *dateTime, secondsAfter );
     return getCurrentDetails();
 }
 
