@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Core/Headers/Application.h"
+#include "Core/Headers/ByteBuffer.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
@@ -49,7 +50,55 @@ namespace Divide
                 REQUIRE( _scenePlayers[slot] != nullptr );
                 return *_scenePlayers[slot]->camera();
             }
+
+            void removePlayer( const PlayerIndex slot )
+            {
+                removePlayerInternal( slot );
+                _parent.parent().idle();
+                REQUIRE( _scenePlayers[slot] == nullptr );
+            }
+
+            using Scene::load;
+            using Scene::save;
         };
+
+        /// Runs the test with an engine that has everything a player needs except a window and a project
+        template<typename Body>
+        void WithProjectManager( Body&& body )
+        {
+            platformInitRunListener::PlatformInit();
+            const platformInitRunListener::LocalizationScope localization{};
+            Application app;
+            Kernel kernel{ EngineCommandLine{}, app };
+            PlatformContext& context = kernel.platformContext();
+            SCOPE_EXIT
+            {
+                Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+                context.terminate();
+            };
+            context.config().rendering.decals.enabled = false;
+            context.networking()._client = std::make_unique<Networking::Client>();
+
+            TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+            REQUIRE( loader.init( 1u ) );
+            SCOPE_EXIT { loader.shutdown(); };
+            ResourceCache::Init( RenderAPI::None, context );
+            SCOPE_EXIT { ResourceCache::Stop(); };
+
+            std::atomic_uint loadTasks{ 0u };
+            Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+            WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+                ResourceCache::OnFrameStart();
+            };
+
+            Camera::InitPool();
+            SCOPE_EXIT { Camera::DestroyPool(); };
+
+            body( *kernel.projectManager() );
+        }
     }
 
     TEST_CASE( "Field of view converts between horizontal and vertical through the tangent", "[camera][fov]" )
@@ -156,66 +205,91 @@ namespace Divide
 
     TEST_CASE( "A player joins a scene with a camera in the shape of the window", "[camera][fov][scene]" )
     {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        Application app;
-        Kernel kernel{ EngineCommandLine{}, app };
-        PlatformContext& context = kernel.platformContext();
-        SCOPE_EXIT
+        WithProjectManager( []( ProjectManager& manager )
         {
-            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
-            context.terminate();
-        };
-        context.config().rendering.decals.enabled = false;
-        context.networking()._client = std::make_unique<Networking::Client>();
+            const ResourcePath projects = Paths::g_projectsLocation;
+            const ResourcePath folder = getTemporaryDirectory() / ( "divide-player-camera-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+            Paths::g_projectsLocation = folder;
+            SCOPE_EXIT
+            {
+                Paths::g_projectsLocation = projects;
+                const FileError removed = removeDirectory( folder );
+                DIVIDE_UNUSED( removed );
+            };
 
-        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
-        REQUIRE( loader.init( 1u ) );
-        SCOPE_EXIT { loader.shutdown(); };
-        ResourceCache::Init( RenderAPI::None, context );
-        SCOPE_EXIT { ResourceCache::Stop(); };
+            const float2 zPlanes{ 0.1f, 1000.f };
+            Project project{ manager, ProjectID{ ._name = "PlayerCameraTest" } };
+            Camera saved{ "Player_Cam_0", Camera::Mode::FREE_FLY };
+            saved.setProjection( 1.77f, 60.f, zPlanes );
+            XML::Document document{};
+            saved.saveToXML( document.root() );
+            REQUIRE( createDirectory( Scene::GetSceneRootFolder( project ) ) == FileError::NONE );
+            REQUIRE( XML::writeXML( Scene::GetSceneRootFolder( project ) / "PlayerScene.xml", document ) );
 
-        std::atomic_uint loadTasks{ 0u };
-        Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
-        WAIT_FOR_CONDITION( loadTasks.load() == 0u );
-        SCOPE_EXIT
+            Camera& window = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
+            window.setProjection( ULTRAWIDE, 45.f, zPlanes );
+
+            PlayerScene scene{ manager.platformContext(), project };
+            const Camera& first = scene.addPlayer();
+            CHECK( first.snapshot()._aspectRatio == ULTRAWIDE );
+            CHECK( F32{ first.getHorizontalFoV() } == Catch::Approx( F32{ saved.getHorizontalFoV() } ) );
+
+            const Camera& second = scene.addPlayer();
+            CHECK( second.snapshot()._aspectRatio == ULTRAWIDE );
+            CHECK( F32{ second.snapshot()._fov } == Catch::Approx( 45.f ) );
+        } );
+    }
+
+    TEST_CASE( "The players who stay keep their view, input and saved camera when another one leaves", "[scene][camera]" )
+    {
+        WithProjectManager( []( ProjectManager& manager )
         {
-            Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
-            ResourceCache::OnFrameStart();
-        };
+            using ManagerAccess = Attorney::ProjectManagerTestAccess;
 
-        Camera::InitPool();
-        SCOPE_EXIT { Camera::DestroyPool(); };
+            ManagerAccess::SetProject( manager, std::make_unique<Project>( manager, ProjectID{ ._name = "PlayerSlotTest" } ) );
+            SCOPE_EXIT
+            {
+                ManagerAccess::SetProject( manager, nullptr );
+            };
 
-        const ResourcePath projects = Paths::g_projectsLocation;
-        const ResourcePath folder = getTemporaryDirectory() / ( "divide-player-camera-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
-        Paths::g_projectsLocation = folder;
-        SCOPE_EXIT
-        {
-            Paths::g_projectsLocation = projects;
-            const FileError removed = removeDirectory( folder );
-            DIVIDE_UNUSED( removed );
-        };
+            const PlayerIndex left = GENERATE( PlayerIndex{ 0u }, PlayerIndex{ 1u } );
+            CAPTURE( left );
+            const PlayerIndex firstStaying = left == 0u ? 1u : 0u;
 
-        const float2 zPlanes{ 0.1f, 1000.f };
-        Project project{ *kernel.projectManager(), ProjectID{ ._name = "PlayerCameraTest" } };
-        Camera saved{ "Player_Cam_0", Camera::Mode::FREE_FLY };
-        saved.setProjection( 1.77f, 60.f, zPlanes );
-        XML::Document document{};
-        saved.saveToXML( document.root() );
-        REQUIRE( createDirectory( Scene::GetSceneRootFolder( project ) ) == FileError::NONE );
-        REQUIRE( XML::writeXML( Scene::GetSceneRootFolder( project ) / "PlayerScene.xml", document ) );
+            PlayerScene scene{ manager.platformContext(), *manager.activeProject() };
+            ManagerAccess::SetActiveScene( manager, scene );
+            for ( U8 i = 0u; i < 3u; ++i )
+            {
+                DIVIDE_UNUSED( scene.addPlayer() );
+                CHECK( manager.playerSlot( i ) == i );
+            }
+            const Camera* first = scene.playerCamera( firstStaying, true );
+            Camera*       last  = scene.playerCamera( 2u, true );
 
-        Camera& window = *Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
-        window.setProjection( ULTRAWIDE, 45.f, zPlanes );
+            ManagerAccess::SetPlayerPass( manager, left );
+            scene.removePlayer( left );
+            REQUIRE( manager.activePlayerCount() == 2u );
+            CHECK( manager.playerSlot( 0u ) == firstStaying );
+            CHECK( manager.playerSlot( 1u ) == 2u );
+            CHECK( manager.playerSlot( 2u ) == Config::MAX_LOCAL_PLAYER_COUNT );
+            CHECK( scene.playerCamera( left, true ) == nullptr );
+            CHECK( scene.playerCamera( firstStaying, true ) == first );
+            CHECK( scene.playerCamera( 2u, true ) == last );
+            CHECK( scene.playerCamera( Config::MAX_LOCAL_PLAYER_COUNT, true ) == nullptr );
 
-        PlayerScene scene{ context, project };
-        const Camera& first = scene.addPlayer();
-        CHECK( first.snapshot()._aspectRatio == ULTRAWIDE );
-        CHECK( F32{ first.getHorizontalFoV() } == Catch::Approx( F32{ saved.getHorizontalFoV() } ) );
+            ManagerAccess::RefreshPlayerPass( manager );
+            CHECK( scene.playerCamera() == first );
+            ManagerAccess::SetPlayerPass( manager, 2u );
+            ManagerAccess::RefreshPlayerPass( manager );
+            CHECK( scene.playerCamera() == last );
 
-        const Camera& second = scene.addPlayer();
-        CHECK( second.snapshot()._aspectRatio == ULTRAWIDE );
-        CHECK( F32{ second.snapshot()._fov } == Catch::Approx( 45.f ) );
+            const float3 savedEye{ 1.f, 2.f, 3.f };
+            last->setEye( savedEye );
+            ByteBuffer state{};
+            REQUIRE( scene.save( state ) );
+            last->setEye( float3{ 9.f, 9.f, 9.f } );
+            REQUIRE( scene.load( state ) );
+            CHECK( last->snapshot()._eye == savedEye );
+        } );
     }
 } // namespace Divide

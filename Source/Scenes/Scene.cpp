@@ -701,9 +701,13 @@ namespace Divide
             SavePhysicsSceneSettings( pt, state()->physicsSettings() );
             pt.ensureChild("physicsPlayTools").setAttribute("enabled", state()->physicsPlayToolsEnabled());
             SaveSceneToneMapSettings( pt, state()->renderState().toneMapSettings() );
-            for ( U8 i = 0u; i < playerCount(); ++i )
+            for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
             {
-                const Camera* camera = playerCamera( i, true );
+                if ( _scenePlayers[i] == nullptr )
+                {
+                    continue;
+                }
+                const Camera* camera = _scenePlayers[i]->camera();
 
                 CameraPose savedPose{};
                 bool       poseReplaced = false;
@@ -1410,8 +1414,9 @@ namespace Divide
         const auto increaseCameraSpeed = [this]( const InputParams params )
         {
             Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
-            if ( cam->mode() != Camera::Mode::STATIC &&
-                cam->mode() != Camera::Mode::SCRIPTED )
+            if ( cam != nullptr &&
+                 cam->mode() != Camera::Mode::STATIC &&
+                 cam->mode() != Camera::Mode::SCRIPTED )
             {
                 if ( cam->speedFactor().move < Camera::MAX_CAMERA_MOVE_SPEED )
                 {
@@ -1427,7 +1432,8 @@ namespace Divide
         const auto decreaseCameraSpeed = [this]( const InputParams params )
         {
             Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
-            if ( cam->mode() != Camera::Mode::STATIC &&
+            if ( cam != nullptr &&
+                 cam->mode() != Camera::Mode::STATIC &&
                  cam->mode() != Camera::Mode::SCRIPTED )
             {
                 if ( cam->speedFactor().move > 1.f )
@@ -2779,6 +2785,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         const Camera* crtCamera = playerCamera( idx );
+        if ( crtCamera == nullptr )
+        {
+            clearHoverTarget( idx );
+            return;
+        }
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
 
@@ -3180,9 +3191,14 @@ namespace Divide
             return;
         }
 
+        Camera* camera = playerCamera( idx );
+        if ( camera == nullptr )
+        {
+            return;
+        }
         const vec2<U16> resolution = _context.gfx().renderingResolution();
         const Rect<I32> viewport{ 0, 0, resolution.width, resolution.height };
-        _selectionPicker->pickRect( *playerCamera( idx ), viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
+        _selectionPicker->pickRect( *camera, viewport, DragSelectionRect( data, resolution ), selectionQuery(), _rectPickHits );
 
         _rectPickNodes.resize( 0 );
         for ( const PickHit& hit : _rectPickHits )
@@ -3370,14 +3386,13 @@ namespace Divide
             return false;
         }
 
-        const U8 currentPlayerCount = playerCount();
         for ( U8 i = 0; i < previousPlayerCount; ++i )
         {
             U8 currentPlayerIndex = 0u;
             float3 camPos{};
             quatf camOrientation{};
             inputBuffer >> currentPlayerIndex >> camPos >> camOrientation;
-            if ( currentPlayerIndex < currentPlayerCount )
+            if ( currentPlayerIndex < _scenePlayers.size() && _scenePlayers[currentPlayerIndex] != nullptr )
             {
                 Camera* cam = _scenePlayers[currentPlayerIndex]->camera();
                 cam->setEye( camPos );
