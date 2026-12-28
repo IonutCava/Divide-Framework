@@ -31,6 +31,7 @@
 
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
 
 namespace Divide
 {
@@ -42,7 +43,7 @@ namespace Divide
         }
     }
 
-    float3 ShadowMap::SnapCascadeCenter( const float3& center, const float3& lightDirection, const F32 step ) noexcept
+    float3 ShadowMap::SnapCascadeCenter( const float3& center, const float3& lightDirection, const F32 step, const float3& anchor ) noexcept
     {
         if ( step <= 0.f || lightDirection.lengthSquared() <= EPSILON_F32 )
         {
@@ -58,7 +59,8 @@ namespace Divide
         {
             return std::round( value / step ) * step;
         };
-        return right * snap( Dot( center, right ) ) + up * snap( Dot( center, up ) ) + forward * snap( Dot( center, forward ) );
+        const float3 offset = center - anchor;
+        return anchor + right * snap( Dot( offset, right ) ) + up * snap( Dot( offset, up ) ) + forward * snap( Dot( offset, forward ) );
     }
 
     float4 ShadowMap::CascadeSliceSphere( const CameraSnapshot& camera, const F32 nearFraction, const F32 farFraction,
@@ -101,8 +103,16 @@ namespace Divide
 
     float3 ShadowMap::FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
                                         const F32 nearOffset, const U32 resolution, const BoundingBox* casters, F32& coverageRadius,
-                                        const F32 minLightReach )
+                                        const F32 minLightReach, CascadeGridAnchor* grid )
     {
+        if ( grid != nullptr && grid->_lightDirection != lightDirection )
+        {
+            // The last centre lies on the old grid, so turning the grid about it moves the texels around the camera least.
+            grid->_point = grid->_center;
+            grid->_lightDirection = lightDirection;
+        }
+        const float3 anchor = grid != nullptr ? grid->_point : VECTOR3_ZERO;
+
         // Changing texel size resamples every leaf shadow. Tighten only after a meaningful zoom,
         // and leave room for growth without immediately crossing the shrink threshold on reversal.
         constexpr F32 slack = Config::Lighting::CSM_RADIUS_SLACK;
@@ -122,7 +132,11 @@ namespace Divide
         const F32 texelFraction = resolution > 1u ? 1.f / resolution : 0.f;
         const F32 halfWidth = radius / (1.f - cellFraction - texelFraction);
         const F32 snapStep = 2.f * halfWidth * cellFraction;
-        const float3 center = SnapCascadeCenter( sliceSphere.xyz, lightDirection, snapStep );
+        const float3 center = SnapCascadeCenter( sliceSphere.xyz, lightDirection, snapStep, anchor );
+        if ( grid != nullptr )
+        {
+            grid->_center = center;
+        }
 
         // Keep the margin in depth too, including the positive near clip even for small slices.
         // Scene fitting may only extend depth towards the light, never change the lateral grid.
@@ -147,7 +161,7 @@ namespace Divide
         if ( resolution > 1u )
         {
             const mat4<F32> shadowMatrix = mat4<F32>::Multiply( projection, view );
-            const float4 origin = shadowMatrix * float4{ VECTOR3_ZERO, 1.f } * (resolution * 0.5f);
+            const float4 origin = shadowMatrix * float4{ anchor, 1.f } * (resolution * 0.5f);
             float4 roundedOrigin = origin;
             roundedOrigin.round();
             projection.translate( float3{ (roundedOrigin.xy - origin.xy) * 2.f / resolution, 0.f } );
@@ -156,6 +170,11 @@ namespace Divide
         camera.updateLookAt();
         return position;
     }
+
+    // ShadowStaticCacheKey tells the bands apart by their minimum extent alone.
+    static_assert( std::ranges::adjacent_find( Config::Lighting::CSM_CASTER_SIZE_BANDS,
+                                               std::ranges::greater_equal{},
+                                               &Config::Lighting::CSMCasterSizeBand::_minExtent ) == std::ranges::end( Config::Lighting::CSM_CASTER_SIZE_BANDS ) );
 
     const Config::Lighting::CSMCasterSizeBand& ShadowMap::CascadeCasterSizeBand( const std::span<const F32> splitEnds,
                                                                                  const U8 cascade ) noexcept
@@ -175,10 +194,28 @@ namespace Divide
 
     F32 ShadowMap::CascadeMinCasterExtent( const std::span<const F32> splitEnds,
                                            const U8 cascade,
-                                           const bool shadowAtAnySize ) noexcept
+                                           const CasterSizeCull sizeCull ) noexcept
     {
         const Config::Lighting::CSMCasterSizeBand& band = CascadeCasterSizeBand( splitEnds, cascade );
-        return shadowAtAnySize && band._drawsMarkedCasters ? 0.f : band._minExtent;
+        const bool sizeCulled = sizeCull == CasterSizeCull::ALL_BANDS || (sizeCull == CasterSizeCull::UNMARKED_BANDS && !band._drawsMarkedCasters);
+        return sizeCulled ? band._minExtent : 0.f;
+    }
+
+    U32 ShadowMap::CascadesReachedBy( const std::span<const mat4<F32>> shadowMatrices,
+                                      const std::span<const F32> splitEnds,
+                                      const BoundingSphere& caster,
+                                      const CasterSizeCull sizeCull ) noexcept
+    {
+        U32 reached = 0u;
+        for ( U8 i = 0u; i < shadowMatrices.size(); ++i )
+        {
+            const F32 minCasterExtent = CascadeMinCasterExtent( splitEnds, i, sizeCull );
+            if ( CSMCasterReachesCascade( shadowMatrices[i], caster._sphere.center, caster._sphere.radius, minCasterExtent ) )
+            {
+                reached |= 1u << i;
+            }
+        }
+        return reached;
     }
 
     F32 ShadowMap::CascadeCasterDepthExtension( const BoundingBox& casters, const float3& center, const float3& lightDirection,
@@ -590,18 +627,16 @@ namespace Divide
             s_shadowCameras[t].clear();
         }
 
-        for ( RenderTargetHandle& handle : s_shadowMaps )
+        // A start that failed before the shadow maps were created may not have a render target pool either
+        for ( auto* handles : { &s_shadowMaps, &s_shadowMapCaches } )
         {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
-        }
-
-        for ( RenderTargetHandle& handle : s_shadowMapCaches )
-        {
-            DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
-
-            handle._rt = nullptr;
+            for ( RenderTargetHandle& handle : *handles )
+            {
+                if ( handle._rt != nullptr )
+                {
+                    DIVIDE_EXPECTED_CALL( context.renderTargetPool().deallocateRT( handle ) );
+                }
+            }
         }
 
         for ( auto& generator : s_shadowMapGenerators )
@@ -802,8 +837,15 @@ namespace Divide
         return true;
     }
 
-    bool ShadowMap::generateShadowMaps( const Camera& playerCamera, Light& light, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, const ShadowRefreshPlan& refreshPlan )
+    bool ShadowMap::generateShadowMaps( const Camera& playerCamera,
+                                        Light& light,
+                                        ShadowRefreshFeedback& feedbackOut,
+                                        GFX::CommandBuffer& bufferInOut,
+                                        GFX::MemoryBarrierCommand& memCmdInOut,
+                                        const ShadowRefreshPlan& refreshPlan,
+                                        U32& refreshedLayersOut )
     {
+        refreshedLayersOut = 0u;
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         const U8 shadowTypeIdx = to_base( getShadowTypeForLightType( light.getLightType() ) );
@@ -815,7 +857,13 @@ namespace Divide
 
         if ( markShadowMapsUsed( light ) ) [[likely]]
         {
-            s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera, light, s_shadowPassIndex[shadowTypeIdx]++, pendingCastersOut, bufferInOut, memCmdInOut, refreshPlan );
+            refreshedLayersOut = s_shadowMapGenerators[shadowTypeIdx]->render( playerCamera,                       //playerCamera
+                                                                               light,                              //light
+                                                                               s_shadowPassIndex[shadowTypeIdx]++, //lightIndex
+                                                                               feedbackOut,                        //feedbackOut
+                                                                               bufferInOut,                        //bufferInOut
+                                                                               memCmdInOut,                        //memCmdInOut
+                                                                               refreshPlan );                      //refreshPlan
             return true;
         }
 

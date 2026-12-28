@@ -16,6 +16,7 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Physics/Headers/PXDevice.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -49,6 +50,16 @@ namespace Divide
             return rendering != nullptr &&
                    Divide::IsShadowCaster(node.getNode().type(), previouslyCastShadows ||
                        rendering->renderOptionEnabled(RenderingComponent::RenderOptions::CAST_SHADOWS));
+        }
+
+        // The size test of SceneGraphNode::frustumCullNode
+        [[nodiscard]] CasterSizeCull ShadowSizeCull( const SceneGraphNode& node ) noexcept
+        {
+            if ( node.hasFlag( SceneGraphNode::Flags::VISIBILITY_LOCKED ) )
+            {
+                return CasterSizeCull::NONE;
+            }
+            return node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) ? CasterSizeCull::UNMARKED_BANDS : CasterSizeCull::ALL_BANDS;
         }
 
         // Everything that makes a node static geometry except its current usage context.
@@ -196,7 +207,8 @@ namespace Divide
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
             pool->onVolumeChanged( previous, previousStatic, bounds->getBoundingSphere(),
-                                   node.usageContext() == NodeUsageContext::NODE_STATIC );
+                                   node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                   ShadowSizeCull( node ) );
         }
     }
 
@@ -321,7 +333,9 @@ namespace Divide
         if ( bComp != nullptr && IsShadowCaster( node ) )
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-            pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC );
+            pool->onVolumeMoved( bComp->getBoundingSphere(),
+                                 node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                 ShadowSizeCull( node ) );
         }
     }
 
@@ -346,15 +360,17 @@ namespace Divide
                 {
                     ._volume           = bComp->getBoundingSphere(),
                     ._previousVolume   = previousVolume,
+                    ._sizeCull         = ShadowSizeCull( node ),
                     ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
                     ._poseInterpolates = poseInterpolates
                 } );
             }
 
-            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
+            // HandleIntersection needs a collision callback on at least one of the two rigid bodies.
             // Static nodes never initiate queries, so simultaneous
             // static/dynamic SPATIAL_CHANGED drains do not emit duplicate onCollision callbacks.
             if ( !node.simulationRemoved() &&
+                 _collisionBroadphase.hasListeners() &&
                  node.usageContext() != NodeUsageContext::NODE_STATIC &&
                  bComp->collisionsEnabled() &&
                  node.get<RigidBodyComponent>() != nullptr )
@@ -373,13 +389,16 @@ namespace Divide
 
     U32 SceneGraph::updateCollisions( const SceneGraphNode& node, BoundsComponent& boundsA )
     {
+        const RigidBodyComponent* rigidBody = node.get<RigidBodyComponent>();
+
         fixed_vector<BoundsComponent*, 16u, true> hits;
         const U32 visited = _collisionBroadphase.query(
-            node.getGUID(),
-            boundsA.getBoundingSphere(),
-            boundsA.getBoundingBox(),
-            node.usageContext() == NodeUsageContext::NODE_STATIC,
-            hits );
+            node.getGUID(),                                       //queryGuid
+            boundsA.getBoundingSphere(),                          //querySphere
+            boundsA.getBoundingBox(),                             //queryBox
+            node.usageContext() == NodeUsageContext::NODE_STATIC, //queryIsStatic
+            rigidBody != nullptr && rigidBody->hasCollisionCbk(), //queryHasListener
+            hits );                                               //hitsOut
 
         if ( !hits.empty() )
         {
@@ -442,9 +461,13 @@ namespace Divide
     {
         const bool pathEnabled = IsCollisionPathEnabled( node );
         BoundsComponent* bComp = node.get<BoundsComponent>();
-        if ( pathEnabled && bComp != nullptr && node.get<RigidBodyComponent>() != nullptr )
+        const RigidBodyComponent* rigidBody = node.get<RigidBodyComponent>();
+        if ( pathEnabled && bComp != nullptr && rigidBody != nullptr )
         {
-            _collisionBroadphase.registerOrUpdate( node.getGUID(), bComp, node.usageContext() == NodeUsageContext::NODE_STATIC );
+            _collisionBroadphase.registerOrUpdate( node.getGUID(),
+                                                   bComp,
+                                                   node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                                   rigidBody->hasCollisionCbk() );
         }
         else
         {
@@ -482,6 +505,11 @@ namespace Divide
         }
     }
 
+    void SceneGraph::updateCollisionListener( const I64 guid, const bool hasListener )
+    {
+        _collisionBroadphase.updateListener( guid, hasListener );
+    }
+
     void SceneGraph::updateCollisionUsageContext( const I64 guid, const bool isStatic )
     {
         _collisionBroadphase.updateStaticState( guid, isStatic );
@@ -498,6 +526,7 @@ namespace Divide
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
         invalidateWorldAO( *oldNode );
+        Camera::ReleaseTarget( oldNode->get<TransformComponent>() );
         if ( oldNode == _root )
         {
             return;
@@ -510,7 +539,8 @@ namespace Divide
             {
                 LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
                 pool->onVolumeMoved( bounds->getBoundingSphere(),
-                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
+                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC,
+                                     ShadowSizeCull( *oldNode ) );
             }
         }
 

@@ -56,6 +56,7 @@ FWD_DECLARE_MANAGED_CLASS(SceneAnimator);
 
 namespace Attorney {
     class MeshImporter;
+    class MeshTestAccess;
 }
 
 class MeshImporter;
@@ -85,6 +86,7 @@ struct MeshNodeData
 DEFINE_3D_OBJECT_TYPE(Mesh, SceneNodeType::TYPE_MESH)
 {
     friend class Attorney::MeshImporter;
+    friend class Attorney::MeshTestAccess;
 
    public:
     struct MeshData
