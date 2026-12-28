@@ -31,7 +31,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Physics, collisions and ray queries | [PXDevice](../../Source/Physics/PXDevice.cpp) · [Jolt](../../Source/Physics/Jolt/Jolt.cpp) · [PhysicsAsset](../../Source/Physics/PhysicsAsset.cpp) · [RigidBodySystem](../../Source/ECS/Systems/RigidBodySystem.cpp) · [Characters](../../Source/Physics/PhysicsCharacter.cpp) · [PhysicsPlayTools](../../Source/Scenes/PhysicsPlayTools.cpp) · [SelectionPicker](../../Source/Scenes/SelectionPicking.cpp) |
 | AI and navigation | [AIManager](../../Source/AI/AIManager.cpp) · [Units](../../Source/Dynamics/Entities/Units/) · [NavMesh](../../Source/AI/PathFinding/NavMeshes/NavMesh.cpp) · [DivideTileCache](../../Source/AI/PathFinding/NavMeshes/DetourTileCache/DivideTileCache.cpp) · [Crowds](../../Source/AI/PathFinding/DivideCrowd.cpp) |
 | Luau | [Script](../../Source/Scripting/Script.cpp) · [GameScript](../../Source/Scripting/GameScript.cpp) · [Scene bindings](../../Source/Scripting/SceneScriptBindings.cpp) |
-| Networking | [Client](../../Source/Networking/Client.cpp) · [Server](../../Source/Networking/Server.cpp) · [Connection](../../Source/Networking/Connection.cpp) · [Packets](../../Source/Networking/NetworkPacket.cpp) · [File transfer rules](../../Source/Networking/FileTransfer.cpp) |
+| Networking | [Client](../../Source/Networking/Client.cpp) · [Server](../../Source/Networking/Server.cpp) · [Connection](../../Source/Networking/Connection.cpp) · [Packets](../../Source/Networking/NetworkPacket.cpp) · [File transfer rules](../../Source/Networking/FileTransfer.cpp) · [Message channels](../../Source/Networking/NetChannel.cpp) · [Datagram links](../../Source/Networking/NetLink.cpp) · [Bit packets](../../Source/Networking/Headers/BitPacket.h) · [Wire types](../../Source/Networking/Headers/WireTypes.h) |
 
 ## Assets and world
 
@@ -68,7 +68,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Displays and windows | [DisplayManager](../../Source/Core/DisplayManager.cpp) · [WindowManager](../../Source/Core/WindowManager.cpp) · [DisplayWindow](../../Source/Platform/DisplayWindow.cpp) |
 | Input and mouse capture | [SDLEventManager](../../Source/Platform/SDLEventManager.cpp) · [InputHandler](../../Source/Platform/Input/InputHandler.cpp) · [SceneInput](../../Source/Scenes/SceneInput.cpp) · [CameraLookLock](../../Source/Scenes/Headers/CameraLookLock.h) · [Bindings](../../Config/KeyBindings.xml) |
 | Game UI and text | [GUI](../../Source/GUI/GUI.cpp) · [GUIText](../../Source/GUI/GUIText.cpp) · [TextLabel](../../Source/Utility/TextLabel.cpp) |
-| Editor, docking and undo | [Editor](../../Source/Editor/Editor.cpp) · [Docked windows](../../Source/Editor/Widgets/DockedWindows/) · [Gizmo](../../Source/Editor/Widgets/Gizmo.cpp) · [UndoManager](../../Source/Editor/UndoManager.cpp) · [Settings](../../Config/Editor/Editor.xml) |
+| Editor, docking and undo | [Editor](../../Source/Editor/Editor.cpp) · [Appearance](../../Source/Editor/Headers/EditorAppearance.h) · [Docked windows](../../Source/Editor/Widgets/DockedWindows/) · [Gizmo](../../Source/Editor/Widgets/Gizmo.cpp) · [UndoManager](../../Source/Editor/UndoManager.cpp) · [Settings](../../Config/Editor/Editor.xml) |
 
 ## Validation
 

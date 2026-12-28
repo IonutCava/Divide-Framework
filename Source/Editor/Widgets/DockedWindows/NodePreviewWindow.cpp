@@ -58,7 +58,6 @@ namespace Divide
         const RenderTarget* rt = _parent.getNodePreviewTarget()._rt;
         const Handle<Texture> gameView = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
 
-        Attorney::EditorSceneViewWindow::editorEnableGizmo( _parent, true );
         drawInternal( gameView );
 
         if ( !_parent.nodePreviewHasNode() )

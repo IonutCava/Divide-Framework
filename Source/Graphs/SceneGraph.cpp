@@ -16,6 +16,7 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Physics/Headers/PXDevice.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -49,6 +50,16 @@ namespace Divide
             return rendering != nullptr &&
                    Divide::IsShadowCaster(node.getNode().type(), previouslyCastShadows ||
                        rendering->renderOptionEnabled(RenderingComponent::RenderOptions::CAST_SHADOWS));
+        }
+
+        // The size test of SceneGraphNode::frustumCullNode
+        [[nodiscard]] CasterSizeCull ShadowSizeCull( const SceneGraphNode& node ) noexcept
+        {
+            if ( node.hasFlag( SceneGraphNode::Flags::VISIBILITY_LOCKED ) )
+            {
+                return CasterSizeCull::NONE;
+            }
+            return node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) ? CasterSizeCull::UNMARKED_BANDS : CasterSizeCull::ALL_BANDS;
         }
 
         // Everything that makes a node static geometry except its current usage context.
@@ -196,7 +207,8 @@ namespace Divide
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
             pool->onVolumeChanged( previous, previousStatic, bounds->getBoundingSphere(),
-                                   node.usageContext() == NodeUsageContext::NODE_STATIC );
+                                   node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                   ShadowSizeCull( node ) );
         }
     }
 
@@ -321,7 +333,9 @@ namespace Divide
         if ( bComp != nullptr && IsShadowCaster( node ) )
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-            pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC );
+            pool->onVolumeMoved( bComp->getBoundingSphere(),
+                                 node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                 ShadowSizeCull( node ) );
         }
     }
 
@@ -346,6 +360,7 @@ namespace Divide
                 {
                     ._volume           = bComp->getBoundingSphere(),
                     ._previousVolume   = previousVolume,
+                    ._sizeCull         = ShadowSizeCull( node ),
                     ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
                     ._poseInterpolates = poseInterpolates
                 } );
@@ -511,6 +526,7 @@ namespace Divide
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
         invalidateWorldAO( *oldNode );
+        Camera::ReleaseTarget( oldNode->get<TransformComponent>() );
         if ( oldNode == _root )
         {
             return;
@@ -523,7 +539,8 @@ namespace Divide
             {
                 LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
                 pool->onVolumeMoved( bounds->getBoundingSphere(),
-                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
+                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC,
+                                     ShadowSizeCull( *oldNode ) );
             }
         }
 

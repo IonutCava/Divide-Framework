@@ -15,12 +15,121 @@
 #include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/XMLParser.h"
 
 #include <charconv>
 #include <imgui_internal.h>
 
 namespace Divide
 {
+    TEST_CASE( "Launcher theme updates preserve saved editor preferences", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+
+        std::string error;
+        constexpr std::string_view SETTINGS =
+            "<editor><theme>Light</theme><uiScalePercent>150</uiScalePercent><grid enabled_scene='true'/></editor>";
+        SECTION( "Updating an existing setting" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is missing" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is unreadable" )
+        {
+            constexpr std::string_view TRUNCATED = "<editor><theme>Li";
+            REQUIRE( writeFile( directory, "Editor.xml", TRUNCATED.data(), TRUNCATED.size(), FileType::TEXT ) == FileError::NONE );
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "First run" )
+        {
+            REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            XML::Document saved;
+            REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+            CHECK( saved.root().child( "editor" ).child( "theme" ).text() == "System" );
+            return;
+        }
+        SECTION( "An unreadable document must not be replaced" )
+        {
+            constexpr std::string_view INVALID = "<editor>";
+            REQUIRE( writeFile( directory, "Editor.xml", INVALID.data(), INVALID.size(), FileType::TEXT ) == FileError::NONE );
+            CHECK_FALSE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            CHECK_FALSE( error.empty() );
+            std::string original;
+            REQUIRE( readFile( directory / "Editor.xml", FileType::TEXT, original ) == FileError::NONE );
+            CHECK( original == INVALID );
+            return;
+        }
+
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_DARK, error ) );
+        XML::Document saved;
+        REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+        const XML::Node editor = saved.root().child( "editor" );
+        CHECK( editor.child( "theme" ).text() == "Dark" );
+        CHECK( editor.child( "uiScalePercent" ).value( 0 ) == 150 );
+        CHECK( editor.child( "grid" ).attribute( "enabled_scene", false ) );
+    }
+
+    TEST_CASE( "The editor keeps a launcher theme until its own theme is changed", "[editor]" )
+    {
+        using namespace EditorTheme;
+        CHECK( ThemeToSave( DIVIDE_LIGHT, false, DIVIDE_DARK ) == DIVIDE_DARK );
+        CHECK( ThemeToSave( DIVIDE_LIGHT, true, DIVIDE_DARK ) == DIVIDE_LIGHT );
+        CHECK( ThemeToSave( SYSTEM, false, std::nullopt ) == SYSTEM );
+    }
+
+    TEST_CASE( "Repeated editor saves keep a launcher theme equal to the shared default", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-saves-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+        constexpr std::string_view SHARED = "<editor><theme>System</theme></editor>";
+        REQUIRE( writeFile( directory, "Shared.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
+        XML::Document shared{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( shared.load( directory / "Shared.xml", XML::Whitespace::TRIM ) );
+        const XML::Node defaults = shared.root().child( "editor" );
+        const ResourcePath file = directory / EditorTheme::SETTINGS_FILE_NAME;
+
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+
+        std::string error;
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_LIGHT, error ) );
+        CHECK( EditorTheme::SavedPreference( file, defaults ) == EditorTheme::DIVIDE_LIGHT );
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+
+        for ( I32 save = 0; save < 2; ++save )
+        {
+            CAPTURE( save );
+            const I32 theme = EditorTheme::ThemeToSave( EditorTheme::DIVIDE_LIGHT, false, EditorTheme::SavedPreference( file, defaults ) );
+            CHECK( theme == EditorTheme::SYSTEM );
+
+            XML::detail::SerializerContext settings;
+            settings._rootNodeName = "editor";
+            settings._defaults     = defaults;
+            const XML::Node editor = settings._document.root().ensureChild( "editor" );
+            REQUIRE( editor.valid() );
+            settings.put( "theme", std::string_view{ EditorTheme::NAMES[theme] } );
+            REQUIRE( settings.write( directory, EditorTheme::SETTINGS_FILE_NAME ) );
+        }
+
+        constexpr std::string_view UNRELATED = "<other/>";
+        REQUIRE( writeFile( directory, EditorTheme::SETTINGS_FILE_NAME, UNRELATED.data(), UNRELATED.size(), FileType::TEXT ) == FileError::NONE );
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+    }
+
     TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();
@@ -691,7 +800,7 @@ namespace Divide
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 key = 17u;
         CHECK_FALSE( routing.route(key, true, false) );
         CHECK_FALSE( routing.route(key, true, true) );
@@ -710,6 +819,107 @@ namespace Divide
         CHECK( routing.forwardedPress(key) );
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
+    }
+
+    TEST_CASE( "A modifier stays held until both of its keys are released", "[editor][input]" )
+    {
+        using Input::KeyCode;
+        const auto [left, right, defaultModifier, macOSModifier] =
+            GENERATE( table<KeyCode, KeyCode, ImGuiKey, ImGuiKey>( {
+                { KeyCode::KC_LCONTROL, KeyCode::KC_RCONTROL, ImGuiMod_Ctrl,  ImGuiMod_Super },
+                { KeyCode::KC_LSHIFT,   KeyCode::KC_RSHIFT,   ImGuiMod_Shift, ImGuiMod_Shift },
+                { KeyCode::KC_LMENU,    KeyCode::KC_RMENU,    ImGuiMod_Alt,   ImGuiMod_Alt },
+                { KeyCode::KC_LWIN,     KeyCode::KC_RWIN,     ImGuiMod_Super, ImGuiMod_Ctrl } } ) );
+        const bool leftFirst = GENERATE( true, false );
+        const bool macOSBehaviours = GENERATE( false, true );
+        const ImGuiKey modifier = macOSBehaviours ? macOSModifier : defaultModifier;
+        CAPTURE( to_U32( modifier ), leftFirst, macOSBehaviours );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+        io.ConfigMacOSXBehaviors = macOSBehaviours;
+
+        KeyRouting routing;
+        const auto held = [&]( const KeyCode key, const bool pressed )
+        {
+            AddImGuiKeyEvent( io, key, pressed, routing );
+            if ( pressed )
+            {
+                routing.markForwarded( to_U8( key ) );
+            }
+            auto consumed = routing.route( to_U8( key ), pressed, true );
+            DIVIDE_UNUSED( consumed );
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+            return ( io.KeyMods & modifier ) != 0;
+        };
+
+        CHECK( held( left, true ) );
+        CHECK( held( right, true ) );
+        CHECK( held( leftFirst ? left : right, false ) );
+        CHECK_FALSE( held( leftFirst ? right : left, false ) );
+    }
+
+    TEST_CASE( "The first click after the editor reopens counts, even if a button was held while it closed", "[editor][input]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        const bool pressSeen = GENERATE( false, true );
+        const bool macOSBehaviours = GENERATE( false, true );
+        CAPTURE( pressSeen, macOSBehaviours );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+        io.ConfigMacOSXBehaviors = macOSBehaviours;
+
+        const auto frame = []()
+        {
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+        };
+
+        io.AddMousePosEvent( 50.f, 50.f );
+        frame();
+        // On macOS, ImGui turns Ctrl + left click into a right click
+        io.AddKeyEvent( ImGuiMod_Ctrl, true );
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        io.AddKeyEvent( ImGuiKey_A, true );
+        if ( pressSeen )
+        {
+            frame();
+        }
+
+        // Closed here, and both releases are lost
+        ClearImGuiInput( io );
+        frame();
+        CHECK_FALSE( ImGui::IsAnyMouseDown() );
+        CHECK_FALSE( ImGui::IsKeyDown( ImGuiKey_A ) );
+
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        frame();
+        CHECK( ImGui::IsMouseClicked( ImGuiMouseButton_Left ) );
     }
 
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
@@ -736,7 +946,7 @@ namespace Divide
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 owned = 17u;
         constexpr U8 forwarded = 18u;
         constexpr U8 game = 19u;
@@ -772,5 +982,72 @@ namespace Divide
         // Reopened with the keyboard captured: the repeat and the release still reach the game
         CHECK_FALSE( routing.route(owned, true, true) );
         CHECK_FALSE( routing.route(owned, false, true) );
+    }
+
+    TEST_CASE( "Repeats of a key only act for the consumer that took the press", "[editor][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 typed = 17u;
+        constexpr U8 speed = 18u;
+
+        // Typed into an edit box that then loses the focus while the key is still down
+        CHECK( routing.mayAct(typed, false) );
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.mayAct(typed, true) );
+        CHECK_FALSE( routing.route(typed, true, true) );
+        CHECK_FALSE( routing.mayAct(typed, true) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+        CHECK( routing.mayAct(typed, false) );
+
+        // Taken by the editor: it goes on acting, and the repeats and the release stay out of the game
+        CHECK( routing.route(speed, true, true) );
+        CHECK( routing.mayAct(speed, true) );
+        CHECK( routing.route(speed, true, false) );
+        CHECK( routing.route(speed, false, false) );
+        CHECK_FALSE( routing.mayAct(speed, true) );
+    }
+
+    TEST_CASE( "Keys pressed or released while the editor is locked out keep their owner", "[editor][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 fly   = 17u;
+        constexpr U8 typed = 18u;
+
+        // Pressed during a selection rectangle: the repeats and the release after it are still the scene's
+        CHECK_FALSE( routing.routeWhileClosed(fly, true) );
+        CHECK_FALSE( routing.mayAct(fly, true) );
+        CHECK_FALSE( routing.route(fly, true, true) );
+        CHECK_FALSE( routing.route(fly, false, true) );
+
+        // Taken by the editor and released during the rectangle: the next press has no owner yet
+        CHECK( routing.route(typed, true, true) );
+        routing.markForwarded(typed);
+        CHECK( routing.forwardedPress(typed) );
+        CHECK( routing.routeWhileClosed(typed, false) );
+        CHECK_FALSE( routing.consumedPress(typed) );
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.forwardedPress(typed) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+    }
+
+    TEST_CASE( "A key released while its consumer is locked out does not swallow the next press", "[gui][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 typed = 17u;
+        constexpr U8 game = 18u;
+
+        // Typed into an edit box and still held when a drag selection takes the input
+        CHECK( routing.route(typed, true, true) );
+        CHECK( routing.routeWhileClosed(typed, true) );
+        CHECK( routing.routeWhileClosed(typed, false) );
+
+        // After the drag, and with the box no longer focused, the next press and its release are the game's
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+
+        // Pressed during the drag: still the game's if an edit box gains focus before the release
+        CHECK_FALSE( routing.routeWhileClosed(game, true) );
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
     }
 }

@@ -22,6 +22,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
@@ -1232,9 +1233,25 @@ namespace Divide
             const I64 unitGUID   = unit->getGUID();
             const I64 weaponGUID = weapon->getGUID();
 
+            Camera* follower = Camera::CreateCamera( "destroyed_target_test", Camera::Mode::ORBIT );
+            SCOPE_EXIT
+            {
+                DIVIDE_EXPECTED_CALL( Camera::DestroyCamera( follower ) );
+            };
+            const auto isFollowing = [follower]()
+            {
+                auto settled = follower->updateLookAt();
+                DIVIDE_UNUSED( settled );
+                Camera::Update( 16'667u );
+                return follower->updateLookAt();
+            };
+            follower->setTarget( unit->get<TransformComponent>() );
+            CHECK( isFollowing() );
+
             REQUIRE( graph.removeNode( unit ) );
             CHECK( scene._destroyed.empty() );
             REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            CHECK_FALSE( isFollowing() );
 
             CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon" } );
             CHECK( scene._destroyedWithoutComponents.empty() );

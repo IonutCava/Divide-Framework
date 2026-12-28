@@ -41,10 +41,21 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0036 · Splash reveal gate and pipeline builds behind the splash](0036-splash-reveal-gate.md)
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
+- [0046 · Fixed tick rate](0046-fixed-tick-rate.md)
+- [0047 · Per-cascade directional shadow refresh](0047-per-cascade-shadow-refresh.md)
+- [0049 · Editor and launcher appearance](0049-editor-launcher-appearance.md)
 - [0050 · Tree leaves shade with the canopy's shared normal](0050-tree-leaf-canopy-normal.md)
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
+- [0053 · Split-screen shadow cache slots](0053-split-screen-shadow-slots.md)
+- [0055 · View-attached nodes](0055-view-attached-nodes.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
+- [0058 · Game-stepped characters](0058-game-stepped-characters.md)
 - [0059 · Render thread](0059-render-thread.md)
+- [0061 · Packed network datagrams](0061-packed-network-datagrams.md)
+- [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
+- [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)
+- [0067 · Low-latency mode](0067-low-latency-mode.md)
+- [0068 · Post effects per local player](0068-post-effects-per-player.md)
 
 ## Recording a decision
 

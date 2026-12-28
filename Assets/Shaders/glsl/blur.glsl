@@ -94,13 +94,9 @@ layout(location = ATTRIB_FREE_START) in flat int _blurred;
 
 layout(location = ATTRIB_FREE_START + 1) in vec3 _blurCoords[7];
 
-#if defined(LAYERED)
+// Only the shadow map generators use this blur, and their maps are layered
 #define COORDS(X) _blurCoords[X]
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DArray texScreen;
-#else
-#define COORDS(X) _blurCoords[X].xy
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
-#endif
 
 layout(location = 0) out vec4 _outColour;
 
@@ -110,6 +106,22 @@ layout(location = 0) out vec4 _outColour;
 // The vertical pass copies the horizontal pass's unfiltered caster depths into the shadow map.
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2DArray texCasterDepth;
 layout(location = 1) out float _outCasterDepth;
+
+float unfilteredCasterDepth(in vec2 moments)
+{
+    const vec2 right = textureOffset(texScreen, COORDS(3), ivec2(1, 0)).rg;
+    const vec2 left = textureOffset(texScreen, COORDS(3), ivec2(-1, 0)).rg;
+    const vec2 up = textureOffset(texScreen, COORDS(3), ivec2(0, 1)).rg;
+    const vec2 down = textureOffset(texScreen, COORDS(3), ivec2(0, -1)).rg;
+    // The steeper side of each axis, so that a crease never passes for a partly covered texel
+    const vec4 sides = abs(vec4(right.x, up.x, left.x, down.x) - moments.x);
+    const vec2 slope = max(sides.xy, sides.zw);
+    const vec2 farthestX = right.x > left.x ? right : left;
+    const vec2 farthestY = up.x > down.x ? up : down;
+    const vec2 farthest = farthestX.x > farthestY.x ? farthestX : farthestY;
+    return CSM_STORED_CASTER_DEPTH(moments.x, moments.y - moments.x * moments.x, dot(slope, slope),
+                                   CSM_SURFACE_REACH(farthest.x, farthest.y - farthest.x * farthest.x, moments.x));
+}
 
 vec3 weightedMoments(in int tap, in vec2 centre, in float spacingSq, in float gaussian)
 {
@@ -137,7 +149,7 @@ void main(void)
 
 #if defined(CSM_MOMENT_BLUR)
     const vec2 centre = texture(texScreen, COORDS(3)).rg;
-    _outCasterDepth = verticalBlur == 0u ? centre.x
+    _outCasterDepth = verticalBlur == 0u ? (softShadows != 0u ? unfilteredCasterDepth(centre) : centre.x)
                                          : texelFetch(texCasterDepth, ivec3(ivec2(gl_FragCoord.xy), int(COORDS(3).z + 0.5f)), 0).r;
     // Later cascades sample fractions of a texel, including when refreshed individually.
     const vec2 spacing = (COORDS(4).xy - COORDS(3).xy) * vec2(textureSize(texScreen, 0).xy);
@@ -169,81 +181,36 @@ void main(void)
 
 layout(location = 0) out vec4 _colourOut;
 
-#if defined(LAYERED)
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2DArray texScreen;
-#else
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
-#endif
 
-#if defined(LAYERED)
-vec3 blurHorizontal() {
-    vec2 pass = 1.0 / size;
-    vec3 colour = vec3(0.0);
-    vec3 value;
-    int sum = 0;
-    int factor = 0;
-    for (int i = -kernelSize; i <= kernelSize; i++) {
-        value = texture(texScreen, vec3(VAR._texCoord + vec2(pass.x * i, 0.f), layer)).rgb;
-        factor = kernelSize + 1 - abs(i);
-        colour += value * factor;
-        sum += factor;
+// Weight of the tap 'offset' texels from the centre. The Gaussian reaches three standard deviations, where it has fallen to
+// about 1% of the centre weight, so the kernel ends without a visible step.
+float blurWeight(in int offset)
+{
+    if (gaussianWeights != 0u)
+    {
+        const float sigma = float(max(kernelSize, 1)) / 3.f;
+        return exp(-0.5f * float(offset * offset) / (sigma * sigma));
     }
-    return colour / sum;
+
+    return float(kernelSize + 1 - abs(offset));
 }
 
-vec3 blurVertical() {
-    vec2 pass = 1.0 / size;
-    vec3 colour = vec3(0.0);
-    vec3 value;
-    int sum = 0;
-    int factor = 0;
-    for (int i = -kernelSize; i <= kernelSize; i++) {
-        value = texture(texScreen, vec3(VAR._texCoord + vec2(0.f, pass.y * i), layer)).rgb;
-        factor = kernelSize + 1 - abs(i);
-        colour += value * factor;
-        sum += factor;
-    }
-    return colour / sum;
-}
+void main()
+{
+    const vec2 texelSize = 1.f / vec2(textureSize(texScreen, 0).xy);
+    const vec2 tapStep = verticalBlur != 0u ? vec2(0.f, texelSize.y) : vec2(texelSize.x, 0.f);
 
-#else
-vec3 blurHorizontal() {
-    vec2 pass = 1.0 / size;
-    vec3 colour = vec3(0.0);
-    vec3 value;
-    int sum = 0;
-    int factor = 0;
-    for (int i = -kernelSize; i <= kernelSize; i++) {
-        value = texture(texScreen, VAR._texCoord + vec2(pass.x * i, 0.0)).rgb;
-        factor = kernelSize + 1 - abs(i);
-        colour += value * factor;
-        sum += factor;
+    vec4 colour = vec4(0.f);
+    float weightSum = 0.f;
+    for (int offset = -kernelSize; offset <= kernelSize; ++offset)
+    {
+        const float weight = blurWeight(offset);
+        colour += texture(texScreen, VAR._texCoord + tapStep * float(offset)) * weight;
+        weightSum += weight;
     }
-    return colour / sum;
-}
 
-vec3 blurVertical() {
-    vec2 pass = 1.0 / size;
-    vec3 colour = vec3(0.0);
-    vec3 value;
-    int sum = 0;
-    int factor = 0;
-    for (int i = -kernelSize; i <= kernelSize; i++) {
-        value = texture(texScreen, VAR._texCoord + vec2(0.0, pass.y * i)).rgb;
-        factor = kernelSize + 1 - abs(i);
-        colour += value * factor;
-        sum += factor;
-    }
-    return colour / sum;
-}
-#endif
-
-void main() {
-    if (verticalBlur != 0u) {
-        _colourOut = vec4(blurVertical(), 1.0);
-    } else {
-        _colourOut = vec4(blurHorizontal(), 1.0);
-    }
+    _colourOut = colour / weightSum;
 }
 
 --Fragment.ObjectMotionBlur
