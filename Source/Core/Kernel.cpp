@@ -1576,7 +1576,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         {
             if constexpr ( Config::Build::ENABLE_EDITOR )
             {
-                _platformContext.editor().releaseIsolatedMouseButtons();
+                _platformContext.editor().onWindowFocusLost();
             }
             _projectManager->onChangeFocus( false );
             return true;

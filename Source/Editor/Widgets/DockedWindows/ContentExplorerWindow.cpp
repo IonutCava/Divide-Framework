@@ -100,6 +100,13 @@ namespace Divide {
 
             return nullptr;
         }
+
+        [[nodiscard]] bool IsLoading( const ResourceState state ) noexcept
+        {
+            return state == ResourceState::RES_CREATED ||
+                   state == ResourceState::RES_LOADING ||
+                   state == ResourceState::RES_THREAD_LOADED;
+        }
     }
 
     ContentExplorerWindow::ContentExplorerWindow(Editor& parent, const Descriptor& descriptor)
@@ -284,7 +291,7 @@ namespace Divide {
                 return;
             }
             const ResourceState state = ResourceCache::Inspect( _pendingPreviewMesh )._state;
-            if ( state == ResourceState::RES_CREATED || state == ResourceState::RES_LOADING || state == ResourceState::RES_THREAD_LOADED )
+            if ( IsLoading( state ) )
             {
                 return;
             }
@@ -629,16 +636,18 @@ namespace Divide {
                             }
                             else if ( doubleClicked )
                             {
-                                Handle<Mesh>        mesh  = getModelForPath( dir._path, file._path.string() );
-                                const ResourceState state = mesh != INVALID_HANDLE<Mesh> ? ResourceCache::Inspect( mesh )._state : ResourceState::RES_UNKNOWN;
-                                if ( state != ResourceState::RES_LOADED )
+                                Handle<Mesh> mesh = getModelForPath( dir._path, file._path.string() );
+                                // The first click may have started a load for the preview
+                                while ( mesh != INVALID_HANDLE<Mesh> && IsLoading( ResourceCache::Inspect( mesh )._state ) )
                                 {
-                                    const bool loading = state == ResourceState::RES_CREATED ||
-                                                         state == ResourceState::RES_LOADING ||
-                                                         state == ResourceState::RES_THREAD_LOADED;
+                                    PlatformContextIdleCall();
+                                    std::this_thread::yield();
+                                }
+                                if ( mesh == INVALID_HANDLE<Mesh> || ResourceCache::Inspect( mesh )._state != ResourceState::RES_LOADED )
+                                {
                                     DestroyResource( mesh );
                                     Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                                      loading ? "Mesh is still loading; try again once loaded" : "Could not spawn mesh",
+                                                                                      "Could not load mesh",
                                                                                       Time::SecondsToMilliseconds<F32>( 3 ),
                                                                                       true );
                                 }

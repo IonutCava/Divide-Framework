@@ -665,6 +665,16 @@ namespace Divide
                         ._name = "Editor::SIZE_CHANGED"
                     });
 
+                    newWindow->addEventListener(WindowEvent::LOST_FOCUS,
+                    {
+                        ._cbk = [editor = &g_windowManager->mainWindow()->context().editor()]( [[maybe_unused]] const DisplayWindow::WindowEventArgs& args )
+                        {
+                            editor->onWindowFocusLost();
+                            return true;
+                        },
+                        ._name = "Editor::LOST_FOCUS"
+                    });
+
                     viewport->PlatformHandle = (void*)newWindow;
                     viewport->PlatformUserData = IM_NEW( ImGuiViewportData )
                     {
@@ -3015,6 +3025,15 @@ namespace Divide
         return DockedWindow::HitTest( preview->descriptor().name.c_str(), globalMousePos, source );
     }
 
+    void Editor::onWindowFocusLost()
+    {
+        // A panel dragged out of the main window gets its own window, which takes the focus mid-drag
+        if ( !WindowManager::HasKeyboardFocus() )
+        {
+            releaseIsolatedMouseButtons();
+        }
+    }
+
     void Editor::releaseIsolatedMouseButtons()
     {
         if ( !_previewMouse.anyOwned() )
@@ -3034,7 +3053,19 @@ namespace Divide
 
     bool Editor::onMouseMovedInternal( Input::MouseMoveEvent& argInOut)
     {
-        if ( argInOut._wheelEvent && !_previewMouse.ownsMotion( argInOut._deviceIndex ) && onCameraWheel( argInOut ) )
+        bool previewWheel = false;
+        if ( argInOut._wheelEvent && _cameraControl.drag() == EditorCameraControl::Drag::NONE )
+        {
+            previewWheel = _previewMouse.ownsMotion( argInOut._deviceIndex );
+            if ( !previewWheel && running() && !WindowManager::IsRelativeMouseMode( _mainWindow ) )
+            {
+                float2 posGlobal{};
+                WindowManager::GetMouseState( posGlobal, true );
+                previewWheel = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !_gizmo->isUsing();
+            }
+        }
+
+        if ( argInOut._wheelEvent && !previewWheel && onCameraWheel( argInOut ) )
         {
             return true;
         }
@@ -3096,15 +3127,7 @@ namespace Divide
             const I32 HTicks = argInOut.state().Wheel.xTicks;
             const I32 VTicks = argInOut.state().Wheel.yTicks;
 
-            bool previewActive = _previewMouse.ownsMotion( argInOut._deviceIndex );
-            if ( !previewActive && running() && !WindowManager::IsRelativeMouseMode( _mainWindow ) )
-            {
-                float2 posGlobal{};
-                WindowManager::GetMouseState( posGlobal, true );
-                previewActive = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !_gizmo->isUsing();
-            }
-
-            if ( previewActive )
+            if ( previewWheel )
             {
                 ImGuiContext* ctx = _imguiContexts[to_base( ImGuiContextType::Editor )];
                 ctx->IO.AddMouseWheelEvent( to_F32( HTicks ), to_F32( VTicks ) );

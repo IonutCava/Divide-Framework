@@ -380,6 +380,7 @@ namespace Divide
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool routeIsolatedMouseButton( const Input::MouseButtonEvent& event, bool locked );
         void releaseIsolatedMouseButtons();
+        void onWindowFocusLost();
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
