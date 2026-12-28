@@ -27,8 +27,27 @@ namespace Divide::RenderSmokeTest
     enum class Backend : U8
     {
         VULKAN,
-        OPENGL
+        OPENGL,
+        /// Checks a session without pictures: the run counts simulation ticks instead of presents and takes no captures
+        NONE
     };
+
+    [[nodiscard]] constexpr const char* BackendName( const Backend backend ) noexcept
+    {
+        switch ( backend )
+        {
+            case Backend::OPENGL: return "OpenGL";
+            case Backend::NONE:   return "None";
+            case Backend::VULKAN:
+            default:              return "Vulkan";
+        }
+    }
+
+    /// What a run on this backend counts towards its target
+    [[nodiscard]] constexpr const char* ProgressUnit( const Backend backend ) noexcept
+    {
+        return backend == Backend::NONE ? "ticks" : "presents";
+    }
 
     enum class MidFrameAllocMode : U8
     {
@@ -110,6 +129,7 @@ namespace Divide::RenderSmokeTest
         std::string _cameraScript{};
         U64 _cameraStepUS{ Config::SmokeCapture::DEFAULT_CAMERA_STEP_US };
         FrameCaptureRange _frameCapture{};
+        /// Simulation ticks on the None backend
         U32 _targetPresents{ 300u };
         U32     _resetSimulationAtPresent{ 0u }; ///< 0: no reset
         Backend _backend{ Backend::VULKAN };
@@ -305,6 +325,8 @@ namespace Divide::RenderSmokeTest
         explicit Progress( U32 targetPresents, bool requireWindowCapture = false ) noexcept;
 
         void reset( U32 targetPresents, bool requireWindowCapture = false ) noexcept;
+        /// For sessions without pictures: the run is complete after targetTicks simulation ticks of a ready scene
+        void resetForTicks( U32 targetTicks ) noexcept;
         [[nodiscard]] bool consumeSimulationReset( U32 atPresent ) noexcept;
         void markSceneReady() noexcept;
         void beginFrame() noexcept;
@@ -312,6 +334,7 @@ namespace Divide::RenderSmokeTest
         /// A program the requested material view needs was still building this frame: the capture waits for a later one
         void markViewPending() noexcept;
         [[nodiscard]] bool recordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
+        [[nodiscard]] bool recordTick( bool simulationFrozen ) noexcept;
         [[nodiscard]] bool tryBeginCapture( bool requireSceneFrame = false ) noexcept;
         void finishCapture( bool successful ) noexcept;
         [[nodiscard]] bool awaitingWindowCapture() const noexcept;
@@ -319,12 +342,14 @@ namespace Divide::RenderSmokeTest
         void fail() noexcept;
 
         [[nodiscard]] U32 presentCount() const noexcept;
+        [[nodiscard]] U32 tickCount() const noexcept;
         [[nodiscard]] bool sceneReady() const noexcept;
         [[nodiscard]] bool readyToStop() const noexcept;
 
     private:
         U32 _targetPresents;
         std::atomic<U32> _presentCount{ 0u };
+        std::atomic<U32> _tickCount{ 0u };
         std::atomic_bool _sceneReady{ false };
         std::atomic_bool _sceneFrame{ false };
         std::atomic_bool _viewPending{ false };
@@ -333,6 +358,7 @@ namespace Divide::RenderSmokeTest
         std::atomic_bool _windowCaptureComplete{ false };
         std::atomic_bool _failed{ false };
         bool _requireWindowCapture;
+        bool _countTicks{ false };
         bool             _simulationResetConsumed{ false };
     };
 
@@ -553,6 +579,8 @@ namespace Divide::RenderSmokeTest
     /// A program the requested material view needs failed to build: the run fails instead of capturing the fallback
     void FailMaterialView() noexcept;
     void RecordPresent( bool mainWindow, bool successful, bool recreating ) noexcept;
+    /// Main thread, after each fixed step. Only runs on the None backend count it, and only if the simulation moved.
+    void RecordTick( bool simulationFrozen ) noexcept;
     [[nodiscard]] bool TryBeginCapture() noexcept;
     void FinishCapture( bool successful ) noexcept;
     void FinishWindowCapture( bool successful ) noexcept;
@@ -571,6 +599,8 @@ namespace Divide::RenderSmokeTest
     void FrameCaptureRelativePath( U32 present, std::span<char> buffer ) noexcept;
     void RecordFrameCapture( U32 present, U64 bytes ) noexcept;
     void RecordAppStop( bool normalStop ) noexcept;
+    /// The first lines of result.txt. progress is in the backend's own unit
+    [[nodiscard]] std::string FormatResultRecord( const Options& options, std::string_view status, U32 progress );
     void RecordUserQuit() noexcept;
     /// Whether the process may exit with code 0: after a success or a clean user stop
     [[nodiscard]] bool Complete( bool engineClean ) noexcept;

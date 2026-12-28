@@ -40,6 +40,12 @@ namespace Divide
         CHECK(material.coverageRevision() > revision);
         revision = material.coverageRevision();
 
+        material.properties().alphaCutoff( 0.25f );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
+        CHECK( material.coverageRevision() > revision );
+        revision = material.coverageRevision();
+
         material.properties().doubleSided(true);
         ret = material.update(0u);
         DIVIDE_UNUSED(ret);
@@ -219,14 +225,24 @@ namespace Divide
             return Material::AlphaTestedFromContent( source, inputs );
         }
 
-        [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const Configuration& config )
+        [[nodiscard]] static bool AlphaToCoverageTarget( const RenderStagePass pass, const bool depthFirst, const Configuration& config )
         {
-            return Material::AlphaToCoverageTarget( pass, config );
+            return Material::AlphaToCoverageTarget( pass, depthFirst, config );
         }
 
         [[nodiscard]] static bool ComputesRoughness( const RenderStagePass pass, const bool alphaTested )
         {
             return Material::ComputesRoughness( pass, alphaTested );
+        }
+
+        [[nodiscard]] static I64 TextureSortKey( const Material& material )
+        {
+            const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+            I64 shaderKey    = 0;
+            I64 textureKey   = 0;
+            bool transparent = false;
+            material.getSortKeys( pass, shaderKey, textureKey, transparent );
+            return textureKey;
         }
 
         [[nodiscard]] static bool ShadersOutdated( const Material& material )
@@ -505,6 +521,52 @@ namespace Divide
             return hasGlobalDefine( descriptor, "USE_NORMALMAP_TEXTURE" );
         };
         const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+
+        SECTION( "Alpha-tested programs cut out once, in the pass that writes their depth" )
+        {
+            material->properties().alphaTested( true );
+            material->properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+            auto updated = material->update( 0u );
+            DIVIDE_UNUSED( updated );
+            REQUIRE( material->isAlphaTested() );
+
+            const auto hasFragmentDefine = []( const ShaderProgramDescriptor& descriptor, const std::string_view name )
+            {
+                return std::ranges::any_of( descriptor._modules, [name]( const ShaderModuleDescriptor& shaderModule )
+                {
+                    return shaderModule._moduleType == ShaderType::FRAGMENT &&
+                           std::ranges::any_of( shaderModule._defines, [name]( const ModuleDefine& define ) { return define._define == name; } );
+                } );
+            };
+            const auto checkDefines = [material, &hasFragmentDefine]( const RenderStage stage, const bool depthPass )
+            {
+                CAPTURE( stage, depthPass );
+                ShaderProgramDescriptor colour = MaterialProgram( "baseVertexShaders.glsl", "material.glsl" );
+                MaterialTestAccess::ComputeShaderDefines( *material, colour, { stage, RenderPassType::MAIN_PASS } );
+                CHECK( hasFragmentDefine( colour, "ALPHA_TEST_PASS" ) );
+                CHECK( hasFragmentDefine( colour, "ALPHA_TEST_DEPTH_READY" ) == depthPass );
+                CHECK_FALSE( hasFragmentDefine( colour, "ALPHA_TEST_DEPTH_PASS" ) );
+                CHECK_FALSE( hasFragmentDefine( colour, "USE_ALPHA_DISCARD" ) );
+
+                ShaderProgramDescriptor depth = MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "PrePass" );
+                MaterialTestAccess::ComputeShaderDefines( *material, depth, { stage, RenderPassType::PRE_PASS } );
+                CHECK( hasFragmentDefine( depth, "ALPHA_TEST_DEPTH_PASS" ) == depthPass );
+                CHECK_FALSE( hasFragmentDefine( depth, "ALPHA_TEST_DEPTH_READY" ) );
+                CHECK_FALSE( hasFragmentDefine( depth, "ALPHA_TEST_PASS" ) );
+            };
+            checkDefines( RenderStage::DISPLAY, true );
+            for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
+            {
+                checkDefines( stage, false );
+            }
+
+            ShaderProgramDescriptor shadow = MaterialProgram( "baseVertexShaders.glsl", "depthPass.glsl", "Shadow.VSM" );
+            MaterialTestAccess::ComputeShaderDefines( *material, shadow, { RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) } );
+            CHECK( hasFragmentDefine( shadow, "USE_ALPHA_DISCARD" ) );
+            CHECK_FALSE( hasFragmentDefine( shadow, "ALPHA_TEST_DEPTH_PASS" ) );
+            CHECK_FALSE( hasFragmentDefine( shadow, "ALPHA_TEST_DEPTH_READY" ) );
+            return;
+        }
 
         material->addShaderDefine( ShaderType::VERTEX, "SHARE_NORMAL_MAP_SLOT" );
         ShaderProgramDescriptor sharedProgram = MaterialProgram( "customVertex.glsl", "material.glsl" );
@@ -856,6 +918,73 @@ namespace Divide
         CHECK( changed != current );
     }
 
+    TEST_CASE( "Packages on other threads pick up every material binding change", "[materials][bindings][threading]" )
+    {
+        constexpr U32 ROUND_COUNT  = 200u;
+        constexpr U32 THREAD_COUNT = 4u;
+
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const ShaderProgramDescriptor custom{};
+        const U64 liveBefore = GetResourceBindingStorageStats()._live;
+        {
+            Material material{ ResourceDescriptor<Material>{ "binding-threads-test" } };
+            std::array<const ResourceBindingSet*, THREAD_COUNT> held{};
+            std::atomic<U32> changedRounds{ 0u };
+            std::atomic<U32> arrivals{ 0u };
+            std::atomic<U32> failures{ 0u };
+            std::array<std::thread, THREAD_COUNT> threads;
+            for ( U32 i = 0u; i < THREAD_COUNT; ++i )
+            {
+                threads[i] = std::thread( [&material, &pass, &custom, &changedRounds, &arrivals, &failures, &record = held[i]]()
+                {
+                    ResourceBindingHandle package;
+                    for ( U32 round = 1u; round <= ROUND_COUNT; ++round )
+                    {
+                        // Keep refreshing while the material changes
+                        while ( changedRounds.load( std::memory_order_acquire ) < round )
+                        {
+                            failures.fetch_add( material.refreshResourceBindings( pass, custom, package ) ? 0u : 1u );
+                            std::this_thread::yield();
+                        }
+                        failures.fetch_add( material.refreshResourceBindings( pass, custom, package ) ? 0u : 1u );
+                        record = package.get();
+                        arrivals.fetch_add( 1u, std::memory_order_release );
+                    }
+                } );
+            }
+
+            U32 staleRecords = 0u;
+            SamplerDescriptor sampler{};
+            ResourceBindingHandle current;
+            for ( U32 round = 1u; round <= ROUND_COUNT; ++round )
+            {
+                // Holding on to the previous record keeps its address from being used again
+                failures.fetch_add( material.refreshResourceBindings( pass, custom, current ) ? 0u : 1u );
+                const ResourceBindingHandle previous = current;
+                sampler._lod._bias = to_F32( round );
+                failures.fetch_add( material.setSampler( TextureSlot::UNIT0, sampler ) ? 0u : 1u );
+                changedRounds.store( round, std::memory_order_release );
+                while ( arrivals.load( std::memory_order_acquire ) < round * THREAD_COUNT )
+                {
+                    std::this_thread::yield();
+                }
+                failures.fetch_add( material.refreshResourceBindings( pass, custom, current ) ? 0u : 1u );
+                staleRecords += current == previous ? 1u : 0u;
+                for ( const ResourceBindingSet* record : held )
+                {
+                    staleRecords += record != current.get() ? 1u : 0u;
+                }
+            }
+            for ( std::thread& thread : threads )
+            {
+                thread.join();
+            }
+            CHECK( failures.load() == 0u );
+            CHECK( staleRecords == 0u );
+        }
+        CHECK( GetResourceBindingStorageStats()._live == liveBefore );
+    }
+
     TEST_CASE( "Material shader changes invalidate descriptor and binding caches", "[materials][bindings][shader]" )
     {
         Material material{ ResourceDescriptor<Material>{ "shader-binding-invalidation-test" } };
@@ -1073,6 +1202,68 @@ namespace Divide
         CHECK( ResourceCache::Inspect( original )._state == ResourceState::RES_UNKNOWN );
         const std::array stale{ original };
         CHECK( CreateResourceBindings( bindings, stale ) == nullptr );
+    }
+
+    TEST_CASE( "The texture sort key of a material follows its albedo texture", "[materials][texture][resources]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory{ getTemporaryDirectory().fileSystemPath() / ("divide-sort-key-" + std::to_string( suffix )) };
+        REQUIRE( createDirectory( directory / "Editor" ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = directory;
+        SCOPE_EXIT
+        {
+            Paths::g_xmlDataLocation = previousXML;
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        Material material{ ResourceDescriptor<Material>{ "sort-key-material" } };
+        SCOPE_EXIT
+        {
+            material.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+            material.setTexture( TextureSlot::SPECULAR, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+        };
+        const auto setTexture = [&material]( const TextureSlot slot, const std::string_view name )
+        {
+            ResourceDescriptor<Texture> descriptor{ name };
+            descriptor.waitForReady( true );
+            const Handle<Texture> texture = CreateResource( descriptor );
+            REQUIRE( material.setTexture( slot, texture, {}, TextureOperation::NONE ) );
+            return Get( texture )->getGUID();
+        };
+
+        const I64 withoutTexture = Attorney::MaterialTestAccess::TextureSortKey( material );
+        const I64 first          = setTexture( TextureSlot::UNIT0, "sort-key-first" );
+        CHECK( first != withoutTexture );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == first );
+
+        const I64 otherSlot = setTexture( TextureSlot::SPECULAR, "sort-key-specular" );
+        CHECK( otherSlot != first );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == first );
+
+        const I64 second = setTexture( TextureSlot::UNIT0, "sort-key-second" );
+        CHECK( second != first );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == second );
+
+        REQUIRE( material.setTexture( TextureSlot::UNIT0, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        CHECK( Attorney::MaterialTestAccess::TextureSortKey( material ) == withoutTexture );
     }
 
     TEST_CASE( "A material can bind an array with incompatible layers and reject a stale replacement", "[materials][texture][resources]" )
@@ -1552,7 +1743,7 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Alpha-tested materials need transparency and write their own depth in the colour pass", "[materials][transparency][alpha_test]" )
+    TEST_CASE( "Alpha-tested materials need transparency and write their own depth once", "[materials][transparency][alpha_test]" )
     {
         Material material{ ResourceDescriptor<Material>{ "alpha-tested-state-test" } };
         auto ret = material.update( 0u );
@@ -1573,12 +1764,25 @@ namespace Divide
         const RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( ShadowType::CSM ) };
 
         material.clearRenderStates();
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
         {
-            const RenderStateBlock& colour = material.getOrCreateRenderStateBlock( colourPass );
-            CHECK( colour._depthWriteEnabled );
-            CHECK( colour._zFunc == ComparisonFunction::LEQUAL );
+            CAPTURE( stage );
+            // A stage with an alpha-tested depth pass shades exactly what that pass left visible
+            const bool depthFirst = material.hasAlphaTestedDepthPass( stage );
+            CHECK( depthFirst == HasAlphaTestedDepthPass( stage ) );
+            const RenderStateBlock colour = material.getOrCreateRenderStateBlock( { stage, RenderPassType::MAIN_PASS } );
+            CHECK( colour._depthWriteEnabled == !depthFirst );
+            CHECK( colour._zFunc == ( depthFirst ? ComparisonFunction::EQUAL : ComparisonFunction::LEQUAL ) );
             CHECK( colour._cullMode == CullMode::NONE );
-
+            if ( depthFirst )
+            {
+                const RenderStateBlock depth = material.getOrCreateRenderStateBlock( { stage, RenderPassType::PRE_PASS } );
+                CHECK( depth._depthWriteEnabled );
+                CHECK( depth._zFunc == ComparisonFunction::LEQUAL );
+                CHECK( depth._cullMode == colour._cullMode );
+            }
+        }
+        {
             const RenderStateBlock& shadow = material.getOrCreateRenderStateBlock( shadowPass );
             CHECK( shadow._depthWriteEnabled );
             CHECK( shadow._cullMode == CullMode::BACK );
@@ -1592,6 +1796,130 @@ namespace Divide
         const RenderStateBlock& blended = material.getOrCreateRenderStateBlock( colourPass );
         CHECK_FALSE( blended._depthWriteEnabled );
         CHECK( blended._zFunc == ComparisonFunction::EQUAL );
+    }
+
+    TEST_CASE( "Saved and edited render states keep depth-first cutouts paired", "[materials][alpha_test]" )
+    {
+        const RenderStagePass depthPass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        REQUIRE( HasAlphaTestedDepthPass( colourPass._stage ) );
+
+        const auto makeCutout = []( Material& material )
+        {
+            material.properties().alphaTested( true );
+            material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+            auto ret = material.update( 0u );
+            DIVIDE_UNUSED( ret );
+            REQUIRE( material.hasAlphaTestedDepthPass( RenderStage::DISPLAY ) );
+        };
+
+        const auto checkPaired = [depthPass, colourPass]( Material& material )
+        {
+            const RenderStateBlock colour = material.getOrCreateRenderStateBlock( colourPass );
+            CHECK( colour._zFunc == ComparisonFunction::EQUAL );
+            CHECK( colour._depthTestEnabled );
+            CHECK_FALSE( colour._depthWriteEnabled );
+
+            RenderStateBlock expectedDepth = colour;
+            expectedDepth._zFunc = ComparisonFunction::LEQUAL;
+            expectedDepth._depthWriteEnabled = true;
+            expectedDepth._stencilWriteMask = 0u;
+            CHECK( material.getOrCreateRenderStateBlock( depthPass ) == expectedDepth );
+        };
+
+        constexpr std::array<void ( * )( RenderStateBlock& ), 7> edits =
+        {
+            []( RenderStateBlock& state ) { state._zFunc = ComparisonFunction::ALWAYS; },
+            []( RenderStateBlock& state ) { state._depthWriteEnabled = !state._depthWriteEnabled; },
+            []( RenderStateBlock& state ) { state._depthTestEnabled = false; },
+            []( RenderStateBlock& state ) { state._zBias = 1.f; state._zUnits = 2.f; },
+            []( RenderStateBlock& state ) { state._cullMode = CullMode::FRONT; },
+            []( RenderStateBlock& state ) { state._fillMode = FillMode::WIREFRAME; },
+            // A stencil write by the depth pass would make the colour pass fail this test
+            []( RenderStateBlock& state )
+            {
+                state._stencilEnabled   = true;
+                state._stencilFunc      = ComparisonFunction::NEQUAL;
+                state._stencilPassOp    = StencilOperation::REPLACE;
+                state._stencilRef       = 1u;
+                state._stencilMask      = 1u;
+                state._stencilWriteMask = 1u;
+            }
+        };
+
+        for ( const RenderStagePass& editedPass : { depthPass, colourPass } )
+        {
+            for ( size_t i = 0u; i < edits.size(); ++i )
+            {
+                CAPTURE( editedPass._passType, i );
+
+                Material edited{ ResourceDescriptor<Material>{ "alpha-tested-edit-test" } };
+                makeCutout( edited );
+                checkPaired( edited );
+
+                RenderStateBlock state = edited.getOrCreateRenderStateBlock( editedPass );
+                edits[i]( state );
+                edited.setRenderStateBlock( state, editedPass._stage, editedPass._passType );
+                checkPaired( edited );
+
+                // Saved while it still had a single pass
+                Material singlePass{ ResourceDescriptor<Material>{ "alpha-tested-single-pass-test" } };
+                state = singlePass.getOrCreateRenderStateBlock( editedPass );
+                edits[i]( state );
+                singlePass.setRenderStateBlock( state, editedPass._stage, editedPass._passType );
+
+                XML::Document tree;
+                const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+                singlePass.saveToXML( savedMaterial );
+
+                Material loaded{ ResourceDescriptor<Material>{ "alpha-tested-load-test" } };
+                loaded.loadFromXML( savedMaterial );
+                CHECK( loaded.getOrCreateRenderStateBlock( editedPass ) == state );
+                makeCutout( loaded );
+                checkPaired( loaded );
+
+                // The edit is kept as it was made and applies again once the material draws in a single pass
+                CHECK( loaded.editedRenderStateFields( editedPass ) == singlePass.editedRenderStateFields( editedPass ) );
+                loaded.properties().alphaTested( false );
+                auto ret = loaded.update( 0u );
+                DIVIDE_UNUSED( ret );
+                loaded.clearRenderStates();
+                CHECK( loaded.getOrCreateRenderStateBlock( editedPass ) == state );
+            }
+        }
+
+        // The depth pass follows edits that both passes can share
+        Material biased{ ResourceDescriptor<Material>{ "alpha-tested-bias-test" } };
+        makeCutout( biased );
+        RenderStateBlock colour = biased.getOrCreateRenderStateBlock( colourPass );
+        colour._zBias = 1.f;
+        biased.setRenderStateBlock( colour, colourPass._stage, colourPass._passType );
+        CHECK( COMPARE( biased.getOrCreateRenderStateBlock( depthPass )._zBias, 1.f ) );
+
+        // A second edit keeps the first one, which pairing hides
+        Material editedTwice{ ResourceDescriptor<Material>{ "alpha-tested-second-edit-test" } };
+        makeCutout( editedTwice );
+        RenderStateBlock depth = editedTwice.getOrCreateRenderStateBlock( depthPass );
+        depth._zBias = 1.f;
+        editedTwice.setRenderStateBlock( depth, depthPass._stage, depthPass._passType );
+        depth = editedTwice.getOrCreateRenderStateBlock( depthPass );
+        REQUIRE( COMPARE( depth._zBias, 0.f ) );
+        depth._fillMode = FillMode::WIREFRAME;
+        editedTwice.setRenderStateBlock( depth, depthPass._stage, depthPass._passType );
+        checkPaired( editedTwice );
+
+        XML::Document tree;
+        const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+        editedTwice.saveToXML( savedMaterial );
+        Material loaded{ ResourceDescriptor<Material>{ "alpha-tested-second-edit-load-test" } };
+        loaded.loadFromXML( savedMaterial );
+        loaded.properties().alphaTested( false );
+        auto ret = loaded.update( 0u );
+        DIVIDE_UNUSED( ret );
+        loaded.clearRenderStates();
+        depth = loaded.getOrCreateRenderStateBlock( depthPass );
+        CHECK( COMPARE( depth._zBias, 1.f ) );
+        CHECK( depth._fillMode == FillMode::WIREFRAME );
     }
 
     TEST_CASE( "Alpha-tested material state survives XML round trips", "[materials][alpha_test]" )
@@ -1966,6 +2294,20 @@ namespace Divide
         CHECK( loaded.properties().specGloss().y == Catch::Approx( 0.7f ) );
     }
 
+    TEST_CASE( "A material's own occlusion survives an XML round trip", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "occlusion-xml-test" } };
+        material.properties().occlusion( 0.25f );
+
+        XML::Document tree;
+        const XML::Node xmlMaterial = tree.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "occlusion-xml-load-test" } };
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.properties().occlusion() == Catch::Approx( 0.25f ) );
+    }
+
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )
     {
         for ( const bool alphaTested : { false, true } )
@@ -1994,40 +2336,120 @@ namespace Divide
                 CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::SHADOW, pass }, alphaTested ) );
             }
         }
-        // The opaque display pass reads the roughness its pre-pass wrote. Alpha-tested geometry has no pre-pass.
+        // The opaque display pass reads the roughness its pre-pass wrote. The alpha-tested depth pass writes none.
         CHECK_FALSE( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
         CHECK( MaterialTestAccess::ComputesRoughness( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, true ) );
     }
 
-    TEST_CASE( "Material render states round-trip through indexed State elements", "[materials][xml]" )
+    TEST_CASE( "A render state set by hand survives shader changes while the material computes the rest", "[materials][render_state]" )
     {
+        constexpr RenderStagePass colourPass{ RenderStage::REFLECTION, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-edit-test" } };
+        const RenderStateBlock computed = material.getOrCreateRenderStateBlock( colourPass );
+        REQUIRE( computed._zFunc == ComparisonFunction::EQUAL );
+
+        RenderStateBlock edited = computed;
+        edited._fillMode = FillMode::WIREFRAME;
+        material.setRenderStateBlock( edited, colourPass._stage, colourPass._passType, colourPass._variant );
+        CHECK( material.getOrCreateRenderStateBlock( colourPass ) == edited );
+        CHECK( ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_RENDER_STATE ) ) != 0u );
+        CHECK( ( material.update( 0u ) & to_base( MaterialUpdateResult::NEW_RENDER_STATE ) ) == 0u );
+
+        // An alpha-tested material writes its own depth. The edit must not hold on to the depth state it was made with.
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+        material.properties().alphaTested( true );
+        const U32 updateResult = material.update( 0u );
+        DIVIDE_UNUSED( updateResult );
+        REQUIRE( material.isAlphaTested() );
+        REQUIRE_FALSE( material.hasAlphaTestedDepthPass( colourPass._stage ) );
+        material.clearRenderStates();
+        const RenderStateBlock& alphaTested = material.getOrCreateRenderStateBlock( colourPass );
+        CHECK( alphaTested._fillMode == FillMode::WIREFRAME );
+        CHECK( alphaTested._zFunc == ComparisonFunction::LEQUAL );
+        CHECK( alphaTested._depthWriteEnabled );
+        CHECK( material.getOrCreateRenderStateBlock( { RenderStage::SHADOW, RenderPassType::MAIN_PASS } )._fillMode == FillMode::SOLID );
+
+        // Undo sets the computed value again, which leaves nothing to keep
+        RenderStateBlock undone = alphaTested;
+        undone._fillMode = FillMode::SOLID;
+        material.setRenderStateBlock( undone, colourPass._stage, colourPass._passType, colourPass._variant );
+        XML::Document saved;
+        material.saveToXML( saved.root().appendChild( "Material" ) );
+        CHECK_FALSE( saved.root().child( "Material" ).child( "RenderStateEdits" ).valid() );
+    }
+
+    TEST_CASE( "A render state set by hand outlives a time when the material computes the same value", "[materials][render_state]" )
+    {
+        constexpr RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-same-value-test" } };
+        RenderStateBlock state = material.getOrCreateRenderStateBlock( colourPass );
+        REQUIRE( state._cullMode == CullMode::BACK );
+        state._cullMode = CullMode::NONE;
+        material.setRenderStateBlock( state, colourPass._stage, colourPass._passType, colourPass._variant );
+
+        material.properties().doubleSided( true );
+        material.clearRenderStates();
+        state = material.getOrCreateRenderStateBlock( colourPass );
+        state._fillMode = FillMode::WIREFRAME;
+        material.setRenderStateBlock( state, colourPass._stage, colourPass._passType, colourPass._variant );
+
+        material.properties().doubleSided( false );
+        material.clearRenderStates();
+        CHECK( material.getOrCreateRenderStateBlock( colourPass )._cullMode == CullMode::NONE );
+        CHECK( material.getOrCreateRenderStateBlock( colourPass )._fillMode == FillMode::WIREFRAME );
+    }
+
+    TEST_CASE( "Only render states set by hand are saved", "[materials][render_state][xml]" )
+    {
+        constexpr RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        constexpr RenderStagePass shadowPass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS };
         Material material{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
-        RenderStateBlock opaque{};
-        opaque._zBias = 1.5f;
-        RenderStateBlock masked{};
-        masked._zBias = -2.f;
-        masked._colourWrite.b[1] = U8_ZERO;
-        material.setRenderStateBlock( opaque, RenderStage::DISPLAY, RenderPassType::MAIN_PASS );
-        material.setRenderStateBlock( masked, RenderStage::SHADOW, RenderPassType::MAIN_PASS );
-        material.setRenderStateBlock( opaque, RenderStage::REFLECTION, RenderPassType::MAIN_PASS );
+        RenderStateBlock colour = material.getOrCreateRenderStateBlock( colourPass );
+        colour._zBias = 1.5f;
+        RenderStateBlock shadow = material.getOrCreateRenderStateBlock( shadowPass );
+        shadow._cullMode = CullMode::FRONT;
+        shadow._colourWrite.b[1] = U8_ZERO;
+        material.setRenderStateBlock( colour, colourPass._stage, colourPass._passType );
+        material.setRenderStateBlock( shadow, shadowPass._stage, shadowPass._passType, shadowPass._variant );
 
         XML::Document saved;
         const XML::Node savedMaterial = saved.root().appendChild( "Material" );
         material.saveToXML( savedMaterial );
+        const XML::Node firstEdit = savedMaterial.child( "RenderStateEdits" ).firstChild();
+        CHECK( firstEdit.child( "zBias" ).value( 0.f ) == 1.5f );
+        CHECK_FALSE( firstEdit.child( "zFunc" ).valid() );
 
-        vector<U32> stateIndices;
-        for ( const XML::Node state : savedMaterial.child( "RenderStates" ).children( "State" ) )
-        {
-            stateIndices.push_back( state.attribute<U32>( "index", U32_MAX ) );
-        }
-        CHECK( stateIndices == vector<U32>{ 0u, 1u } );
-
-        Material loaded{ ResourceDescriptor<Material>{ "render-state-xml-test" } };
+        Material loaded{ ResourceDescriptor<Material>{ "render-state-xml-load-test" } };
         loaded.loadFromXML( savedMaterial );
+        CHECK( loaded.getOrCreateRenderStateBlock( colourPass ) == colour );
+        CHECK( loaded.getOrCreateRenderStateBlock( shadowPass ) == shadow );
 
         XML::Document resaved;
         loaded.saveToXML( resaved.root().appendChild( "Material" ) );
         CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
+
+        // Restoring a state without edits drops the ones made since
+        XML::Document unedited;
+        const XML::Node uneditedMaterial = unedited.root().appendChild( "Material" );
+        Material{ ResourceDescriptor<Material>{ "render-state-xml-plain-test" } }.saveToXML( uneditedMaterial );
+        loaded.restoreFromXML( uneditedMaterial );
+        CHECK( loaded.getOrCreateRenderStateBlock( colourPass )._zBias == 0.f );
+    }
+
+    TEST_CASE( "States that older scenes saved for every pass do not count as set by hand", "[materials][render_state][xml]" )
+    {
+        XML::Document old;
+        REQUIRE( old.parse( "<Material><version>1</version>"
+                            "<RenderStates><State index=\"0\"><cullMode>FRONT</cullMode><zFunc>ALWAYS</zFunc></State></RenderStates>"
+                            "<RenderStateIndex><PerStagePass index=\"0\" stage=\"0\" pass=\"1\" variant=\"0\"/></RenderStateIndex>"
+                            "<RenderStateEdits><Edit stage=\"UNKNOWN\" pass=\"MAIN_PASS\" variant=\"0\"><cullMode>FRONT</cullMode></Edit>"
+                            "<Edit stage=\"DISPLAY\" pass=\"MAIN_PASS\" variant=\"0\"><cullMode>SIDEWAYS</cullMode></Edit></RenderStateEdits>"
+                            "</Material>", XML::Whitespace::KEEP, "older material" ) );
+        Material material{ ResourceDescriptor<Material>{ "render-state-older-xml-test" } };
+        const RenderStagePass colourPass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const RenderStateBlock computed = material.getOrCreateRenderStateBlock( colourPass );
+        material.loadFromXML( old.root().child( "Material" ) );
+        CHECK( material.getOrCreateRenderStateBlock( colourPass ) == computed );
     }
 
     TEST_CASE( "Alpha-to-coverage is limited to multisampled targets of alpha-tested passes", "[materials][alpha_test]" )
@@ -2037,21 +2459,25 @@ namespace Divide
         config.rendering.shadowMapping.csm.MSAASamples = 2u;
         config.rendering.shadowMapping.spot.MSAASamples = 0u;
 
-        const auto usesCoverage = [&config]( const RenderStagePass pass )
+        const auto usesCoverage = [&config]( const RenderStagePass pass, const bool depthFirst = true )
         {
-            return MaterialTestAccess::AlphaToCoverageTarget( pass, config );
+            return MaterialTestAccess::AlphaToCoverageTarget( pass, depthFirst, config );
         };
         const auto shadowPass = []( const ShadowType type )
         {
             return RenderStagePass{ RenderStage::SHADOW, RenderPassType::MAIN_PASS, 0u, static_cast<RenderStagePass::VariantType>( type ) };
         };
 
-        CHECK( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) );
-        for ( const RenderPassType pass : { RenderPassType::PRE_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
+        // The depth pass picks the samples. The colour pass tests against them and must not thin them again.
+        CHECK( usesCoverage( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
+        for ( const RenderPassType pass : { RenderPassType::MAIN_PASS, RenderPassType::OIT_PASS, RenderPassType::TRANSPARENCY_PASS } )
         {
             CAPTURE( pass );
             CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, pass } ) );
         }
+        // A material without a depth pass of its own picks them while it writes colour
+        CHECK( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
+        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::PRE_PASS }, false ) );
         for ( const RenderStage stage : { RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::NODE_PREVIEW } )
         {
             CAPTURE( stage );
@@ -2066,7 +2492,8 @@ namespace Divide
         config.rendering.MSAASamples = 0u;
         config.rendering.shadowMapping.csm.MSAASamples = 0u;
         config.rendering.shadowMapping.spot.MSAASamples = 2u;
-        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) );
+        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::PRE_PASS } ) );
+        CHECK_FALSE( usesCoverage( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS }, false ) );
         CHECK_FALSE( usesCoverage( shadowPass( ShadowType::CSM ) ) );
         CHECK( usesCoverage( shadowPass( ShadowType::SINGLE ) ) );
     }
