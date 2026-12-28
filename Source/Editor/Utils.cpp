@@ -146,6 +146,8 @@ namespace Divide
         io.ClearEventsQueue();
         io.ClearInputKeys();
         io.ClearInputMouse();
+        // macOS: a Ctrl + left click that ImGui turned into a right click waits for its release
+        io.MouseCtrlLeftAsRightClick = false;
     }
 
     ImGuiKey DivideKeyToImGuiKey( const Input::KeyCode key ) noexcept
