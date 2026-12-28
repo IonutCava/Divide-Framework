@@ -13,6 +13,10 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Graphs/Headers/SceneNode.h"
+#include "Scenes/Headers/Scene.h"
 
 #include <IconsForkAwesome.h>
 #include <imgui_internal.h>
@@ -106,6 +110,20 @@ namespace Divide {
 
     ContentExplorerWindow::~ContentExplorerWindow()
     {
+        clearMeshPreview();
+        // Wait for any in-flight preview loader task and its completion callback (including failure paths) before destroying the handle.
+        while ( _pendingPreviewLoadTasks.load( std::memory_order_acquire ) != 0u )
+        {
+            PlatformContextIdleCall();
+            std::this_thread::yield();
+        }
+        frameEnded();
+        if ( _pendingPreviewMesh != INVALID_HANDLE<Mesh> )
+        {
+            [[maybe_unused]] const bool ready = WaitForReady( Get( _pendingPreviewMesh ) );
+            DestroyResource( _pendingPreviewMesh );
+        }
+        _discardPendingMesh = false;
         DestroyResource( _fileIcon );
         DestroyResource( _soundIcon );
         DestroyResource( _shaderIcon );
@@ -161,6 +179,10 @@ namespace Divide {
         _selectedDir = nullptr;
         _dirToExpand = nullptr;
         _clickedModel = nullptr;
+        if ( _selectedMesh != nullptr )
+        {
+            clearMeshPreview();
+        }
         _currentDirectories.clear();
         _currentDirectories.resize(2);
 
@@ -231,6 +253,98 @@ namespace Divide {
         }
 
         _textureLoadQueueLocked = false;
+    }
+
+    void ContentExplorerWindow::clearMeshPreview() noexcept
+    {
+        _selectedMesh        = nullptr;
+        _clearPreviewQueued  = true;
+        _requestedPreviewDir = nullptr;
+        _discardPendingMesh  = _pendingPreviewMesh != INVALID_HANDLE<Mesh>;
+        Attorney::EditorGeneralWidget::setPreviewNode( _parent, nullptr );
+    }
+
+    void ContentExplorerWindow::frameEnded()
+    {
+        if ( _clearPreviewQueued )
+        {
+            if ( _previewMeshNode != nullptr && _previewSceneGraph != nullptr )
+            {
+                _previewSceneGraph->destroySceneGraphNode( _previewMeshNode );
+            }
+            _previewMeshNode    = nullptr;
+            _previewSceneGraph  = nullptr;
+            _clearPreviewQueued = false;
+        }
+
+        if ( _pendingPreviewMesh != INVALID_HANDLE<Mesh> )
+        {
+            if ( _pendingPreviewLoadTasks.load( std::memory_order_acquire ) != 0u )
+            {
+                return;
+            }
+            const ResourceState state = ResourceCache::Inspect( _pendingPreviewMesh )._state;
+            if ( IsLoading( state ) )
+            {
+                return;
+            }
+            if ( state != ResourceState::RES_LOADED || _discardPendingMesh )
+            {
+                if ( !_discardPendingMesh )
+                {
+                    Attorney::EditorGeneralWidget::showStatusMessage( _parent,
+                                                                      "Could not load mesh preview",
+                                                                      Time::SecondsToMilliseconds<F32>( 3 ),
+                                                                      true );
+                }
+                DestroyResource( _pendingPreviewMesh );
+                _discardPendingMesh = false;
+            }
+        }
+
+        if ( _requestedPreviewDir != nullptr )
+        {
+            _pendingPreviewMesh = LoadModel( ModelAssetName( _requestedPreviewDir->_path, _selectedMesh->_path.string() ), _pendingPreviewLoadTasks );
+            _requestedPreviewDir = nullptr;
+            if ( _pendingPreviewMesh == INVALID_HANDLE<Mesh> )
+            {
+                Attorney::EditorGeneralWidget::showStatusMessage( _parent,
+                                                                  "Could not load mesh preview",
+                                                                  Time::SecondsToMilliseconds<F32>( 3 ),
+                                                                  true );
+            }
+            return;
+        }
+        if ( _pendingPreviewMesh == INVALID_HANDLE<Mesh> )
+        {
+            return;
+        }
+
+        ProjectManager* manager = _parent.context().kernel().projectManager().get();
+        Project*        project = manager != nullptr ? manager->activeProject().get() : nullptr;
+        Scene*          scene   = project != nullptr ? project->getActiveScene() : nullptr;
+        SceneGraph*     graph   = scene != nullptr ? scene->sceneGraph().get() : nullptr;
+        if ( graph == nullptr )
+        {
+            return;
+        }
+
+        SceneGraphNodeDescriptor descriptor{};
+        descriptor._name          = Get( _pendingPreviewMesh )->resourceName().c_str();
+        descriptor._nodeHandle    = FromHandle( _pendingPreviewMesh );
+        descriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
+                                    to_base( ComponentType::BOUNDS ) |
+                                    to_base( ComponentType::RENDERING );
+        _previewSceneGraph = graph;
+        _previewMeshNode   = graph->createDetachedNode( descriptor );
+        if ( _previewMeshNode == nullptr )
+        {
+            _previewSceneGraph = nullptr;
+            DestroyResource( _pendingPreviewMesh );
+            return;
+        }
+        Attorney::EditorGeneralWidget::setPreviewNode( _parent, _previewMeshNode );
+        _pendingPreviewMesh = INVALID_HANDLE<Mesh>;
     }
 
     void ContentExplorerWindow::getDirectoryStructureForPath(const ResourcePath& directoryPath, Directory& directoryOut) const
@@ -487,47 +601,45 @@ namespace Divide {
                         const F32 aspect = w / to_F32(h);
 
                         const bool modifierPressed = imguiContext.IO.KeyShift;
-                        const ImVec4 bgColour(modifierPressed ? 1.f : 0.f, 0.f, 0.f, modifierPressed ? 1.f : 0.f);
+                        ImVec4 bgColour{ 0.f, 0.f, 0.f, 0.f };
+                        if ( modifierPressed )
+                        {
+                            bgColour = ImVec4( 1.f, 0.f, 0.f, 1.f );
+                        }
+                        else if ( _selectedMesh == &file )
+                        {
+                            bgColour = ImGui::GetStyleColorVec4( ImGuiCol_HeaderActive );
+                        }
                         const bool clicked = ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1));
                         // The first click may have been on a folder that was in this place
-                        const bool doubleClicked = clicked && _clickedModel == &file && imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u;
+                        const bool doubleClicked = clicked && _clickedModel == &file && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) &&
+                                                   imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u;
                         _clickedModel = clicked ? &file : _clickedModel;
-                        if ( doubleClicked )
+                        if ( clicked )
                         {
-                            if ( _parent.simulationState() == SimulationState::PLAYING )
+                            if ( doubleClicked && _parent.simulationState() == SimulationState::PLAYING )
                             {
-                                Attorney::EditorGeneralWidget::showStatusMessage(
-                                    _parent,
-                                    "Pause or stop the simulation to spawn meshes",
-                                    Time::SecondsToMilliseconds<F32>( 3 ),
-                                    true );
+                                Attorney::EditorGeneralWidget::showStatusMessage( _parent,
+                                                                                  "Pause or stop the simulation to spawn meshes",
+                                                                                  Time::SecondsToMilliseconds<F32>( 3 ),
+                                                                                  true );
                             }
-                            else
+                            else if ( doubleClicked )
                             {
-                                const Handle<Mesh> spawnMesh =
-                                    getModelForPath( dir._path, file._path.string() );
-                                if ( spawnMesh == INVALID_HANDLE<Mesh> )
-                                {
-                                    Attorney::EditorGeneralWidget::showStatusMessage(
-                                        _parent,
-                                        "ERROR: Couldn't load specified mesh!",
-                                        Time::SecondsToMilliseconds<F32>( 3 ),
-                                        true );
-                                }
-                                else if ( !Attorney::EditorGeneralWidget::modalModelSpawn( _parent,
-                                                                                           spawnMesh,
-                                                                                           !imguiContext.IO.KeyShift,
-                                                                                           VECTOR3_UNIT,
-                                                                                           VECTOR3_ZERO ) )
-                                {
-                                    Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't spoawn specified mesh!", Time::SecondsToMilliseconds<F32>(3), true);
-                                }
+                                Attorney::EditorGeneralWidget::requestModelSpawn( _parent, ModelAssetName( dir._path, file._path.string() ), !imguiContext.IO.KeyShift );
+                            }
+                            else if ( _selectedMesh != &file ||
+                                      ( previewMeshNode() == nullptr && _requestedPreviewDir == nullptr && _pendingPreviewMesh == INVALID_HANDLE<Mesh> ) )
+                            {
+                                clearMeshPreview();
+                                _selectedMesh        = &file;
+                                _requestedPreviewDir = &dir;
                             }
                         }
                         hasTooltip = true;
                         if (ImGui::IsItemHovered())
                         {
-                            ImGui::SetTooltip("Double-click to add to the scene\nHold [Shift] as well to add it at the camera position without asking");
+                            ImGui::SetTooltip( "Click to preview\nDouble-click to add to the scene\nHold [Shift] as well to add it at the camera position without asking" );
                         }
                     }
                     else if (isSoundFile(file._extension.c_str()))
@@ -560,6 +672,11 @@ namespace Divide {
                         {
                             openFileInEditor( dir._path, file);
                         }
+                    }
+
+                    if ( _selectedMesh != nullptr && format == GeometryFormat::COUNT && ImGui::IsItemClicked() )
+                    {
+                        clearMeshPreview();
                     }
 
                     static string pathString = "";
@@ -611,13 +728,21 @@ namespace Divide {
         return CreateResource(textureResource);
     }
 
-    Handle<Mesh> ContentExplorerWindow::getModelForPath(const ResourcePath& modelPath, const std::string_view modelName) const
+    string ContentExplorerWindow::ModelAssetName( const ResourcePath& modelPath, const std::string_view modelName )
     {
-        ResourceDescriptor<Mesh> model(modelName);
-        model.assetLocation(modelPath);
-        model.assetName( modelName );
-        model.flag(true);
+        string relativeName = ( modelPath / modelName ).getRelative( Paths::g_modelsLocation ).string();
+        std::replace( relativeName.begin(), relativeName.end(), '\\', '/' );
+        return relativeName;
+    }
 
-        return CreateResource(model);
+    Handle<Mesh> ContentExplorerWindow::LoadModel( const string& assetName, std::atomic_uint& taskCounter )
+    {
+        ResourceDescriptor<Mesh> model( assetName );
+        model.assetLocation( Paths::g_modelsLocation );
+        model.assetName( assetName.c_str() );
+        model.flag( true );
+        model.waitForReady( false );
+
+        return CreateResource( model, taskCounter );
     }
 } //namespace Divide

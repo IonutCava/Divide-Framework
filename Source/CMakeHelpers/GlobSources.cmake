@@ -326,6 +326,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/EditorCameraControl.h
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
+                           Editor/Headers/ModelSpawnQueue.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PropertyEditState.h
                            Editor/Headers/Sample.h
@@ -350,6 +351,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorAppearance.cpp
                    Editor/EditorCameraControl.cpp
+                   Editor/ModelSpawnQueue.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
                    Editor/Widgets/DockedWindow.cpp
@@ -542,6 +544,7 @@ set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
                                Networking/Headers/NetLink.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
+                               Networking/Headers/UdpLink.h
                                Networking/Headers/WireDelta.h
                                Networking/Headers/WireTypes.h
                                Networking/Headers/WireTypes.inl
@@ -555,6 +558,7 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/NetLink.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
+                       Networking/UdpLink.cpp
                        Networking/WireDelta.cpp
 )
 
@@ -909,6 +913,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
                               Rendering/RenderPass/Headers/RenderBin.h
+                              Rendering/RenderPass/Headers/PassFeatures.h
                               Rendering/RenderPass/Headers/RenderPass.h
                               Rendering/RenderPass/Headers/RenderPassCuller.h
                               Rendering/RenderPass/Headers/ViewAttachment.h
@@ -1047,6 +1052,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/AnimationTestAccess.h
                         UnitTests/Test-Engine/BitPacketTests.cpp
                         UnitTests/Test-Engine/KernelTestAccess.h
+                        UnitTests/Test-Engine/LightPoolTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
                         UnitTests/Test-Engine/AITeamTests.cpp
                         UnitTests/Test-Engine/AllocationTrackerTests.cpp
@@ -1107,6 +1113,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
                         UnitTests/Test-Engine/NetChannelTests.cpp
                         UnitTests/Test-Engine/NetLinkTests.cpp
+                        UnitTests/Test-Engine/UdpLinkTests.cpp
                         UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
