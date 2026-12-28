@@ -170,17 +170,22 @@ namespace Divide
             mask |= MOTION_BLUR_BIT;
         }
 
-        // A view may turn these on during play. Run them without effect behind the splash, so their pipelines exist by then.
+        // A view may turn these on or off during play. Run them behind the splash, so their pipelines exist by then.
         // Motion blur draws into a different target after depth of field, so both orders need a frame.
-        if ( Warmup::GetRevealGate().armed() )
+        const Warmup::RevealGate& revealGate = Warmup::GetRevealGate();
+        if ( revealGate.armed() )
         {
             mask |= MOTION_BLUR_BIT;
-            if ( GFXDevice::FrameCount() % 2u == 0u )
+            if ( RunsDepthOfFieldBehindSplash( ( mask & DEPTH_OF_FIELD_BIT ) != 0u, GFXDevice::FrameCount(), revealGate.quietFrames() ) )
             {
                 mask |= DEPTH_OF_FIELD_BIT;
             }
+            else
+            {
+                mask &= ~DEPTH_OF_FIELD_BIT;
+            }
         }
-        return mask;
+        return mask & ~_preRenderBatch.failedFilters();
     }
 
     void PostFX::apply( const PlayerIndex idx,

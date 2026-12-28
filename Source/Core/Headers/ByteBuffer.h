@@ -164,6 +164,16 @@ class ByteBuffer
     template <typename T>
     void append(const T* src, const size_t cnt);
 
+    /// True once a read asked for more than the buffer holds, until the contents are replaced. Such a read returns zero or an empty value.
+    /// If it moves the read head, every later read fails too, so one check after the last read from an untrusted source is enough.
+    [[nodiscard]] bool readFailed() const noexcept;
+    /// Whether the first failed read writes to the log. Turn it off where the contents come from another machine, which could fill the log
+    void logFailedRead(bool state) noexcept;
+    /// For readers that find a value which cannot be right: fails this and every later read
+    void failRead();
+    /// Check a stored element count with this before sizing a container by it. Fails the read if the remaining bytes cannot hold that many elements
+    [[nodiscard]] bool canReadElements(size_t count, size_t minElementSizeBytes);
+
     /// Read the byte at position 'pos' from the buffer without moving the read head
     [[nodiscard]] Byte operator[](size_t pos) const;
 
@@ -205,9 +215,19 @@ class ByteBuffer
     template <typename T>
     void append(const T& value);
 
+    [[nodiscard]] bool holdsBytes(size_t pos, size_t len) const noexcept;
+    /// Marks the read as failed and logs the first failure
+    void onReadPastEnd(size_t pos, size_t len) const;
+    /// The text at the read head without its terminator. Text without a terminator is a failed read
+    [[nodiscard]] std::string_view peekText() const;
+    template <typename StringType>
+    void readText(StringType& value);
+
    protected:
     size_t _rpos = 0u, _wpos = 0u;
     vector<Byte> _storage;
+    mutable bool _readFailed = false;
+    bool _logFailedRead = true;
 };
 
 namespace Attorney

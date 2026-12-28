@@ -128,6 +128,7 @@ namespace TypeUtil
 struct DebugView final : GUIDWrapper
 {
     using AttachmentSource = eastl::fixed_function<16, const RTAttachment*()>;
+    using Availability = eastl::fixed_function<16, bool()>;
 
     DebugView()
         : DebugView(-1)
@@ -148,10 +149,13 @@ struct DebugView final : GUIDWrapper
         _shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 0u );
     }
 
+    [[nodiscard]] bool available() const { return !_availability || _availability(); }
+
     UniformData _shaderData;
     string _name;
     // Render targets recreate their textures on resize and MSAA changes; a view with a source re-reads texture and sampler every frame.
     AttachmentSource _attachmentSource;
+    Availability _availability; ///< while false: neither listed nor drawn, but still registered
     Handle<ShaderProgram> _shader = INVALID_HANDLE<ShaderProgram>;
     Handle<Texture> _texture = INVALID_HANDLE<Texture>;
     SamplerDescriptor _sampler{};
@@ -477,6 +481,10 @@ public:  // Accessors and Mutators
 
     static void FrameInterpolationFactor(const D64 interpolation) noexcept { s_interpolationFactor = interpolation; }
     [[nodiscard]] static D64 FrameInterpolationFactor() noexcept { return s_interpolationFactor; }
+    /// False on a host without pictures: the simulation runs, but nothing is drawn. Ask this instead of comparing renderAPI().
+    /// True until a backend has started
+    [[nodiscard]] bool canRender() const noexcept { return _api == nullptr || _api->canRender(); }
+
     [[nodiscard]] static U64 FrameCount() noexcept { return s_frameCount.load(std::memory_order_relaxed); }
 
     static const DeviceInformation& GetDeviceInformation() noexcept;
@@ -517,7 +525,9 @@ public:
     [[nodiscard]] Pipeline*             newPipeline(const PipelineDescriptor& descriptor);
 
     // Render the texture using a custom viewport
-    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
+    /// isUserInterface lays an interface over the target: sRGB colours already multiplied by alpha, as rendering into a cleared,
+    /// transparent target leaves them. The result is linear, so it needs a target that stores or later converts to sRGB.
+    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut);
 
     /// The destination may be the source render target.
     void blurTarget(RenderTargetHandle& blurSource,

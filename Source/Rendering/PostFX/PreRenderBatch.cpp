@@ -31,6 +31,9 @@ namespace
     constexpr U8  GROUP_Y_THREADS = 16u;
     constexpr U32 HISTOGRAM_BIN_COUNT = 256u;
     static_assert(GROUP_X_THREADS * GROUP_Y_THREADS == HISTOGRAM_BIN_COUNT);
+
+    constexpr std::array g_edgeDetectionMethodNames{ "Depth", "Luma", "Colour" };
+    static_assert(g_edgeDetectionMethodNames.size() == to_base(PreRenderBatch::EdgeDetectionMethod::COUNT));
 };
 
 PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
@@ -361,7 +364,17 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
     _histogramBuffer = _context.newShaderBuffer(bufferDescriptor);
 
     WAIT_FOR_CONDITION(loadTasks.load() == 0);
-    DIVIDE_ASSERT(operatorsReady()); // The previous loadTasks atomic should account for all threaded loads. If not, fix it.
+    for (const OperatorBatch& batch : _operators)
+    {
+        for (const auto& op : batch)
+        {
+            if (!op->ready())
+            {
+                Console::errorfn(LOCALE_STR("ERROR_POST_FX_OPERATOR_FAILED"), PostFX::FilterName(op->operatorType()));
+                _failedFilters |= 1u << to_U32(op->operatorType());
+            }
+        }
+    }
 
     PipelineDescriptor pipelineDescriptor{};
     pipelineDescriptor._primitiveTopology = PrimitiveTopology::COMPUTE;
@@ -381,6 +394,11 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
 
     for (U8 i = 0u; i < to_U8(EdgeDetectionMethod::COUNT); ++i)
     {
+        if (ResourceCache::Inspect(_edgeDetection[i])._state != ResourceState::RES_LOADED)
+        {
+            Console::errorfn(LOCALE_STR("ERROR_POST_FX_EDGE_DETECTION_FAILED"), g_edgeDetectionMethodNames[i]);
+            continue;
+        }
         pipelineDescriptor._shaderProgramHandle = _edgeDetection[i];
         _edgeDetectionPipelines[i] = _context.newPipeline(pipelineDescriptor);
     }
@@ -429,22 +447,6 @@ Handle<Texture> PreRenderBatch::ssaoTexture(const bool enabled) const noexcept
         : _disabledSSAO;
 }
 
-bool PreRenderBatch::operatorsReady() const noexcept
-{
-    for (const OperatorBatch& batch : _operators)
-    {
-        for (const auto& op : batch)
-        {
-            if (!op->ready())
-            {
-                return false;
-            }
-        }
-    }
-
-    return true;
-}
-
 PreRenderOperator* PreRenderBatch::getOperator(const FilterType type) const
 {
     const FilterSpace fSpace = GetOperatorSpace(type);
@@ -466,10 +468,15 @@ PreRenderOperator* PreRenderBatch::getOperator(const FilterType type) const
 }
 
 
-F32 PreRenderBatch::adaptiveExposureValue() const noexcept
+bool PreRenderBatch::viewActive(const PlayerIndex idx) const noexcept
 {
-    _adaptiveExposureValueNeedsUpdate = true;
-    return _adaptiveExposureValue;
+    return _luminanceFrame[idx] != U64_MAX && GFXDevice::FrameCount() - _luminanceFrame[idx] <= 1u;
+}
+
+F32 PreRenderBatch::adaptiveExposureValue(const PlayerIndex idx) const noexcept
+{
+    _adaptiveExposureValueNeedsUpdate[idx] = true;
+    return _adaptiveExposureValue[idx];
 }
 
 void PreRenderBatch::update(const U64 deltaTimeUS) noexcept
@@ -652,9 +659,8 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
 
 
         // A view that was not drawn last frame, such as a player who just joined, has nothing to adapt from. It starts adapted.
-        const U64 frame = GFXDevice::FrameCount();
-        const bool continuous = _luminanceFrame[idx] != U64_MAX && frame - _luminanceFrame[idx] <= 1u;
-        _luminanceFrame[idx] = frame;
+        const bool continuous = viewActive( idx );
+        _luminanceFrame[idx] = GFXDevice::FrameCount();
         const F32 adaptation = continuous ? CLAMPED_01( 1.0f - std::exp( -Time::MicrosecondsToSeconds<F32>( _lastDeltaTimeUS ) * global.tau ) ) : 1.f;
 
         PushConstantsStruct& params = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
@@ -682,20 +688,19 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             });
         }
 
-        // The editor shows this value next to luminanceTex(), which is the first player's
-        if ( _adaptiveExposureValueNeedsUpdate && idx == 0u )
+        if ( _adaptiveExposureValueNeedsUpdate[idx] )
         {
-            _adaptiveExposureValueNeedsUpdate = false;
+            _adaptiveExposureValueNeedsUpdate[idx] = false;
 
             auto readTextureCmd = GFX::EnqueueCommand<GFX::ReadTextureCommand>(bufferInOut);
             readTextureCmd->_texture = _currentLuminance[idx];
             readTextureCmd->_pixelPackAlignment._alignment = 1u;
-            readTextureCmd->_callback = [&](const ImageReadbackData& data)
+            readTextureCmd->_callback = [this, idx](const ImageReadbackData& data)
             {
                 if ( !data._data.empty() )
                 {
                     const Byte* imageData = data._data.data();
-                    _adaptiveExposureValue = *reinterpret_cast<const F32*>(imageData);
+                    _adaptiveExposureValue[idx] = *reinterpret_cast<const F32*>(imageData);
                 }
             };
 
@@ -824,27 +829,9 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
     }
 
     // Now that we have an LDR target, proceed with edge detection. This LDR target is NOT GAMMA CORRECTED!
-    if ( !showWorldAO && edgeDetectionMethod() != EdgeDetectionMethod::COUNT )
+    if ( !showWorldAO )
     {
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "PostFX: edge detection";
-
-        auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
-
-        if (edgeDetectionMethod() != EdgeDetectionMethod::Depth)
-        {
-            const auto& screenAtt = getInput(false)._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
-
-            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-            Set( binding._data, screenAtt->texture(), screenAtt->_descriptor._sampler );
-
-        }
-        else
-        {
-            const auto& depthAtt = getInput(false)._rt->getAttachment(RTAttachmentType::DEPTH);
-
-            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-            Set( binding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
-        }
 
         GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
         renderPassCmd->_target = _sceneEdges._targetID;
@@ -852,17 +839,31 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         renderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { VECTOR4_ZERO, true };
         renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
-        GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = _edgeDetectionPipelines[to_base(edgeDetectionMethod())];
+        const Pipeline* pipeline = edgeDetectionMethod() == EdgeDetectionMethod::COUNT
+                                       ? nullptr
+                                       : _edgeDetectionPipelines[to_base(edgeDetectionMethod())];
+        if (pipeline != nullptr) // Without one the cleared target means no edges
+        {
+            GFX::EnqueueCommand<GFX::BindPipelineCommand>(bufferInOut)->_pipeline = pipeline;
 
-        PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        pushData.data[0]._vec[0].x = edgeDetectionThreshold();
+            const RTAttachment* inputAtt = edgeDetectionMethod() == EdgeDetectionMethod::Depth
+                                               ? screenRT()._rt->getAttachment(RTAttachmentType::DEPTH)
+                                               : getInput(false)._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
 
-        GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
+            auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>(bufferInOut);
+            DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
+            Set( binding._data, inputAtt->texture(), inputAtt->_descriptor._sampler );
+
+            PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
+            pushData.data[0]._vec[0].x = edgeDetectionThreshold();
+
+            GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();
+        }
 
         GFX::EnqueueCommand<GFX::EndRenderPassCommand>(bufferInOut);
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
     }
-    
+
     // Execute all LDR based operators
     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "PostFX: Execute LDR operators";
     for (auto& op : _operators[to_base(FilterSpace::FILTER_SPACE_LDR)])

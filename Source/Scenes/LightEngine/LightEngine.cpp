@@ -52,7 +52,7 @@ namespace
     const float3 g_bindingCheckEmission(0.25f, 0.5f, 2.f);
     constexpr F32 g_bindingCheckParallax = 0.375f;
     // A queued deletion is marked at the next frame end and leaves the graph in the following fixed
-    // step's scene update; a frame runs at most a few fixed steps (Kernel's MAX_FRAME_SKIP), so
+    // step's scene update; a frame runs at most a few fixed steps (MAX_TICKS_PER_FRAME), so
     // waiting longer than this means removal is broken
     constexpr U16 g_bindingCheckMaxWaitSteps = 16u;
 

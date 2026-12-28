@@ -86,13 +86,17 @@ namespace Assert {
 
 namespace Depth
 {
-    constexpr bool REVERSE_Z = false;
+    constexpr bool REVERSE_Z = true;
 } // namespace Depth
 
 namespace Profile
 {
     /// How many profiling timers are we allowed to use in our applications. We allocate them upfront, so a max limit is needed
     constexpr unsigned short MAX_PROFILE_TIMERS = 1 << 10;
+    /// Frames the main thread timing summaries cover
+    constexpr U32 MAIN_THREAD_HISTORY_FRAMES = 256u;
+    /// Frames whose input time is remembered until their GPU timestamps are read. Must exceed the frames that takes on every render API.
+    constexpr U32 INPUT_AGE_TRACKED_FRAMES = 8u;
 } // namespace Profile
 
 namespace Vulkan
@@ -125,6 +129,8 @@ namespace Vulkan
     constexpr U64 PIPELINE_CACHE_SAVE_QUIET_US = 2'000'000u;
     /// ...or, while pipelines keep arriving, once the oldest unsaved one has waited this long
     constexpr U64 PIPELINE_CACHE_SAVE_MAX_DELAY_US = 20'000'000u;
+    /// Extra space for pipelines that other threads add while the cache is being read. AMD drivers return nothing at all when the data does not fit
+    constexpr size_t PIPELINE_CACHE_READ_HEADROOM_BYTES = 4u * 1024u * 1024u;
     /// Copy the initial contents of new textures and buffers on a separate transfer queue when the device has one.
     /// Off keeps every upload on the graphics queue, as on devices without one (decision 0035).
     constexpr bool TRANSFER_QUEUE_UPLOADS = true;
@@ -176,6 +182,10 @@ namespace Physics
     constexpr U32 DEFAULT_CAPACITY = 4096u;
     constexpr U32 MIN_CAPACITY = 1u;
     constexpr U32 MAX_CAPACITY = 1u << 20;
+    /// Smallest scratch memory for a physics step; larger capacities raise it
+    constexpr U32 MIN_STEP_SCRATCH_MIB = 10u;
+    /// Added on top of what the configured capacities need, for joints, characters and queued body pairs
+    constexpr U32 STEP_SCRATCH_HEADROOM_MIB = 4u;
 
     /// Per-scene simulation settings (scene XML `<physics>`); the Kernel fixed tick is not affected
     constexpr U32 DEFAULT_COLLISION_STEPS_PER_SECOND = 60u;
@@ -298,6 +308,7 @@ namespace Decals
     constexpr U32 PERF_LOG_INTERVAL_PRESENTS = 15u;
     /// Decal layers a definition projects onto and a material accepts unless set otherwise. There are 8 layers.
     constexpr U8 DEFAULT_LAYER_MASK = 1u;
+    constexpr U8 VEGETATION_LAYER_MASK = 2u; // trunks and rocks, unless their material sets one
     /// Layer width and height of the colour, normal and surface arrays. Every source image is resized to its array's size.
     constexpr U16 COLOUR_ARRAY_SIZE = 1024u;
     constexpr U16 NORMAL_ARRAY_SIZE = 1024u;
@@ -318,6 +329,8 @@ namespace Navigation
     constexpr U32 PARALLEL_GEOMETRY_VERTEX_THRESHOLD = 32u * 1024u;
     /// Vertices or triangles processed per task when capturing geometry in parallel
     constexpr U32 GEOMETRY_PARTITION_SIZE = 8u * 1024u;
+    /// LZ4 HC level for baked tile cache layers. Decoding speed does not depend on it; higher levels bake slower and store less
+    constexpr I32 TILE_CACHE_LZ4HC_LEVEL = 9;
 } // namespace Navigation
 
 namespace TextureCache
@@ -325,7 +338,7 @@ namespace TextureCache
     /// Bump when cached texture data changes encoding or must be regenerated
     constexpr U32 VERSION = 5u;
     /// Part of every texture cache key. Bump when the cook of every texture changes, for example its channel layout
-    constexpr U32 PROFILE_VERSION = 2u;
+    constexpr U32 PROFILE_VERSION = 3u;
     /// Blocks encoded between two checks of CompressionSettings::_stop, so a cancelled conversion stops within a fraction of a second
     constexpr U32 ENCODE_BATCH_BLOCKS = 4096u;
 } // namespace TextureCache
@@ -363,6 +376,8 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
+    constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
 
 namespace Animation
@@ -387,6 +402,7 @@ namespace Water
     constexpr F32 REFRACTION_CLIP_MARGIN = 0.5f;
     /// Upper bound of the editor slider for the foam band, in metres of water below the surface
     constexpr F32 MAX_FOAM_WIDTH = 5.f;
+    constexpr F32 MAX_WAVE_HEIGHT_SCALE = 3.f; ///< Upper bound of the editor slider for the wave height
     /// Workgroup width and height of waterFoamEdge.glsl
     constexpr U32 FOAM_EDGE_GROUP_SIZE = 8u;
 } // namespace Water
@@ -399,6 +415,18 @@ namespace Window
     constexpr I32 MINIMIZED_EVENT_WAIT_MS = 50;
 } // namespace Window
 
+namespace Editor
+{
+    constexpr F32 GRID_AXIS_WIDTH = 2.f; ///< In pixels, on each side of the line
+    constexpr F32 GRID_MIN_AXIS_WIDTH = 0.5f;
+    constexpr F32 GRID_MAX_AXIS_WIDTH = 10.f;
+    constexpr F32 GRID_SCALE = 1.f; ///< Lines per metre
+    constexpr F32 GRID_MIN_LINE_SPACING = 0.1f;
+    constexpr F32 GRID_MAX_LINE_SPACING = 10.f;
+    constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
+    constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
+    constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+} // namespace Editor
 
 namespace Camera
 {
@@ -412,6 +440,46 @@ namespace Camera
     /// Movement always allowed between two recorded frames, in metres, so very short frames do not read as teleports.
     constexpr F32 TRAIL_TELEPORT_MIN_DISTANCE = 2.f;
 } // namespace Camera
+
+/// Speeds are in metres per second and distances in metres
+namespace EditorCamera
+{
+    /// Turn of the camera for one pixel of mouse movement
+    constexpr F32 DEGREES_PER_PIXEL = 0.17f;
+    /// Straight up and down have no heading, so the camera stops just before them
+    constexpr F32 MAX_PITCH_DEGREES = 89.f;
+    /// Turn speed of the arrow keys and gamepad sticks, in degrees per second
+    constexpr F32 KEY_TURN_SPEED = 90.f;
+    constexpr F32 VERTICAL_FOV_DEGREES = 60.f;
+    /// Direction a scene opens with
+    constexpr F32 HOME_HEADING_DEGREES = -30.f;
+    constexpr F32 HOME_PITCH_DEGREES = -30.f;
+    /// The view a scene opens with leaves out objects that reach this many times further than the middle one, such as the ground
+    constexpr F32 OVERVIEW_REACH_FACTOR = 5.f;
+    /// Objects within this distance always count
+    constexpr F32 MIN_OVERVIEW_REACH = 50.f;
+    constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
+
+    constexpr F32 DEFAULT_SPEED = 8.f;
+    constexpr F32 MIN_SPEED = 0.25f;
+    constexpr F32 MAX_SPEED = 500.f;
+    /// Speed change for one step of the wheel
+    constexpr F32 SPEED_FACTOR = 1.2f;
+    /// Speed change while Shift is held
+    constexpr F32 FAST_FACTOR = 5.f;
+    /// Time in which the camera covers most of a speed change
+    constexpr F32 SMOOTHING_SECONDS = 0.06f;
+    constexpr F32 SPEED_SHOWN_SECONDS = 1.5f;
+    /// The bounds of nodes settle in the first simulation ticks after a scene has loaded
+    constexpr F32 FRAME_SCENE_SECONDS = 0.5f;
+
+    /// Change of the distance to what the camera looks at for one step of the wheel
+    constexpr F32 ZOOM_FACTOR = 1.15f;
+    constexpr F32 MIN_PIVOT_DISTANCE = 0.5f;
+    /// Nodes smaller than this have no size of their own, such as lights and empty nodes
+    constexpr F32 MIN_FRAMED_RADIUS = 0.01f;
+    constexpr F32 DEFAULT_FRAMED_RADIUS = 3.f;
+} // namespace EditorCamera
 
 namespace AllocationTracking
 {
@@ -546,8 +614,8 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
 
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
-/// e.g. For TARGET_FRAME_RATE = 60, TICK_DIVISOR = 2 => update at 30Hz, render at 60Hz.
-constexpr U8 TICK_DIVISOR = 2u;
+/// TICK_DIVISOR = 1 ticks at the target frame rate (60Hz). See Docs/Decisions/0046-fixed-tick-rate.md.
+constexpr U8 TICK_DIVISOR = 1u;
 
 /// The minimum threshold needed for a threaded loop to use sleep. Update intervals below this threshold will not use sleep!
 constexpr U16 MIN_SLEEP_THRESHOLD_MS = 5u;
@@ -564,6 +632,11 @@ constexpr U32 MAX_POOLED_TASKS = 1 << 16;
 constexpr U32 MAX_PARALLEL_FOR_STATES = 128u;
 constexpr size_t TASK_BODY_INLINE_BYTES = 64u;
 constexpr size_t TASK_COMPLETION_INLINE_BYTES = 32u;
+
+/// How long a task pool worker sleeps without work before it wakes to reset its frame arena and check the worker limit
+constexpr U32 TASK_WORKER_IDLE_WAIT_MS = 100u;
+/// How many times a worker checks for new work before it sleeps
+constexpr I32 TASK_WORKER_SPIN_COUNT = 1000;
 
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
@@ -636,12 +709,21 @@ namespace Stencil {
     /// Bits 4-6 hold the highlight channel: 0 = none, 1-7 = channel.
     constexpr U8 HIGHLIGHT_CHANNEL_SHIFT = 4u;
     constexpr U8 HIGHLIGHT_CHANNEL_MASK = 0x70u;
-    /// Bit 7 marks samples covered by the OIT pass.
+    /// Bit 7 marks samples covered by the OIT pass, and outline samples once a highlight channel is set.
     constexpr U8 OIT_COVERAGE_BIT = 0x80u;
+
+    constexpr U8 NO_HIGHLIGHT_CHANNEL = 0u;
+    constexpr U8 TEAM_HIGHLIGHT_CHANNEL_COUNT = 5u; // channels 1-5, set by game projects
+    constexpr U8 HOVER_HIGHLIGHT_CHANNEL = 6u;
+    constexpr U8 SELECTION_HIGHLIGHT_CHANNEL = 7u;
+    constexpr U8 HIGHLIGHT_CHANNEL_COUNT = SELECTION_HIGHLIGHT_CHANNEL + 1u;
+
+    constexpr U8 HIGHLIGHT_OUTLINE_WIDTH = 2u; // pixels
 
     static_assert((GAME_BITS_MASK & HIGHLIGHT_CHANNEL_MASK) == 0u && (GAME_BITS_MASK & OIT_COVERAGE_BIT) == 0u && (HIGHLIGHT_CHANNEL_MASK & OIT_COVERAGE_BIT) == 0u);
     static_assert((GAME_BITS_MASK | HIGHLIGHT_CHANNEL_MASK | OIT_COVERAGE_BIT) == 0xFFu);
-    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == 0x07u);
+    static_assert((HIGHLIGHT_CHANNEL_MASK >> HIGHLIGHT_CHANNEL_SHIFT) == SELECTION_HIGHLIGHT_CHANNEL);
+    static_assert(TEAM_HIGHLIGHT_CHANNEL_COUNT < HOVER_HIGHLIGHT_CHANNEL);
 } // namespace Stencil
 
 namespace Lighting {
@@ -677,8 +759,8 @@ namespace Lighting {
         { ._fromDistance = 90.f, ._minExtent = 75.f,   ._drawsMarkedCasters = false },
     };
 
-    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra
-    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 32.f;
+    /// Farthest occluder distance, in metres, that directional soft shadows (VSSM) search for when sizing a penumbra. Higher occluders soften no further
+    constexpr F32 SOFT_SHADOW_SEARCH_DISTANCE_M = 8.f;
     /// Widest soft-shadow filter, in texels of a light's coarsest active cascade. Applied in metres so every cascade clamps to the same world size
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
@@ -742,6 +824,17 @@ namespace Networking {
     /// Folder and file name together, relative to the scene folder
     constexpr size_t MAX_FILE_PATH_LENGTH = 200u;
     constexpr size_t MAX_FILE_BYTES = 16u * 1024u * 1024u;
+    /// Largest packet body a peer may announce. The connection closes on a larger one, before any memory is reserved for it
+    constexpr size_t MAX_PACKET_BODY_BYTES = 64u * 1024u;
+    /// The same for a packet that carries a file the client asked for: room for the file, its names and the length prefixes
+    constexpr size_t MAX_FILE_PACKET_BODY_BYTES = MAX_FILE_BYTES + MAX_PACKET_BODY_BYTES;
+    /// Packets of one connection that may wait for the thread that handles them. The connection closes on the next one. A peer that
+    /// sends 60 packets a second reaches this after a stall of 17 seconds
+    constexpr U32 MAX_WAITING_PACKETS = 1024u;
+    /// Opcodes below this one belong to the engine
+    constexpr U16 FIRST_GAME_OPCODE = 0x1000u;
+    /// How many opcodes a game may register, counted from FIRST_GAME_OPCODE
+    constexpr size_t MAX_GAME_OPCODES = 256u;
     /// Total a client accepts over one connection, a scene's received files may take on its disk, and a server sends to one client
     /// network for as long as it runs. A client network is one IPv4 address or one IPv6 /64 prefix, which a single machine can own
     constexpr U64 MAX_SESSION_FILE_BYTES = 128u * 1024u * 1024u;
@@ -753,6 +846,8 @@ namespace Networking {
     constexpr size_t MAX_OPEN_FILE_REQUESTS = 64u;
     /// A server refuses further connections until one closes
     constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
+    /// How long a peer may take to finish a graceful disconnect before its connection is closed anyway
+    constexpr U32 GRACEFUL_CLOSE_TIMEOUT_MS = 10'000u;
 } // namespace Networking
 
 namespace Scripting {
@@ -772,8 +867,19 @@ namespace Audio {
 } // namespace Audio
 
 namespace DayNight {
+    constexpr F32 AMBIENT_FADE_START_DEGREES = 10.f; ///< Below this altitude of the sun the flat ambient light fades
+
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
+    /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
+    /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
+    constexpr F32 SUN_STEP_DEGREES = 0.02f;
+
+    constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
+    constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below
+    constexpr F32 SKY_LIGHT_LOW_SUN_MIN_DEGREES = -12.f;
+    constexpr F32 SKY_LIGHT_LOW_SUN_MAX_DEGREES = 10.f;
 
     /// Sun calendar date used when a scene's `<dayNight><timeOfDay>` omits day or month: 21 June, the northern summer solstice
     constexpr U8 DEFAULT_SUN_DAY = 21u;

@@ -58,7 +58,6 @@ namespace Divide
         const RenderTarget* rt = _parent.getNodePreviewTarget()._rt;
         const Handle<Texture> gameView = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
 
-        Attorney::EditorSceneViewWindow::editorEnableGizmo( _parent, true );
         drawInternal( gameView );
 
         if ( !_parent.nodePreviewHasNode() )
@@ -106,7 +105,7 @@ namespace Divide
 
         if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
         {
-            ImGui::SetTooltip( tooltip );
+            ImGui::SetTooltip( "%s", tooltip );
         }
 
         return ret;
@@ -116,8 +115,9 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
 
-        // Stays empty unless the image is added this frame, so nothing is drawn around last frame's bounds
+        // Stays empty unless the image is added this frame, so nothing is drawn or clicked around last frame's bounds
         _imageMin = _imageMax = ImVec2( 0.f, 0.f );
+        _sceneRect[0] = _sceneRect[1] = Rect<I32>( 0, 0, 0, 0 );
 
         static IMGUICallbackData defaultData{ ._flip = false };
         static IMGUICallbackData previewData{ ._flip = false, ._opaquePreview = true };
