@@ -43,7 +43,6 @@ FWD_DECLARE_MANAGED_CLASS(AudioDescriptor);
 
 enum class MusicType : U8 {
     TYPE_BACKGROUND = 0,
-    TYPE_COMBAT,
     COUNT
 };
 
@@ -93,6 +92,10 @@ namespace XML
 /// Fields the XML lacks keep the values in defaults.
 [[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );
 void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
+
+/// Reads a scene's `<savedState enabled="..." />`, see SceneState::saveLoadDisabled. A scene without it saves its state
+[[nodiscard]] bool LoadSavedStateEnabled( const XML::Node& sceneTree );
+void SaveSavedStateEnabled( const XML::Node& sceneTree, bool enabled );
 
 class Scene;
 class LightPool;
@@ -158,8 +161,6 @@ enum class MoveDirection : I8
     NEGATIVE = -1,
     POSITIVE = 1
 };
-
-constexpr F32 DEFAULT_PLAYER_HEIGHT = 1.82f;
 
 struct MoveDirectionRequest
 {
@@ -234,8 +235,6 @@ struct SceneStatePerPlayer {
     MovementStack _zoom;
 
     POINTER_RW(Camera, overrideCamera, nullptr);
-
-    const F32 _headHeight = DEFAULT_PLAYER_HEIGHT;
 };
 
 using WaterBodyDataContainer = std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT>;
@@ -269,7 +268,7 @@ class SceneState : public SceneComponent {
     [[nodiscard]] inline const WaterBodyDataContainer& waterBodies() const noexcept { return _waterBodies; }
 
     PROPERTY_RW(U8, playerPass, 0u);
-    PROPERTY_RW(bool, saveLoadDisabled, false);
+    PROPERTY_RW(bool, saveLoadDisabled, false); // the scene starts from its files; an older saved state is left alone
     PROPERTY_RW(F32, windSpeed, 1.0f);
     PROPERTY_RW(F32, windDirX, 0.1f);
     PROPERTY_RW(F32, windDirZ, 0.7f);
