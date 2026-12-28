@@ -376,6 +376,7 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
@@ -393,6 +394,12 @@ namespace Animation
     /// Maximum number of keys per generated greybox channel
     constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
 } // namespace Animation
+
+namespace Blur
+{
+    /// GFXDevice::blurTarget reaches at most this many texels to each side of a pixel, whatever the content asks for
+    constexpr I32 MAX_KERNEL_SIZE = 32;
+} // namespace Blur
 
 namespace Water
 {
@@ -891,6 +898,12 @@ namespace DayNight {
     constexpr U8 DEFAULT_SUN_MONTH = 6u;
     /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
     constexpr I32 SUN_YEAR = 2025;
+
+    /// Default scene weather: cloud coverage sweeps between these bounds, 0.1 to 0.9 in about 80 s. Scenes override it in
+    /// `<dayNight><clouds>`
+    constexpr F32 CLOUD_DRIFT_COVERAGE_PER_SECOND = 0.01f;
+    constexpr F32 CLOUD_DRIFT_MIN_COVERAGE = 0.1f;
+    constexpr F32 CLOUD_DRIFT_MAX_COVERAGE = 0.9f;
 } // namespace DayNight
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!

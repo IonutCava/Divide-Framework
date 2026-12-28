@@ -51,11 +51,20 @@ namespace Divide
         };
 
     public:
+        enum class Command : U8 {
+            NONE = 0,
+            NEW_SCENE,
+            SAVE_SCENE,
+            SAVE_SCENE_AS
+        };
+
         explicit MenuBar(PlatformContext& context, bool mainMenu);
         ~MenuBar();
         void draw(bool readOnly, bool optionsOpen);
         void updateTitleDragArea() const;
         [[nodiscard]] static ImVec4 FrameTimingColour( F32 elapsedMS, I16 frameRateLimit );
+
+        PROPERTY_RW( Command, queuedCommand, Command::NONE ); ///< Runs with the next draw, for keyboard shortcuts
 
     protected:
         void drawFileMenu(bool modifierPressed);
@@ -76,6 +85,7 @@ namespace Divide
         void drawAboutDialog();
         void spawnDebugObject(DebugObject object, bool modifierPressed) const;
 
+        void run( Command command );
         void saveAndDrawModalPopup( const SceneEntry* copy = nullptr );
 
     protected:
