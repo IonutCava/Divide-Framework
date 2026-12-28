@@ -542,6 +542,7 @@ set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
                                Networking/Headers/NetLink.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
+                               Networking/Headers/UdpLink.h
                                Networking/Headers/WireDelta.h
                                Networking/Headers/WireTypes.h
                                Networking/Headers/WireTypes.inl
@@ -555,6 +556,7 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/NetLink.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
+                       Networking/UdpLink.cpp
                        Networking/WireDelta.cpp
 )
 
@@ -1107,6 +1109,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
                         UnitTests/Test-Engine/NetChannelTests.cpp
                         UnitTests/Test-Engine/NetLinkTests.cpp
+                        UnitTests/Test-Engine/UdpLinkTests.cpp
                         UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
