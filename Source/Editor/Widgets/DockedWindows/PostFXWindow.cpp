@@ -471,6 +471,28 @@ namespace
             auto& params = context().config().rendering.postFX.dof;
            
             bool dirty = false;
+            I32 blurType = to_I32( TypeUtil::StringToDepthOfFieldBlurType( params.blurType ) );
+            if ( Util::Combo( "Blur Type", &blurType, Names::depthOfFieldBlurType, to_I32( DepthOfFieldBlurType::COUNT ) ) )
+            {
+                params.blurType = Names::depthOfFieldBlurType[blurType];
+                dirty = true;
+            }
+            const bool isBokeh = blurType == to_I32( DepthOfFieldBlurType::BOKEH );
+            if ( isBokeh )
+            {
+                dirty = Util::SliderFloat( "Highlights", &params.highlights, 0.f, 1.f ) || dirty;
+                dirty = Util::SliderFloat( "Disc Rim", &params.discRim, 0.f, 1.f ) || dirty;
+                dirty = Util::SliderFloat( "Cat Eye", &params.catEye, 0.f, 1.f ) || dirty;
+
+                const bool isRound = params.blades < DepthOfFieldBlur::MIN_BLADES;
+                I32 blades = isRound ? DepthOfFieldBlur::MIN_BLADES - 1 : params.blades;
+                if ( Util::SliderInt( "Aperture Blades", &blades, DepthOfFieldBlur::MIN_BLADES - 1, DepthOfFieldBlur::MAX_BLADES, isRound ? "Round" : "%d" ) )
+                {
+                    params.blades = blades < DepthOfFieldBlur::MIN_BLADES ? U8{ 0u } : to_U8( blades );
+                    dirty = true;
+                }
+            }
+
             F32& focalLength = params.focalLength;
             if (Util::SliderFloat("Focal Length (mm)", &focalLength, 0.0f, 100.0f))
             {
@@ -547,6 +569,10 @@ namespace
             {
                 ImGui::EndDisabled();
             }
+            if ( isBokeh )
+            {
+                ImGui::BeginDisabled();
+            }
             bool& vignetting = params.vignetting;
             if (ImGui::Checkbox("Use optical lens vignetting", &vignetting))
             {
@@ -567,6 +593,10 @@ namespace
                 dirty = true;
             }
             if (!vignetting)
+            {
+                ImGui::EndDisabled();
+            }
+            if ( isBokeh )
             {
                 ImGui::EndDisabled();
             }

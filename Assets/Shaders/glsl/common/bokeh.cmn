@@ -1,0 +1,25 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _BOKEH_CMN_
+#define _BOKEH_CMN_
+
+#define BOKEH_SHARP_PIXELS 0.5f
+
+float BokehFocusDepth(in sampler2D linearDepth)
+{
+    return autoFocus ? textureLod(linearDepth, autoFocusPoint, 0.f).r : focalDepth;
+}
+
+//Blur radius in screen pixels
+float BokehRadius(in float depth, in float focusDepth)
+{
+    const float offset = depth - focusDepth;
+    if (lensBlur > 0.f)
+    {
+        return min(lensBlur / max(focusDepth, 0.01f) * abs(offset) / max(depth, 0.01f), farRadius);
+    }
+    return offset > 0.f ? Saturate(( offset - farStart ) / farRange ) * farRadius
+                        : Saturate((-offset - nearStart) / nearRange) * nearRadius;
+}
+
+#endif //_BOKEH_CMN_

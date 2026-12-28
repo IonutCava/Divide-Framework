@@ -223,12 +223,17 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 focalDepth = 10.0f;
                 F32 focalLength = 12.0f;
                 string fStop = "f/1.4";
+                string blurType = "STANDARD";
                 F32 ndofstart = 1.0f;
                 F32 ndofdist = 2.0f;
                 F32 fdofstart = 1.0f;
                 F32 fdofdist = 3.0f;
                 F32 vignout = 1.3f;
                 F32 vignin = 0.0f;
+                F32 highlights = 0.5f;
+                F32 discRim = 0.f;
+                F32 catEye = 0.f;
+                U8 blades = 0u;
                 bool autoFocus = true;
                 bool vignetting = false;
                 bool debugFocus = false;

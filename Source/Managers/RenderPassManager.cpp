@@ -357,7 +357,7 @@ void RenderPassManager::render(const RenderParams& params)
 
             CameraViewEffects cameraEffects{ ._isUnderwater = playerState.cameraUnderwater() };
             float2 lens{};
-            if ( CameraAnimator::GetDepthOfField( *cam, lens ) )
+            if ( CameraAnimator::GetDepthOfField( *cam, lens, cameraEffects._blur ) )
             {
                 cameraEffects._lens = lens;
             }

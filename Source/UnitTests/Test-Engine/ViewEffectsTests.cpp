@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
+#include "Rendering/PostFX/CustomOperators/Headers/BokehBlur.h"
 #include "Rendering/PostFX/Headers/ViewEffects.h"
 #include "Scenes/Headers/SceneState.h"
 
@@ -109,6 +110,52 @@ namespace Divide
         REQUIRE( ended._focus.has_value() );
         CHECK( ended._focus->_focalDepth == 40.f );
         CHECK( ended._depthOfField == 0.5f );
+    }
+
+    TEST_CASE( "The look of a blur comes from whoever sets the focus", "[post-fx][view-effects][bokeh]" )
+    {
+        constexpr DepthOfFieldBlur round{ ._type = DepthOfFieldBlurType::BOKEH };
+        constexpr DepthOfFieldBlur bladed{ ._blades = 6u, ._type = DepthOfFieldBlurType::BOKEH };
+
+        ViewEffects view{};
+        view._depthOfField = ViewDepthOfField{ ._blur = bladed };
+        CHECK( ResolveViewEffects( {}, {}, view )._blur == bladed );
+        CHECK( ResolveViewEffects( {}, { ._lens = float2{ 5.f, 2.8f }, ._blur = round }, view )._blur == round );
+
+        // Unset leaves the choice to the shared settings
+        CHECK_FALSE( ResolveViewEffects( {}, { ._lens = float2{ 5.f, 2.8f } }, view )._blur.has_value() );
+        CHECK_FALSE( ResolveViewEffects( { ._depthOfField = true }, {}, {} )._blur.has_value() );
+    }
+
+    TEST_CASE( "Blur types keep their names and unknown names are standard", "[post-fx][bokeh]" )
+    {
+        for ( U8 i = 0u; i < to_base( DepthOfFieldBlurType::COUNT ); ++i )
+        {
+            const auto type = static_cast<DepthOfFieldBlurType>( i );
+            CHECK( TypeUtil::StringToDepthOfFieldBlurType( TypeUtil::DepthOfFieldBlurTypeToString( type ) ) == type );
+        }
+        CHECK( TypeUtil::StringToDepthOfFieldBlurType( "" ) == DepthOfFieldBlurType::STANDARD );
+        CHECK( TypeUtil::StringToDepthOfFieldBlurType( "ROUND" ) == DepthOfFieldBlurType::STANDARD );
+    }
+
+    TEST_CASE( "A bokeh disc covers a bounded number of texels at every resolution", "[post-fx][bokeh]" )
+    {
+        CHECK( BokehTexelSize( 0.f ) == 2u );
+        for ( const F32 viewHeight : { 360.f, 720.f, 1080.f, 1440.f, 2160.f, 4320.f } )
+        {
+            CAPTURE( viewHeight );
+            const F32 radius = ViewDepthOfField::MAX_RADIUS * viewHeight;
+            CHECK( radius / BokehTexelSize( radius ) <= 8.f );
+        }
+    }
+
+    TEST_CASE( "Bokeh follows the lens equation", "[post-fx][bokeh]" )
+    {
+        // 50 mm at f/2, focused at 5 m: a far point covers 50 * 50 / (2 * 5000) = 0.25 mm of a 24 mm high image
+        CHECK( LensBlur( 50.f, 2.f ) / 5.f == Catch::Approx( 0.25f * 0.5f / 24.f ) );
+        CHECK( LensBlur( 50.f, 4.f ) == Catch::Approx( LensBlur( 50.f, 2.f ) * 0.5f ) );
+        CHECK( FocalLengthMM( Angle::DEGREES_F{ 90.f } ) == Catch::Approx( 12.f ) );
+        CHECK( FocalLengthMM( Angle::DEGREES_F{ 20.f } ) > FocalLengthMM( Angle::DEGREES_F{ 60.f } ) );
     }
 
     TEST_CASE( "A window fade covers a view's own fade", "[post-fx][view-effects]" )

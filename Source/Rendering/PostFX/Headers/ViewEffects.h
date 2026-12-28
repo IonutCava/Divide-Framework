@@ -4,6 +4,8 @@
 #ifndef DVD_VIEW_EFFECTS_H_
 #define DVD_VIEW_EFFECTS_H_
 
+#include "DepthOfFieldBlur.h"
+
 namespace Divide
 {
     /// Depth of field by distance, in metres. Blur starts `_nearStart` in front of and `_farStart` behind the focal plane and is
@@ -12,6 +14,7 @@ namespace Divide
     /// as closer.
     struct ViewDepthOfField
     {
+        DepthOfFieldBlur _blur;
         F32 _strength   = 1.f;
         F32 _focalDepth = 10.f;
         F32 _nearStart  = 1.f;
@@ -86,6 +89,7 @@ namespace Divide
     {
         /// Focal depth (x, metres) and aperture (y, f-number) of a playing camera track
         std::optional<float2> _lens;
+        std::optional<DepthOfFieldBlur> _blur; ///< The look of `_lens`. Unset keeps the shared look.
         bool _isUnderwater = false;
     };
 
@@ -96,6 +100,7 @@ namespace Divide
         std::optional<ViewDepthOfField> _focus;
         /// Set when a camera track drives the lens. Never set together with `_focus`.
         std::optional<float2> _lens;
+        std::optional<DepthOfFieldBlur> _blur; ///< Unset uses the shared look
         /// The shared vignette is black
         FColour3 _vignetteColour = VECTOR3_ZERO;
         F32 _depthOfField = 0.f;
