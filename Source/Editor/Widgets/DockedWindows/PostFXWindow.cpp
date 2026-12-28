@@ -178,10 +178,9 @@ namespace
             }
             {
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
-                // Ctrl+click text entry accepts "nan". No clamp: the shader uses any density above epsilon,
-                // and AlwaysClamp's 0.0001 minimum would raise a typed 0, which turns height fog off.
-                if ( Util::SliderFloat( "Fog Density", &fogDensity, 0.0001f, 0.25f, "%.6f" )
-                     && std::isfinite( fogDensity ) )
+                // No clamp: the shader uses any density above epsilon, and AlwaysClamp's 0.0001 minimum
+                // would raise a typed 0, which turns height fog off.
+                if ( Util::SliderFloat( "Fog Density", &fogDensity, 0.0001f, 0.25f, "%.6f" ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourAndDensity.a = fogDensity;
@@ -193,14 +192,12 @@ namespace
                 constexpr ImGuiSliderFlags SCATTER_FLAGS = ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp;
 
                 F32 fogScatter = activeSceneState->renderState().fogDetails()._colourSunScatter.a;
-                // Ctrl+click text entry accepts "nan", which AlwaysClamp passes through unchanged.
                 if ( Util::SliderFloat( "Fog Scatter",    //label
                                         &fogScatter,      //value
                                         0.f,              //min
                                         1.f,              //max
                                         "%.6f",           //format
-                                        SCATTER_FLAGS )   //flags
-                     && std::isfinite( fogScatter ) )
+                                        SCATTER_FLAGS ) ) //flags
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourSunScatter.a = fogScatter;
@@ -488,8 +485,7 @@ namespace
                                             0.f,                           //min
                                             1.f,                           //max
                                             "%.3f",                        //format
-                                            ImGuiSliderFlags_AlwaysClamp ) //flags
-                         && std::isfinite( value ) )
+                                            ImGuiSliderFlags_AlwaysClamp ) ) //flags
                     {
                         share = value;
                         dirty = true;

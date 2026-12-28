@@ -235,6 +235,8 @@ namespace Util {
                       const void* max,
                       const char* format = nullptr,
                       ImGuiSliderFlags flags = 0);
+    bool ColorEdit3(const char* label, FColour3& colour, ImGuiColorEditFlags flags = ImGuiColorEditFlags_DefaultOptions_);
+    bool ColorEdit4(const char* label, FColour4& colour, ImGuiColorEditFlags flags = ImGuiColorEditFlags_DefaultOptions_);
     bool SliderFloat(const char* label,
                      F32* value,
                      F32 min,
