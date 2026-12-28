@@ -376,6 +376,7 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
@@ -440,6 +441,46 @@ namespace Camera
     /// Movement always allowed between two recorded frames, in metres, so very short frames do not read as teleports.
     constexpr F32 TRAIL_TELEPORT_MIN_DISTANCE = 2.f;
 } // namespace Camera
+
+/// Speeds are in metres per second and distances in metres
+namespace EditorCamera
+{
+    /// Turn of the camera for one pixel of mouse movement
+    constexpr F32 DEGREES_PER_PIXEL = 0.17f;
+    /// Straight up and down have no heading, so the camera stops just before them
+    constexpr F32 MAX_PITCH_DEGREES = 89.f;
+    /// Turn speed of the arrow keys and gamepad sticks, in degrees per second
+    constexpr F32 KEY_TURN_SPEED = 90.f;
+    constexpr F32 VERTICAL_FOV_DEGREES = 60.f;
+    /// Direction a scene opens with
+    constexpr F32 HOME_HEADING_DEGREES = -30.f;
+    constexpr F32 HOME_PITCH_DEGREES = -30.f;
+    /// The view a scene opens with leaves out objects that reach this many times further than the middle one, such as the ground
+    constexpr F32 OVERVIEW_REACH_FACTOR = 5.f;
+    /// Objects within this distance always count
+    constexpr F32 MIN_OVERVIEW_REACH = 50.f;
+    constexpr F32 MAX_OVERVIEW_RADIUS = 250.f;
+
+    constexpr F32 DEFAULT_SPEED = 8.f;
+    constexpr F32 MIN_SPEED = 0.25f;
+    constexpr F32 MAX_SPEED = 500.f;
+    /// Speed change for one step of the wheel
+    constexpr F32 SPEED_FACTOR = 1.2f;
+    /// Speed change while Shift is held
+    constexpr F32 FAST_FACTOR = 5.f;
+    /// Time in which the camera covers most of a speed change
+    constexpr F32 SMOOTHING_SECONDS = 0.06f;
+    constexpr F32 SPEED_SHOWN_SECONDS = 1.5f;
+    /// The bounds of nodes settle in the first simulation ticks after a scene has loaded
+    constexpr F32 FRAME_SCENE_SECONDS = 0.5f;
+
+    /// Change of the distance to what the camera looks at for one step of the wheel
+    constexpr F32 ZOOM_FACTOR = 1.15f;
+    constexpr F32 MIN_PIVOT_DISTANCE = 0.5f;
+    /// Nodes smaller than this have no size of their own, such as lights and empty nodes
+    constexpr F32 MIN_FRAMED_RADIUS = 0.01f;
+    constexpr F32 DEFAULT_FRAMED_RADIUS = 3.f;
+} // namespace EditorCamera
 
 namespace AllocationTracking
 {
@@ -578,8 +619,8 @@ constexpr U8 LOW_LATENCY_FRAMES_IN_FLIGHT = 2u;
 static_assert( LOW_LATENCY_FRAMES_IN_FLIGHT > 0u && LOW_LATENCY_FRAMES_IN_FLIGHT < MAX_FRAMES_IN_FLIGHT );
 
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
-/// e.g. For TARGET_FRAME_RATE = 60, TICK_DIVISOR = 2 => update at 30Hz, render at 60Hz.
-constexpr U8 TICK_DIVISOR = 2u;
+/// TICK_DIVISOR = 1 ticks at the target frame rate (60Hz). See Docs/Decisions/0046-fixed-tick-rate.md.
+constexpr U8 TICK_DIVISOR = 1u;
 
 /// The minimum threshold needed for a threaded loop to use sleep. Update intervals below this threshold will not use sleep!
 constexpr U16 MIN_SLEEP_THRESHOLD_MS = 5u;
@@ -835,6 +876,10 @@ namespace DayNight {
 
     /// Spread the horizon fade over several updates of the scene clock, even at the equator.
     constexpr F32 SUN_FADE_END_DEGREES = 2.f;
+
+    /// The day/night cycle moves the sun in steps of this size, about a 25th of the sun's disc: too small to see, but large enough
+    /// that a scene at real-time speed redraws its cached shadows only every 5 seconds
+    constexpr F32 SUN_STEP_DEGREES = 0.02f;
 
     constexpr F32 SKY_LIGHT_SUN_STEP_DEGREES = 3.f;       ///< Sun movement between two sky light captures
     constexpr F32 SKY_LIGHT_LOW_SUN_STEP_DEGREES = 0.5f;  ///< The same, between the two altitudes below
