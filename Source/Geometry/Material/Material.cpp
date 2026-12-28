@@ -2681,7 +2681,10 @@ namespace Divide
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    // Saved entries load as 2D arrays, so they cannot replace a cube or volume that code has set
+                    if ( crtTex != INVALID_HANDLE<Texture> &&
+                         ( Get(crtTex)->descriptor()._texType != TextureType::TEXTURE_2D_ARRAY ||
+                           (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) ) )
                     {
                         continue;
                     }
