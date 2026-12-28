@@ -851,7 +851,7 @@ namespace Divide
         {
             auto& directional = *static_cast<DirectionalLightComponent*>( light );
             directionalSettingsChanged = directional._shadowDirectionalSettings.update(
-                directional.csmNearClipOffset(), directional.csmUseSceneAABBFit() );
+                directional.csmNearClipOffset(), directional.csmUseSceneAABBFit(), directional.shadowSourceAngle() > 0.f );
         }
         if ( rangeChanged || directionalSettingsChanged )
         {

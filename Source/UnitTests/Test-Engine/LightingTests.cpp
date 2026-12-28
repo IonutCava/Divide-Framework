@@ -3157,15 +3157,18 @@ namespace Divide
     {
         ShadowDirectionalSettingsState<4u> state;
         std::array<bool, 4> sceneFit{ true, true, true, true };
-        CHECK(state.update(0.f, sceneFit));
-        CHECK_FALSE(state.update(0.f, sceneFit));
-        CHECK(state.update(5.f, sceneFit));
-        CHECK_FALSE(state.update(5.f, sceneFit));
+        CHECK(state.update(0.f, sceneFit, true));
+        CHECK_FALSE(state.update(0.f, sceneFit, true));
+        CHECK(state.update(5.f, sceneFit, true));
+        CHECK_FALSE(state.update(5.f, sceneFit, true));
         sceneFit[2] = false;
-        CHECK(state.update(5.f, sceneFit));
-        CHECK_FALSE(state.update(5.f, sceneFit));
+        CHECK(state.update(5.f, sceneFit, true));
+        CHECK_FALSE(state.update(5.f, sceneFit, true));
         sceneFit[2] = true;
-        CHECK(state.update(5.f, sceneFit));
+        CHECK(state.update(5.f, sceneFit, true));
+        CHECK(state.update(5.f, sceneFit, false));
+        CHECK_FALSE(state.update(5.f, sceneFit, false));
+        CHECK(state.update(5.f, sceneFit, true));
     }
 
     TEST_CASE("Spotlight angles remain ordered through edits and loading", "[lighting][spotlights]")
