@@ -1839,6 +1839,13 @@ namespace Divide
             }
         });
 
+        // A node without its file is left out of the scene. Skies with the same name share their settings, so use a name that no other node has
+        if ( sceneGraph()->getNodesByType( SceneNodeType::TYPE_SKY ).empty() )
+        {
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_NO_SKY" ), resourceName().c_str() );
+            addSky( rootNode, {}, Util::StringFormat<Str<64>>( "Sky_{:016x}", _ID( resourceName().c_str() ) ) )->changeUsageContext( NodeUsageContext::NODE_STATIC );
+        }
+
         // A loader thread runs queued tasks while it waits. The main thread services task completion callbacks instead.
         TaskPool& assetLoaderPool = _context.taskPool( TaskPoolType::ASSET_LOADER );
         while ( _loadingTasks.load() != 0u )
@@ -2080,6 +2087,7 @@ namespace Divide
         }
 
         _context.gfx().getRenderer().postFX().clearSceneFade( getGUID() );
+        _lightPool->releaseShadowMaps();
         _aiManager->pauseUpdate( true );
         sceneGraph()->GetECSManager().sceneActive( false );
 

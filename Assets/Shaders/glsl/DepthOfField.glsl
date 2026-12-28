@@ -17,6 +17,8 @@ Martins
 
 -- Fragment
 
+#include "utility.frag"
+
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texLinearDepth;
 
@@ -136,19 +138,40 @@ float bdepth(in vec2 coords) //blurring depth
 }
 #endif
 
-vec3 colourProc(in vec2 coords, in float blur)
+//filtering can hide the mark of a debug pixel, so any alpha below 1 needs a look at the four texels
+bool readsDebugPixel(in vec2 uv, in float alpha)
 {
-    vec3 col = vec3(0.0f);
-    
-    col.r = texture(texScreen,coords + vec2( 0.0f,   1.0f)*texel*fringe*blur).r;
-    col.g = texture(texScreen,coords + vec2(-0.866f,-0.5f)*texel*fringe*blur).g;
-    col.b = texture(texScreen,coords + vec2( 0.866f,-0.5f)*texel*fringe*blur).b;
-    
+    if (alpha > 0.999f)
+    {
+        return false;
+    }
+    const vec4 alphas = textureGather(texScreen, uv, 3);
+    return IsDebugPixel(min(min(alphas.x, alphas.y), min(alphas.z, alphas.w)));
+}
+
+//a - 0 if one of the reads touches a debug pixel, otherwise 1
+vec4 colourProc(in vec2 coords, in float blur)
+{
+    const vec2 uvRed   = coords + vec2( 0.0f,   1.0f)*texel*fringe*blur;
+    const vec2 uvGreen = coords + vec2(-0.866f,-0.5f)*texel*fringe*blur;
+    const vec2 uvBlue  = coords + vec2( 0.866f,-0.5f)*texel*fringe*blur;
+
+    const vec4 red   = texture(texScreen, uvRed);
+    const vec4 green = texture(texScreen, uvGreen);
+    const vec4 blue  = texture(texScreen, uvBlue);
+
+    if (readsDebugPixel(uvRed, red.a) || readsDebugPixel(uvGreen, green.a) || readsDebugPixel(uvBlue, blue.a))
+    {
+        return vec4(0.0f);
+    }
+
+    const vec3 col = vec3(red.r, green.g, blue.b);
+
     const vec3 lumcoeff = vec3(0.299f,0.587f,0.114f);
     const float lum = dot(col.rgb, lumcoeff);
     const float thresh = max((lum - threshold) * gain, 0.0f);
 
-    return col + mix(vec3(0.0f), col, thresh * blur);
+    return vec4(col + mix(vec3(0.0f), col, thresh * blur), 1.0f);
 }
 
 vec2 rand(in vec2 coord) //generating noise/pattern texture for dithering
@@ -202,12 +225,17 @@ float ownFocusWeight(in float radius, in float dist)
     return Saturate(radius - dist + 0.5f);
 }
 
-//rgb - blurred colour, a - blur radius in texels
+//rgb - blurred colour, a - blur radius in texels, or the mark of a debug pixel
 vec4 ownFocusGather()
 {
     const ivec2 texels = textureSize(texLinearDepth, 0);
     const ivec2 centre = clamp(ivec2(VAR._texCoord * texels), ivec2(0), texels - 1);
-    vec3 col = texelFetch(texScreen, centre, 0).rgb;
+    const vec4 own = texelFetch(texScreen, centre, 0);
+    if (IsDebugPixel(own.a))
+    {
+        return own;
+    }
+    vec3 col = own.rgb;
 
     const float radius = ownFocusRadii(texelFetch(texLinearDepth, centre, 0).rrrr, texels.y).x;
     if (radius < 0.5f)
@@ -235,22 +263,23 @@ vec4 ownFocusGather()
         const bool useAverage = smallest >= dist;
         const float spread = useAverage ? smallest : mix(mix(radii.w, radii.z, nearest.x), mix(radii.x, radii.y, nearest.x), nearest.y);
         const vec2 uv = (vec2(block) + (useAverage ? vec2(1.f) : nearest + 0.5f)) / texels;
-        const float weight = ownFocusWeight(spread, dist);
-        col += textureLod(texScreen, uv, 0.f).rgb * weight;
+        const vec4 blurred = textureLod(texScreen, uv, 0.f);
+        const float weight = readsDebugPixel(uv, blurred.a) ? 0.f : ownFocusWeight(spread, dist);
+        col += blurred.rgb * weight;
         weights += weight;
         direction = goldenAngle * direction;
     }
     return vec4(col / weights, radius);
 }
 
-vec3 ownFocusSmooth()
+vec4 ownFocusSmooth()
 {
     const ivec2 texels = textureSize(texScreen, 0);
     const ivec2 centre = clamp(ivec2(VAR._texCoord * texels), ivec2(0), texels - 1);
     const vec4 own = texelFetch(texScreen, centre, 0);
     if (own.a < 0.5f)
     {
-        return own.rgb;
+        return vec4(own.rgb, IsDebugPixel(own.a) ? own.a : 1.f);
     }
 
     vec3 col = vec3(0.f);
@@ -265,7 +294,7 @@ vec3 ownFocusSmooth()
             weights += weight;
         }
     }
-    return col / weights;
+    return vec4(col / weights, 1.f);
 }
 
 void main() 
@@ -277,7 +306,14 @@ void main()
     }
     if (ownFocus == OWN_FOCUS_SMOOTH)
     {
-        _colourOut = vec4(ownFocusSmooth(), 1.f);
+        _colourOut = ownFocusSmooth();
+        return;
+    }
+
+    const vec4 screenColour = texture(texScreen, VAR._texCoord);
+    if (IsDebugPixel(screenColour.a))
+    {
+        _colourOut = screenColour;
         return;
     }
 
@@ -321,7 +357,7 @@ void main()
 
     // calculation of final color
 
-    vec3 col = texture(texScreen, VAR._texCoord).rgb;
+    vec3 col = screenColour.rgb;
 
     if (blur >= 0.05f)  {
         float s = 1.0f;
@@ -340,8 +376,10 @@ void main()
                 const float p = 1.0f;
     #           endif
 
-                col += colourProc(VAR._texCoord + vec2(pw*w, ph*h), blur) * mix(1.0f, (float(i)) / (float(rings)), bias) * p;
-                s += 1.0f * mix(1.0f, (float(i)) / (float(rings)), bias) * p;
+                const vec4 blurred = colourProc(VAR._texCoord + vec2(pw*w, ph*h), blur);
+                const float weight = blurred.a * mix(1.0f, (float(i)) / (float(rings)), bias) * p;
+                col += blurred.rgb * weight;
+                s += weight;
             }
         }
     

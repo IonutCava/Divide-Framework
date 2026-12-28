@@ -765,6 +765,14 @@ namespace Lighting {
     /// Used for CSM or PSSM to determine the maximum number of frustum splits
     constexpr U8 MAX_CSM_SPLITS_PER_LIGHT = 4u;
 
+    /// Fewest directional shadow slots the cascaded shadow maps hold, as a power of two. A slot is one shadow-casting
+    /// directional light seen by one local player and holds one layer per cascade (decision 0053).
+    constexpr U8 MIN_CSM_SLOTS = 2u;
+    /// Smallest cascade resolution that halving for extra slots reaches. A lower configured resolution is kept as is.
+    constexpr U16 MIN_CSM_SLOT_RESOLUTION = 512u;
+    constexpr U32 MIN_SHADOW_MAP_RESOLUTION = 16u;
+    constexpr U32 MAX_SHADOW_MAP_RESOLUTION = 4096u;
+
     /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
     constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
 
@@ -878,6 +886,15 @@ namespace Networking {
 
     /// Largest datagram of a NetLink. Stays below the size at which common internet paths split or drop UDP packets
     constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
+    /// Machines that a UdpHost lets in at once. More than play together, so the game can tell the others why they cannot
+    constexpr size_t MAX_UDP_LINKS = 8u;
+    /// Ended connections a UdpHost remembers, so that a late knock does not bring one back
+    constexpr size_t MAX_UDP_DEPARTURES = 64u;
+    /// Asked of the operating system for each direction of a UDP socket. It may give much less. Holds what two players send in 5 seconds
+    /// if every datagram is full. A side that stalls loses the rest, and channels send again what matters
+    constexpr I32 UDP_BUFFER_BYTES = 1024 * 1024;
+    /// Datagrams a UDP socket reads per tick. Limits what a flood costs
+    constexpr U32 MAX_UDP_READS_PER_TICK = 512u;
     /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
     constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
     /// Packed size of a message that a channel keeps until the peer confirms it
