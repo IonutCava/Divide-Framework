@@ -261,15 +261,15 @@ void main()
     const vec3 refractionColour = overlayVec( refractColour, _refractionTint);
 
 #if defined(MATERIAL_DEBUG_VIEWS)
-    switch (dvd_MaterialDebugFlag) {
+    switch (getDebugView(data)) {
         case DEBUG_REFRACTIONS:
-            writeScreenColour(vec4(refractionColour, 1.f), vec3( 0.f ), normalWV );
+            writeScreenColour(vec4(refractionColour, DebugColourAlpha(1.f)), vec3( 0.f ), normalWV );
             return;
         case DEBUG_REFLECTIONS:
 #if !defined(SKIP_REFLECT_REFRACT) && defined(USE_PLANAR_REFLECTOR)
-            writeScreenColour(textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy), vec3( 0.f ), normalWV );
+            writeScreenColour(vec4(textureGrad(texReflect, distortedUV, reflectionUVDx, reflectionUVDy).rgb, DebugColourAlpha(1.f)), vec3( 0.f ), normalWV );
 #else
-            writeScreenColour(vec4(0.f, 0.f, 0.f, 1.f), vec3( 0.f ), normalWV );
+            writeScreenColour(vec4(0.f, 0.f, 0.f, DebugColourAlpha(1.f)), vec3( 0.f ), normalWV );
 #endif
             return;
     }
@@ -329,13 +329,13 @@ void main()
 
 #if defined(MAIN_DISPLAY_PASS)
 #if defined(MATERIAL_DEBUG_VIEWS)
-    if (dvd_MaterialDebugFlag != DEBUG_NONE)
+    if (getDebugView(data) != DEBUG_NONE)
     {
         const PBRMaterial material = initMaterialProperties(data, surfaceColour, VAR._texCoord, normalWV, NdotV, vertexNormalDerivativesSq());
         vec3 debugColour;
         if (getDebugColour(material, data, VAR._texCoord, normalWV, positionDx, positionDy, gradients, debugColour))
         {
-            writeScreenColour(vec4(debugColour, 1.f), vec3(0.f), normalWV);
+            writeScreenColour(vec4(debugColour, DebugColourAlpha(1.f)), vec3(0.f), normalWV);
             return;
         }
     }

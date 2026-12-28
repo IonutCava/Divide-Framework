@@ -10,6 +10,9 @@ namespace Divide::Networking
 {
     /// One end of a path for datagrams of 1 to Config::Networking::MAX_DATAGRAM_BYTES. Datagrams can get lost, come twice or in
     /// another order, but never damaged or in parts. Used by one thread at a time. Nothing here allocates after construction.
+    ///
+    /// Only datagrams from the peer may come out of receive, since nothing above the link can tell them from others. An address is
+    /// easy to forge, so a link over a network gives each connection a random token and drops every datagram without it.
     class NetLink
     {
     public:

@@ -17,6 +17,8 @@ Martins
 
 -- Fragment
 
+#include "utility.frag"
+
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texLinearDepth;
 
@@ -202,12 +204,17 @@ float ownFocusWeight(in float radius, in float dist)
     return Saturate(radius - dist + 0.5f);
 }
 
-//rgb - blurred colour, a - blur radius in texels
+//rgb - blurred colour, a - blur radius in texels, or the mark of a debug pixel
 vec4 ownFocusGather()
 {
     const ivec2 texels = textureSize(texLinearDepth, 0);
     const ivec2 centre = clamp(ivec2(VAR._texCoord * texels), ivec2(0), texels - 1);
-    vec3 col = texelFetch(texScreen, centre, 0).rgb;
+    const vec4 own = texelFetch(texScreen, centre, 0);
+    if (IsDebugPixel(own.a))
+    {
+        return own;
+    }
+    vec3 col = own.rgb;
 
     const float radius = ownFocusRadii(texelFetch(texLinearDepth, centre, 0).rrrr, texels.y).x;
     if (radius < 0.5f)
@@ -243,14 +250,14 @@ vec4 ownFocusGather()
     return vec4(col / weights, radius);
 }
 
-vec3 ownFocusSmooth()
+vec4 ownFocusSmooth()
 {
     const ivec2 texels = textureSize(texScreen, 0);
     const ivec2 centre = clamp(ivec2(VAR._texCoord * texels), ivec2(0), texels - 1);
     const vec4 own = texelFetch(texScreen, centre, 0);
     if (own.a < 0.5f)
     {
-        return own.rgb;
+        return vec4(own.rgb, IsDebugPixel(own.a) ? own.a : 1.f);
     }
 
     vec3 col = vec3(0.f);
@@ -265,7 +272,7 @@ vec3 ownFocusSmooth()
             weights += weight;
         }
     }
-    return col / weights;
+    return vec4(col / weights, 1.f);
 }
 
 void main() 
@@ -277,7 +284,14 @@ void main()
     }
     if (ownFocus == OWN_FOCUS_SMOOTH)
     {
-        _colourOut = vec4(ownFocusSmooth(), 1.f);
+        _colourOut = ownFocusSmooth();
+        return;
+    }
+
+    const vec4 screenColour = texture(texScreen, VAR._texCoord);
+    if (IsDebugPixel(screenColour.a))
+    {
+        _colourOut = screenColour;
         return;
     }
 
@@ -321,7 +335,7 @@ void main()
 
     // calculation of final color
 
-    vec3 col = texture(texScreen, VAR._texCoord).rgb;
+    vec3 col = screenColour.rgb;
 
     if (blur >= 0.05f)  {
         float s = 1.0f;

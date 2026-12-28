@@ -26,7 +26,14 @@ CubeShadowMapGenerator::CubeShadowMapGenerator(GFXDevice& context)
     g_shadowSettings = context.context().config().rendering.shadowMapping;
 }
 
-void CubeShadowMapGenerator::render([[maybe_unused]] const Camera& playerCamera, Light& light, U16 lightIndex, bool& pendingCastersOut, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut, [[maybe_unused]] const ShadowRefreshPlan& refreshPlan) {
+U32 CubeShadowMapGenerator::render( [[maybe_unused]] const Camera& playerCamera,
+                                    Light& light,
+                                    U16 lightIndex,
+                                    ShadowRefreshFeedback& feedbackOut,
+                                    GFX::CommandBuffer& bufferInOut,
+                                    GFX::MemoryBarrierCommand& memCmdInOut,
+                                    const ShadowRefreshPlan& refreshPlan )
+{
     PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
     STUBBED( "ToDo: Cache static omni-light shadow depth before dynamic caster composition." );
 
@@ -39,7 +46,7 @@ void CubeShadowMapGenerator::render([[maybe_unused]] const Camera& playerCamera,
     RenderPassParams params = {};
     params._target = ShadowMap::getShadowMap(_type)._targetID;
     params._sourceNode = light.sgn();
-    params._pendingShaderOut = &pendingCastersOut;
+    params._pendingShaderOut = &feedbackOut._hasPendingCasters;
     params._refreshLightData = false;
     params._stagePass = { RenderStage::SHADOW, RenderPassType::MAIN_PASS, lightIndex, static_cast<RenderStagePass::VariantType>(ShadowType::CUBEMAP) };
     params._targetDescriptorMainPass._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
@@ -63,6 +70,7 @@ void CubeShadowMapGenerator::render([[maybe_unused]] const Camera& playerCamera,
     }
 
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);
+    return refreshPlan.updateMask();
 }
 
 void CubeShadowMapGenerator::updateMSAASampleCount([[maybe_unused]] const U8 sampleCount) noexcept

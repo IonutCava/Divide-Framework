@@ -538,6 +538,7 @@ set( NETWORKING_SOURCE_HEADERS Networking/Headers/BitPacket.h
                                Networking/Headers/Common.h
                                Networking/Headers/Connection.h
                                Networking/Headers/FileTransfer.h
+                               Networking/Headers/NetChannel.h
                                Networking/Headers/NetLink.h
                                Networking/Headers/NetworkPacket.h
                                Networking/Headers/Server.h
@@ -550,6 +551,7 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/Client.cpp
                        Networking/Connection.cpp
                        Networking/FileTransfer.cpp
+                       Networking/NetChannel.cpp
                        Networking/NetLink.cpp
                        Networking/NetworkPacket.cpp
                        Networking/Server.cpp
@@ -560,6 +562,7 @@ set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
+                            Physics/Headers/PhysicsCharacterState.h
                             Physics/Headers/PhysicsSceneInterface.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
@@ -1039,6 +1042,7 @@ set( ALLOCATION_OBSERVER_SOURCE Core/Memory/GlobalAllocationObserver.cpp )
 set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/unitTestCommon.cpp
                         UnitTests/Test-Engine/AllocationTrackerTestAccess.h
+                        UnitTests/Test-Engine/CountAllocations.h
                         UnitTests/Test-Engine/ConsoleScope.h
                         UnitTests/Test-Engine/AnimationTestAccess.h
                         UnitTests/Test-Engine/BitPacketTests.cpp
@@ -1101,6 +1105,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/MeshImportTests.cpp
                         UnitTests/Test-Engine/NavMeshTileCacheTests.cpp
                         UnitTests/Test-Engine/NavigationSetupTests.cpp
+                        UnitTests/Test-Engine/NetChannelTests.cpp
                         UnitTests/Test-Engine/NetLinkTests.cpp
                         UnitTests/Test-Engine/NoneRendererTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp

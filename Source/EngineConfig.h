@@ -231,6 +231,12 @@ namespace Physics
     constexpr F32 CHARACTER_INNER_BODY_FRACTION = 0.9f;
     /// Vertical speed relative to the ground above which a grounded character counts as moving away from it (m/s)
     constexpr F32 CHARACTER_LEAVE_GROUND_SPEED = 0.1f;
+    /// Nodes one character can be told to pass through
+    constexpr U8 MAX_CHARACTER_IGNORED_NODES = 8u;
+    /// Collision shapes a character keeps ready, so switching between a few heights does not allocate
+    constexpr U8 CHARACTER_SHAPE_CACHE_SIZE = 4u;
+    /// Room for contacts in a saved character state: about nine touching surfaces. More are counted and logged, not saved.
+    constexpr size_t CHARACTER_STATE_CONTACT_BYTES = 768u;
 
     /// Play-mode physics tools (editor builds): one drag slot per local player
     constexpr U8 PLAY_TOOL_MAX_DRAGS = 4u;
@@ -652,6 +658,10 @@ constexpr I32 TASK_WORKER_SPIN_COUNT = 1000;
 /// Smallest run a ParallelStableSort partition sorts before its merge passes. Smaller runs cost more in task overhead than they save.
 constexpr U32 PARALLEL_SORT_MIN_PARTITION_SIZE = 128u;
 
+/// How many nodes a view updates the transforms and materials of in one piece. Only the first view to reach a node in a frame updates it,
+/// so most views have little to do, and handing over a smaller piece and waiting for it takes longer than doing it.
+constexpr U32 NODE_DATA_PARTITION_SIZE = 256u;
+
 /// Maximum number of bones available per node
 constexpr U16 MAX_BONE_COUNT_PER_NODE = 1 << 7;
 
@@ -748,6 +758,14 @@ namespace Lighting {
 
     /// Used for CSM or PSSM to determine the maximum number of frustum splits
     constexpr U8 MAX_CSM_SPLITS_PER_LIGHT = 4u;
+
+    /// Fewest directional shadow slots the cascaded shadow maps hold, as a power of two. A slot is one shadow-casting
+    /// directional light seen by one local player and holds one layer per cascade (decision 0053).
+    constexpr U8 MIN_CSM_SLOTS = 2u;
+    /// Smallest cascade resolution that halving for extra slots reaches. A lower configured resolution is kept as is.
+    constexpr U16 MIN_CSM_SLOT_RESOLUTION = 512u;
+    constexpr U32 MIN_SHADOW_MAP_RESOLUTION = 16u;
+    constexpr U32 MAX_SHADOW_MAP_RESOLUTION = 4096u;
 
     /// Maximum excess radius retained to avoid resampling fine shadows during a zoom.
     constexpr F32 CSM_RADIUS_SLACK = 1.f / 16.f;
@@ -864,6 +882,10 @@ namespace Networking {
     constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
     /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
     constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
+    /// Packed size of a message that a channel keeps until the peer confirms it
+    constexpr size_t MAX_RELIABLE_MESSAGE_BYTES = 256u;
+    /// Reliable messages a channel keeps in each direction. A power of two
+    constexpr size_t MAX_RELIABLE_MESSAGES = 128u;
 } // namespace Networking
 
 namespace Scripting {
