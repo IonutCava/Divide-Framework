@@ -1259,6 +1259,12 @@ namespace Divide
         return scene != nullptr && scene->simulationBaseline().active();
     }
 
+    bool Editor::modalDialogOpen() const
+    {
+        const ScopedImGuiContext ctx( _imguiContexts[to_base( ImGuiContextType::Editor )] );
+        return ImGui::GetTopMostPopupModal() != nullptr;
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();
@@ -2595,7 +2601,7 @@ namespace Divide
             {
                 return false;
             }
-            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() ) )
+            switch ( EditorShortcuts::HistoryShortcut( argInOut._key, argInOut._modMask, isPressed, simulationPaused() && !modalDialogOpen() ) )
             {
                 case EditorShortcuts::HistoryAction::UNDO: return Undo();
                 case EditorShortcuts::HistoryAction::REDO: return Redo();
@@ -3113,6 +3119,23 @@ namespace Divide
         }
         _context.config().save();
         return true;
+    }
+
+    bool Editor::saveSceneCopy( const SceneEntry& copy, const bool openCopy, const DELEGATE<void, std::string_view>& msgCallback, const DELEGATE<void, SceneCopyResult>& finishCallback )
+    {
+        // Opening the copy drops edits made while its files are written
+        const auto onFinished = [this, copy, openCopy, finishCallback, edits = _sceneEdits, sceneGUID = _activeSceneUndoGUID]( const bool saved )
+        {
+            const bool outdated = edits != _sceneEdits || sceneGUID != _activeSceneUndoGUID;
+            const SceneCopyResult savedResult = openCopy && outdated ? SceneCopyResult::OUTDATED : SceneCopyResult::SAVED;
+            finishCallback( saved ? savedResult : SceneCopyResult::FAILED );
+            if ( saved && openCopy && !outdated )
+            {
+                const bool switching = switchScene( copy );
+                DIVIDE_UNUSED( switching );
+            }
+        };
+        return _context.kernel().projectManager()->saveActiveSceneCopy( copy, msgCallback, onFinished );
     }
 
     bool Editor::openProject(const ProjectID& projectID)
