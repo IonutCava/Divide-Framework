@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/FieldEditStarts.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -70,7 +71,54 @@ namespace Divide
         {
             float3 _scale;
             TransformComponent::ScalingMode _mode{ TransformComponent::ScalingMode::UNIFORM };
+
+            bool operator==( const ScaleUndoState& other ) const noexcept = default;
         };
+
+        template <typename T> struct TransformUndoState
+        {
+            AuthoredTransform _authored;
+            T                 _value;
+            U32               _simulationRun{ 0u };
+        };
+
+        template <typename T>
+        [[nodiscard]] bool SameTransformUndo( const TransformUndoState<T>& lhs,
+                                              const TransformUndoState<T>& rhs ) noexcept
+        {
+            return lhs._authored == rhs._authored && lhs._value == rhs._value;
+        }
+
+        struct TransformEditStart
+        {
+            AuthoredTransform               _authored;
+            TransformValues                 _values;
+            U32                             _simulationRun{ 0u };
+            TransformComponent::ScalingMode _scalingMode{ TransformComponent::ScalingMode::UNIFORM };
+        };
+        FieldEditStarts<TransformEditStart> g_transformEditStarts;
+
+        template <typename T, typename Pred>
+        void RegisterTransformUndo( Editor&                      editor,
+                                    const char*                  name,
+                                    const TransformUndoState<T>& oldVal,
+                                    const TransformUndoState<T>& newVal,
+                                    const I64                    ownerGUID,
+                                    Pred&&                       dataSetter )
+        {
+            UndoEntry<TransformUndoState<T>> undo = {};
+            undo._type                            = PushConstantType::COUNT;
+            undo._name                            = name;
+            undo._oldVal                          = oldVal;
+            undo._newVal                          = newVal;
+            undo._dataSetter                      = FWD( dataSetter );
+            undo._ownerGUID                       = ownerGUID;
+            if ( SameTransformUndo( oldVal, newVal ) )
+            {
+                return;
+            }
+            editor.registerUndoEntry( undo );
+        }
 
         bool IsRequiredComponentType( SceneGraphNode* selection, const ComponentType componentType )
         {
@@ -80,6 +128,19 @@ namespace Divide
             }
 
             return false;
+        }
+
+        void SetZPlanes( Camera& camera, const float2 zPlanes )
+        {
+            const CameraSnapshot& snapshot = camera.snapshot();
+            if ( snapshot._isOrthoCamera )
+            {
+                camera.setProjection( camera.orthoRect(), zPlanes );
+            }
+            else
+            {
+                camera.setProjection( snapshot._aspectRatio, snapshot._fov, zPlanes );
+            }
         }
 
         template<typename Pred>
@@ -99,11 +160,18 @@ namespace Divide
             }
         }
 
+        /// Works from the start of the next line and from anywhere in the current one
+        void SameLineFromRight( const F32 distance )
+        {
+            const F32 rowWidth = ImGui::GetCursorPosX() - ImGui::GetCursorStartPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::SameLine( rowWidth - distance );
+        }
+
         template<typename Pred>
-        bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
+        [[nodiscard]] bool ApplyAllButton( I32& id, const bool readOnly, const Material& material, Pred&& predicate )
         {
             bool applied = false;
-            ImGui::SameLine( ImGui::GetContentRegionAvail().x - 40 );
+            SameLineFromRight( 40.f );
             ImGui::PushID( 4321234 + id++ );
             if ( readOnly )
             {
@@ -129,7 +197,7 @@ namespace Divide
         bool PreviewTextureButton( I32& id, const Handle<Texture> tex, const bool readOnly )
         {
             bool ret = false;
-            ImGui::SameLine( ImGui::GetContentRegionAvail().x - 15 );
+            SameLineFromRight( 15.f );
             ImGui::PushID( 4321234 + id++ );
             if ( readOnly )
             {
@@ -141,7 +209,7 @@ namespace Divide
             }
             if ( tex != INVALID_HANDLE<Texture> && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip( Util::StringFormat( "Preview texture : {}", Get(tex)->assetName()).c_str() );
+                ImGui::SetTooltip( "%s", Util::StringFormat( "Preview texture : {}", Get(tex)->assetName()).c_str() );
             }
             if ( readOnly )
             {
@@ -149,6 +217,62 @@ namespace Divide
             }
             ImGui::PopID();
             return ret;
+        }
+
+        /// A tool, not a scene edit: nothing to undo and nothing to save
+        void DrawDebugViewList( const MaterialDebugFlag sceneView, Material& material )
+        {
+            const bool supported = material.debugViewPrograms();
+            const bool available = supported && sceneView == MaterialDebugFlag::COUNT;
+            const MaterialDebugFlag crtView = material.debugView();
+            const bool shown = available && crtView != MaterialDebugFlag::COUNT;
+
+            ImGui::BeginDisabled( !available );
+            if ( shown )
+            {
+                ImGui::PushStyleColor( ImGuiCol_Text, Util::ThemeColours::Current()._paused );
+            }
+            const bool open = Util::BeginCombo( "Debug view", TypeUtil::MaterialDebugFlagToString( crtView ), ImGuiComboFlags_HeightLarge );
+            if ( shown )
+            {
+                ImGui::PopStyleColor();
+            }
+            if ( open )
+            {
+                for ( U8 i = 0u; i <= to_U8( MaterialDebugFlag::COUNT ); ++i )
+                {
+                    const MaterialDebugFlag view = i == 0u ? MaterialDebugFlag::COUNT : static_cast<MaterialDebugFlag>(i - 1u);
+                    if ( view != MaterialDebugFlag::COUNT && !Material::ShownOnOneMaterial( view ) )
+                    {
+                        continue;
+                    }
+
+                    const bool isSelected = view == crtView;
+                    if ( ImGui::Selectable( TypeUtil::MaterialDebugFlagToString( view ), isSelected ) )
+                    {
+                        material.debugView( view );
+                    }
+                    if ( isSelected )
+                    {
+                        ImGui::SetItemDefaultFocus();
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                const char* tooltip = "Shows this material alone in a debug view. Never saved.";
+                if ( !supported )
+                {
+                    tooltip = "The shaders of this material have no debug views.";
+                }
+                else if ( !available )
+                {
+                    tooltip = "Debug > BRDF Settings shows a view on the whole scene. Turn it off first.";
+                }
+                ImGui::SetTooltip( "%s", tooltip );
+            }
+            ImGui::EndDisabled();
         }
     }
 
@@ -235,27 +359,59 @@ namespace Divide
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
+            const bool orbits = cam->mode() == Camera::Mode::ORBIT || cam->mode() == Camera::Mode::THIRD_PERSON;
+            if ( !orbits )
             {
-                constexpr const char* CamSpeedLabels[] = {
-                    "T", "M", "Z"
-                };
-
-                float3 speed = cam->speedFactor();
-
+                F32 speed = cam->speedFactor().move;
                 EditorComponentField camField = {};
-                camField._name = "Speed";
-                camField._range = { 0.001f, std::max(Camera::MAX_CAMERA_MOVE_SPEED, Camera::MAX_CAMERA_TURN_SPEED)};
-                camField._labels = CamSpeedLabels;
-                camField._basicType = PushConstantType::VEC3;
-                camField._type = EditorComponentFieldType::SLIDER_TYPE;
+                camField._name = "Move speed";
+                camField._tooltip = "Metres per second";
+                camField._range = { std::min( speed, Config::EditorCamera::MIN_SPEED ), Config::EditorCamera::MAX_SPEED };
+                camField._resetValue = Config::EditorCamera::DEFAULT_SPEED;
+                camField._basicType = PushConstantType::FLOAT;
+                camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
-                camField._tooltip = "Change camera speed factor. (units / second) \nT = Turn speed, M = Move speed, Z = Zoom speed";
-                camField._data = speed._v;
-                camField._resetValue = 5.f;
+                camField._data = &speed;
                 camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<float3>( []( Camera& live, const float3& value )
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.speedFactor( value );
+                    live.speedFactor().move = value;
+                } );
+                sceneChanged = processField( camField ) || sceneChanged;
+            }
+            else
+            {
+                F32 speed = cam->speedFactor().zoom;
+                EditorComponentField camField = {};
+                camField._name = "Zoom speed";
+                camField._range = { std::min( speed, Config::EditorCamera::MIN_SPEED ), Config::EditorCamera::MAX_SPEED };
+                camField._resetValue = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT )->speedFactor().zoom;
+                camField._basicType = PushConstantType::FLOAT;
+                camField._type = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly = false;
+                camField._data = &speed;
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                {
+                    live.speedFactor().zoom = value;
+                } );
+                sceneChanged = processField( camField ) || sceneChanged;
+            }
+            {
+                F32 speed = cam->speedFactor().turn;
+                EditorComponentField camField = {};
+                camField._name = "Turn speed";
+                camField._tooltip = "Degrees per second, for the arrow keys and gamepads";
+                camField._range = { std::min( speed, 1.f ), 360.f };
+                camField._resetValue = Config::EditorCamera::KEY_TURN_SPEED;
+                camField._basicType = PushConstantType::FLOAT;
+                camField._type = EditorComponentFieldType::PUSH_TYPE;
+                camField._readOnly = false;
+                camField._data = &speed;
+                camField._undoOwnerGUID = target._guid;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                {
+                    live.speedFactor().turn = value;
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -269,9 +425,11 @@ namespace Divide
                 camField._data = fwd._v;
                 sceneChanged = processField( camField ) || sceneChanged;
             }
+            const Camera* defaultCamera = Camera::GetUtilityCamera( Camera::UtilityCamera::DEFAULT );
             {
                 F32 aspect = cam->snapshot()._aspectRatio;
                 EditorComponentField camField = {};
+                camField._resetValue = defaultCamera->snapshot()._aspectRatio;
                 camField._name = "Aspect";
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
@@ -285,39 +443,45 @@ namespace Divide
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
-                F32 horizontalFoV = cam->getHorizontalFoV();
+                F32 verticalFoV = cam->snapshot()._fov;
                 EditorComponentField camField = {};
-                camField._name = "FoV (horizontal)";
+                camField._name = "FoV (vertical)";
+                camField._resetValue = Config::EditorCamera::VERTICAL_FOV_DEGREES;
                 camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
-                camField._data = &horizontalFoV;
+                camField._data = &verticalFoV;
                 camField._undoOwnerGUID = target._guid;
                 camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.setHorizontalFoV( value );
+                    live.setVerticalFoV( Angle::DEGREES_F{ value } );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
             {
+                const float2 defaultZPlanes = defaultCamera->snapshot()._zPlanes;
                 float2 zPlanes = cam->snapshot()._zPlanes;
                 EditorComponentField camField = {};
-                camField._name = "zPlanes";
-                camField._basicType = PushConstantType::VEC2;
+                camField._basicType = PushConstantType::FLOAT;
                 camField._type = EditorComponentFieldType::PUSH_TYPE;
                 camField._readOnly = false;
-                camField._data = zPlanes._v;
                 camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<float2>( []( Camera& live, const float2& value )
+
+                camField._name = "Near plane";
+                camField._data = &zPlanes.min;
+                camField._resetValue = defaultZPlanes.min;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    if ( live.snapshot()._isOrthoCamera )
-                    {
-                        live.setProjection( live.orthoRect(), value );
-                    }
-                    else
-                    {
-                        live.setProjection( live.snapshot()._aspectRatio, live.snapshot()._fov, value );
-                    }
+                    SetZPlanes( live, { value, live.snapshot()._zPlanes.max } );
+                } );
+                sceneChanged = processField( camField ) || sceneChanged;
+
+                camField._name = "Far plane";
+                camField._data = &zPlanes.max;
+                camField._resetValue = defaultZPlanes.max;
+                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                {
+                    SetZPlanes( live, { live.snapshot()._zPlanes.min, value } );
                 } );
                 sceneChanged = processField( camField ) || sceneChanged;
             }
@@ -393,50 +557,53 @@ namespace Divide
                 }
                 ImGui::PopID();
             }
+            if ( orbits )
             {
-                F32 radius = cam->maxRadius();
-                EditorComponentField camField = {};
-                camField._name = "MAX Radius";
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &radius;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
                 {
-                    live.maxRadius( value );
-                } );
-                sceneChanged = processField( camField ) || sceneChanged;
-            }
-            {
-                F32 radius = cam->minRadius();
-                EditorComponentField camField = {};
-                camField._name = "MIN Radius";
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &radius;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    F32 radius = cam->maxRadius();
+                    EditorComponentField camField = {};
+                    camField._name = "MAX Radius";
+                    camField._basicType = PushConstantType::FLOAT;
+                    camField._type = EditorComponentFieldType::PUSH_TYPE;
+                    camField._readOnly = false;
+                    camField._data = &radius;
+                    camField._undoOwnerGUID = target._guid;
+                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    {
+                        live.maxRadius( value );
+                    } );
+                    sceneChanged = processField( camField ) || sceneChanged;
+                }
                 {
-                    live.minRadius( value );
-                } );
-                sceneChanged = processField( camField ) || sceneChanged;
-            }
-            {
-                F32 radius = cam->curRadius();
-                EditorComponentField camField = {};
-                camField._name = "Current Radius";
-                camField._basicType = PushConstantType::FLOAT;
-                camField._type = EditorComponentFieldType::PUSH_TYPE;
-                camField._readOnly = false;
-                camField._data = &radius;
-                camField._undoOwnerGUID = target._guid;
-                camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    F32 radius = cam->minRadius();
+                    EditorComponentField camField = {};
+                    camField._name = "MIN Radius";
+                    camField._basicType = PushConstantType::FLOAT;
+                    camField._type = EditorComponentFieldType::PUSH_TYPE;
+                    camField._readOnly = false;
+                    camField._data = &radius;
+                    camField._undoOwnerGUID = target._guid;
+                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    {
+                        live.minRadius( value );
+                    } );
+                    sceneChanged = processField( camField ) || sceneChanged;
+                }
                 {
-                    live.curRadius( value );
-                } );
-                sceneChanged = processField( camField ) || sceneChanged;
+                    F32 radius = cam->curRadius();
+                    EditorComponentField camField = {};
+                    camField._name = "Current Radius";
+                    camField._basicType = PushConstantType::FLOAT;
+                    camField._type = EditorComponentFieldType::PUSH_TYPE;
+                    camField._readOnly = false;
+                    camField._data = &radius;
+                    camField._undoOwnerGUID = target._guid;
+                    camField._dataSetter = target.setter<F32>( []( Camera& live, const F32 value )
+                    {
+                        live.curRadius( value );
+                    } );
+                    sceneChanged = processField( camField ) || sceneChanged;
+                }
             }
 
             Util::PopNarrowLabelWidth();
@@ -501,7 +668,16 @@ namespace Divide
         }
         else
         {
-            if ( ImGui::CollapsingHeader( fieldName, ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ((fieldWasOpen || fieldAlwaysOpen) ? ImGuiTreeNodeFlags_DefaultOpen : 0u) ) )
+            const bool open = ImGui::CollapsingHeader( fieldName, ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth | ( fieldWasOpen || fieldAlwaysOpen ? ImGuiTreeNodeFlags_DefaultOpen : 0u ) );
+            if ( ImGui::BeginPopupContextItem() )
+            {
+                if ( ImGui::MenuItem( ICON_FK_SEARCH" Inspect memory" ) )
+                {
+                    Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( comp, sizeof( EditorComponent ) ) );
+                }
+                ImGui::EndPopup();
+            }
+            if ( open )
             {
                 if ( !fieldWasOpen )
                 {
@@ -516,14 +692,9 @@ namespace Divide
                 }
 
                 ImGui::NewLine();
-                ImGui::SameLine( xOffset );
-                if ( ImGui::Button( ICON_FK_SEARCH" INSPECT", ImVec2( smallButtonWidth, 20 ) ) )
-                {
-                    Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( comp, sizeof( EditorComponent ) ) );
-                }
                 if ( !isLockedField && comp->componentType() != ComponentType::COUNT && !IsRequiredComponentType( sgnNode, comp->componentType() ) )
                 {
-                    ImGui::SameLine();
+                    ImGui::SameLine( xOffset );
                     if ( ImGui::Button( ICON_FK_MINUS" REMOVE", ImVec2( smallButtonWidth, 20 ) ) )
                     {
                         Attorney::EditorGeneralWidget::inspectMemory( _context.editor(), std::make_pair( nullptr, 0 ) );
@@ -729,7 +900,7 @@ namespace Divide
         skipAutoTooltip( false );
 
         bool sceneChanged = false;
-        F32 xOffset = ImGui::GetWindowSize().x * 0.5f - (smallButtonWidth * 2);
+        const F32 xOffset = std::max( (ImGui::GetWindowSize().x - smallButtonWidth) * 0.5f, 0.f );
         I64 lockedGUID = -1;
         if ( _lockedComponent._editorComp != nullptr )
         {
@@ -768,6 +939,11 @@ namespace Divide
                         }
                         sceneChanged = true;
                     }
+                    if ( ImGui::IsItemHovered() )
+                    {
+                        ImGui::SetTooltip( "Shows or hides this node and its children" );
+                        skipAutoTooltip( true );
+                    }
 
                     ImGui::SameLine( ImGui::GetWindowSize().x - 80.f );
                     bool selectionLocked = sgnNode->hasFlag( SceneGraphNode::Flags::SELECTION_LOCKED );
@@ -805,10 +981,10 @@ namespace Divide
                         sceneChanged = true;
                     }
 
-                    vector<EditorComponent*>& editorComp = Attorney::SceneGraphNodeEditor::editorComponents( sgnNode );
-                    for ( EditorComponent* comp : editorComp )
+                    for ( SGNComponent* nodeComponent : Attorney::SceneGraphNodeEditor::components( sgnNode ) )
                     {
-                        if ( lockedGUID != comp->getGUID() && printComponent( sgnNode, comp, xOffset, smallButtonWidth ) )
+                        EditorComponent& comp = nodeComponent->editorComponent();
+                        if ( lockedGUID != comp.getGUID() && printComponent( sgnNode, &comp, xOffset, smallButtonWidth ) )
                         {
                             sceneChanged = true;
                         }
@@ -852,16 +1028,15 @@ namespace Divide
                 return missing;
             };
 
-            xOffset = ImGui::GetWindowSize().x - buttonWidth - 20.0f;
+            constexpr const char* addLabel = ICON_FK_PLUS" Add component";
             ImGui::NewLine();
             ImGui::Separator();
             ImGui::NewLine();
-            ImGui::SameLine( xOffset );
-            if ( ImGui::Button( ICON_FK_PLUS" ADD NEW", ImVec2( buttonWidth, 25 ) ) )
+            ImGui::SameLine( ImGui::GetWindowSize().x - ImGui::CalcTextSize( addLabel ).x - ImGui::GetStyle().FramePadding.x * 2.f - 20.f );
+            if ( ImGui::Button( addLabel ) )
             {
-                Util::OpenCenteredPopup( "COMP_SELECTION_GROUP" );
+                ImGui::OpenPopup( "COMP_SELECTION_GROUP" );
             }
-            static ComponentType selectedType = ComponentType::COUNT;
 
             if ( ImGui::BeginPopup( "COMP_SELECTION_GROUP" ) )
             {
@@ -874,39 +1049,11 @@ namespace Divide
                         continue;
                     }
 
-                    if ( ImGui::Selectable( TypeUtil::ComponentTypeToString( type ) ) )
-                    {
-                        selectedType = type;
-                    }
-                }
-                ImGui::EndPopup();
-            }
-            if ( selectedType != ComponentType::COUNT )
-            {
-                Util::OpenCenteredPopup( "Add new component" );
-            }
-
-            if ( ImGui::BeginPopupModal( "Add new component", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
-            {
-                ImGui::Text( "Add new %s component?", TypeUtil::ComponentTypeToString( selectedType ) );
-                ImGui::Separator();
-
-                if ( Util::ConfirmButton( "OK", ImVec2( 120, 0 ) ) )
-                {
-                    if ( Attorney::EditorGeneralWidget::addComponent( _context.editor(), crtSelections, selectedType ) )
+                    if ( ImGui::Selectable( TypeUtil::ComponentTypeToString( type ) ) &&
+                         Attorney::EditorGeneralWidget::addComponent( _context.editor(), crtSelections, type ) )
                     {
                         sceneChanged = true;
                     }
-                    selectedType = ComponentType::COUNT;
-                    ImGui::CloseCurrentPopup();
-                }
-
-                ImGui::SetItemDefaultFocus();
-                ImGui::SameLine();
-                if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
-                {
-                    selectedType = ComponentType::COUNT;
-                    ImGui::CloseCurrentPopup();
                 }
                 ImGui::EndPopup();
             }
@@ -990,7 +1137,7 @@ namespace Divide
                 std::array<char, 256> value{};
                 eastl::copy_n(previous.begin(), eastl::min(previous.size(), value.size() - 1u), value.begin());
                 ImGui::BeginDisabled(field._readOnly);
-                if (ImGui::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
+                if (Util::InputText(field._name.c_str(), value.data(), 256, ImGuiInputTextFlags_EnterReturnsTrue))
                 {
                     field.set(Str<256>{value.data()});
                     const Str<256> current = field.get<Str<256>>();
@@ -1027,7 +1174,7 @@ namespace Divide
                     ImGui::PushID( field._name.c_str() );
 
                     const U32 crtMode = field.get<U32>();
-                    ret = ImGui::BeginCombo( "", field.getDisplayName( crtMode ) );
+                    ret = Util::BeginCombo( "", field.getDisplayName( crtMode ) );
                     if ( ret )
                     {
                         for ( U32 n = entryStart; n < entryCount; ++n )
@@ -1262,7 +1409,7 @@ namespace Divide
 
         if ( !skipAutoTooltip() && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
         {
-            ImGui::SetTooltip( field._tooltip.empty() ? field._name.c_str() : field._tooltip.c_str() );
+            ImGui::SetTooltip( "%s", field._tooltip.empty() ? field._name.c_str() : field._tooltip.c_str() );
         }
 
         return ret;
@@ -1279,62 +1426,121 @@ namespace Divide
 
         Util::PushNarrowLabelWidth();
         bool ret = false;
-        const bool transformReadOnly = readOnly || transform->editorLockPosition();
-        const bool rotationReadOnly = readOnly || transform->editorLockRotation();
-        const bool scaleReadOnly = readOnly || transform->editorLockScale();
+        // Transforms are simulated values while playing
+        const bool                playing           = !_parent.simulationPaused();
+        const bool                transformReadOnly = readOnly || playing || transform->editorLockPosition();
+        const bool                rotationReadOnly  = readOnly || playing || transform->editorLockRotation();
+        const bool                scaleReadOnly     = readOnly || playing || transform->editorLockScale();
+        const ImGuiInputTextFlags positionFlags =
+            transformReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        const ImGuiInputTextFlags rotationFlags =
+            rotationReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
+        const ImGuiInputTextFlags scaleFlags = scaleReadOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None;
 
-        const TransformValues transformValues = transform->getLocalValues();
+        const TransformValues transformValues =
+            Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform );
         float3 pos = transformValues._translation;
         vec3<Angle::DEGREES_F> rot = Angle::to_DEGREES( transformValues._orientation.getEuler() );
         float3 scale = transformValues._scale;
 
-        const vec3<Angle::DEGREES_F> oldRot = rot;
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, transformReadOnly ).wasChanged )
+        const SceneGraphNode& node = *transform->parentSGN();
+        const I64             undoOwnerGUID = transform->editorComponent().getGUID();
+        const AuthoredTransform authoredBefore =
+            Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node );
+        const auto commitEdit = [this, &node]( const U32 parts ) -> AuthoredTransform
+        {
+            Attorney::EditorPropertyWindow::OnNodeTransformEdited( _parent, node, parts );
+            return Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node );
+        };
+
+        const TransformComponent::ScalingMode scalingMode = transform->scalingMode();
+        const U32  run       = Attorney::EditorPropertyWindow::SimulationRun( _parent );
+        const auto editStart = [playing, run, &transformValues, &authoredBefore, scalingMode, undoOwnerGUID](
+                                   const Util::DrawReturnValue& result ) -> const TransformEditStart*
+        {
+            // An edit can still be held when Play starts
+            if ( playing )
+            {
+                g_transformEditStarts.clear();
+                return nullptr;
+            }
+
+            return g_transformEditStarts.update( { authoredBefore, transformValues, run, scalingMode },
+                                                 undoOwnerGUID,
+                                                 result.activatedItem,
+                                                 result.wasDeactivatedAfterEdit ? result.deactivatedItem : 0u,
+                                                 result.wasReset );
+        };
+
+        const Util::DrawReturnValue positionResult =
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Position", pos._v, positionFlags );
+        if ( positionResult.wasChanged )
         {
             ret = true;
-            RegisterUndo<float3, false>( _parent,
-                                            PushConstantType::VEC3,
-                                            transformValues._translation,
-                                            pos,
-                                            "Transform position",
-                                            [transform]( const float3& val )
-                                            {
-                                                transform->setPosition( val );
-                                            } );
             transform->setPosition( pos );
+            commitEdit( to_base( TransformType::TRANSLATION ) );
         }
-        if ( Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationReadOnly ).wasChanged )
+        if ( const TransformEditStart* start = editStart( positionResult ) )
+        {
+            const TransformUndoState<float3> before{ start->_authored, start->_values._translation, start->_simulationRun };
+            const TransformUndoState<float3> after{ Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node ), pos, run };
+            RegisterTransformUndo<float3>( _parent,                                                   //editor
+                                           "Transform position",                                      //name
+                                           before,                                                    //oldVal
+                                           after,                                                     //newVal
+                                           undoOwnerGUID,                                             //ownerGUID
+                                           [this, transform]( const TransformUndoState<float3>& val ) //dataSetter
+                                           {
+                                               const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                         Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                               transform->setPosition( fromDefaults ? val._authored._default._translation : val._value );
+                                               Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::TRANSLATION ), val._authored );
+                                           } );
+        }
+
+        const Util::DrawReturnValue rotationResult =
+            Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Rotation", &rot.x.value, rotationFlags );
+        if ( rotationResult.wasChanged )
         {
             ret = true;
-            RegisterUndo<vec3<Angle::DEGREES_F>, false>( _parent,
-                                                         PushConstantType::VEC3,
-                                                         oldRot,
-                                                         rot,
-                                                         "Transform rotation",
-                                                         [transform]( const vec3<Angle::DEGREES_F>& val )
-                                                         {
-                                                             transform->setRotationEuler( val );
-                                                         } );
             transform->setRotationEuler( rot );
+            commitEdit( to_base( TransformType::ROTATION ) );
         }
-        TransformComponent::ScalingMode scalingMode = transform->scalingMode();
+        if ( const TransformEditStart* start = editStart( rotationResult ) )
+        {
+            const TransformUndoState<vec3<Angle::DEGREES_F>> before{ start->_authored, Angle::to_DEGREES( start->_values._orientation.getEuler() ), start->_simulationRun };
+            const TransformUndoState<vec3<Angle::DEGREES_F>> after{ Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node ), rot, run };
+            RegisterTransformUndo<vec3<Angle::DEGREES_F>>( _parent,                                                                   //editor
+                                                           "Transform rotation",                                                      //name
+                                                           before,                                                                    //oldVal
+                                                           after,                                                                     //newVal
+                                                           undoOwnerGUID,                                                             //ownerGUID
+                                                           [this, transform]( const TransformUndoState<vec3<Angle::DEGREES_F>>& val ) //dataSetter
+                                                           {
+                                                               const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                         Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                               transform->setRotationEuler( fromDefaults ? Angle::to_DEGREES( val._authored._default._orientation.getEuler() ) : val._value );
+                                                               Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ROTATION ), val._authored );
+                                                           } );
+        }
+
         bool nonUniformScalingEnabled = scalingMode != TransformComponent::ScalingMode::UNIFORM;
 
-        bool scaleChanged = false;
+        Util::DrawReturnValue scaleResult;
         if ( nonUniformScalingEnabled )
         {
-            scaleChanged = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged;
+            scaleResult = Util::DrawVec<F32, 3, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f );
         }
         else
         {
-            if ( Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleReadOnly, 1.f ).wasChanged )
+            scaleResult = Util::DrawVec<F32, 1, true>( ImGuiDataType_Float, "Scale", scale._v, scaleFlags, 1.f );
+            if ( scaleResult.wasChanged )
             {
-                scaleChanged = true;
                 scale.z = scale.y = scale.x;
             }
         }
 
-        if ( scaleChanged )
+        if ( scaleResult.wasChanged )
         {
             ret = true;
             // Scale is tricky as it may invalidate everything if it's set wrong!
@@ -1343,22 +1549,32 @@ namespace Divide
                 scale[i] = std::max( EPSILON_F32, scale[i] );
             }
             transform->setScale( scale );
+            commitEdit( to_base( TransformType::SCALE ) );
+        }
+        if ( const TransformEditStart* start = editStart( scaleResult ) )
+        {
             // A uniform node can still hold unequal axes after "Non-uniform scaling" is unticked, and setScale would
             // pick the mode from those axes on replay, so undo and redo restore the captured mode with the vector.
-            RegisterUndo<ScaleUndoState, false>( _parent,
-                                                 PushConstantType::COUNT,
-                                                 ScaleUndoState{ transformValues._scale, scalingMode },
-                                                 ScaleUndoState{ scale, transform->scalingMode() },
-                                                 "Transform scale",
-                                                 [transform]( const ScaleUndoState& val )
-                                                 {
-                                                     // Non-uniform mode stores every axis as captured
-                                                     transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
-                                                     transform->setScale( val._scale );
-                                                     transform->scalingMode( val._mode );
-                                                 } );
+            const TransformUndoState<ScaleUndoState> before{ start->_authored, ScaleUndoState{ start->_values._scale, start->_scalingMode }, start->_simulationRun };
+            const TransformUndoState<ScaleUndoState> after{ Attorney::EditorPropertyWindow::GetAuthoredTransform( _parent, node ), ScaleUndoState{ Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform )._scale, transform->scalingMode() }, run };
+            RegisterTransformUndo<ScaleUndoState>( _parent,                                                           //editor
+                                                   "Transform scale",                                                 //name
+                                                   before,                                                            //oldVal
+                                                   after,                                                             //newVal
+                                                   undoOwnerGUID,                                                     //ownerGUID
+                                                   [this, transform]( const TransformUndoState<ScaleUndoState>& val ) //dataSetter
+                                                   {
+                                                       const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                 Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                       // Non-uniform mode stores every axis as captured
+                                                       transform->scalingMode( TransformComponent::ScalingMode::NON_UNIFORM );
+                                                       transform->setScale( fromDefaults ? val._authored._default._scale : val._value._scale );
+                                                       transform->scalingMode( val._value._mode );
+                                                       Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::SCALE ), val._authored );
+                                                   } );
         }
 
+        ImGui::BeginDisabled( scaleReadOnly );
         if ( ImGui::Checkbox( "Non-uniform scaling", &nonUniformScalingEnabled ) )
         {
             const TransformComponent::ScalingMode newMode = nonUniformScalingEnabled ? TransformComponent::ScalingMode::NON_UNIFORM : TransformComponent::ScalingMode::UNIFORM;
@@ -1367,6 +1583,7 @@ namespace Divide
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
             undo._name = "Non-uniform scaling";
+            undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( scalingMode );
             undo._newVal = to_U32( newMode );
             undo._dataSetter = [transform]( const U32& mode )
@@ -1384,6 +1601,9 @@ namespace Divide
             skipAutoTooltip( true );
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( rotationReadOnly );
         const TransformComponent::RotationMode rotationMode = transform->rotationMode();
         bool parentRelativeRotations = rotationMode == TransformComponent::RotationMode::RELATIVE_TO_PARENT;
         if (ImGui::Checkbox("Parent-relative rotations", &parentRelativeRotations))
@@ -1392,6 +1612,7 @@ namespace Divide
             UndoEntry<U32> undo = {};
             undo._type = PushConstantType::UINT;
             undo._name = "Parent-relative rotations";
+            undo._ownerGUID     = undoOwnerGUID;
             undo._oldVal = to_U32( rotationMode );
             undo._newVal = to_U32( newMode );
             undo._dataSetter = [transform]( const U32& mode )
@@ -1409,22 +1630,30 @@ namespace Divide
             skipAutoTooltip(true);
         }
 
+        ImGui::EndDisabled();
+
+        ImGui::BeginDisabled( transformReadOnly || rotationReadOnly || scaleReadOnly );
         if ( ImGui::Button( ICON_FK_UNDO" RESET", ImVec2( 90.f, 20 ) ) )
         {
             transform->reset();
-            const TransformValues newTransformValues = transform->getLocalValues();
-            RegisterUndo<TransformValues, false>( _parent,
-                                                  PushConstantType::COUNT,
-                                                  transformValues,
-                                                  newTransformValues,
-                                                  "Transform Reset",
-                                                  [transform]( const TransformValues& oldVal ) noexcept
-                                                  {
-                                                      transform->setTransform(oldVal);
-                                                  } );
-
+            const AuthoredTransform authoredAfter = commitEdit( to_base( TransformType::ALL ) );
+            const TransformUndoState<TransformValues> before{ authoredBefore, transformValues, run };
+            const TransformUndoState<TransformValues> after{ authoredAfter, Attorney::TransformComponentPropertyWindow::PendingLocalValues( *transform ), run };
+            RegisterTransformUndo<TransformValues>( _parent,                                                            //editor
+                                                    "Transform Reset",                                                  //name
+                                                    before,                                                             //oldVal
+                                                    after,                                                              //newVal
+                                                    undoOwnerGUID,                                                      //ownerGUID
+                                                    [this, transform]( const TransformUndoState<TransformValues>& val ) //dataSetter
+                                                    {
+                                                        const bool fromDefaults = !Attorney::EditorPropertyWindow::SimulationBaselineActive( _parent ) ||
+                                                                                  Attorney::EditorPropertyWindow::SimulationRun( _parent ) != val._simulationRun;
+                                                        transform->setTransform( fromDefaults ? val._authored._default : val._value );
+                                                        Attorney::EditorPropertyWindow::OnNodeTransformRestored( _parent, *transform->parentSGN(), to_base( TransformType::ALL ), val._authored );
+                                                    } );
             ret = true;
         }
+        ImGui::EndDisabled();
         Util::PopNarrowLabelWidth();
         return ret;
     }
@@ -1436,17 +1665,25 @@ namespace Divide
             return false;
         }
 
+        DrawDebugViewList( _context.gfx().materialDebugFlag(), *material );
+
         if ( readOnly )
         {
             ImGui::BeginDisabled();
         }
 
         bool ret = false;
+        const auto applyAllButton = [&ret]( I32& idInOut, const bool disabled, const Material& source, auto&& predicate )
+        {
+            const bool applied = ApplyAllButton( idInOut, disabled, source, FWD( predicate ) );
+            ret = applied || ret;
+            return applied;
+        };
         static RenderStagePass currentStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         {
             const char* crtStageName = TypeUtil::RenderStageToString( currentStagePass._stage );
             const char* crtPassName = TypeUtil::RenderPassTypeToString( currentStagePass._passType );
-            if ( ImGui::BeginCombo( "Stage", crtStageName, ImGuiComboFlags_PopupAlignLeft ) )
+            if ( Util::BeginCombo( "Stage", crtStageName, ImGuiComboFlags_PopupAlignLeft ) )
             {
                 for ( U8 n = 0; n < to_U8( RenderStage::COUNT ); ++n )
                 {
@@ -1464,7 +1701,7 @@ namespace Divide
                 }
                 ImGui::EndCombo();
             }
-            if ( ImGui::BeginCombo( "PassType", crtPassName, ImGuiComboFlags_PopupAlignLeft ) )
+            if ( Util::BeginCombo( "PassType", crtPassName, ImGuiComboFlags_PopupAlignLeft ) )
             {
                 for ( U8 n = 0; n < to_U8( RenderPassType::COUNT ); ++n )
                 {
@@ -1485,14 +1722,14 @@ namespace Divide
 
             {
                 constexpr U8 min = 0u, max = to_U8( RenderStagePass::VariantType::COUNT ) - 1u;
-                ImGui::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
+                Util::SliderScalar( "Variant", ImGuiDataType_U8, &currentStagePass._variant, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
             {
-                constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT );
-                ImGui::SliderScalar( "Pass", ImGuiDataType_U16, &currentStagePass._pass, &min, &max );
+                constexpr U8 min = 0u, max = to_U8( RenderStagePass::PassIndex::COUNT ) - 1u;
+                Util::SliderScalar( "Pass", ImGuiDataType_U8, &currentStagePass._pass, &min, &max, nullptr, ImGuiSliderFlags_AlwaysClamp );
             }
 
-            ImGui::InputScalar( "Index", ImGuiDataType_U16, &currentStagePass._index, nullptr, nullptr, (hex ? "%08X" : nullptr), (hex ? ImGuiInputTextFlags_CharsHexadecimal : 0u) );
+            Util::InputScalar( "Index", ImGuiDataType_U16, &currentStagePass._index, nullptr, nullptr, (hex ? "%08X" : nullptr), (hex ? ImGuiInputTextFlags_CharsHexadecimal : 0u) );
         }
 
         RenderStateBlock stateBlock{};
@@ -1532,21 +1769,14 @@ namespace Divide
                         ImGui::Separator();
                         for ( const auto& [text, appendPrefix] : module._defines )
                         {
-                            ImGui::Text( text.c_str() );
+                            ImGui::TextUnformatted( text.c_str() );
                         }
                         if ( ImGui::Button( "Open Source File" ) )
                         {
                             const ResourcePath& textEditor = Attorney::EditorGeneralWidget::externalTextEditorPath( _context.editor() );
-                            if ( textEditor.empty() )
+                            if ( openFile( textEditor.string(), Paths::Shaders::GLSL::g_GLSLShaderLoc, module._sourceFile.c_str() ) != FileError::NONE )
                             {
-                                Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "ERROR: No text editor specified!", Time::SecondsToMilliseconds<F32>( 3 ), true );
-                            }
-                            else
-                            {
-                                if ( openFile( textEditor.string(), Paths::Shaders::GLSL::g_GLSLShaderLoc, module._sourceFile.c_str() ) != FileError::NONE )
-                                {
-                                    Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>( 3 ), true );
-                                }
+                                Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>( 3 ), true );
                             }
                         }
                     }
@@ -1556,7 +1786,7 @@ namespace Divide
                         ImGui::Separator();
                         for ( const auto& [text, appendPrefix] : descriptor._globalDefines )
                         {
-                            ImGui::Text( text.c_str() );
+                            ImGui::TextUnformatted( text.c_str() );
                         }
                     }
                 }
@@ -1640,16 +1870,7 @@ namespace Divide
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
                 // Undo must not retain zBiasPtr (stack local). Capture material + pass only.
-                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
-                {
-                    return [material, tempPass]( const void* data )
-                    {
-                        const F32 value = *static_cast<const F32*>(data);
-                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
-                        block._zBias = value;
-                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
-                    };
-                };
+                tempField._undoDataSetterFactory = RenderStateUndoFactory( material, tempPass, &RenderStateBlock::_zBias );
                 changed = processField( tempField ) || changed;
                 stateBlock._zBias = zBias;
             }
@@ -1672,16 +1893,7 @@ namespace Divide
                     block._zUnits = value;
                     material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
                 };
-                tempField._undoDataSetterFactory = [material, tempPass]( [[maybe_unused]] const void* oldValue, [[maybe_unused]] const void* newValue )
-                {
-                    return [material, tempPass]( const void* data )
-                    {
-                        const F32 value = *static_cast<const F32*>(data);
-                        RenderStateBlock block = material->getOrCreateRenderStateBlock( tempPass );
-                        block._zUnits = value;
-                        material->setRenderStateBlock( block, tempPass._stage, tempPass._passType, tempPass._variant );
-                    };
-                };
+                tempField._undoDataSetterFactory = RenderStateUndoFactory( material, tempPass, &RenderStateBlock::_zUnits );
                 changed = processField( tempField ) || changed;
                 stateBlock._zUnits = zUnits;
             }
@@ -1692,7 +1904,7 @@ namespace Divide
 
                 static UndoEntry<I32> cullUndo = {};
                 const char* crtMode = TypeUtil::CullModeToString( cMode );
-                if ( ImGui::BeginCombo( "Cull Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Cull Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( CullMode::COUNT ); ++n )
                     {
@@ -1725,7 +1937,7 @@ namespace Divide
                 static UndoEntry<I32> fillUndo = {};
                 FillMode fMode = stateBlock._fillMode;
                 const char* crtMode = TypeUtil::FillModeToString( fMode );
-                if ( ImGui::BeginCombo( "Fill Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Fill Mode", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( FillMode::COUNT ); ++n )
                     {
@@ -1757,7 +1969,7 @@ namespace Divide
 
             U32 stencilReadMask = stateBlock._stencilMask;
             U32 stencilWriteMask = stateBlock._stencilWriteMask;
-            if ( ImGui::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil mask", ImGuiDataType_U32, &stencilReadMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilMask, stencilReadMask, "Stencil mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilMask ), undoOwnerGUID );
@@ -1766,7 +1978,7 @@ namespace Divide
                 changed = true;
             }
 
-            if ( ImGui::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil write mask", ImGuiDataType_U32, &stencilWriteMask, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilWriteMask, stencilWriteMask, "Stencil write mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilWriteMask ), undoOwnerGUID );
@@ -1777,7 +1989,7 @@ namespace Divide
             {
                 static UndoEntry<I32> depthUndo = {};
                 const char* crtMode = TypeUtil::ComparisonFunctionToString( stateBlock._zFunc );
-                if ( ImGui::BeginCombo( "Depth function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Depth function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ComparisonFunction::COUNT ); ++n )
                     {
@@ -1814,7 +2026,7 @@ namespace Divide
             StencilOperation sPassOp = stateBlock._stencilPassOp;
             ComparisonFunction sFunc = stateBlock._stencilFunc;
 
-            if ( ImGui::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
+            if ( Util::InputScalar( "Stencil reference mask", ImGuiDataType_U32, &stencilRef, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal ) )
             {
                 RegisterUndo<U32, false>( _parent, PushConstantType::UINT, stateBlock._stencilRef, stencilRef, "Stencil reference mask",
                                           RenderStateUndoSetter( material, currentStagePass, &RenderStateBlock::_stencilRef ), undoOwnerGUID );
@@ -1824,7 +2036,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sFailOp );
-                if ( ImGui::BeginCombo( "Stencil fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -1855,7 +2067,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sZFailOp );
-                if ( ImGui::BeginCombo( "Stencil depth fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil depth fail op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -1886,7 +2098,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::StencilOperationToString( sPassOp );
-                if ( ImGui::BeginCombo( "Stencil pass op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil pass op", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( StencilOperation::COUNT ); ++n )
                     {
@@ -1918,7 +2130,7 @@ namespace Divide
             {
                 static UndoEntry<I32> stencilUndo = {};
                 const char* crtMode = TypeUtil::ComparisonFunctionToString( sFunc );
-                if ( ImGui::BeginCombo( "Stencil function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "Stencil function", crtMode, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ComparisonFunction::COUNT ); ++n )
                     {
@@ -2029,7 +2241,7 @@ namespace Divide
             {
                 static UndoEntry<I32> modeUndo = {};
                 ImGui::PushItemWidth( 250 );
-                if ( ImGui::BeginCombo( "[Shading Mode]", crtModeName, ImGuiComboFlags_PopupAlignLeft ) )
+                if ( Util::BeginCombo( "[Shading Mode]", crtModeName, ImGuiComboFlags_PopupAlignLeft ) )
                 {
                     for ( U8 n = 0; n < to_U8( ShadingMode::COUNT ); ++n )
                     {
@@ -2044,9 +2256,9 @@ namespace Divide
                             modeUndo._oldVal = to_I32( crtMode );
                             modeUndo._newVal = to_I32( mode );
                             modeUndo._ownerGUID = undoOwnerGUID;
-                            modeUndo._dataSetter = [material, mode]( [[maybe_unused]] const I32& data )
+                            modeUndo._dataSetter = [material]( const I32& data )
                             {
-                                material->properties().shadingMode( mode );
+                                material->properties().shadingMode( static_cast<ShadingMode>( data ) );
                             };
                             _context.editor().registerUndoEntry( modeUndo );
 
@@ -2063,7 +2275,7 @@ namespace Divide
             }
             I32 id = 0;
 
-            ApplyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, false, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().shadingMode( baseMaterial.properties().shadingMode() );
                             } );
@@ -2099,7 +2311,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Combined with the albedo texture by its texture operation" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().baseColour( baseMaterial.properties().baseColour() );
                                                          } );
@@ -2136,7 +2348,7 @@ namespace Divide
                     }
                     else
                     {
-                        ImGui::SetTooltip( Util::StringFormat( "Preview texture : {}", Get(detailTex)->assetName() ).c_str() );
+                        ImGui::SetTooltip( "%s", Util::StringFormat( "Preview texture : {}", Get(detailTex)->assetName() ).c_str() );
                     }
                     skipAutoTooltip( true );
                 }
@@ -2172,7 +2384,7 @@ namespace Divide
                     }
                     else
                     {
-                        ImGui::SetTooltip( Util::StringFormat( "Preview texture : {}", Get(normalTex)->assetName() ).c_str() );
+                        ImGui::SetTooltip( "%s", Util::StringFormat( "Preview texture : {}", Get(normalTex)->assetName() ).c_str() );
                     }
                     skipAutoTooltip( true );
                 }
@@ -2265,7 +2477,7 @@ namespace Divide
                                                  skipAutoTooltip( true );
                                              }
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().emissive( baseMaterial.properties().emissive() );
                                                          } );
@@ -2304,7 +2516,7 @@ namespace Divide
                                              ImGui::SetTooltip( "Control managed by application (e.g. is overriden by a texture)" );
                                              skipAutoTooltip( true );
                                          }
-                                         ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                         applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                          {
                                                              matInstance->properties().ambient( baseMaterial.properties().ambient() );
                                                          } );
@@ -2344,7 +2556,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().specGloss( baseMaterial.properties().specGloss() );
                                     } );
@@ -2377,7 +2589,7 @@ namespace Divide
                                              {
                                                  ImGui::SetTooltip( specularReplaced ? "Replaced by the specular texture" : "Combined with the specular texture by its texture operation" );
                                              }
-                                             ApplyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                                             applyAllButton( id, specularReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                                              {
                                                                  matInstance->properties().specular( baseMaterial.properties().specular() );
                                                              } );
@@ -2421,7 +2633,7 @@ namespace Divide
                     ImGui::PopItemWidth();
 
                     ImGui::SameLine();
-                    ApplyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, metallicReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().metallic( baseMaterial.properties().metallic() );
                                     } );
@@ -2459,7 +2671,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ApplyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, roughnessReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->properties().roughness( baseMaterial.properties().roughness() );
                                     } );
@@ -2500,7 +2712,7 @@ namespace Divide
                 ImGui::PopItemWidth();
 
                 ImGui::SameLine();
-                ApplyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, occlusionReplaced || readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().occlusion( baseMaterial.properties().occlusion() );
                                 } );
@@ -2533,7 +2745,7 @@ namespace Divide
                 ret = processBasicField( tempField ) || ret;
                 ImGui::PopItemWidth();
                 ImGui::SameLine();
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                 {
                                     matInstance->properties().parallaxFactor( baseMaterial.properties().parallaxFactor() );
                                 } );
@@ -2566,7 +2778,7 @@ namespace Divide
                     ret = processBasicField( tempField ) || ret;
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, [get, set]( const Material& baseMaterial, Material* matInstance )
                                           {
                                               set( *matInstance, get( baseMaterial ) );
                                           } ) || ret;
@@ -2623,7 +2835,7 @@ namespace Divide
                     }
                     ImGui::PopItemWidth();
                     ImGui::SameLine();
-                    ret = ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                    ret = applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                           {
                                               MaterialExtensions::DielectricSpecular specular = matInstance->properties().dielectricSpecular();
                                               specular._colour = baseMaterial.properties().dielectricSpecular()._colour;
@@ -2654,8 +2866,8 @@ namespace Divide
                         ImGui::BeginDisabled();
                     }
                     const TextureOperation crtOp = material->getTextureInfo( targetTex )._operation;
-                    ImGui::Text( names[i] );
-                    if ( ImGui::BeginCombo( "", TypeUtil::TextureOperationToString( crtOp ), ImGuiComboFlags_PopupAlignLeft ) )
+                    ImGui::TextUnformatted( names[i] );
+                    if ( Util::BeginCombo( "", TypeUtil::TextureOperationToString( crtOp ), ImGuiComboFlags_PopupAlignLeft ) )
                     {
                         for ( U8 n = 0; n < to_U8( TextureOperation::COUNT ); ++n )
                         {
@@ -2684,7 +2896,7 @@ namespace Divide
                         }
                         ImGui::EndCombo();
                     }
-                    ApplyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
+                    applyAllButton( id, readOnly, *material, [targetTex]( const Material& baseMaterial, Material* matInstance )
                                     {
                                         matInstance->setTextureOperation( targetTex, baseMaterial.getTextureInfo( targetTex )._operation );
                                     } );
@@ -2750,7 +2962,7 @@ namespace Divide
                 material->properties().doubleSided( doubleSided );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().doubleSided( baseMaterial.properties().doubleSided() );
                             } );
@@ -2806,7 +3018,7 @@ namespace Divide
                     material->properties().decalLayerMask( to_U8( newDecalMask ) );
                     ret = true;
                 }
-                if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                      {
                                          // An inherited mask stays inherited, so each instance keeps following its own skinning mode
                                          if ( baseMaterial.properties().decalLayerMaskAuthored() )
@@ -2832,7 +3044,7 @@ namespace Divide
                 material->properties().ignoreTexDiffuseAlpha( ignoreTexAlpha );
                 ret = true;
             }
-            ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                             {
                                 matInstance->properties().ignoreTexDiffuseAlpha( baseMaterial.properties().overrides().ignoreTexDiffuseAlpha() );
                             } );
@@ -2864,7 +3076,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Draw transparent texels as a depth-writing cutout instead of blending them.\nUse it for foliage and other binary alpha masks." );
             }
-            ApplyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
+            applyAllButton( id, readOnly, *material, [alphaTestedValue = material->properties().overrides().alphaTested(),
                                                       fromContent = material->properties().overrides().alphaModeFromContent()]( const Material&, Material* matInstance )
                             {
                                 // Read before writing: the selected material is one of the instances and alphaTested() ends content mode
@@ -2901,7 +3113,7 @@ namespace Divide
             {
                 ImGui::SetTooltip( "Widen roughness where the surface curves quickly across a pixel, so small highlights do not flicker.\nIt also softens mirror-like surfaces: use it for thin, small or distant shiny geometry." );
             }
-            if ( ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+            if ( applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                                  {
                                      matInstance->properties().specularAntiAliasing( baseMaterial.properties().specularAntiAliasing() );
                                  } ) )
@@ -2912,7 +3124,7 @@ namespace Divide
             {
                 static UndoEntry<I32> reflectUndo = {};
                 const char* crtMode = TypeUtil::ReflectorTypeToString(reflectorType);
-                if (ImGui::BeginCombo("Reflection Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
+                if (Util::BeginCombo("Reflection Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
                 {
                     for (U8 n = 0; n < to_U8(ReflectorType::COUNT); ++n)
                     {
@@ -2943,7 +3155,7 @@ namespace Divide
                     }
                     ImGui::EndCombo();
                 }
-                ApplyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
+                applyAllButton(id, readOnly, *material, [](const Material& baseMaterial, Material* matInstance)
                 {
                     matInstance->properties().reflectorType(baseMaterial.properties().reflectorType());
                 });
@@ -2951,7 +3163,7 @@ namespace Divide
             {
                 static UndoEntry<I32> refractUndo = {};
                 const char* crtMode = TypeUtil::RefractorTypeToString(refractorType);
-                if (ImGui::BeginCombo("Refraction Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
+                if (Util::BeginCombo("Refraction Mode", crtMode, ImGuiComboFlags_PopupAlignLeft))
                 {
                     for (U8 n = 0; n < to_U8(RefractorType::COUNT); ++n)
                     {
@@ -2983,7 +3195,7 @@ namespace Divide
                     ImGui::EndCombo();
                 }
 
-                ApplyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
+                applyAllButton( id, readOnly, *material, []( const Material& baseMaterial, Material* matInstance )
                 {
                     matInstance->properties().refractorType( baseMaterial.properties().refractorType() );
                 });
@@ -3036,17 +3248,17 @@ namespace Divide
                 }
                 ImGui::SameLine();
                 ImGui::PushFont( boldFont, 0.f );
-                ImGui::Text( name );
+                ImGui::TextUnformatted( name );
                 ImGui::PopFont();
                 if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
                 {
                     if ( Util::IsPushedTooltip() )
                     {
-                        ImGui::SetTooltip( Util::PushedToolTip() );
+                        ImGui::SetTooltip( "%s", Util::PushedToolTip() );
                     }
                     else
                     {
-                        ImGui::SetTooltip( name );
+                        ImGui::SetTooltip( "%s", name );
                     }
                     skipAutoTooltip( true );
                 }
@@ -3308,7 +3520,7 @@ namespace Divide
             default:
             case PushConstantType::COUNT:
             {
-                ImGui::Text( name );
+                ImGui::TextUnformatted( name );
             }break;
         }
         Util::PopTooltip();

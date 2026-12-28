@@ -36,6 +36,7 @@
 #include "Light.h"
 #include "LightingFrame.h"
 #include "LightUploadState.h"
+#include "MovedShadowCasters.h"
 #include "ShadowPassState.h"
 
 #include "Core/Headers/PlatformContextComponent.h"
@@ -127,6 +128,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     struct MovingVolume {
         BoundingSphere _volume;
         bool _staticSource = false;
+        CasterSizeCull _sizeCull = CasterSizeCull::ALL_BANDS;
         U32 _layerMask = 0u; // Zero denotes an ordinary full-cache geometry change.
         LightType _lightType = LightType::COUNT;
         std::optional<BoundingSphere> _influenceBounds;
@@ -181,15 +183,21 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     void drawLightImpostors(GFX::CommandBuffer& bufferInOut) const;
 
     void preRenderAllPasses(const Camera* playerCamera, const LightingFrame& lightingFrame);
+    /// Fits the directional shadow slots to the shadow-casting directional lights and local players (decision 0053).
+    /// Main thread, before the first player's pass of a frame records anything.
+    void updateCSMLayout(U8 localPlayerCount);
+    /// Lets the lights of the next scene use the shadow layers of this one.
+    void releaseShadowMaps();
 
-    /// poseInterpolates: the caster's rendered pose changes on every frame until the next simulation tick
-    void onVolumeMoved(const BoundingSphere& volume, bool staticSource, bool poseInterpolates = false);
+    void onVolumeMoved(const BoundingSphere& volume, bool staticSource, CasterSizeCull sizeCull);
+    /// Takes the lock once for the whole list, so prefer this when many casters move
+    void onVolumesMoved( std::span<const MovedShadowCaster> casters );
     /// Start of every simulation tick, before nodes report this tick's movement.
     void onSimulationTick();
     void invalidateShadowLayers(const BoundingSphere& volume, U32 layerMask, LightType lightType,
                                 const std::optional<BoundingSphere>& influenceBounds = std::nullopt);
     void onVolumeChanged(const BoundingSphere& previous, bool previousStatic,
-                         const BoundingSphere& current, bool currentStatic);
+                         const BoundingSphere& current, bool currentStatic, CasterSizeCull sizeCull);
 
     /// nullptr = disabled
     void debugLight(Light* light);
@@ -271,7 +279,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     std::array<LightList,         to_base(LightType::COUNT)>   _lights{};
     std::array<bool,              to_base(LightType::COUNT)>   _lightTypeState{};
     ShadowProperties _shadowBufferData;
-    ShadowCameraState<mat4<F32>> _directionalShadowCamera;
+    std::array<ShadowCameraState<mat4<F32>>, Config::MAX_LOCAL_PLAYER_COUNT> _directionalShadowCameras;
     LightingFrame _lightingFrame{};
     std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _shadowTessPixelScales{};
     std::array<F32, 3> _shadowRangeCameraEye{};

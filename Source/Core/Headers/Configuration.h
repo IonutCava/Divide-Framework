@@ -81,6 +81,8 @@ struct Configuration final : XML::IXMLSerializable {
     
     string language = "enGB";
     string serverAddress = "127.0.0.1";
+    /// Let other machines join the server this one hosts, on every network interface. Off, only programs on this machine can connect
+    bool allowRemoteConnections = false;
     string startupProject = "Default";
     struct Runtime
     {
@@ -208,7 +210,8 @@ struct Configuration final : XML::IXMLSerializable {
             {
                 bool adaptive = true;
                 F32 manualExposureFactor = 1.f;
-                F32 minLogLuminance = -4.f;
+                /// The light meter's range, in log2 luminance. The minimum also limits how far adaptive exposure can brighten a dark scene.
+                F32 minLogLuminance = -5.f;
                 F32 maxLogLuminance = 3.f;
                 F32 tau = 1.1f;
                 string mappingFunction = "ACES_PER_CHANNEL";
@@ -232,12 +235,17 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 focalDepth = 10.0f;
                 F32 focalLength = 12.0f;
                 string fStop = "f/1.4";
+                string blurType = "STANDARD";
                 F32 ndofstart = 1.0f;
                 F32 ndofdist = 2.0f;
                 F32 fdofstart = 1.0f;
                 F32 fdofdist = 3.0f;
                 F32 vignout = 1.3f;
                 F32 vignin = 0.0f;
+                F32 highlights = 0.5f;
+                F32 discRim = 0.f;
+                F32 catEye = 0.f;
+                U8 blades = 0u;
                 bool autoFocus = true;
                 bool vignetting = false;
                 bool debugFocus = false;

@@ -140,6 +140,23 @@ namespace Divide
                                              vec3<U16>( to_U16( dimensions.x / slices ), dimensions.y, to_U16( slices ) ), 1u, 4u );
         }
 
+        [[nodiscard]] Handle<Texture> CreateNoiseVolume( PlatformContext& context,
+                                                         const ResourceDescriptor<Texture>& descriptor,
+                                                         const std::string_view fileName,
+                                                         const I32 slices )
+        {
+            bool wasInCache = false;
+            const Handle<Texture> volume = CreateResource( descriptor, wasInCache );
+            // The sky of the scene on screen can still be using it
+            if ( !wasInCache )
+            {
+                ImageTools::ImageData imageData = {};
+                DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, fileName, slices, imageData ) );
+                Get( volume )->createWithData( imageData, {} );
+            }
+            return volume;
+        }
+
         void GenerateWorleyNoise( const char* fileName, const I32 width, const I32 height, const I32 slices )
         {
             Byte* worlNoiseArray = new Byte[slices * width * height * 4];
@@ -325,11 +342,7 @@ bool Sky::load( PlatformContext& context )
     }
 
     std::atomic_uint loadTasks = 0u;
-    ImageTools::ImageData imgDataPerl = {};
-    DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, perlWorlTexName, perlinWorleySlices, imgDataPerl ) );
-
-    ImageTools::ImageData imgDataWorl = {};
-    DIVIDE_EXPECTED_CALL( LoadNoiseVolume( context, worlTexName, worleySlices, imgDataWorl ) );
+    bool skyboxWasInCache = false;
 
     _skyboxSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
     _skyboxSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
@@ -356,13 +369,11 @@ bool Sky::load( PlatformContext& context )
 
         ResourceDescriptor<Texture> perlWorlDescriptor( "perlWorl", textureDescriptor );
         perlWorlDescriptor.waitForReady( true );
-        _perlWorlNoiseTex = CreateResource( perlWorlDescriptor );
-        Get( _perlWorlNoiseTex )->createWithData( imgDataPerl, {});
+        _perlWorlNoiseTex = CreateNoiseVolume( context, perlWorlDescriptor, perlWorlTexName, perlinWorleySlices );
 
         ResourceDescriptor<Texture> worlDescriptor( "worlNoise", textureDescriptor );
         worlDescriptor.waitForReady( true );
-        _worlNoiseTex = CreateResource( worlDescriptor );
-        Get(_worlNoiseTex)->createWithData( imgDataWorl, {});
+        _worlNoiseTex = CreateNoiseVolume( context, worlDescriptor, worlTexName, worleySlices );
 
         textureDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
 
@@ -392,7 +403,7 @@ bool Sky::load( PlatformContext& context )
         skyboxTexture._packing = GFXImagePacking::NORMALIZED_SRGB;
         skyboxTexture._textureOptions._alphaChannelTransparency = false;
 
-        _skybox = CreateResource( skyboxTextures, loadTasks );
+        _skybox = CreateResource( skyboxTextures, skyboxWasInCache, loadTasks );
     }
 
     const F32 radius = _diameter * 0.5f;
@@ -408,6 +419,18 @@ bool Sky::load( PlatformContext& context )
 
     WAIT_FOR_CONDITION( loadTasks.load() == 0u );
 
+    const ResourceState skyboxState = ResourceCache::Inspect( _skybox )._state;
+    if ( skyboxState == ResourceState::RES_UNKNOWN || skyboxState == ResourceState::RES_THREAD_LOAD_FAILED || skyboxState == ResourceState::RES_LOAD_FAILED )
+    {
+        if ( skyboxWasInCache )
+        {
+            // A failed load releases only the reference of the sky that started it
+            DestroyResource( _skybox );
+        }
+        // The shader needs a cube even if a picture is missing. The load has already reported that
+        _skybox = GetResourceRef( Texture::DefaultTexture( TextureType::TEXTURE_CUBE_ARRAY, GFXDataFormat::UNSIGNED_BYTE, false ) );
+    }
+
     ResourceDescriptor<Material> skyMaterial( "skyMaterial_" + resourceName() );
     Handle<Material> skyMat = CreateResource( skyMaterial );
     ResourcePtr<Material> skyMatPtr = Get(skyMat);
@@ -418,10 +441,10 @@ bool Sky::load( PlatformContext& context )
     skyMatPtr->properties().shadingMode( ShadingMode::PBR_MR );
     skyMatPtr->properties().roughness( 0.01f );
     skyMatPtr->setPipelineLayout( PrimitiveTopology::TRIANGLE_STRIP, attributes);
-    skyMatPtr->computeRenderStateCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut)
+    skyMatPtr->computeRenderStateCBK( []( [[maybe_unused]] Material* material, [[maybe_unused]] const RenderStagePass stagePass, RenderStateBlock& blockInOut)
     {
-        const bool planarReflection = stagePass._stage == RenderStage::REFLECTION && stagePass._variant == static_cast<RenderStagePass::VariantType>(ReflectorType::PLANAR);
-        blockInOut._cullMode = planarReflection ? CullMode::BACK : CullMode::FRONT;
+        // The camera sits inside the sky dome
+        blockInOut._cullMode = CullMode::FRONT;
         // The sky sits just in front of the far plane and writes depth only in its pre-pass, so its colour pass only needs
         // nothing nearer at the pixel. With EQUAL, part of the sky in Vulkan probe captures failed the test against its own
         // pre-pass depth and showed the probe clear colour. Why the depths differ there is not known.
@@ -545,7 +568,8 @@ void Sky::postLoad( SceneGraphNode* sgn )
 
     SceneGraphNodeDescriptor skyNodeDescriptor;
     skyNodeDescriptor._serialize = false;
-    skyNodeDescriptor._nodeHandle = FromHandle(_sky);
+    skyNodeDescriptor._persistOnReset = true;
+    skyNodeDescriptor._nodeHandle = FromSharedHandle( _sky );
     skyNodeDescriptor._name = sgn->name() + "_geometry";
     skyNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
     skyNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
@@ -865,10 +889,10 @@ const SunInfo& Sky::setGeographicLocation( const SimpleLocation location ) noexc
     return getCurrentDetails();
 }
 
-const SunInfo& Sky::setDateTimeAndLocation( struct tm* dateTime, SimpleLocation location ) noexcept
+const SunInfo& Sky::setDateTimeAndLocation( struct tm* dateTime, SimpleLocation location, const D64 secondsAfter ) noexcept
 {
     _sun.SetLocation( location._longitude, location._latitude );
-    _sun.SetDate( *dateTime );
+    _sun.SetDate( *dateTime, secondsAfter );
     return getCurrentDetails();
 }
 
