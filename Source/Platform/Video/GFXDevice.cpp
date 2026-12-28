@@ -1040,7 +1040,7 @@ namespace Divide
             environmentDescriptorPlanar._mipMappingState = MipMappingState::MANUAL;
 
             TextureDescriptor depthDescriptorPlanar{};
-            depthDescriptorPlanar._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorPlanar._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorPlanar._baseFormat = GFXImageFormat::RED;
             depthDescriptorPlanar._packing = GFXImagePacking::DEPTH;
             depthDescriptorPlanar._mipMappingState = MipMappingState::OFF;
@@ -1102,7 +1102,7 @@ namespace Divide
 
             TextureDescriptor depthDescriptorCube{};
             depthDescriptorCube._texType = TextureType::TEXTURE_CUBE_ARRAY;
-            depthDescriptorCube._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorCube._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorCube._baseFormat = GFXImageFormat::RED;
             depthDescriptorCube._packing = GFXImagePacking::DEPTH;
 
@@ -1503,6 +1503,7 @@ namespace Divide
         const D64 startupShadersQueuedUS = Time::App::ElapsedMicroseconds();
         WAIT_FOR_CONDITION( loadTasks.load() == 0 );
         const D64 startupShadersEndUS = Time::App::ElapsedMicroseconds();
+        Console::printfn( "Depth convention: {}", Config::Depth::REVERSE_Z ? "reversed" : "forward" );
         Console::printfn( "Startup shaders: queued in {:.2f} ms, waited {:.2f} ms, total {:.2f} ms",
                           ( startupShadersQueuedUS - startupShadersBeginUS ) / 1000.,
                           ( startupShadersEndUS - startupShadersQueuedUS ) / 1000.,
@@ -1647,6 +1648,7 @@ namespace Divide
     void GFXDevice::drawToWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
+        const Time::ScopedMainThreadPhase gpuWaitPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::GPU_WAIT };
         if ( !_api->drawToWindow( window ) && RenderSmokeTest::FixedCaptureStepRequested() && window.getGUID() == context().mainWindow().getGUID() )
         {
             RenderSmokeTest::SkipCaptureFrame();
@@ -1679,6 +1681,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        const Time::ScopedMainThreadPhase translationPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::TRANSLATION };
         const bool canFlush = _api->prepareFlushWindow( window );
         if ( canFlush )
         {
@@ -1709,6 +1712,12 @@ namespace Divide
                     }
                     passNames._frameNumber = FrameCount();
                     passNames._count = 0u;
+
+                    U64 finishedFrame = 0u;
+                    if ( const U64 finishedNS = _api->readFrameFinishedNS( finishedFrame ); finishedNS != 0u )
+                    {
+                        context().kernel().mainThreadTimings().gpuFinished( finishedFrame, finishedNS );
+                    }
                 }
                 _gpuScopeNames = timePasses ? &passNames : nullptr;
                 _gpuScopeTimingActive = timePasses && queryGPUScopeTimings();
@@ -1763,6 +1772,7 @@ namespace Divide
                 _api->writePassTimestamp( passNames._count );
             }
         }
+        const Time::ScopedMainThreadPhase presentPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::PRESENT };
         return executed && _api->flushWindow( window );
     }
 
@@ -1843,6 +1853,7 @@ namespace Divide
             _queuedMaterialDebugFlag.reset();
         }
 
+        const Time::ScopedMainThreadPhase gpuWaitPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::GPU_WAIT };
         if ( _api->frameStarted() )
         {
             if ( !_uniformUploadArena->beginFrame( FrameCount() ) )
@@ -1877,7 +1888,7 @@ namespace Divide
             splashScenePresented = splashPresenting &&
                                    Attorney::KernelGFXDevice::scenePresentationPending( context().kernel() );
             // Present the scene only for the selected handoff frame; otherwise keep the splash.
-            if ( splashScenePresented || (!editorRunning && !splashPresenting) )
+            if ( canRender() && (splashScenePresented || (!editorRunning && !splashPresenting)) )
             {
                 PROFILE_SCOPE("Blit Backbuffer", Profiler::Category::Graphics);
 
@@ -3307,14 +3318,11 @@ namespace Divide
             };
 
             DebugView_ptr HiZ = std::make_shared<DebugView>();
-            HiZ->_shader = _renderTargetDraw;
+            HiZ->_shader = _previewDepthMapShader;
             HiZ->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.HI_Z )->getAttachment( RTAttachmentType::COLOUR ) );
             HiZ->_name = "Hierarchical-Z";
             HiZ->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.f );
-            HiZ->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
-            HiZ->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+            HiZ->_shaderData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( Camera::s_minNearZ, _context.config().runtime.cameraViewDistance ) );
             HiZ->_cycleMips = true;
 
             DebugView_ptr DepthPreview = std::make_shared<DebugView>();
