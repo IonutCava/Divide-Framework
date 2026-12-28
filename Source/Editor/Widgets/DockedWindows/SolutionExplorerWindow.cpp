@@ -1250,7 +1250,7 @@ namespace Divide {
     }
     void SolutionExplorerWindow::goToNode(const SceneGraphNode* sgn) const
     {
-        Attorney::EditorSolutionExplorerWindow::teleportToNode(_parent, _parent.editorCamera(), sgn);
+        Attorney::EditorSolutionExplorerWindow::showNode(_parent, sgn);
     }
 
     void SolutionExplorerWindow::saveNode(const SceneGraphNode* sgn) const
