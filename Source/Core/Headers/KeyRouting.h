@@ -42,6 +42,12 @@ namespace Divide
             return _down[key] && _consumed[key];
         }
 
+        /// A new press may act anywhere, its repeats only for the consumer that took it
+        [[nodiscard]] bool mayAct(const U8 key, const bool isRepeat) const noexcept
+        {
+            return !isRepeat || consumedPress(key);
+        }
+
         [[nodiscard]] bool forwardedPress(const U8 key) const noexcept
         {
             return _down[key] && _forwarded[key];
@@ -62,6 +68,7 @@ namespace Divide
             if ( !pressed )
             {
                 _consumed[key] = false;
+                _forwarded[key] = false;
             }
             return owned;
         }
