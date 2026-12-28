@@ -68,6 +68,8 @@ class DoFPreRenderOperator final : public PreRenderOperator {
      PushConstantsStruct _constants{};
      BokehBlur _bokeh;
      DepthOfFieldBlur _sharedBlur;
+     F32 _sharedAperture = 0.f;
+     bool _bokehReady = false; ///< Stays false if its shaders failed. The standard look replaces it then.
 };
 
 }  // namespace Divide

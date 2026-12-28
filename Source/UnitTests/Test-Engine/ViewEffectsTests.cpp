@@ -3,9 +3,11 @@
 #include "UnitTests/unitTestCommon.h"
 
 #include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/PostFX/CustomOperators/Headers/BokehBlur.h"
 #include "Rendering/PostFX/Headers/ViewEffects.h"
 #include "Scenes/Headers/SceneState.h"
+#include "../../../Assets/Shaders/glsl/common/bokehLens.cmn"
 
 namespace Divide
 {
@@ -15,6 +17,13 @@ namespace Divide
         [[nodiscard]] FColour3 Faded( const FColour3& pixel, const ScreenFade& fade )
         {
             return pixel * (1.f - fade._strength) + fade._colour * fade._strength;
+        }
+
+        [[nodiscard]] F32 LensRadius( const F32 focalLengthMM, const F32 aperture, const F32 depth, const F32 focus )
+        {
+            using std::abs, std::max;
+            const BokehLens lens = LensFrom( focalLengthMM, aperture );
+            return BOKEH_LENS_RADIUS( lens._blur, lens._focalLength, depth, focus );
         }
     }
 
@@ -151,11 +160,35 @@ namespace Divide
 
     TEST_CASE( "Bokeh follows the lens equation", "[post-fx][bokeh]" )
     {
-        // 50 mm at f/2, focused at 5 m: a far point covers 50 * 50 / (2 * 5000) = 0.25 mm of a 24 mm high image
-        CHECK( LensBlur( 50.f, 2.f ) / 5.f == Catch::Approx( 0.25f * 0.5f / 24.f ) );
-        CHECK( LensBlur( 50.f, 4.f ) == Catch::Approx( LensBlur( 50.f, 2.f ) * 0.5f ) );
+        // 50 mm at f/2, focused at 5.05 m: a far point covers 50 * 50 / (2 * 5000) = 0.25 mm of a 24 mm high image
+        CHECK( LensRadius( 50.f, 2.f, 1e6f, 5.05f ) == Catch::Approx( 0.25f * 0.5f / 24.f ) );
+        CHECK( LensRadius( 50.f, 4.f, 20.f, 5.f ) == Catch::Approx( LensRadius( 50.f, 2.f, 20.f, 5.f ) * 0.5f ) );
+        // A close shot: 50 * 50 / 8 * 10 / (110 * 50) = 0.568 mm
+        CHECK( LensRadius( 50.f, 8.f, 0.11f, 0.1f ) * 1080.f == Catch::Approx( 12.784f ).epsilon( 0.001f ) );
+        CHECK( LensRadius( 50.f, 8.f, 0.1f, 0.1f ) == 0.f );
+        CHECK( LensRadius( 0.f, 8.f, 10.f, 1.f ) == 0.f );
+        for ( const F32 focus : { 0.f, 0.02f, 0.05f } )
+        {
+            CAPTURE( focus );
+            CHECK( std::isfinite( LensRadius( 50.f, 1.4f, 10.f, focus ) ) );
+            CHECK( LensRadius( 50.f, 1.4f, 10.f, focus ) >= LensRadius( 50.f, 1.4f, 10.f, 0.06f ) );
+        }
+        // The largest depth that the linear depth pass writes
+        CHECK( LensRadius( 50.f, 2.f, 65504.f, 65504.f ) == 0.f );
+        CHECK( LensRadius( 50.f, 2.f, 10.f, 65504.f ) == Catch::Approx( 0.125f * 0.5f / 24.f ).epsilon( 0.001f ) );
         CHECK( FocalLengthMM( Angle::DEGREES_F{ 90.f } ) == Catch::Approx( 12.f ) );
         CHECK( FocalLengthMM( Angle::DEGREES_F{ 20.f } ) > FocalLengthMM( Angle::DEGREES_F{ 60.f } ) );
+    }
+
+    TEST_CASE( "An aperture that is not a known stop is the widest one", "[post-fx][camera]" )
+    {
+        CHECK( TypeUtil::StringToAperture( "f/8" ) == 8.f );
+        CHECK( TypeUtil::StringToAperture( "f/32" ) == 32.f );
+        for ( const char* name : { "f/3", "NONE", "" } )
+        {
+            CAPTURE( name );
+            CHECK( TypeUtil::StringToAperture( name ) == 1.4f );
+        }
     }
 
     TEST_CASE( "A window fade covers a view's own fade", "[post-fx][view-effects]" )

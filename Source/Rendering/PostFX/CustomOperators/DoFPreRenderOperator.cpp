@@ -111,17 +111,18 @@ DoFPreRenderOperator::~DoFPreRenderOperator()
 
 bool DoFPreRenderOperator::ready() const noexcept
 {
-    return IsLoaded(_dofShader) && _bokeh.ready() && PreRenderOperator::ready();
+    return IsLoaded(_dofShader) && PreRenderOperator::ready();
 }
 
 void DoFPreRenderOperator::parametersChanged() noexcept
 {
     const auto& params = _context.context().config().rendering.postFX.dof;
+    _sharedAperture = TypeUtil::StringToAperture( params.fStop );
 
     _constants.data[0]._vec[0].zw = params.focalPoint;
     _constants.data[0]._vec[1].z = params.focalDepth;
     _constants.data[0]._vec[1].w = params.focalLength;
-    _constants.data[0]._vec[2].x = g_FStopValues[to_base( TypeUtil::StringToFStops( params.fStop ) )];
+    _constants.data[0]._vec[2].x = _sharedAperture;
     _constants.data[0]._vec[2].y = params.ndofstart;
     _constants.data[0]._vec[2].z = params.ndofdist;
     _constants.data[0]._vec[2].w = params.fdofstart;
@@ -149,15 +150,20 @@ void DoFPreRenderOperator::reshape(const U16 width, const U16 height)
 bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut)
 {
     const DepthOfFieldBlur blur = _parent.parent().recordedViewEffects()._blur.value_or( _sharedBlur );
-    const bool isBokeh = blur._type == DepthOfFieldBlurType::BOKEH;
     const bool isWarmingUp = Warmup::GetRevealGate().armed();
+    const bool wantsBokeh = blur._type == DepthOfFieldBlurType::BOKEH;
+    if ( !_bokehReady && ( wantsBokeh || isWarmingUp ) )
+    {
+        _bokehReady = _bokeh.ready();
+    }
+    const bool isBokeh = wantsBokeh && _bokehReady;
 
     // The type may change during play. Draw both behind the splash, the chosen one last.
     if ( isBokeh && isWarmingUp )
     {
         drawStandard( cameraSnapshot, input, output, bufferInOut );
     }
-    if ( isBokeh || isWarmingUp )
+    if ( isBokeh || ( isWarmingUp && _bokehReady ) )
     {
         _bokeh.execute( bokehFocus( cameraSnapshot ), //focus
                         blur,                         //blur
@@ -201,7 +207,7 @@ BokehFocus DoFPreRenderOperator::bokehFocus(const CameraSnapshot& cameraSnapshot
     if ( view._lens )
     {
         focus._focalDepth = view._lens->x;
-        focus._lens       = LensBlur( FocalLengthMM( cameraSnapshot._fov ), view._lens->y );
+        focus._lens       = LensFrom( FocalLengthMM( cameraSnapshot._fov ), view._lens->y );
     }
     else
     {
@@ -218,7 +224,7 @@ BokehFocus DoFPreRenderOperator::bokehFocus(const CameraSnapshot& cameraSnapshot
         }
         else
         {
-            focus._lens = LensBlur( params.focalLength, g_FStopValues[to_base( TypeUtil::StringToFStops( params.fStop ) )] );
+            focus._lens = LensFrom( params.focalLength, _sharedAperture );
         }
     }
     return focus;

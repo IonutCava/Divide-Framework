@@ -51,7 +51,7 @@ layout(location = 0) out vec4 _colourOut;
 float ApertureDistance(in vec2 offset, in float radius, in vec2 squeeze)
 {
     float dist = length(offset);
-    if (blades > 0.f)
+    if (blades > 0.f && dist > 0.f)
     {
         const float sector = 2.f * M_PI / blades;
         const float angle = mod(atan(offset.x, offset.y), sector) - 0.5f * sector;
@@ -148,7 +148,6 @@ void main()
         {
             const ivec2 cell = ivec2(i % 3, i / 3);
             const vec4 gathered = texelFetch(texGathered, clamp(centre + cell - 1, ivec2(0), ivec2(smallSize) - 1), 0);
-            //Sharp texels hold colours that must not spread
             if (gathered.a > 0.f)
             {
                 const float share = (shares[cell.x].x * shares[cell.y].y + M_EPSILON) / (1.f + GET_LUMA_VEC3(gathered.rgb));

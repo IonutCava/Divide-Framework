@@ -18,11 +18,17 @@ namespace Divide
         class CommandBuffer;
     }
 
+    struct BokehLens
+    {
+        F32 _blur = 0.f; ///< See `BOKEH_LENS_RADIUS`, which gives a share of the view's height
+        F32 _focalLength = 0.f; ///< In metres
+    };
+
     /// Where a view is in focus and how far everything else blurs. Distances are in metres.
     struct BokehFocus
     {
         std::optional<float2> _autoFocusPoint; ///< Focuses on what is at this point of the view instead of `_focalDepth`
-        std::optional<F32> _lens; ///< See `LensBlur`. The radius follows the lens up to `_farRadius` and ignores starts and ranges.
+        std::optional<BokehLens> _lens; ///< The radius follows the lens up to `_farRadius` and ignores starts and ranges.
         F32 _focalDepth = 10.f;
         F32 _nearStart  = 0.f;
         F32 _nearRange  = 1.f;
@@ -33,8 +39,7 @@ namespace Divide
         bool _showFocus = false;
     };
 
-    /// Blur radius of a lens far behind its focal plane, as a share of the view's height, times the focal depth in metres
-    [[nodiscard]] F32 LensBlur( F32 focalLengthMM, F32 aperture ) noexcept;
+    [[nodiscard]] BokehLens LensFrom( F32 focalLengthMM, F32 aperture ) noexcept;
 
     /// Focal length of a camera with this field of view and a sensor as high as 35 mm film
     [[nodiscard]] F32 FocalLengthMM( Angle::DEGREES_F verticalFoV ) noexcept;

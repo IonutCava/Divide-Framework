@@ -3,6 +3,8 @@
 #ifndef _BOKEH_CMN_
 #define _BOKEH_CMN_
 
+#include "bokehLens.cmn"
+
 #define BOKEH_SHARP_PIXELS 0.5f
 
 float BokehFocusDepth(in sampler2D linearDepth)
@@ -16,7 +18,7 @@ float BokehRadius(in float depth, in float focusDepth)
     const float offset = depth - focusDepth;
     if (lensBlur >= 0.f)
     {
-        return min(lensBlur / max(focusDepth, 0.01f) * abs(offset) / max(depth, 0.01f), farRadius);
+        return min(BOKEH_LENS_RADIUS(lensBlur, lensLength, depth, focusDepth), farRadius);
     }
     return offset > 0.f ? Saturate(( offset - farStart ) / farRange ) * farRadius
                         : Saturate((-offset - nearStart) / nearRange) * nearRadius;
