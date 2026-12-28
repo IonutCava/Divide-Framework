@@ -173,7 +173,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     }
 
     /// The layout the current settings, shadow-casting directional lights and local players need.
-    [[nodiscard]] static CSMSlotLayout RequiredCSMLayout( const Configuration& config, U8 directionalLights, U8 localPlayers ) noexcept;
+    [[nodiscard]] static CSMSlotLayout RequiredCSMLayout( const Configuration& config, U32 directionalLights, U8 localPlayers ) noexcept;
     /// Recreates the CSM targets for a new layout and drops every directional layer reservation and cached base.
     /// Main thread only, outside a shadow pass. Returns false when the layout is unchanged.
     static bool updateCSMLayout( GFXDevice& context, const CSMSlotLayout& layout );

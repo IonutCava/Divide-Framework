@@ -312,7 +312,7 @@ bool RenderTarget::resizeLayers(const U16 width, const U16 height, const U16 lay
         return create();
     }
 
-    return false;
+    return true;
 }
 
 U8 RenderTarget::getSampleCount() const noexcept

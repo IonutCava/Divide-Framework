@@ -919,7 +919,7 @@ namespace Divide
 
     void LightPool::updateCSMLayout( const U8 localPlayerCount )
     {
-        U8 directionalCasters = 0u;
+        U32 directionalCasters = 0u;
         {
             SharedLock<SharedMutex> r_lock( _lightLock );
             for ( Light* light : _lights[to_base( LightType::DIRECTIONAL )] )

@@ -798,10 +798,10 @@ namespace Divide
         return true;
     }
 
-    CSMSlotLayout ShadowMap::RequiredCSMLayout( const Configuration& config, const U8 directionalLights, const U8 localPlayers ) noexcept
+    CSMSlotLayout ShadowMap::RequiredCSMLayout( const Configuration& config, const U32 directionalLights, const U8 localPlayers ) noexcept
     {
         const auto& csm = config.rendering.shadowMapping.csm;
-        return ComputeCSMSlotLayout( std::min( directionalLights, Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS ),
+        return ComputeCSMSlotLayout( to_U8( std::min( directionalLights, U32{ Config::Lighting::MAX_SHADOW_CASTING_DIRECTIONAL_LIGHTS } ) ),
                                      std::min( localPlayers, Config::MAX_LOCAL_PLAYER_COUNT ),
                                      CSMCascadeCount( csm.splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ),
                                      ShadowMapResolution( csm.shadowMapResolution ),
@@ -827,11 +827,8 @@ namespace Divide
         {
             LockGuard<Mutex> w_lock( s_shadowMapUsageLock );
             const U16 layerCount = layout.layerCount();
-            // Fewer cascades per slot over more slots can keep the same layer count and resolution.
-            auto liveResized = s_shadowMaps[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount );
-            DIVIDE_UNUSED( liveResized );
-            auto cacheResized = s_shadowMapCaches[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount );
-            DIVIDE_UNUSED( cacheResized );
+            bool usable = s_shadowMaps[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount );
+            usable = s_shadowMapCaches[csmIndex]._rt->resizeLayers( layout._resolution, layout._resolution, layerCount ) && usable;
 
             // Every reservation is dropped: the callers clear the lights' offsets to match.
             LayerLifetimeMask& lifetimeMask = s_shadowMapLifetime[csmIndex];
@@ -840,7 +837,13 @@ namespace Divide
 
             if ( s_shadowMapGenerators[csmIndex] != nullptr )
             {
-                static_cast<CascadedShadowMapsGenerator&>( *s_shadowMapGenerators[csmIndex] ).updateLayout( layout );
+                usable = static_cast<CascadedShadowMapsGenerator&>( *s_shadowMapGenerators[csmIndex] ).updateLayout( layout ) && usable;
+            }
+            if ( !usable )
+            {
+                Console::errorfn( "[ShadowMap] Failed to recreate the CSM targets with {} layers of {} x {}. "
+                                  "Directional shadows may be wrong. Try a lower shadowMapResolution.",
+                                  layerCount, layout._resolution, layout._resolution );
             }
         }
 

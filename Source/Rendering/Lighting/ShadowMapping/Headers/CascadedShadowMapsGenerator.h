@@ -67,8 +67,8 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
                               GFX::MemoryBarrierCommand& memCmdInOut,
                               const ShadowRefreshPlan& refreshPlan ) override;
 
-    /// Follows the CSM targets to a new slot layout. Every cached static base is dropped.
-    void updateLayout( const CSMSlotLayout& layout );
+    /// Follows the CSM targets to a new slot layout. Every cached static base is dropped. Returns false if a buffer could not be rebuilt.
+    [[nodiscard]] bool updateLayout( const CSMSlotLayout& layout );
 
    protected:
     using SplitDepths = std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT>;

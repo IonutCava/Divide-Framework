@@ -192,16 +192,14 @@ namespace Divide
         }
     }
 
-    void CascadedShadowMapsGenerator::updateLayout( const CSMSlotLayout& layout )
+    bool CascadedShadowMapsGenerator::updateLayout( const CSMSlotLayout& layout )
     {
-        // Either can already match: the resolution stays at its floor, or only the slot count changed.
-        auto drawResized = _drawBufferDepth._rt->resize( layout._resolution, layout._resolution );
-        DIVIDE_UNUSED( drawResized );
-        auto blurResized = _blurBuffer._rt->resizeLayers( layout._resolution, layout._resolution, layout._cascadesPerSlot );
-        DIVIDE_UNUSED( blurResized );
+        const bool drawUsable = _drawBufferDepth._rt->resizeLayers( layout._resolution, layout._resolution, 1u );
+        const bool blurUsable = _blurBuffer._rt->resizeLayers( layout._resolution, layout._resolution, layout._cascadesPerSlot );
         updateBlurOffsets( layout._resolution );
         // Every slot's layers moved or were cleared.
         _staticLayers = {};
+        return drawUsable && blurUsable;
     }
 
     CascadedShadowMapsGenerator::~CascadedShadowMapsGenerator()
