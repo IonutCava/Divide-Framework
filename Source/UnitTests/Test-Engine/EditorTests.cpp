@@ -986,15 +986,17 @@ namespace Divide
         constexpr F32 radius = 2.f;
         const float3 centre{ -7.f, 4.f, 2.f };
         Camera camera{ "preview-resize-camera-test", Camera::Mode::ORBIT };
-        camera.setProjection( 1.f, 60.f, float2{ 0.1f, 1000.f } );
+        const F32 framedAspect = GENERATE( 0.4f, 1.f );
+        camera.setProjection( framedAspect, 60.f, float2{ 0.1f, 1000.f } );
         NodePreviewWindow::UpdateCamera( camera, centre, radius, true );
-        const F32 zoom  = GENERATE( 0.5f, 1.f, 10.f );
-        const F32 start = camera.curRadius();
+        const F32 start   = camera.curRadius();
+        const F32 closest = camera.minRadius() / start;
+        const F32 zoom    = GENERATE_COPY( closest, 0.5f, 1.f, 10.f );
         camera.curRadius( start * zoom );
 
-        for ( const F32 aspectRatio : { 3.f, 0.4f, 1.f, 8.f, 1.f } )
+        for ( const F32 aspectRatio : { 3.f, 0.4f, 1.f, 8.f, framedAspect } )
         {
-            CAPTURE( zoom, aspectRatio );
+            CAPTURE( framedAspect, zoom, aspectRatio );
             NodePreviewWindow::ResizeCamera( camera, aspectRatio );
             NodePreviewWindow::UpdateCamera( camera, centre, radius, false );
             const F32 halfAngle = Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ).value * 0.5f;

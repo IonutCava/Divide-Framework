@@ -3015,12 +3015,17 @@ namespace Divide
                 return false;
             }
             const Editor& editor = _context.editor();
-            return !editor.running() || !editor.isHovered();
+            return physicsGrabActive( idx ) || !editor.running() || !editor.isHovered();
         }
         else
         {
             return false;
         }
+    }
+
+    bool Scene::physicsGrabActive( const PlayerIndex idx ) const
+    {
+        return _physicsPlayTools->player( idx ).grabActive();
     }
 
     bool Scene::physicsToolsCanSpawn() const

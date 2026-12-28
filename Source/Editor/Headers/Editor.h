@@ -432,6 +432,8 @@ namespace Divide
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
         [[nodiscard]] bool isOverNodePreview( ImVec2 globalMousePos, const DisplayWindow* source ) const;
+        /// A gizmo drag or a physics grab keeps the mouse until it ends
+        [[nodiscard]] bool sceneGestureActive( const Input::MouseMoveEvent& event ) const;
         void sendMousePosition( ImVec2 mousePos, bool sendToGizmo = true );
         /// Closing the editor clears ImGui's mouse position, and a click or a wheel turn can come before the next move
         void restoreMousePosition();

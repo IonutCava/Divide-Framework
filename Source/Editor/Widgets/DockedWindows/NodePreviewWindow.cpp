@@ -83,6 +83,7 @@ namespace Divide
         const F32 scale     = previous / SinHalfFittingAngle( camera );
         const F32 farChange = camera.maxRadius() * ( scale - 1.f );
         camera.curRadius( camera.curRadius() * scale );
+        camera.minRadius( camera.minRadius() * scale );
         camera.maxRadius( camera.maxRadius() * scale );
         camera.setProjection( camera.snapshot()._fov, camera.snapshot()._zPlanes + float2{ 0.f, farChange } );
     }

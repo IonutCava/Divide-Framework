@@ -3006,6 +3006,17 @@ namespace Divide
         return DockedWindow::HitTest( preview->descriptor().name.c_str(), globalMousePos, source );
     }
 
+    bool Editor::sceneGestureActive( const Input::MouseMoveEvent& event ) const
+    {
+        if ( _gizmo->isUsing() )
+        {
+            return true;
+        }
+        const Scene* activeScene = activeSceneOrNull();
+        return activeScene != nullptr &&
+               activeScene->physicsGrabActive( activeScene->input()->getPlayerIndexForDevice( event._deviceType, event._deviceIndex ) );
+    }
+
     void Editor::onWindowFocusLost()
     {
         // A panel dragged out of the main window gets its own window, which takes the focus mid-drag
@@ -3042,7 +3053,7 @@ namespace Divide
             {
                 float2 posGlobal{};
                 WindowManager::GetMouseState( posGlobal, true );
-                previewWheel = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !_gizmo->isUsing();
+                previewWheel = isOverNodePreview( { posGlobal.x, posGlobal.y }, argInOut._sourceWindow ) && !sceneGestureActive( argInOut );
             }
         }
 
@@ -3087,7 +3098,7 @@ namespace Divide
             }
 
             const bool previewActive = _previewMouse.ownsMotion( argInOut._deviceIndex ) ||
-                                       ( isOverNodePreview( tempCoords, argInOut._sourceWindow ) && !_gizmo->isUsing() );
+                                       ( isOverNodePreview( tempCoords, argInOut._sourceWindow ) && !sceneGestureActive( argInOut ) );
             sendMousePosition( tempCoords, !previewActive );
 
             if ( previewActive )
