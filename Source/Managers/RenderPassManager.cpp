@@ -310,6 +310,8 @@ void RenderPassManager::render(const RenderParams& params)
 
     if ( params._playerPass == 0u )
     {
+        // Nothing this frame recorded the CSM targets yet, so they can be recreated here.
+        activeLightPool.updateCSMLayout( projectManager->activePlayerCount() );
         ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
     }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
