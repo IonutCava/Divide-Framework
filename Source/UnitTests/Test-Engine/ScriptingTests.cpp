@@ -987,6 +987,51 @@ TEST_CASE( "The last write of a player effect wins and ending a script keeps new
     CHECK( fixture.effects( 0u ) == expected );
 }
 
+TEST_CASE( "A script gives its own depth of field the look of a lens", "[scripting][view-effects][bokeh]" )
+{
+    PlayerEffectsFixture fixture{};
+    Script input( string{ g_setEveryEffect } + R"(
+        function setBokeh(player, blades) assert(setPlayerBokeh(player, 0.75, 0.5, 0.25, blades)) end
+        function refuseBokeh(player) assert(setPlayerBokeh(player, 0.75, 0.5, 0.25, 6) == false) end
+    )" );
+    REQUIRE( fixture._bindings.registerWith( input ) );
+    REQUIRE( input.eval() );
+    const Script::FunctionHandle setAll   = input.findFunction( "setAll" );
+    const Script::FunctionHandle setBokeh = input.findFunction( "setBokeh" );
+
+    // Depth of field that somebody else set is not the script's to change
+    fixture.effects( 1u )._depthOfField = ViewDepthOfField{};
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 1 ) );
+    CHECK( *fixture.effects( 1u )._depthOfField == ViewDepthOfField{} );
+
+    REQUIRE( input.call( setAll, 0 ) );
+    ViewDepthOfField expected = *fixture.effects( 0u )._depthOfField;
+    expected._blur = { ._highlights = 0.75f, ._rim = 0.5f, ._catEye = 0.25f, ._blades = 6u, ._type = DepthOfFieldBlurType::BOKEH };
+    REQUIRE( input.call( setBokeh, 0, 6 ) );
+    CHECK( *fixture.effects( 0u )._depthOfField == expected );
+
+    REQUIRE( input.call( setBokeh, 0, 300 ) );
+    CHECK( fixture.effects( 0u )._depthOfField->_blur._blades == DepthOfFieldBlur::MAX_BLADES );
+
+    REQUIRE( input.call( setAll, 0 ) );
+    CHECK( fixture.effects( 0u )._depthOfField->_blur == DepthOfFieldBlur{} );
+
+    REQUIRE( input.call( setBokeh, 0, 6 ) );
+    REQUIRE( input.call( input.findFunction( "clearOne" ), 0, 1 ) );
+    CHECK_FALSE( fixture.effects( 0u )._depthOfField.has_value() );
+
+    // A simulation reset or a new player takes the script's focus away, and a newer one belongs to its writer
+    REQUIRE( input.call( setAll, 0 ) );
+    fixture.effects( 0u ) = {};
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 0 ) );
+    CHECK( fixture.effects( 0u ) == ViewEffects{} );
+
+    REQUIRE( input.call( setAll, 0 ) );
+    fixture.effects( 0u )._depthOfField = ViewDepthOfField{ ._focalDepth = 3.f };
+    CHECK( input.call( input.findFunction( "refuseBokeh" ), 0 ) );
+    CHECK( *fixture.effects( 0u )._depthOfField == ViewDepthOfField{ ._focalDepth = 3.f } );
+}
+
 TEST_CASE( "Player effect calls refuse bad input, log it once and allocate nothing", "[scripting][view-effects]" )
 {
     PlayerEffectsFixture fixture{};
@@ -1002,6 +1047,7 @@ TEST_CASE( "Player effect calls refuse bad input, log it once and allocate nothi
                 assert(not pcall(setPlayerFade, 0, 1, vector.create(0, 0, value)))
                 assert(not pcall(setPlayerDepthOfField, 0, 1, value, side, side))
                 assert(not pcall(setPlayerDepthOfField, 0, 1, 10, side, vector.create(1, value, 0)))
+                assert(not pcall(setPlayerBokeh, 0, value, 0, 0, 0))
             end
             assert(not pcall(setPlayerVignette, 0, 1, vector.create(2, 0, 0)))
             for _, player in {-1, 4, 0.5} do

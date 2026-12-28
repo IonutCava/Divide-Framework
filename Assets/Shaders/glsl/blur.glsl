@@ -107,6 +107,22 @@ layout(location = 0) out vec4 _outColour;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2DArray texCasterDepth;
 layout(location = 1) out float _outCasterDepth;
 
+float unfilteredCasterDepth(in vec2 moments)
+{
+    const vec2 right = textureOffset(texScreen, COORDS(3), ivec2(1, 0)).rg;
+    const vec2 left = textureOffset(texScreen, COORDS(3), ivec2(-1, 0)).rg;
+    const vec2 up = textureOffset(texScreen, COORDS(3), ivec2(0, 1)).rg;
+    const vec2 down = textureOffset(texScreen, COORDS(3), ivec2(0, -1)).rg;
+    // The steeper side of each axis, so that a crease never passes for a partly covered texel
+    const vec4 sides = abs(vec4(right.x, up.x, left.x, down.x) - moments.x);
+    const vec2 slope = max(sides.xy, sides.zw);
+    const vec2 farthestX = right.x > left.x ? right : left;
+    const vec2 farthestY = up.x > down.x ? up : down;
+    const vec2 farthest = farthestX.x > farthestY.x ? farthestX : farthestY;
+    return CSM_STORED_CASTER_DEPTH(moments.x, moments.y - moments.x * moments.x, dot(slope, slope),
+                                   CSM_SURFACE_REACH(farthest.x, farthest.y - farthest.x * farthest.x, moments.x));
+}
+
 vec3 weightedMoments(in int tap, in vec2 centre, in float spacingSq, in float gaussian)
 {
     const vec2 moments = texture(texScreen, COORDS(tap)).rg;
@@ -133,7 +149,7 @@ void main(void)
 
 #if defined(CSM_MOMENT_BLUR)
     const vec2 centre = texture(texScreen, COORDS(3)).rg;
-    _outCasterDepth = verticalBlur == 0u ? centre.x
+    _outCasterDepth = verticalBlur == 0u ? (softShadows != 0u ? unfilteredCasterDepth(centre) : centre.x)
                                          : texelFetch(texCasterDepth, ivec3(ivec2(gl_FragCoord.xy), int(COORDS(3).z + 0.5f)), 0).r;
     // Later cascades sample fractions of a texel, including when refreshed individually.
     const vec2 spacing = (COORDS(4).xy - COORDS(3).xy) * vec2(textureSize(texScreen, 0).xy);
@@ -216,12 +232,22 @@ void main(void) {
     const int nSamples = clamp(int(speed), 1, dvd_maxSamples);
 
     _outColour = texture(texScreen, screenTexCoords);
-
-    for (int i = 1; i < nSamples; ++i) {
-        const vec2 offset = velocity * (float(i) / float(nSamples - 1) - 0.5f);
-        _outColour += texture(texScreen, screenTexCoords + offset);
+    if (IsDebugPixel(_outColour.a))
+    {
+        return;
     }
 
-    _outColour /= float(nSamples);
+    int usedSamples = 1;
+    for (int i = 1; i < nSamples; ++i) {
+        const vec2 offset = velocity * (float(i) / float(nSamples - 1) - 0.5f);
+        const vec4 tap = texture(texScreen, screenTexCoords + offset);
+        if (!IsDebugPixel(tap.a))
+        {
+            _outColour += tap;
+            ++usedSamples;
+        }
+    }
+
+    _outColour /= float(usedSamples);
     _outColour.a = 1.f;
 }

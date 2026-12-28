@@ -46,6 +46,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0049 · Editor and launcher appearance](0049-editor-launcher-appearance.md)
 - [0050 · Tree leaves shade with the canopy's shared normal](0050-tree-leaf-canopy-normal.md)
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
+- [0053 · Split-screen shadow cache slots](0053-split-screen-shadow-slots.md)
 - [0055 · View-attached nodes](0055-view-attached-nodes.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
 - [0058 · Game-stepped characters](0058-game-stepped-characters.md)
