@@ -86,7 +86,7 @@ namespace Assert {
 
 namespace Depth
 {
-    constexpr bool REVERSE_Z = false;
+    constexpr bool REVERSE_Z = true;
 } // namespace Depth
 
 namespace Profile

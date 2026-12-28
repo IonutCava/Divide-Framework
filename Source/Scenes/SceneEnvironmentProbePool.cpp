@@ -424,7 +424,7 @@ void SceneEnvironmentProbePool::OnStartup(GFXDevice& context) {
 
         TextureDescriptor depthDescriptor{};
         depthDescriptor._texType = TextureType::TEXTURE_CUBE_ARRAY;
-        depthDescriptor._dataType = GFXDataFormat::UNSIGNED_INT;
+        depthDescriptor._dataType = GFXDataFormat::FLOAT_32;
         depthDescriptor._baseFormat = GFXImageFormat::RED;
         depthDescriptor._packing = GFXImagePacking::DEPTH;
         depthDescriptor._layerCount = Config::MAX_REFLECTIVE_PROBES_PER_PASS + 1u;
