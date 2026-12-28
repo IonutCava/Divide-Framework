@@ -34,6 +34,7 @@
 #define DVD_DOF_PRE_RENDER_OPERATOR_H_
 
 #include "Rendering/Camera/Headers/Camera.h"
+#include "BokehBlur.h"
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
 #include "Platform/Video/Headers/PushConstants.h"
 
@@ -52,6 +53,8 @@ class DoFPreRenderOperator final : public PreRenderOperator {
     [[nodiscard]] bool ready() const noexcept override;
 
    private:
+    [[nodiscard]] BokehFocus bokehFocus(const CameraSnapshot& cameraSnapshot) const;
+    void drawStandard(const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) const;
     /// `averagesTexels` lets the shader read the average of 2x2 input texels with one sample
     void drawPass(const PushConstantsStruct& constants,
                   const RenderTargetHandle& input,
@@ -63,6 +66,10 @@ class DoFPreRenderOperator final : public PreRenderOperator {
      Handle<ShaderProgram> _dofShader = INVALID_HANDLE<ShaderProgram>;
      Pipeline* _pipeline = nullptr;
      PushConstantsStruct _constants{};
+     BokehBlur _bokeh;
+     DepthOfFieldBlur _sharedBlur;
+     F32 _sharedAperture = 0.f;
+     bool _bokehReady = false; ///< Stays false if its shaders failed. The standard look replaces it then.
 };
 
 }  // namespace Divide

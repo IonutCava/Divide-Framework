@@ -45,6 +45,7 @@ namespace Divide::Networking
         /// False if it is full
         [[nodiscard]] bool push( std::span<const Byte> datagram ) noexcept;
         [[nodiscard]] size_t pop( std::span<Byte> datagramOut ) noexcept;
+        void clear() noexcept { _count = 0u; }
 
         [[nodiscard]] size_t size() const noexcept { return _count; }
 

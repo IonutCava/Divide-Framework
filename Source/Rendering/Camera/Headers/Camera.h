@@ -82,6 +82,8 @@ namespace XML
     {
         [[nodiscard]] const char* FStopsToString( FStops stop ) noexcept;
         [[nodiscard]] FStops StringToFStops( const string& name );
+        /// Unknown names give the widest aperture
+        [[nodiscard]] F32 StringToAperture( const string& name );
     };
 
     using CameraListener = DELEGATE<void, const Camera&>;
