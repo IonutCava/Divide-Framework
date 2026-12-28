@@ -18,6 +18,35 @@ namespace Divide
         }
     }
 
+    bool IsViewEffect( const std::string_view name ) noexcept
+    {
+        bool isKnown = false;
+        VisitViewEffects( [&]( const std::string_view effect, const auto... )
+        {
+            isKnown = isKnown || name == effect;
+        } );
+        return isKnown;
+    }
+
+    void ReleaseViewEffects( ViewEffects& effects, ViewEffects& written, const std::string_view name ) noexcept
+    {
+        const ViewEffects unset{};
+        VisitViewEffects( [&]( const std::string_view effect, const auto... members )
+        {
+            if ( !name.empty() && name != effect )
+            {
+                return;
+            }
+
+            const bool isWritten = ((written.*members != unset.*members) || ...);
+            if ( isWritten && ((effects.*members == written.*members) && ...) )
+            {
+                ((effects.*members = unset.*members), ...);
+            }
+            ((written.*members = unset.*members), ...);
+        } );
+    }
+
     ResolvedViewEffects ResolveViewEffects( const SharedViewEffects& shared, const CameraViewEffects& camera, const ViewEffects& view ) noexcept
     {
         ResolvedViewEffects ret{};
