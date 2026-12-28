@@ -156,10 +156,11 @@ namespace Divide
             renderPass->_descriptor = colourOnly;
             renderPass->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;
 
-            GFX::EnqueueCommand<GFX::SetViewportCommand>( bufferInOut )->_viewport = viewport;
+            GFX::EnqueueCommand<GFX::PushViewportCommand>( bufferInOut )->_viewport = viewport;
             GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = _stages[to_base( pass )]._pipeline;
             GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData = constants;
             GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+            GFX::EnqueueCommand<GFX::PopViewportCommand>( bufferInOut );
             GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
         };
 
