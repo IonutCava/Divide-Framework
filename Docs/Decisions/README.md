@@ -42,6 +42,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0037 · Checkout layout and local state](0037-checkout-layout.md)
 - [0041 · Navigation tile cache compression](0041-navigation-tile-cache-compression.md)
 - [0046 · Fixed tick rate](0046-fixed-tick-rate.md)
+- [0047 · Per-cascade directional shadow refresh](0047-per-cascade-shadow-refresh.md)
 - [0049 · Editor and launcher appearance](0049-editor-launcher-appearance.md)
 - [0050 · Tree leaves shade with the canopy's shared normal](0050-tree-leaf-canopy-normal.md)
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
