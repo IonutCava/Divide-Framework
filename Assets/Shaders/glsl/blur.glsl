@@ -216,12 +216,22 @@ void main(void) {
     const int nSamples = clamp(int(speed), 1, dvd_maxSamples);
 
     _outColour = texture(texScreen, screenTexCoords);
-
-    for (int i = 1; i < nSamples; ++i) {
-        const vec2 offset = velocity * (float(i) / float(nSamples - 1) - 0.5f);
-        _outColour += texture(texScreen, screenTexCoords + offset);
+    if (IsDebugPixel(_outColour.a))
+    {
+        return;
     }
 
-    _outColour /= float(nSamples);
+    int usedSamples = 1;
+    for (int i = 1; i < nSamples; ++i) {
+        const vec2 offset = velocity * (float(i) / float(nSamples - 1) - 0.5f);
+        const vec4 tap = texture(texScreen, screenTexCoords + offset);
+        if (!IsDebugPixel(tap.a))
+        {
+            _outColour += tap;
+            ++usedSamples;
+        }
+    }
+
+    _outColour /= float(usedSamples);
     _outColour.a = 1.f;
 }
