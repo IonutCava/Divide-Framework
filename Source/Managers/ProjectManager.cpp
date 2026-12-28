@@ -1171,36 +1171,6 @@ namespace Divide
         activeProject()->getActiveScene()->state()->renderState().singleNodeRenderGUID( editorPreviewNode );
     }
 
-    BoundingSphere ProjectManager::moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        BoundingSphere bSphere;
-        float3 targetPos = WORLD_Z_NEG_AXIS;
-        float3 eyePos = VECTOR3_ZERO;
-
-        if ( camera == nullptr )
-        {
-            camera = playerCamera();
-        }
-
-        /// Root node just means a teleport to (0,0,0)
-        if ( targetNode->parent() != nullptr )
-        {
-            bSphere = SceneGraph::GetBounds(targetNode);
-            targetPos = bSphere._sphere.center;
-            eyePos = targetPos - (bSphere._sphere.radius * 1.5f * camera->viewMatrix().getForwardDirection());
-        }
-        else
-        {
-            bSphere.setCenter(VECTOR3_ZERO);
-            bSphere.setRadius(1.f);
-        }
-
-        camera->lookAt( eyePos, targetPos );
-        return bSphere;
-    }
-
     bool ProjectManager::saveNode( const SceneGraphNode* targetNode )
     {
         // A scene save can still be writing the same file
