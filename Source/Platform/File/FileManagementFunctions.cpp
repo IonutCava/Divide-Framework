@@ -917,8 +917,9 @@ FileError copyFile(const ResourcePath& sourcePath, const std::string_view source
     return ret;
 }
 
-FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& folder, string& nameInOut )
+FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& folder, string& nameInOut, bool& isNewOut )
 {
+    isNewOut = false;
     const FileNameAndPath file = splitPathToNameAndLocation( source );
     string content;
     if ( const FileError error = readFile( file._path, file._fileName.c_str(), FileType::BINARY, content ); error != FileError::NONE )
@@ -937,16 +938,21 @@ FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& fo
     for ( U32 number = 1u;; ++number )
     {
         const FileError error = writeNewFile( folder, nameInOut, bytes );
-        if ( error != FileError::FILE_CREATE_ERROR || !entryExists( folder / nameInOut ) )
+        std::error_code ec;
+        const std::filesystem::file_type type = std::filesystem::symlink_status( ( folder / nameInOut ).fileSystemPath(), ec ).type();
+        const bool isTaken = type != std::filesystem::file_type::not_found && type != std::filesystem::file_type::none;
+        if ( error != FileError::FILE_CREATE_ERROR || !isTaken )
         {
+            isNewOut = error == FileError::NONE;
             return error;
         }
 
         string existing;
-        if ( readFile( folder, nameInOut, FileType::BINARY, existing ) == FileError::NONE && existing == content )
+        if ( type == std::filesystem::file_type::regular &&
+             readFile( folder, nameInOut, FileType::BINARY, existing ) == FileError::NONE &&
+             existing == content )
         {
             // A file system that ignores case finds the file under any spelling
-            std::error_code ec;
             const string onDisk = std::filesystem::canonical( ( folder / nameInOut ).fileSystemPath(), ec ).filename().string().c_str();
             if ( Util::CompareIgnoreCase( onDisk, nameInOut ) )
             {

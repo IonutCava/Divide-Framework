@@ -22,12 +22,12 @@ namespace Divide
             return slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR || slot == TextureSlot::EMISSIVE;
         }
 
-        /// Nothing if the file has to be copied to the project first
+        /// Nothing if the file has to be copied to the project first. An absolute path makes it wait for the disk or the network
         [[nodiscard]] std::optional<FileNameAndPath> FindAsset( const ResourcePath& file )
         {
             const std::filesystem::path path = file.fileSystemPath().is_relative() ? file.fileSystemPath()
                                                                                    : file.getRelative( getWorkingDirectory() ).fileSystemPath();
-            const string name = file.fileSystemPath().filename().string().c_str();
+            const string name = path.filename().string().c_str();
             const bool isAsset = !path.empty() && ( *path.begin() == Paths::g_assetsLocation.fileSystemPath() || *path.begin() == Paths::g_projectsLocation.fileSystemPath() );
             // A comma in a texture's name separates the layers of an array
             if ( !isAsset || name.contains( ',' ) )
@@ -37,14 +37,32 @@ namespace Divide
             return FileNameAndPath{ ._fileName = name, ._path = ResourcePath{ path.parent_path() } };
         }
 
-        /// Decodes the whole file, so that a broken one never gets into the project
-        [[nodiscard]] bool IsReadable( PlatformContext& context, const ResourcePath& file )
+        /// Decodes the whole file
+        [[nodiscard]] bool IsReadable( PlatformContext& context, const FileNameAndPath& file )
         {
-            const ResourcePath folder{ file.fileSystemPath().parent_path() };
-            const string name = file.fileSystemPath().filename().string().c_str();
             ImageTools::ImageData image;
-            return hasExtension( name, Paths::Textures::g_ddsExtension ) ? image.loadFromFile( context, false, 0u, 0u, folder, name )
-                                                                         : image.loadUncooked( false, 0u, 0u, folder, name );
+            return hasExtension( file._fileName, Paths::Textures::g_ddsExtension ) ? image.loadFromFile( context, false, 0u, 0u, file._path, file._fileName )
+                                                                                   : image.loadUncooked( false, 0u, 0u, file._path, file._fileName );
+        }
+
+        [[nodiscard]] FileError CopyToProject( PlatformContext& context, const ResourcePath& file, FileNameAndPath& assetOut )
+        {
+            string name = file.fileSystemPath().filename().string().c_str();
+            std::ranges::replace( name, ',', '_' );
+            bool isNew = false;
+            const FileError error = copyFileIntoFolder( file, Paths::g_texturesLocation, name, isNew );
+            assetOut = FileNameAndPath{ ._fileName = name, ._path = Paths::g_texturesLocation };
+            // Another program may still be writing the original, so only the copy tells
+            if ( error != FileError::NONE || IsReadable( context, assetOut ) )
+            {
+                return error;
+            }
+            if ( isNew )
+            {
+                auto ret = deleteFile( assetOut._path, assetOut._fileName );
+                DIVIDE_UNUSED( ret );
+            }
+            return FileError::FILE_READ_ERROR;
         }
 
         void Release( const MaterialImagePicker::Image& image )
@@ -59,7 +77,7 @@ namespace Divide
         }
     }
 
-    /// Shared with the task that copies the file, which goes on if nobody waits for it any more
+    /// Shared with the task that finds or copies the file, which goes on if nobody waits for it any more
     struct MaterialImagePicker::Import
     {
         Image _target;
@@ -91,7 +109,8 @@ namespace Divide
             return;
         }
 
-        const std::optional<FileNameAndPath> asset = FindAsset( file );
+        // Paths from the Content Explorer are relative
+        const std::optional<FileNameAndPath> asset = file.fileSystemPath().is_relative() ? FindAsset( file ) : std::nullopt;
         if ( asset.has_value() && !fileExists( file ) )
         {
             _problem = READ_PROBLEM;
@@ -117,19 +136,21 @@ namespace Divide
             return;
         }
 
-        string name = file.fileSystemPath().filename().string().c_str();
-        std::ranges::replace( name, ',', '_' );
         const std::shared_ptr<Import>& import = _imports.emplace_back( std::make_shared<Import>() );
         import->_target = wanted;
         import->_file = file;
-        import->_asset = FileNameAndPath{ ._fileName = name, ._path = Paths::g_texturesLocation };
         _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue(
             *CreateTask( [import, &context = _context]( const Task& )
             {
-                string freeName = import->_asset._fileName.c_str();
-                import->_error = IsReadable( context, import->_file ) ? copyFileIntoFolder( import->_file, import->_asset._path, freeName )
-                                                                      : FileError::FILE_READ_ERROR;
-                import->_asset._fileName = freeName;
+                if ( const std::optional<FileNameAndPath> found = FindAsset( import->_file ) )
+                {
+                    import->_asset = *found;
+                    import->_error = fileExists( import->_file ) ? FileError::NONE : FileError::FILE_NOT_FOUND;
+                }
+                else
+                {
+                    import->_error = CopyToProject( context, import->_file, import->_asset );
+                }
                 import->_done.store( true, std::memory_order_release );
             } ),
             TaskPriority::DONT_CARE_NO_IDLE );

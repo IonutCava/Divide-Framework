@@ -480,7 +480,7 @@ namespace Divide {
                         }
                         if ( Util::IsImageFile( file._path ) )
                         {
-                            Util::DragImageFile( _selectedDir->_path / file._path );
+                            Util::DragImageFile( dir._path / file._path );
                         }
                     }
                     else if (format != GeometryFormat::COUNT)

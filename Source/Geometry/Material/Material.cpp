@@ -2750,10 +2750,18 @@ namespace Divide
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
+                    const TextureDescriptor wanted = textureDescriptor( usage, srgb );
+                    // The mips of a texture with transparency are built for one cutoff
+                    const auto fitsCutoff = [&wantedOptions = wanted._textureOptions]( const auto& options )
+                    {
+                        return !options._alphaChannelTransparency || !wantedOptions._alphaChannelTransparency || options._alphaCutoff == wantedOptions._alphaCutoff;
+                    };
                     // Saved entries load as 2D arrays, so they cannot replace a cube or volume that code has set
                     if ( crtTex != INVALID_HANDLE<Texture> &&
                          ( Get(crtTex)->descriptor()._texType != TextureType::TEXTURE_2D_ARRAY ||
-                           ( srgb == wasSRGB && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) ) ) )
+                           ( srgb == wasSRGB &&
+                             (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) &&
+                             fitsCutoff( Get(crtTex)->descriptor()._textureOptions ) ) ) )
                     {
                         if ( useInGeometryPasses != _textures[to_base( usage )]._useInGeometryPasses )
                         {
@@ -2763,7 +2771,7 @@ namespace Divide
                         continue;
                     }
 
-                    ResourceDescriptor<Texture> texture( texName, textureDescriptor( usage, srgb ) );
+                    ResourceDescriptor<Texture> texture( texName, wanted );
                     texture.assetName( texName.c_str() );
                     texture.assetLocation( texPath );
                     texture.waitForReady( true );

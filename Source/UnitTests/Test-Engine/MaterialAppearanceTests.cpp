@@ -326,6 +326,22 @@ namespace Divide
         reloaded->loadFromXML( savedWithImage.root().child( "Material" ) );
         CHECK( reloaded->getTexture( SLOT ) == image );
 
+        // Another alpha cutoff needs other mips
+        const auto cutout = newMaterial( "images-cutout", false );
+        cutout->properties().alphaCutoff( 0.25f );
+        ResourceDescriptor<Texture> albedo{ "image.pgm", cutout->textureDescriptor( TextureSlot::UNIT0, true ) };
+        albedo.assetLocation( folder._path );
+        albedo.assetName( "image.pgm" );
+        REQUIRE( cutout->setTexture( TextureSlot::UNIT0, albedo, {}, TextureOperation::MULTIPLY ) );
+        const XML::Document savedCutout = SavedMaterial( *cutout );
+        const Handle<Texture> cutoutImage = cutout->getTexture( TextureSlot::UNIT0 );
+        cutout->properties().alphaCutoff( 0.75f );
+        const XML::Document savedOtherCutoff = SavedMaterial( *cutout );
+        cutout->loadFromXML( savedCutout.root().child( "Material" ) );
+        CHECK( cutout->getTexture( TextureSlot::UNIT0 ) == cutoutImage );
+        cutout->loadFromXML( savedOtherCutoff.root().child( "Material" ) );
+        CHECK( Get( cutout->getTexture( TextureSlot::UNIT0 ) )->descriptor()._textureOptions._alphaCutoff == 0.75f );
+
         // An older file doesn't know an image that the model or the scene's code sets
         reloaded->restoreFromXML( savedNeverSet.root().child( "Material" ) );
         CHECK( reloaded->getTexture( SLOT ) == image );

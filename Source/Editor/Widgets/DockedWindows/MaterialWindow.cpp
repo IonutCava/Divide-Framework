@@ -374,6 +374,11 @@ namespace Divide
 
     void MaterialWindow::update()
     {
+        if ( _pendingEdit._held )
+        {
+            return; // A new texture would split the drag into two undo steps
+        }
+
         while ( const std::optional<MaterialImagePicker::Image> image = _imagePicker.takeLoaded() )
         {
             useImage( *image );
