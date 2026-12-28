@@ -120,7 +120,7 @@ namespace Divide
         ViewEffects view{};
         view._depthOfField = ViewDepthOfField{ ._blur = bladed };
         CHECK( ResolveViewEffects( {}, {}, view )._blur == bladed );
-        CHECK( ResolveViewEffects( {}, { ._lens = float2{ 5.f, 2.8f }, ._blur = round }, view )._blur == round );
+        CHECK( ResolveViewEffects( {}, { ._blur = round, ._lens = float2{ 5.f, 2.8f } }, view )._blur == round );
 
         // Unset leaves the choice to the shared settings
         CHECK_FALSE( ResolveViewEffects( {}, { ._lens = float2{ 5.f, 2.8f } }, view )._blur.has_value() );

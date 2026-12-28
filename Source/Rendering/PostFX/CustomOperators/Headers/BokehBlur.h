@@ -22,6 +22,7 @@ namespace Divide
     struct BokehFocus
     {
         std::optional<float2> _autoFocusPoint; ///< Focuses on what is at this point of the view instead of `_focalDepth`
+        std::optional<F32> _lens; ///< See `LensBlur`. The radius follows the lens up to `_farRadius` and ignores starts and ranges.
         F32 _focalDepth = 10.f;
         F32 _nearStart  = 0.f;
         F32 _nearRange  = 1.f;
@@ -29,7 +30,6 @@ namespace Divide
         F32 _farRange   = 1.f;
         F32 _nearRadius = 0.f; ///< Largest blur radius as a share of the view's height
         F32 _farRadius  = 0.f;
-        F32 _lens       = 0.f; ///< See `LensBlur`. Above 0, the radius follows the lens up to `_farRadius` and ignores starts and ranges.
         bool _showFocus = false;
     };
 

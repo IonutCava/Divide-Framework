@@ -74,7 +74,7 @@ void main()
     }
 
     const vec2 fromCentre = (VAR._texCoord * 2.f - 1.f) * vec2(smallSize.x / smallSize.y, 1.f);
-    const vec2 squeeze = fromCentre * catEye * 0.3f;
+    const vec2 squeeze = fromCentre * catEye * min(0.3f, 0.6f / max(length(fromCentre), M_EPSILON));
 
     //Averages whose weights ignore brightness, follow it and follow its square. The last two let small bright points win
     //over darker surroundings, but change nothing where everything is equally bright, at any exposure.

@@ -11,33 +11,33 @@ namespace Divide
 {
     namespace
     {
-        constexpr F32 g_filmHeightMM  = 24.f;
-        constexpr F32 g_radiusTexels  = 8.f; ///< Largest radius of a disc in the small image. The gather visits its whole square.
-        constexpr U32 g_minTexelSize  = 2u;
-        constexpr std::array<const char*, 3u> g_variants{ "Shrink", "Gather", "Combine" };
+        constexpr F32 FILM_HEIGHT_MM = 24.f;
+        constexpr F32 RADIUS_TEXELS  = 8.f; ///< Largest radius of a disc in the small image. The gather visits its whole square.
+        constexpr U32 MIN_TEXEL_SIZE = 2u;
+        constexpr std::array<const char*, 3u> VARIANTS{ "Shrink", "Gather", "Combine" };
     }
 
     F32 LensBlur( const F32 focalLengthMM, const F32 aperture ) noexcept
     {
         const F32 discMM = SQUARED( focalLengthMM ) / std::max( aperture, EPSILON_F32 );
-        return discMM * 0.5f / g_filmHeightMM * 0.001f;
+        return discMM * 0.5f / FILM_HEIGHT_MM * 0.001f;
     }
 
     F32 FocalLengthMM( const Angle::DEGREES_F verticalFoV ) noexcept
     {
         const Angle::RADIANS_F halfAngle = Angle::to_RADIANS( verticalFoV ) * 0.5f;
-        return g_filmHeightMM * 0.5f / std::max( std::tan( halfAngle ), EPSILON_F32 );
+        return FILM_HEIGHT_MM * 0.5f / std::max( std::tan( halfAngle ), EPSILON_F32 );
     }
 
     U32 BokehTexelSize( const F32 radiusPixels ) noexcept
     {
-        return std::max( to_U32( std::ceil( radiusPixels / g_radiusTexels ) ), g_minTexelSize );
+        return std::max( to_U32( std::ceil( radiusPixels / RADIUS_TEXELS ) ), MIN_TEXEL_SIZE );
     }
 
     BokehBlur::BokehBlur( GFXDevice& context, std::atomic_uint& taskCounter )
         : _context( context )
     {
-        static_assert( g_variants.size() == to_base( Pass::COUNT ) );
+        static_assert( VARIANTS.size() == to_base( Pass::COUNT ) );
 
         ShaderModuleDescriptor vertModule = {};
         vertModule._moduleType = ShaderType::VERTEX;
@@ -49,7 +49,7 @@ namespace Divide
             ShaderModuleDescriptor fragModule = {};
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "bokeh.glsl";
-            fragModule._variant    = g_variants[i];
+            fragModule._variant    = VARIANTS[i];
 
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.push_back( vertModule );
@@ -72,7 +72,7 @@ namespace Divide
             shaderDescriptor._globalDefines.emplace_back( "rim PushData1[0].y" );
             shaderDescriptor._globalDefines.emplace_back( "catEye PushData1[0].z" );
 
-            ResourceDescriptor<ShaderProgram> shader( Util::StringFormat( "Bokeh{}", g_variants[i] ), shaderDescriptor );
+            ResourceDescriptor<ShaderProgram> shader( Util::StringFormat( "Bokeh{}", VARIANTS[i] ), shaderDescriptor );
             shader.waitForReady( false );
 
             Stage& stage  = _stages[i];
@@ -120,7 +120,7 @@ namespace Divide
         PushConstantsStruct constants{};
         constants.data[0]._vec[0].set( to_F32( small.sizeX ), to_F32( small.sizeY ), to_F32( texelSize ), focus._showFocus ? 1.f : 0.f );
         constants.data[0]._vec[1].set( focus._focalDepth, focus._nearStart, std::max( focus._nearRange, EPSILON_F32 ), focus._farStart );
-        constants.data[0]._vec[2].set( std::max( focus._farRange, EPSILON_F32 ), nearRadius, farRadius, focus._lens * size.height );
+        constants.data[0]._vec[2].set( std::max( focus._farRange, EPSILON_F32 ), nearRadius, farRadius, focus._lens ? *focus._lens * size.height : -1.f );
         constants.data[0]._vec[3].set( focusPoint.x, focusPoint.y, focus._autoFocusPoint ? 1.f : 0.f, to_F32( blades ) );
         constants.data[1]._vec[0].set( CLAMPED_01( blur._highlights ), CLAMPED_01( blur._rim ), CLAMPED_01( blur._catEye ), 0.f );
 
@@ -151,7 +151,7 @@ namespace Divide
             colourOnly._drawMask[to_base( GFXDevice::ScreenTargets::ALBEDO )] = true;
 
             GFX::BeginRenderPassCommand* renderPass = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
-            renderPass->_name       = g_variants[to_base( pass )];
+            renderPass->_name       = VARIANTS[to_base( pass )];
             renderPass->_target     = target._targetID;
             renderPass->_descriptor = colourOnly;
             renderPass->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = DEFAULT_CLEAR_ENTRY;

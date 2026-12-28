@@ -159,7 +159,12 @@ bool DoFPreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, const
     }
     if ( isBokeh || isWarmingUp )
     {
-        _bokeh.execute( bokehFocus( cameraSnapshot ), blur, input, _parent.getLinearDepthRT(), output, bufferInOut );
+        _bokeh.execute( bokehFocus( cameraSnapshot ), //focus
+                        blur,                         //blur
+                        input,                        //input
+                        _parent.getLinearDepthRT(),   //linearDepth
+                        output,                       //output
+                        bufferInOut );                //bufferInOut
     }
     if ( !isBokeh )
     {

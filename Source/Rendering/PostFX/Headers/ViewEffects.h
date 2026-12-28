@@ -87,9 +87,9 @@ namespace Divide
     /// Effects caused by the camera that renders a view
     struct CameraViewEffects
     {
+        std::optional<DepthOfFieldBlur> _blur; ///< The look of `_lens`. Unset keeps the shared look.
         /// Focal depth (x, metres) and aperture (y, f-number) of a playing camera track
         std::optional<float2> _lens;
-        std::optional<DepthOfFieldBlur> _blur; ///< The look of `_lens`. Unset keeps the shared look.
         bool _isUnderwater = false;
     };
 
@@ -98,9 +98,9 @@ namespace Divide
     {
         /// Set when the view's own focus is used
         std::optional<ViewDepthOfField> _focus;
+        std::optional<DepthOfFieldBlur> _blur; ///< Unset uses the shared look
         /// Set when a camera track drives the lens. Never set together with `_focus`.
         std::optional<float2> _lens;
-        std::optional<DepthOfFieldBlur> _blur; ///< Unset uses the shared look
         /// The shared vignette is black
         FColour3 _vignetteColour = VECTOR3_ZERO;
         F32 _depthOfField = 0.f;

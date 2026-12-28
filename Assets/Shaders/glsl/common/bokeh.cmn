@@ -14,7 +14,7 @@ float BokehFocusDepth(in sampler2D linearDepth)
 float BokehRadius(in float depth, in float focusDepth)
 {
     const float offset = depth - focusDepth;
-    if (lensBlur > 0.f)
+    if (lensBlur >= 0.f)
     {
         return min(lensBlur / max(focusDepth, 0.01f) * abs(offset) / max(depth, 0.01f), farRadius);
     }
