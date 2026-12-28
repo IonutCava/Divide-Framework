@@ -33,10 +33,13 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #ifndef DVD_EDITOR_H_
 #define DVD_EDITOR_H_
 
+#include "EditorAppearance.h"
+#include "EditorCameraControl.h"
 #include "GizmoSelectionRefresh.h"
 #include "UndoManager.h"
 
 #include "Core/Headers/FrameListener.h"
+#include "Core/Headers/KeyRouting.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/Time/Headers/ProfileTimer.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingSphere.h"
@@ -67,61 +70,6 @@ namespace ImGui
 
 namespace Divide
 {
-    namespace EditorTheme
-    {
-        constexpr I32 DIVIDE_LIGHT = 0;
-        constexpr I32 DIVIDE_DARK = 1;
-        constexpr I32 SYSTEM = 2;
-        constexpr I32 COUNT = 3;
-        constexpr std::array<const char*, COUNT> NAMES{ "Light", "Dark", "System" };
-
-        [[nodiscard]] constexpr I32 FromName( const std::string_view name ) noexcept
-        {
-            for ( I32 index = 0; index < COUNT; ++index )
-            {
-                if ( name == NAMES[index] )
-                {
-                    return index;
-                }
-            }
-            return SYSTEM;
-        }
-
-        [[nodiscard]] constexpr I32 Resolve( const I32 selection, const SDL_SystemTheme systemTheme ) noexcept
-        {
-            if ( selection != DIVIDE_LIGHT && selection != DIVIDE_DARK )
-            {
-                return systemTheme == SDL_SYSTEM_THEME_LIGHT ? DIVIDE_LIGHT : DIVIDE_DARK;
-            }
-            return selection;
-        }
-    }
-
-    namespace EditorUIScale
-    {
-        constexpr I32 MIN_PERCENT = 75;
-        constexpr I32 MAX_PERCENT = 200;
-        constexpr I32 DEFAULT_PERCENT = 100;
-        constexpr std::array<I32, 9> PRESETS = { 75, 85, 90, 100, 110, 125, 150, 175, 200 };
-        constexpr std::array<const char*, PRESETS.size()> PRESET_LABELS = {
-            "75%", "85%", "90%", "100%", "110%", "125%", "150%", "175%", "200%"
-        };
-        static_assert( PRESETS.front() == MIN_PERCENT && PRESETS.back() == MAX_PERCENT );
-
-        [[nodiscard]] constexpr I32 ClampPercent( const I32 percent ) noexcept
-        {
-            return std::clamp( percent, MIN_PERCENT, MAX_PERCENT );
-        }
-
-        /// The scale applied to fonts and style sizes: monitor content scale times the user's percentage.
-        /// Both factors are always applied to the unscaled theme, so repeated changes never compound.
-        [[nodiscard]] inline F32 EffectiveScale( const F32 monitorScale, const I32 percent ) noexcept
-        {
-            const F32 monitor = (std::isfinite( monitorScale ) && monitorScale > 0.f) ? monitorScale : 1.f;
-            return monitor * (to_F32( ClampPercent( percent ) ) / 100.f);
-        }
-    }
-
     namespace SceneViewCamera
     {
         constexpr I32 NO_PLAYER = -1;
@@ -165,67 +113,6 @@ namespace Divide
             return HistoryAction::NONE;
         }
     }
-
-    class EditorKeyRouting
-    {
-    public:
-        [[nodiscard]] bool route(const U8 key, const bool pressed, const bool consume) noexcept
-        {
-            if (pressed)
-            {
-                if (!_down[key])
-                {
-                    _down[key] = true;
-                    _consumed[key] = consume;
-                }
-                return _consumed[key];
-            }
-            const bool result = _down[key] ? _consumed[key] : consume;
-            _down[key] = false;
-            _consumed[key] = false;
-            _forwarded[key] = false;
-            return result;
-        }
-
-        void markForwarded(const U8 key) noexcept
-        {
-            _forwarded[key] = true;
-        }
-
-        [[nodiscard]] bool consumedPress(const U8 key) const noexcept
-        {
-            return _down[key] && _consumed[key];
-        }
-
-        [[nodiscard]] bool forwardedPress(const U8 key) const noexcept
-        {
-            return _down[key] && _forwarded[key];
-        }
-
-        /// Closing: every held key keeps its owner, but ImGui, whose keys are cleared, no longer holds any
-        void suspend() noexcept
-        {
-            _forwarded = {};
-        }
-
-        /// While closed: swallows the repeats and the release of a press the editor kept. A new press is the
-        /// game's and stays so once the editor reopens, so its release reaches the game whatever has focus.
-        [[nodiscard]] bool routeWhileClosed( const U8 key, const bool pressed ) noexcept
-        {
-            const bool owned = _down[key] && _consumed[key];
-            _down[key] = pressed;
-            if ( !pressed )
-            {
-                _consumed[key] = false;
-            }
-            return owned;
-        }
-
-    private:
-        std::array<bool, 256> _down{};
-        std::array<bool, 256> _consumed{};
-        std::array<bool, 256> _forwarded{};
-    };
 
     namespace Attorney
     {
@@ -351,6 +238,7 @@ namespace Divide
             NodePreview,
             SceneView,
             Diagnostics,
+            DayNight,
             COUNT
         };
 
@@ -368,7 +256,7 @@ namespace Divide
             bool _hoveredScenePreview{ false };
             bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
-            ImVec2 _scaledMousePos{ 0.f, 0.f };
+            ImVec2 _scaledMousePos{ 0.f, 0.f }; ///< In the display size of the gizmo
         };
 
     public:
@@ -381,7 +269,9 @@ namespace Divide
         void close();
         void idle() noexcept;
         void update( U64 deltaTimeUS );
-        /// Key routing only, for key events that arrive while the editor is closed
+        /// Gets every key event, also while the editor is closed or locked out of the input
+        void trackKey( const Input::KeyEvent& key ) noexcept;
+        /// Key routing only, for key events that arrive while the editor is closed or locked out
         [[nodiscard]] bool routeKeyWhileClosed( const Input::KeyEvent& key ) noexcept;
         /// Render any editor specific element that needs to be part of the scene (e.g. Control Gizmo)
         void drawScreenOverlay( const Camera* camera, const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const;
@@ -420,6 +310,7 @@ namespace Divide
 
         void infiniteGridAxisWidth( const F32 value ) noexcept;
         void infiniteGridScale( const F32 value ) noexcept;
+        void gizmoThickness( F32 value ) noexcept;
 
         void showStatusMessage( std::string_view message, F32 durationMS, bool error ) const noexcept;
 
@@ -439,6 +330,7 @@ namespace Divide
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
+        [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
         [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
         [[nodiscard]] bool onJoystickAxisMovedInternal(Input::JoystickEvent& argInOut) override;
         [[nodiscard]] bool onJoystickPovMovedInternal(Input::JoystickEvent& argInOut) override;
@@ -477,6 +369,8 @@ namespace Divide
         [[nodiscard]] Scene*            activeSceneOrNull() const noexcept;
 
         BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
+        /// Moves the editor's camera to the node, or shows the whole scene for the root
+        void showNode( const SceneGraphNode* sgn );
         void saveNode( const SceneGraphNode* sgn );
         void loadNode( SceneGraphNode* sgn ) const;
         void queueRemoveNode( I64 nodeGUID );
@@ -488,7 +382,6 @@ namespace Divide
         /// Configures the font atlas for the current DPI scale
         void createFontTexture( ImGuiIO& io );
         void updateFontTextures( ImDrawData* drawData );
-        [[nodiscard]] static ImGuiViewport* FindViewportByPlatformHandle( ImGuiContext* context, const DisplayWindow* window );
 
         [[nodiscard]] U32 saveItemCount() const noexcept;
 
@@ -510,8 +403,9 @@ namespace Divide
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
         PROPERTY_RW( bool, infiniteGridEnabledNode, true );
-        PROPERTY_R( F32, infiniteGridAxisWidth, 2.f );
-        PROPERTY_R( F32, infiniteGridScale, 1.f );
+        PROPERTY_R( F32, infiniteGridAxisWidth, Config::Editor::GRID_AXIS_WIDTH );
+        PROPERTY_R( F32, infiniteGridScale, Config::Editor::GRID_SCALE );
+        PROPERTY_R( F32, gizmoThickness, Config::Editor::GIZMO_THICKNESS );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
         /// Draw the scene's sky behind the previewed node. When off, nodePreviewBGColour fills the background instead.
         PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
@@ -547,11 +441,21 @@ namespace Divide
         inline void toggleMemoryEditor( bool state ) noexcept;
 
         void copyPlayerCamToEditorCam() noexcept;
-        /// Turns text input on for window, and off for the window it was on before. nullptr turns it off. A change SDL
-        /// refuses is retried on the next call.
-        void textInputWindow( const DisplayWindow* window ) noexcept;
-        void setEditorCamLookAt( const float3& eye, const float3& fwd, const float3& up );
-        void setEditorCameraSpeed( const float3& speed ) noexcept;
+        /// True while the scene view shows the editor's own camera and takes its input
+        [[nodiscard]] bool usesEditorCamera() const noexcept;
+        [[nodiscard]] bool beginCameraDrag( const Input::MouseButtonEvent& button );
+        [[nodiscard]] bool endCameraDrag( const Input::MouseButtonEvent& button );
+        void stopCameraDrag();
+        [[nodiscard]] bool onCameraWheel( const Input::MouseMoveEvent& wheel );
+        [[nodiscard]] bool onSceneViewKey( const Input::KeyEvent& key, bool flyKey );
+        [[nodiscard]] bool dialogOpen() const noexcept;
+        [[nodiscard]] bool onMenuKey( const Input::KeyEvent& key );
+        [[nodiscard]] bool onToolKey( const Input::KeyEvent& key );
+        void releaseUIKey( Input::KeyCode key );
+        void updateEditorCamera( F32 deltaSeconds );
+        /// Shows the selected nodes, or the whole scene if there are none
+        void frameSelection();
+        void frameScene();
 
         [[nodiscard]] bool addComponent( SceneGraphNode* selection, ComponentType newComponentType ) const;
         [[nodiscard]] bool addComponent( const Selections& selections, ComponentType newComponentType ) const;
@@ -573,6 +477,7 @@ namespace Divide
         EditorOptionsWindow_uptr _optionsWindow;
         UndoManager_uptr         _undoManager;
         Gizmo_uptr               _gizmo ;
+        EditorCameraControl      _cameraControl;
         GizmoSelectionRefresh    _gizmoSelectionRefresh;
 
         DisplayWindow* _mainWindow = nullptr;
@@ -606,28 +511,26 @@ namespace Divide
         U64            _sceneEdits      = 0u; ///< Edits made so far, in any scene
         U64            _savedSceneEdits = 0u; ///< How many of them need no more saving
         U32            _stepQueue = 1u;
-        /// The window text input is on for while an editor text field has focus; 0 when it is off
-        U32            _textInputWindowID = 0u;
         F32            _queuedDPIValue = -1.f;
         F32            _monitorDPIScale = 1.f;
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
-        EditorKeyRouting _keyRouting{};
+        KeyRouting     _keyRouting{};
+        F32            _frameSceneSeconds = 0.f; ///< Time left in which the camera follows the bounds of a scene that was just opened
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
         std::atomic<SDL_SystemTheme> _systemTheme{ SDL_SYSTEM_THEME_UNKNOWN };
         SimulationState _simulationState             = SimulationState::STOPPED;
         bool            _simulationStopStatusPending = false;
         bool            _canSaveSettings             = false;
+        mutable bool    _themeEdited                 = false; ///< Theme changed in this editor since the last save or load
         bool           _showSampleWindow = false;
         bool           _showOptionsWindow = false;
         bool           _showMemoryEditor = false;
+        bool           _resetLayout = false;
         bool           _isScenePaused = false;
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
-        bool           _syncEditorCamToPlayerCam = false;
-        /// SDL refused the last text input change; further failures are not logged until one succeeds
-        bool           _textInputFailed = false;
         std::optional<bool> _queueToggle;
         CircularBuffer<SceneEntry, 10> _recentSceneList;
         CameraSnapshot _render2DSnapshot;
@@ -707,14 +610,14 @@ namespace Divide
                 editor.copyPlayerCamToEditorCam();
             }
 
-            static void setEditorCamLookAt( Editor& editor, const float3& eye, const float3& fwd, const float3& up ) noexcept
+            static void frameScene( Editor& editor )
             {
-                editor.setEditorCamLookAt( eye, fwd, up );
+                editor.frameScene();
             }
 
-            static void setEditorCameraSpeed( Editor& editor, const float3& speed ) noexcept
+            [[nodiscard]] static const EditorCameraControl& cameraControl( const Editor& editor ) noexcept
             {
-                editor.setEditorCameraSpeed( speed );
+                return editor._cameraControl;
             }
 
             static void editorStepQueue( Editor& editor, const U32 steps )
@@ -763,9 +666,9 @@ namespace Divide
                 editor._gizmo->enable( state );
             }
 
-            static BoundingSphere teleportToNode( const Editor& editor, Camera* camera, const SceneGraphNode* targetNode )
+            static void showNode( Editor& editor, const SceneGraphNode* targetNode )
             {
-                return editor.teleportToNode( camera, targetNode );
+                editor.showNode( targetNode );
             }
 
             static void saveNode( Editor& editor, const SceneGraphNode* targetNode )
@@ -870,6 +773,7 @@ namespace Divide
 
             static void setTheme( Editor& editor, const I32 newTheme ) noexcept
             {
+                editor._themeEdited  = editor._themeEdited || editor._currentTheme != newTheme;
                 editor._currentTheme = newTheme;
             }
 
@@ -905,6 +809,7 @@ namespace Divide
 
             static void setTheme( Editor& editor, const I32 theme ) noexcept
             {
+                editor._themeEdited  = editor._themeEdited || editor._currentTheme != theme;
                 editor._currentTheme = theme;
             }
 
@@ -926,6 +831,16 @@ namespace Divide
             [[nodiscard]] static bool memoryEditorEnabled( const Editor& editor ) noexcept
             {
                 return editor._showMemoryEditor;
+            }
+
+            [[nodiscard]] static const auto& dockedWindows( const Editor& editor ) noexcept
+            {
+                return editor._dockedWindows;
+            }
+
+            static void resetLayout( Editor& editor ) noexcept
+            {
+                editor._resetLayout = true;
             }
 
             [[nodiscard]] static bool& sampleWindowEnabled( Editor& editor ) noexcept

@@ -23,6 +23,7 @@
 #include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Graphs/Headers/SceneNodeRenderState.h"
 #include "Platform/Video/Headers/CubeFaces.h"
+#include "Platform/Video/Headers/DepthConvention.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Platform/Video/Headers/Commands.h"
 #include "ECS/Components/Headers/DirectionalLightComponent.h"
@@ -809,7 +810,8 @@ namespace Divide
             REQUIRE( clip.w > 0.f );
             CHECK( result.x == Catch::Approx( 0.5f * ( clip.x + clip.w ) ).margin( 0.0001f ) );
             CHECK( result.y == Catch::Approx( 0.5f * ( clip.y + clip.w ) ).margin( 0.0001f ) );
-            CHECK( result.z == Catch::Approx( clip.z ).margin( 0.0001f ) );
+            const F32 forwardDepth = ToDeviceDepth( clip.z / clip.w );
+            CHECK( result.z == Catch::Approx( clip.w * forwardDepth ).margin( 0.0001f ) );
             CHECK( result.w == Catch::Approx( clip.w ).margin( 0.0001f ) );
         }
 
@@ -1158,7 +1160,7 @@ namespace Divide
         CHECK(CSM_CASTER_BOUND(0.75f) == Catch::Approx(0.5f));
         CHECK(CSM_CASTER_BOUND(1.f) == 0.f);
 
-        // Filters and penumbrae wider than the 2x2 texels keep their moments.
+        // The bound fades out for filters and penumbrae wider than the 2x2 texels.
         CHECK(CSM_CASTER_BOUND_WEIGHT(0.f) == 1.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.f) == 1.f);
         CHECK(CSM_CASTER_BOUND_WEIGHT(1.5f) == Catch::Approx(0.5f));
@@ -1169,6 +1171,88 @@ namespace Divide
         CHECK(CSM_CASTER_WIDE_BOUND(1.f) == 0.f);
         CHECK(CSM_CASTER_WIDE_BOUND(0.75f) == 1.f);
         CHECK(CSM_CASTER_WIDE_BOUND(0.875f) == Catch::Approx(0.5f));
+    }
+
+    TEST_CASE("Under the open sky, a wide filter goes dark only when its mean depth shows no gap either", "[lighting][shadows][csm]")
+    {
+        using std::clamp;
+        using std::max;
+        constexpr F32 rod = 0.2f;
+        constexpr F32 banner = 0.02f;
+
+        // GAPS: how far in front of the receiver the filter's surfaces lie, and which share of it each one covers
+        const auto meanGap = [](const vector<std::pair<F32, F32>>& gaps)
+        {
+            F32 mean = 0.f;
+            for (const auto& [gap, share] : gaps)
+            {
+                mean += gap * share;
+            }
+            return mean;
+        };
+        // PLACES: the same for the few places that were looked at. A gap of 0 is a lit one.
+        const auto litShare = [](const F32 filterGap, const vector<F32>& places)
+        {
+            F32 occluded = 0.f, gap = 0.f;
+            for (const F32 place : places)
+            {
+                occluded += CSM_CASTER_OCCLUSION(0.5f, 0.5f - place, CSM_CASTER_DEPTH_TOLERANCE);
+                gap += place;
+            }
+            return CSM_CASTER_LIT_SHARE(filterGap, occluded, gap);
+        };
+
+        // A rod in front of a banner: the moments alone would let more than a quarter of the light through.
+        const vector<std::pair<F32, F32>> blocked{ { rod, 0.2f }, { banner, 0.8f } };
+        const F32 blockedGap = meanGap(blocked);
+        const F32 variance = 0.2f * rod * rod + 0.8f * banner * banner - blockedGap * blockedGap;
+        CHECK(variance / (variance + blockedGap * blockedGap) > 0.25f);
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(blockedGap, { rod, banner, banner, banner, banner })) == 0.f);
+
+        // Leaves that hide every place, with gaps between them: the light of the gaps stays.
+        for (const F32 open : { 0.3f, 0.5f, 0.9f })
+        {
+            const F32 share = litShare(meanGap({ { rod, 1.f - open } }), { rod, rod, rod, rod, rod });
+            CHECK(share == Catch::Approx(open));
+            CHECK(CSM_CASTER_OPEN_BOUND(share) == Catch::Approx(1.f));
+        }
+
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(meanGap({ { rod, 0.8f } }), { rod, rod, rod, rod, rod })) == Catch::Approx(0.5f));
+
+        // Places that are lit themselves count as much as the ones between them.
+        CHECK(litShare(meanGap({ { rod, 0.6f } }), { rod, rod, rod, 0.f, 0.f }) == Catch::Approx(0.4f));
+
+        // Nothing in front of the receiver, or a filter that reaches behind it: fully lit.
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(0.f, { 0.f, 0.f, 0.f, 0.f, 0.f })) == 1.f);
+        CHECK(CSM_CASTER_OPEN_BOUND(litShare(-banner, { banner, 0.f, 0.f, 0.f, 0.f })) == 1.f);
+    }
+
+    TEST_CASE("The mean depth of a shadow filter is measured from the receiver's own plane", "[lighting][shadows][csm]")
+    {
+        using std::max;
+        constexpr F32 texel = 1.f / 2048.f; // Depth that one texel spans in the world
+        constexpr F32 blockerGap = 4.f * texel;
+        const auto dot = [](const F32 a, const F32 b) { return a * b; };
+
+        // A blocker parallel to a slope hides all of it. The caster places and the moments are read at different shares of
+        // the receiver's offset, on whichever side of the surface it lies.
+        for (const F32 degrees : { 0.f, 30.f, 60.f, 75.f })
+        {
+            for (const F32 side : { 1.f, -1.f })
+            {
+                CAPTURE(degrees, side);
+                const F32 angle = Angle::to_RADIANS(Angle::DEGREES_F(degrees)).value;
+                const F32 depthPerTexel = std::tan(angle) * texel;
+                const F32 offsetTexels = side * std::sin(angle) * std::sin(angle);
+                const F32 receiverDepth = 0.5f - side * std::sin(angle) * std::cos(angle) * texel;
+                const auto stored = [&](const F32 x) { return 0.5f + depthPerTexel * x - blockerGap; };
+
+                const F32 placeGap = receiverDepth - stored(offsetTexels);
+                const F32 momentsTexels = offsetTexels * CSM_MOMENTS_OFFSET_SCALE;
+                const F32 meanGap = CSM_CASTER_MEAN_GAP(receiverDepth, depthPerTexel, momentsTexels - offsetTexels, stored(momentsTexels));
+                CHECK(CSM_CASTER_LIT_SHARE(meanGap, 5.f, 5.f * placeGap) == Catch::Approx(0.f).margin(1e-2f));
+            }
+        }
     }
 
     TEST_CASE("Cascade blur rejects a resolved background edge beside a flat caster", "[lighting][shadows][csm]")
@@ -2357,7 +2441,7 @@ namespace Divide
             const float4 clip = dynamicVP * point;
             CHECK(receiver.x == Catch::Approx(clip.x * 0.5f + 0.5f).margin(1e-5f));
             CHECK(receiver.y == Catch::Approx(clip.y * 0.5f + 0.5f).margin(1e-5f));
-            CHECK(receiver.z == clip.z);
+            CHECK(receiver.z == Catch::Approx(ToDeviceDepth(clip.z)).margin(1e-5f));
         }
         CHECK(farLayer.needsRefresh(fit(3400.f, 16.f), false));
         CHECK(farLayer.needsRefresh(fit(3400.f), true));
@@ -2726,8 +2810,8 @@ namespace Divide
             static_cast<void>(ShadowMap::FitCascadeCamera(camera, float4{VECTOR3_ZERO, radius}, float3{0.f, 0.f, -1.f},
                                                          -70.f, 2048u, &casters, coverage));
             const mat4<F32>& vp = camera.viewProjectionMatrix();
-            const F32 front = (vp * float4{casters._max, 1.f}).z;
-            const F32 back = (vp * float4{casters._min, 1.f}).z;
+            const F32 front = ToDeviceDepth((vp * float4{casters._max, 1.f}).z);
+            const F32 back = ToDeviceDepth((vp * float4{casters._min, 1.f}).z);
             CHECK(front >= 0.f);
             CHECK(front < back);
             CHECK(back <= 1.f);
