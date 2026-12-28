@@ -934,7 +934,8 @@ namespace Divide {
 
         if (ImGui::BeginPopupModal("Confirm Remove", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Are you sure you want remove the selected node [ %zu ]?", _nodeToRemove);
+            const SceneGraphNode* node = context().kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph()->findNodeByGUID( _nodeToRemove );
+            ImGui::Text( "Are you sure you want to remove [ %s ]?", node != nullptr ? node->name().c_str() : "" );
             ImGui::Separator();
 
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
@@ -946,7 +947,7 @@ namespace Divide {
             ImGui::SameLine();
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
             ImGui::BeginDisabled( simulationPlaying );
-            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
+            const bool confirmed = Util::DangerButton( "Yes", ImVec2( 120, 0 ) );
             ImGui::EndDisabled();
             if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
@@ -1250,7 +1251,7 @@ namespace Divide {
     }
     void SolutionExplorerWindow::goToNode(const SceneGraphNode* sgn) const
     {
-        Attorney::EditorSolutionExplorerWindow::teleportToNode(_parent, _parent.editorCamera(), sgn);
+        Attorney::EditorSolutionExplorerWindow::showNode(_parent, sgn);
     }
 
     void SolutionExplorerWindow::saveNode(const SceneGraphNode* sgn) const
