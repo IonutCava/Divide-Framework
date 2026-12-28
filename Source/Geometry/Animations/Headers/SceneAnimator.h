@@ -108,6 +108,8 @@ class SceneAnimator
     [[nodiscard]] AnimEvaluator& animationByIndex(const U32 animationIndex);
 
     [[nodiscard]] U32 frameCount(const U32 animationIndex) const;
+    /// The nearest baked frame inside the clip, for a time at the speed the clip was baked with
+    [[nodiscard]] U32 bakedFrameNear( U32 animationIndex, D64 seconds ) const;
 
     [[nodiscard]] const vector<std::unique_ptr<AnimEvaluator>>& animations() const noexcept;
 
@@ -152,7 +154,7 @@ class SceneAnimator
     void  saveSkeleton(ByteBuffer& dataOut, const Bone& parentIn) const;
     [[nodiscard]] Bone* loadSkeleton(ByteBuffer& dataIn,  Bone* parentIn);
 
-    void calculate(U32 animationIndex, D64 pTime);
+    void calculate(U32 animationIndex, D64 ticks);
     void buildFlatAnimationData();
 
    private:
