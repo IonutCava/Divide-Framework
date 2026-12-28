@@ -936,7 +936,7 @@ namespace Divide
             SLIDER,
             COLOUR
         };
-        constexpr F32 BEFORE = 2.f;
+        static constexpr F32 BEFORE = 2.f;
         const auto [text, expected] = GENERATE( table<const char*, F32>( { { "nan", BEFORE }, { "-inf", BEFORE }, { "1e39", BEFORE }, { "3.5", 3.5f } } ) );
         const Field field = GENERATE( Field::INPUT, Field::INPUT_LOSING_FOCUS, Field::DRAG, Field::SLIDER, Field::COLOUR );
         CAPTURE( text, to_base( field ) );
@@ -974,6 +974,7 @@ namespace Divide
                 case Field::DRAG:               changed |= Util::DragScalar( "##value", ImGuiDataType_Float, &value, 0.1f, &MIN, &MAX, "%.3f" ); break;
                 case Field::SLIDER:             changed |= Util::SliderFloat( "##value", &value, MIN, MAX ); break;
                 case Field::COLOUR:             changed |= Util::ColorEdit3( "##value", colour, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR ); break;
+                default: break;
             }
             CHECK( std::isfinite( value ) );
             insideField = ImVec2( ImGui::GetItemRectMin().x + 10.f, ImGui::GetItemRectMin().y + 5.f );
