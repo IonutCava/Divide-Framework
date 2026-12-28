@@ -368,7 +368,6 @@ namespace Divide
         void                            onSceneDefaultEdited( SceneDefaultsField field );
         [[nodiscard]] Scene*            activeSceneOrNull() const noexcept;
 
-        BoundingSphere teleportToNode( Camera* camera, const SceneGraphNode* sgn ) const;
         /// Moves the editor's camera to the node, or shows the whole scene for the root
         void showNode( const SceneGraphNode* sgn );
         void saveNode( const SceneGraphNode* sgn );
