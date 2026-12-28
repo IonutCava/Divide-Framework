@@ -874,6 +874,10 @@ namespace Networking {
     constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
     /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
     constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
+    /// Packed size of a message that a channel keeps until the peer confirms it
+    constexpr size_t MAX_RELIABLE_MESSAGE_BYTES = 256u;
+    /// Reliable messages a channel keeps in each direction. A power of two
+    constexpr size_t MAX_RELIABLE_MESSAGES = 128u;
 } // namespace Networking
 
 namespace Scripting {
