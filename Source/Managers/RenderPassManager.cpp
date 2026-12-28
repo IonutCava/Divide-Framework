@@ -305,6 +305,7 @@ void RenderPassManager::render(const RenderParams& params)
     if ( cameraCut )
     {
         _context.invalidatePreviousDepthHistory( params._playerPass );
+        _context.getRenderer().postFX().getFilterBatch().onCameraCut( params._playerPass );
     }
     _context.recordCameraTrail( params._playerPass, cam->snapshot()._eye, context.kernel().timingData().appCurrentTimeUS(), cameraGUID );
 

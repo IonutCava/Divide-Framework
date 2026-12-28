@@ -1036,7 +1036,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     {
         for ( U8 i = _prevPlayerCount; i < viewCount; ++i )
         {
-            _platformContext.gfx().invalidatePreviousDepthHistory( i );
+            _renderPassManager->onViewReturned( i );
         }
         ComputeViewports( mainViewport, _targetViewports, viewCount );
         _prevViewport.set( mainViewport );
