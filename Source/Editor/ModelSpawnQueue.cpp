@@ -22,6 +22,14 @@ namespace Divide
         _ready.clear();
     }
 
+    bool ModelSpawnQueue::loading( const std::string_view assetName ) const noexcept
+    {
+        return std::ranges::any_of( _unresolved, [assetName]( const Entry& entry )
+        {
+            return !entry._cancelled && assetName == entry._request._assetName.c_str();
+        } );
+    }
+
     bool ModelSpawnQueue::empty() const noexcept
     {
         return _unresolved.empty() && _ready.empty();

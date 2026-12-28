@@ -881,10 +881,13 @@ namespace Divide
         CHECK( resolve() == 0u );
         CHECK( loads == 1u );
         CHECK( queue.front() == nullptr );
+        CHECK( queue.loading( "large.gltf" ) );
+        CHECK_FALSE( queue.loading( "other.gltf" ) );
 
         SECTION( "The scene changes during the load" )
         {
             queue.cancel();
+            CHECK_FALSE( queue.loading( "large.gltf" ) );
             CHECK( resolve() == 0u );
             CHECK( releases == 0u );
             CHECK_FALSE( queue.empty() );

@@ -3795,6 +3795,12 @@ namespace Divide
 
     void Editor::requestModelSpawn( string assetName, const bool showSpawnModalFirst )
     {
+        showStatusMessage( "Loading mesh", Time::SecondsToMilliseconds<F32>( 3 ), false );
+        if ( _modelSpawns.loading( assetName ) )
+        {
+            return;
+        }
+
         ModelSpawnRequest request{ ._assetName = MOV( assetName ), ._showModal = showSpawnModalFirst };
         if ( !showSpawnModalFirst )
         {
@@ -3803,7 +3809,6 @@ namespace Divide
             request._transform._orientation = camera._orientation;
         }
         _modelSpawns.push( MOV( request ) );
-        showStatusMessage( "Loading mesh", Time::SecondsToMilliseconds<F32>( 3 ), false );
     }
 
     void Editor::resolveModelSpawns()
@@ -3861,15 +3866,20 @@ namespace Divide
         static char inputBuf[ReturnTypeOfName::kMaxSize + 2] = {};
 
         ModelSpawnRequest* const front = _modelSpawns.front();
-        if ( front == nullptr || !front->_showModal )
+        if ( front == nullptr || !front->_showModal || _simulationState == SimulationState::PLAYING )
         {
-            // A scene change can drop the request, and an open modal would keep blocking the other windows
+            // An open modal keeps blocking the other windows after its request is gone
             if ( ImGui::IsPopupOpen( "Spawn Entity" ) && ImGui::BeginPopupModal( "Spawn Entity" ) )
             {
                 ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
             }
             inputBuf[0] = '\0';
+            return;
+        }
+        if ( !ImGui::IsPopupOpen( "Spawn Entity" ) && ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) )
+        {
+            // Two modals that open every frame close each other, so wait for the other popup
             return;
         }
         ModelSpawnRequest& modelSpawn = *front;

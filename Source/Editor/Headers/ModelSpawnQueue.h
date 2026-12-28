@@ -34,6 +34,9 @@ namespace Divide
         /// Forgets every request. Meshes that are still loading can only be released later, by resolve().
         void cancel();
 
+        /// True if a request that is not cancelled still waits for this asset
+        [[nodiscard]] bool loading( std::string_view assetName ) const noexcept;
+
         /// True once there is nothing left to load, add or release
         [[nodiscard]] bool empty() const noexcept;
 
