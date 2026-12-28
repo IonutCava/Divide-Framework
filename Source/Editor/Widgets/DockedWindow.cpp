@@ -151,22 +151,25 @@ namespace Divide {
         ImGui::DockBuilderAddNode( dockspace, ImGuiDockNodeFlags_DockSpace );
         ImGui::DockBuilderSetNodeSize( dockspace, size );
         ImGuiID centre = dockspace;
-        ImGuiID bottomLeft = 0u;
-        ImGuiID bottomRight = 0u;
-        ImGuiID bottomPreview = 0u;
         ImGuiID left = 0u;
         ImGuiID right = 0u;
-        ImGui::DockBuilderSplitNode( centre, ImGuiDir_Down, 0.135f, &bottomLeft, &centre );
-        ImGui::DockBuilderSplitNode( bottomLeft, ImGuiDir_Right, 0.2f, &bottomPreview, &bottomLeft );
-        ImGui::DockBuilderSplitNode( bottomLeft, ImGuiDir_Right, 0.5625f, &bottomRight, &bottomLeft );
+        ImGuiID diagnostics = 0u;
+        ImGuiID preview = 0u;
+        ImGuiID output = 0u;
+        ImGuiID content = 0u;
         ImGui::DockBuilderSplitNode( centre, ImGuiDir_Left, 0.17f, &left, &centre );
         ImGui::DockBuilderSplitNode( centre, ImGuiDir_Right, 0.2f, &right, &centre );
+        ImGui::DockBuilderSplitNode( left, ImGuiDir_Down, 0.25f, &diagnostics, &left );
+        ImGui::DockBuilderSplitNode( right, ImGuiDir_Down, 0.25f, &preview, &right );
+        ImGui::DockBuilderSplitNode( centre, ImGuiDir_Down, 0.17f, &output, &centre );
+        ImGui::DockBuilderSplitNode( output, ImGuiDir_Right, 0.5f, &content, &output );
         DockWindows( left, { windows._solution, windows._postFX, windows._dayNight } );
+        DockWindows( diagnostics, { windows._diagnostics } );
         DockWindows( right, { windows._properties } );
+        DockWindows( preview, { windows._preview } );
         DockWindows( centre, { windows._scene } );
-        DockWindows( bottomLeft, { windows._output, windows._diagnostics } );
-        DockWindows( bottomRight, { windows._content } );
-        DockWindows( bottomPreview, { windows._preview } );
+        DockWindows( output, { windows._output } );
+        DockWindows( content, { windows._content } );
         ImGui::DockBuilderFinish( dockspace );
     }
 
