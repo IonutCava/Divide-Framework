@@ -45,7 +45,7 @@ namespace Divide
     {
         /// The cascades a moved dynamic caster now reaches, judged against the views they were last drawn from.
         /// A cascade whose view moves this frame is redrawn for that reason anyway.
-        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster ) noexcept
+        [[nodiscard]] U32 DynamicCascadesReachedBy( const DirectionalLightComponent& light, const BoundingSphere& caster, const CasterSizeCull sizeCull ) noexcept
         {
             const U8 cascadeCount = std::min( light.csmSplitCount(), Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT );
             std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> splitEnds{};
@@ -53,16 +53,7 @@ namespace Divide
             {
                 splitEnds[i] = light.getShadowFloatValues( i );
             }
-            U32 reached = 0u;
-            for ( U8 i = 0u; i < cascadeCount; ++i )
-            {
-                const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), cascadeCount }, i );
-                if ( CSMCasterReachesCascade( light.getShadowVPMatrix( i ), caster._sphere.center, caster._sphere.radius, minCasterExtent ) )
-                {
-                    reached |= 1u << i;
-                }
-            }
-            return reached;
+            return ShadowMap::CascadesReachedBy( { light.getShadowProperties()._lightVP.data(), cascadeCount }, { splitEnds.data(), cascadeCount }, caster, sizeCull );
         }
 
         /// intensity: the light's contribution after scene modulation (LightPool::contribution).
@@ -183,6 +174,7 @@ namespace Divide
 
     LightPool::~LightPool()
     {
+        Time::ProfileTimer::removeTimer( _shadowPassTimer );
         ShadowMap::reset();
 
         LockGuard<SharedMutex> w_lock( _lightLock );
@@ -260,16 +252,25 @@ namespace Divide
         return true;
     }
 
-    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const bool poseInterpolates )
+    void LightPool::onVolumeMoved( const BoundingSphere& volume, const bool staticSource, const CasterSizeCull sizeCull )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        _movedSceneVolumes.push_back( { volume , staticSource } );
-        if ( poseInterpolates )
+        _movedSceneVolumes.push_back( { volume, staticSource, sizeCull } );
+    }
+
+    void LightPool::onVolumesMoved( const std::span<const MovedShadowCaster> casters )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
+
+        if ( casters.empty() )
         {
-            _interpolatingCasters.casterMoved( { volume, staticSource } );
+            return;
         }
+
+        LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
+        AppendMovedShadowCasters( _movedSceneVolumes, _interpolatingCasters, casters );
     }
 
     void LightPool::onSimulationTick()
@@ -279,12 +280,12 @@ namespace Divide
     }
 
     void LightPool::onVolumeChanged( const BoundingSphere& previous, const bool previousStatic,
-                                     const BoundingSphere& current, const bool currentStatic )
+                                     const BoundingSphere& current, const bool currentStatic, const CasterSizeCull sizeCull )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         LockGuard<SharedMutex> w_lock( _movedSceneVolumesLock );
-        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic );
+        AppendShadowVolumeChange( _movedSceneVolumes, previous, previousStatic, current, currentStatic, sizeCull );
     }
 
     void LightPool::invalidateShadowLayers(const BoundingSphere& volume, const U32 layerMask, const LightType lightType,
@@ -292,7 +293,7 @@ namespace Divide
     {
         DIVIDE_ASSERT(layerMask != 0u);
         LockGuard<SharedMutex> w_lock(_movedSceneVolumesLock);
-        _movedSceneVolumes.push_back({volume, false, layerMask, lightType, influenceBounds});
+        _movedSceneVolumes.push_back({ ._volume = volume, ._layerMask = layerMask, ._lightType = lightType, ._influenceBounds = influenceBounds });
     }
 
     //ToDo: Generate shadow maps in parallel - Ionut
@@ -442,7 +443,8 @@ namespace Divide
                                                                           light->dynamicShadowsDirty(),      //dynamicDirty
                                                                           light->pendingShadowCascades(),    //pendingCascades
                                                                           light->dynamicShadowLayersDirty(), //dynamicLayers
-                                                                          light->shadowViewDirty() );        //viewDirty
+                                                                          light->shadowViewDirty(),          //viewDirty
+                                                                          playerPass );                      //player
             const U32 updateMask = refreshPlan.updateMask();
             const bool reuseCached = refreshPlan.candidateMask() == 0u;
             if ( RenderSmokeTest::PerfModeRequested() && GFXDevice::FrameCount() % 64u == 0u )
@@ -542,7 +544,7 @@ namespace Divide
             ._height = _lightingFrame._staticHeightRange,
             ._renderMask = renderMask
         };
-        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( worldAOKey, bufferInOut, memCmdInOut );
+        _shadowBufferData._worldAO = ShadowMap::generateWorldAO( playerPass, worldAOKey, bufferInOut, memCmdInOut );
         passManager.finishViewBatch( RenderStage::SHADOW, memCmdInOut );
         ShadowMap::finishShadowMaps();
         for ( size_t i = 0u; i < refreshCount; ++i )
@@ -564,7 +566,7 @@ namespace Divide
 
         _shadowBufferDirty = true;
 
-        ShadowMap::bindShadowMaps( bufferInOut );
+        ShadowMap::bindShadowMaps( playerPass, bufferInOut );
     }
 
     void LightPool::debugLight( Light* light )
@@ -664,7 +666,8 @@ namespace Divide
             const LightType type = light->getLightType();
             const U32 typeIndex = to_U32( type );
 
-            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f )
+            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f &&
+                 ( light->sgn() == nullptr || !light->sgn()->simulationRemoved() ) )
             {
                 const bool isDir = type == LightType::DIRECTIONAL;
                 const LightContribution output = contribution( *light );
@@ -809,7 +812,7 @@ namespace Divide
             _activeLightCount[stageIndex][to_base( LightType::SPOT )],
             0u );
 
-        crtData._ambientColour.rgb = SceneAmbientColour( view._lights );
+        crtData._ambientColour.rgb = SceneAmbientColour( view._lights, _lightingFrame );
 
         {
             PROFILE_SCOPE( "LightPool::UploadLightDataToGPU", Profiler::Category::Graphics );
@@ -885,7 +888,7 @@ namespace Divide
                     }
                     else if ( light->getLightType() == LightType::DIRECTIONAL )
                     {
-                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume );
+                        dynamicLayers |= DynamicCascadesReachedBy( static_cast<const DirectionalLightComponent&>( *light ), volume._volume, volume._sizeCull );
                         dynamicCasterMoved = true;
                     }
                     else

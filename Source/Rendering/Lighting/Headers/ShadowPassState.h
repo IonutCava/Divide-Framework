@@ -213,8 +213,8 @@ namespace Divide
     {
         U32 _staticMask  = 0u;
         U32 _dynamicMask = 0u;
-        /// Layers to redraw only if the view they are drawn from has changed since they were last drawn.
-        U32 _viewMask    = 0u;
+        U32 _viewMask    = 0u; ///< Layers to redraw only if the view they are drawn from has changed since they were last drawn
+        PlayerIndex _player = 0u; ///< Whose view the cascades are fitted to
 
         [[nodiscard]] constexpr U32 updateMask() const noexcept
         {
@@ -285,13 +285,14 @@ namespace Divide
         /// allowBuild lets the caller spread the cache writes of several layers over consecutive refreshes.
         [[nodiscard]] ShadowStaticCacheAction plan( const ShadowStaticCacheKey& key, const bool staticDirty, const bool allowBuild ) noexcept
         {
+            const bool repeated = _hasRequested && _requested == key;
+            _requested    = key;
+            _hasRequested = true;
             if ( !needsRefresh( key, staticDirty ) )
             {
                 return ShadowStaticCacheAction::REUSE;
             }
-            const bool build = !staticDirty && _hasRequested && _requested == key && allowBuild;
-            _requested    = key;
-            _hasRequested = true;
+            const bool build = !staticDirty && repeated && allowBuild;
             // A bypass leaves the cached base untouched, so it stays good for the view it was built from unless
             // a static caster changed. A build rewrites it and complete() says when it is whole.
             if ( staticDirty || build )
@@ -322,13 +323,14 @@ namespace Divide
                                                                       const bool dynamicDirty,
                                                                       const U32 pendingCascades = 0u,
                                                                       const U32 dynamicLayers = 0u,
-                                                                      const bool viewDirty = false ) noexcept
+                                                                      const bool viewDirty = false,
+                                                                      const PlayerIndex player = 0u ) noexcept
     {
         const U32 staticMask = ShadowLayerUpdateMask( layerCount, dirtyLayers, cacheValid, staticDirty );
         // A rebuilt static base must have dynamic casters composited again too.
         // An incomplete static layer already invalidated its own base. A pending dynamic caster can reuse it.
         const U32 dynamicMask = ShadowLayerUpdateMask( layerCount, dirtyLayers | pendingCascades | dynamicLayers, cacheValid, dynamicDirty );
-        return { staticMask, staticMask | dynamicMask, viewDirty ? ShadowLayerMask( layerCount ) : 0u };
+        return { staticMask, staticMask | dynamicMask, viewDirty ? ShadowLayerMask( layerCount ) : 0u, player };
     }
 
     /// Bit i is set when flags[i] is.
@@ -361,16 +363,13 @@ namespace Divide
             return ShadowLayerFlagMask( _dynamicCascades );
         }
 
-        /// Cascades that skipped a caster still waiting for its shader
-        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _pendingCascades{};
-        /// Cascades that drew at least one dynamic caster in this refresh
-        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _dynamicCascades{};
-        /// A light without cascades skipped a caster still waiting for its shader
-        bool _hasPendingCasters = false;
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _pendingCascades{}; ///< Skipped a caster still waiting for its shader
+        std::array<bool, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _dynamicCascades{}; ///< Drew at least one dynamic caster in this refresh
+        bool _hasPendingCasters = false; ///< A light without cascades skipped a caster still waiting for its shader
     };
 
-    /// The layers to redraw when dynamic casters move. reached are the layers the casters overlap now. Where they were
-    /// before is unknown, so every layer that holds a dynamic caster's shadow is redrawn as well.
+    /// The layers to redraw when dynamic casters move. reached are the layers the casters overlap. Any layer that holds
+    /// a dynamic caster's shadow may hold an old one of theirs, so it is redrawn as well.
     [[nodiscard]] constexpr U32 ShadowLayersForMovedCasters( const U32 reached, const U32 holdingDynamic ) noexcept
     {
         return reached | holdingDynamic;
@@ -382,6 +381,14 @@ namespace Divide
     {
         return ( holdingDynamic & ~redrawn ) | ( drewDynamic & redrawn );
     }
+
+    /// Which Config::Lighting::CSM_CASTER_SIZE_BANDS keep a caster out of their cascades if it is too small
+    enum class CasterSizeCull : U8
+    {
+        ALL_BANDS,
+        UNMARKED_BANDS, ///< SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE: only bands that do not draw marked casters
+        NONE            ///< SceneGraphNode::Flags::VISIBILITY_LOCKED
+    };
 
     /// Whether a moved caster can change a cascade's shadow map. shadowMatrix maps world positions to the map's [0, 1]
     /// coordinates. Only the footprint across the light is tested: a caster anywhere along the light can reach the map.
@@ -497,10 +504,10 @@ namespace Divide
 
     template<typename Queue, typename Bounds>
     void AppendShadowVolumeChange(Queue& pending, const Bounds& previous, const bool previousStatic,
-                                  const Bounds& current, const bool currentStatic)
+                                  const Bounds& current, const bool currentStatic, const CasterSizeCull sizeCull)
     {
-        pending.push_back({ previous, previousStatic });
-        pending.push_back({ current, currentStatic });
+        pending.push_back({ previous, previousStatic, sizeCull });
+        pending.push_back({ current, currentStatic, sizeCull });
     }
 
     template<typename Layers, typename Owner>

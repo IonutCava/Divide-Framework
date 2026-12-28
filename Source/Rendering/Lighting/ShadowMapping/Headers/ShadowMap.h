@@ -55,9 +55,12 @@ namespace Names {
 
 class Light;
 class DirectionalLightComponent;
+enum class CasterSizeCull : U8;
 class BoundingBox;
+class BoundingSphere;
 class Camera;
 struct CameraSnapshot;
+struct CascadeGridAnchor;
 class ShadowMapInfo;
 class SceneRenderState;
 struct WorldAOCacheKey;
@@ -202,8 +205,9 @@ NOINITVTABLE_CLASS(ShadowMap)
     }
 
     // Snaps a cascade centre to a light-space grid so the cascade view-projection only changes when the camera crosses
-    // a cell. The result stays within step / 2 of the input along each light-space axis.
-    [[nodiscard]] static float3 SnapCascadeCenter( const float3& center, const float3& lightDirection, F32 step ) noexcept;
+    // a cell. The result stays within step / 2 of the input along each light-space axis. The grid passes through anchor.
+    [[nodiscard]] static float3 SnapCascadeCenter( const float3& center, const float3& lightDirection, F32 step,
+                                                   const float3& anchor = VECTOR3_ZERO ) noexcept;
 
     // Bounding sphere of the camera frustum slice between two fractions of its near-to-far range: xyz is the world-space
     // centre, w the radius rounded up to 1/16 m. The radius depends on the projection alone, so it is identical for every view.
@@ -211,14 +215,25 @@ NOINITVTABLE_CLASS(ShadowMap)
                                                     bool reverseDepth = Config::Depth::REVERSE_Z ) noexcept;
 
     // Keep coverageRadius per light and split. Start at zero for a tight first fit. The near plane reaches at least
-    // minLightReach from the centre towards the light, extended in whole snap steps.
+    // minLightReach from the centre towards the light, extended in whole snap steps. Keep grid per light, view and split;
+    // without it the texel grid turns about the world origin.
     [[nodiscard]] static float3 FitCascadeCamera( Camera& camera, const float4& sliceSphere, const float3& lightDirection,
                                                  F32 nearOffset, U32 resolution, const BoundingBox* casters, F32& coverageRadius,
-                                                 F32 minLightReach = 0.f );
+                                                 F32 minLightReach = 0.f, CascadeGridAnchor* grid = nullptr );
 
-    // Smallest caster extent drawn into a cascade (see Config::Lighting::CSM_CASTER_SIZE_BANDS). splitEnds holds each cascade's
+    // The entry of Config::Lighting::CSM_CASTER_SIZE_BANDS that applies to a cascade. splitEnds holds each cascade's
     // far distance from the camera in metres; a cascade starts where the previous one ends.
-    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds, U8 cascade ) noexcept;
+    [[nodiscard]] static const Config::Lighting::CSMCasterSizeBand& CascadeCasterSizeBand( std::span<const F32> splitEnds,
+                                                                                           U8 cascade ) noexcept;
+    // Smallest caster extent drawn into a cascade
+    [[nodiscard]] static F32 CascadeMinCasterExtent( std::span<const F32> splitEnds,
+                                                     U8 cascade,
+                                                     CasterSizeCull sizeCull ) noexcept;
+    // Mask of the cascades that draw a caster. shadowMatrices holds one BiasedViewProjection per cascade.
+    [[nodiscard]] static U32 CascadesReachedBy( std::span<const mat4<F32>> shadowMatrices,
+                                                std::span<const F32> splitEnds,
+                                                const BoundingSphere& caster,
+                                                CasterSizeCull sizeCull ) noexcept;
 
     // Extra distance, rounded up to a whole step, that a cascade's near plane must move towards the light beyond
     // halfDepth from its centre so the given casters are not clipped. Zero when they already fit.
@@ -241,7 +256,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     // Reset usage flags and set render targets back to default settings
     static void resetShadowMaps();
 
-    static void bindShadowMaps(GFX::CommandBuffer& bufferInOut);
+    static void bindShadowMaps(PlayerIndex playerPass, GFX::CommandBuffer& bufferInOut);
     static U32  getLightLayerRequirements(const Light& light);
     static bool freeShadowMapOffset(const Light& light);
     static bool tryReuseShadowMaps(const Light& light);
@@ -303,8 +318,10 @@ NOINITVTABLE_CLASS(ShadowMap)
 
     [[nodiscard]] static U16 WorldAOCullFlags() noexcept;
 
-    /// Renders at most one stale world AO level and returns what shaders need to read all of them.
-    [[nodiscard]] static const WorldAOLevelData& generateWorldAO(const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
+    /// Gives every local player's view its own world AO. Call on the main thread before the frame records anything.
+    static void updateWorldAOViews(GFXDevice& context, U8 localPlayerCount);
+    /// Renders at most one stale world AO level of a player's view and returns what shaders need to read all of them.
+    [[nodiscard]] static const WorldAOLevelData& generateWorldAO(PlayerIndex playerPass, const WorldAOCacheKey& key, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
 
   protected:
       static bool commitLayerRange(Light& light);
@@ -322,7 +339,7 @@ NOINITVTABLE_CLASS(ShadowMap)
     static Mutex s_shadowMapUsageLock;
     static std::array<LayerLifetimeMask, to_base(ShadowType::COUNT)> s_shadowMapLifetime;
     static std::array<std::unique_ptr<ShadowMapGenerator>, to_base(ShadowType::COUNT)> s_shadowMapGenerators;
-    static std::unique_ptr<WorldAOGenerator> s_worldAOGenerator;
+    static std::array<std::unique_ptr<WorldAOGenerator>, Config::MAX_LOCAL_PLAYER_COUNT> s_worldAOGenerators;
 
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMaps;
     static std::array<RenderTargetHandle, to_base(ShadowType::COUNT)> s_shadowMapCaches;

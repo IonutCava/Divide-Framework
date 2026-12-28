@@ -35,6 +35,7 @@
 
 #include "Rendering/PostFX/Headers/PreRenderOperator.h"
 #include "Platform/Video/Headers/Commands.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 
 namespace Divide {
 
@@ -85,6 +86,8 @@ class SSAOPreRenderOperator final : public PreRenderOperator {
 
     std::array<UniformData, 2> _ssaoGenerateConstants;
     UniformData _ssaoBlurConstants;
+    /// All views are recorded before the first one is submitted, so each view's commands read their own copy
+    UniformDataSnapshots _viewUniforms{ 2u * Config::MAX_LOCAL_PLAYER_COUNT };
     Handle<ShaderProgram> _ssaoGenerateShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _ssaoGenerateHalfResShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _ssaoBlurShaderHorizontal = INVALID_HANDLE<ShaderProgram>;

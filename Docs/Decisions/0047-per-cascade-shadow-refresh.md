@@ -13,7 +13,7 @@ A directional light used to redraw every cascade whenever the player camera move
 Refresh each [cascade](../../Source/Rendering/Lighting/ShadowMapping/CascadedShadowMapsGenerator.cpp) for its own reasons. The [light pool](../../Source/Rendering/Lighting/LightPool.cpp) gathers them and the [refresh plan](../../Source/Rendering/Lighting/Headers/ShadowPassState.h) keeps them apart.
 
 - A camera move asks about every cascade and forces none. A cascade is redrawn only when the view it was last drawn from has changed.
-- A moved dynamic caster redraws the cascades its bounds overlap across the light. Its previous position is unknown, so every cascade whose last refresh drew a dynamic caster is redrawn too.
+- A moved dynamic caster redraws the cascades that its bounds overlap across the light and that draw casters of its size. Its old shadow can be in any cascade whose last refresh drew a dynamic caster, so those are redrawn too.
 - A caster still waiting for its shader asks again for its own cascade only.
 - A static base is written to the cache only after the same base is requested twice in a row with nothing invalidating it in between. Until then the cascade draws every caster in one pass.
 

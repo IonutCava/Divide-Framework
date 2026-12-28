@@ -170,33 +170,13 @@ void glTexture::submitTextureData(ImageUsage& crtUsageInOut)
     }
 
     _textureHandle = _loadingHandle;
+    ++_storageRevision;
     Texture::submitTextureData(crtUsageInOut);
 
-    if (!Runtime::isMainThread())
+    if ( !Runtime::isMainThread() && !GL_API::CompleteForOtherContexts() )
     {
-        gl46core::GLsync uploadSync = GL_API::CreateFenceSync();
-        if (uploadSync == nullptr)
-        {
-            Console::errorfn("OpenGL: failed to create upload fence for texture '{}'", resourceName().c_str());
-            crtUsageInOut = ImageUsage::UNDEFINED;
-            return;
-        }
-
-        gl46core::glFlush();
-        constexpr gl46core::GLuint64 uploadWaitTimeoutNS = 30'000'000'000ull;
-        const gl46core::GLenum result = gl46core::glClientWaitSync(uploadSync, gl46core::SyncObjectMask::GL_NONE_BIT, uploadWaitTimeoutNS);
-        if (result == gl46core::GL_ALREADY_SIGNALED || result == gl46core::GL_CONDITION_SATISFIED)
-        {
-            // Finish establishes shared-object completion before another context binds the texture.
-            gl46core::glFinish();
-        }
-        GL_API::DestroyFenceSync(uploadSync);
-
-        if (result != gl46core::GL_ALREADY_SIGNALED && result != gl46core::GL_CONDITION_SATISFIED)
-        {
-            Console::errorfn("OpenGL: upload fence wait failed for texture '{}' (status {})", resourceName().c_str(), to_U32(result));
-            crtUsageInOut = ImageUsage::UNDEFINED;
-        }
+        Console::errorfn( "OpenGL: failed to upload texture '{}'", resourceName().c_str() );
+        crtUsageInOut = ImageUsage::UNDEFINED;
     }
 }
 

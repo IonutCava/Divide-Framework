@@ -9,7 +9,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Looking for | Start here |
 |---|---|
 | Build targets, presets and packages | [Root CMake](../../CMakeLists.txt) · [Source targets](../../Source/CMakeLists.txt) · [Presets](../../CMakePresets.json) · [vcpkg](../../vcpkg.json) · [Vendored libraries](../Dependencies.md) |
-| Project Manager application | [Launcher](../../Source/ProjectManager/ProjectManager.cpp) · [Windows shortcut](../../RUN.bat) |
+| Project Manager application | [Launcher](../../Source/ProjectManager/ProjectManager.cpp) · Windows [build](../../BUILD.bat) and [run](../../RUN.bat) · Linux and macOS [build](../../BUILD.sh) and [run](../../RUN.sh) |
 | Engine executable and arguments | [main](../../Source/Executable/main.cpp) · [EngineMain](../../Source/EngineMain.cpp) · [EngineCommandLine](../../Source/Core/EngineCommandLine.cpp) · [StartupLaunch](../../Source/Core/StartupLaunch.cpp) |
 | Lifecycle and simulation clock | [Application](../../Source/Core/Application.cpp) · [Kernel](../../Source/Core/Kernel.cpp) · [LoopTimingData](../../Source/Core/Headers/LoopTimingData.h) · [PlatformContext](../../Source/Core/PlatformContext.cpp) |
 | Constants and settings | [EngineConfig](../../Source/EngineConfig.h) · [Configuration](../../Source/Core/Configuration.cpp) · [Runtime XML](../../Config/Config.xml) |
@@ -27,10 +27,11 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Scene logic and loading | [Scene](../../Source/Scenes/Scene.cpp) · [SceneLoadState](../../Source/Scenes/Headers/SceneLoadState.h) · [Scene implementations](../../Source/Scenes/) |
 | Hierarchy and notifications | [SceneGraph](../../Source/Graphs/SceneGraph.cpp) · [SceneGraphNode](../../Source/Graphs/Headers/SceneGraphNode.h) · [SceneNode](../../Source/Graphs/Headers/SceneNode.h) · [Notifications](../../Source/Graphs/Headers/SceneNodeNotifications.h) |
 | Components, transforms and bounds | [Components](../../Source/ECS/Components/) · [ECSManager](../../Source/ECS/Systems/ECSManager.cpp) · [TransformSystem](../../Source/ECS/Systems/TransformSystem.cpp) · [BoundsSystem](../../Source/ECS/Systems/BoundsSystem.cpp) |
+| Play, Pause, Stop and simulation reset | [SimulationBaseline](../../Source/Scenes/SimulationBaseline.cpp) · [Scene](../../Source/Scenes/Scene.cpp) · [Scene View controls](../../Source/Editor/Widgets/DockedWindows/SceneViewWindow.cpp) · [Tests](../../Source/UnitTests/Test-Engine/SimulationBaselineTests.cpp) · [Decision 0020](../Decisions/0020-simulation-reset.md) |
 | Physics, collisions and ray queries | [PXDevice](../../Source/Physics/PXDevice.cpp) · [Jolt](../../Source/Physics/Jolt/Jolt.cpp) · [PhysicsAsset](../../Source/Physics/PhysicsAsset.cpp) · [RigidBodySystem](../../Source/ECS/Systems/RigidBodySystem.cpp) · [Characters](../../Source/Physics/PhysicsCharacter.cpp) · [PhysicsPlayTools](../../Source/Scenes/PhysicsPlayTools.cpp) · [SelectionPicker](../../Source/Scenes/SelectionPicking.cpp) |
 | AI and navigation | [AIManager](../../Source/AI/AIManager.cpp) · [Units](../../Source/Dynamics/Entities/Units/) · [NavMesh](../../Source/AI/PathFinding/NavMeshes/NavMesh.cpp) · [DivideTileCache](../../Source/AI/PathFinding/NavMeshes/DetourTileCache/DivideTileCache.cpp) · [Crowds](../../Source/AI/PathFinding/DivideCrowd.cpp) |
 | Luau | [Script](../../Source/Scripting/Script.cpp) · [GameScript](../../Source/Scripting/GameScript.cpp) · [Scene bindings](../../Source/Scripting/SceneScriptBindings.cpp) |
-| Networking | [Client](../../Source/Networking/Client.cpp) · [Server](../../Source/Networking/Server.cpp) · [Connection](../../Source/Networking/Connection.cpp) · [Packets](../../Source/Networking/NetworkPacket.cpp) |
+| Networking | [Client](../../Source/Networking/Client.cpp) · [Server](../../Source/Networking/Server.cpp) · [Connection](../../Source/Networking/Connection.cpp) · [Packets](../../Source/Networking/NetworkPacket.cpp) · [File transfer rules](../../Source/Networking/FileTransfer.cpp) · [Datagram links](../../Source/Networking/NetLink.cpp) · [Bit packets](../../Source/Networking/Headers/BitPacket.h) · [Wire types](../../Source/Networking/Headers/WireTypes.h) |
 
 ## Assets and world
 
@@ -67,7 +68,7 @@ Use the links to open the implementation. For terminology see the [glossary](../
 | Displays and windows | [DisplayManager](../../Source/Core/DisplayManager.cpp) · [WindowManager](../../Source/Core/WindowManager.cpp) · [DisplayWindow](../../Source/Platform/DisplayWindow.cpp) |
 | Input and mouse capture | [SDLEventManager](../../Source/Platform/SDLEventManager.cpp) · [InputHandler](../../Source/Platform/Input/InputHandler.cpp) · [SceneInput](../../Source/Scenes/SceneInput.cpp) · [CameraLookLock](../../Source/Scenes/Headers/CameraLookLock.h) · [Bindings](../../Config/KeyBindings.xml) |
 | Game UI and text | [GUI](../../Source/GUI/GUI.cpp) · [GUIText](../../Source/GUI/GUIText.cpp) · [TextLabel](../../Source/Utility/TextLabel.cpp) |
-| Editor, docking and undo | [Editor](../../Source/Editor/Editor.cpp) · [Docked windows](../../Source/Editor/Widgets/DockedWindows/) · [Gizmo](../../Source/Editor/Widgets/Gizmo.cpp) · [UndoManager](../../Source/Editor/UndoManager.cpp) · [Settings](../../Config/Editor/Editor.xml) |
+| Editor, docking and undo | [Editor](../../Source/Editor/Editor.cpp) · [Appearance](../../Source/Editor/Headers/EditorAppearance.h) · [Docked windows](../../Source/Editor/Widgets/DockedWindows/) · [Gizmo](../../Source/Editor/Widgets/Gizmo.cpp) · [UndoManager](../../Source/Editor/UndoManager.cpp) · [Settings](../../Config/Editor/Editor.xml) |
 
 ## Validation
 

@@ -75,7 +75,7 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
 
     SplitDepths calculateSplitDepths( DirectionalLightComponent& light, const float2 nearFarPlanes) const noexcept;
 
-    void applyFrustumSplits(DirectionalLightComponent& light, const Camera& shadowCamera, U8 numSplits, U32 layerMask) const;
+    void applyFrustumSplits(DirectionalLightComponent& light, const Camera& shadowCamera, U8 numSplits, const ShadowRefreshPlan& refreshPlan) const;
 
     void updateMSAASampleCount(U8 sampleCount) override;
     void finishRender() override;
@@ -85,8 +85,7 @@ class CascadedShadowMapsGenerator final : public ShadowMapGenerator {
     {
         ShadowStaticCacheState _state{};
         ShadowStaticCacheKey _pendingKey{};
-        /// What the layer's shadow map was last drawn from. A view-only request skips the layer while this still matches.
-        ShadowStaticCacheKey _drawnKey{};
+        ShadowStaticCacheKey _drawnKey{}; ///< What the layer was last drawn from. A view-only request skips it while this still matches
         ShadowCasterBounds _staticBounds{};
         ShadowCasterBounds* _combinedBounds = nullptr;
         bool* _pendingOut = nullptr;

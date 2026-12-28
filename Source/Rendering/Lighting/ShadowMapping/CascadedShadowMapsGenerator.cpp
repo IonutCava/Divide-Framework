@@ -257,7 +257,7 @@ namespace Divide
         return depths;
     }
 
-    void CascadedShadowMapsGenerator::applyFrustumSplits( DirectionalLightComponent& light, const Camera& shadowCamera, U8 numSplits, const U32 layerMask ) const
+    void CascadedShadowMapsGenerator::applyFrustumSplits( DirectionalLightComponent& light, const Camera& shadowCamera, U8 numSplits, const ShadowRefreshPlan& refreshPlan ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
@@ -268,7 +268,7 @@ namespace Divide
 
         for ( U8 cascadeIterator = 0; cascadeIterator < numSplits; ++cascadeIterator )
         {
-            if ( !ShadowLayerSelected( layerMask, cascadeIterator ) )
+            if ( !ShadowLayerSelected( refreshPlan.candidateMask(), cascadeIterator ) )
             {
                 continue;
             }
@@ -291,7 +291,7 @@ namespace Divide
             const bool fit = cascadeIterator > 0 && light.csmUseSceneAABBFit()[cascadeIterator] && previous._valid;
             const float3 lightPosition = ShadowMap::FitCascadeCamera( *lightCam, sliceSphere, light.directionCache(),
                 light.csmNearClipOffset(), ShadowMap::CSMLayout()._resolution, fit ? &previous._bounds : nullptr,
-                light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M );
+                light.cascadeRadius( cascadeIterator ), Config::Lighting::CSM_MIN_LIGHT_REACH_M, &light.cascadeGrid( refreshPlan._player, cascadeIterator ) );
 
             light.setShadowLightPos( cascadeIterator, lightPosition );
             light.setShadowVPMatrix( cascadeIterator, ShadowMap::BiasedViewProjection( lightCam->viewProjectionMatrix() ) );
@@ -314,7 +314,7 @@ namespace Divide
         dirLight.cascadeBoundsFeedback().resize( numSplits );
         // Cascades snap to a grid, so most of them keep their view while the player camera moves.
         // Fitting an unchanged cascade again reproduces the matrices it already has.
-        applyFrustumSplits( dirLight, playerCamera, numSplits, refreshPlan.candidateMask() );
+        applyFrustumSplits( dirLight, playerCamera, numSplits, refreshPlan );
 
         RenderPassParams params = {};
         params._sourceNode = light.sgn();
@@ -357,7 +357,7 @@ namespace Divide
                                                       playerCamera,                                    //playerCamera
                                                       *_drawBufferDepth._rt,                           //target
                                                       numSplits );                                     //splitCount
-            cacheKeys[i]._minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, i );
+            cacheKeys[i]._minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, i, CasterSizeCull::ALL_BANDS );
             const StaticCacheLayer& layer = _staticLayers[layerOffset + i];
             if ( !layer._hasDrawnKey || layer._drawnKey != cacheKeys[i] )
             {
@@ -401,8 +401,14 @@ namespace Divide
                 params._cullFlags |= to_base( CullOptions::CULL_TREE_NODES );
             }
             // The size cull follows where the cascade starts, so adding cascades does not hide large casters nearby.
-            const F32 minCasterExtent = ShadowMap::CascadeMinCasterExtent( { splitEnds.data(), numSplits }, to_U8( i ) );
+            const Config::Lighting::CSMCasterSizeBand& sizeBand =
+                ShadowMap::CascadeCasterSizeBand( { splitEnds.data(), numSplits }, to_U8( i ) );
+            const F32 minCasterExtent = sizeBand._minExtent;
             params._minExtents.set( minCasterExtent );
+            if ( sizeBand._drawsMarkedCasters )
+            {
+                params._cullFlags |= to_base( CullOptions::KEEP_ANY_SIZE_CASTERS );
+            }
             params._shadowBoundsFeedback = SelectCascadeBoundsFeedback(
                 dirLight.cascadeBoundsFeedback()[i], to_U8( i ), dirLight.csmUseSceneAABBFit()[i] );
             if ( params._shadowBoundsFeedback != nullptr )

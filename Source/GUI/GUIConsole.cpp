@@ -82,8 +82,6 @@ void GUIConsole::RegisterHandlers() {
     _editBox->subscribeEvent(
         CEGUI::Editbox::EventTextAccepted,
         CEGUI::Event::Subscriber(&GUIConsole::Handle_TextSubmitted, this));
-    // we also monitor any key presses to make sure we do not accidentally hide
-    // the console in the middle of a sentence
     _editBox->subscribeEvent(
         CEGUI::Editbox::EventKeyUp,
         CEGUI::Event::Subscriber(&GUIConsole::Handle_TextInput, this));
@@ -93,8 +91,6 @@ bool GUIConsole::Handle_TextInput(const CEGUI::EventArgs& e) {
     DIVIDE_ASSERT(_editBox != nullptr);
     const CEGUI::KeyEventArgs* keyEvent =
         static_cast<const CEGUI::KeyEventArgs*>(&e);
-    // Just get the current text string from the editbox at each keypress.
-    // Performance isn't a issue for console commands
     if (!_inputHistory.empty()) {
         if (keyEvent->scancode == CEGUI::Key::ArrowUp) {
             _inputHistoryIndex--;
@@ -110,37 +106,30 @@ bool GUIConsole::Handle_TextInput(const CEGUI::EventArgs& e) {
         }
     }
 
-    _inputBuffer = _editBox->getText();
     return true;
 }
 
 bool GUIConsole::Handle_TextSubmitted(const CEGUI::EventArgs& /*e*/) {
     DIVIDE_ASSERT(_editBox != nullptr);
-    if (!_cmdParser->processCommand(_inputBuffer.c_str())) {
+    const CEGUI::String command = _editBox->getText();
+    if (!_cmdParser->processCommand(command.c_str())) {
         printText({"Failed to parse command!", Console::EntryType::ERR});
     }
     // Now that we've finished with the text, we need to ensure that we clear
     // out the EditBox.
     // This is what we would expect to happen after we press enter
     _editBox->setText("");
-    _inputHistory.push_back(_inputBuffer);
+    _inputHistory.push_back(command);
     // Keep command history low
     if (_inputHistory.size() > CEGUI_MAX_CONSOLE_ENTRIES) {
         _inputHistory.pop_front();
     }
-    _inputHistoryIndex = (I16)_inputHistory.size() - 1;
-    // reset the inputbuffer so we can handle console closing properly
-    _inputBuffer.clear();
+    _inputHistoryIndex = (I16)_inputHistory.size();
     return true;
 }
 
 void GUIConsole::setVisible(const bool visible) {
     if (_init) {
-        // if it's not the first key (e.g., if the toggle key is "~", then
-        // "lorem~ipsum" should not close the Window)
-        if (!_inputBuffer.empty()) {
-            return;
-        }
         DIVIDE_ASSERT(_editBox != nullptr);
         _consoleWindow->setVisible(visible);
 
@@ -163,6 +152,15 @@ void GUIConsole::setVisible(const bool visible) {
             _outputWindow->ensureItemIsVisible(count - 1);
         }
     }
+}
+
+void GUIConsole::toggle(const Input::KeyCode key) {
+    _toggleKey = key;
+    setVisible(!isVisible());
+}
+
+bool GUIConsole::closesWith(const Input::KeyCode key) const {
+    return key != Input::KeyCode::KC_UNASSIGNED && key == _toggleKey && isVisible();
 }
 
 bool GUIConsole::isVisible() const {
