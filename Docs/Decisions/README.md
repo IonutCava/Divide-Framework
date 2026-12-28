@@ -47,6 +47,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0051 · Tree leaves transmit sunlight](0051-tree-leaf-transmission.md)
 - [0055 · View-attached nodes](0055-view-attached-nodes.md)
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
+- [0058 · Game-stepped characters](0058-game-stepped-characters.md)
 - [0059 · Render thread](0059-render-thread.md)
 - [0061 · Packed network datagrams](0061-packed-network-datagrams.md)
 - [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
