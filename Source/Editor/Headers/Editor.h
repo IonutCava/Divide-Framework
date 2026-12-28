@@ -449,6 +449,7 @@ namespace Divide
 
         /// Null until init creates the windows
         [[nodiscard]] MaterialWindow* materialWindow() const;
+        [[nodiscard]] bool readyForHistory();
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
 

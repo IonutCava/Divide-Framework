@@ -50,7 +50,6 @@ namespace Divide
         constexpr const char* FILTER_NAMES[] = { "Smooth", "Pixelated" };
         static_assert( std::size( FILTER_NAMES ) == to_base( TextureFilter::COUNT ) );
 
-        /// In the order of MaterialSetting
         constexpr const char* SETTING_NAMES[] =
         {
             "Shading", "Base colour", "Emissive", "Ambient", "Specular", "Glossiness",
@@ -72,6 +71,18 @@ namespace Divide
         {
             const bool isCombined = slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR;
             return isCombined && material.getTexture( slot ) != INVALID_HANDLE<Texture>;
+        }
+
+        /// Values the shader doesn't read, because a texture replaces them
+        [[nodiscard]] U64 ReplacedSettings( const Material& material )
+        {
+            using enum MaterialSetting;
+            const auto bitIfReplaced = [&material]( const MaterialSetting setting, const TextureSlot slot )
+            {
+                return material.textureReplacesFactor( slot ) ? MaterialSettingBit( setting ) : 0u;
+            };
+            return bitIfReplaced( SPECULAR, TextureSlot::SPECULAR ) | bitIfReplaced( METALLIC, TextureSlot::METALNESS ) |
+                   bitIfReplaced( ROUGHNESS, TextureSlot::ROUGHNESS ) | bitIfReplaced( OCCLUSION, TextureSlot::OCCLUSION );
         }
 
         [[nodiscard]] RenderingComponent* MaterialOwner( SceneGraphNode* node )
@@ -147,7 +158,7 @@ namespace Divide
             return Util::SliderFloat( "##value", &value, 0.f, 1.f, "%.3f", ImGuiSliderFlags_AlwaysClamp );
         }
 
-        [[nodiscard]] bool DragField( F32& value, const F32 speed, const F32 min, const F32 max )
+        [[nodiscard]] bool DragField( F32& value, const F32 speed, const F32 min, const F32 max, const ImGuiSliderFlags flags = ImGuiSliderFlags_AlwaysClamp )
         {
             return Util::DragScalar( "##value",                      //label
                                      ImGuiDataType_Float,            //dataType
@@ -156,7 +167,7 @@ namespace Divide
                                      &min,                           //min
                                      &max,                           //max
                                      "%.3f",                         //format
-                                     ImGuiSliderFlags_AlwaysClamp ); //flags
+                                     flags );                        //flags
         }
 
         /// A name with one field for each value
@@ -301,7 +312,6 @@ namespace Divide
             }
         }
 
-        /// Moves on to the value's column
         void DrawLabel( const char* label, const char* tooltip, const bool changed )
         {
             ImGui::TableNextRow();
@@ -525,7 +535,7 @@ namespace Divide
 
         const I64 ownerGUID = owner != nullptr ? owner->editorComponent().getGUID() : I64{ -1 };
         const bool replaced = ownerGUID == _ownerGUID; // Its undo entries are gone
-        if ( !replaced && IsLoaded( _material ) )
+        if ( !replaced )
         {
             finishPendingEdit();
         }
@@ -543,8 +553,21 @@ namespace Divide
         if ( _pendingEdit._field != 0u )
         {
             const PendingEdit edit = std::exchange( _pendingEdit, {} );
-            edit._registerUndo();
+            if ( IsLoaded( _material ) )
+            {
+                edit._registerUndo();
+            }
         }
+    }
+
+    bool MaterialWindow::readyForHistory()
+    {
+        if ( _pendingEdit._held && visible() )
+        {
+            return false;
+        }
+        finishPendingEdit();
+        return true;
     }
 
     MaterialWindow::Look MaterialWindow::savedLook( const RenderingComponent& owner )
@@ -755,6 +778,7 @@ namespace Divide
             {
                 _applicable |= look.changedSettings( *Get( materialOwner( nodeGUID )->getMaterialInstance() ) );
             }
+            _applicable &= ~ReplacedSettings( material );
             _chosen = _applicable & _changedSinceSave;
             ImGui::OpenPopup( "##apply" );
         }
@@ -891,7 +915,7 @@ namespace Divide
         ImGui::EndPopup();
     }
 
-    void MaterialWindow::trackEdit( const bool changed, const bool active, const auto& makeRegisterUndo )
+    void MaterialWindow::trackEdit( const bool changed, const bool held, const bool pickerOpen, const auto& makeRegisterUndo )
     {
         const U32 id = ImGui::GetID( "##edit" );
         if ( changed )
@@ -909,7 +933,8 @@ namespace Divide
         }
 
         _pendingEdit._drawn = true;
-        if ( !active )
+        _pendingEdit._held = held;
+        if ( !held && !pickerOpen )
         {
             finishPendingEdit();
             rememberState();
@@ -1029,9 +1054,9 @@ namespace Divide
             _scrollToImage = info._replacedBy;
         }
         ImGui::EndGroup();
-        const bool active = ImGui::IsItemActive() || IsColourPickerOpen();
+        const bool held = ImGui::IsItemActive();
         Tooltip( replaced ? "The texture replaces this value. Click to go to the texture." : nullptr );
-        trackEdit( changed, active, [this, name = label, settings = info._settings]
+        trackEdit( changed, held, IsColourPickerOpen(), [this, name = label, settings = info._settings]
         {
             return [this, name, settings]
             {
@@ -1100,7 +1125,12 @@ namespace Divide
                        []( MaterialExtensions::DielectricSpecular& value ) { return UnitSlider( value._factor ); } );
         propertyField( { ._settings = MaterialSettingBit( IOR ), ._tooltip = "How much a non-metal reflects when seen head on: 1.33 is water, 1.5 is glass or plastic" },
                        dielectricSpecular,
-                       []( MaterialExtensions::DielectricSpecular& value ) { return DragField( value._ior, 0.005f, 0.f, 5.f ); } );
+                       []( MaterialExtensions::DielectricSpecular& value )
+                       {
+                           const bool changed = DragField( value._ior, 0.005f, 0.f, 5.f, ImGuiSliderFlags_None ); // Typed values may be higher
+                           value._ior = std::clamp( value._ior, 0.f, F32_MAX );
+                           return changed;
+                       } );
         propertyField( { ._settings = MaterialSettingBit( SPECULAR_TINT ), ._tooltip = "Colours the reflections of a non-metal that is seen head on" },
                        dielectricSpecular,
                        []( MaterialExtensions::DielectricSpecular& value ) { return ColourField( value._colour._v, 3 ); } );
@@ -1112,27 +1142,29 @@ namespace Divide
                        UnitSlider );
 
         const auto emissive = []( auto& p, const auto&... value ) { return p.emissive( value... ); };
+        const FColour3 emissiveBefore = _before->properties().emissive(); // Brings back the tint or the strength when an edit passes through black
         // Without its strength, so that the picker can show the colour
         propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive colour", ._tooltip = "Multiplies the emissive texture" },
                        emissive,
-                       []( FColour3& value )
+                       [&emissiveBefore]( FColour3& value )
                        {
-                           const F32 strength = Strength( value );
+                           F32 strength = Strength( value );
                            FColour3 colour = strength > 0.f ? WithEmissiveStrength( value, 1.f ) : FColour3{ 0.f };
-                           if ( !ColourField( colour._v, 3 ) || Strength( colour ) <= 0.f )
+                           if ( !ColourField( colour._v, 3 ) )
                            {
                                return false;
                            }
-                           value = WithEmissiveStrength( colour, strength > 0.f ? strength : 1.f );
+                           strength = strength > 0.f ? strength : Strength( emissiveBefore );
+                           value = Strength( colour ) > 0.f ? WithEmissiveStrength( colour, strength > 0.f ? strength : 1.f ) : FColour3{ 0.f };
                            return true;
                        } );
         propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive strength", ._tooltip = "The brightest channel of the emitted light" },
                        emissive,
-                       []( FColour3& value )
+                       [&emissiveBefore]( FColour3& value )
                        {
                            F32 strength = Strength( value );
                            const bool changed = DragField( strength, 0.05f, 0.f, FLT_MAX );
-                           value = changed ? WithEmissiveStrength( value, strength ) : value;
+                           value = changed ? WithEmissiveStrength( emissiveBefore, strength ) : value;
                            return changed;
                        } );
         propertyField( { ._settings = MaterialSettingBit( AMBIENT ) },
@@ -1531,13 +1563,13 @@ namespace Divide
         ImGui::EndDisabled();
         ImGui::EndGroup();
         Tooltip( lockReason );
-        const bool active = ImGui::IsItemActive();
+        const bool held = ImGui::IsItemActive();
         const auto undoSetter = RenderStateUndoSetter( &material, _stagePass, member );
         if ( changed )
         {
             material.setRenderStateBlock( block, _stagePass._stage, _stagePass._passType, _stagePass._variant );
         }
-        trackEdit( changed, active, [this, label, member, before, undoSetter]
+        trackEdit( changed, held, false, [this, label, member, before, undoSetter]
         {
             return [this, label, member, before, undoSetter, pass = _stagePass]
             {
