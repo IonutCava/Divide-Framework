@@ -215,6 +215,9 @@ namespace Divide
 
         PROPERTY_R(ScenePool, scenePool);
 
+        /// Trades some frame rate for newer input on screen: `<lowLatency>true</lowLatency>` in the project's config.xml.
+        PROPERTY_R_IW( bool, lowLatency, false );
+
       protected:
         [[nodiscard]] bool switchSceneInternal();
         [[nodiscard]] Scene* loadScene( const SceneEntry& sceneEntry );
@@ -387,7 +390,6 @@ namespace Divide
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
         void currentPlayerPass( PlayerIndex idx );
-        BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
         bool saveNode( const SceneGraphNode* targetNode );
         NodeLoadResult loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
@@ -613,11 +615,6 @@ namespace Divide
             static Camera* playerCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx, const bool skipOverride = false ) noexcept
             {
                 return mgr.playerCamera( idx, skipOverride );
-            }
-
-            static BoundingSphere moveCameraToNode( const Divide::ProjectManager* mgr, Camera* camera, const SceneGraphNode* targetNode )
-            {
-                return mgr->moveCameraToNode( camera, targetNode );
             }
 
             friend class Divide::Scene;

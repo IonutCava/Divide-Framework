@@ -271,6 +271,7 @@ namespace Divide
         if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config" ) )
         {
             SerializerContext.get( "startupScene", _startupSceneConfig.startupScene );
+            SerializerContext.get( "lowLatency", _lowLatency );
             for ( SceneEntry& entry : _sceneEntries )
             {
                 entry._scriptEnabled = SceneScript::EnabledFor( SerializerContext.rootNode(), entry._name.c_str() );
@@ -749,6 +750,7 @@ namespace Divide
         }
 
         _activeProject = std::make_unique<Project>( *this, project );
+        platformContext().gfx().framesInFlight( _activeProject->lowLatency() ? Config::LOW_LATENCY_FRAMES_IN_FLIGHT : Config::MAX_FRAMES_IN_FLIGHT );
 
         if ( DisplayWindow* mainWindow = parent().platformContext().app().windowManager().mainWindow(); mainWindow != nullptr )
         {
@@ -1193,36 +1195,6 @@ namespace Divide
     void ProjectManager::editorPreviewNode( const I64 editorPreviewNode ) noexcept
     {
         activeProject()->getActiveScene()->state()->renderState().singleNodeRenderGUID( editorPreviewNode );
-    }
-
-    BoundingSphere ProjectManager::moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        BoundingSphere bSphere;
-        float3 targetPos = WORLD_Z_NEG_AXIS;
-        float3 eyePos = VECTOR3_ZERO;
-
-        if ( camera == nullptr )
-        {
-            camera = playerCamera();
-        }
-
-        /// Root node just means a teleport to (0,0,0)
-        if ( targetNode->parent() != nullptr )
-        {
-            bSphere = SceneGraph::GetBounds(targetNode);
-            targetPos = bSphere._sphere.center;
-            eyePos = targetPos - (bSphere._sphere.radius * 1.5f * camera->viewMatrix().getForwardDirection());
-        }
-        else
-        {
-            bSphere.setCenter(VECTOR3_ZERO);
-            bSphere.setRadius(1.f);
-        }
-
-        camera->lookAt( eyePos, targetPos );
-        return bSphere;
     }
 
     bool ProjectManager::saveNode( const SceneGraphNode* targetNode )

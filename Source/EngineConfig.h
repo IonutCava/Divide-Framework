@@ -376,6 +376,7 @@ namespace Terrain
     constexpr U32 PARALLEL_TRIANGLE_VERTEX_THRESHOLD = 32u * 1024u;
     /// Approximate vertices covered by each task when generating triangles in parallel
     constexpr U32 TRIANGLE_PARTITION_VERTICES = 8u * 1024u;
+    constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;
 } // namespace Terrain
@@ -393,6 +394,12 @@ namespace Animation
     /// Maximum number of keys per generated greybox channel
     constexpr U32 MAX_GREYBOX_CLIP_KEY_COUNT = 1024u;
 } // namespace Animation
+
+namespace Blur
+{
+    /// GFXDevice::blurTarget reaches at most this many texels to each side of a pixel, whatever the content asks for
+    constexpr I32 MAX_KERNEL_SIZE = 32;
+} // namespace Blur
 
 namespace Water
 {
@@ -612,6 +619,10 @@ constexpr U16 TARGET_FRAME_RATE = 60;
 
 /// Maximum number of active frames until we start waiting on a fence/sync
 constexpr U8 MAX_FRAMES_IN_FLIGHT = 3u;
+
+/// The same limit for low-latency projects: the frame being built and at most one more that the GPU still has to finish
+constexpr U8 LOW_LATENCY_FRAMES_IN_FLIGHT = 2u;
+static_assert( LOW_LATENCY_FRAMES_IN_FLIGHT > 0u && LOW_LATENCY_FRAMES_IN_FLIGHT < MAX_FRAMES_IN_FLIGHT );
 
 /// Application update rate divisor: state updates per second = TARGET_FRAME_RATE / TICK_DIVISOR
 /// TICK_DIVISOR = 1 ticks at the target frame rate (60Hz). See Docs/Decisions/0046-fixed-tick-rate.md.
@@ -848,6 +859,11 @@ namespace Networking {
     constexpr size_t MAX_SERVER_CONNECTIONS = 16u;
     /// How long a peer may take to finish a graceful disconnect before its connection is closed anyway
     constexpr U32 GRACEFUL_CLOSE_TIMEOUT_MS = 10'000u;
+
+    /// Largest datagram of a NetLink. Stays below the size at which common internet paths split or drop UDP packets
+    constexpr size_t MAX_DATAGRAM_BYTES = 1200u;
+    /// Datagrams that wait in one direction of a link before it drops more. Holds one per tick at the longest simulated delay.
+    constexpr size_t MAX_QUEUED_DATAGRAMS = 128u;
 } // namespace Networking
 
 namespace Scripting {
@@ -886,6 +902,12 @@ namespace DayNight {
     constexpr U8 DEFAULT_SUN_MONTH = 6u;
     /// Year for every scene sun date. It is not authored; a non-leap year keeps 29 February out of scene data
     constexpr I32 SUN_YEAR = 2025;
+
+    /// Default scene weather: cloud coverage sweeps between these bounds, 0.1 to 0.9 in about 80 s. Scenes override it in
+    /// `<dayNight><clouds>`
+    constexpr F32 CLOUD_DRIFT_COVERAGE_PER_SECOND = 0.01f;
+    constexpr F32 CLOUD_DRIFT_MIN_COVERAGE = 0.1f;
+    constexpr F32 CLOUD_DRIFT_MAX_COVERAGE = 0.9f;
 } // namespace DayNight
 
 /// Error callbacks, validations, buffer checks, etc. are controlled by this flag. Heavy performance impact!

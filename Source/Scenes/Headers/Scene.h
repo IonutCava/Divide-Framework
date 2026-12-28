@@ -41,6 +41,7 @@
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
+#include "Environment/Sky/Headers/CloudDrift.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Utility/Headers/XMLParser.h"
@@ -185,6 +186,7 @@ class Scene : public Resource, public PlatformContextComponent {
             float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
+            CloudDrift _cloudDrift{};
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
             F32 _timeAccumulatorHour = 0.0f;
@@ -220,6 +222,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
         [[nodiscard]] bool setScreenFade( bool toBlack, D64 durationMS );
+        /// The post effects of one player's view, or nullptr if this scene has no such player
+        [[nodiscard]] ViewEffects* playerViewEffects( PlayerIndex idx ) noexcept;
 
 #pragma region Logic Loop
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );

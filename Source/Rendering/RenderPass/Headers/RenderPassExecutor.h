@@ -453,7 +453,14 @@ private:
                   GFX::CommandBuffer& bufferInOut,
                   GFX::MemoryBarrierCommand& memCmdInOut);
 
-    /// Draws alpha-tested geometry before the opaque main pass. It writes its own depth (and velocity for the display stage).
+    /// Adds alpha-tested geometry to the opaque pre-pass depth, so that its colour pass shades only what is visible.
+    void alphaTestedDepthPass(const RenderPassParams& params,
+                              const CameraSnapshot& cameraSnapshot,
+                              GFX::CommandBuffer& bufferInOut,
+                              GFX::MemoryBarrierCommand& memCmdInOut);
+
+    /// Draws alpha-tested geometry before the opaque main pass. It writes velocity for the display stage, and its own depth
+    /// for stages without an alpha-tested depth pass.
     void alphaTestedPass(const RenderPassParams& params,
                          const CameraSnapshot& cameraSnapshot,
                          RenderTarget& target,
@@ -569,7 +576,7 @@ private:
         RenderPackage* _pkg{ nullptr };
         const Pipeline* _markPipeline{ nullptr };
         const Pipeline* _outlinePipeline{ nullptr };
-        bool _usesMainPass{ false };
+        bool _usesMainPassTargets{ false };
     };
     vector<HighlightDraw> _highlightDraws{};
 
