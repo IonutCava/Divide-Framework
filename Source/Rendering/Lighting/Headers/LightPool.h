@@ -183,6 +183,11 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     void drawLightImpostors(GFX::CommandBuffer& bufferInOut) const;
 
     void preRenderAllPasses(const Camera* playerCamera, const LightingFrame& lightingFrame);
+    /// Fits the directional shadow slots to the shadow-casting directional lights and local players (decision 0053).
+    /// Main thread, before the first player's pass of a frame records anything.
+    void updateCSMLayout(U8 localPlayerCount);
+    /// Lets the lights of the next scene use the shadow layers of this one.
+    void releaseShadowMaps();
 
     void onVolumeMoved(const BoundingSphere& volume, bool staticSource, CasterSizeCull sizeCull);
     /// Takes the lock once for the whole list, so prefer this when many casters move
@@ -274,7 +279,7 @@ class LightPool final : public FrameListener, public PlatformContextComponent
     std::array<LightList,         to_base(LightType::COUNT)>   _lights{};
     std::array<bool,              to_base(LightType::COUNT)>   _lightTypeState{};
     ShadowProperties _shadowBufferData;
-    ShadowCameraState<mat4<F32>> _directionalShadowCamera;
+    std::array<ShadowCameraState<mat4<F32>>, Config::MAX_LOCAL_PLAYER_COUNT> _directionalShadowCameras;
     LightingFrame _lightingFrame{};
     std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _shadowTessPixelScales{};
     std::array<F32, 3> _shadowRangeCameraEye{};
