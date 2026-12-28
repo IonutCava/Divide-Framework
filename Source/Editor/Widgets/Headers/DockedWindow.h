@@ -40,6 +40,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
 
 class Editor;
+class DisplayWindow;
 class SceneGraphNode;
 class EditorComponent;
 class DockedWindow : NonCopyable, NonMovable {
@@ -66,6 +67,7 @@ class DockedWindow : NonCopyable, NonMovable {
             const char* _scene;
             const char* _diagnostics;
             const char* _dayNight;
+            bool _migratePreview = true;
         };
 
     public:
@@ -93,6 +95,8 @@ class DockedWindow : NonCopyable, NonMovable {
         PROPERTY_R_IW(bool, focused, false);
         PROPERTY_R_IW(bool, hovered, false);
         PROPERTY_R_IW(bool, visible, false);
+
+        [[nodiscard]] static bool HitTest( const char* name, ImVec2 position, const DisplayWindow* source );
 
     protected:
         virtual void drawInternal() = 0;
