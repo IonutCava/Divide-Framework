@@ -29,6 +29,7 @@
 #include "GUI/Headers/GUI.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Camera/Headers/CameraAnimator.h"
 #include "Platform/Audio/Headers/SFXDevice.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
@@ -1019,6 +1020,7 @@ namespace Divide
 
     void Editor::close()
     {
+        _cameraLinkEnabled = false;
         processInput(false);
         releaseIsolatedMouseButtons();
         onUnloadActiveScene();
@@ -1095,6 +1097,176 @@ namespace Divide
         _appliedEffectiveScale = scale;
     }
 
+    SceneViewCamera::PoseAccess SceneViewCamera::CameraPair::access( const bool toEditor ) const noexcept
+    {
+        if ( _gameplay == nullptr || _editor == nullptr )
+        {
+            return PoseAccess::NO_CAMERA;
+        }
+
+        if ( !toEditor && _isOverridden )
+        {
+            return PoseAccess::OVERRIDDEN;
+        }
+
+        const Camera* destination = toEditor ? _editor : _gameplay;
+        switch ( destination->mode() )
+        {
+            case Camera::Mode::SCRIPTED:
+            case Camera::Mode::ORBIT:
+            case Camera::Mode::THIRD_PERSON:
+                return PoseAccess::DRIVEN;
+            default: break;
+        }
+
+        return CameraAnimator::IsDriving( *destination ) ? PoseAccess::DRIVEN : PoseAccess::WRITABLE;
+    }
+
+    SceneViewCamera::CopyResult SceneViewCamera::CameraPair::copy( const bool toEditor ) const
+    {
+        if ( access( toEditor ) != PoseAccess::WRITABLE )
+        {
+            return CopyResult::REFUSED;
+        }
+
+        const Camera&         source      = toEditor ? *_gameplay : *_editor;
+        Camera&               destination = toEditor ? *_editor : *_gameplay;
+        const CameraSnapshot& from        = source.snapshot();
+        const CameraSnapshot& to          = destination.snapshot();
+
+        if ( from._eye == to._eye && from._orientation._elements == to._orientation._elements )
+        {
+            return CopyResult::UNCHANGED;
+        }
+
+        ApplyCameraPose( destination, CaptureCameraPose( source ), CameraTrackChannel::EYE | CameraTrackChannel::ROTATION );
+        destination.updateLookAt();
+        return CopyResult::CHANGED;
+    }
+
+    SceneViewCamera::CopyResult SceneViewCamera::CameraPair::syncFrom( const Camera& view ) const
+    {
+        if ( &view == _editor || &view == _gameplay )
+        {
+            return copy( &view == _gameplay );
+        }
+        return CopyResult::REFUSED;
+    }
+
+    SceneViewCamera::CameraPair Editor::sceneViewCameras() const noexcept
+    {
+        const ProjectManager* projectManager = _context.kernel().projectManager().get();
+        if ( projectManager == nullptr || projectManager->activeProject() == nullptr ||
+             activeSceneOrNull() == nullptr )
+        {
+            return {};
+        }
+
+        return
+        {
+            _editorCamera,
+            Attorney::ProjectManagerEditor::playerCamera( projectManager, 0u, false ),
+            activeSceneOrNull()->state()->playerState( 0u ).overrideCamera() != nullptr
+        };
+    }
+
+    void Editor::syncLinkedCameras( const Camera& view )
+    {
+        if ( !_cameraLinkEnabled || !running() )
+        {
+            return;
+        }
+
+        const SceneViewCamera::CameraPair cameras = sceneViewCameras();
+        if ( cameras._gameplay == nullptr || activeSceneOrNull()->simulationResetPending() )
+        {
+            return;
+        }
+
+        const SceneViewCamera::CopyResult result = cameras.syncFrom( view );
+        if ( result == SceneViewCamera::CopyResult::CHANGED &&
+             &view == cameras._editor && _simulationState == SimulationState::STOPPED )
+        {
+            unsavedSceneChanges( true );
+        }
+    }
+
+    void Editor::copySceneViewCamera( const bool toEditor )
+    {
+        _frameSceneSeconds = 0.f;
+        const SceneViewCamera::CameraPair cameras = sceneViewCameras();
+        const CameraPose previousPose = cameras._gameplay != nullptr ? CaptureCameraPose( *cameras._gameplay ) : CameraPose{};
+        if ( cameras.copy( toEditor ) != SceneViewCamera::CopyResult::CHANGED || toEditor || simulationBaselineActive() )
+        {
+            return;
+        }
+
+        UndoEntry<CameraPose> undo{};
+        undo._name       = "Copy editor camera to player";
+        undo._ownerGUID  = Attorney::ProjectManagerEditor::playerNodeGUID( _context.kernel().projectManager().get(), 0u );
+        undo._oldVal     = previousPose;
+        undo._newVal     = CaptureCameraPose( *cameras._gameplay );
+        undo._dataSetter = [this]( const CameraPose& pose )
+        {
+            restorePlayerCameraPose( pose );
+        };
+        undo._canApply   = [this]
+        {
+            return canRestorePlayerCameraPose();
+        };
+        registerUndoEntry( undo );
+        unsavedSceneChanges( true );
+    }
+
+    void Editor::restorePlayerCameraPose( const CameraPose& pose )
+    {
+        Scene* scene = activeSceneOrNull();
+        if ( scene == nullptr )
+        {
+            return;
+        }
+
+        _cameraLinkEnabled = false; // Link would overwrite the restored pose
+        if ( scene->simulationBaseline().active() )
+        {
+            scene->simulationBaseline().rebasePlayerCamera( 0u, pose._eye, pose._orientation );
+        }
+        else if ( Camera* camera = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0u, true ) )
+        {
+            ApplyCameraPose( *camera, pose, CameraTrackChannel::EYE | CameraTrackChannel::ROTATION );
+            camera->updateLookAt();
+        }
+        unsavedSceneChanges( true );
+    }
+
+    bool Editor::canRestorePlayerCameraPose() const noexcept
+    {
+        if ( activeSceneOrNull() == nullptr )
+        {
+            return false;
+        }
+
+        const SceneViewCamera::CameraPair cameras
+        {
+            _editorCamera,
+            Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0u, true )
+        };
+        const SceneViewCamera::PoseAccess access = cameras.access( false );
+        // A simulation restores its baseline when it ends, whatever drives the camera now
+        return access == SceneViewCamera::PoseAccess::WRITABLE ||
+               ( access == SceneViewCamera::PoseAccess::DRIVEN && simulationBaselineActive() );
+    }
+
+    void Editor::onPlayerRemoved( const PlayerIndex idx, const I64 nodeGUID )
+    {
+        // The next player in this slot must not get the camera pose of the one who left
+        _undoManager->removeEntriesForOwner( nodeGUID );
+        if ( idx == 0u )
+        {
+            _cameraLinkEnabled = false;
+        }
+    }
+
     const Camera* Editor::effectiveSceneViewCamera() const noexcept
     {
         const auto& projectManager = _context.kernel().projectManager();
@@ -1103,8 +1275,7 @@ namespace Divide
             return nullptr;
         }
 
-        const I32 player = SceneViewCamera::ResolvePlayer( projectManager->activePlayerCount(), projectManager->playerPass() );
-        return player == SceneViewCamera::NO_PLAYER ? nullptr : Attorney::ProjectManagerEditor::playerCamera( projectManager.get(), to_U8( player ), false );
+        return projectManager->activePlayerCount() > 0u ? activeSceneOrNull()->displayCamera() : nullptr;
     }
 
     void Editor::updateEditorFocus()
@@ -1184,6 +1355,7 @@ namespace Divide
                         scene->requestSimulationStop();
                     }
                     _stepQueue                   = 0u;
+                    _cameraLinkEnabled           = false;
                     _simulationStopStatusPending = scene != nullptr && scene->simulationBaseline().active();
                     _simulationState             = SimulationState::STOPPED;
                 }
@@ -1337,7 +1509,6 @@ namespace Divide
         releaseIsolatedMouseButtons();
         updateEditorFocus();
 
-        SceneStatePerPlayer& playerState = activeScene->state()->playerState( sMgr->playerPass() );
         if ( !state )
         {
             stopCameraDrag();
@@ -1367,7 +1538,7 @@ namespace Divide
             }
 
             _context.config().save();
-            playerState.overrideCamera( nullptr );
+            _cameraLinkEnabled = false;
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::SELECTION_GIZMO );
             activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
             if ( !_context.kernel().projectManager()->resetSelection( 0, true ) )
@@ -1387,7 +1558,6 @@ namespace Divide
                 _context.kernel().paused( false );
                 setSimulationPaused( true );
             }
-            playerState.overrideCamera( editorCamera() );
             activeScene->state()->renderState().toggleOption( SceneRenderState::RenderOptions::SELECTION_GIZMO, simulationPaused() );
             static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->init();
       
@@ -1551,8 +1721,6 @@ namespace Divide
             const bool scenePaused = (simulationPaused() && _stepQueue == 0);
 
             Scene* activeScene = sMgr->activeProject()->getActiveScene();
-            const PlayerIndex idx = sMgr->playerPass();
-            SceneStatePerPlayer& playerState = activeScene->state()->playerState( idx );
 
             if ( _simulationStopStatusPending && !activeScene->simulationResetPending() )
             {
@@ -1611,8 +1779,6 @@ namespace Divide
                     activeScene->state()->renderState().disableOption( SceneRenderState::RenderOptions::ALL_GIZMOS );
                 }
             }
-
-            playerState.overrideCamera( _isScenePaused ? editorCamera() : nullptr );
 
             SceneGraphNode* subject = nullptr;
             if ( nodePreviewWindowVisible() && _previewNodeGUID != -1 )
@@ -2313,12 +2479,6 @@ namespace Divide
         }
     }
 
-    void Editor::copyPlayerCamToEditorCam() noexcept
-    {
-        _frameSceneSeconds = 0.f;
-        _editorCamera->fromSnapshot( Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true )->snapshot() );
-    }
-
     bool Editor::usesEditorCamera() const noexcept
     {
         return inEditMode() && stepQueue() == 0u;
@@ -2584,7 +2744,7 @@ namespace Divide
             return true;
         }
 
-        showStatusMessage( "Nothing to Undo", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->UndoStackSize() == 0u ? "Nothing to Undo" : "This change can't be undone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 
@@ -2608,7 +2768,7 @@ namespace Divide
             return true;
         }
 
-        showStatusMessage( "Nothing to Redo", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->RedoStackSize() == 0u ? "Nothing to Redo" : "This change can't be redone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 
@@ -3544,6 +3704,7 @@ namespace Divide
         }
         _activeSceneUndoGUID = newScene == nullptr ? I64{ -1 } : newScene->getGUID();
         _lastOpenSceneName = newScene == nullptr ? "" : newScene->resourceName().c_str();
+        _cameraLinkEnabled = false;
         _frameSceneSeconds = newScene != nullptr ? Config::EditorCamera::FRAME_SCENE_SECONDS : 0.f;
 
         _simulationStopStatusPending = false;
@@ -3824,8 +3985,10 @@ namespace Divide
 
         if ( !showSpawnModalFirst )
         {
-            const Camera* playerCam = Attorney::ProjectManagerCameraAccessor::playerCamera( _context.kernel().projectManager().get() );
-            request._transform._orientation = playerCam->snapshot()._orientation;
+            if ( const Camera* view = effectiveSceneViewCamera() )
+            {
+                request._transform._orientation = view->snapshot()._orientation;
+            }
         }
         _modelSpawns.push( MOV( request ) );
 
@@ -3843,9 +4006,11 @@ namespace Divide
         ModelSpawnRequest request{ ._assetName = MOV( assetName ), ._showModal = showSpawnModalFirst };
         if ( !showSpawnModalFirst )
         {
-            const CameraSnapshot& camera = Attorney::ProjectManagerCameraAccessor::playerCamera( _context.kernel().projectManager().get() )->snapshot();
-            request._transform._translation = camera._eye;
-            request._transform._orientation = camera._orientation;
+            if ( const Camera* view = effectiveSceneViewCamera() )
+            {
+                request._transform._translation = view->snapshot()._eye;
+                request._transform._orientation = view->snapshot()._orientation;
+            }
         }
         _modelSpawns.push( MOV( request ) );
     }

@@ -994,6 +994,7 @@ namespace Divide
             }
 
             Scene* activeScene = activeProject()->getActiveScene();
+            refreshPlayerPass();
             if ( RenderSmokeTest::Enabled() ) [[unlikely]]
             {
                 RenderSmokeTest::OnSceneFrameStart( *activeScene );
@@ -1100,7 +1101,7 @@ namespace Divide
 
         if ( RenderSmokeTest::CameraScriptRequested() ) [[unlikely]]
         {
-            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? playerCamera( 0u, false ) : nullptr );
+            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? displayCamera( playerSlot( 0u ) ) : nullptr );
         }
 
         const SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
@@ -1158,7 +1159,7 @@ namespace Divide
         const RigidBodySystem*  rigidBodies  = activeScene->sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<RigidBodySystem>();
         if ( allColliders || rigidBodies->showsCollider() )
         {
-            platformContext().pfx().debugDraw( playerCamera()->snapshot()._eye, allColliders, bufferInOut, memCmdInOut );
+            platformContext().pfx().debugDraw( displayCamera( _currentPlayerPass )->snapshot()._eye, allColliders, bufferInOut, memCmdInOut );
         }
         // Draw bounding boxes, skeletons, axis gizmo, etc.
         platformContext().gfx().debugDraw( renderState, bufferInOut, memCmdInOut );
@@ -1166,12 +1167,19 @@ namespace Divide
 
     Camera* ProjectManager::playerCamera( const PlayerIndex idx, const bool skipOverride ) const noexcept
     {
-        if ( activePlayerCount() <= idx )
+        Scene* activeScene = activeProject()->getActiveScene();
+        if ( activeScene == nullptr )
         {
             return nullptr;
         }
 
-        Scene* activeScene = activeProject()->getActiveScene();
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeScene );
+        // A player who leaves keeps their slot empty, so the player count is not an index bound
+        if ( idx >= players.size() || players[idx] == nullptr )
+        {
+            return nullptr;
+        }
+
         if ( !skipOverride )
         {
             Camera* overrideCamera = activeScene->state()->playerState( idx ).overrideCamera();
@@ -1181,12 +1189,54 @@ namespace Divide
             }
         }
 
-        return Attorney::SceneProjectManager::getPlayers(activeScene)[idx]->camera();
+        return players[idx]->camera();
+    }
+
+    I64 ProjectManager::playerNodeGUID( const PlayerIndex idx ) const noexcept
+    {
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+        return idx < players.size() && players[idx] != nullptr ? players[idx]->getBoundNode()->getGUID() : I64{ -1 };
+    }
+
+    PlayerIndex ProjectManager::playerSlot( U8 view ) const noexcept
+    {
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+        for ( PlayerIndex slot = 0u; slot < players.size(); ++slot )
+        {
+            if ( players[slot] != nullptr && view-- == 0u )
+            {
+                return slot;
+            }
+        }
+        return Config::MAX_LOCAL_PLAYER_COUNT;
+    }
+
+    void ProjectManager::refreshPlayerPass() noexcept
+    {
+        if ( playerCamera( _currentPlayerPass, true ) == nullptr && activePlayerCount() > 0u )
+        {
+            _currentPlayerPass = playerSlot( 0u );
+        }
     }
 
     Camera* ProjectManager::playerCamera( const bool skipOverride ) const noexcept
     {
         return playerCamera( _currentPlayerPass, skipOverride );
+    }
+
+    Camera* ProjectManager::displayCamera( const PlayerIndex idx ) const noexcept
+    {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( platformContext().hasEditor() )
+            {
+                if ( Camera* camera = platformContext().editor().editingCamera() )
+                {
+                    return camera;
+                }
+            }
+        }
+        return playerCamera( idx );
     }
 
     void ProjectManager::currentPlayerPass( const PlayerIndex idx )

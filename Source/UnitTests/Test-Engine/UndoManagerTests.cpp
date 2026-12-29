@@ -129,6 +129,33 @@ namespace Divide
         CHECK( material.getOrCreateRenderStateBlock( selected )._fillMode == FillMode::SOLID );
     }
 
+    TEST_CASE( "An undo entry that can't be applied keeps its place in the history", "[editor][undo]" )
+    {
+        I32  value    = 2;
+        bool writable = false;
+
+        UndoEntry<I32> entry;
+        entry._oldVal     = 1;
+        entry._newVal     = 2;
+        entry._dataSetter = [&value]( const I32& newValue ) { value = newValue; };
+        entry._canApply   = [&writable]() { return writable; };
+
+        UndoManager history( 2u );
+        history.registerUndoEntry( entry );
+        CHECK_FALSE( history.Undo() );
+        CHECK( value == 2 );
+        writable = true;
+        REQUIRE( history.Undo() );
+        CHECK( value == 1 );
+
+        writable = false;
+        CHECK_FALSE( history.Redo() );
+        CHECK( value == 1 );
+        writable = true;
+        REQUIRE( history.Redo() );
+        CHECK( value == 2 );
+    }
+
     TEST_CASE( "Undo and redo of a render state also restore whether it was set by hand", "[editor][undo][materials]" )
     {
         const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };

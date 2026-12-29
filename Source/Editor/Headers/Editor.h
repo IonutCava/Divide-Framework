@@ -71,16 +71,42 @@ namespace ImGui
 
 namespace Divide
 {
+    class Camera;
+    struct CameraPose;
+
     namespace SceneViewCamera
     {
-        constexpr I32 NO_PLAYER = -1;
-
-        /// The player whose camera the scene view shows is the one the last render pass used,
-        /// or none if that player no longer exists.
-        [[nodiscard]] constexpr I32 ResolvePlayer( const U8 activePlayerCount, const U8 playerPass ) noexcept
+        [[nodiscard]] constexpr U8 ViewCount( const U8 players, const Camera* editingCamera ) noexcept
         {
-            return playerPass < activePlayerCount ? to_I32( playerPass ) : NO_PLAYER;
+            return editingCamera != nullptr && players > 0u ? 1u : players;
         }
+
+        enum class PoseAccess : U8
+        {
+            WRITABLE = 0u,
+            NO_CAMERA,
+            OVERRIDDEN,
+            DRIVEN
+        };
+
+        enum class CopyResult : U8
+        {
+            REFUSED = 0u,
+            UNCHANGED,
+            CHANGED
+        };
+
+        struct CameraPair
+        {
+            Camera* _editor       = nullptr;
+            Camera* _gameplay     = nullptr;
+            bool    _isOverridden = false;
+
+            [[nodiscard]] PoseAccess access( bool toEditor ) const noexcept;
+            /// Position and orientation only: each camera keeps its own lens
+            [[nodiscard]] CopyResult copy( bool toEditor ) const;
+            [[nodiscard]] CopyResult syncFrom( const Camera& view ) const;
+        };
     }
 
     namespace EditorShortcuts
@@ -183,7 +209,6 @@ namespace Divide
     class Application;
     class Scene;
     class Kernel;
-    class Camera;
     class Texture;
     class LightPool;
     class RenderPass;
@@ -352,6 +377,13 @@ namespace Divide
 
         [[nodiscard]] bool unsavedSceneChanges() const noexcept { return _sceneEdits != _savedSceneEdits; }
         [[nodiscard]] inline bool inEditMode() const noexcept;
+        [[nodiscard]] Camera* editingCamera() const noexcept
+        {
+            return inEditMode() ? _editorCamera : nullptr;
+        }
+        void syncLinkedCameras( const Camera& view );
+        void onPlayerRemoved( PlayerIndex idx, I64 nodeGUID );
+        void copySceneViewCamera( bool toEditor );
         [[nodiscard]] inline bool simulationPaused() const noexcept;
         [[nodiscard]] inline SimulationState          simulationState() const noexcept;
         void                                          setSimulationState( SimulationState state );
@@ -431,6 +463,9 @@ namespace Divide
         void updateEditorFocus();
         /// The camera the scene view renders through, or nullptr if there is no such player or camera
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
+        [[nodiscard]] SceneViewCamera::CameraPair sceneViewCameras() const noexcept;
+        void restorePlayerCameraPose( const CameraPose& pose );
+        [[nodiscard]] bool canRestorePlayerCameraPose() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
         [[nodiscard]] bool isOverNodePreview( ImVec2 globalMousePos, const DisplayWindow* source ) const;
@@ -506,7 +541,6 @@ namespace Divide
 
         inline void toggleMemoryEditor( bool state ) noexcept;
 
-        void copyPlayerCamToEditorCam() noexcept;
         /// True while the scene view shows the editor's own camera and takes its input
         [[nodiscard]] bool usesEditorCamera() const noexcept;
         [[nodiscard]] bool beginCameraDrag( const Input::MouseButtonEvent& button );
@@ -600,6 +634,7 @@ namespace Divide
         bool           _isScenePaused = false;
         bool           _gridSettingsDirty = true;
         bool           _mouseCaptured = false;
+        bool           _cameraLinkEnabled = false;
         std::optional<bool> _queueToggle;
         CircularBuffer<SceneEntry, 10> _recentSceneList;
         CameraSnapshot _render2DSnapshot;
@@ -673,9 +708,25 @@ namespace Divide
                 editor._gizmo->enable( state );
             }
 
-            static void copyPlayerCamToEditorCam( Editor& editor ) noexcept
+            [[nodiscard]] static SceneViewCamera::CameraPair SceneViewCameras( const Editor& editor ) noexcept
             {
-                editor.copyPlayerCamToEditorCam();
+                return editor.sceneViewCameras();
+            }
+
+            [[nodiscard]] static bool IsCameraLinkEnabled( const Editor& editor ) noexcept
+            {
+                return editor._cameraLinkEnabled;
+            }
+
+            static void SetCameraLinkEnabled( Editor& editor, const bool state ) noexcept
+            {
+                editor._cameraLinkEnabled = state;
+                editor._frameSceneSeconds = 0.f;
+            }
+
+            static void CopySceneViewCamera( Editor& editor, const bool toEditor )
+            {
+                editor.copySceneViewCamera( toEditor );
             }
 
             static void frameScene( Editor& editor )

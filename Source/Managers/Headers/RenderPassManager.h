@@ -117,13 +117,15 @@ namespace Divide
             SceneRenderState* _sceneRenderState = nullptr;
             Rect<I32> _targetViewport = {};
             Time::ProfileTimer* _parentTimer = nullptr;
-            PlayerIndex _playerPass = 0u;
+            PlayerIndex _playerPass = 0u; ///< Number of the view, not the slot of its player
         };
 
         explicit RenderPassManager( Kernel& parent, GFXDevice& context );
         ~RenderPassManager();
 
         void render( const RenderParams& params );
+        /// The view was not drawn last frame, so its next one starts like a camera cut
+        void onViewReturned( const PlayerIndex view ) noexcept { _previousCameraGUID[view] = -1; }
 
         /// Add a new pass that will run once for each of the RenderStages specified
         /// dependencies: stages submitted to the GPU before this one.
@@ -187,6 +189,7 @@ namespace Divide
         std::array<RenderPassData, to_base(RenderStage::COUNT)> _renderPassData{};
         RenderStageSchedule _stageSchedule;
         std::array<U8, to_base( RenderStage::COUNT )> _submissionOrder{};
+        PlayerIndex _currentView = 0u;
         std::array<I64, Config::MAX_LOCAL_PLAYER_COUNT> _previousCameraGUID = create_array<Config::MAX_LOCAL_PLAYER_COUNT, I64>( -1 );
 
         std::array<RenderPassExecutor_uptr, to_base( RenderStage::COUNT )> _executors;
