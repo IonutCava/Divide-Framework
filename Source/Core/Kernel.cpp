@@ -1030,21 +1030,31 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
     }
 
     const U8 playerCount = _projectManager->activePlayerCount();
+    U8       viewCount   = playerCount;
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        viewCount = SceneViewCamera::ViewCount( viewCount, _platformContext.editor().editingCamera() );
+    }
 
     const auto& backBufferRT = _platformContext.gfx().renderTargetPool().getRenderTarget( RenderTargetNames::BACK_BUFFER );
     const Rect<I32> mainViewport{0, 0, to_I32(backBufferRT->getWidth()), to_I32(backBufferRT->getHeight())};
     
-    if (_prevViewport != mainViewport || _prevPlayerCount != playerCount) {
-        ComputeViewports(mainViewport, _targetViewports, playerCount);
-        _prevViewport.set(mainViewport);
-        _prevPlayerCount = playerCount;
+    if ( _prevViewport != mainViewport || _prevPlayerCount != viewCount )
+    {
+        for ( U8 i = _prevPlayerCount; i < viewCount; ++i )
+        {
+            _renderPassManager->onViewReturned( i );
+        }
+        ComputeViewports( mainViewport, _targetViewports, viewCount );
+        _prevViewport.set( mainViewport );
+        _prevPlayerCount = viewCount;
     }
 
 
     RenderPassManager::RenderParams renderParams{};
     renderParams._sceneRenderState = &_projectManager->activeProject()->getActiveScene()->state()->renderState();
 
-    for (U8 i = 0u; i < playerCount; ++i)
+    for ( U8 i = 0u; i < viewCount; ++i )
     {
         Attorney::ProjectManagerKernel::currentPlayerPass(_projectManager.get(), _projectManager->playerSlot(i));
         renderParams._playerPass = i;
@@ -1078,13 +1088,14 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
         }
     }
 
+    // Editing shows one view but keeps every player's timer
     while (_renderTimer.size() > playerCount)
     {
         Time::ProfileTimer::removeTimer(*_renderTimer.back());
         _renderTimer.pop_back();
     }
 
-    if ( playerCount > 0u && RenderSmokeTest::Enabled() ) [[unlikely]]
+    if ( viewCount > 0u && RenderSmokeTest::Enabled() ) [[unlikely]]
     {
         // Keep the camera on the same sample during a pause.
         if ( !RenderSmokeTest::FixedCaptureStepRequested() || ( !_timingData.freezeGameTime() && !_platformContext.app().freezeRendering() ) )

@@ -184,8 +184,9 @@ class LightPool final : public FrameListener, public PlatformContextComponent
 
     void preRenderAllPasses(const Camera* playerCamera, const LightingFrame& lightingFrame);
     /// Fits the directional shadow slots to the shadow-casting directional lights and local players (decision 0053).
+    /// Players past viewCount give up their shadows until they have a view again.
     /// Main thread, before the first player's pass of a frame records anything.
-    void updateCSMLayout(U8 localPlayerCount);
+    void updateCSMLayout(U8 localPlayerCount, U8 viewCount);
     /// Lets the lights of the next scene use the shadow layers of this one.
     void releaseShadowMaps();
 
