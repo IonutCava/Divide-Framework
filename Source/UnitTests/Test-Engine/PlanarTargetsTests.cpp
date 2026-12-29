@@ -46,6 +46,12 @@ namespace Divide
             context.terminate();
         };
         REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT
+        {
+            loader.shutdown();
+        };
         ResourceCache::Init( RenderAPI::None, context );
         SCOPE_EXIT
         {

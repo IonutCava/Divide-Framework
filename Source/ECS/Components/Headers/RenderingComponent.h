@@ -82,6 +82,7 @@ namespace Attorney
     class RenderingCompRenderPassExecutor;
     class RenderingComponentSGN;
     class RenderingCompOITTestAccess;
+    class RenderingCompPlanarTestAccess;
 }
 
 /// Returns the nearest ancestor for which renders() is true, or nullptr if there is none or this frame's walk already passed through here.
@@ -173,6 +174,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPassExecutor;
     friend class Attorney::RenderingComponentSGN;
     friend class Attorney::RenderingCompOITTestAccess;
+    friend class Attorney::RenderingCompPlanarTestAccess;
 
    public:
        static constexpr U8 MAX_LOD_LEVEL = 4u;
@@ -365,7 +367,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
    private:
     void updatePlanarUser(bool reflects, bool refracts);
-    void dropPlanarTextures();
+    void dropPlanarTextures(bool reflection, bool refraction);
 
    protected:
     GFXDevice& _gfxContext;

@@ -288,7 +288,8 @@ void RenderPassManager::render(const RenderParams& params)
     GFXDevice& gfx = _context;
     PlatformContext& context = parent().platformContext();
     ProjectManager* projectManager = parent().projectManager().get();
-    if ( gfx.updatePlanarTargets( RenderingComponent::GetPlanarTargetDemand() ) )
+    // Commands of an earlier view stay queued until the end of the frame, so its targets must live that long
+    if ( params._playerPass == 0u && gfx.updatePlanarTargets( RenderingComponent::GetPlanarTargetDemand() ) )
     {
         RenderingComponent::DropPlanarTextures();
     }
