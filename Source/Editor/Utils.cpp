@@ -3,8 +3,12 @@
 
 #include "Headers/Utils.h"
 
+#include "Platform/File/Headers/FileManagement.h"
+
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
+
+#include <ranges>
 
 namespace Divide
 {
@@ -14,6 +18,7 @@ namespace Divide
         static bool g_isBoldButtonPushed = false;
         static bool g_isNarrowLabelWidthPushed = false;
         static const char* g_pushedTooltip = "";
+        constexpr const char* IMAGE_FILE_PAYLOAD = "ImageFile";
 
         [[nodiscard]] constexpr bool HoldsFloatingPointValues( const PushConstantType type ) noexcept
         {
@@ -1085,6 +1090,51 @@ namespace Divide
                 ImGui::MarkItemEdited( ImGui::GetItemID() );
             }
             return changed;
+        }
+
+        bool IsImageFile( const ResourcePath& file )
+        {
+            return std::ranges::any_of( std::views::split( std::string_view{ IMAGE_FILE_EXTENSIONS }, ';' ), [&file]( const auto extension )
+            {
+                return hasExtension( file, std::string_view{ extension } );
+            } );
+        }
+
+        void DragImageFile( const ResourcePath& file )
+        {
+            if ( ImGui::BeginDragDropSource() )
+            {
+                const string path = file.string();
+                ImGui::SetDragDropPayload( IMAGE_FILE_PAYLOAD, path.c_str(), path.size() + 1u );
+                ImGui::TextUnformatted( path.c_str() );
+                ImGui::EndDragDropSource();
+            }
+        }
+
+        ResourcePath ImageFileDroppedOnRow()
+        {
+            if ( !ImGui::IsDragDropActive() )
+            {
+                return {};
+            }
+
+            const ImGuiTable* table = ImGui::GetCurrentTable();
+            ImRect row = ImGui::TableGetCellBgRect( table, 0 );
+            row.Add( ImGui::TableGetCellBgRect( table, ImGui::TableGetColumnCount() - 1 ) );
+            row.ClipWith( table->InnerClipRect );
+
+            ResourcePath file;
+            ImGui::PushClipRect( row.Min, row.Max, false ); // The current column would cut the row off
+            if ( ImGui::BeginDragDropTargetCustom( row, ImGui::GetID( ImGui::TableGetRowIndex() ) ) )
+            {
+                if ( const ImGuiPayload* payload = ImGui::AcceptDragDropPayload( IMAGE_FILE_PAYLOAD ) )
+                {
+                    file = ResourcePath{ static_cast<const char*>( payload->Data ) };
+                }
+                ImGui::EndDragDropTarget();
+            }
+            ImGui::PopClipRect();
+            return file;
         }
 
         void CenterNextWindow( const ImGuiCond condition )

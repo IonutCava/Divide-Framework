@@ -15,6 +15,7 @@
 #include "Graphs/Headers/SceneGraph.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Headers/DisplayWindow.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Scenes/Headers/Scene.h"
@@ -35,12 +36,19 @@ namespace Divide
             "Not used", "Multiply", "Add", "Subtract", "Divide", "Smooth add", "Signed add", "Decal", "Replace", "None"
         };
         static_assert( std::size( OPERATION_NAMES ) == to_base( TextureOperation::COUNT ) + 1u );
+        constexpr const char* FIXED_IMAGES = "This object has its own shaders, which use the textures in their own way";
 
         constexpr const char* IMAGE_NAMES[] =
         {
             "Albedo", "Opacity", "Normal", "Height", "Specular", "Metallic", "Roughness", "Occlusion", "Emissive", "Second albedo"
         };
         static_assert( std::size( IMAGE_NAMES ) == to_base( TextureSlot::COUNT ) );
+
+        constexpr const char* WRAP_NAMES[] = { "Stretch", "Border", "Repeat", "Mirror", "Mirror once" };
+        static_assert( std::size( WRAP_NAMES ) == to_base( TextureWrap::COUNT ) );
+
+        constexpr const char* FILTER_NAMES[] = { "Smooth", "Pixelated" };
+        static_assert( std::size( FILTER_NAMES ) == to_base( TextureFilter::COUNT ) );
 
         constexpr const char* SETTING_NAMES[] =
         {
@@ -168,6 +176,50 @@ namespace Divide
                                      flags );                        //flags
         }
 
+        /// A name with one field for each value
+        template<typename Value, size_t Count>
+        [[nodiscard]] bool FieldRow( const char* label, const std::span<Value, Count> values, const auto& drawField )
+        {
+            const F32 left = ImGui::GetCursorPosX();
+            const F32 spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted( label );
+            ImGui::SameLine();
+            ImGui::SetCursorPosX( left + ImGui::GetFontSize() * 4.5f );
+            const F32 count = to_F32( values.size() );
+            const F32 width = ( ImGui::GetContentRegionAvail().x - spacing * ( count - 1.f ) ) / count;
+
+            bool changed = false;
+            ImGui::PushID( label );
+            for ( size_t i = 0u; i < values.size(); ++i )
+            {
+                if ( i > 0u )
+                {
+                    ImGui::SameLine( 0.f, spacing );
+                }
+                ImGui::PushID( to_I32( i ) );
+                ImGui::SetNextItemWidth( width );
+                changed = drawField( values[i] ) || changed;
+                ImGui::PopID();
+            }
+            ImGui::PopID();
+            return changed;
+        }
+
+        [[nodiscard]] bool DragRow( const char* label, const std::span<F32> values, const F32 speed )
+        {
+            return FieldRow( label, values, [speed]( F32& value )
+            {
+                return Util::DragScalar( "##value",           //label
+                                         ImGuiDataType_Float, //dataType
+                                         &value,              //data
+                                         speed,               //speed
+                                         nullptr,             //min
+                                         nullptr,             //max
+                                         "%.3f" );            //format
+            } );
+        }
+
         /// A swatch that opens the colour picker, followed by the channels
         [[nodiscard]] bool ColourField( F32* channels, const I32 count )
         {
@@ -215,6 +267,30 @@ namespace Divide
         [[nodiscard]] F32 Strength( const FColour3& colour )
         {
             return std::max( { colour.r, colour.g, colour.b } );
+        }
+
+        /// Combines and places the image like the one it replaces
+        void SetImage( Material& material, const TextureSlot slot, const Handle<Texture> image )
+        {
+            const Material::TextureInfo previous = material.getTextureInfo( slot );
+            if ( previous._ptr != INVALID_HANDLE<Texture> )
+            {
+                material.overrideTexture( slot, image, previous._sampler, previous._operation, previous._useInGeometryPasses );
+                return;
+            }
+
+            material.overrideTexture( slot, image, {}, TextureOperation::MULTIPLY );
+            material.setTextureUVMapping( slot, 0u, {} );
+            // The image would have no effect without these
+            Material::Properties& properties = material.properties();
+            if ( slot == TextureSlot::NORMALMAP && properties.bumpMethod() == BumpMethod::NONE )
+            {
+                properties.bumpMethod( BumpMethod::NORMAL );
+            }
+            if ( slot == TextureSlot::EMISSIVE && Strength( properties.emissive() ) <= 0.f )
+            {
+                properties.emissive( FColour3{ 1.f } );
+            }
         }
 
         [[nodiscard]] bool BeginFields( const char* id )
@@ -276,6 +352,7 @@ namespace Divide
     MaterialWindow::MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor )
         : DockedWindow( parent, descriptor )
         , PlatformContextComponent( context )
+        , _imagePicker( context )
     {
     }
 
@@ -295,9 +372,27 @@ namespace Divide
         erase_if( _savedLooks, [guid]( const SavedLook& saved ) { return saved._ownerGUID == guid; } );
     }
 
-    void MaterialWindow::onUnloadScene() noexcept
+    void MaterialWindow::onUnloadScene()
     {
         _copied.reset();
+        _imagePicker.clear();
+    }
+
+    void MaterialWindow::update()
+    {
+        if ( _pendingEdit._held )
+        {
+            return; // A new texture would split the drag into two undo steps
+        }
+
+        while ( const std::optional<MaterialImagePicker::Image> image = _imagePicker.takeLoaded() )
+        {
+            useImage( *image );
+        }
+        if ( const char* problem = _imagePicker.takeProblem() )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _parent, problem, Time::SecondsToMilliseconds<F32>( 5 ), true );
+        }
     }
 
     void MaterialWindow::editMaterial( const I64 nodeGUID )
@@ -644,12 +739,15 @@ namespace Divide
         drawSharing( material );
 
         const I32 changes = std::popcount( _changedSinceSave );
-        const char* shaderState = material.shaderPending( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) ? ", building its shader" : "";
+        constexpr RenderStagePass VIEW_PASS{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const bool isBuilding = material.shaderRequested( VIEW_PASS ) && material.shaderPending( VIEW_PASS );
+        const char* shaderState = isBuilding ? ", building its shader" : "";
         ImGui::TextDisabled( "%s, %s%s", ShadingName( material ), SurfaceKind( material ), shaderState );
         if ( changes > 0 )
         {
-            ImGui::SameLine();
-            ImGui::TextColored( Util::ThemeColours::Current()._accent, "%d changed since the last save", changes );
+            const string text = Util::StringFormat( "{} changed since the last save", changes );
+            SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
+            ImGui::TextColored( Util::ThemeColours::Current()._accent, "%s", text.c_str() );
         }
         if ( _locked )
         {
@@ -762,7 +860,7 @@ namespace Divide
         ImGui::EndDisabled();
         if ( _leftOut > 0u )
         {
-            ImGui::TextDisabled( "%zu of the selected objects can't take it: no material, or shaders of their own", _leftOut );
+            ImGui::TextDisabled( "%zu of the selected objects can't take it: no material, or different shaders", _leftOut );
         }
         else if ( !_copied->fits( material ) )
         {
@@ -930,6 +1028,44 @@ namespace Divide
         rememberState();
     }
 
+    void MaterialWindow::useImage( const MaterialImagePicker::Image& image )
+    {
+        RenderingComponent* owner = materialOwner( image._nodeGUID );
+        // Whatever changed the slot since then came later
+        const bool isWanted = owner != nullptr && owner->getMaterialInstance() == image._material && Get( image._material )->getTextureInfo( image._slot )._revision == image._slotRevision;
+        if ( !isWanted || !_parent.simulationPaused() )
+        {
+            if ( isWanted )
+            {
+                Attorney::EditorGeneralWidget::showStatusMessage( _parent, "Stop the simulation, then choose the texture again", Time::SecondsToMilliseconds<F32>( 5 ), true );
+            }
+            Handle<Texture> texture = image._texture;
+            DestroyResource( texture );
+            return;
+        }
+
+        finishPendingEdit();
+        auto ret = savedLook( *owner );
+        DIVIDE_UNUSED( ret );
+        Material& material = *Get( image._material );
+        const Look before = std::make_shared<const MaterialAppearance>( material );
+        SetImage( material, image._slot, image._texture );
+        const U64 changes = before->changedSettings( material );
+        if ( changes == 0u )
+        {
+            return;
+        }
+
+        const Look after = std::make_shared<const MaterialAppearance>( material );
+        _parent.registerUndoEntry( LookUndo( "Choose texture",                      //name
+                                             owner->editorComponent().getGUID(), //ownerGUID
+                                             image._material,                    //material
+                                             before,                             //before
+                                             after,                              //after
+                                             changes ) );                        //settings
+        Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
+    }
+
     template<typename DrawValue>
     void MaterialWindow::field( const FieldInfo& info, DrawValue&& drawValue )
     {
@@ -1073,7 +1209,8 @@ namespace Divide
         for ( U8 i = 0u; i < to_base( TextureSlot::COUNT ); ++i )
         {
             const TextureSlot slot = static_cast<TextureSlot>( i );
-            field( { ._settings = MaterialSettingBit( slot ), ._label = IMAGE_NAMES[i] }, [this, &material, slot]
+            const char* tooltip = slot == TextureSlot::METALNESS ? "Without a roughness texture, a colour texture holds both: roughness in green, metallic in blue" : nullptr;
+            field( { ._settings = MaterialSettingBit( slot ), ._label = IMAGE_NAMES[i], ._tooltip = tooltip }, [this, &material, slot]
             {
                 if ( _scrollToImage == slot )
                 {
@@ -1081,64 +1218,171 @@ namespace Divide
                 }
                 return drawImage( material, slot );
             } );
+
+            if ( !_locked && !material.hasOwnShaders() )
+            {
+                if ( const ResourcePath file = Util::ImageFileDroppedOnRow(); !file.empty() )
+                {
+                    _imagePicker.load( file, { ._nodeGUID = _targetNode, ._material = _material, ._slot = slot } );
+                }
+            }
         }
     }
 
     bool MaterialWindow::drawImage( Material& material, const TextureSlot slot )
     {
         const Material::TextureInfo& info = material.getTextureInfo( slot );
-        if ( info._ptr == INVALID_HANDLE<Texture> )
+        ImGui::BeginGroup();
+        if ( info._ptr != INVALID_HANDLE<Texture> )
         {
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled( "No texture" );
-            return false;
+            drawThumbnail( info._ptr, slot );
+            ImGui::SameLine();
         }
 
-        const Texture& image = *Get( info._ptr );
-        const bool hasThumbnail = image.getState() == ResourceState::RES_LOADED && image.descriptor()._texType == TextureType::TEXTURE_2D;
+        ImGui::BeginGroup();
+        bool changed = drawImageButtons( material, slot );
+        if ( info._ptr != INVALID_HANDLE<Texture> )
+        {
+            if ( HasOperation( material, slot ) )
+            {
+                TextureOperation operation = info._operation;
+                ImGui::SetNextItemWidth( -FLT_MIN );
+                ImGui::BeginDisabled( _locked || material.hasOwnShaders() );
+                if ( EnumCombo( operation, []( const TextureOperation value ) { return OPERATION_NAMES[to_base( value )]; } ) )
+                {
+                    material.setTextureOperation( slot, operation );
+                    changed = true;
+                }
+                ImGui::EndDisabled();
+                Tooltip( "How the texture is combined with the colour" );
+            }
+            changed = drawPlacement( material, slot ) || changed;
+        }
+        ImGui::EndGroup();
+        ImGui::EndGroup();
+        return changed;
+    }
+
+    void MaterialWindow::drawThumbnail( const Handle<Texture> image, const TextureSlot slot )
+    {
+        const Texture& texture = *Get( image );
+        const TextureType type = texture.descriptor()._texType;
+        const bool isFlat = type == TextureType::TEXTURE_2D || type == TextureType::TEXTURE_2D_ARRAY;
         const F32 size = ImGui::GetFrameHeight() * 2.f;
         const F32 top = ImageTools::UseUpperLeftOrigin() ? 0.f : 1.f;
-        const bool clicked = hasThumbnail
-                                 ? ImGui::ImageButton( "##image", to_TexID( info._ptr ), ImVec2( size, size ), ImVec2( 0.f, top ), ImVec2( 1.f, 1.f - top ) )
+        const bool clicked = isFlat && texture.getState() == ResourceState::RES_LOADED
+                                 ? ImGui::ImageButton( "##image", to_TexID( image ), ImVec2( size, size ), ImVec2( 0.f, top ), ImVec2( 1.f, 1.f - top ) )
                                  : ImGui::Button( "View" );
         if ( clicked )
         {
             _previewedImage = slot;
         }
         Tooltip( "Click to look at the texture" );
+    }
 
-        ImGui::SameLine();
-        ImGui::BeginGroup();
-        ImGui::TextUnformatted( image.assetName().c_str() );
-        Tooltip( image.assetName().c_str() );
-        if ( info._uvSet != 0u || !info._uvTransform.isIdentity() )
-        {
-            const UVTransform& transform = info._uvTransform;
-            ImGui::TextDisabled( "UV set %d, offset %.3f %.3f, scale %.3f %.3f, turned %.1f",
-                                 to_I32( info._uvSet ),
-                                 to_D64( transform._offset.x ),
-                                 to_D64( transform._offset.y ),
-                                 to_D64( transform._scale.x ),
-                                 to_D64( transform._scale.y ),
-                                 to_D64( RotationDegrees( transform ) ) );
-        }
-
+    bool MaterialWindow::drawImageButtons( Material& material, const TextureSlot slot )
+    {
+        const Handle<Texture> image = material.getTexture( slot );
+        const bool hasImage = image != INVALID_HANDLE<Texture>;
+        const bool isFixed = material.hasOwnShaders();
         bool changed = false;
-        if ( HasOperation( material, slot ) )
+
+        ImGui::BeginGroup();
+        if ( hasImage )
         {
-            TextureOperation operation = info._operation;
-            ImGui::SetNextItemWidth( -FLT_MIN );
-            ImGui::BeginDisabled( _locked );
-            changed = EnumCombo( operation, []( const TextureOperation value ) { return OPERATION_NAMES[to_base( value )]; } );
-            ImGui::EndDisabled();
-            Tooltip( "How the texture is combined with the colour" );
-            if ( changed )
+            const char* name = Get( image )->assetName().c_str();
+            ImGui::TextUnformatted( name );
+            Tooltip( name );
+        }
+        const MaterialImagePicker::Image target{ ._nodeGUID = _targetNode, ._material = _material, ._slot = slot };
+        const char* label = _imagePicker.isLoading( _targetNode, slot ) ? "Loading...###choose" : "Choose...###choose";
+        ImGui::BeginDisabled( _locked || isFixed || _imagePicker.isDialogOpen() );
+        if ( ImGui::Button( label ) )
+        {
+            _imagePicker.browse( context().mainWindow().getRawWindow(), target );
+        }
+        ImGui::EndDisabled();
+        Tooltip( isFixed ? FIXED_IMAGES : "Choose an image file, or drag one here from the Content Explorer" );
+        if ( hasImage )
+        {
+            ImGui::SameLine();
+            ImGui::BeginDisabled( _locked || isFixed );
+            if ( ImGui::Button( ICON_FK_TIMES "##remove" ) )
             {
-                material.setTextureOperation( slot, operation );
+                changed = material.overrideTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
             }
+            ImGui::EndDisabled();
+            Tooltip( isFixed ? FIXED_IMAGES : "Use no texture" );
         }
         ImGui::EndGroup();
         return changed;
+    }
+
+    bool MaterialWindow::drawPlacement( Material& material, const TextureSlot slot )
+    {
+        const Material::TextureInfo& info = material.getTextureInfo( slot );
+        const bool isPlaced = info._uvSet != 0u || !info._uvTransform.isIdentity();
+        const ImGuiTreeNodeFlags open = isPlaced ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None;
+        if ( !ImGui::TreeNodeEx( "Placement and filter", ImGuiTreeNodeFlags_SpanAvailWidth | open ) )
+        {
+            return false;
+        }
+
+        constexpr const char* UV_SETS[] = { "First UV set", "Second UV set" };
+        static_assert( std::size( UV_SETS ) == Material::MAX_UV_SETS );
+        I32 uvSet = info._uvSet;
+        UVTransform transform = info._uvTransform;
+        F32 degrees = RotationDegrees( transform );
+        ImGui::BeginDisabled( _locked || material.hasOwnShaders() );
+        ImGui::SetNextItemWidth( -FLT_MIN );
+        bool changed = Util::Combo( "##uvSet", &uvSet, UV_SETS, to_I32( std::size( UV_SETS ) ) );
+        Tooltip( "The coordinates of the model that place the texture. A model without a second set uses the first." );
+        changed = DragRow( "Offset", { transform._offset._v, 2u }, 0.005f ) || changed;
+        changed = DragRow( "Scale", { transform._scale._v, 2u }, 0.01f ) || changed;
+        if ( DragRow( "Rotation", { &degrees, 1u }, 0.5f ) )
+        {
+            transform._rotation = RotationFromDegrees( degrees );
+            changed = true;
+        }
+        const bool sampled = drawSampler( material, slot );
+        ImGui::EndDisabled();
+        ImGui::TreePop();
+        if ( changed )
+        {
+            material.setTextureUVMapping( slot, to_U8( uvSet ), transform );
+        }
+        return changed || sampled;
+    }
+
+    bool MaterialWindow::drawSampler( Material& material, const TextureSlot slot )
+    {
+        SamplerDescriptor sampler = material.getTextureInfo( slot )._sampler;
+        std::array<TextureWrap, 2u> edges = { sampler._wrapU, sampler._wrapV };
+        const bool edgesChanged = FieldRow( "Edges", std::span{ edges }, []( TextureWrap& value )
+        {
+            const bool changed = EnumCombo( value, []( const TextureWrap wrap ) { return WRAP_NAMES[to_base( wrap )]; } );
+            Tooltip( "What follows beyond the edges of the texture: left and right, then top and bottom" );
+            return changed;
+        } );
+        const bool filterChanged = FieldRow( "Filter", std::span{ &sampler._magFilter, 1u }, []( TextureFilter& value )
+        {
+            const bool changed = EnumCombo( value, []( const TextureFilter filter ) { return FILTER_NAMES[to_base( filter )]; } );
+            Tooltip( "Pixelated keeps every texel sharp up close. Smooth blends them, near and far." );
+            return changed;
+        } );
+        if ( filterChanged )
+        {
+            const bool isPixelated = sampler._magFilter == TextureFilter::NEAREST;
+            sampler._minFilter       = isPixelated ? sampler._minFilter : TextureFilter::LINEAR;
+            sampler._anisotropyLevel = isPixelated ? U8{ 0u } : SamplerDescriptor{}._anisotropyLevel;
+        }
+        if ( edgesChanged || filterChanged )
+        {
+            sampler._wrapU = edges[0];
+            sampler._wrapV = edges[1];
+            material.setSampler( slot, sampler );
+        }
+        return edgesChanged || filterChanged;
     }
 
     void MaterialWindow::drawTransparencyAndRelief()
