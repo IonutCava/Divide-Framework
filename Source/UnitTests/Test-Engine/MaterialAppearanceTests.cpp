@@ -92,6 +92,10 @@ namespace Divide
         look.applyTo( target );
         CHECK( look.changedSettings( target ) == 0u );
         CHECK( SavedMaterial( target ).toString( XML::Indent::FOUR_SPACES ) == savedSource.toString( XML::Indent::FOUR_SPACES ) );
+
+        Material reloaded{ ResourceDescriptor<Material>{ "appearance-reloaded" } };
+        reloaded.loadFromXML( savedSource.root().child( "Material" ) );
+        CHECK( look.changedSettings( reloaded ) == 0u );
     }
 
     TEST_CASE( "Settings that a material works out itself are worked out again after a look is applied", "[materials][material_appearance]" )
@@ -154,6 +158,28 @@ namespace Divide
         look.applyTo( target );
         CHECK( target.update( 0u ) == to_base( MaterialUpdateResult::OK ) );
         CHECK( target.coverageRevision() == revision );
+    }
+
+    TEST_CASE( "A look only fits a material that uses its textures in the same way", "[materials][material_appearance]" )
+    {
+        const auto ownShaders = []( Material*, const RenderStagePass& ) { return ShaderProgramDescriptor{}; };
+        const Material standard{ ResourceDescriptor<Material>{ "appearance-standard" } };
+        const Material otherStandard{ ResourceDescriptor<Material>{ "appearance-other-standard" } };
+        Material special{ ResourceDescriptor<Material>{ "appearance-special" } };
+        special.computeShaderCBK( ownShaders );
+        Material otherSpecial{ ResourceDescriptor<Material>{ "appearance-other-special" } };
+        otherSpecial.computeShaderCBK( ownShaders );
+        Material::ShaderData treeShaders{};
+        treeShaders._colourShaderVertSource = "tree";
+        Material tree{ ResourceDescriptor<Material>{ "appearance-tree" } };
+        tree.baseShaderData( treeShaders );
+
+        CHECK( MaterialAppearance{ standard }.fits( otherStandard ) );
+        CHECK_FALSE( MaterialAppearance{ standard }.fits( special ) );
+        CHECK_FALSE( MaterialAppearance{ special }.fits( standard ) );
+        CHECK_FALSE( MaterialAppearance{ special }.fits( otherSpecial ) );
+        CHECK_FALSE( MaterialAppearance{ standard }.fits( tree ) );
+        CHECK_FALSE( MaterialAppearance{ tree }.fits( standard ) );
     }
 
     TEST_CASE( "A look keeps its images loaded and brings them back", "[materials][material_appearance][resources]" )
@@ -241,5 +267,91 @@ namespace Divide
         REQUIRE( target.setTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
         ResourceCache::OnFrameStart();
         CHECK( ResourceCache::Inspect( image )._state == ResourceState::RES_UNKNOWN );
+    }
+
+    TEST_CASE( "Image slots come back from a scene file as they were saved", "[materials][resources][xml]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const TemporaryDirectory folder{ "divide-material-images" };
+        REQUIRE( createDirectory( folder._path / "Editor" ) == FileError::NONE );
+        const ResourcePath previousXML = Paths::g_xmlDataLocation;
+        Paths::g_xmlDataLocation = folder._path;
+        SCOPE_EXIT { Paths::g_xmlDataLocation = previousXML; };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        constexpr TextureSlot SLOT = TextureSlot::NORMALMAP;
+        WriteBinary( folder._path, "image.pgm", "P5\n2 2\n255\nABCD" );
+        const auto newMaterial = [&folder]( const char* name, const bool withImage )
+        {
+            auto material = std::make_unique<Material>( ResourceDescriptor<Material>{ name } );
+            if ( withImage )
+            {
+                ResourceDescriptor<Texture> descriptor{ "image.pgm", material->textureDescriptor( SLOT, false ) };
+                descriptor.assetLocation( folder._path );
+                descriptor.assetName( "image.pgm" );
+                REQUIRE( material->setTexture( SLOT, descriptor, {}, TextureOperation::MULTIPLY ) );
+            }
+            return material;
+        };
+        const auto withImage = newMaterial( "images-with", true );
+        const auto emptied = newMaterial( "images-emptied", true );
+        const auto neverSet = newMaterial( "images-never-set", false );
+        REQUIRE( emptied->overrideTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        const XML::Document savedWithImage = SavedMaterial( *withImage );
+        const XML::Document savedEmptied = SavedMaterial( *emptied );
+        const XML::Document savedNeverSet = SavedMaterial( *neverSet );
+        const Handle<Texture> image = withImage->getTexture( SLOT );
+        CHECK_FALSE( savedWithImage.toString( XML::Indent::TAB ).contains( '\\' ) );
+
+        // The model or the scene's code sets the image again before the file is read
+        const auto reloaded = newMaterial( "images-reloaded", true );
+        reloaded->loadFromXML( savedNeverSet.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == image );
+        reloaded->loadFromXML( savedEmptied.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == INVALID_HANDLE<Texture> );
+        CHECK( SavedMaterial( *reloaded ).toString( XML::Indent::TAB ) == savedEmptied.toString( XML::Indent::TAB ) );
+        neverSet->loadFromXML( savedEmptied.root().child( "Material" ) );
+        CHECK( SavedMaterial( *neverSet ).toString( XML::Indent::TAB ) == savedEmptied.toString( XML::Indent::TAB ) );
+
+        // The file asks for the texture that the material had, with the same settings
+        reloaded->loadFromXML( savedWithImage.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == image );
+
+        // An older file doesn't know an image that the model or the scene's code sets
+        reloaded->restoreFromXML( savedNeverSet.root().child( "Material" ) );
+        CHECK( reloaded->getTexture( SLOT ) == image );
+
+        // Restoring takes away an image that was only chosen since
+        const auto chosen = newMaterial( "images-chosen", false );
+        MaterialAppearance{ *withImage }.applyTo( *chosen );
+        REQUIRE( chosen->getTexture( SLOT ) == image );
+        chosen->restoreFromXML( savedNeverSet.root().child( "Material" ) );
+        CHECK( SavedMaterial( *chosen ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
+
+        // A look without the image also empties the slot for good, and undoing the first image leaves no trace
+        const auto pasted = newMaterial( "images-pasted", true );
+        const auto undone = newMaterial( "images-undone", false );
+        const MaterialAppearance bare{ *undone };
+        bare.applyTo( *pasted );
+        CHECK( SavedMaterial( *pasted ).toString( XML::Indent::TAB ) == savedEmptied.toString( XML::Indent::TAB ) );
+        MaterialAppearance{ *withImage }.applyTo( *undone );
+        REQUIRE( undone->getTexture( SLOT ) == image );
+        bare.applyTo( *undone );
+        CHECK( SavedMaterial( *undone ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
     }
 } //namespace Divide

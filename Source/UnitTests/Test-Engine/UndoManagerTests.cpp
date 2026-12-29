@@ -360,6 +360,42 @@ namespace Divide
         CHECK_FALSE(history.Redo());
     }
 
+    TEST_CASE("A group is undone as one and outlives its removed members", "[editor][undo]")
+    {
+        UndoManager history(4u);
+        std::array<int, 3> values{ 10, 20, 30 };
+        UndoGroup group;
+        group._name = "All";
+        for (size_t i = 0u; i < values.size(); ++i)
+        {
+            UndoEntry<int> entry;
+            entry._ownerGUID = to_I64(i);
+            entry._oldVal = values[i];
+            entry._newVal = 7;
+            entry._dataSetter = [&value = values[i]](const int& restored) { value = restored; };
+            group._entries.push_back(std::make_shared<UndoEntry<int>>(entry));
+            values[i] = 7;
+        }
+        history.registerUndoGroup(group);
+        history.registerUndoGroup({});
+        CHECK(history.UndoStackSize() == 1u);
+
+        REQUIRE(history.Undo());
+        CHECK(history.lasActionName() == "All");
+        CHECK(values == std::array{ 10, 20, 30 });
+        REQUIRE(history.Redo());
+        CHECK(values == std::array{ 7, 7, 7 });
+
+        history.removeEntriesForOwner(1);
+        REQUIRE(history.Undo());
+        CHECK(values == std::array{ 10, 7, 30 });
+
+        history.removeEntriesForOwner(0);
+        CHECK(history.RedoStackSize() == 1u);
+        history.removeEntriesForOwner(2);
+        CHECK(history.RedoStackSize() == 0u);
+    }
+
     TEST_CASE("Scene-owned undo entries are discarded on owner clear", "[editor][undo]")
     {
         // Mirrors Editor::onChangeScene: drop scene-GUID entries before SceneState dies.

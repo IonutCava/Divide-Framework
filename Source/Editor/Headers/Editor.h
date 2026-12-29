@@ -245,6 +245,7 @@ namespace Divide
 
     template<typename T>
     struct UndoEntry;
+    struct UndoGroup;
     
     struct IMGUICallbackData
     {
@@ -374,6 +375,7 @@ namespace Divide
         [[nodiscard]] bool isHovered() const;
         template<typename T>
         void registerUndoEntry( const UndoEntry<T>& entry );
+        void registerUndoGroup( const UndoGroup& group );
 
         [[nodiscard]] bool unsavedSceneChanges() const noexcept { return _sceneEdits != _savedSceneEdits; }
         [[nodiscard]] inline bool inEditMode() const noexcept;

@@ -5,6 +5,28 @@
 
 namespace Divide {
 
+void UndoGroup::swapValues()
+{
+    for (const auto& entry : _entries)
+    {
+        entry->swapValues();
+    }
+}
+
+void UndoGroup::apply()
+{
+    for (const auto& entry : _entries)
+    {
+        entry->apply();
+    }
+}
+
+bool UndoGroup::removeOwner(const I64 ownerGUID)
+{
+    dvd_erase_if(_entries, [ownerGUID](const std::shared_ptr<IUndoEntry>& entry) { return entry->removeOwner(ownerGUID); });
+    return _entries.empty();
+}
+
 UndoManager::UndoManager(const U32 maxSize)
     : _maxSize(maxSize)
 {
@@ -58,10 +80,28 @@ void UndoManager::removeEntriesForOwner(const I64 ownerGUID)
     }
     const auto belongsToOwner = [ownerGUID](const std::shared_ptr<IUndoEntry>& entry)
     {
-        return entry != nullptr && entry->_ownerGUID == ownerGUID;
+        return entry != nullptr && entry->removeOwner(ownerGUID);
     };
     std::erase_if(_undoStack, belongsToOwner);
     std::erase_if(_redoStack, belongsToOwner);
+}
+
+void UndoManager::registerUndoGroup(const UndoGroup& group)
+{
+    if (!group._entries.empty())
+    {
+        registerEntry(std::make_shared<UndoGroup>(group));
+    }
+}
+
+void UndoManager::registerEntry(std::shared_ptr<IUndoEntry> entry)
+{
+    _redoStack.clear();
+    _undoStack.push_back(MOV(entry));
+    if (to_U32(_undoStack.size()) > _maxSize)
+    {
+        _undoStack.pop_front();
+    }
 }
 
 bool UndoManager::apply(const std::shared_ptr<IUndoEntry>& entry) {
