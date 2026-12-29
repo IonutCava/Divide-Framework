@@ -204,6 +204,7 @@ namespace Divide {
 
             DockNewWindow( dockspace, windows._diagnostics, windows._output, windows._scene );
             DockNewWindow( dockspace, windows._dayNight, windows._solution, windows._scene );
+            DockNewWindow( dockspace, windows._material, windows._properties, windows._scene );
             return;
         }
 
@@ -225,7 +226,7 @@ namespace Divide {
         ImGui::DockBuilderSplitNode( output, ImGuiDir_Right, 0.5f, &content, &output );
         DockWindows( left, { windows._solution, windows._postFX, windows._dayNight } );
         DockWindows( diagnostics, { windows._diagnostics } );
-        DockWindows( right, { windows._properties } );
+        DockWindows( right, { windows._properties, windows._material } );
         DockWindows( preview, { windows._preview } );
         DockWindows( centre, { windows._scene } );
         DockWindows( output, { windows._output } );
