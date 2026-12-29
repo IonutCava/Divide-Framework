@@ -79,7 +79,7 @@ struct TessellationParams
     void fromDescriptor(const TerrainDescriptor& descriptor) noexcept;
 };
 
-/// Display and shadow passes tessellate the terrain from the player's eye, so shadow casters match the visible surface.
+/// Display and shadow passes tessellate the terrain from the displayed camera's eye, so shadow casters match the visible surface.
 /// Other stages tessellate from their own camera.
 [[nodiscard]] constexpr bool TerrainTessFromPlayerEye( const RenderStage stage ) noexcept
 {

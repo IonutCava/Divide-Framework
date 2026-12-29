@@ -234,7 +234,7 @@ class Scene : public Resource, public PlatformContextComponent {
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
         /// Once per player per present, paused or not, after look input and before that player's view is built. A camera
         /// that follows simulated state goes here, interpolated by GFXDevice::FrameInterpolationFactor(). The player pass
-        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns an override camera (editor or scene) while one is set.
+        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns the scene's override camera while one is set.
         virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState(U64 deltaTimeUS);
@@ -313,6 +313,8 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Player Camera
         [[nodiscard]] Camera* playerCamera(const bool skipOverride = false) const;
         [[nodiscard]] Camera* playerCamera(U8 index, const bool skipOverride = false) const;
+        [[nodiscard]] Camera* displayCamera() const noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex index ) const noexcept;
         enum class CameraUnlockCursor : U8
         {
             RESTORE_LOOK_START,
@@ -474,7 +476,6 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
-        [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
         [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;

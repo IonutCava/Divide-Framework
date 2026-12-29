@@ -394,7 +394,9 @@ namespace Divide
         [[nodiscard]] LightDataBinding prepareLightData( RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
         [[nodiscard]] Camera* playerCamera( bool skipOverride = false ) const noexcept;
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
+        [[nodiscard]] I64 playerNodeGUID( PlayerIndex idx ) const noexcept; ///< -1 for an empty slot
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex idx ) const noexcept;
         void currentPlayerPass( PlayerIndex idx );
         void refreshPlayerPass() noexcept; ///< The updates before the next view must not use a player who left
         bool saveNode( const SceneGraphNode* targetNode );
@@ -584,6 +586,11 @@ namespace Divide
                 return mgr->playerCamera( idx, skipOverride );
             }
 
+            [[nodiscard]] static I64 playerNodeGUID( const Divide::ProjectManager* mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr->playerNodeGUID( idx );
+            }
+
             static void editorPreviewNode( Divide::ProjectManager* mgr, const I64 editorPreviewNode )
             {
                 return mgr->editorPreviewNode( editorPreviewNode );
@@ -604,6 +611,16 @@ namespace Divide
 
         class ProjectManagerCameraAccessor
         {
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
+            {
+                return mgr->displayCamera( mgr->playerPass() );
+            }
+
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr.displayCamera( idx );
+            }
+
             static Camera* playerCamera( const Divide::ProjectManager* mgr, const bool skipOverride = false ) noexcept
             {
                 return mgr->playerCamera( skipOverride );
@@ -680,9 +697,9 @@ namespace Divide
                 mgr->postRender(bufferInOut, memCmdInOut);
             }
 
-            static const Camera* playerCamera( const Divide::ProjectManager* mgr ) noexcept
+            [[nodiscard]] static const Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
             {
-                return mgr->playerCamera();
+                return mgr->displayCamera( mgr->playerPass() );
             }
 
             static const SceneStatePerPlayer& playerState( const Divide::ProjectManager* mgr ) noexcept

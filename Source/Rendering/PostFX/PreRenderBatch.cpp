@@ -508,6 +508,17 @@ void PreRenderBatch::onFilterToggle(const FilterType filter, const bool state)
     }
 }
 
+void PreRenderBatch::onCameraCut(const PlayerIndex idx)
+{
+    for (OperatorBatch& batch : _operators)
+    {
+        for (auto& op : batch)
+        {
+            op->onCameraCut(idx);
+        }
+    }
+}
+
 void PreRenderBatch::lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut)
 {
     GFX::BeginRenderPassCommand beginRenderPassCmd{};
