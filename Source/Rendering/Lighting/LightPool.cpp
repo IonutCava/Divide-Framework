@@ -918,15 +918,15 @@ namespace Divide
         return light->staticShadowsDirty() || light->dynamicShadowsDirty();
     }
 
-    void LightPool::updateCSMLayout( const U8 localPlayerCount )
+    void LightPool::updateCSMLayout( const U8 localPlayerCount, const U8 viewCount )
     {
         U32 directionalCasters = 0u;
         {
             SharedLock<SharedMutex> r_lock( _lightLock );
             for ( Light* light : _lights[to_base( LightType::DIRECTIONAL )] )
             {
-                // Nothing keeps the shadows of a player who left up to date, so they must not find them on return.
-                ReleaseShadowSlots( *light, localPlayerCount );
+                // Nothing keeps the shadows of a player without a view up to date, so they must not find them on return.
+                ReleaseShadowSlots( *light, viewCount );
                 if ( light->enabled() && light->castsShadows() )
                 {
                     ++directionalCasters;

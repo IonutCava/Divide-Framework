@@ -286,7 +286,12 @@ void RenderPassManager::render(const RenderParams& params)
     PlatformContext& context = parent().platformContext();
     ProjectManager* projectManager = parent().projectManager().get();
     // The in-game and editor interfaces cover the whole window, so each is drawn once per frame, after the last view
-    const bool isLastView = params._playerPass + 1u >= projectManager->activePlayerCount();
+    U8 viewCount = projectManager->activePlayerCount();
+    if constexpr ( Config::Build::ENABLE_EDITOR )
+    {
+        viewCount = SceneViewCamera::ViewCount( viewCount, context.editor().editingCamera() );
+    }
+    const bool isLastView = params._playerPass + 1u >= viewCount;
     RenderPassExecutor::PrepareGPUBuffers( gfx, projectManager->activePlayerCount() );
     for ( const auto& executor : _executors )
     {
@@ -296,24 +301,27 @@ void RenderPassManager::render(const RenderParams& params)
         }
     }
 
-    const Camera* cam = Attorney::ProjectManagerRenderPass::playerCamera(projectManager);
+    const Camera* cam = Attorney::ProjectManagerRenderPass::DisplayCamera( projectManager );
     const I64 cameraGUID = cam->getGUID();
-    if ( _previousCameraGUID[params._playerPass] != cameraGUID )
+    const bool cameraCut = _previousCameraGUID[params._playerPass] != cameraGUID;
+    if ( cameraCut )
     {
         _context.invalidatePreviousDepthHistory( params._playerPass );
+        _context.getRenderer().postFX().getFilterBatch().onCameraCut( params._playerPass );
     }
     _context.recordCameraTrail( params._playerPass, cam->snapshot()._eye, context.kernel().timingData().appCurrentTimeUS(), cameraGUID );
 
     const Scene& scene = *projectManager->activeProject()->getActiveScene();
     LightPool& activeLightPool = *scene.lightPool();
 
-    const CameraSnapshot& prevSnapshot = _context.getCameraSnapshot(params._playerPass);
+    // Motion vectors against another camera's matrices would smear the first frame after a cut
+    const CameraSnapshot& prevSnapshot = cameraCut ? cam->snapshot() : _context.getCameraSnapshot( params._playerPass );
     _context.setPreviousViewProjectionMatrix( params._playerPass, prevSnapshot._viewMatrix, prevSnapshot._projectionMatrix);
 
     if ( params._playerPass == 0u )
     {
         // Nothing this frame recorded the CSM targets yet, so they can be recreated here.
-        activeLightPool.updateCSMLayout( projectManager->activePlayerCount() );
+        activeLightPool.updateCSMLayout( projectManager->activePlayerCount(), viewCount );
         ShadowMap::updateWorldAOViews( gfx, projectManager->activePlayerCount() );
     }
     activeLightPool.preRenderAllPasses( cam, scene.lightingFrame() );
