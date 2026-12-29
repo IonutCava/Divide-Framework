@@ -2151,7 +2151,7 @@ namespace Divide
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
         _lightDataBinding = lightData;
         const CameraSnapshot& activeCameraSnapshot =
-            _parent.parent().projectManager()->activeProject()->getActiveScene()->playerCamera( playerIdx )->snapshot();
+            _parent.parent().projectManager()->activeProject()->getActiveScene()->playerCamera()->snapshot();
 
         const bool ownView = params._eyePlayer != ViewAttachment::NO_PLAYER && _stage == RenderStage::DISPLAY;
         _viewCamera = ownView ? &camSnapshot : nullptr;
