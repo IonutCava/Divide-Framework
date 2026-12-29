@@ -525,6 +525,8 @@ void PreRenderBatch::onCameraCut(const PlayerIndex idx)
 
 void PreRenderBatch::lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut)
 {
+    _hasLinearDepth = true;
+
     GFX::BeginRenderPassCommand beginRenderPassCmd{};
     beginRenderPassCmd._name = "LINEARISE_DEPTH_BUFFER";
     beginRenderPassCmd._target = _linearDepthRT._targetID;
@@ -738,8 +740,8 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
 
     // Only now does the scene depth hold alpha-tested geometry. With the pre-pass depth, leaves would take the blur of what is behind them.
     const bool hasDepthOfField = !showWorldAO && (filterStack & (1u << to_U32( FilterType::FILTER_DEPTH_OF_FIELD ))) != 0u;
-    _hasLinearDepth = hasDepthOfField || _context.materialDebugFlag() == MaterialDebugFlag::DEPTH;
-    if ( _hasLinearDepth )
+    _hasLinearDepth = false;
+    if ( hasDepthOfField || _context.materialDebugFlag() == MaterialDebugFlag::DEPTH )
     {
         lineariseDepth( cameraSnapshot, bufferInOut );
     }

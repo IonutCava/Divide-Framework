@@ -5,16 +5,15 @@
 #include "overlayAlpha.cmn"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texScreen;
-DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepth;
+DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texLinearDepth;
 
 #define VOLUME_VEC4_COUNT 5
 #define SHAPE_BOX 0
-// The first metre of air never bends, so things held close stay still. Matches Config::HeatHaze::MIN_SHIFT_DISTANCE
+// The first metre of air never bends, so held items stay still. Matches Config::HeatHaze::MIN_SHIFT_DISTANCE
 #define MIN_SHIFT_DISTANCE 1.f
 #define MAX_SCREEN_SHIFT 0.05f
 #define SCREEN_EDGE_FADE 0.05f
 
-uniform mat4 projectionMatrix;
 uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
 uniform vec4 volumes[VOLUMES_VEC4_COUNT]; // Matches HeatHaze::VolumeGPU
@@ -27,14 +26,18 @@ vec3 ViewDirection(in vec2 uv)
     return normalize(ViewSpacePos(uv, DEPTH_NEAR, invProjectionMatrix));
 }
 
-// True if none of the texels that a filtered read at uv blends is an overlay, a held item or closer than minDistance
+float SceneDistance(in vec2 uv)
+{
+    const vec3 direction = ViewDirection(uv);
+    return textureLod(texLinearDepth, uv, 0.f).r / abs(direction.z);
+}
+
+// True if none of the texels that a filtered read at uv blends is an overlay or closer than minDistance
 bool IsBackground(in vec2 uv, in float minDistance)
 {
-    const vec4 depths = textureGather(texDepth, uv);
-    const float nearest = DEPTH_NEAREST(DEPTH_NEAREST(depths.x, depths.y), DEPTH_NEAREST(depths.z, depths.w));
+    const float minDepth = minDistance * abs(ViewDirection(uv).z);
     const vec4 alphas = textureGather(texScreen, uv, 3);
-    return !IsViewAttached(nearest, projectionMatrix) &&
-           ViewDistanceFromDepth(nearest, projectionMatrix) > minDistance * abs(ViewDirection(uv).z) &&
+    return all(greaterThan(textureGather(texLinearDepth, uv), vec4(minDepth))) &&
            !IsOverlay(max(max(alphas.x, alphas.y), max(alphas.z, alphas.w)));
 }
 
@@ -100,15 +103,13 @@ void main()
     const vec4 screenColour = texelFetch(texScreen, ivec2(gl_FragCoord.xy), 0);
     _colourOut = screenColour;
 
-    const float depth = texelFetch(texDepth, ivec2(gl_FragCoord.xy), 0).r;
-    if (IsOverlay(screenColour.a) || IsViewAttached(depth, projectionMatrix))
+    if (IsOverlay(screenColour.a))
     {
         return;
     }
 
-    const vec3 viewDirection = ViewDirection(uv);
-    const float sceneDistance = ViewDistanceFromDepth(depth, projectionMatrix) / abs(viewDirection.z);
-    const vec3 ray = mat3(invViewMatrix) * viewDirection;
+    const float sceneDistance = SceneDistance(uv);
+    const vec3 ray = mat3(invViewMatrix) * ViewDirection(uv);
     const float time = float(dvd_GameTimeMS) * 0.001f;
 
     vec2 shift = vec2(0.f);
