@@ -37,6 +37,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "EditorCameraControl.h"
 #include "GizmoSelectionRefresh.h"
 #include "ModelSpawnQueue.h"
+#include "PreviewView.h"
 #include "UndoManager.h"
 
 #include "Core/Headers/FrameListener.h"
@@ -401,6 +402,8 @@ namespace Divide
         void showStatusMessage( std::string_view message, F32 durationMS, bool error ) const noexcept;
 
         [[nodiscard]] inline const RenderTargetHandle& getNodePreviewTarget() const noexcept;
+        /// One pixel large. Resize it before use
+        [[nodiscard]] RenderTargetHandle createPreviewTarget( std::string_view name ) const;
 
         void remapAbsolutePosition(Input::MouseEvent& eventInOut) const noexcept;
 
@@ -508,6 +511,7 @@ namespace Divide
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
+        PROPERTY_R_IW( PreviewView, previewView, {} );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
         PROPERTY_INTERNAL( bool, sceneGizmoEnabled, true );
 
@@ -572,6 +576,7 @@ namespace Divide
     protected:
         I64 _framedPreviewGUID{ -1 };
         bool _previewLayoutInitialized{ false };
+        bool _materialPreviewTurn{ false }; ///< Two previews take turns. The last one was the material's
 
     private:
         Time::ProfileTimer& _editorUpdateTimer;
