@@ -41,7 +41,6 @@ class Texture;
 namespace AI {
 
 class AIManager;
-enum class AIMsg : U8;
 /// Provides a scene-level AI implementation
 NOINITVTABLE_CLASS(AIProcessor) : NonCopyable
 {
@@ -231,7 +230,7 @@ NOINITVTABLE_CLASS(AIProcessor) : NonCopyable
     virtual bool processData(U64 deltaTimeUS) = 0;
     virtual bool processInput(U64 deltaTimeUS) = 0;
     virtual bool update(U64 deltaTimeUS, NPC* unitRef = nullptr) = 0;
-    virtual void processMessage(AIEntity& sender, AIMsg msg, const std::any& msg_content) = 0;
+    virtual void processMessage(AIEntity& sender, AIMessageID msg, const std::any& msg_content) = 0;
     /// Runs on the AIManager::update thread, one entity at a time, after every team finished its parallel phases.
     /// Changes to other entities, state shared between entities, or the scene graph belong here.
     virtual void postUpdate() {}
