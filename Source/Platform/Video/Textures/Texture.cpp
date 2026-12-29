@@ -542,7 +542,7 @@ namespace Divide
             const U16 fullMipCount = ResolveMipCount( dimensions, MipMappingState::AUTO, 0u );
             if ( imageData.mipCount() < fullMipCount && !_descriptor._textureOptions._skipMipMaps )
             {
-                Console::warnfn( "Compressed texture '{}' supplies {} of {} mip levels; sampling is limited to the supplied levels.",
+                Console::warnfn( LOCALE_STR( "WARN_TEXTURE_COMPRESSED_TEXTURE_SUPPLIES_MIP_LEVELS_SAMPLING" ),
                                  resourceName().c_str(), imageData.mipCount(), fullMipCount );
             }
             _descriptor._mipMappingState = MipMappingState::MANUAL;
@@ -750,7 +750,7 @@ namespace Divide
 
         if ( firstLayer >= fileData.layerCount() )
         {
-            Console::errorfn( "Texture '{}' did not provide an image layer for alpha inspection.", name );
+            Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_DID_NOT_PROVIDE_IMAGE_LAYER" ), name );
             return false;
         }
 
@@ -810,11 +810,11 @@ namespace Divide
                     }
                     if ( !cacheHit )
                     {
-                        Console::warnfn( "Ignoring invalid transparency metadata '{}'.", cachePath / cacheName );
+                        Console::warnfn( LOCALE_STR( "WARN_TEXTURE_IGNORING_INVALID_TRANSPARENCY_METADATA" ), cachePath / cacheName );
                         const FileError error = deleteFile( cachePath, cacheName );
                         if ( error != FileError::NONE && error != FileError::FILE_NOT_FOUND )
                         {
-                            Console::warnfn( "Could not remove invalid transparency metadata '{}'.", cachePath / cacheName );
+                            Console::warnfn( LOCALE_STR( "WARN_TEXTURE_COULD_NOT_REMOVE_INVALID_TRANSPARENCY_METADATA" ), cachePath / cacheName );
                         }
                     }
                 }
@@ -822,7 +822,7 @@ namespace Divide
         }
         else
         {
-            Console::warnfn( "Could not inspect texture source '{}' for transparency caching: {}.",
+            Console::warnfn( LOCALE_STR( "WARN_TEXTURE_COULD_NOT_INSPECT_TEXTURE_SOURCE_TRANSPARENCY" ),
                              fileData.decodedPath(), Names::fileError[to_base( fileError )] );
         }
 
@@ -835,7 +835,7 @@ namespace Divide
                 const vec3<U16>& dimensions = fileData.dimensions( layer, 0u );
                 if ( dimensions.width == 0u || dimensions.height == 0u || dimensions.depth == 0u )
                 {
-                    Console::errorfn( "Texture '{}' has an empty image layer for alpha inspection.", name );
+                    Console::errorfn( LOCALE_STR( "ERROR_TEXTURE_HAS_EMPTY_IMAGE_LAYER_ALPHA" ), name );
                     return false;
                 }
                 const U32 partitionSize = std::max( 16u, to_U32( dimensions.width / 10u ) );
@@ -891,7 +891,7 @@ namespace Divide
                      result._status != ImageTools::DDSCache::WriteStatus::ALREADY_EXISTS &&
                      result._status != ImageTools::DDSCache::WriteStatus::CANCELLED )
                 {
-                    Console::warnfn( "Could not write transparency metadata '{}' (status {}, error {}).",
+                    Console::warnfn( LOCALE_STR( "WARN_TEXTURE_COULD_NOT_WRITE_TRANSPARENCY_METADATA_STATUS" ),
                                      cachePath / cacheName, to_base( result._status ), to_base( result._error ) );
                 }
             }

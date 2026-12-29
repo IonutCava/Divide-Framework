@@ -37,6 +37,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 
 #include <bit>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -948,7 +949,7 @@ namespace Divide
         const string suffix = Util::StringFormat( "_vegetation_{}_{}", getGUID(), _maxTreeInstances );
         if ( !Material::Clone( source, variant, suffix.c_str() ) || variant == INVALID_HANDLE<Material> )
         {
-            Console::errorfn( "Failed to create a vegetation tree material for {}", Get( source )->resourceName().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_FAILED_CREATE_VEGETATION_TREE_MATERIAL" ), Get( source )->resourceName().c_str() );
             return INVALID_HANDLE<Material>;
         }
 
@@ -1082,7 +1083,7 @@ namespace Divide
                     const Handle<Material> source = node.getMaterialTemplate();
                     if ( source == INVALID_HANDLE<Material> )
                     {
-                        Console::errorfn( "Tree submesh {} has no material", node.resourceName().c_str() );
+                        Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_SUBMESH_HAS_NO_MATERIAL" ), node.resourceName().c_str() );
                         return;
                     }
                     const Handle<Material> variant = treeMaterialFor( source );
@@ -1103,7 +1104,7 @@ namespace Divide
                 const U8 meshBit = to_U8( 1u << meshID );
                 if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
                 {
-                    Console::errorfn( "Tree mesh {} has no height above its root. Its wind sway and canopy shading use a placeholder height",
+                    Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_MESH_HAS_NO_HEIGHT_ABOVE" ),
                                       meshName.c_str() );
                 }
             }
@@ -1719,7 +1720,7 @@ namespace Divide
             }
             if ( !cacheValid )
             {
-                Console::warnfn( "Regenerating incompatible or invalid vegetation cache: {}", cacheFileName.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_REGENERATING_INCOMPATIBLE_OR_INVALID_VEGETATION" ), cacheFileName.c_str() );
             }
         }
         if ( !cacheValid )

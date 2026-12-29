@@ -45,6 +45,7 @@
 #include <IconsForkAwesome.h>
 #include <imgui_memory_editor/imgui_memory_editor.h>
 #include <imgui_internal.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -908,53 +909,53 @@ namespace Divide
         descriptor.position = ImVec2( 0, 0 );
         descriptor.size = ImVec2( 300, 550 );
         descriptor.minSize = ImVec2( 200, 200 );
-        descriptor.name = ICON_FK_HUBZILLA " Solution Explorer";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_HUBZILLA, LOCALE_TEXT( "EDITOR_WIN_SOLUTION_EXPLORER" ), ICON_FK_HUBZILLA " Solution Explorer" ).c_str();
         descriptor.showCornerButton = true;
         _dockedWindows[to_base( WindowType::SolutionExplorer )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor );
 
         descriptor.position = ImVec2( 0, 550 );
         descriptor.size = ImVec2( 300, 400 );
-        descriptor.name = ICON_FK_TACHOMETER " Diagnostics";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_TACHOMETER, LOCALE_TEXT( "EDITOR_WIN_DIAGNOSTICS" ), ICON_FK_TACHOMETER " Diagnostics" ).c_str();
         _dockedWindows[to_base( WindowType::Diagnostics )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::Diagnostics );
 
         descriptor.position = ImVec2( 0, 0 );
         descriptor.size = ImVec2( 300, 550 );
-        descriptor.name = ICON_FK_SUN_O " Day/Night";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_SUN_O, LOCALE_TEXT( "EDITOR_WIN_DAY_NIGHT" ), ICON_FK_SUN_O " Day/Night" ).c_str();
         _dockedWindows[to_base( WindowType::DayNight )] = std::make_unique<SolutionExplorerWindow>( *this, _context, descriptor, SolutionExplorerWindow::Content::DayNight );
 
-        descriptor.name = ICON_FK_PICTURE_O " PostFX Settings";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PICTURE_O, LOCALE_TEXT( "EDITOR_WIN_POSTFX" ), ICON_FK_PICTURE_O " PostFX Settings" ).c_str();
         _dockedWindows[to_base( WindowType::PostFX )] = std::make_unique<PostFXWindow>( *this, _context, descriptor );
 
         descriptor.showCornerButton = false;
         descriptor.position = ImVec2( to_F32( renderResolution.width ) - 300, 0 );
-        descriptor.name = ICON_FK_PENCIL_SQUARE_O " Property Explorer";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PENCIL_SQUARE_O, LOCALE_TEXT( "EDITOR_WIN_PROPERTIES" ), ICON_FK_PENCIL_SQUARE_O " Property Explorer" ).c_str();
         _dockedWindows[to_base( WindowType::Properties )] = std::make_unique<PropertyWindow>( *this, _context, descriptor );
 
-        descriptor.name = ICON_FK_PAINT_BRUSH " Material";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PAINT_BRUSH, LOCALE_TEXT( "EDITOR_WIN_MATERIAL" ), ICON_FK_PAINT_BRUSH " Material" ).c_str();
         _dockedWindows[to_base( WindowType::Material )] = std::make_unique<MaterialWindow>( *this, _context, descriptor );
 
         const F32 bottomHeight = std::max( 120.f, (to_F32( renderResolution.height ) - 550.f - 3.f) * 0.5f );
         descriptor.position = ImVec2( 0, to_F32( renderResolution.height ) - bottomHeight - 3.f );
         descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ), bottomHeight );
         descriptor.minSize = ImVec2( 200, 120 );
-        descriptor.name = ICON_FK_FOLDER_OPEN " Content Explorer";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_FOLDER_OPEN, LOCALE_TEXT( "EDITOR_WIN_CONTENT_EXPLORER" ), ICON_FK_FOLDER_OPEN " Content Explorer" ).c_str();
         descriptor.flags |= ImGuiWindowFlags_NoTitleBar;
         _dockedWindows[to_base( WindowType::ContentExplorer )] = std::make_unique<ContentExplorerWindow>( *this, descriptor );
 
         descriptor.position = ImVec2( to_F32( renderResolution.width * 0.5f ), to_F32( renderResolution.height ) - bottomHeight - 3.f );
         descriptor.size = ImVec2( to_F32( renderResolution.width * 0.5f ), bottomHeight );
         descriptor.minSize = ImVec2( 200, 120 );
-        descriptor.name = ICON_FK_PRINT " Application Output";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_PRINT, LOCALE_TEXT( "EDITOR_WIN_OUTPUT" ), ICON_FK_PRINT " Application Output" ).c_str();
         _dockedWindows[to_base( WindowType::Output )] = std::make_unique<OutputWindow>( *this, descriptor );
 
         descriptor.position = ImVec2( 150, 150 );
         descriptor.size = ImVec2( 640, 480 );
-        descriptor.name = ICON_FK_EYE " Node Preview";
+        descriptor.name = ImGui::LocalisedIconLabel( ICON_FK_EYE, LOCALE_TEXT( "EDITOR_WIN_NODE_PREVIEW" ), ICON_FK_EYE " Node Preview" ).c_str();
         descriptor.minSize = ImVec2( 100, 100 );
         descriptor.flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
         _dockedWindows[to_base( WindowType::NodePreview )] = std::make_unique<NodePreviewWindow>( *this, descriptor );
 
-        descriptor.name = SceneViewWindow::WINDOW_NAME;
+        descriptor.name = Util::StringFormat( "{} ###AnimatedTitlePlayState", LOCALE_TEXT( "EDITOR_WIN_SCENE_VIEW" ) );
         descriptor.focusOnFirstDraw = true;
         _dockedWindows[to_base( WindowType::SceneView )] = std::make_unique<SceneViewWindow>( *this, descriptor );
 
@@ -1034,7 +1035,7 @@ namespace Divide
         {
             if ( _canSaveSettings && !saveToXML() )
             {
-                Console::errorfn( "Failed to save personal editor settings." );
+                Console::errorfn( LOCALE_STR( "ERROR_EDITOR_FAILED_SAVE_PERSONAL_EDITOR_SETTINGS" ) );
             }
             _context.config().save();
         }
@@ -1207,7 +1208,7 @@ namespace Divide
 
         const PlayerIndex player = firstPlayer();
         UndoEntry<CameraPose> undo{};
-        undo._name       = "Copy editor camera to player";
+        undo._name       = LOCALE_TEXT( "EDITOR_UNDO_COPY_CAMERA_TO_PLAYER" );
         undo._ownerGUID  = Attorney::ProjectManagerEditor::playerNodeGUID( _context.kernel().projectManager().get(), player );
         undo._oldVal     = previousPose;
         undo._newVal     = CaptureCameraPose( *cameras._gameplay );
@@ -1740,13 +1741,11 @@ namespace Divide
             {
                 _simulationStopStatusPending = false;
                 _gizmoSelectionRefresh.request();
-                char       msgBuffer[96];
-                const auto msgResult =
-                    std::format_to_n( msgBuffer,
-                                      sizeof( msgBuffer ),
-                                      "Simulation stopped: {} nodes restored",
+                Str<128> msgBuffer;
+                Util::StringFormatTo( msgBuffer,
+                                      LOCALE_TEXT( "EDITOR_STATUS_SIMULATION_STOPPED" ),
                                       activeScene->simulationBaseline().stats()._restoredTransforms );
-                showStatusMessage( std::string_view( msgBuffer, msgResult.out ),
+                showStatusMessage( std::string_view( msgBuffer.c_str(), msgBuffer.size() ),
                                    Time::SecondsToMilliseconds<F32>( 3.0f ),
                                    false );
             }
@@ -1928,7 +1927,7 @@ namespace Divide
             {
 
                 static MemoryEditor memEditor;
-                memEditor.DrawWindow( "Memory Editor", _memoryEditorData.first, _memoryEditorData.second );
+                memEditor.DrawWindow( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_WIN_MEMORY_EDITOR" ), "Memory Editor" ).c_str(), _memoryEditorData.first, _memoryEditorData.second );
 
                 if ( !memEditor.Open )
                 {
@@ -2752,13 +2751,13 @@ namespace Divide
                 unsavedSceneChanges( true );
             }
             showStatusMessage(
-                Util::StringFormat( "Undo: {}", _undoManager->lasActionName().c_str() ),
+                Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_UNDO" ), _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
                 false );
             return true;
         }
 
-        showStatusMessage( _undoManager->UndoStackSize() == 0u ? "Nothing to Undo" : "This change can't be undone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->UndoStackSize() == 0u ? LOCALE_TEXT( "EDITOR_STATUS_NOTHING_TO_UNDO" ) : LOCALE_TEXT( "EDITOR_STATUS_CANNOT_UNDO_NOW" ), Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 
@@ -2776,13 +2775,13 @@ namespace Divide
                 unsavedSceneChanges( true );
             }
             showStatusMessage(
-                Util::StringFormat( "Redo: {}", _undoManager->lasActionName().c_str() ),
+                Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_REDO" ), _undoManager->lasActionName().c_str() ),
                 Time::SecondsToMilliseconds<F32>( 2.0f ),
                 false );
             return true;
         }
 
-        showStatusMessage( _undoManager->RedoStackSize() == 0u ? "Nothing to Redo" : "This change can't be redone right now", Time::SecondsToMilliseconds<F32>( 2.0f ), true );
+        showStatusMessage( _undoManager->RedoStackSize() == 0u ? LOCALE_TEXT( "EDITOR_STATUS_NOTHING_TO_REDO" ) : LOCALE_TEXT( "EDITOR_STATUS_CANNOT_REDO_NOW" ), Time::SecondsToMilliseconds<F32>( 2.0f ), true );
         return false;
     }
 
@@ -3602,7 +3601,7 @@ namespace Divide
         }
         if ( _canSaveSettings && !saveToXML() )
         {
-            Console::errorfn( "Failed to save personal editor settings." );
+            Console::errorfn( LOCALE_STR( "ERROR_EDITOR_FAILED_SAVE_PERSONAL_EDITOR_SETTINGS" ) );
         }
         _context.config().save();
         return true;
@@ -3824,7 +3823,7 @@ namespace Divide
             g_modalTextureData._isDepthTexture = IsDepthTexture( texPtr->descriptor()._packing );
             if ( !HasPreview( texPtr->descriptor()._texType ) )
             {
-                ImGui::Text( "No preview for %s textures", Names::textureType[to_base( texPtr->descriptor()._texType )] );
+                ImGui::Text( LOCALE_TEXT( "EDITOR_TEXVIEW_NO_PREVIEW" ), Names::textureType[to_base( texPtr->descriptor()._texType )] );
             }
             
             const U8 numChannels = NumChannels( texPtr->descriptor()._baseFormat );
@@ -3834,11 +3833,11 @@ namespace Divide
             bool isArray = false;
             if ( g_modalTextureData._isDepthTexture )
             {
-                ImGui::Text( "Depth: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_DEPTH" ) );
                 ImGui::SameLine();
                 ImGui::ToggleButton( "Depth", &state[0] );
                 ImGui::SameLine();
-                ImGui::Text( "Range: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_RANGE" ) );
                 ImGui::SameLine();
                 ImGui::DragFloatRange2( "",
                                         &g_modalTextureData._depthRange[0],
@@ -3878,7 +3877,7 @@ namespace Divide
                 }
             }
             ImGui::SameLine();
-            ImGui::Text( "Flip: " );
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_FLIP" ) );
             ImGui::SameLine();
             ImGui::ToggleButton( "Flip", &g_modalTextureData._flip );
             if ( IsLayeredTexture( texPtr->descriptor()._texType ) )
@@ -3891,7 +3890,7 @@ namespace Divide
                 }
                 maxLayers -= 1u;
                 U32 minLayers = 0u;
-                ImGui::Text( "Layer: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_LAYER" ) );
                 ImGui::SameLine();
                 Util::SliderScalar( "##modalTextureLayerSelect",
                                     ImGuiDataType_U32,
@@ -3904,7 +3903,7 @@ namespace Divide
             {
                 maxMip -= 1u;
                 U32 minMip = 0u;
-                ImGui::Text( "Mip: " );
+                ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_MIP" ) );
                 ImGui::SameLine();
                 Util::SliderScalar( "##modalTextureMipSelect",
                                     ImGuiDataType_U32,
@@ -3946,10 +3945,9 @@ namespace Divide
                 ImGui::GetWindowDrawList()->AddCallback( toggleColours, &defaultData );
             }
 
-            ImGui::Text( "Mouse: Wheel = scroll | CTRL + Wheel = zoom | Hold Wheel "
-                         "Button = pan" );
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TEXVIEW_MOUSE_HINT" ) );
 
-            if ( ImGui::Button( "Close" ) )
+            if ( ImGui::Button( LOCALE_TEXT( "EDITOR_COMMON_CLOSE" ) ) )
             {
                 zoom = 1.0f;
                 zoomCenter = ImVec2( 0.5f, 0.5f );
@@ -4015,7 +4013,7 @@ namespace Divide
 
     void Editor::requestModelSpawn( string assetName, const bool showSpawnModalFirst )
     {
-        showStatusMessage( "Loading mesh", Time::SecondsToMilliseconds<F32>( 3 ), false );
+        showStatusMessage( LOCALE_TEXT( "EDITOR_STATUS_LOADING_MESH" ), Time::SecondsToMilliseconds<F32>( 3 ), false );
         if ( _modelSpawns.loading( assetName ) )
         {
             return;
@@ -4057,7 +4055,7 @@ namespace Divide
 
         if ( _modelSpawns.resolve( load, inspect, release ) > 0u )
         {
-            showStatusMessage( "Could not load mesh", Time::SecondsToMilliseconds<F32>( 3 ), true );
+            showStatusMessage( LOCALE_TEXT( "EDITOR_STATUS_LOAD_MESH_FAILED" ), Time::SecondsToMilliseconds<F32>( 3 ), true );
         }
         if ( _simulationState == SimulationState::PLAYING )
         {
@@ -4087,11 +4085,12 @@ namespace Divide
         using ReturnTypeOfName = std::remove_cvref_t<std::invoke_result_t<decltype(&Resource::resourceName), Resource>>;
         static char inputBuf[ReturnTypeOfName::kMaxSize + 2] = {};
 
+        const Str<256> spawnPopupTitle = ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POPUP_SPAWN_ENTITY" ), "Spawn Entity" );
         ModelSpawnRequest* const front = _modelSpawns.front();
         if ( front == nullptr || !front->_showModal || _simulationState == SimulationState::PLAYING )
         {
             // An open modal keeps blocking the other windows after its request is gone
-            if ( ImGui::IsPopupOpen( "Spawn Entity" ) && ImGui::BeginPopupModal( "Spawn Entity" ) )
+            if ( ImGui::IsPopupOpen( spawnPopupTitle.c_str() ) && ImGui::BeginPopupModal( spawnPopupTitle.c_str() ) )
             {
                 ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
@@ -4099,15 +4098,15 @@ namespace Divide
             inputBuf[0] = '\0';
             return;
         }
-        if ( !ImGui::IsPopupOpen( "Spawn Entity" ) && ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) )
+        if ( !ImGui::IsPopupOpen( spawnPopupTitle.c_str() ) && ImGui::IsPopupOpen( "", ImGuiPopupFlags_AnyPopupId ) )
         {
             // Two modals that open every frame close each other, so wait for the other popup
             return;
         }
         ModelSpawnRequest& modelSpawn = *front;
 
-        Util::OpenCenteredPopup( "Spawn Entity" );
-        if ( ImGui::BeginPopupModal( "Spawn Entity", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+        Util::OpenCenteredPopup( spawnPopupTitle.c_str() );
+        if ( ImGui::BeginPopupModal( spawnPopupTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
         {
             DIVIDE_ASSERT(modelSpawn._mesh != INVALID_HANDLE<Mesh> );
             if ( Util::IsEmptyOrNull( inputBuf ) )
@@ -4117,10 +4116,10 @@ namespace Divide
                 const size_t           length    = fileName.copy( inputBuf, std::size( inputBuf ) - 1u );
                 inputBuf[length] = '\0';
             }
-            ImGui::Text( "Spawn [ %s ]?", inputBuf );
+            ImGui::Text( LOCALE_TEXT( "EDITOR_SPAWN_PROMPT" ), inputBuf );
             ImGui::Separator();
 
-            ImGui::Text( "Scale:" ); ImGui::SameLine();
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_SPAWN_SCALE" ) ); ImGui::SameLine();
             if ( uniformScaling )
             {
                 if ( Util::InputFloat("##Scale:", &modelSpawn._transform._scale.x, 0.f, 0.f, "%.5f") )
@@ -4141,22 +4140,22 @@ namespace Divide
                     modelSpawn._transform._scale = Max(modelSpawn._transform._scale, VECTOR3_EPSILON);
                 }
             }
-            if (ImGui::Checkbox("Uniform scaling", &uniformScaling))
+            if (ImGui::Checkbox( LOCALE_TEXT( "EDITOR_SPAWN_UNIFORM_SCALING" ), &uniformScaling ))
             {
             }
 
-            ImGui::Text( "Position:" ); ImGui::SameLine();
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_SPAWN_POSITION" ) ); ImGui::SameLine();
             if ( Util::InputScalarN( "##Position:", ImGuiDataType_Float, modelSpawn._transform._translation._v, 3 ) )
             {
             }
 
             vec3<Angle::DEGREES_F> rotation = Angle::to_DEGREES(modelSpawn._transform._orientation.getEuler());
-            ImGui::Text( "Rotation (euler):" ); ImGui::SameLine();
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_SPAWN_ROTATION_EULER" ) ); ImGui::SameLine();
             if ( Util::InputScalarN( "##Rotation (euler):", ImGuiDataType_Float, &rotation.x.value, 3 ) )
             {
                 modelSpawn._transform._orientation.fromEuler(Angle::to_RADIANS(rotation));
             }
-            ImGui::Text( "Name:" ); ImGui::SameLine();
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_COMMON_NAME_COLON" ) ); ImGui::SameLine();
             if ( Util::InputText( "##Name:",
                                    inputBuf,
                                    IM_ARRAYSIZE( inputBuf ),
@@ -4165,7 +4164,7 @@ namespace Divide
             }
 
             ImGui::Separator();
-            const bool cancelled = Util::CancelButton( "Cancel", ImVec2( 120, 0 ) );
+            const bool cancelled = Util::CancelButton( LOCALE_TEXT( "EDITOR_COMMON_CANCEL" ), ImVec2( 120, 0 ) );
             if ( cancelled )
             {
                 ImGui::CloseCurrentPopup();
@@ -4174,7 +4173,7 @@ namespace Divide
 
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+            if ( Util::ConfirmButton( LOCALE_TEXT( "EDITOR_COMMON_YES" ), ImVec2( 120, 0 ) ) )
             {
                 ImGui::CloseCurrentPopup();
                 inputBuf[0] = '\0';
@@ -4320,21 +4319,21 @@ namespace Divide
             {
                 showStatusMessage(
                     Util::StringFormat(
-                        "Saved node [ {} ] to file! (Saved parent: {}) (Saved scene: {})",
+                        LOCALE_TEXT( "EDITOR_STATUS_SAVED_NODE" ),
                         name,
-                        savedParent ? "Yes" : "No",
+                        savedParent ? LOCALE_TEXT( "EDITOR_COMMON_YES" ) : LOCALE_TEXT( "EDITOR_COMMON_NO" ),
                         savedScene ),
                     Time::SecondsToMilliseconds<F32>( 3 ),
                     error );
             };
             const auto onSceneSaved = [report]( const bool saved )
             {
-                report( saved ? "Yes" : "Failed", !saved );
+                report( saved ? LOCALE_TEXT( "EDITOR_COMMON_YES" ) : LOCALE_TEXT( "EDITOR_COMMON_FAILED" ), !saved );
             };
             // Saving the default scene does nothing and never reports back
             if ( !unsavedSceneChanges() || isDefaultScene() )
             {
-                report( "No", false );
+                report( LOCALE_TEXT( "EDITOR_COMMON_NO" ), false );
             }
             else if ( !saveSceneChanges( {}, onSceneSaved ) )
             {
@@ -4352,9 +4351,9 @@ namespace Divide
         string message;
         switch ( result )
         {
-            case NodeLoadResult::COMPLETE:        message = Util::StringFormat( "Reloaded node [ {} ] from file!", sgn->name() ); break;
-            case NodeLoadResult::COMPONENTS_ONLY: message = Util::StringFormat( "Reloaded only the components of [ {} ]: its file belongs to another node", sgn->name() ); break;
-            case NodeLoadResult::FAILED:          message = Util::StringFormat( "Couldn't read the file of [ {} ]", sgn->name() ); break;
+            case NodeLoadResult::COMPLETE:        message = Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_RELOADED_NODE" ), sgn->name() ); break;
+            case NodeLoadResult::COMPONENTS_ONLY: message = Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_RELOADED_NODE_COMPONENTS" ), sgn->name() ); break;
+            case NodeLoadResult::FAILED:          message = Util::StringFormat( LOCALE_TEXT( "EDITOR_STATUS_RELOAD_NODE_FAILED" ), sgn->name() ); break;
         }
         showStatusMessage( message, Time::SecondsToMilliseconds<F32>( 3 ), result != NodeLoadResult::COMPLETE );
     }
@@ -4527,7 +4526,7 @@ namespace Divide
                                                        g_editorSaveFile.c_str() );
             if ( !_canSaveSettings )
             {
-                Console::errorfn( "Cannot recover personal editor settings. Using shared defaults without saving." );
+                Console::errorfn( LOCALE_STR( "ERROR_EDITOR_CANNOT_RECOVER_PERSONAL_EDITOR_SETTINGS_USING" ) );
             }
             else if ( personal.rootNode() )
             {

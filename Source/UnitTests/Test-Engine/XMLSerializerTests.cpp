@@ -300,6 +300,7 @@ namespace Divide
     TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document scene;
         const XML::Node toneMap = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" );
         toneMap.ensureChild( "mappingFunction" ).setText( "\xC3\x84" "CES" );
@@ -365,6 +366,7 @@ namespace Divide
     TEST_CASE( "Malformed and out-of-range grading values never reach the shader", "[xml][postfx]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document scene;
         const XML::Node grading = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" ).ensureChild( "grading" );
         grading.ensureChild( "contrast" ).setText( "nan" );
@@ -508,6 +510,8 @@ namespace Divide
 
     TEST_CASE( "Sampler descriptors survive an XML round trip", "[xml][texture]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         SamplerDescriptor source{};
         source._customBorderColour = UColour4{ 12u, 34u, 56u, 78u };
         source._lod = { -4.f, 12.5f, 0.25f };

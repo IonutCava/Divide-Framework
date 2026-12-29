@@ -53,6 +53,7 @@ class TransformComponent;
 ///   setPlayerFade(player, strength, colour)  covers that player's view only
 ///   clearPlayerEffect(player, name)         name as in the calls above, such as "Noise"
 ///   clearPlayerEffects(player)
+///   getLocaleString(key)                    -> localised text for key (engine + active project override), or nil if missing
 ///
 /// Player effects replace the shared ones in one local player's view, counted from 0.
 /// Call them when a value changes; there is no need to repeat them. A value lasts until

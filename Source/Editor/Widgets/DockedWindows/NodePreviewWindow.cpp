@@ -13,6 +13,7 @@
 #include "Platform/Headers/DisplayWindow.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Utility/Headers/Localization.h"
 
 #include <imgui_internal.h>
 
@@ -32,11 +33,11 @@ namespace Divide
                 return;
             }
 
-            constexpr std::array<const char*, 3u> lines
+            const std::array<const char*, 3u> lines
             {
-                "Select a scene node",
-                "or a mesh in",
-                "Content Explorer."
+                LOCALE_TEXT( "EDITOR_NODE_PREVIEW_EMPTY_LINE1" ),
+                LOCALE_TEXT( "EDITOR_NODE_PREVIEW_EMPTY_LINE2" ),
+                LOCALE_TEXT( "EDITOR_NODE_PREVIEW_EMPTY_LINE3" )
             };
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();

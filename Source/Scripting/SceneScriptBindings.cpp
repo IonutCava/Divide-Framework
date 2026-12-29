@@ -5,6 +5,7 @@
 #include "Headers/Script.h"
 
 #include "Core/Headers/Console.h"
+#include "Utility/Headers/Localization.h"
 #include "Dynamics/Entities/Particles/Headers/ParticleEmitter.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Scenes/Headers/Scene.h"
@@ -79,7 +80,8 @@ namespace
         "setPlayerUnderwater",
         "setPlayerFade",
         "clearPlayerEffect",
-        "clearPlayerEffects"
+        "clearPlayerEffects",
+        "getLocaleString"
     };
 }
 
@@ -210,6 +212,15 @@ bool SceneScriptBindings::registerWith( Script& script )
         return clearPlayerEffects( script, player, name );
     } ) && ret;
     ret = script.registerFunction( "clearPlayerEffects", [this, &script]( const I32 player ) { return clearPlayerEffects( script, player, {} ); } ) && ret;
+    ret = script.registerFunction( "getLocaleString", []( const std::string_view key ) -> std::optional<string>
+    {
+        string value;
+        if ( Locale::IsInitialized() && Locale::TryGet( key, value, false ) )
+        {
+            return value;
+        }
+        return std::nullopt;
+    } ) && ret;
     script.onInterrupted( [this]() { releasePlayerEffects(); } );
     return ret;
 }
@@ -402,7 +413,7 @@ I32 SceneScriptBindings::findNode( const std::string_view name )
     SceneGraphNode* node = _sceneGraph != nullptr ? _sceneGraph->findNode( Str<128>( name.data(), name.size() ) ) : nullptr;
     if ( node == nullptr )
     {
-        Console::errorfn( "Script: findNode could not find a scene node named [ {} ]", name );
+        Console::errorfn( LOCALE_STR( "ERROR_SCRIPT_FINDNODE_COULD_NOT_FIND_SCENE" ), name );
         return -1;
     }
 

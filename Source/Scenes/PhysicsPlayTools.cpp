@@ -17,6 +17,7 @@
 #include "Physics/Headers/PXDevice.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/TextLabel.h"
 
 namespace Divide
@@ -160,8 +161,12 @@ namespace Divide
         return velocity + change - gravityStep;
     }
 
-    const char* PhysicsPlayTools::ModeName(const PhysicsDragMode mode) noexcept
+    const char* PhysicsPlayTools::ModeName(const PhysicsDragMode mode)
     {
+        if ( Locale::IsInitialized() )
+        {
+            return mode == PhysicsDragMode::CARRY ? LOCALE_TEXT( "PHYSICS_TOOLS_DRAG_CARRY" ) : LOCALE_TEXT( "PHYSICS_TOOLS_DRAG_SPRING" );
+        }
         return mode == PhysicsDragMode::CARRY ? "Carry" : "Spring";
     }
 
@@ -663,16 +668,16 @@ namespace Divide
         if (state.grabbing())
         {
             const SceneGraphNode* node = _parentScene.sceneGraph()->findNodeByGUID(state._grabbedNode);
-            status = Util::StringFormat("Holding [ {} ] at {:.1f} m", node != nullptr ? node->name().c_str() : "?", state._holdDistance);
+            status = Util::StringFormat(LOCALE_TEXT("PHYSICS_TOOLS_STATUS_HOLDING"), node != nullptr ? node->name().c_str() : "?", state._holdDistance);
         }
         else if (_lastExplosionBodies != U32_MAX)
         {
-            status = Util::StringFormat("Last grenade pushed {} bodies", _lastExplosionBodies);
+            status = Util::StringFormat(LOCALE_TEXT("PHYSICS_TOOLS_STATUS_GRENADE"), _lastExplosionBodies);
         }
 
-        const string text = Util::StringFormat("Physics tools: {} (G toggles) | Drag: {} | Impulse: {:.0f} N*s | Spawned: {}\n"
-                                               "Left mouse: grab and throw | Right mouse: push | Wheel: strength or distance | T: drag mode | B: box | N: ball | H: grenade\n{}",
-                                               state._enabled ? "ON" : "OFF", ModeName(state._mode), state._impulse, _spawnedCount, status);
+        const string text = Util::StringFormat(LOCALE_TEXT("PHYSICS_TOOLS_HUD"),
+                                               state._enabled ? LOCALE_TEXT("PHYSICS_TOOLS_STATE_ON") : LOCALE_TEXT("PHYSICS_TOOLS_STATE_OFF"),
+                                               ModeName(state._mode), state._impulse, _spawnedCount, status);
 
         SceneGUIElements* gui = _parentScene.GUI().get();
         if (gui == nullptr)

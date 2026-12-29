@@ -19,6 +19,7 @@ ResourcePath Paths::g_climatesMedResLocation;
 ResourcePath Paths::g_climatesHighResLocation;
 ResourcePath Paths::g_xmlDataLocation;
 ResourcePath Paths::g_scenesLocation;
+ResourcePath Paths::g_projectLocalisationLocation;
 ResourcePath Paths::g_projectsLocation;
 
 ResourcePath Paths::g_userDataLocation;
@@ -124,7 +125,8 @@ ErrorCode Paths::initPaths()
     g_climatesHighResLocation = g_heightmapLocation / "climates_4k";
 
     // Project dependent
-    g_scenesLocation = ResourcePath( "Scenes" );
+    g_scenesLocation              = ResourcePath( "Scenes" );
+    g_projectLocalisationLocation = ResourcePath( "Localisation" );
 
     // Scene dependent
     g_navMeshesLocation = ResourcePath("NavMeshes");

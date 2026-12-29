@@ -473,7 +473,7 @@ void OnStartup(const bool upperLeftOrigin)
     const FileError cacheError = DDSCache::ValidateCacheVersion( Paths::Textures::g_metadataLocation );
     if ( cacheError != FileError::NONE )
     {
-        Console::errorfn( "Could not validate texture cache at '{}': {}.",
+        Console::errorfn( LOCALE_STR( "ERROR_IMAGETOOLS_COULD_NOT_VALIDATE_TEXTURE_CACHE" ),
                           Paths::Textures::g_metadataLocation, Divide::Names::fileError[to_base( cacheError )] );
     }
     DDSCache::ResumeWrites();
@@ -1024,7 +1024,7 @@ namespace
             case DDSCache::WriteStatus::ALREADY_EXISTS:
                 break;
             case DDSCache::WriteStatus::CANCELLED:
-                Console::printfn( "Abandoned DDS cache conversion of [ {} ] at shutdown.", fullPath );
+                Console::printfn( LOCALE_STR( "LOG_IMAGETOOLS_ABANDONED_DDS_CACHE_CONVERSION_SHUTDOWN" ), fullPath );
                 break;
             case DDSCache::WriteStatus::DIRECTORY_ERROR:
             case DDSCache::WriteStatus::MOVE_ERROR:

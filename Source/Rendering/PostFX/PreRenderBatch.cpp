@@ -21,6 +21,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -136,7 +137,7 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         if ( _disabledSSR == INVALID_HANDLE<Texture> ||
              Get( _disabledSSR )->createWithData( transparentBlack, vec3<U16>( 1u ), {} ) != ImageUsage::SHADER_READ )
         {
-            Console::errorfn( "Failed to create the disabled SSR fallback texture." );
+            Console::errorfn( LOCALE_STR( "ERROR_POSTFX_FAILED_CREATE_DISABLED_SSR_FALLBACK_TEXTURE" ) );
             Console::Flush();
             std::abort();
         }
@@ -152,7 +153,7 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         if ( _disabledSSAO == INVALID_HANDLE<Texture> ||
              Get( _disabledSSAO )->createWithData( unoccluded, vec3<U16>( 1u ), {} ) != ImageUsage::SHADER_READ )
         {
-            Console::errorfn( "Failed to create the disabled SSAO fallback texture." );
+            Console::errorfn( LOCALE_STR( "ERROR_POSTFX_FAILED_CREATE_DISABLED_SSAO_FALLBACK_TEXTURE" ) );
             Console::Flush();
             std::abort();
         }

@@ -76,6 +76,7 @@
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 
 #include <SDL3/SDL_gamepad.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -487,7 +488,7 @@ namespace Divide
         const size_t restored = restoreSimulationTransforms();
         if ( !onSimulationReset() )
         {
-            Console::errorfn( "Scene reset hook failed; the scene continues without that hook's runtime state" );
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_RESET_HOOK_FAILED_SCENE_CONTINUES" ) );
         }
 
         DIVIDE_UNUSED( restoreSimulationTransforms() );
@@ -1078,7 +1079,7 @@ namespace Divide
                         ParticleEmitterSettings settings;
                         if (!LoadParticleEmitterSettings(nodeTree, settings))
                         {
-                            Console::errorfn("Invalid particle XML for [{}]; using defaults", sceneNode.name);
+                            Console::errorfn(LOCALE_STR( "ERROR_SCENE_INVALID_PARTICLE_XML_USING_DEFAULTS" ), sceneNode.name);
                         }
                         if (SceneGraphNode* emitter = addParticleEmitter(sceneNode.name, settings, parent, nullptr, xmlLoadPath))
                         {
@@ -1212,7 +1213,7 @@ namespace Divide
 
         if ( resourceName.empty() || emitter == INVALID_HANDLE<ParticleEmitter> )
         {
-            Console::errorfn( "Scene::addParticleEmitter: no free resource name for [{}]", name );
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_ADDPARTICLEEMITTER_NO_FREE_RESOURCE_NAME" ), name );
             return nullptr;
         }
 
@@ -1269,7 +1270,7 @@ namespace Divide
     {
         if (!ValidateParticleEmitterSettings(settings))
         {
-            Console::errorfn("Invalid particle settings for [{}]", name);
+            Console::errorfn(LOCALE_STR( "ERROR_SCENE_INVALID_PARTICLE_SETTINGS" ), name);
             return nullptr;
         }
         return addParticleEmitter(name, std::shared_ptr<ParticleData>{}, parentNode, &settings, nodeDescriptor, xmlLoadPath);
@@ -1628,7 +1629,7 @@ namespace Divide
             const U8 axis = params._elementIndex;
             const I16 relX = params._signedData[0];
             const I16 relY = params._signedData[1];
-            Console::d_printfn("Joystick ball moved Axis: [ {} ] X: [ {} ] Y: [ {} ]", axis, relX, relY ); 
+            Console::d_printfn(LOCALE_STR( "LOG_SCENE_JOYSTICK_BALL_MOVED_AXIS_X_Y" ), axis, relX, relY ); 
         };
         const auto toggleDebugInterface = [this]( [[maybe_unused]] const InputParams params ) noexcept
         {

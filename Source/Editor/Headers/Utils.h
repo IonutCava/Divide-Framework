@@ -35,6 +35,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "UndoManager.h"
 #include "Editor/Headers/Editor.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 

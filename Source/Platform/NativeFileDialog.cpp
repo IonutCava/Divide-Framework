@@ -6,6 +6,7 @@
 #include <SDL3/SDL_dialog.h>
 #include <SDL3/SDL_error.h>
 #include <SDL3/SDL_properties.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -24,7 +25,7 @@ namespace Divide
             if ( files == nullptr )
             {
                 state._failed = true;
-                Console::errorfn( "The system's file dialog failed: {}", SDL_GetError() );
+                Console::errorfn( LOCALE_STR( "ERROR_FILE_DIALOG_SYSTEM_S_FILE_DIALOG_FAILED" ), SDL_GetError() );
             }
             else if ( *files != nullptr )
             {

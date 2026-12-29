@@ -14,6 +14,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -131,7 +132,7 @@ void TestNavigation::updateSceneStateInternal(const U64 deltaTimeUS)
         } break;
         case BakeStatus::FAILED:
         {
-            Console::errorfn("TestNavigation: navmesh bake failed");
+            Console::errorfn(LOCALE_STR( "ERROR_SCENE_TESTNAVIGATION_NAVMESH_BAKE_FAILED" ));
             _routePlanned = true; // do not retry every frame
         } break;
         default: break;
@@ -190,21 +191,21 @@ void TestNavigation::planRoute()
     if (!navMesh->getClosestPosition(endpoints._start, g_snapExtents, g_snapDistance, start) ||
         !navMesh->getClosestPosition(endpoints._end, g_snapExtents, g_snapDistance, end))
     {
-        Console::errorfn("TestNavigation: route endpoints are not on the navmesh");
+        Console::errorfn(LOCALE_STR( "ERROR_SCENE_TESTNAVIGATION_ROUTE_ENDPOINTS_NOT_NAVMESH" ));
         return;
     }
 
     AI::Navigation::DivideRecast& recast = *_parent.parent().recast();
     if (recast.FindPath(*navMesh, start, end, g_pathSlot, g_pathTarget) != AI::Navigation::PathErrorCode::PATH_ERROR_NONE)
     {
-        Console::errorfn("TestNavigation: no path found between the route endpoints");
+        Console::errorfn(LOCALE_STR( "ERROR_SCENE_TESTNAVIGATION_NO_PATH_FOUND_BETWEEN_ROUTE" ));
         return;
     }
 
     _path = recast.getPath(g_pathSlot);
     _pathDirty = !_path.empty();
 
-    Console::printfn("TestNavigation: planned a {}-point route, max lateral deviation from the straight line: {:.2f}",
+    Console::printfn(LOCALE_STR( "LOG_SCENE_TESTNAVIGATION_PLANNED_POINT_ROUTE_MAX_LATERAL" ),
                      _path.size(),
                      TestNavigationRoute::MaxLateralDeviation(_path, start, end));
 }

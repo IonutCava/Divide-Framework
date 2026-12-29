@@ -21,6 +21,7 @@
 #include <IconsForkAwesome.h>
 #include <imgui_internal.h>
 #include <imgui_stdlib.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
     namespace {
@@ -293,7 +294,7 @@ namespace Divide {
                 if ( !_discardPendingMesh )
                 {
                     Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                      "Could not load mesh preview",
+                                                                      LOCALE_TEXT( "EDITOR_CONTENT_STATUS_LOAD_PREVIEW_FAILED" ),
                                                                       Time::SecondsToMilliseconds<F32>( 3 ),
                                                                       true );
                 }
@@ -309,7 +310,7 @@ namespace Divide {
             if ( _pendingPreviewMesh == INVALID_HANDLE<Mesh> )
             {
                 Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                  "Could not load mesh preview",
+                                                                  LOCALE_TEXT( "EDITOR_CONTENT_STATUS_LOAD_PREVIEW_FAILED" ),
                                                                   Time::SecondsToMilliseconds<F32>( 3 ),
                                                                   true );
             }
@@ -358,7 +359,7 @@ namespace Divide {
 
         if ( listError != FileError::NONE )
         {
-            Console::errorfn( "Content explorer: cannot fully list [ {} ]: {}", directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
+            Console::errorfn( LOCALE_STR( "ERROR_EDITOR_CONTENT_EXPLORER_CANNOT_FULLY_LIST" ), directoryPath.string().c_str(), Names::fileError[to_base( listError )] );
         }
 
         directoryOut._name = getTopLevelFolderName(directoryPath);
@@ -457,7 +458,7 @@ namespace Divide {
 
             if (openFile(textEditor.string(), path, file._path.string()) != FileError::NONE)
             {
-                Attorney::EditorGeneralWidget::showStatusMessage(_parent, "ERROR: Couldn't open specified source file!", Time::SecondsToMilliseconds<F32>(3), true);
+                Attorney::EditorGeneralWidget::showStatusMessage(_parent, LOCALE_TEXT("EDITOR_CONTENT_STATUS_OPEN_FILE_FAILED"), Time::SecondsToMilliseconds<F32>(3), true);
             }
         };
 
@@ -478,7 +479,7 @@ namespace Divide {
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Find files in all folders" );
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_FIND" ) );
         }
         ImGui::SameLine();
         if ( ImGui::Button( ICON_FK_REFRESH "##RefreshFiles" ) )
@@ -487,7 +488,7 @@ namespace Divide {
         }
         if ( ImGui::IsItemHovered() )
         {
-            ImGui::SetTooltip( "Read the folders from disk again" );
+            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_REFRESH" ) );
         }
 
         ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
@@ -517,11 +518,11 @@ namespace Divide {
                 const size_t fileCount = searching ? _searchResults.size() : _selectedDir->_files.size();
                 if ( folderCount + fileCount == 0u )
                 {
-                    ImGui::TextDisabled( searching ? "No files found" : "This folder is empty" );
+                    ImGui::TextDisabled( "%s", searching ? LOCALE_TEXT( "EDITOR_CONTENT_NO_FILES_FOUND" ) : LOCALE_TEXT( "EDITOR_CONTENT_FOLDER_EMPTY" ) );
                 }
                 else if ( searching && _matchCount > fileCount )
                 {
-                    ImGui::TextDisabled( "Showing the first %zu of %zu files", fileCount, _matchCount );
+                    ImGui::TextDisabled( LOCALE_TEXT( "EDITOR_CONTENT_SHOWING_FIRST" ), fileCount, _matchCount );
                 }
 
                 const I32 fittingColumns = std::max( 1, to_I32( ImGui::GetContentRegionAvail().x / (ImGui::GetFontSize() * 8.f) ) );
@@ -620,7 +621,7 @@ namespace Divide {
                             if ( doubleClicked && _parent.simulationState() == SimulationState::PLAYING )
                             {
                                 Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                                  "Pause or stop the simulation to spawn meshes",
+                                                                                  LOCALE_TEXT( "EDITOR_CONTENT_STATUS_PAUSE_TO_SPAWN" ),
                                                                                   Time::SecondsToMilliseconds<F32>( 3 ),
                                                                                   true );
                             }
@@ -639,7 +640,7 @@ namespace Divide {
                         hasTooltip = true;
                         if (ImGui::IsItemHovered())
                         {
-                            ImGui::SetTooltip( "Click to preview\nDouble-click to add to the scene\nHold [Shift] as well to add it at the camera position without asking" );
+                            ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_MESH" ) );
                         }
                     }
                     else if (isSoundFile(file._extension.c_str()))
@@ -711,7 +712,7 @@ namespace Divide {
             ImGui::EndChild();
         }
 
-        if ( previewTexture && Attorney::EditorGeneralWidget::modalTextureView(_parent, "Image Preview", _previewTexture, float2(512, 512), true, true))
+        if ( previewTexture && Attorney::EditorGeneralWidget::modalTextureView(_parent, LOCALE_TEXT("EDITOR_CONTENT_IMAGE_PREVIEW"), _previewTexture, float2(512, 512), true, true))
         {
             previewTexture = false;
         }

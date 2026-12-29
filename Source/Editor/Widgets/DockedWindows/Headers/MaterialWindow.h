@@ -31,7 +31,7 @@ namespace Divide
         MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor );
 
         /// The shading mode as the window shows it
-        [[nodiscard]] static const char* ShadingName( const Material& material ) noexcept;
+        [[nodiscard]] static const char* ShadingName( const Material& material );
 
         void onRemoveComponent( const EditorComponent& comp ) override;
         /// Lets go of the copied material, whose images may only live as long as the scene

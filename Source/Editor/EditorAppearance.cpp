@@ -4,6 +4,7 @@
 #include "Headers/EditorAppearance.h"
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include <IconsForkAwesome.h>
@@ -64,12 +65,13 @@ namespace Divide
                 I32 _selection;
                 const char* _icon;
                 const char* _id;
-                const char* _tooltip;
+                U64 _tooltipKey;
+                const char* _fallbackTooltip;
             };
             constexpr ThemeButton buttons[] = {
-                { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O, "##ThemeLight", "Light" },
-                { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O, "##ThemeDark", "Dark" },
-                { EditorTheme::SYSTEM, ICON_FK_DESKTOP, "##ThemeSystem", "Follow system appearance" },
+                { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O, "##ThemeLight", _ID( "EDITOR_THEME_LIGHT" ), "Light" },
+                { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O, "##ThemeDark", _ID( "EDITOR_THEME_DARK" ), "Dark" },
+                { EditorTheme::SYSTEM, ICON_FK_DESKTOP, "##ThemeSystem", _ID( "EDITOR_THEME_FOLLOW_SYSTEM" ), "Follow system appearance" },
             };
 
             ImDrawList* drawList = ImGui::GetWindowDrawList();
@@ -103,7 +105,8 @@ namespace Divide
                 {
                     requested = theme._selection;
                 }
-                ImGui::SetItemTooltip( "%s", theme._tooltip );
+                const char* tooltip = Locale::IsInitialized() ? Locale::Get( theme._tooltipKey, false, theme._fallbackTooltip ) : theme._fallbackTooltip;
+                ImGui::SetItemTooltip( "%s", tooltip );
                 buttonX += size.x + buttonSpacing;
             }
             return requested;
@@ -114,7 +117,7 @@ namespace Divide
             errorOut.clear();
             if ( theme < 0 || theme >= COUNT )
             {
-                errorOut = "Unknown editor theme.";
+                errorOut = Locale::IsInitialized() ? LOCALE_TEXT( "EDITOR_ERROR_UNKNOWN_THEME" ) : "Unknown editor theme.";
                 return false;
             }
             constexpr std::string_view FILE_NAME = SETTINGS_FILE_NAME;
@@ -132,7 +135,9 @@ namespace Divide
             {
                 if ( fileExists( file ) || fileExists( backup ) )
                 {
-                    errorOut = error.empty() ? "Missing editor settings in XML." : error.c_str();
+                    errorOut = error.empty()
+                        ? ( Locale::IsInitialized() ? LOCALE_TEXT( "EDITOR_ERROR_MISSING_SETTINGS_XML" ) : "Missing editor settings in XML." )
+                        : error.c_str();
                     return false;
                 }
                 document.clear();

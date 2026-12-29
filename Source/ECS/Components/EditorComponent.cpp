@@ -13,6 +13,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Scenes/Headers/Scene.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
     constexpr U16 BYTE_BUFFER_VERSION = 1u;
@@ -267,7 +268,7 @@ namespace Divide {
                             const std::optional<U32> value = entry.tryValue<U32>();
                             if (!value || *value < to_U32(field._range.x) || *value >= to_U32(field._range.y))
                             {
-                                Console::errorfn("Invalid dropdown value '{}' for {}.{}", entry.text(), _name.c_str(), entry.name());
+                                Console::errorfn(LOCALE_STR( "ERROR_ECS_INVALID_DROPDOWN_VALUE" ), entry.text(), _name.c_str(), entry.name());
                             }
                             else
                             {

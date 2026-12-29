@@ -37,6 +37,7 @@ extern "C"
 }
 
 #include <vulkan/vulkan.hpp>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -540,7 +541,7 @@ namespace Divide
             const BinaryHeader header = MakeBinaryHeader( pending->_driverHash, pending->_contentKey, pending->_format, pending->_payload );
             if ( !WriteBinary( pending->_directory, pending->_fileName, header, pending->_payload ) )
             {
-                Console::warnfn( "[ShaderCache] Unable to save driver binary [ {} ]", pending->_fileName.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_SHADER_SHADERCACHE_UNABLE_SAVE_DRIVER_BINARY" ), pending->_fileName.c_str() );
             }
         } );
         context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task, TaskPriority::HIGH );
@@ -629,7 +630,7 @@ namespace Divide
                                                std::chrono::hours{ Config::Shaders::CACHE_VARIANT_GRACE_HOURS } );
             if ( removed > 0u )
             {
-                Console::printfn( "[ShaderCache] Removed {} unused folder(s) from [ {} ]", removed, parent.string() );
+                Console::printfn( LOCALE_STR( "LOG_SHADER_SHADERCACHE_REMOVED_UNUSED_FOLDER_S_FROM" ), removed, parent.string() );
             }
         } );
         context.taskPool( TaskPoolType::LOW_PRIORITY ).enqueue( *task );
@@ -758,7 +759,7 @@ namespace Divide
                 {
                     if ( !RefreshSourceHash( directory, it._name.string() ) )
                     {
-                        Console::errorfn( "Shader cache: unable to hash shader source [ {} ]. Shaders using it are rebuilt on every run.", it._name.string() );
+                        Console::errorfn( LOCALE_STR( "ERROR_SHADER_CACHE_UNABLE_HASH_SHADER_SOURCE" ), it._name.string() );
                     }
                 }
             }
@@ -1980,7 +1981,7 @@ namespace Divide
 
                 if ( frame._output.empty() )
                 {
-                    Console::errorfn( "Empty shader include: {}", frame._name );
+                    Console::errorfn( LOCALE_STR( "ERROR_SHADER_EMPTY_SHADER_INCLUDE" ), frame._name );
                     abandon();
                     return;
                 }
@@ -2040,7 +2041,7 @@ namespace Divide
             const auto match = ctre::match<Paths::g_includePattern>( line );
             if ( !match )
             {
-                Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_INVALID_SHADER_INCLUDE_LINE" ), frame._name, lineNumber, line );
                 abandon();
                 return;
             }
@@ -2056,7 +2057,7 @@ namespace Divide
                  ( blockComment && ( blockEnd == string::npos ||
                                      line.find_first_not_of( " \t", blockEnd + 2u ) != string::npos ) ) )
             {
-                Console::errorfn( "Invalid shader include in [{}] at line {}: {}", frame._name, lineNumber, line );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_INVALID_SHADER_INCLUDE_LINE" ), frame._name, lineNumber, line );
                 abandon();
                 return;
             }
@@ -2075,7 +2076,7 @@ namespace Divide
             }
             if ( !found )
             {
-                Console::errorfn( "Invalid shader include type in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_INVALID_SHADER_INCLUDE_TYPE_LINE" ), frame._name, lineNumber, includeFile );
                 abandon();
                 return;
             }
@@ -2085,7 +2086,7 @@ namespace Divide
             {
                 if ( frames[i]->_atomID == atomID )
                 {
-                    Console::errorfn( "Cyclic shader include in [{}] at line {}: {}", frame._name, lineNumber, includeFile );
+                    Console::errorfn( LOCALE_STR( "ERROR_SHADER_CYCLIC_SHADER_INCLUDE_LINE" ), frame._name, lineNumber, includeFile );
                     abandon();
                     return;
                 }
@@ -2793,7 +2794,7 @@ namespace Divide
         }
         if ( s_useShaderCache && !SourceFingerprint( loadDataInOut._sourceFile.c_str(), atomIDs, loadDataInOut._sourceFingerprint ) )
         {
-            Console::errorfn( "Shader cache: no source hash for shader [ {} ] or one of its atoms. It is rebuilt on every run.", loadDataInOut._shaderName.c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_SHADER_CACHE_NO_SOURCE_HASH_SHADER" ), loadDataInOut._shaderName.c_str() );
         }
         SaveToCache( LoadData::ShaderCacheType::GLSL, loadDataInOut, atomIDs );
 
@@ -2894,7 +2895,7 @@ namespace Divide
             const U8 blockIndex = FindUniformBlockIndex( uniformBlocksInOut, loadDataInOut._uniforms );
             if ( blockIndex == Reflection::INVALID_BINDING_INDEX )
             {
-                Console::errorfn( "Shader program [{}] requires more than two distinct loose-uniform blocks.", programName );
+                Console::errorfn( LOCALE_STR( "ERROR_SHADER_PROGRAM_REQUIRES_MORE_THAN_TWO" ), programName );
                 glslCodeOut.clear();
                 return;
             }

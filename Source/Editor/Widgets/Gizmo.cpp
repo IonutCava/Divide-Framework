@@ -1,6 +1,7 @@
 
 
 #include "Headers/Gizmo.h"
+#include "Utility/Headers/Localization.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Headers/Editor.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -75,7 +76,7 @@ namespace Divide
         , _findNode( [this]( const I64 guid ) { return Attorney::EditorGizmo::FindSceneNode( _parent, guid ); } )
         , _clipSpaceSize(clipSpaceSize)
     {
-        g_undoEntry._name = "Gizmo Manipulation";
+        g_undoEntry._name = Locale::IsInitialized() ? LOCALE_TEXT( "EDITOR_UNDO_GIZMO_MANIPULATION" ) : "Gizmo Manipulation";
         _selectedNodes.reserve( g_maxSelectedNodes );
 
         ScopedImGuiContext ctx(_imguiContext);

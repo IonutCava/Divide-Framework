@@ -9,6 +9,7 @@
 #include <array>
 #include <utility>
 #include <vector>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide::Memory
 {
@@ -362,19 +363,19 @@ namespace Divide::Memory
                 const size_t i = record._label;
                 if ( ( record._fresh & WARN_GROWTH ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: still growing after warm-up ({} growth events)", i, record._growth );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_STILL_GROWING_AFTER_WARM" ), i, record._growth );
                 }
                 if ( ( record._fresh & WARN_OVERSIZE ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: oversize slab allocated", i );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_OVERSIZE_SLAB_ALLOCATED" ), i );
                 }
                 if ( ( record._fresh & WARN_SOFT_LIMIT ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: capacity {} bytes exceeds soft limit", i, record._capacity );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_CAPACITY_BYTES_EXCEEDS_SOFT" ), i, record._capacity );
                 }
                 if ( ( record._fresh & WARN_STALE ) != 0u )
                 {
-                    Console::warnfn( "FrameArena slot {}: holds {} bytes but was not reset for {} frames", i, record._capacity, record._staleFrames );
+                    Console::warnfn( LOCALE_STR( "WARN_FRAME_ARENA_FRAMEARENA_SLOT_HOLDS_BYTES_BUT_NOT" ), i, record._capacity, record._staleFrames );
                 }
             }
         }

@@ -198,7 +198,7 @@ namespace Divide
                 }
                 else
                 {
-                    Console::errorfn("Invalid World AO participation value: {}", value);
+                    Console::errorfn(LOCALE_STR( "ERROR_ECS_INVALID_WORLD_AO_PARTICIPATION_VALUE" ), value);
                 }
             };
             worldAOField._displayNameGetter = [](const U32 index, [[maybe_unused]] void* userData) noexcept
@@ -882,7 +882,7 @@ namespace Divide
                 const ShaderProgram* program = Get( pkg.pipelineCmd()._pipeline->descriptor()._shaderProgramHandle );
                 if ( program == nullptr )
                 {
-                    Console::errorfn( "Material binding preparation failed: package shader is unavailable." );
+                    Console::errorfn( LOCALE_STR( "ERROR_ECS_MATERIAL_BINDING_PREPARATION_FAILED_PACKAGE_SHADER" ) );
                     return false;
                 }
                 if ( !material->refreshResourceBindings( renderStagePass, program->descriptor(), pkg.descriptorSetCmd()._resources ) )
