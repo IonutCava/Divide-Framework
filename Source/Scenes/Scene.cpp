@@ -2731,14 +2731,12 @@ namespace Divide
                 _dayNightData._sunLight->sgn()->get<TransformComponent>()->setDirection( sunDirection );
             }
 
-            if ( updateSun || updateProbes )
+            // The direction the sky is drawn with, which a rotated parent changes too
+            const float3 toSun = -getSunDirection();
+            if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
             {
-                const float3 toSun = _dayNightData._skyInstance->getSunDirection();
-                if ( updateProbes || SkyLightOutdated( _dayNightData._skyLightSunDirection, toSun ) )
-                {
-                    _dayNightData._skyLightSunDirection = toSun;
-                    SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
-                }
+                _dayNightData._skyLightSunDirection = toSun;
+                SceneEnvironmentProbePool::SkyLightNeedsRefresh( true );
             }
 
             if ( updateProbes && _envProbePool != nullptr )
@@ -3338,7 +3336,7 @@ namespace Divide
     {
         if ( _dayNightData._sunLight != nullptr )
         {
-            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getLocalDirection();
+            return _dayNightData._sunLight->sgn()->get<TransformComponent>()->getWorldDirection();
         }
 
         return float3(WORLD_Y_NEG_AXIS);

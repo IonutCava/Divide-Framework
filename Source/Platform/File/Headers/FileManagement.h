@@ -282,6 +282,9 @@ struct DirectoryEntry
 [[nodiscard]] FileError deleteFile(const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError copyFile(const ResourcePath& sourcePath, std::string_view sourceName, const ResourcePath& targetPath, std::string_view targetName, bool overwrite);
+/// Copies a file into a folder without replacing anything there. If the name is taken by other content, nameInOut gets a number added.
+/// If a file with the same content has it, nothing is copied and isNewOut is false. Symbolic links only count as taken names.
+[[nodiscard]] FileError copyFileIntoFolder(const ResourcePath& source, const ResourcePath& folder, string& nameInOut, bool& isNewOut);
 
 [[nodiscard]] FileError moveFile(const ResourcePath& sourcePath, std::string_view sourceName, const ResourcePath& targetPath, std::string_view targetName);
 /// Renames a file or a directory. An existing target file is replaced; an existing target directory must be empty, on some platforms it must not exist.
