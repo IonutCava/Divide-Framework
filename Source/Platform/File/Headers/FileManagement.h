@@ -220,6 +220,8 @@ struct DirectoryEntry
 [[nodiscard]] bool fileIsEmpty(const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError createDirectory(const ResourcePath& path);
+/// Creates one directory inside an existing one. False if anything already exists at the path or creation fails.
+[[nodiscard]] bool createNewDirectory(const ResourcePath& path);
 [[nodiscard]] FileError removeDirectory( const ResourcePath& path );
 /// Creates a symbolic link to an existing file or directory, stored as an absolute path. Windows needs administrator rights or developer mode for this
 [[nodiscard]] FileError createSymlink(const ResourcePath& target, const ResourcePath& link);
@@ -256,12 +258,15 @@ struct DirectoryEntry
 [[nodiscard]] size_t numberOfFilesInDirectory(const ResourcePath& path);
 
 /// Read the contents of a file into an ifstream. Will not close the stream!
-[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& sreamOut);
+[[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::ifstream& streamOut);
+/// Read a complete native path without converting its filename to the system narrow encoding.
+[[nodiscard]] FileError readFile( const ResourcePath& path, FileType fileType, std::string& contentOut );
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, std::string& contentOut);
 [[nodiscard]] FileError readFile(const ResourcePath& filePath, std::string_view fileName, FileType fileType, Byte* contentOut, size_t& sizeInOut);
 
 [[nodiscard]] FileError openFile(const ResourcePath& filePath, std::string_view fileName);
+/// An empty cmd opens the file in the system's default text editor
 [[nodiscard]] FileError openFile(std::string_view cmd, const ResourcePath& filePath, std::string_view fileName);
 
 [[nodiscard]] FileError writeFile(const ResourcePath& filePath, std::string_view fileName, bufferPtr content, size_t length, FileType fileType);
@@ -285,6 +290,9 @@ struct DirectoryEntry
 [[nodiscard]] FileError copyDirectory(const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite);
 
 [[nodiscard]] FileError findFile(const ResourcePath& filePath, std::string_view fileName, string& foundPath);
+
+/// True for the name of an entry directly inside its folder: not empty, "." or "..", and without path separators or a drive colon.
+[[nodiscard]] bool isPlainFileName( std::string_view name ) noexcept;
 
 [[nodiscard]] bool hasExtension(std::string_view fileName, std::string_view extensionNoDot);
 

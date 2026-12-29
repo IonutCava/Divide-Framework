@@ -74,6 +74,7 @@ public:
     [[nodiscard]] bool initPhysicsScene(Scene& scene) override;
     [[nodiscard]] bool destroyPhysicsScene(const Scene& scene) override;
     void applySceneSettings(const PhysicsSceneSettings& settings) override;
+    void               resetSimulationState() override;
 
     [[nodiscard]] PhysicsQueryStatus intersect(const Ray& intersectionRay, float2 range, vector<SGNRayResult>& intersectionsOut, PhysicsRayQueryScratch& scratch) const override;
 
@@ -82,7 +83,7 @@ public:
     [[nodiscard]] PhysicsCharacter* createCharacter(SceneGraphNode* node, CharacterControllerComponent& parentComp) override;
 
     [[nodiscard]] PhysicsBodyCounts bodyCounts() const override;
-    void debugDraw(const float3& cameraPosition, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut) override;
+    void debugDraw( const float3& cameraPosition, bool allColliders, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) override;
 
     [[nodiscard]] bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint) override;
     U32 applyRadialImpulse(const float3& centre, F32 radius, F32 peakImpulse, F32 maxSpeedChange) override;
@@ -95,6 +96,9 @@ public:
 private:
     /// False, logging once until there is room again, when the world holds its maximum body count
     [[nodiscard]] bool hasBodyCapacity(const char* nodeName);
+    /// Each counts every call and logs the first
+    void reportContactOverflow(const char* nodeName);
+    void reportContactReject(const char* nodeName);
     [[nodiscard]] bool beginDrag(U8 slot, JPH::BodyID bodyID, const float3& worldPoint);
     [[nodiscard]] bool applyImpulse(JPH::BodyID bodyID, const float3& impulse, const float3& worldPoint);
     /// Applies every active drag for one tick, before the world steps
@@ -151,8 +155,12 @@ private:
     U32 _maxContactConstraints = 0u;
     U32 _tempAllocatorMiB = 0u;
     PhysicsSceneSettings _sceneSettings;
+    /// Tells this physics world from every other, in this process or another
+    U64 _worldID = 0u;
     bool _broadPhaseDirty = false;
     bool _capacityWarned = false;
+    bool _contactOverflowWarned = false;
+    bool _contactRejectWarned = false;
     bool _shapeCacheReleasePending = false;
 };
 

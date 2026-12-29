@@ -49,7 +49,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       enum class Content : U8
       {
           Hierarchy,
-          Diagnostics
+          Diagnostics,
+          DayNight
       };
 
       struct FrameRateLimitState
@@ -100,7 +101,8 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
   protected:
       void backgroundUpdateInternal() override;
       void drawHierarchy(ProjectManager* projectManager, Scene* activeScene, bool sceneValid);
-      void drawDiagnostics(Scene* activeScene);
+      void drawDiagnostics();
+      void drawDayNight(Scene* activeScene);
       void drawFrameRateLimit();
       void sampleFrameTime();
       void releasePerformanceQueries();
@@ -139,12 +141,13 @@ class SolutionExplorerWindow final : public DockedWindow, public PlatformContext
       ImGuiTextFilter _filter;
       I64 _nodeToRemove = -1;
       /// Used for adding child nodes
-      SceneGraphNode* _parentNode = nullptr;
+      I64 _parentNodeGUID = -1;
       /// Used when changing parents
       bool _reparentSelectRequested = false;
       bool _reparentConfirmRequested = false;
-      SceneGraphNode* _childNode = nullptr;
-      SceneGraphNode* _tempParent = nullptr;
+      I64                           _childNodeGUID            = -1;
+      I64                           _tempParentGUID           = -1;
+      [[nodiscard]] SceneGraphNode* resolveNode( I64 guid ) const;
 };
 } //namespace Divide
 

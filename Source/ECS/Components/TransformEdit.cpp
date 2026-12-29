@@ -3,10 +3,20 @@
 #include "Headers/TransformEdit.h"
 
 #include "Core/Headers/ByteBuffer.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "Utility/Headers/SourceIndex.h"
 
 namespace Divide
 {
+    namespace
+    {
+        /// Exact, unlike the comparison operator
+        [[nodiscard]] U64 FileIDOf( const TransformValues& values ) noexcept
+        {
+            return TransformEdit::FileID( values._translation, Angle::to_DEGREES( values._orientation.getEuler() ), values._scale );
+        }
+    }
+
     U64 TransformEdit::FileID( const float3& position, const vec3<Angle::DEGREES_F>& orientation, const float3& scale ) noexcept
     {
         const std::array<F32, 9> values
@@ -18,10 +28,17 @@ namespace Divide
         return SourceIndex::HashBytes( reinterpret_cast<const U8*>( values.data() ), sizeof( values ) );
     }
 
-    void TransformEdit::onEdited() noexcept
+    void TransformEdit::onEdited( const TransformValues& values, const U32 partsMask )
     {
-        _edited = true;
-        _editedSinceWriteStart = true;
+        if ( edited() )
+        {
+            CopyTransformParts( *_editedValues, values, partsMask );
+        }
+        else
+        {
+            _editedValues = std::make_unique<TransformValues>( values );
+        }
+        _writesEdit = false;
     }
 
     void TransformEdit::onFileRead( const U64 fileID ) noexcept
@@ -30,10 +47,10 @@ namespace Divide
         _fileID = fileID;
     }
 
-    void TransformEdit::onFileWriteStart( const U64 fileID ) noexcept
+    void TransformEdit::onFileWriteStart( const U64 fileID, const TransformValues& values ) noexcept
     {
         _pendingFileID = fileID;
-        _editedSinceWriteStart = false;
+        _writesEdit = edited() && FileIDOf( *_editedValues ) == FileIDOf( values );
     }
 
     void TransformEdit::onFileWriteEnd( const U64 writtenFileID ) noexcept
@@ -41,23 +58,24 @@ namespace Divide
         if ( writtenFileID != 0u )
         {
             _fileID = writtenFileID;
-            if ( writtenFileID == _pendingFileID )
+            if ( writtenFileID == _pendingFileID && _writesEdit )
             {
-                _edited = _editedSinceWriteStart;
+                _editedValues.reset();
             }
         }
         _pendingFileID = 0u;
+        _writesEdit = false;
     }
 
-    void TransformEdit::save( const TransformValues& values, ByteBuffer& outputBuffer ) const
+    void TransformEdit::save( ByteBuffer& outputBuffer ) const
     {
-        outputBuffer << _edited;
-        if ( _edited )
+        outputBuffer << edited();
+        if ( edited() )
         {
             outputBuffer << _fileID;
-            outputBuffer << values._translation;
-            outputBuffer << values._scale;
-            outputBuffer << values._orientation;
+            outputBuffer << _editedValues->_translation;
+            outputBuffer << _editedValues->_scale;
+            outputBuffer << _editedValues->_orientation;
         }
     }
 
@@ -87,7 +105,19 @@ namespace Divide
         }
 
         valuesInOut = values;
-        onEdited();
+        onEdited( values, to_U32( TransformType::ALL ) );
         return LoadResult::RESTORED;
+    }
+
+    bool TransformEdit::DropSaved( ByteBuffer& bufferInOut )
+    {
+        const size_t position = bufferInOut.rpos();
+        bool hasEdit = false;
+        bufferInOut >> hasEdit;
+        if ( hasEdit )
+        {
+            bufferInOut.put( position, I8_ZERO );
+        }
+        return hasEdit;
     }
 } //namespace Divide

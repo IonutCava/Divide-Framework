@@ -77,6 +77,7 @@ namespace Divide
             {
                 _remainingDependencies[stage].store( _initialDependencies[stage], std::memory_order_relaxed );
             }
+            _completed = {};
         }
 
         template<typename Enqueue>
@@ -92,9 +93,17 @@ namespace Divide
             }
         }
 
+        /// Enqueues the stages that waited only for this one. Every call after the first does nothing, so a stage can release its
+        /// dependents early. Only the task that records the stage may call it.
         template<typename Enqueue>
         void complete( const U8 completedStage, Enqueue&& enqueue )
         {
+            if ( _completed[completedStage] )
+            {
+                return;
+            }
+            _completed[completedStage] = true;
+
             for ( U8 stage = 0u; stage < to_base( RenderStage::COUNT ); ++stage )
             {
                 if ( _dependents[completedStage][stage] &&
@@ -108,6 +117,7 @@ namespace Divide
     private:
         std::array<std::array<bool, STAGE_COUNT>, STAGE_COUNT> _dependents{};
         std::array<U8, STAGE_COUNT> _initialDependencies{};
+        std::array<bool, STAGE_COUNT> _completed{};
         std::array<std::atomic_uint, STAGE_COUNT> _remainingDependencies{};
     };
 }

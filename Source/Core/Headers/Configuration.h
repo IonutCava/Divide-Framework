@@ -195,9 +195,9 @@ struct Configuration final : XML::IXMLSerializable {
             bool enabled = true;
         } decals = {};
         bool enableFog = true;
-        F32 fogDensity = 0.01f;
-        F32 fogScatter = 0.01f;
-        float3 fogColour = { 0.2f, 0.2f, 0.2f };
+        F32 fogDensity = 0.008f;
+        F32 fogScatter = 0.06f;
+        float3 fogColour = { 0.2f, 0.27f, 0.35f };
         vec4<U16> lodThresholds = { 25u, 45u, 85u, 165u };
         struct PostFX
         {
@@ -210,10 +210,23 @@ struct Configuration final : XML::IXMLSerializable {
             {
                 bool adaptive = true;
                 F32 manualExposureFactor = 1.f;
-                F32 minLogLuminance = -4.f;
+                /// The light meter's range, in log2 luminance. The minimum also limits how far adaptive exposure can brighten a dark scene.
+                F32 minLogLuminance = -5.f;
                 F32 maxLogLuminance = 3.f;
                 F32 tau = 1.1f;
-                string mappingFunction = "UNCHARTED_2";
+                string mappingFunction = "ACES_PER_CHANNEL";
+                struct Grading
+                {
+                    float3 lift = { 0.f, 0.f, 0.f };
+                    float3 gamma = { 1.3f, 1.3f, 1.3f };
+                    float3 gain = { 1.f, 1.f, 1.f };
+                    F32 temperature = 0.f;
+                    F32 tint = 0.f;
+                    F32 exposureOffset = 0.3f;
+                    F32 contrast = 0.92f;
+                    F32 saturation = 1.1f;
+                    F32 vibrance = 0.f;
+                } grading;
             } toneMap;
             struct DOF
             {
@@ -222,12 +235,17 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 focalDepth = 10.0f;
                 F32 focalLength = 12.0f;
                 string fStop = "f/1.4";
+                string blurType = "STANDARD";
                 F32 ndofstart = 1.0f;
                 F32 ndofdist = 2.0f;
                 F32 fdofstart = 1.0f;
                 F32 fdofdist = 3.0f;
                 F32 vignout = 1.3f;
                 F32 vignin = 0.0f;
+                F32 highlights = 0.5f;
+                F32 discRim = 0.f;
+                F32 catEye = 0.f;
+                U8 blades = 0u;
                 bool autoFocus = true;
                 bool vignetting = false;
                 bool debugFocus = false;

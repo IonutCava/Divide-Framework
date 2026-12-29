@@ -52,6 +52,12 @@ class ParticleSource : public NonCopyable
     void updateEmitRate(F32 emitRate) noexcept;
     void setSeed(U32 seed) noexcept { _seed = seed; }
     void setBurst(U32 count, U64 periodUS, U64 delayUS = 0u) noexcept;
+    /// Accumulate extra particles for the next nonzero step without changing the burst schedule.
+    void queueBurst( U32 count ) noexcept;
+    void cancelQueuedBurst() noexcept
+    {
+        _queuedBurstCount = 0u;
+    }
     void setParticleSize(F32 minSize, F32 maxSize) noexcept;
     void updateTransform(const float3& position, const quatf& orientation, const float3& scale = VECTOR3_UNIT) noexcept;
 
@@ -71,6 +77,7 @@ class ParticleSource : public NonCopyable
     U32 _burstCount = 0u;
     U64 _burstPeriodUS = 0u;
     U64 _untilBurstUS = 0u;
+    U64 _queuedBurstCount = 0u;
     U64 _emittedCount = 0u;
     U64 _droppedCount = 0u;
     D64 _emissionRemainder = 0.0;

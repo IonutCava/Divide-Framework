@@ -33,9 +33,12 @@
 #ifndef DVD_RENDER_PASS_CULLER_H_
 #define DVD_RENDER_PASS_CULLER_H_
 
+#include "RenderBin.h"
+
 #include "Core/Headers/HighWaterCapacity.h"
 #include "Platform/Video/Headers/ClipPlanes.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
+#include "Rendering/RenderPass/Headers/ViewAttachment.h"
 
 /// This class performs all the necessary visibility checks on the scene's
 /// SceneGraph to decide what get's rendered and what not
@@ -89,11 +92,16 @@ struct NodeCullParams {
     F32 _cullMaxDistance = F32_MAX;
     I32 _maxLoD = -1;
     RenderStagePass _stagePass{};
+    PlayerIndex _viewPlayer = ViewAttachment::NO_PLAYER; // Whose own view this is: nodes attached to it draw only here
+    PlayerIndex _eyePlayer = ViewAttachment::NO_PLAYER;  // Whose eye it looks from, refraction included: nodes hidden from them do not draw
 };
 
 struct VisibleNode {
     SceneGraphNode* _node = nullptr;
     F32 _distanceToCameraSq = 0.f;
+    // Both are set when the main pass draw is prepared and kept for the whole view, because its draw commands depend on them
+    RenderBinType _binType = RenderBinType::COUNT;
+    U8 _highlightChannel = Config::Stencil::NO_HIGHLIGHT_CHANNEL;
     bool _materialReady = true;
     bool _drawPrepared = false;
 
