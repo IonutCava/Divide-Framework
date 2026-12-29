@@ -326,6 +326,11 @@ TEST_CASE( "Trim Test", "[string_tests]" )
     CHECK_EQUAL(Util::Trim(input2), result);
     CHECK_EQUAL(Util::Trim(input3), result);
     CHECK_EQUAL(Util::Trim(result), result);
+
+    // Letters outside ASCII are negative chars, which std::isspace doesn't take
+    const string letters("\xC3\xA4 b \xE4");
+    CHECK_EQUAL(Util::Trim(letters), letters);
+    CHECK_EQUAL(Util::Trim("  " + letters + "  "), letters);
 }
 
 TEST_CASE( "Format Test", "[string_tests]" )

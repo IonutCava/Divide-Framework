@@ -320,7 +320,7 @@ namespace Divide
         {
             s.erase( s.begin(), std::find_if( s.begin(), s.end(), []( const T_str::value_type c ) noexcept
                                               {
-                                                  return !std::isspace( c );
+                                                  return !std::isspace( static_cast<unsigned char>( c ) );
                                               } ) );
             return s;
         }
@@ -337,7 +337,7 @@ namespace Divide
         {
             s.erase( std::find_if( s.rbegin(), s.rend(), []( const T_str::value_type c ) noexcept
                                    {
-                                       return !std::isspace( c );
+                                       return !std::isspace( static_cast<unsigned char>( c ) );
                                    } ).base(), s.end() );
             return s;
         }
