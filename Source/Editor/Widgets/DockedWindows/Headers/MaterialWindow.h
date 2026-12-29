@@ -24,6 +24,7 @@ namespace Divide
         {
             Look _look;
             I64 _ownerGUID{ -1 }; ///< The rendering component
+            I64 _nodeGUID{ -1 };
             Handle<Material> _material{ INVALID_HANDLE<Material> };
         };
 
@@ -33,6 +34,8 @@ namespace Divide
         [[nodiscard]] static const char* ShadingName( const Material& material ) noexcept;
 
         void onRemoveComponent( const EditorComponent& comp ) override;
+        /// Lets go of the copied material, whose images may only live as long as the scene
+        void onUnloadScene() noexcept;
 
         /// Shows the material of the node and brings the window to the front
         void editMaterial( I64 nodeGUID );
@@ -70,12 +73,19 @@ namespace Divide
 
         [[nodiscard]] Scene& activeScene() const;
         [[nodiscard]] RenderingComponent* materialOwner( I64 nodeGUID ) const;
-        /// The other objects in the scene that started with the same material
-        [[nodiscard]] vector<RenderingComponent*> sharingOwners() const;
+        [[nodiscard]] const char* nodeName( I64 nodeGUID ) const;
+        [[nodiscard]] vector<I64> selectedOwners() const;
+        /// Fills _recipients with the selected nodes that can take the copied material
+        void findPasteRecipients();
+        /// The other objects in the scene that started with the same material and may change together
+        [[nodiscard]] vector<I64> sharingOwners() const;
         void updateTarget();
         void showMaterial( RenderingComponent* owner );
 
-        void drawHeader( const Material& material );
+        void drawHeader( Material& material );
+        void drawSharing( Material& material );
+        void drawPastePopup( const Material& material );
+        void drawApplyPopup( const Material& material );
         void drawSurface( const Material& material );
         void drawImages( Material& material );
         [[nodiscard]] bool drawImage( Material& material, TextureSlot slot );
@@ -85,7 +95,7 @@ namespace Divide
         void drawRenderStates();
         void drawImagePreview( const Material& material );
 
-        /// One row: the name, the value, back to the last save and apply to all. drawValue returns true if it changed the value
+        /// One row: the name, the value and back to the last save. drawValue returns true if it changed the value
         template<typename DrawValue>
         void field( const FieldInfo& info, DrawValue&& drawValue );
         /// property reads a setting from the properties, or writes one if it also gets a value
@@ -99,19 +109,24 @@ namespace Divide
         void finishPendingEdit();
         void rememberState();
         void registerLookUndo( const char* name, U64 settings );
-        void applyLook( const char* name, const MaterialAppearance& look, U64 settings );
-        void applyToInstances( U64 settings );
+        /// One undo step for all nodes together
+        void applyLook( const char* name, const Look& look, U64 settings, std::span<const I64> nodeGUIDs );
 
     private:
         vector<SavedLook> _savedLooks;
         vector<I64> _selection;
         vector<I64> _targets; ///< The nodes with materials in the selection
+        vector<I64> _recipients; ///< The nodes that the open popup is about
         PendingEdit _pendingEdit;
         Look _before; ///< The material before the pending edit
         Look _saved;
+        Look _copied;
         I64 _targetNode{ -1 };
         I64 _ownerGUID{ -1 }; ///< The rendering component of the target, which owns the undo entries
         U64 _changedSinceSave{ 0u };
+        U64 _applicable{ 0u }; ///< The settings in which a recipient differs
+        U64 _chosen{ 0u };
+        size_t _leftOut{ 0u }; ///< The selected nodes that can't take the copied material
         D64 _lastSearch{ 0.0 }; ///< When _targets were last looked up
         Handle<Material> _material{ INVALID_HANDLE<Material> };
         RenderStagePass _stagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
@@ -120,6 +135,7 @@ namespace Divide
         bool _pinned{ false };
         bool _targetsOutdated{ false }; ///< The selection changed since they were looked up
         bool _locked{ false }; ///< While the game runs
+        bool _isSaved{ false }; ///< With the scene
     };
 } //namespace Divide
 

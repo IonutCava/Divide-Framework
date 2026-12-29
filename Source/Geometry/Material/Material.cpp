@@ -347,6 +347,11 @@ namespace Divide
         _hasOwnShaders = true;
     }
 
+    bool Material::usesStandardShaders() const noexcept
+    {
+        return !_hasOwnShaders && _baseShaderData == ShaderData{};
+    }
+
     void Material::RecomputeShaders()
     {
         s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
@@ -708,7 +713,13 @@ namespace Divide
                                bool useInGeometryPasses)
     {
         LockGuard<SharedMutex> w_lock( _textureLock );
-        return setTextureLocked(textureUsageSlot, texture, sampler, op, useInGeometryPasses);
+        if ( !setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses ) )
+        {
+            return false;
+        }
+
+        _textures[to_base( textureUsageSlot )]._setByContent = true;
+        return true;
     }
 
     bool Material::setTexture( const TextureSlot textureUsageSlot,
@@ -716,6 +727,22 @@ namespace Divide
                                const SamplerDescriptor sampler,
                                const TextureOperation op,
                                const bool useInGeometryPasses )
+    {
+        LockGuard<SharedMutex> w_lock( _textureLock );
+        if ( !setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses ) )
+        {
+            return false;
+        }
+
+        _textures[to_base( textureUsageSlot )]._setByContent = texture != INVALID_HANDLE<Texture>;
+        return true;
+    }
+
+    bool Material::overrideTexture( const TextureSlot textureUsageSlot,
+                                    const Handle<Texture> texture,
+                                    const SamplerDescriptor sampler,
+                                    const TextureOperation op,
+                                    const bool useInGeometryPasses )
     {
         LockGuard<SharedMutex> w_lock( _textureLock );
         return setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses );
@@ -781,6 +808,20 @@ namespace Divide
             texInfo._importedUvSet = texInfo._uvSet;
             texInfo._importedUvTransform = texInfo._uvTransform;
         }
+    }
+
+    TextureDescriptor Material::textureDescriptor( const TextureSlot textureUsageSlot, const bool srgb ) const
+    {
+        const bool alphaIsOpacity = textureUsageSlot == TextureSlot::UNIT0 ||
+                                    textureUsageSlot == TextureSlot::UNIT1 ||
+                                    textureUsageSlot == TextureSlot::OPACITY;
+        TextureDescriptor descriptor{};
+        descriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._packing = srgb ? GFXImagePacking::NORMALIZED_SRGB : GFXImagePacking::NORMALIZED;
+        descriptor._textureOptions._isNormalMap = textureUsageSlot == TextureSlot::NORMALMAP;
+        descriptor._textureOptions._alphaChannelTransparency = alphaIsOpacity;
+        descriptor._textureOptions._alphaCutoff = alphaIsOpacity ? properties().alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
+        return descriptor;
     }
 
     bool Material::usesTextureTransforms() const noexcept
@@ -2470,6 +2511,10 @@ namespace Divide
         properties().saveToXML( node );
         saveRenderStatesToXML( node );
         saveTextureDataToXML( node );
+        if ( unique() )
+        {
+            node.ensureChild( "unique" ).setValue( true );
+        }
     }
 
     bool Material::acceptsXML( const XML::Node& node ) const
@@ -2501,6 +2546,16 @@ namespace Divide
         {
             properties().inheritDecalLayerMask();
         }
+
+        for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
+        {
+            const TextureSlot slot = static_cast<TextureSlot>( i );
+            const bool isChosen = getTexture( slot ) != INVALID_HANDLE<Texture> && !getTextureInfo( slot )._setByContent;
+            if ( isChosen && !node.child( "texture" ).child( TypeUtil::TextureSlotToString( slot ) ) )
+            {
+                setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+            }
+        }
     }
 
     void Material::loadFromXML( const XML::Node& node )
@@ -2517,6 +2572,7 @@ namespace Divide
         properties().loadFromXML( node );
         loadRenderStatesFromXML( node );
         loadTextureDataFromXML( node );
+        unique( node.child( "unique" ).value<bool>( false ) );
     }
 
     void Material::saveRenderStatesToXML( const XML::Node& node ) const
@@ -2566,7 +2622,11 @@ namespace Divide
             const TextureSlot usage = static_cast<TextureSlot>(i);
 
             Handle<Texture> tex = getTexture( usage );
-            if ( tex != INVALID_HANDLE<Texture> )
+            if ( tex == INVALID_HANDLE<Texture> && _textures[i]._setByContent )
+            {
+                node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) ).ensureChild( "emptied" ).setValue( true );
+            }
+            else if ( tex != INVALID_HANDLE<Texture> )
             {
                 const Texture* texture = Get(tex);
 
@@ -2574,7 +2634,7 @@ namespace Divide
                 const XML::Node textureNode = node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) );
 
                 textureNode.ensureChild("name").setText(texture->assetName().c_str());
-                textureNode.ensureChild("path").setText(texture->assetLocation().string());
+                textureNode.ensureChild("path").setText(texture->assetLocation().fileSystemPath().generic_string()); // Scenes may be opened on another platform
                 textureNode.ensureChild("usage").setText(TypeUtil::TextureOperationToString( _textures[to_base( usage )]._operation ));
                 textureNode.ensureChild("srgb").setValue(_textures[to_base( usage )]._srgb);
 
@@ -2631,7 +2691,12 @@ namespace Divide
                 continue;
             }
 
-            if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "name" ).valid() )
+            if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "emptied" ).value<bool>( false ) )
+            {
+                setTexture( usage, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+                _textures[i]._setByContent = true;
+            }
+            else if ( textureNode.child( "name" ).valid() )
             {
 
                 const std::string texName{ textureNode.child("name").text() };
@@ -2661,7 +2726,7 @@ namespace Divide
                     if ( const std::optional<F32> rotationDegrees = transformNode.child( "rotationDegrees" ).tryValue<F32>();
                          rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
                     {
-                        uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
+                        uvTransform._rotation = RotationFromDegrees( *rotationDegrees );
                     }
                     // Absent space keeps the current space so AssimpBake imports stay AssimpBake when only numbers change
                     if ( const std::string_view space = transformNode.child( "space" ).textOr( {} ); !space.empty() )
@@ -2704,17 +2769,10 @@ namespace Divide
 
                     _textures[to_base( usage )]._useInGeometryPasses = useInGeometryPasses;
 
-                    ResourceDescriptor<Texture> texture( texName );
+                    ResourceDescriptor<Texture> texture( texName, textureDescriptor( usage, srgb ) );
                     texture.assetName( texName.c_str() );
                     texture.assetLocation( texPath );
                     texture.waitForReady( true );
-
-                    TextureDescriptor& texDesc = texture._propertyDescriptor;
-                    texDesc._texType = TextureType::TEXTURE_2D_ARRAY;
-                    if ( srgb )
-                    {
-                        texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
-                    }
 
                     if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
                     {

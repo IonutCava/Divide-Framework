@@ -173,6 +173,8 @@ class Material final : public CachedResource {
 
         Str<64> _colourShaderFragSource = "material";
         Str<32> _colourShaderFragVariant = "";
+
+        [[nodiscard]] bool operator==( const ShaderData& ) const = default;
     };
 
     struct Properties
@@ -304,6 +306,7 @@ class Material final : public CachedResource {
         U8 _importedUvSet{0u};
         bool _srgb{false};
         bool _useInGeometryPasses{false}; ///< Setting this to false will fallback to auto-usage selection (e.g. opacity tex will be used for alpha testing in shadow passes)
+        bool _setByContent{false}; ///< The model or the scene's code sets a texture on every load, so an empty slot is saved as emptied
     };
 
     /// UV sets a texture can sample (TEXCOORD and TEXCOORD1)
@@ -345,7 +348,7 @@ class Material final : public CachedResource {
     bool setSampler(TextureSlot textureUsageSlot,
                     SamplerDescriptor sampler);
 
-    /// A valid handle transfers one resource reference to the material.
+    /// For models and code, which do the same on every load. A valid handle transfers one resource reference to the material.
     bool setTexture(TextureSlot textureUsageSlot,
                     Handle<Texture> texture,
                     SamplerDescriptor sampler,
@@ -357,11 +360,19 @@ class Material final : public CachedResource {
                      SamplerDescriptor sampler,
                      TextureOperation op,
                      bool useInGeometryPasses = false );
+    /// For edits, which the scene file has to keep. A valid handle transfers one resource reference to the material.
+    bool overrideTexture( TextureSlot textureUsageSlot,
+                          Handle<Texture> texture,
+                          SamplerDescriptor sampler,
+                          TextureOperation op,
+                          bool useInGeometryPasses = false );
     void setTextureOperation(TextureSlot textureUsageSlot, TextureOperation op);
     /// The UV set a texture samples and its UV transform. A set the mesh lacks falls back to the first one in the shader.
     void setTextureUVMapping(TextureSlot textureUsageSlot, U8 uvSet, const UVTransform& transform);
     /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
     void captureImportedUVMappings();
+
+    [[nodiscard]] TextureDescriptor textureDescriptor( TextureSlot textureUsageSlot, bool srgb ) const;
 
     /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
     [[nodiscard]] static MaterialExtensionPool& ExtensionPool() noexcept;
@@ -430,9 +441,12 @@ class Material final : public CachedResource {
     void saveToXML( const XML::Node& node ) const;
     /// Applies the node as a patch: absent elements keep their current values
     void loadFromXML( const XML::Node& node );
-    /// Restores a complete saved state; unlike loadFromXML, an absent decal mask returns the mask to inherited
+    /// Restores a saved state: unlike loadFromXML, it also takes away a decal mask and textures that were only chosen since.
+    /// Textures that the model or the scene's code sets stay, because an older file doesn't know them
     void restoreFromXML( const XML::Node& node );
     void computeShaderCBK( ComputeShaderCBK callback );
+    /// False with own shaders and with other shader sources, such as those of a terrain's trees
+    [[nodiscard]] bool usesStandardShaders() const noexcept;
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
@@ -450,6 +464,7 @@ class Material final : public CachedResource {
     PROPERTY_R_IW(DescriptorSet, descriptorSetPrePass);
     PROPERTY_R_IW(DescriptorSet, descriptorSetShadow);
     PROPERTY_RW(bool, ignoreXMLData, false);
+    PROPERTY_RW(bool, unique, false); ///< The editor's "Apply to all" on another material leaves it alone
     PROPERTY_RW(bool, ignoreShaderCache, false); ///< Useful for debugging
     PROPERTY_R_IW(AttributeMap, shaderAttributes);
     PROPERTY_R_IW(PrimitiveTopology, topology, PrimitiveTopology::COUNT);

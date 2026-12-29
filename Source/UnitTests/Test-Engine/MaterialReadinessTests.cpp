@@ -14,6 +14,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/LegacyMaterialConversion.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Material/Headers/MaterialAppearance.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -1442,8 +1443,10 @@ namespace Divide
 
         Handle<Material> source = CreateResource( ResourceDescriptor<Material>{ "fresh-import-template-test" } );
         Handle<Material> instance = INVALID_HANDLE<Material>;
+        Handle<Material> otherInstance = INVALID_HANDLE<Material>;
         SCOPE_EXIT
         {
+            DestroyResource( otherInstance );
             DestroyResource( instance );
             DestroyResource( source );
         };
@@ -1453,12 +1456,27 @@ namespace Divide
         sourceMaterial->properties().specular( {1.f, 1.f, 1.f} );
         sourceMaterial->properties().doubleSided( false );
         CHECK_FALSE( sourceMaterial->hasOwnShaders() );
-        sourceMaterial->computeShaderCBK( []( Material*, const RenderStagePass& ) { return ShaderProgramDescriptor{}; } );
+        CHECK( sourceMaterial->usesStandardShaders() );
+        const bool hasOwnShaders = GENERATE( false, true );
+        if ( hasOwnShaders )
+        {
+            sourceMaterial->computeShaderCBK( []( Material*, const RenderStagePass& ) { return ShaderProgramDescriptor{}; } );
+        }
+        else
+        {
+            Material::ShaderData shaders = sourceMaterial->baseShaderData();
+            shaders._colourShaderVertSource = "tree";
+            sourceMaterial->baseShaderData( shaders );
+        }
         const bool allowXMLOverrides = GENERATE( false, true );
         REQUIRE( Material::Clone( source, instance, "_scene-instance", allowXMLOverrides ) );
+        REQUIRE( Material::Clone( source, otherInstance, "_other-instance", allowXMLOverrides ) );
         Material* instanceMaterial = Get( instance );
         REQUIRE( instanceMaterial->ignoreXMLData() == !allowXMLOverrides );
-        CHECK( instanceMaterial->hasOwnShaders() );
+        CHECK( instanceMaterial->hasOwnShaders() == hasOwnShaders );
+        CHECK_FALSE( instanceMaterial->usesStandardShaders() );
+        CHECK( MaterialAppearance{ *instanceMaterial }.fits( *Get( otherInstance ) ) ); // Objects that started with the same material share its shaders
+        CHECK_FALSE( MaterialAppearance{ *instanceMaterial }.fits( Material{ ResourceDescriptor<Material>{ "other-material" } } ) );
 
         XML::Document overrides;
         const XML::Node overrideMaterial = overrides.root().appendChild( "Material" );
@@ -2326,6 +2344,22 @@ namespace Divide
         Material loaded{ ResourceDescriptor<Material>{ "occlusion-xml-load-test" } };
         loaded.loadFromXML( xmlMaterial );
         CHECK( loaded.properties().occlusion() == Catch::Approx( 0.25f ) );
+    }
+
+    TEST_CASE( "A material stays unique or shared as it was saved", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "unique-xml-test" } };
+        const bool unique = GENERATE( false, true );
+        material.unique( unique );
+
+        XML::Document document;
+        const XML::Node xmlMaterial = document.root().appendChild( "Material" );
+        material.saveToXML( xmlMaterial );
+
+        Material loaded{ ResourceDescriptor<Material>{ "unique-xml-load-test" } };
+        loaded.unique( !unique );
+        loaded.loadFromXML( xmlMaterial );
+        CHECK( loaded.unique() == unique );
     }
 
     TEST_CASE( "Specular anti-aliasing compiles into the passes that compute roughness", "[materials][shader]" )

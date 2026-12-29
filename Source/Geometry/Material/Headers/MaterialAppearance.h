@@ -69,6 +69,9 @@ namespace Divide
         /// Changes only the chosen settings that differ
         void applyTo( Material& material, U64 settings = ALL_SETTINGS ) const;
 
+        /// False if either has shaders of its own, which use the textures in their own way, unless both started as the same material
+        [[nodiscard]] bool fits( const Material& material ) const noexcept;
+
         /// The settings in which the material differs now
         [[nodiscard]] U64 changedSettings( const Material& material ) const;
 
@@ -91,6 +94,8 @@ namespace Divide
 
         Material::Properties _properties;
         std::array<Image, to_base( TextureSlot::COUNT )> _images;
+        Handle<Material> _baseMaterial{ INVALID_HANDLE<Material> };
+        bool _usesStandardShaders{ true };
     };
 } //namespace Divide
 
