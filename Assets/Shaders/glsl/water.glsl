@@ -108,11 +108,15 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
     material._roughness     = 1.f;
 
     const uint probeID = dvd_ProbeIndex(data);
-    vec3 irradiance = dvd_AmbientColour.rgb;
+    vec3 irradiance;
     if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         irradiance = textureLod(texEnvIrradiance, vec4(normalW, float(probeID)), 0.f).rgb;
+    }
+    else
+    {
+        irradiance = getFlatAmbient( VAR._vertexW.xyz );
     }
 
     const vec3 indirect = irradiance * material._diffuseColour;
@@ -358,7 +362,8 @@ void main()
 
     // Opposing sun and moon reflections share a cosine with opposite signs.
     const float specular = dot(reflect(-sunDirection, normalW), incident);
-    outColour += (1.f - foam) * WATER_HIGHLIGHT_WEIGHT(sunDirection.y, specular, daylight, moonlight) * pow(Saturate(abs(specular)), _specularShininess);
+    const float sunlight = daylight * (specular > 0.f && sunDirection.y > 0.f ? getCloudShadowW( VAR._vertexW.xyz, sunDirection ) : 1.f);
+    outColour += (1.f - foam) * WATER_HIGHLIGHT_WEIGHT(sunDirection.y, specular, sunlight, moonlight) * pow(Saturate(abs(specular)), _specularShininess);
     writeScreenColour(vec4(outColour, 1.f), vec3( 0.f ), normalWV );
 
 #else //!PRE_PASS
