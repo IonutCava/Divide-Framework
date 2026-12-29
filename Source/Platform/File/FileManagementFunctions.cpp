@@ -920,9 +920,8 @@ FileError copyFile(const ResourcePath& sourcePath, const std::string_view source
 FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& folder, string& nameInOut, bool& isNewOut )
 {
     isNewOut = false;
-    const FileNameAndPath file = splitPathToNameAndLocation( source );
-    string content;
-    if ( const FileError error = readFile( file._path, file._fileName.c_str(), FileType::BINARY, content ); error != FileError::NONE )
+    std::string content;
+    if ( const FileError error = readFile( source, FileType::BINARY, content ); error != FileError::NONE )
     {
         return error;
     }
@@ -947,7 +946,7 @@ FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& fo
             return error;
         }
 
-        string existing;
+        std::string existing;
         if ( type == std::filesystem::file_type::regular &&
              readFile( folder, nameInOut, FileType::BINARY, existing ) == FileError::NONE &&
              existing == content )
