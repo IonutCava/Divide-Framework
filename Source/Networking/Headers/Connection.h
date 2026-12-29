@@ -35,6 +35,7 @@
 #define DVD_NETWORKING_CONNECTION_H_	
 
 #include "Common.h"
+#include <boost/asio/steady_timer.hpp>
 
 namespace Divide
 {
@@ -65,6 +66,8 @@ namespace Networking
             PROPERTY_RW(boost::asio::ip::address, remoteAddress);
             /// Set after the first refused file request, so a peer cannot fill the log with them
             PROPERTY_RW(bool, isFileRefusalLogged, false);
+            /// Set it before disconnect()
+            PROPERTY_RW(std::chrono::milliseconds, closeTimeout, std::chrono::milliseconds{ Config::Networking::GRACEFUL_CLOSE_TIMEOUT_MS });
 
             void connectToClient(U32 uid = 0u);
 
@@ -72,8 +75,8 @@ namespace Networking
 
 
             // ASYNC - Gracefully disconnect: flush queued writes, send FIN, keep draining
-            // incoming data until the peer closes, then close the socket. Requires a running
-            // context thread. Use waitUntilClosed() to observe completion.
+            // incoming data until the peer closes or closeTimeout() passes, then close the socket.
+            // Requires a running context thread. Use waitUntilClosed() to observe completion.
             void disconnect();
 
             // Blocks until the socket has been closed or the timeout expires. True if closed.
@@ -83,7 +86,9 @@ namespace Networking
             // Immediately close the socket on the context thread or after it has stopped.
             void closeNow();
 
+            /// False once disconnect() takes effect. Packets may still arrive until the socket closes
             bool isConnected() const;
+            [[nodiscard]] bool isSocketOpen() const noexcept;
 
             // ASYNC - Send a message, connections are one-to-one so no need to specifiy the target, for a client, the target is the server and vice versa
             void send(NetworkPacket p);
@@ -93,6 +98,7 @@ namespace Networking
 
             /// Call it after taking one of this connection's packets out of the incoming queue
             void onPacketTaken();
+            [[nodiscard]] bool hasWaitingPackets() const;
 
             /// Call it after handling a packet. Logs only this connection's first malformed one, so a peer cannot fill the log with them
             void onPacketHandled(const NetworkPacket& packet);
@@ -137,6 +143,8 @@ namespace Networking
         // This context is shared with the whole asio instance
         boost::asio::io_context& _asioContext;
 
+        boost::asio::steady_timer _closeTimer;
+
         // This queue holds all messages to be sent to the remote side of this connection
         PacketQueue _messagesOut;
 
@@ -169,7 +177,7 @@ namespace Networking
 
         std::mutex _closeMutex;
         std::condition_variable _closeCv;
-        bool _closed{ false };
+        std::atomic_bool _isSocketOpen{ false }; ///< Only the context thread may ask the socket itself
     };
 
     FWD_DECLARE_MANAGED_CLASS(Connection);

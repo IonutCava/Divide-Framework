@@ -22,6 +22,7 @@
 #include <CEGUI/WindowManager.h>
 #include <CEGUI/widgets/Listbox.h>
 #include <CEGUI/widgets/Editbox.h>
+#include <CEGUI/widgets/MultiLineEditbox.h>
 
 #include <CEGUI/FontManager.h>
 #include <CEGUI/WindowManager.h>

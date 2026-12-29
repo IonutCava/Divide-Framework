@@ -57,6 +57,15 @@ namespace
 
     static fixed_vector<U64, 16, true> s_fileLoadingHashes;
 
+    /// Loads images bottom row first while it lives, if asked to. The setting belongs to the thread and other code, such as
+    /// CEGUI's image loader, links the same decoder, so it must not outlive the load.
+    class ScopedRowFlip final : private NonCopyable
+    {
+    public:
+        explicit ScopedRowFlip( const bool flip ) noexcept { stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 ); }
+        ~ScopedRowFlip() { stbi_set_flip_vertically_on_load_thread( 0 ); }
+    };
+
     template<typename T>
     void LowercaseASCII( T& value )
     {
@@ -252,7 +261,8 @@ ResourcePath DDSCache::CacheDirectory( const ResourcePath& sourceDirectory )
     const ResourcePath working = getWorkingDirectory();
     if ( !working.empty() && source.is_absolute() )
     {
-        const std::filesystem::path relative = source.lexically_relative( working.fileSystemPath() );
+        // The working directory can itself be a symlink or junction, so both sides must be resolved to compare them
+        const std::filesystem::path relative = ResourcePath{ source }.getRelative( working ).fileSystemPath();
         if ( !relative.empty() && *relative.begin() != ".." )
         {
             source = relative;
@@ -1566,7 +1576,7 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
                 *writeResult = DDSCache::Write( cachePath, cacheFileName, [&]( const ResourcePath& cacheFilePathTemp )
                 {
                     // Decoded in upload row order, so the cache is stored the way it is uploaded and never flipped on load
-                    stbi_set_flip_vertically_on_load_thread( flip ? 1 : 0 );
+                    const ScopedRowFlip rowFlip( flip );
                     I32 width = 0, height = 0, components = 0;
                     stbi_uc* texels = stbi_load_from_memory( sourceBytes->data(), to_I32( sourceBytes->size() ), &width, &height, &components, STBI_rgb_alpha );
                     if ( texels == nullptr )
@@ -1699,6 +1709,20 @@ bool ImageData::loadFromFile(PlatformContext& context, const bool srgb, const U1
     return !bytes.empty() && decodeSource( bytes, options, srgb, FlipRows( options ), refWidth, refHeight );
 }
 
+bool ImageData::loadDataMap( PlatformContext& context, const ResourcePath& path, const std::string_view name )
+{
+    ImportOptions options{};
+    options._alphaChannelTransparency = false;
+    options._outputFormat             = ImageOutputFormat::UNCOMPRESSED;
+    return loadFromFile( context,   //context
+                         false,     //srgb
+                         0u,        //refWidth
+                         0u,        //refHeight
+                         path,      //path
+                         name,      //name
+                         options ); //options
+}
+
 bool ImageData::decodeSource( const std::span<const U8> source, const ImportOptions& options, const bool srgb, const bool flipRows, const U16 refWidth, const U16 refHeight )
 {
     const string fullPath = (_path / _name).string();
@@ -1723,7 +1747,7 @@ bool ImageData::decodeSource( const std::span<const U8> source, const ImportOpti
         _sourceDataType = SourceDataType::SHORT;
     }
 
-    stbi_set_flip_vertically_on_load_thread(flipRows ? 1 : 0); //< If TRUE: flip the image vertically, so the first pixel in the output array is the bottom left
+    const ScopedRowFlip rowFlip( flipRows );
 
     _hasDummyAlphaChannel = false;
     bool expandGreyAlpha = false;
@@ -2350,7 +2374,9 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
                 CompressionSettings settings{};
                 settings._format = BlockFormat::BC7;
                 settings._srgb = srgb;
+                settings._alphaIsOpacity = alphaIsOpacity;
                 settings._generateMips = false;
+                // This result is not cached, so every load pays for it
                 settings._fast = true;
                 vector<vector<Byte>> encoded;
                 if ( !CompressMipChain( decoded, width, height, settings, encoded ) ||
@@ -2617,8 +2643,6 @@ bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8
     }
 
     I32 width = 0, height = 0, components = 0;
-    // The flip flag is per thread and other loaders leave it set
-    stbi_set_flip_vertically_on_load_thread( 0 );
     stbi_uc* pixels = stbi_load_from_memory( reinterpret_cast<const stbi_uc*>(content.data()), to_I32( content.size() ), &width, &height, &components, STBI_rgb_alpha );
     if ( pixels == nullptr )
     {

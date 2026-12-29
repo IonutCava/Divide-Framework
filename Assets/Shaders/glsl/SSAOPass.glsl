@@ -48,7 +48,22 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texFullDepthMap;
 #define SSAO_MIN_RADIUS_PX 1.f
 #define SSAO_FULL_RADIUS_PX 3.f
 
+// View-attached nodes, such as a first-person weapon, have parts of a few centimetres where the scene radius spans a room.
+// Their kernel is a share of the distance to the eye, so it does not depend on how far the node is shrunk towards the eye.
+#define SSAO_VIEW_ATTACHED_RADIUS 0.08f
+#define SSAO_VIEW_ATTACHED_BIAS 0.004f
+
 layout(location = 0) out float _ssaoOut;
+
+// Attached nodes and the world never occlude each other: they only share the screen, not a space.
+float SceneSampleZ(in float depth, in bool viewAttached)
+{
+    if (IsViewAttached(depth, projectionMatrix) != viewAttached)
+    {
+        return -_zPlanes.y;
+    }
+    return viewAttached ? -VIEW_ATTACHED_DISTANCE(depth) : ViewSpaceZ(depth, invProjectionMatrix);
+}
 
 //ref1: https://github.com/McNopper/OpenGL/blob/master/Example28/shader/ssao.frag.glsl
 //ref2: https://github.com/itoral/vkdf/blob/9622f6a9e6602e06c5a42507202ad5a7daf917a4/data/spirv/ssao.deferred.frag.input
@@ -80,14 +95,21 @@ void main(void) {
 #endif
     const float sceneRange = _zPlanes.y - _zPlanes.x;
     const float linDepth01 = ToLinearDepth( sceneDepth, _zPlanes ) / sceneRange;
-    const vec3 fragPos = ViewSpacePos(sceneUV, sceneDepth, invProjectionMatrix);
+    const bool viewAttached = IsViewAttached(sceneDepth, projectionMatrix);
+    vec3 fragPos = ViewSpacePos(sceneUV, sceneDepth, invProjectionMatrix);
+    if (viewAttached)
+    {
+        fragPos *= VIEW_ATTACHED_DISTANCE(sceneDepth) / -fragPos.z;
+    }
+    const float radius = viewAttached ? -fragPos.z * SSAO_VIEW_ATTACHED_RADIUS : SSAO_RADIUS;
     const float clipW = (projectionMatrix * vec4(fragPos, 1.f)).w;
-    const float radiusPx = SSAO_RADIUS * abs(projectionMatrix[1][1]) * 0.5f * screenHeight / max(clipW, 1e-5f);
+    const float radiusPx = radius * abs(projectionMatrix[1][1]) * 0.5f * screenHeight / max(clipW, 1e-5f);
     const float radiusWeight = smoothstep(SSAO_MIN_RADIUS_PX, SSAO_FULL_RADIUS_PX, radiusPx);
     if ( linDepth01 <= maxRange && radiusWeight > 0.f )
     {
         const float depthStep = uintBitsToFloat(floatBitsToUint(sceneDepth) + SSAO_DEPTH_ULP_MARGIN);
-        const float bias = SSAO_BIAS + abs(ViewSpaceZ(depthStep, invProjectionMatrix) - ViewSpaceZ(sceneDepth, invProjectionMatrix));
+        const float bias = viewAttached ? -fragPos.z * SSAO_VIEW_ATTACHED_BIAS
+                                        : SSAO_BIAS + abs(ViewSpaceZ(depthStep, invProjectionMatrix) - ViewSpaceZ(sceneDepth, invProjectionMatrix));
 
         // Normal gathering.
         const vec3 normalView = normalize(unpackNormal(encodedNormal));
@@ -109,7 +131,7 @@ void main(void) {
             // Reorient sample vector in view space
             const vec3 sampleVector = kernelMatrix * sampleKernel[i].xyz;
             // Calculate sample point
-            const vec3 samplePos = fragPos + (sampleVector * SSAO_RADIUS);
+            const vec3 samplePos = fragPos + (sampleVector * radius);
             // Project point and calculate NDC.
             // Convert sample XY to texture coordinate space and sample from the
             // depth map to obtain the scene depth at that XY coordinate
@@ -118,15 +140,15 @@ void main(void) {
 
 #if defined(COMPUTE_HALF_RES)
             const ivec2 samplePixel = clamp(ivec2(SSAO_HALF_SAMPLE_POSITION(samplePointUv, vec2(fullSize))), ivec2(0), halfSize - 1);
-            const float sampleDepth = ViewSpaceZ(texelFetch(texDepthMap, samplePixel, 0).r, invProjectionMatrix);
+            const float sampleDepth = SceneSampleZ(texelFetch(texDepthMap, samplePixel, 0).r, viewAttached);
 #else
-            const float sampleDepth = ViewSpaceZ(texture(texDepthMap, samplePointUv).r, invProjectionMatrix);
+            const float sampleDepth = SceneSampleZ(texture(texDepthMap, samplePointUv).r, viewAttached);
 #endif
 
             // If the depth for that XY position in the scene is larger than
             // the sample's, then the sample is occluded by scene's geometry and
             // contributes to the occlussion factor.
-            const float rangeCheck = smoothstep(0.f, 1.f, SSAO_RADIUS / abs(fragPos.z - sampleDepth));
+            const float rangeCheck = smoothstep(0.f, 1.f, radius / abs(fragPos.z - sampleDepth));
             occlusion += (sampleDepth >= samplePos.z + bias ? 1.f : 0.f) * rangeCheck;
         }
         // We output ambient intensity in the range [0,1]
@@ -227,7 +249,7 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texSSAO;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texNormal;
 
-#define invProjectionMatrix PushData0
+#define projectionMatrix PushData0
 
 uniform vec2 _zPlanes;
 uniform vec2 texelSize;
@@ -249,8 +271,13 @@ float TestZ(in float depth) {
     return ToLinearDepth( depth, _zPlanes );
 }
 
-float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, in vec3 center_n, inout float w_total) {
-    const float d = TestZ(texture(texDepthMap, uv).r);
+float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, in bool center_attached, in vec3 center_n, inout float w_total) {
+    const float depth = texture(texDepthMap, uv).r;
+    if (IsViewAttached(depth, projectionMatrix) != center_attached) {
+        return 0.f;
+    }
+
+    const float d = TestZ(depth);
     const float c = texture(texSSAO, uv).r;
     const vec3  n = normalize(unpackNormal(texture(texNormal, uv).rg));
 
@@ -271,7 +298,9 @@ float BlurFunction(in vec2 uv, in int r, in float center_c, in float center_d, i
 
 void main() {
     const float center_c = texture(texSSAO, VAR._texCoord).r;
-    const float center_d = TestZ(texture(texDepthMap, VAR._texCoord).r);
+    const float center_depth = texture(texDepthMap, VAR._texCoord).r;
+    const float center_d = TestZ(center_depth);
+    const bool  center_attached = IsViewAttached(center_depth, projectionMatrix);
     const vec3  center_n = normalize(unpackNormal(texture(texNormal, VAR._texCoord).rg));
 
     float c_total = center_c;
@@ -285,12 +314,12 @@ void main() {
     
     for (int r = 1; r <= blurKernelSize; ++r)   {
         const vec2 uv = VAR._texCoord + uvOffset * r;
-        c_total += BlurFunction(uv, r, center_c, center_d, center_n, w_total);
+        c_total += BlurFunction(uv, r, center_c, center_d, center_attached, center_n, w_total);
     }
 
     for (int r = 1; r <= blurKernelSize; ++r)   {
         const vec2 uv = VAR._texCoord - uvOffset * r;
-        c_total += BlurFunction(uv, r, center_c, center_d, center_n, w_total);
+        c_total += BlurFunction(uv, r, center_c, center_d, center_attached, center_n, w_total);
     }
 
     _colourOut = c_total / w_total;
@@ -377,6 +406,8 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_1) uniform sampler2D texDepthMap;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_2) uniform sampler2D texSSAONormalsDepth;
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_3) uniform sampler2D texSSAONearest;
 
+#define projectionMatrix PushData0
+
 layout(location = 0) out float _ssaoOut;
 
 void main()
@@ -404,15 +435,19 @@ void main()
     }
 
     const float d0 = texture(texDepthMap, VAR._texCoord).r;
-    int best_depth_idx = 0;
-    float min_dist = abs(d0 - d[0]);
-    for (int i = 1; i < 4; ++i)
+    const bool viewAttached = IsViewAttached(d0, projectionMatrix);
+    bool sameSpace = true;
+    float nearestAO = 1.f; // Unoccluded when no sample lies in the pixel's space
+    float min_dist = 1.f;
+    for (int i = 0; i < 4; ++i)
     {
+        const bool matches = IsViewAttached(d[i], projectionMatrix) == viewAttached;
         const float dist = abs(d0 - d[i]);
-        if (min_dist > dist)
+        sameSpace = sameSpace && matches;
+        if (matches && min_dist > dist)
         {
             min_dist = dist;
-            best_depth_idx = i;
+            nearestAO = ao[i];
         }
     }
 
@@ -421,7 +456,7 @@ void main()
     float dot03 = dot(n[0], n[3]);
 
     float min_dot = min(dot01, min(dot02, dot03));
-    float s = step(0.997f, min_dot);
+    float s = sameSpace ? step(0.997f, min_dot) : 0.f;
 
-    _ssaoOut = mix(ao[best_depth_idx], texture(texSSAOLinear, halfUV).r, s);
+    _ssaoOut = mix(nearestAO, texture(texSSAOLinear, halfUV).r, s);
 }
