@@ -378,7 +378,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
-    void GUI::preDraw( [[maybe_unused]] GFXDevice& context, [[maybe_unused]] const Rect<I32>& viewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    void GUI::preDraw( GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         if ( !_init || !_activeScene )
         {
@@ -403,7 +403,7 @@ namespace Divide
         GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
     }
 
-    void GUI::draw( GFXDevice& context, const Rect<I32>& viewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
+    void GUI::draw( const Rect<I32>& viewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
     {
         thread_local TextElementBatch textBatch;
 
@@ -470,12 +470,25 @@ namespace Divide
             drawText( textBatch, viewport, bufferInOut, memCmdInOut );
         }
 
-        if ( _ceguiRenderer != nullptr )
+        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+    }
+
+    void GUI::drawWindowOverlay( GFXDevice& context, const Rect<I32>& windowViewport, GFX::CommandBuffer& bufferInOut )
+    {
+        if ( !_init || !_activeScene || _ceguiRenderer == nullptr )
         {
-            context.drawTextureInViewport( Get(_renderTextureTarget->getAttachmentTex())->getView(), _renderTextureTarget->getSampler(), viewport, false, false, true, bufferInOut);
+            return;
         }
 
-        GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
+        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        context.drawTextureInViewport( Get( _renderTextureTarget->getAttachmentTex() )->getView(), //texture
+                                       _renderTextureTarget->getSampler(),                         //sampler
+                                       windowViewport,                                             //viewport
+                                       false,                                                      //convertToSrgb
+                                       false,                                                      //drawToDepthOnly
+                                       true,                                                       //drawBlend
+                                       bufferInOut );                                              //bufferInOut
     }
 
     void GUI::update( const U64 deltaTimeUS )
@@ -493,6 +506,8 @@ namespace Divide
             auto& ceguiSystem = CEGUI::System::getSingleton();
             ceguiSystem.injectTimePulse( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
             ceguiSystem.getDefaultGUIContext().injectTimePulse( Time::MicrosecondsToSeconds<F32>( deltaTimeUS ) );
+
+            parent().platformContext().app().windowManager().requestTextInput( InputConsumerType::GUI, _ceguiInput.isEditBoxFocused() );
         }
 
         if ( _console )
@@ -844,6 +859,8 @@ namespace Divide
 
             if ( _ceguiRenderer != nullptr )
             {
+                parent().platformContext().app().windowManager().requestTextInput( InputConsumerType::GUI, false );
+
                 try
                 {
                     CEGUI::System::destroy();
@@ -854,6 +871,7 @@ namespace Divide
                 }
                 CEGUI::CEGUIRenderer::destroy( *_ceguiRenderer );
                 _ceguiRenderer = nullptr;
+                _ceguiResolution = {};
             }
 
             DestroyResource(_textRenderShader);
@@ -879,9 +897,20 @@ namespace Divide
             return;
         }
 
+        // As in GFXDevice::onResolutionChange: a minimised window reports no size
+        const vec2<U16> resolution( params.width, params.height );
+        if ( resolution.width < 1u || resolution.height < 1u || resolution == _ceguiResolution )
+        {
+            return;
+        }
+
         if ( _ceguiRenderer != nullptr )
         {
+            _ceguiResolution = resolution;
+
             const CEGUI::Sizef windowSize( params.width, params.height );
+            // The GUI context draws into this target, not into the renderer's default one
+            _renderTextureTarget->declareRenderSize( windowSize );
             CEGUI::System::getSingleton().notifyDisplaySizeChanged( windowSize );
             if ( _rootSheet )
             {
@@ -900,6 +929,16 @@ namespace Divide
         {
             getCEGUIContext()->injectMousePosition( to_F32( x ), to_F32( y ) );
         }
+    }
+
+    bool GUI::isEditBoxFocused() const
+    {
+        return _ceguiInput.isEditBoxFocused();
+    }
+
+    void GUI::releaseEditBoxFocus()
+    {
+        _ceguiInput.releaseEditBoxFocus();
     }
 
     bool GUI::onKeyInternal( Input::KeyEvent& argInOut)
@@ -927,6 +966,11 @@ namespace Divide
         }
     }
 
+    bool GUI::onLockedOutKey( Input::KeyEvent& argInOut )
+    {
+        return _ceguiInput.onLockedOutKey( argInOut );
+    }
+
     bool GUI::onJoystickButtonInternal( Input::JoystickEvent& argInOut)
     {
         return _ceguiInput.onJoystickButton(argInOut);
@@ -952,9 +996,9 @@ namespace Divide
         return _ceguiInput.onJoystickRemap(argInOut);
     }
 
-    bool GUI::onTextInputInternal( [[maybe_unused]] Input::TextInputEvent& argInOut)
+    bool GUI::onTextInputInternal( Input::TextInputEvent& argInOut)
     {
-        return false;
+        return _ceguiInput.onTextInput(argInOut);
     }
 
     bool GUI::onTextEditInternal( [[maybe_unused]] Input::TextEditEvent& argInOut)

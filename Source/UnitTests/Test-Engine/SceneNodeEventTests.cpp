@@ -1,6 +1,21 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "ECS/Components/Headers/NavigationComponent.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
+#include "Environment/Sky/Headers/Sky.h"
+#include "Geometry/Material/Headers/Material.h"
+#include "Geometry/Shapes/Headers/Mesh.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneNodeEventQueue.h"
 #include "Graphs/Headers/SceneNodeRemovalQueue.h"
 #include "Graphs/Headers/SGNRelationshipCache.h"
@@ -9,11 +24,92 @@
 #include "Graphs/Headers/SceneGraphIntersection.h"
 #include "Graphs/Headers/SceneGraphCollisionBroadphase.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Managers/Headers/RenderPassManager.h"
+#include "Platform/Video/Headers/PlanarTargets.h"
+#include "Platform/Video/Headers/RenderPackage.h"
+#include "Platform/Video/Textures/Headers/Texture.h"
+#include "Rendering/Camera/Headers/Camera.h"
+#include "Scenes/Headers/Scene.h"
+#include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 
 #include <limits>
 
 namespace Divide
 {
+    namespace Attorney
+    {
+        class SceneGraphTestAccess
+        {
+          public:
+            /// Other frame listeners, such as the graphics device, need more than these tests set up
+            [[nodiscard]] static bool FrameEnded( Divide::SceneGraph& graph ) { return graph.frameEnded( FrameEvent{} ); }
+
+            /// Nodes whose events the next update delivers
+            [[nodiscard]] static vector<const SceneGraphNode*> NodesWithEvents( const Divide::SceneGraph& graph )
+            {
+                return { graph._nodeEventQueue.begin(), graph._nodeEventQueue.end() };
+            }
+
+            /// Collisions found for a spatial change of the node
+            [[nodiscard]] static size_t CollisionsAfterMove( Divide::SceneGraph& graph, const SceneGraphNode& node )
+            {
+                graph._intersectionsCache.resize( 0 );
+                graph.onNodeSpatialChange( node );
+                return std::exchange( graph._intersectionsCache, {} ).size();
+            }
+        };
+
+        class RenderingCompPlanarTestAccess
+        {
+          public:
+            static void SetPlanarTextures( RenderingComponent& comp, const Handle<Texture> reflection, const Handle<Texture> refraction )
+            {
+                comp._reflectionPlanar.first = reflection;
+                comp._refractionPlanar.first = refraction;
+            }
+            [[nodiscard]] static Handle<Texture> ReflectionTexture( const RenderingComponent& comp ) { return comp._reflectionPlanar.first; }
+            [[nodiscard]] static Handle<Texture> RefractionTexture( const RenderingComponent& comp ) { return comp._refractionPlanar.first; }
+            [[nodiscard]] static RenderPackage& DisplayPackage( RenderingComponent& comp )
+            {
+                return comp.getDrawPackage( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS } );
+            }
+        };
+
+        class SceneTestAccess
+        {
+          public:
+            static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
+            static void SetSun( Scene& scene, Sky& sky, DirectionalLightComponent& light )
+            {
+                scene._dayNightData._skyInstance = &sky;
+                scene._dayNightData._sunLight    = &light;
+                scene._dayNightData._resetTime   = false;
+            }
+            static void UpdateDayNight( Scene& scene ) { scene.updateDayNight( 0u ); }
+            static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
+            [[nodiscard]] static size_t WaterBodyCount( const Scene& scene ) { return scene._waterBodySlots.size(); }
+            [[nodiscard]] static ResourceDescriptor<Sky> MakeSkyDescriptor( const Scene& scene, const SceneGraphNode& parentNode, const Str<64>& nodeName )
+            {
+                return scene.makeSkyDescriptor( parentNode, nodeName );
+            }
+        };
+
+        class MeshTestAccess
+        {
+          public:
+            /// A loaded model with one part and no geometry
+            static void SetPart( Divide::Mesh& mesh, const Handle<SubMesh> part )
+            {
+                mesh.addSubMesh( part, 0u );
+                mesh.setNodeData( { ._meshIndices = { 0u } } );
+                mesh.setState( ResourceState::RES_LOADED );
+            }
+        };
+    }
+
     TEST_CASE( "Scene ray hits are filtered, deduplicated and ordered in place", "[scene_graph][raycast]" )
     {
         const auto resolveNode = [](const I64 guid)
@@ -306,6 +402,78 @@ namespace Divide
         {
             CHECK(count == 1u);
         }
+    }
+
+    TEST_CASE( "Scene node event queues ask for one drain however many events arrive", "[scene_graph]" )
+    {
+        SceneNodeEventQueue queue;
+        queue.push( MakeEvent( 0u ) );
+        CHECK( queue.requestDrain() );
+        queue.push( MakeEvent( 1u ) );
+        CHECK_FALSE( queue.requestDrain() );
+
+        // An event sent while the queue is draining waits for the next drain, so it has to ask for one.
+        U32 received = 0u;
+        U32 requests = 0u;
+        queue.drain( [&]( const ECS::CustomEvent& )
+        {
+            ++received;
+            queue.push( MakeEvent( 2u ) );
+            requests += queue.requestDrain() ? 1u : 0u;
+        } );
+        CHECK( received == 2u );
+        CHECK( requests == 1u );
+
+        queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+        CHECK( received == 4u );
+        CHECK( queue.requestDrain() );
+    }
+
+    TEST_CASE( "Scene node events are never left behind without a drain request", "[scene_graph][threading]" )
+    {
+        SceneNodeEventQueue queue;
+        constexpr U32 producerCount = 4u;
+        constexpr U32 eventsPerProducer = 5000u;
+        std::atomic_uint pendingDrains{ 0u };
+        std::atomic_uint maxPendingDrains{ 0u };
+        std::atomic_uint finished{ 0u };
+        std::array<std::thread, producerCount> producers;
+        for ( std::thread& producer : producers )
+        {
+            producer = std::thread( [&]
+            {
+                for ( U32 i = 0u; i < eventsPerProducer; ++i )
+                {
+                    queue.push( MakeEvent( i ) );
+                    if ( queue.requestDrain() )
+                    {
+                        const U32 pending = pendingDrains.fetch_add( 1u ) + 1u;
+                        U32 previousMax = maxPendingDrains.load();
+                        while ( previousMax < pending && !maxPendingDrains.compare_exchange_weak( previousMax, pending ) )
+                        {
+                        }
+                    }
+                }
+                finished.fetch_add( 1u );
+            } );
+        }
+
+        // Drains only when asked to, as the scene graph does.
+        U32 received = 0u;
+        while ( finished.load() != producerCount || pendingDrains.load() > 0u )
+        {
+            if ( pendingDrains.load() > 0u )
+            {
+                pendingDrains.fetch_sub( 1u );
+                queue.drain( [&]( const ECS::CustomEvent& ) { ++received; } );
+            }
+        }
+        for ( std::thread& producer : producers )
+        {
+            producer.join();
+        }
+        CHECK( received == producerCount * eventsPerProducer );
+        CHECK( maxPendingDrains.load() == 1u );
     }
 
     TEST_CASE( "Scene node events ignore empty drains and keep each producer's order", "[scene_graph][threading][render_smoke]" )
@@ -644,8 +812,8 @@ namespace Divide
         {
             CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == Spatial );
         }
-        for ( const Flags flag : { Flags::HOVERED, Flags::SELECTED, Flags::VISIBILITY_LOCKED, Flags::PARENT_POST_RENDERED,
-                                   Flags::SELECTION_LOCKED, Flags::IS_CONTAINER, Flags::VEGETATION_TREE } )
+        for ( const Flags flag : { Flags::HOVERED, Flags::SELECTED, Flags::VISIBILITY_LOCKED, Flags::SELECTION_LOCKED,
+                                   Flags::IS_CONTAINER, Flags::VEGETATION_TREE, Flags::SHADOW_AT_ANY_SIZE } )
         {
             CHECK( NotificationsForEvent( NotificationEvent( ECS::CustomEvent::Type::EntityFlagChanged, static_cast<U32>( flag ) ) ) == None );
         }
@@ -688,6 +856,7 @@ namespace Divide
             bool _hasRigidBody = false;
             bool _collisionsEnabled = true;
             bool _isStatic = false;
+            bool _hasListener = true;
 
             BroadphaseTestBounds( const I64 guid, const float3& minPt, const float3& maxPt,
                                   const bool hasRigidBody = true, const bool collisionsEnabled = true, const bool isStatic = false )
@@ -708,12 +877,24 @@ namespace Divide
         {
             if ( node._hasRigidBody && node._collisionsEnabled )
             {
-                broadphase.registerOrUpdate( node._guid, &node, node._isStatic );
+                broadphase.registerOrUpdate( node._guid, &node, node._isStatic, node._hasListener );
             }
             else
             {
                 broadphase.unregister( node._guid );
             }
+        }
+
+        using BroadphaseHits = fixed_vector<BroadphaseTestBounds*, 16u, true>;
+
+        [[nodiscard]] U32 QueryBroadphase( const SceneGraphCollisionBroadphase<BroadphaseTestBounds>& broadphase, const BroadphaseTestBounds& node, BroadphaseHits& hitsOut )
+        {
+            return broadphase.query( node._guid,               //queryGuid
+                                     node.getBoundingSphere(), //querySphere
+                                     node.getBoundingBox(),    //queryBox
+                                     node._isStatic,           //queryIsStatic
+                                     node._hasListener,        //queryHasListener
+                                     hitsOut );                //hitsOut
         }
     }
 
@@ -733,8 +914,8 @@ namespace Divide
         SyncBroadphaseNode( broadphase, staticOverlapping );
         SyncBroadphaseNode( broadphase, staticOther );
 
-        fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
-        const U32 visitedDynamic = broadphase.query( dynamicA._guid, dynamicA.getBoundingSphere(), dynamicA.getBoundingBox(), false, hits );
+        BroadphaseHits hits;
+        const U32 visitedDynamic = QueryBroadphase( broadphase, dynamicA, hits );
         CHECK( visitedDynamic == 4u );
         REQUIRE( hits.size() == 2u );
         CHECK( std::find( hits.begin(), hits.end(), &dynamicOverlapping ) != hits.end() );
@@ -744,7 +925,7 @@ namespace Divide
 
         // Static query skips static candidates (staticOther) and only visits dynamic candidates.
         hits.clear();
-        const U32 visitedStatic = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        const U32 visitedStatic = QueryBroadphase( broadphase, staticOverlapping, hits );
         CHECK( visitedStatic == 3u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &dynamicA );
@@ -753,7 +934,7 @@ namespace Divide
         staticOther._isStatic = false;
         broadphase.updateStaticState( staticOther._guid, false );
         hits.clear();
-        const U32 visitedAfterUsageChange = broadphase.query( staticOverlapping._guid, staticOverlapping.getBoundingSphere(), staticOverlapping.getBoundingBox(), true, hits );
+        const U32 visitedAfterUsageChange = QueryBroadphase( broadphase, staticOverlapping, hits );
         CHECK( visitedAfterUsageChange == 4u );
         REQUIRE( hits.size() == 2u );
         CHECK( std::find( hits.begin(), hits.end(), &staticOther ) != hits.end() );
@@ -786,8 +967,8 @@ namespace Divide
         SyncBroadphaseNode( broadphase, bodyC );
         CHECK( broadphase.size() == 3u );
 
-        fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        BroadphaseHits hits;
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 2u );
         CHECK( hits.size() == 2u );
 
         // Disable collisions on bodyB (middle entry: exercises swap-and-pop index maintenance).
@@ -798,7 +979,7 @@ namespace Divide
         CHECK( broadphase.contains( bodyC._guid ) );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 1u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &bodyC );
 
@@ -808,7 +989,7 @@ namespace Divide
         CHECK( broadphase.size() == 3u );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 2u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 2u );
         CHECK( hits.size() == 2u );
 
         // Remove bodyC (destruction / RigidBodyComponent removal).
@@ -817,15 +998,76 @@ namespace Divide
         CHECK_FALSE( broadphase.contains( bodyC._guid ) );
 
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 1u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 1u );
         REQUIRE( hits.size() == 1u );
         CHECK( hits[0] == &bodyB );
 
         broadphase.clear();
         CHECK( broadphase.size() == 0u );
         hits.clear();
-        CHECK( broadphase.query( bodyA._guid, bodyA.getBoundingSphere(), bodyA.getBoundingBox(), false, hits ) == 0u );
+        CHECK( QueryBroadphase( broadphase, bodyA, hits ) == 0u );
         CHECK( hits.empty() );
+    }
+
+    TEST_CASE( "Collision broadphase only reports pairs in which one side has a listener", "[scene_graph][collision]" )
+    {
+        SceneGraphCollisionBroadphase<BroadphaseTestBounds> broadphase;
+
+        BroadphaseTestBounds bodyA{ 1, float3{ 0.f, 0.f, 0.f }, float3{ 2.f, 2.f, 2.f } };
+        BroadphaseTestBounds bodyB{ 2, float3{ 1.f, 0.f, 0.f }, float3{ 3.f, 2.f, 2.f } };
+        BroadphaseTestBounds bodyC{ 3, float3{ 1.5f, 0.f, 0.f }, float3{ 3.5f, 2.f, 2.f } };
+        for ( BroadphaseTestBounds* body : { &bodyA, &bodyB, &bodyC } )
+        {
+            body->_hasListener = false;
+            SyncBroadphaseNode( broadphase, *body );
+        }
+
+        BroadphaseHits hits;
+        const auto queryHits = [&broadphase, &hits]( const BroadphaseTestBounds& body )
+        {
+            hits.clear();
+            const U32 visited = QueryBroadphase( broadphase, body, hits );
+            DIVIDE_UNUSED( visited );
+            return hits.size();
+        };
+
+        CHECK_FALSE( broadphase.hasListeners() );
+        CHECK( queryHits( bodyA ) == 0u );
+
+        // A listener that starts after registration hears about its own moves and about others moving into it.
+        bodyB._hasListener = true;
+        broadphase.updateListener( bodyB._guid, true );
+        CHECK( broadphase.hasListeners() );
+        CHECK( queryHits( bodyB ) == 2u );
+        REQUIRE( queryHits( bodyA ) == 1u );
+        CHECK( hits[0] == &bodyB );
+
+        // Registering again or repeating the state must not count the same listener twice.
+        SyncBroadphaseNode( broadphase, bodyB );
+        broadphase.updateListener( bodyB._guid, true );
+        bodyB._hasListener = false;
+        broadphase.updateListener( bodyB._guid, false );
+        CHECK_FALSE( broadphase.hasListeners() );
+        CHECK( queryHits( bodyA ) == 0u );
+
+        // Removing a listener keeps the others, including the entry that is moved into its place.
+        bodyA._hasListener = true;
+        bodyC._hasListener = true;
+        SyncBroadphaseNode( broadphase, bodyA );
+        SyncBroadphaseNode( broadphase, bodyC );
+        broadphase.unregister( bodyA._guid );
+        CHECK( broadphase.hasListeners() );
+        REQUIRE( queryHits( bodyB ) == 1u );
+        CHECK( hits[0] == &bodyC );
+
+        broadphase.unregister( bodyC._guid );
+        CHECK_FALSE( broadphase.hasListeners() );
+
+        bodyB._hasListener = true;
+        SyncBroadphaseNode( broadphase, bodyB );
+        CHECK( broadphase.hasListeners() );
+        broadphase.clear();
+        CHECK_FALSE( broadphase.hasListeners() );
     }
 
     TEST_CASE( "Collision broadphase supports concurrent read queries across worker threads", "[scene_graph][collision][threading]" )
@@ -847,12 +1089,12 @@ namespace Divide
         {
             workers[t] = std::thread( [&, t]
             {
-                fixed_vector<BroadphaseTestBounds*, 16u, true> hits;
+                BroadphaseHits hits;
                 for ( U32 iter = 0u; iter < 200u; ++iter )
                 {
                     const BroadphaseTestBounds& body = bodies[(t + iter) % bodyCount];
                     hits.clear();
-                    const U32 visited = broadphase.query( body._guid, body.getBoundingSphere(), body.getBoundingBox(), false, hits );
+                    const U32 visited = QueryBroadphase( broadphase, body, hits );
                     if ( visited != to_U32( bodyCount - 1u ) || hits.empty() )
                     {
                         mismatch.store( true, std::memory_order_relaxed );
@@ -907,5 +1149,653 @@ namespace Divide
             CHECK( light1.fileName() != light2.fileName() );
             CHECK( light1.fileName().starts_with( "Arm_Torch_" ) );
         }
+    }
+
+    namespace
+    {
+        /// Records which nodes the graph reports as destroyed
+        class DestroyRecordingScene final : public Scene
+        {
+          public:
+            DestroyRecordingScene( PlatformContext& context, Project& project )
+                : Scene( context, project, SceneEntry{ ._name = "DestroyRecordingScene" } )
+            {
+                // The graph only handles frame events for a loaded scene
+                setState( ResourceState::RES_LOADED );
+            }
+
+            vector<string> _destroyed;
+            vector<string> _destroyedWithoutComponents;
+
+          private:
+            void onNodeDestroyInternal( SceneGraphNode& node ) override
+            {
+                _destroyed.emplace_back( node.name().c_str() );
+                // Unlike transforms and bounds, the node keeps no pointer of its own to this component
+                if ( node.get<NavigationComponent>() == nullptr )
+                {
+                    _destroyedWithoutComponents.emplace_back( node.name().c_str() );
+                }
+                // Game code can still change the node here
+                node.SendEvent( ECS::CustomEvent{ ._type = ECS::CustomEvent::Type::EntityFlagChanged } );
+            }
+        };
+    }
+
+    namespace
+    {
+        /// Runs body( context, projectManager ) with everything a scene without content needs
+        template <typename Body>
+        void WithEngine( Body&& body )
+        {
+            platformInitRunListener::PlatformInit();
+            const platformInitRunListener::LocalizationScope localization{};
+            Application app;
+            Kernel kernel{ EngineCommandLine{}, app };
+            PlatformContext& context = kernel.platformContext();
+            SCOPE_EXIT
+            {
+                Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+                context.terminate();
+            };
+            context.config().rendering.decals.enabled = false;
+
+            TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+            REQUIRE( loader.init( 1u ) );
+            SCOPE_EXIT
+            {
+                loader.shutdown();
+            };
+            ResourceCache::Init( RenderAPI::None, context );
+            SCOPE_EXIT
+            {
+                ResourceCache::Stop();
+            };
+
+            std::atomic_uint loadTasks{ 0u };
+            Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+            WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+                ResourceCache::OnFrameStart();
+            };
+
+            body( context, *kernel.projectManager() );
+        }
+
+        class TestWater final : public SceneNode
+        {
+          public:
+            explicit TestWater( const ResourceDescriptorBase& descriptor )
+                : SceneNode( descriptor, SceneNodeType::TYPE_WATER, to_base( ComponentType::TRANSFORM ) )
+            {
+                setState( ResourceState::RES_LOADED );
+            }
+
+            [[nodiscard]] U8 dirtyFlushMask() const noexcept override { return to_base( DirtyFlushType::REBUILD_WATER_BODIES ); }
+            [[nodiscard]] bool extractWaterBodyData( const SceneGraphNode*, WaterBodyData& ) const override { return true; }
+        };
+    }
+
+    TEST_CASE( "A scene hears of each destroyed node once, while the node still has its components", "[scene_graph][ecs]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "SceneNodeEventTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                if ( graph.getRoot() != nullptr )
+                {
+                    graph.unload();
+                }
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::NAVIGATION );
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* unit = addNode( *graph.getRoot(), "Unit" );
+            const SceneGraphNode* weapon = addNode( *unit, "Weapon" );
+            const SceneGraphNode* bystander = addNode( *graph.getRoot(), "Bystander" );
+            const I64 unitGUID   = unit->getGUID();
+            const I64 weaponGUID = weapon->getGUID();
+
+            Camera* follower = Camera::CreateCamera( "destroyed_target_test", Camera::Mode::ORBIT );
+            SCOPE_EXIT
+            {
+                DIVIDE_EXPECTED_CALL( Camera::DestroyCamera( follower ) );
+            };
+            const auto isFollowing = [follower]()
+            {
+                auto settled = follower->updateLookAt();
+                DIVIDE_UNUSED( settled );
+                Camera::Update( 16'667u );
+                return follower->updateLookAt();
+            };
+            follower->setTarget( unit->get<TransformComponent>() );
+            CHECK( isFollowing() );
+
+            REQUIRE( graph.removeNode( unit ) );
+            CHECK( scene._destroyed.empty() );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            CHECK_FALSE( isFollowing() );
+
+            CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon" } );
+            CHECK( scene._destroyedWithoutComponents.empty() );
+            CHECK( graph.findNodeByGUID( unitGUID ) == nullptr );
+            CHECK( graph.findNodeByGUID( weaponGUID ) == nullptr );
+
+            // The scene sent both nodes an event while they were being destroyed. Only pointers are compared, the nodes are gone.
+            const vector<const SceneGraphNode*> queued = Attorney::SceneGraphTestAccess::NodesWithEvents( graph );
+            CHECK( std::ranges::count( queued, unit ) == 0 );
+            CHECK( std::ranges::count( queued, weapon ) == 0 );
+            CHECK( std::ranges::count( queued, bystander ) == 1 );
+
+            // Unloading reports the nodes that are left, but not the root
+            graph.unload();
+            CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon", "Bystander" } );
+            CHECK( scene._destroyedWithoutComponents.empty() );
+        } );
+    }
+
+    TEST_CASE( "A simulation reset restores only the nodes the scene still owns", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using GraphAccess = Attorney::SceneGraphTestAccess;
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "SimulationResetTest" } };
+            TestWater water{ ResourceDescriptor<TransformNode>{ "Water" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addWater = [&graph, &water]( const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &water,
+                                              ._type    = SceneNodeType::TYPE_WATER,
+                                              ._deleter = [](){} };
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                return graph.getRoot()->addChildNode( descriptor );
+            };
+            const auto addBody = [&graph]( const char* name, const bool restoreOnReset )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name           = name;
+                descriptor._nodeHandle     = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RIGID_BODY );
+                descriptor._usageContext   = NodeUsageContext::NODE_DYNAMIC;
+                descriptor._restoreOnReset = restoreOnReset;
+                return graph.getRoot()->addChildNode( descriptor );
+            };
+            const auto removeAtFrameEnd = [&graph]( SceneGraphNode* node )
+            {
+                REQUIRE( graph.removeNode( node ) );
+                REQUIRE( GraphAccess::FrameEnded( graph ) );
+            };
+
+            SECTION( "Water that is back before the next update keeps its slot" )
+            {
+                SceneGraphNode* authored = addWater( "Authored" );
+                SceneAccess::FlushDirtyData( scene );
+                REQUIRE( SceneAccess::WaterBodyCount( scene ) == 1u );
+
+                scene.simulationBaseline().begin( 1u );
+                removeAtFrameEnd( authored );
+                graph.restoreSimulationNodes();
+                REQUIRE( graph.findNodeByGUID( authored->getGUID() ) == authored );
+                SceneAccess::FlushDirtyData( scene );
+                CHECK( SceneAccess::WaterBodyCount( scene ) == 1u );
+
+                removeAtFrameEnd( authored );
+                SceneAccess::FlushDirtyData( scene );
+                CHECK( SceneAccess::WaterBodyCount( scene ) == 0u );
+            }
+
+            SECTION( "Water spawned by gameplay leaves no slot behind" )
+            {
+                scene.simulationBaseline().begin( 1u );
+                REQUIRE( addWater( "Spawned" )->simulationSpawned() );
+                SceneAccess::FlushDirtyData( scene );
+                REQUIRE( SceneAccess::WaterBodyCount( scene ) == 1u );
+
+                graph.restoreSimulationNodes();
+                SceneAccess::RebuildWaterBodies( scene );
+                CHECK( SceneAccess::WaterBodyCount( scene ) == 0u );
+            }
+
+            SECTION( "A node that opted out stays removed" )
+            {
+                SceneGraphNode* authored = addBody( "Authored", true );
+                SceneGraphNode* tool     = addBody( "Tool", false );
+                const I64 toolGUID       = tool->getGUID();
+                scene.simulationBaseline().begin( 2u );
+                removeAtFrameEnd( authored );
+                removeAtFrameEnd( tool );
+
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNodeByGUID( authored->getGUID() ) == authored );
+                CHECK( graph.findNodeByGUID( toolGUID ) == nullptr );
+            }
+
+            SECTION( "A removed node starts no collision until it is back" )
+            {
+                SceneGraphNode* mover    = addBody( "Mover", true );
+                SceneGraphNode* obstacle = addBody( "Obstacle", true );
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+                obstacle->get<RigidBodyComponent>()->onCollisionCbk( []( const RigidBodyComponent& ) {} );
+                REQUIRE( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
+
+                scene.simulationBaseline().begin( 2u );
+                removeAtFrameEnd( mover );
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+
+                graph.restoreSimulationNodes();
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
+            }
+
+            SECTION( "A restored collision target uses its current callback" )
+            {
+                SceneGraphNode* mover    = addBody( "Mover", true );
+                SceneGraphNode* obstacle = addBody( "Obstacle", true );
+                RigidBodyComponent* body = obstacle->get<RigidBodyComponent>();
+                scene.simulationBaseline().begin( 2u );
+
+                removeAtFrameEnd( obstacle );
+                body->onCollisionCbk( []( const RigidBodyComponent& ) {} );
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+                graph.restoreSimulationNodes();
+                REQUIRE( GraphAccess::CollisionsAfterMove( graph, *mover ) == 1u );
+
+                removeAtFrameEnd( obstacle );
+                body->onCollisionCbk( {} );
+                graph.restoreSimulationNodes();
+                CHECK( GraphAccess::CollisionsAfterMove( graph, *mover ) == 0u );
+            }
+        } );
+    }
+
+    TEST_CASE( "The parts of a model follow it through a simulation reset", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ModelResetTest" } };
+            Handle<SubMesh> part = CreateResource( ResourceDescriptor<SubMesh>{ "Part" } );
+            Mesh model{ ResourceDescriptor<Mesh>{ "Model" } };
+            Attorney::MeshTestAccess::SetPart( model, part );
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+                DestroyResource( part );
+            };
+
+            const auto addModel = [&graph, &model]( const bool persistOnReset )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name           = "Model";
+                descriptor._nodeHandle     = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                               ._nodePtr = &model,
+                                               ._type    = SceneNodeType::TYPE_MESH,
+                                               ._deleter = [](){} };
+                descriptor._componentMask  = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                descriptor._persistOnReset = persistOnReset;
+                REQUIRE( graph.getRoot()->addChildNode( descriptor ) != nullptr );
+                REQUIRE( graph.findNode( "Model_0" ) != nullptr );
+            };
+
+            scene.simulationBaseline().begin( 1u );
+            SECTION( "Added in the editor while paused" )
+            {
+                addModel( true );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) != nullptr );
+                CHECK( graph.findNode( "Model_0" ) != nullptr );
+            }
+
+            SECTION( "Spawned by gameplay" )
+            {
+                addModel( false );
+                CHECK( graph.findNode( "Model_0" )->simulationSpawned() );
+                graph.restoreSimulationNodes();
+                CHECK( graph.findNode( "Model" ) == nullptr );
+                CHECK( graph.findNode( "Model_0" ) == nullptr );
+            }
+        } );
+    }
+
+    TEST_CASE( "Scenes that are loaded together each get their own sky", "[scene_graph][sky][scene_loading]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "SkyPerSceneTest" } };
+            DestroyRecordingScene leaving{ context, project };
+            DestroyRecordingScene next{ context, project };
+            leaving.sceneGraph()->load();
+            next.sceneGraph()->load();
+            SCOPE_EXIT
+            {
+                next.sceneGraph()->unload();
+                leaving.sceneGraph()->unload();
+            };
+            const SceneGraphNode& leavingRoot = *leaving.sceneGraph()->getRoot();
+            const SceneGraphNode& nextRoot    = *next.sceneGraph()->getRoot();
+
+            // The resource cache returns the same sky for equal descriptors
+            CHECK( SceneAccess::MakeSkyDescriptor( leaving, leavingRoot, "DefaultSky" ) != SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
+            CHECK( SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) == SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
+        } );
+    }
+
+    TEST_CASE( "The sky and its captured light follow a sun under a rotated parent", "[scene_graph][sky][lighting]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Attorney::ProjectManagerTestAccess::SetProject( manager, std::make_unique<Project>( manager, ProjectID{ ._name = "SunDirectionTest" } ) );
+            SCOPE_EXIT
+            {
+                Attorney::ProjectManagerTestAccess::SetProject( manager, nullptr );
+            };
+            Sky sky{ ResourceDescriptor<Sky>{ "SunDirectionSky" } };
+            DestroyRecordingScene scene{ context, *manager.activeProject() };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene );
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const U32 componentMask )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = componentMask;
+                descriptor._usageContext  = NodeUsageContext::NODE_DYNAMIC;
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* parent = addNode( *graph.getRoot(), "Parent", to_base( ComponentType::TRANSFORM ) );
+            SceneGraphNode* sun    = addNode( *parent, "Sun", to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT ) );
+            parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 90.f } );
+            sun->get<TransformComponent>()->setDirection( Normalized( float3{ 1.f, -1.f, 0.f } ) );
+
+            DirectionalLightComponent& light = *sun->get<DirectionalLightComponent>();
+            SceneAccess::SetSun( scene, sky, light );
+            const auto update = [&graph, &scene]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+                SceneAccess::UpdateDayNight( scene );
+            };
+            update();
+
+            constexpr F32 TOLERANCE = 1e-4f;
+            REQUIRE_FALSE( light.directionCache().compare( sun->get<TransformComponent>()->getLocalDirection(), TOLERANCE ) );
+            CHECK( scene.getSunDirection().compare( light.directionCache(), TOLERANCE ) );
+
+            // The clock stands still, only the parent turns
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            update();
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 180.f } );
+            update();
+            CHECK( scene.getSunDirection().compare( light.directionCache(), TOLERANCE ) );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+        } );
+    }
+
+    TEST_CASE( "The graph lists the nodes that draw a reflection or refraction view", "[scene_graph][simulation_reset]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ViewNodeTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = [&graph]( const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                return graph.getRoot()->addChildNode( descriptor );
+            };
+            const auto removeAtFrameEnd = [&graph]( SceneGraphNode* node )
+            {
+                REQUIRE( graph.removeNode( node ) );
+                REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            };
+            const auto listed = [&graph]()
+            {
+                vector<SceneGraphNode*> nodes;
+                graph.getNodesDrawingViews( nodes );
+                return nodes;
+            };
+            using Nodes = vector<SceneGraphNode*>;
+            const RenderCallback draw = []( RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) { return true; };
+
+            SceneGraphNode* mirror = addNode( "Mirror" );
+            SceneGraphNode* glass  = addNode( "Glass" );
+            CHECK( listed().empty() );
+
+            mirror->get<RenderingComponent>()->setReflectionCallback( draw );
+            mirror->get<RenderingComponent>()->setRefractionCallback( draw );
+            glass->get<RenderingComponent>()->setRefractionCallback( draw );
+            REQUIRE( listed() == Nodes{ mirror, glass } );
+
+            SECTION( "Until its last callback is cleared" )
+            {
+                mirror->get<RenderingComponent>()->setReflectionCallback( {} );
+                CHECK( listed() == Nodes{ mirror, glass } );
+                mirror->get<RenderingComponent>()->setRefractionCallback( {} );
+                CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "In the same order when a callback is replaced" )
+            {
+                mirror->get<RenderingComponent>()->setRefractionCallback( draw );
+                CHECK( listed() == Nodes{ mirror, glass } );
+            }
+
+            SECTION( "Until it is destroyed" )
+            {
+                removeAtFrameEnd( mirror );
+                CHECK( listed() == Nodes{ glass } );
+            }
+
+            SECTION( "Not while the simulation has it removed" )
+            {
+                scene.simulationBaseline().begin( 1u );
+                removeAtFrameEnd( mirror );
+                CHECK( listed() == Nodes{ glass } );
+
+                graph.restoreSimulationNodes();
+                CHECK( std::ranges::count( listed(), mirror ) == 1 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A material alone makes a node a mirror, for as long as it reflects", "[renderer][reflection][scene_graph]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Attorney::ProjectManagerTestAccess::SetProject( manager, std::make_unique<Project>( manager, ProjectID{ ._name = "MirrorTest" } ) );
+            SCOPE_EXIT
+            {
+                Attorney::ProjectManagerTestAccess::SetProject( manager, nullptr );
+            };
+            DestroyRecordingScene scene{ context, *manager.activeProject() };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene );
+
+            const Handle<TransformNode> pane = CreateResource( ResourceDescriptor<TransformNode>{ "Pane" } );
+            const Handle<Material> glossy = CreateResource( ResourceDescriptor<Material>{ "PaneMaterial" } );
+            Get( glossy )->setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+            Get( pane )->setMaterialTemplate( glossy );
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Pane";
+            descriptor._nodeHandle    = FromHandle( pane );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+            SceneGraphNode* node = graph.getRoot()->addChildNode( descriptor );
+
+            using Access = Attorney::RenderingCompPlanarTestAccess;
+            RenderingComponent& rendering = *node->get<RenderingComponent>();
+            Material::Properties& properties = Get( rendering.getMaterialInstance() )->properties();
+            properties.metallic( 1.f );
+            properties.roughness( 0.f );
+
+            const U32 others = RenderingComponent::GetPlanarTargetDemand()._reflectors;
+            const auto isMirror = [&graph, &scene, node, others]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                const bool counted = RenderingComponent::GetPlanarTargetDemand()._reflectors == others + 1u;
+                CHECK( counted == (std::ranges::count( listed, node ) == 1) );
+                return counted;
+            };
+
+            CHECK_FALSE( isMirror() );
+            properties.reflectorType( ReflectorType::PLANAR );
+            REQUIRE( isMirror() );
+
+            const Handle<Texture> texture{ ._generation = 1u, ._index = 1u }; // Only compared
+            Access::SetPlanarTextures( rendering, texture, INVALID_HANDLE<Texture> );
+
+            SECTION( "Until the surface is fully rough" )
+            {
+                properties.roughness( 1.f );
+                CHECK_FALSE( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == INVALID_HANDLE<Texture> );
+                properties.roughness( 0.f );
+                CHECK( isMirror() );
+            }
+
+            SECTION( "Until it reflects a cube instead" )
+            {
+                properties.reflectorType( ReflectorType::CUBE );
+                CHECK_FALSE( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == INVALID_HANDLE<Texture> );
+            }
+
+            SECTION( "Also after a callback of its own is cleared" )
+            {
+                rendering.setReflectionCallback( []( RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) { return true; } );
+                CHECK( isMirror() );
+                rendering.setReflectionCallback( {} );
+                CHECK( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == texture );
+            }
+        } );
+    }
+
+    TEST_CASE( "A surface that stops one planar view lets go of its slot and keeps the other", "[renderer][reflection]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "PlanarHandoverTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = [&graph]( const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                return graph.getRoot()->addChildNode( descriptor )->get<RenderingComponent>();
+            };
+            using Access = Attorney::RenderingCompPlanarTestAccess;
+            const RenderCallback draw = []( RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) { return true; };
+            constexpr U32 PREPARED = 7u;
+
+            RenderingComponent* first  = addNode( "First" );
+            RenderingComponent* second = addNode( "Second" );
+            first->setReflectionCallback( draw );
+            first->setRefractionCallback( draw );
+
+            const Handle<Texture> texture{ ._generation = 1u, ._index = 1u }; // Only compared
+            Access::SetPlanarTextures( *first, texture, texture );
+            Access::DisplayPackage( *first ).drawCmdOffset( PREPARED );
+            const PlanarTargetDemand before = RenderingComponent::GetPlanarTargetDemand();
+
+            SECTION( "Reflection" )
+            {
+                first->setReflectionCallback( {} );
+                second->setReflectionCallback( draw );
+                CHECK( Access::ReflectionTexture( *first ) == INVALID_HANDLE<Texture> );
+                CHECK( Access::RefractionTexture( *first ) == texture );
+            }
+
+            SECTION( "Refraction" )
+            {
+                first->setRefractionCallback( {} );
+                second->setRefractionCallback( draw );
+                CHECK( Access::ReflectionTexture( *first ) == texture );
+                CHECK( Access::RefractionTexture( *first ) == INVALID_HANDLE<Texture> );
+            }
+
+            // The same demand replaces no target, so only the surface itself can let go of the slot
+            const PlanarTargetDemand after = RenderingComponent::GetPlanarTargetDemand();
+            CHECK( after._reflectors == before._reflectors );
+            CHECK( after._refractors == before._refractors );
+            CHECK( Access::DisplayPackage( *first ).drawCmdOffset() == RenderPackage::INVALID_CMD_OFFSET );
+        } );
     }
 }

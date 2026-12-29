@@ -57,6 +57,13 @@ namespace Divide
         app.mainLoopPaused( false );
         Attorney::KernelTestAccess::AdvanceSplashClock( kernel, true );
         CHECK( kernel.timingData().gameCurrentTimeUS() == FIXED_UPDATE_RATE_US );
+
+        kernel.togglePause();
+        Attorney::KernelTestAccess::ApplyPause( kernel );
+        CHECK( kernel.timingData().freezeGameTime() );
+        kernel.togglePause();
+        Attorney::KernelTestAccess::ApplyPause( kernel );
+        CHECK_FALSE( kernel.timingData().freezeGameTime() );
     }
 
     TEST_CASE( "A reveal gate that was never armed holds nothing back", "[warmup][reveal]" )
@@ -238,5 +245,25 @@ namespace Divide
         CHECK_FALSE( gate.endFrame( true, false, 2u * CAP_US, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.endFrame( true, false, 2u * CAP_US, SETTLE_FRAMES, CAP_US ) );
         CHECK( gate.contentRevision() == 1u );
+    }
+
+    TEST_CASE( "Reopening a settled reveal gate keeps the original cap", "[warmup][reveal]" )
+    {
+        Warmup::RevealGate gate;
+        constexpr U64      START_US = 5u;
+        gate.arm( START_US );
+        CHECK_FALSE( QuietFrame( gate ) );
+        CHECK_FALSE( QuietFrame( gate ) );
+        CHECK( QuietFrame( gate ) );
+        CHECK_FALSE( gate.armed() );
+
+        gate.reopen();
+        CHECK( gate.armed() );
+        CHECK_FALSE( gate.waived() );
+        CHECK_FALSE( gate.endFrame( true, false, START_US + CAP_US - 1u, SETTLE_FRAMES, CAP_US ) );
+        CHECK_FALSE( gate.endFrame( true, false, START_US + CAP_US, SETTLE_FRAMES, CAP_US ) );
+        CHECK( gate.waived() );
+        CHECK_FALSE( gate.armed() );
+        CHECK( gate.endFrame( true, false, START_US + CAP_US + 1u, SETTLE_FRAMES, CAP_US ) );
     }
 } // namespace Divide
