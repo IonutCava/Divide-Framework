@@ -91,6 +91,7 @@ class AnimEvaluator
     explicit AnimEvaluator(const aiAnimation* pAnim, U32 idx) noexcept;
 
     void evaluate(D64 dt, Bone& skeleton);
+    void evaluateTicks(D64 ticks, Bone& skeleton);
 
     [[nodiscard]] FrameIndex frameIndexAt(D64 elapsedTimeS, bool forward) const noexcept;
 
@@ -114,10 +115,12 @@ class AnimEvaluator
     static void load(AnimEvaluator& evaluator, ByteBuffer& dataIn);
 
     PROPERTY_RW(D64, ticksPerSecond, 0.0);
+    PROPERTY_R(D64, bakedTicksPerSecond, 0.0); // ticksPerSecond when the frames were baked
     PROPERTY_R_IW(D64, duration, 0.0);
     PROPERTY_R_IW(string, name, "");
     PROPERTY_R(bool, hasScaling, false);
     PROPERTY_R(U32, frameCount, 0u);
+    PROPERTY_R(bool, lastFrameIsStart, false); // the last baked frame shows time zero
 
     [[nodiscard]] inline ShaderBuffer* boneBuffer() const { return _boneBuffer.get(); }
     [[nodiscard]] inline const vector<AnimationChannel>& channels() const noexcept { return _channels; }
@@ -136,11 +139,13 @@ namespace Attorney
 {
     class AnimEvaluatorSceneAnimator
     {
-        static void frameCount(AnimEvaluator& animation, const U32 frameCount)
+        static void frameCount(AnimEvaluator& animation, const U32 frameCount, const bool lastFrameIsStart)
         {
             DIVIDE_ASSERT(frameCount == animation._transformMatrices.size());
 
             animation._frameCount = frameCount;
+            animation._lastFrameIsStart = lastFrameIsStart;
+            animation._bakedTicksPerSecond = animation._ticksPerSecond;
         }
 
         friend class Divide::SceneAnimator;

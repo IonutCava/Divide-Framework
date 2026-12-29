@@ -36,6 +36,7 @@
 #include "PhysicsRayQueryScratch.h"
 #include "PhysicsSceneSettings.h"
 #include "Core/Headers/PlatformContextComponent.h"
+#include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 
 #include <concepts>
 
@@ -105,6 +106,23 @@ enum class PhysicsDragMode : U8
         std::max(std::abs(localHalfExtent.y * worldScale.y), minHalfExtent),
         std::max(std::abs(localHalfExtent.z * worldScale.z), minHalfExtent)
     };
+}
+
+/// Local bounds for a quad collider: the quad's bounds without their +Z depth margin. The margin is in local units,
+/// so on a large quad it would lift the collider's top well above the rendered surface.
+[[nodiscard]] inline BoundingBox QuadColliderBounds(BoundingBox localBounds, const F32 depthMargin) noexcept
+{
+    localBounds._max.z = std::max(localBounds._min.z, localBounds._max.z - depthMargin);
+    return localBounds;
+}
+
+/// Collider shape offset from the body origin: the local bounds centre scaled by the (possibly mirrored) world scale,
+/// so mirrored offsets stay mirrored. Returns false when the scaled offset is within minOffset on every axis. The test
+/// runs after scaling because a large scale turns a negligible local offset into a visible one.
+[[nodiscard]] inline bool ScaledShapeOffset(const float3& localCenter, const float3& worldScale, const F32 minOffset, float3& offsetOut) noexcept
+{
+    offsetOut = float3{ localCenter.x * worldScale.x, localCenter.y * worldScale.y, localCenter.z * worldScale.z };
+    return std::abs(offsetOut.x) > minOffset || std::abs(offsetOut.y) > minOffset || std::abs(offsetOut.z) > minOffset;
 }
 
 /// Pose comparison tolerance at a world position: 1 mm near the origin, growing with distance because a
@@ -201,7 +219,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     explicit PhysicsAPIWrapper( PlatformContext& context );
 
     [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
-    virtual void debugDraw(const float3&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&) {}
+    /// Draws every collider, or only those of the components that ask for it
+    virtual void debugDraw( const float3&, [[maybe_unused]] bool allColliders, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) {}
 
     /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
     [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
@@ -229,6 +248,12 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
     void noteBuoyantBodies(const U32 count) noexcept { _perfBuoyantBodies += count; }
     void noteSyncUS(const U64 syncUS) noexcept;
+    /// Simulation work done outside fixedUpdate, counted into the same step time
+    void noteStepUS(U64 stepUS) noexcept;
+    void noteCharacterContactOverflow() noexcept { ++_perfCharacterContactOverflow; }
+    void noteCharacterContactReject() noexcept { ++_perfCharacterContactReject; }
+    /// True from the start of a physics step until its results are written back. Read it on the game thread.
+    [[nodiscard]] bool isStepping() const noexcept { return _isStepping; }
 
    protected:
     friend class PXDevice;
@@ -239,7 +264,10 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual bool destroyPhysicsScene(const Scene& scene) = 0;
     /// Applies the active scene's settings to the shared world. Backends sanitize before use.
     virtual void applySceneSettings(const PhysicsSceneSettings& settings) = 0;
-   
+    virtual void resetSimulationState()
+    {
+    }
+
     virtual void frameStartedInternal( const U64 deltaTimeGameUS ) = 0;
     virtual void frameEndedInternal( const U64 deltaTimeGameUS ) = 0;
 
@@ -298,6 +326,11 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackReparentFail = 0u;
        /// Bodies that received a buoyancy impulse, summed over ticks
        U32 _perfBuoyantBodies = 0u;
+       /// Character states saved without contacts because they did not fit
+       U32 _perfCharacterContactOverflow = 0u;
+       /// Character states restored without their contacts because those were damaged or from another physics world
+       U32 _perfCharacterContactReject = 0u;
+       bool _isStepping = false;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAPIWrapper);
