@@ -14,6 +14,8 @@
 #define _SHADOW_INDEX _options.y
 // Stored as raw float bits so the geometric value survives the integer field without truncation.
 #define SpotConeSlantHeight(L) intBitsToFloat((L)._options.z)
+// Directional lights only
+#define IsShadedByClouds(L) ((L)._options.z != 0)
 
 struct Light
 {
@@ -28,7 +30,7 @@ struct Light
     vec4   _directionWV; 
     /// x = light type: 0 - directional, 1  - point, 2 - spot, 3 - none
     /// y = shadow index (-1 = no shadows)
-    /// z = spot cone slant height (float bits, see SpotConeSlantHeight)
+    /// z = spot cone slant height (float bits, see SpotConeSlantHeight), or 1 for the directional light the clouds shade
     /// Rectangular point lights store half extents in _colour.w and _directionWV.w,
     /// normal in _directionWV.xyz and right axis in _options.zw (half2 xy, float z).
     ivec4  _options;
@@ -82,6 +84,18 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_PASS, LIGHT_SCENE, std140) uniform dvd_LightS
     vec4 _light_padding1[2];
 };
 
+// Direction to the light that the clouds shade, or 0 if this view has none
+vec3 getCloudShadedLightDirectionWV()
+{
+    for ( uint lightIdx = 0u; lightIdx < DIRECTIONAL_LIGHT_COUNT; ++lightIdx )
+    {
+        if ( IsShadedByClouds( dvd_LightSource[lightIdx] ) )
+        {
+            return normalize( -dvd_LightSource[lightIdx]._directionWV.xyz );
+        }
+    }
+    return vec3( 0.f );
+}
 
 #if defined(FRAG_SHADER) || defined(COMPUTE_SHADER)
 
