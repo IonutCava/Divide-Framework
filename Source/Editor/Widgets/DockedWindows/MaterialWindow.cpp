@@ -1,0 +1,1211 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#include "Headers/MaterialWindow.h"
+
+#include "Headers/PropertyWindowEdits.h"
+#include "Headers/RenderStateUndo.h"
+
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/RenderingComponent.h"
+#include "Editor/Headers/Editor.h"
+#include "Editor/Headers/Utils.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Managers/Headers/ProjectManager.h"
+#include "Platform/File/Headers/FileManagement.h"
+#include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Textures/Headers/Texture.h"
+#include "Scenes/Headers/Scene.h"
+#include "Utility/Headers/ImageTools.h"
+
+namespace Divide
+{
+    namespace
+    {
+        constexpr const char* SHADING_MODE_NAMES[] = { "Flat", "Toon", "Metallic / roughness", "Specular / glossiness", "None" };
+        static_assert( std::size( SHADING_MODE_NAMES ) == to_base( ShadingMode::COUNT ) + 1u );
+
+        constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal map", "Parallax", "Parallax occlusion", "None" };
+        static_assert( std::size( BUMP_METHOD_NAMES ) == to_base( BumpMethod::COUNT ) + 1u );
+
+        constexpr const char* OPERATION_NAMES[] =
+        {
+            "Not used", "Multiply", "Add", "Subtract", "Divide", "Smooth add", "Signed add", "Decal", "Replace", "None"
+        };
+        static_assert( std::size( OPERATION_NAMES ) == to_base( TextureOperation::COUNT ) + 1u );
+
+        constexpr const char* IMAGE_NAMES[] =
+        {
+            "Albedo", "Opacity", "Normal", "Height", "Specular", "Metallic", "Roughness", "Occlusion", "Emissive", "Second albedo"
+        };
+        static_assert( std::size( IMAGE_NAMES ) == to_base( TextureSlot::COUNT ) );
+
+        constexpr const char* SETTING_NAMES[] =
+        {
+            "Shading", "Base colour", "Emissive", "Ambient", "Specular", "Glossiness",
+            "Specular strength", "Refraction index", "Specular tint", "Metallic", "Roughness", "Occlusion",
+            "Occlusion strength", "Normal scale", "Relief", "Parallax depth", "Transmission", "See-through",
+            "Drop clear texels", "Cut out", "Cutout edge", "Ignore albedo alpha", "Albedo alpha is opacity", "Double sided",
+            "Receives shadows", "Decal layers", "Steady highlights", "Reflection", "Refraction"
+        };
+        static_assert( std::size( SETTING_NAMES ) == to_base( MaterialSetting::COUNT ) );
+
+        /// COUNT if the settings are not those of an image
+        [[nodiscard]] TextureSlot ImageOf( const U64 settings )
+        {
+            const I32 index = std::countr_zero( settings ) - to_I32( to_base( MaterialSetting::COUNT ) );
+            return index < 0 ? TextureSlot::COUNT : static_cast<TextureSlot>( index );
+        }
+
+        [[nodiscard]] bool HasOperation( const Material& material, const TextureSlot slot )
+        {
+            const bool isCombined = slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR;
+            return isCombined && material.getTexture( slot ) != INVALID_HANDLE<Texture>;
+        }
+
+        [[nodiscard]] RenderingComponent* MaterialOwner( SceneGraphNode* node )
+        {
+            RenderingComponent* rendering = node == nullptr ? nullptr : node->get<RenderingComponent>();
+            return rendering != nullptr && rendering->getMaterialInstance() != INVALID_HANDLE<Material> ? rendering : nullptr;
+        }
+
+        /// False once the material is destroyed, when Get() can no longer be used
+        [[nodiscard]] bool IsLoaded( const Handle<Material> material )
+        {
+            return material != INVALID_HANDLE<Material> && ResourceCache::Inspect( material )._state != ResourceState::RES_UNKNOWN;
+        }
+
+        /// The node itself if it has a material, or else those below it, such as the parts of a model
+        void AppendMaterialOwners( SceneGraphNode& node, vector<I64>& nodeGUIDs )
+        {
+            if ( MaterialOwner( &node ) != nullptr )
+            {
+                nodeGUIDs.push_back( node.getGUID() );
+                return;
+            }
+
+            const SceneGraphNode::ChildContainer& children = node.getChildren();
+            SharedLock<SharedMutex> lock( children._lock );
+            for ( U32 i = 0u; i < children._count; ++i )
+            {
+                AppendMaterialOwners( *children._data[i], nodeGUIDs );
+            }
+        }
+
+        void Tooltip( const char* text )
+        {
+            if ( text != nullptr && ImGui::IsItemHovered( ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "%s", text );
+            }
+        }
+
+        template<typename Enum>
+        [[nodiscard]] bool EnumCombo( Enum& value, const auto& nameOf )
+        {
+            if ( !Util::BeginCombo( "##value", nameOf( value ) ) )
+            {
+                return false;
+            }
+
+            const Enum previous = value;
+            for ( U8 i = 0u; i < to_base( Enum::COUNT ); ++i )
+            {
+                const Enum entry = static_cast<Enum>( i );
+                const bool selected = entry == previous;
+                if ( ImGui::Selectable( nameOf( entry ), selected ) )
+                {
+                    value = entry;
+                }
+                if ( selected )
+                {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+            return value != previous;
+        }
+
+        [[nodiscard]] bool Toggle( bool& value )
+        {
+            return ImGui::Checkbox( "##value", &value );
+        }
+
+        [[nodiscard]] bool UnitSlider( F32& value )
+        {
+            return Util::SliderFloat( "##value", &value, 0.f, 1.f, "%.3f", ImGuiSliderFlags_AlwaysClamp );
+        }
+
+        [[nodiscard]] bool DragField( F32& value, const F32 speed, const F32 min, const F32 max, const ImGuiSliderFlags flags = ImGuiSliderFlags_AlwaysClamp )
+        {
+            return Util::DragScalar( "##value",                      //label
+                                     ImGuiDataType_Float,            //dataType
+                                     &value,                         //data
+                                     speed,                          //speed
+                                     &min,                           //min
+                                     &max,                           //max
+                                     "%.3f",                         //format
+                                     flags );                        //flags
+        }
+
+        /// A swatch that opens the colour picker, followed by the channels
+        [[nodiscard]] bool ColourField( F32* channels, const I32 count )
+        {
+            constexpr ImGuiColorEditFlags FLAGS = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_Float;
+            std::array<F32, 4> previous{};
+            std::copy_n( channels, count, previous.begin() );
+            bool changed = count == 4 ? ImGui::ColorEdit4( "##picker", channels, FLAGS | ImGuiColorEditFlags_AlphaPreviewHalf )
+                                      : ImGui::ColorEdit3( "##picker", channels, FLAGS );
+            ImGui::SameLine( 0.f, ImGui::GetStyle().ItemInnerSpacing.x );
+            ImGui::SetNextItemWidth( -FLT_MIN );
+            changed = Util::InputScalarN( "##channels", ImGuiDataType_Float, channels, count ) || changed;
+            for ( I32 i = 0; i < count; ++i )
+            {
+                channels[i] = std::isfinite( channels[i] ) ? std::max( channels[i], 0.f ) : previous[i]; // ImGui also reads "nan" and "inf"
+            }
+            return changed;
+        }
+
+        [[nodiscard]] bool IsColourPickerOpen()
+        {
+            ImGui::PushID( "##picker" );
+            const bool open = ImGui::IsPopupOpen( "picker" );
+            ImGui::PopID();
+            return open;
+        }
+
+        [[nodiscard]] F32 Strength( const FColour3& colour )
+        {
+            return std::max( { colour.r, colour.g, colour.b } );
+        }
+
+        [[nodiscard]] bool BeginFields( const char* id )
+        {
+            if ( !ImGui::BeginTable( id, 3, ImGuiTableFlags_None ) )
+            {
+                return false;
+            }
+
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const F32 fontSize = ImGui::GetFontSize();
+            const F32 labelWidth = std::min( fontSize * 10.f, ImGui::GetContentRegionAvail().x * 0.4f );
+            const F32 buttonsWidth = ImGui::CalcTextSize( ICON_FK_UNDO "A" ).x + style.FramePadding.x * 4.f + style.ItemInnerSpacing.x;
+            ImGui::TableSetupColumn( "##label", ImGuiTableColumnFlags_WidthFixed, labelWidth );
+            ImGui::TableSetupColumn( "##value", ImGuiTableColumnFlags_WidthStretch );
+            ImGui::TableSetupColumn( "##buttons", ImGuiTableColumnFlags_WidthFixed, buttonsWidth );
+            return true;
+        }
+
+        void DrawLabel( const char* label, const char* tooltip, const bool changed )
+        {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::AlignTextToFramePadding();
+            const F32 fontSize = ImGui::GetFontSize();
+            if ( changed )
+            {
+                const ImVec2 pos = ImGui::GetCursorScreenPos();
+                const ImVec2 centre{ pos.x + fontSize * 0.25f, pos.y + ImGui::GetFrameHeight() * 0.5f };
+                ImGui::GetWindowDrawList()->AddCircleFilled( centre, fontSize * 0.2f, ImGui::GetColorU32( Util::ThemeColours::Current()._accent ) );
+            }
+            ImGui::SetCursorPosX( ImGui::GetCursorPosX() + fontSize * 0.6f );
+            ImGui::TextUnformatted( label );
+            Tooltip( tooltip );
+            ImGui::TableNextColumn();
+        }
+
+        [[nodiscard]] const char* SurfaceKind( const Material& material )
+        {
+            const Material::Properties& properties = material.properties();
+            if ( properties.overrides().alphaTested() )
+            {
+                return "cutout";
+            }
+            return material.hasTransparency() ? "see-through" : "opaque";
+        }
+    }
+
+    MaterialWindow::MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor )
+        : DockedWindow( parent, descriptor )
+        , PlatformContextComponent( context )
+    {
+    }
+
+    const char* MaterialWindow::ShadingName( const Material& material ) noexcept
+    {
+        return material.hasOwnShaders() ? "Own shaders" : SHADING_MODE_NAMES[to_base( material.properties().shadingMode() )];
+    }
+
+    void MaterialWindow::onRemoveComponent( const EditorComponent& comp )
+    {
+        const I64 guid = comp.getGUID();
+        if ( guid == _ownerGUID )
+        {
+            _pendingEdit = {};
+            showMaterial( nullptr );
+        }
+        erase_if( _savedLooks, [guid]( const SavedLook& saved ) { return saved._ownerGUID == guid; } );
+    }
+
+    void MaterialWindow::editMaterial( const I64 nodeGUID )
+    {
+        updateTarget();
+        if ( std::ranges::find( _targets, nodeGUID ) == _targets.end() )
+        {
+            _targets.assign( { nodeGUID } );
+        }
+        _targetNode = nodeGUID;
+        ImGui::SetWindowFocus( descriptor().name.c_str() );
+    }
+
+    vector<MaterialWindow::SavedLook> MaterialWindow::looksToSave() const
+    {
+        vector<SavedLook> looks;
+        looks.reserve( _savedLooks.size() );
+        for ( const SavedLook& saved : _savedLooks )
+        {
+            if ( IsLoaded( saved._material ) && !Get( saved._material )->ignoreXMLData() )
+            {
+                SavedLook& look = looks.emplace_back( saved );
+                look._look = std::make_shared<const MaterialAppearance>( *Get( saved._material ) );
+            }
+        }
+        return looks;
+    }
+
+    void MaterialWindow::onSceneSaved( const vector<SavedLook>& looks )
+    {
+        for ( SavedLook& saved : _savedLooks )
+        {
+            const auto it = std::ranges::find( looks, saved._material, &SavedLook::_material );
+            if ( it != looks.end() )
+            {
+                saved._look = it->_look;
+            }
+        }
+    }
+
+    Scene& MaterialWindow::activeScene() const
+    {
+        return *context().kernel().projectManager()->activeProject()->getActiveScene();
+    }
+
+    RenderingComponent* MaterialWindow::materialOwner( const I64 nodeGUID ) const
+    {
+        return MaterialOwner( activeScene().sceneGraph()->findNodeByGUID( nodeGUID ) );
+    }
+
+    vector<RenderingComponent*> MaterialWindow::sharingOwners() const
+    {
+        vector<RenderingComponent*> owners;
+        const SceneGraph& sceneGraph = *activeScene().sceneGraph();
+        const Handle<Material> baseMaterial = Get( _material )->baseMaterial();
+        if ( baseMaterial == INVALID_HANDLE<Material> )
+        {
+            return owners;
+        }
+
+        for ( SceneGraphNode* node : sceneGraph.getNodesByType( sceneGraph.findNode( _targetNode )->getNode().type() ) )
+        {
+            RenderingComponent* owner = MaterialOwner( node );
+            if ( owner != nullptr && owner->getMaterialInstance() != _material && Get( owner->getMaterialInstance() )->baseMaterial() == baseMaterial )
+            {
+                owners.push_back( owner );
+            }
+        }
+        return owners;
+    }
+
+    void MaterialWindow::updateTarget()
+    {
+        const Selections& selections = activeScene().getCurrentSelection();
+        const std::span<const I64> selected{ selections._selections.data(), selections._selectionCount };
+        const bool selectionChanged = !std::ranges::equal( selected, _selection );
+        if ( selectionChanged )
+        {
+            _selection.assign( selected.data(), selected.data() + selected.size() );
+            _targetsOutdated = true;
+        }
+        const bool hasTarget = materialOwner( _targetNode ) != nullptr;
+        if ( _pinned && hasTarget )
+        {
+            return;
+        }
+
+        _pinned = false;
+        // The parts of a new model may still be loading
+        constexpr D64 SECONDS_PER_SEARCH = 0.5;
+        const bool searchAgain = !hasTarget && !_selection.empty() && ImGui::GetTime() - _lastSearch >= SECONDS_PER_SEARCH;
+        if ( _targetsOutdated || searchAgain )
+        {
+            _targetsOutdated = false;
+            _lastSearch = ImGui::GetTime();
+            _targets.clear();
+            for ( const I64 guid : _selection )
+            {
+                SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( guid );
+                if ( node != nullptr && node->parent() != nullptr )
+                {
+                    AppendMaterialOwners( *node, _targets );
+                }
+            }
+            if ( std::ranges::find( _targets, _targetNode ) == _targets.end() )
+            {
+                _targetNode = _targets.empty() ? I64{ -1 } : _targets.front();
+            }
+        }
+    }
+
+    void MaterialWindow::showMaterial( RenderingComponent* owner )
+    {
+        const Handle<Material> material = owner != nullptr ? owner->getMaterialInstance() : INVALID_HANDLE<Material>;
+        if ( material == _material )
+        {
+            return;
+        }
+
+        const I64 ownerGUID = owner != nullptr ? owner->editorComponent().getGUID() : I64{ -1 };
+        const bool replaced = ownerGUID == _ownerGUID; // Its undo entries are gone
+        if ( !replaced )
+        {
+            finishPendingEdit();
+        }
+        _pendingEdit = {};
+        _before.reset();
+        _saved.reset();
+        _material = material;
+        _ownerGUID = ownerGUID;
+        _previewedImage = TextureSlot::COUNT;
+        _scrollToImage = TextureSlot::COUNT;
+    }
+
+    void MaterialWindow::finishPendingEdit()
+    {
+        if ( _pendingEdit._field != 0u )
+        {
+            const PendingEdit edit = std::exchange( _pendingEdit, {} );
+            if ( IsLoaded( _material ) )
+            {
+                edit._registerUndo();
+            }
+        }
+    }
+
+    bool MaterialWindow::readyForHistory()
+    {
+        if ( _pendingEdit._held )
+        {
+            return false;
+        }
+        finishPendingEdit();
+        return true;
+    }
+
+    void MaterialWindow::backgroundUpdateInternal()
+    {
+        if ( !visible() )
+        {
+            finishPendingEdit();
+        }
+    }
+
+    MaterialWindow::Look MaterialWindow::savedLook( const RenderingComponent& owner )
+    {
+        const Handle<Material> material = owner.getMaterialInstance();
+        const I64 ownerGUID = owner.editorComponent().getGUID();
+        const auto it = std::ranges::find( _savedLooks, ownerGUID, &SavedLook::_ownerGUID );
+        SavedLook& saved = it != _savedLooks.end() ? *it : _savedLooks.emplace_back( SavedLook{ ._ownerGUID = ownerGUID } );
+        if ( saved._material != material )
+        {
+            saved._material = material;
+            saved._look = std::make_shared<const MaterialAppearance>( *Get( material ) );
+        }
+        return saved._look;
+    }
+
+    void MaterialWindow::rememberState()
+    {
+        const Material& material = *Get( _material );
+        if ( _before == nullptr || _before->changedSettings( material ) != 0u )
+        {
+            _before = std::make_shared<const MaterialAppearance>( material );
+        }
+    }
+
+    void MaterialWindow::drawInternal()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        updateTarget();
+        RenderingComponent* owner = materialOwner( _targetNode );
+        showMaterial( owner );
+        if ( _material == INVALID_HANDLE<Material> )
+        {
+            ImGui::TextWrapped( "Select an object that has a material to edit it here." );
+            return;
+        }
+
+        Material& material = *Get( _material );
+        if ( _pendingEdit._field == 0u )
+        {
+            rememberState();
+        }
+        _pendingEdit._drawn = false;
+        _saved = savedLook( *owner );
+        _changedSinceSave = _saved->changedSettings( material );
+
+        _locked = !_parent.simulationPaused();
+        ImGui::PushID( to_I32( _targetNode ) );
+        drawHeader( material );
+        ImGui::PopID();
+
+        // Open groups stay open for the next object, but the field that is being edited doesn't carry over to it
+        const auto drawGroup = [this]( const char* label, const ImGuiTreeNodeFlags flags, const auto& drawContent )
+        {
+            if ( ImGui::CollapsingHeader( label, flags ) )
+            {
+                ImGui::PushID( to_I32( _targetNode ) );
+                drawContent();
+                ImGui::PopID();
+            }
+        };
+        const auto drawFields = [&drawGroup]( const char* label, const ImGuiTreeNodeFlags flags, const auto& drawRows )
+        {
+            drawGroup( label, flags, [label, &drawRows]()
+            {
+                if ( BeginFields( label ) )
+                {
+                    drawRows();
+                    ImGui::EndTable();
+                }
+            } );
+        };
+        if ( ImGui::BeginChild( "##fields" ) )
+        {
+            constexpr ImGuiTreeNodeFlags OPEN = ImGuiTreeNodeFlags_DefaultOpen;
+            drawFields( "Surface", OPEN, [this, &material]() { drawSurface( material ); } );
+            if ( _scrollToImage != TextureSlot::COUNT )
+            {
+                ImGui::SetNextItemOpen( true );
+            }
+            drawFields( "Textures", OPEN, [this, &material]() { drawImages( material ); } );
+            _scrollToImage = TextureSlot::COUNT;
+            drawFields( "Transparency and relief", ImGuiTreeNodeFlags_None, [this]() { drawTransparencyAndRelief(); } );
+            drawFields( "Rendering", ImGuiTreeNodeFlags_None, [this]() { drawRendering(); } );
+            drawGroup( "Shader program and render states", ImGuiTreeNodeFlags_None, [this, &material]()
+            {
+                drawShaderProgram( material );
+                if ( BeginFields( "##states" ) )
+                {
+                    drawRenderStates();
+                    ImGui::EndTable();
+                }
+            } );
+        }
+        ImGui::EndChild();
+
+        if ( !_pendingEdit._drawn )
+        {
+            finishPendingEdit();
+        }
+        drawImagePreview( material );
+    }
+
+    void MaterialWindow::drawHeader( const Material& material )
+    {
+        const auto nameOf = [this]( const I64 nodeGUID )
+        {
+            const SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( nodeGUID );
+            return node != nullptr ? node->name().c_str() : "";
+        };
+
+        constexpr const char* PIN = ICON_FK_THUMB_TACK "##pin";
+        constexpr const char* REVERT = ICON_FK_UNDO " Revert all";
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 pinWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( PIN, nullptr, true ).x;
+        const F32 revertWidth = ImGui::CalcTextSize( REVERT ).x + style.FramePadding.x * 2.f;
+        ImGui::SetNextItemWidth( -( pinWidth + revertWidth + style.ItemSpacing.x * 2.f ) );
+        if ( Util::BeginCombo( "##target", nameOf( _targetNode ) ) )
+        {
+            ImGuiListClipper clipper;
+            clipper.Begin( to_I32( _targets.size() ) );
+            while ( clipper.Step() )
+            {
+                for ( I32 i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i )
+                {
+                    ImGui::PushID( i );
+                    if ( ImGui::Selectable( nameOf( _targets[i] ), _targets[i] == _targetNode ) )
+                    {
+                        _targetNode = _targets[i];
+                    }
+                    ImGui::PopID();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        Tooltip( material.resourceName().c_str() );
+
+        ImGui::SameLine();
+        ImGui::Checkbox( PIN, &_pinned );
+        Tooltip( "Keep this material here when another node is selected" );
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled( _locked || _changedSinceSave == 0u );
+        if ( ImGui::Button( REVERT ) )
+        {
+            applyLook( "Revert material", *_saved, MaterialAppearance::ALL_SETTINGS );
+        }
+        ImGui::EndDisabled();
+        Tooltip( "Bring back the settings and textures of the last save. Render states only change back with Undo." );
+
+        const I32 changes = std::popcount( _changedSinceSave );
+        const char* shaderState = material.shaderPending( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) ? ", building its shader" : "";
+        ImGui::TextDisabled( "%s, %s%s", ShadingName( material ), SurfaceKind( material ), shaderState );
+        if ( changes > 0 )
+        {
+            ImGui::SameLine();
+            ImGui::TextColored( Util::ThemeColours::Current()._accent, "%d changed since the last save", changes );
+        }
+        if ( _locked )
+        {
+            ImGui::TextColored( Util::ThemeColours::Current()._paused, ICON_FK_LOCK " Editing locked while playing. Pause or stop to edit." );
+        }
+        if ( material.ignoreXMLData() )
+        {
+            ImGui::TextWrapped( "This object sets up its material itself. Your changes are not saved with the scene." );
+        }
+        ImGui::Separator();
+    }
+
+    void MaterialWindow::trackEdit( const bool changed, const bool held, const bool pickerOpen, const auto& makeRegisterUndo )
+    {
+        const U32 id = ImGui::GetID( "##edit" );
+        if ( changed )
+        {
+            if ( _pendingEdit._field != id )
+            {
+                finishPendingEdit();
+                _pendingEdit = { ._registerUndo = makeRegisterUndo(), ._field = id };
+            }
+            Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
+        }
+        if ( _pendingEdit._field != id )
+        {
+            return;
+        }
+
+        _pendingEdit._drawn = true;
+        _pendingEdit._held = held;
+        if ( !held && !pickerOpen )
+        {
+            finishPendingEdit();
+            rememberState();
+        }
+    }
+
+    void MaterialWindow::registerLookUndo( const char* name, const U64 settings )
+    {
+        const Material& material = *Get( _material );
+        const U64 changes = _before->changedSettings( material ) & settings;
+        if ( changes == 0u )
+        {
+            return;
+        }
+
+        UndoEntry<Look> undo{};
+        undo._name = name;
+        undo._oldVal = _before;
+        undo._newVal = std::make_shared<const MaterialAppearance>( material );
+        undo._ownerGUID = _ownerGUID;
+        undo._dataSetter = [handle = _material, changes]( const Look& look )
+        {
+            look->applyTo( *Get( handle ), changes );
+        };
+        _parent.registerUndoEntry( undo );
+    }
+
+    void MaterialWindow::applyLook( const char* name, const MaterialAppearance& look, const U64 settings )
+    {
+        finishPendingEdit();
+        rememberState();
+        look.applyTo( *Get( _material ), settings );
+        registerLookUndo( name, settings );
+        rememberState();
+        Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
+    }
+
+    void MaterialWindow::applyToInstances( const U64 settings )
+    {
+        const Material& source = *Get( _material );
+        const MaterialAppearance look{ source };
+        const TextureSlot image = ImageOf( settings );
+        const auto applyTo = [&source, &look, image, settings]( const Handle<Material> handle )
+        {
+            Material& target = *Get( handle );
+            if ( image != TextureSlot::COUNT )
+            {
+                target.setTextureOperation( image, source.getTextureInfo( image )._operation ); // The others keep their own textures
+            }
+            else
+            {
+                look.applyTo( target, settings );
+            }
+        };
+        for ( const RenderingComponent* owner : sharingOwners() )
+        {
+            auto ret = savedLook( *owner );
+            DIVIDE_UNUSED( ret );
+            applyTo( owner->getMaterialInstance() );
+        }
+        if ( IsLoaded( source.baseMaterial() ) )
+        {
+            applyTo( source.baseMaterial() ); // New objects start with this one
+        }
+        Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
+    }
+
+    template<typename DrawValue>
+    void MaterialWindow::field( const FieldInfo& info, DrawValue&& drawValue )
+    {
+        const bool changedSinceSave = ( _changedSinceSave & info._settings ) != 0u;
+        const bool replaced = info._replacedBy != TextureSlot::COUNT && Get( _material )->textureReplacesFactor( info._replacedBy );
+        const TextureSlot image = ImageOf( info._settings );
+        const bool isImage = image != TextureSlot::COUNT;
+        const char* label = info._label != nullptr ? info._label : SETTING_NAMES[std::countr_zero( info._settings )];
+        ImGui::PushID( label );
+        DrawLabel( label, info._tooltip, changedSinceSave );
+        ImGui::BeginGroup();
+        ImGui::SetNextItemWidth( -FLT_MIN );
+        ImGui::BeginDisabled( _locked && !isImage );
+        const bool changed = !replaced && drawValue();
+        ImGui::EndDisabled();
+        if ( replaced && ImGui::Button( "Set by its texture", ImVec2( -FLT_MIN, 0.f ) ) )
+        {
+            _scrollToImage = info._replacedBy;
+        }
+        ImGui::EndGroup();
+        const bool held = ImGui::IsItemActive();
+        Tooltip( replaced ? "The texture replaces this value. Click to go to the texture." : nullptr );
+        trackEdit( changed, held, IsColourPickerOpen(), [this, name = label, settings = info._settings]
+        {
+            return [this, name, settings]
+            {
+                registerLookUndo( name, settings );
+            };
+        } );
+
+        ImGui::TableNextColumn();
+        ImGui::BeginDisabled( _locked || !changedSinceSave );
+        if ( ImGui::SmallButton( ICON_FK_UNDO ) )
+        {
+            applyLook( label, *_saved, info._settings );
+        }
+        ImGui::EndDisabled();
+        Tooltip( "Back to the last saved value" );
+        ImGui::SameLine( 0.f, ImGui::GetStyle().ItemInnerSpacing.x );
+        ImGui::BeginDisabled( _locked || replaced || ( isImage && !HasOperation( *Get( _material ), image ) ) );
+        if ( ImGui::SmallButton( "A" ) )
+        {
+            applyToInstances( info._settings );
+        }
+        ImGui::EndDisabled();
+        Tooltip( isImage ? "Apply how the texture is combined to all instances" : "Apply to all instances" );
+        ImGui::PopID();
+    }
+
+    template<typename Property, typename DrawValue>
+    void MaterialWindow::propertyField( const FieldInfo& info, Property&& property, DrawValue&& drawValue )
+    {
+        field( info, [&properties = Get( _material )->properties(), &property, &drawValue]
+        {
+            auto value = property( properties );
+            const bool changed = drawValue( value );
+            if ( changed )
+            {
+                property( properties, value );
+            }
+            return changed;
+        } );
+    }
+
+    void MaterialWindow::drawSurface( const Material& material )
+    {
+        using enum MaterialSetting;
+
+        propertyField( { ._settings = MaterialSettingBit( SHADING_MODE ) },
+                       []( auto& p, const auto... value ) { return p.shadingMode( value... ); },
+                       []( ShadingMode& value ) { return EnumCombo( value, []( const ShadingMode mode ) { return SHADING_MODE_NAMES[to_base( mode )]; } ); } );
+        propertyField( { ._settings = MaterialSettingBit( BASE_COLOUR ), ._tooltip = "Combined with the albedo texture" },
+                       []( auto& p, const auto&... value ) { return p.baseColour( value... ); },
+                       []( FColour4& value ) { return ColourField( value._v, 4 ); } );
+        if ( material.properties().shadingMode() == ShadingMode::PBR_SG )
+        {
+            propertyField( { ._settings = MaterialSettingBit( SPECULAR_GLOSSINESS ), ._tooltip = "Multiplies the alpha of the specular texture. Roughness is 1 - glossiness." },
+                           []( auto& p, const auto&... value ) { return p.specGloss( value... ); },
+                           []( Material::SpecularGlossiness& value ) { return UnitSlider( value.y ); } );
+            propertyField( { ._settings = MaterialSettingBit( SPECULAR ), ._replacedBy = TextureSlot::SPECULAR },
+                           []( auto& p, const auto&... value ) { return p.specular( value... ); },
+                           []( FColour3& value ) { return ColourField( value._v, 3 ); } );
+        }
+        else
+        {
+            propertyField( { ._settings = MaterialSettingBit( METALLIC ), ._replacedBy = TextureSlot::METALNESS },
+                           []( auto& p, const auto... value ) { return p.metallic( value... ); },
+                           UnitSlider );
+            propertyField( { ._settings = MaterialSettingBit( ROUGHNESS ), ._replacedBy = TextureSlot::ROUGHNESS },
+                           []( auto& p, const auto... value ) { return p.roughness( value... ); },
+                           UnitSlider );
+        }
+
+        const auto dielectricSpecular = []( auto& p, const auto&... value ) { return p.dielectricSpecular( value... ); };
+        propertyField( { ._settings = MaterialSettingBit( SPECULAR_FACTOR ), ._tooltip = "How strongly a non-metal reflects, also at grazing angles" },
+                       dielectricSpecular,
+                       []( MaterialExtensions::DielectricSpecular& value ) { return UnitSlider( value._factor ); } );
+        propertyField( { ._settings = MaterialSettingBit( IOR ), ._tooltip = "How much a non-metal reflects when seen head on: 1.33 is water, 1.5 is glass or plastic" },
+                       dielectricSpecular,
+                       []( MaterialExtensions::DielectricSpecular& value )
+                       {
+                           const bool changed = DragField( value._ior, 0.005f, 0.f, 5.f, ImGuiSliderFlags_None ); // Typed values may be higher
+                           value._ior = std::clamp( value._ior, 0.f, F32_MAX );
+                           return changed;
+                       } );
+        propertyField( { ._settings = MaterialSettingBit( SPECULAR_TINT ), ._tooltip = "Colours the reflections of a non-metal that is seen head on" },
+                       dielectricSpecular,
+                       []( MaterialExtensions::DielectricSpecular& value ) { return ColourField( value._colour._v, 3 ); } );
+        propertyField( { ._settings = MaterialSettingBit( OCCLUSION ), ._replacedBy = TextureSlot::OCCLUSION },
+                       []( auto& p, const auto... value ) { return p.occlusion( value... ); },
+                       UnitSlider );
+        propertyField( { ._settings = MaterialSettingBit( OCCLUSION_STRENGTH ), ._tooltip = "How much of the occlusion texture is applied" },
+                       []( auto& p, const auto... value ) { return p.occlusionStrength( value... ); },
+                       UnitSlider );
+
+        const auto emissive = []( auto& p, const auto&... value ) { return p.emissive( value... ); };
+        const FColour3 emissiveBefore = _before->properties().emissive(); // Brings back the tint or the strength when an edit passes through black
+        // Without its strength, so that the picker can show the colour
+        propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive colour", ._tooltip = "Multiplies the emissive texture" },
+                       emissive,
+                       [&emissiveBefore]( FColour3& value )
+                       {
+                           F32 strength = Strength( value );
+                           FColour3 colour = strength > 0.f ? WithEmissiveStrength( value, 1.f ) : FColour3{ 0.f };
+                           if ( !ColourField( colour._v, 3 ) )
+                           {
+                               return false;
+                           }
+                           strength = strength > 0.f ? strength : Strength( emissiveBefore );
+                           value = Strength( colour ) > 0.f ? WithEmissiveStrength( colour, strength > 0.f ? strength : 1.f ) : FColour3{ 0.f };
+                           return true;
+                       } );
+        propertyField( { ._settings = MaterialSettingBit( EMISSIVE ), ._label = "Emissive strength", ._tooltip = "The brightest channel of the emitted light" },
+                       emissive,
+                       [&emissiveBefore]( FColour3& value )
+                       {
+                           F32 strength = Strength( value );
+                           const bool changed = DragField( strength, 0.05f, 0.f, FLT_MAX );
+                           value = changed ? WithEmissiveStrength( emissiveBefore, strength ) : value;
+                           return changed;
+                       } );
+        propertyField( { ._settings = MaterialSettingBit( AMBIENT ) },
+                       []( auto& p, const auto&... value ) { return p.ambient( value... ); },
+                       []( FColour3& value ) { return ColourField( value._v, 3 ); } );
+    }
+
+    void MaterialWindow::drawImages( Material& material )
+    {
+        for ( U8 i = 0u; i < to_base( TextureSlot::COUNT ); ++i )
+        {
+            const TextureSlot slot = static_cast<TextureSlot>( i );
+            field( { ._settings = MaterialSettingBit( slot ), ._label = IMAGE_NAMES[i] }, [this, &material, slot]
+            {
+                if ( _scrollToImage == slot )
+                {
+                    ImGui::SetScrollHereY();
+                }
+                return drawImage( material, slot );
+            } );
+        }
+    }
+
+    bool MaterialWindow::drawImage( Material& material, const TextureSlot slot )
+    {
+        const Material::TextureInfo& info = material.getTextureInfo( slot );
+        if ( info._ptr == INVALID_HANDLE<Texture> )
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled( "No texture" );
+            return false;
+        }
+
+        const Texture& image = *Get( info._ptr );
+        const bool hasThumbnail = image.getState() == ResourceState::RES_LOADED && image.descriptor()._texType == TextureType::TEXTURE_2D;
+        const F32 size = ImGui::GetFrameHeight() * 2.f;
+        const F32 top = ImageTools::UseUpperLeftOrigin() ? 0.f : 1.f;
+        const bool clicked = hasThumbnail
+                                 ? ImGui::ImageButton( "##image", to_TexID( info._ptr ), ImVec2( size, size ), ImVec2( 0.f, top ), ImVec2( 1.f, 1.f - top ) )
+                                 : ImGui::Button( "View" );
+        if ( clicked )
+        {
+            _previewedImage = slot;
+        }
+        Tooltip( "Click to look at the texture" );
+
+        ImGui::SameLine();
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted( image.assetName().c_str() );
+        Tooltip( image.assetName().c_str() );
+        if ( info._uvSet != 0u || !info._uvTransform.isIdentity() )
+        {
+            const UVTransform& transform = info._uvTransform;
+            ImGui::TextDisabled( "UV set %d, offset %.3f %.3f, scale %.3f %.3f, turned %.1f",
+                                 to_I32( info._uvSet ),
+                                 to_D64( transform._offset.x ),
+                                 to_D64( transform._offset.y ),
+                                 to_D64( transform._scale.x ),
+                                 to_D64( transform._scale.y ),
+                                 to_D64( RotationDegrees( transform ) ) );
+        }
+
+        bool changed = false;
+        if ( HasOperation( material, slot ) )
+        {
+            TextureOperation operation = info._operation;
+            ImGui::SetNextItemWidth( -FLT_MIN );
+            ImGui::BeginDisabled( _locked );
+            changed = EnumCombo( operation, []( const TextureOperation value ) { return OPERATION_NAMES[to_base( value )]; } );
+            ImGui::EndDisabled();
+            Tooltip( "How the texture is combined with the colour" );
+            if ( changed )
+            {
+                material.setTextureOperation( slot, operation );
+            }
+        }
+        ImGui::EndGroup();
+        return changed;
+    }
+
+    void MaterialWindow::drawTransparencyAndRelief()
+    {
+        using enum MaterialSetting;
+
+        field( { ._settings = MaterialSettingBit( ALPHA_TEST ), ._tooltip = "Draws texels as either solid or gone. Use it for leaves and other masks." },
+               [&properties = Get( _material )->properties()]
+        {
+            constexpr const char* NAMES[] = { "Off", "On", "Decided by the textures" };
+            const Material::Properties::Overrides& overrides = properties.overrides();
+            const I32 current = overrides.alphaTested() ? 1 : 0;
+            I32 choice = overrides.alphaModeFromContent() ? 2 : current;
+            if ( !Util::Combo( "##value", &choice, NAMES, to_I32( std::size( NAMES ) ) ) )
+            {
+                return false;
+            }
+            if ( choice == 2 )
+            {
+                properties.alphaModeFromContent( true );
+            }
+            else
+            {
+                properties.alphaTested( choice == 1 );
+            }
+            return true;
+        } );
+        propertyField( { ._settings = MaterialSettingBit( ALPHA_CUTOFF ), ._tooltip = "A cut out surface drops the texels with an alpha below this" },
+                       []( auto& p, const auto... value ) { return p.alphaCutoff( value... ); },
+                       UnitSlider );
+        field( { ._settings = MaterialSettingBit( IGNORE_ALBEDO_ALPHA ) }, [&properties = Get( _material )->properties()]
+        {
+            bool ignored = properties.overrides().ignoreTexDiffuseAlpha();
+            const bool changed = Toggle( ignored );
+            properties.ignoreTexDiffuseAlpha( ignored );
+            return changed;
+        } );
+        propertyField( { ._settings = MaterialSettingBit( TRANSMISSION ), ._tooltip = "Share of the light that passes through, tinted by the base colour" },
+                       []( auto& p, const auto... value ) { return p.transmission( value... ); },
+                       UnitSlider );
+        propertyField( { ._settings = MaterialSettingBit( DOUBLE_SIDED ) },
+                       []( auto& p, const auto... value ) { return p.doubleSided( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = "Needs a normal texture. Both kinds of parallax also need a height texture." },
+                       []( auto& p, const auto... value ) { return p.bumpMethod( value... ); },
+                       []( BumpMethod& value ) { return EnumCombo( value, []( const BumpMethod method ) { return BUMP_METHOD_NAMES[to_base( method )]; } ); } );
+        propertyField( { ._settings = MaterialSettingBit( NORMAL_SCALE ), ._tooltip = "Strength of the normal texture. Negative values turn bumps into dents." },
+                       []( auto& p, const auto... value ) { return p.normalScale( value... ); },
+                       []( F32& value ) { return DragField( value, 0.01f, -FLT_MAX, FLT_MAX ); } );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_FACTOR ) },
+                       []( auto& p, const auto... value ) { return p.parallaxFactor( value... ); },
+                       UnitSlider );
+    }
+
+    void MaterialWindow::drawRendering()
+    {
+        using enum MaterialSetting;
+
+        propertyField( { ._settings = MaterialSettingBit( RECEIVES_SHADOWS ) },
+                       []( auto& p, const auto... value ) { return p.receivesShadows( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( SPECULAR_ANTI_ALIASING ),
+                         ._tooltip = "Softens highlights where the surface curves quickly, so that thin or distant shiny parts do not flicker. Also softens mirrors." },
+                       []( auto& p, const auto... value ) { return p.specularAntiAliasing( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( DECAL_LAYERS ), ._tooltip = "Takes the decals of the ticked layers" },
+                       []( auto& p, const auto... value ) { return p.decalLayerMask( value... ); },
+                       []( U8& value )
+        {
+            U32 mask = value;
+            bool changed = false;
+            for ( I32 layer = 0; layer < 8; ++layer )
+            {
+                if ( layer % 4 != 0 )
+                {
+                    ImGui::SameLine();
+                }
+                ImGui::PushID( layer );
+                changed = ImGui::CheckboxFlags( "##layer", &mask, 1u << layer ) || changed;
+                if ( ImGui::IsItemHovered( ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled ) )
+                {
+                    ImGui::SetTooltip( "Layer %d", layer );
+                }
+                ImGui::PopID();
+            }
+            value = to_U8( mask );
+            return changed;
+        } );
+        propertyField( { ._settings = MaterialSettingBit( REFLECTOR_TYPE ) },
+                       []( auto& p, const auto... value ) { return p.reflectorType( value... ); },
+                       []( ReflectorType& value ) { return EnumCombo( value, TypeUtil::ReflectorTypeToString ); } );
+        propertyField( { ._settings = MaterialSettingBit( REFRACTOR_TYPE ) },
+                       []( auto& p, const auto... value ) { return p.refractorType( value... ); },
+                       []( RefractorType& value ) { return EnumCombo( value, TypeUtil::RefractorTypeToString ); } );
+    }
+
+    void MaterialWindow::drawShaderProgram( Material& material )
+    {
+        if ( BeginFields( "##pass" ) )
+        {
+            const auto passField = []( const char* label, const auto& drawValue )
+            {
+                ImGui::PushID( label );
+                DrawLabel( label, nullptr, false );
+                ImGui::SetNextItemWidth( -FLT_MIN );
+                drawValue();
+                ImGui::PopID();
+            };
+            passField( "Stage", [this]
+            {
+                auto ret = EnumCombo( _stagePass._stage, TypeUtil::RenderStageToString );
+                DIVIDE_UNUSED( ret );
+            } );
+            passField( "Pass", [this]
+            {
+                auto ret = EnumCombo( _stagePass._passType, TypeUtil::RenderPassTypeToString );
+                DIVIDE_UNUSED( ret );
+            } );
+            passField( "Variant", [this]
+            {
+                constexpr U8 MIN = 0u;
+                constexpr U8 MAX = to_base( RenderStagePass::VariantType::COUNT ) - 1u;
+                Util::SliderScalar( "##value",                      //label
+                                    ImGuiDataType_U8,               //dataType
+                                    &_stagePass._variant,           //data
+                                    &MIN,                           //min
+                                    &MAX,                           //max
+                                    nullptr,                        //format
+                                    ImGuiSliderFlags_AlwaysClamp ); //flags
+            } );
+            ImGui::EndTable();
+        }
+
+        const Handle<ShaderProgram> handle = material.computeAndGetProgramHandle( _stagePass );
+        ImGui::Text( "Skinning: %s", TypeUtil::SkinningModeToString( material.properties().skinningMode() ) );
+        if ( handle == INVALID_HANDLE<ShaderProgram> )
+        {
+            ImGui::Text( "Program: %s", material.shaderPending( _stagePass ) ? "loading..." : "failed" );
+            return;
+        }
+
+        ShaderProgram& program = *Get( handle );
+        if ( !ImGui::TreeNodeEx( "##program", ImGuiTreeNodeFlags_SpanAvailWidth, "Program: %s", program.resourceName().c_str() ) )
+        {
+            return;
+        }
+
+        const auto showStatus = [this]( const char* message, const bool error )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _parent, message, Time::SecondsToMilliseconds<F32>( 3 ), error );
+        };
+        const auto listDefines = []( const char* title, const ModuleDefines& defines )
+        {
+            ImGui::TextDisabled( "%s", title );
+            for ( const auto& [text, appendPrefix] : defines )
+            {
+                ImGui::BulletText( "%s", text.c_str() );
+            }
+        };
+
+        const ShaderProgramDescriptor& descriptor = program.descriptor();
+        constexpr const char* TYPE_NAMES[] = { "Fragment", "Vertex", "Geometry", "Tessellation control", "Tessellation evaluation", "Compute", "Mesh", "Task" };
+        static_assert( std::size( TYPE_NAMES ) == to_base( ShaderType::COUNT ) );
+        for ( const ShaderModuleDescriptor& module : descriptor._modules )
+        {
+            ImGui::PushID( &module );
+            const char* variant = module._variant.empty() ? "" : module._variant.c_str();
+            if ( ImGui::TreeNodeEx( "##module", ImGuiTreeNodeFlags_SpanAvailWidth, "%s: %s %s", TYPE_NAMES[to_base( module._moduleType )], module._sourceFile.c_str(), variant ) )
+            {
+                if ( ImGui::Button( "Open source file" ) )
+                {
+                    const ResourcePath& textEditor = Attorney::EditorGeneralWidget::externalTextEditorPath( _parent );
+                    if ( openFile( textEditor.string(), Paths::Shaders::GLSL::g_GLSLShaderLoc, module._sourceFile.c_str() ) != FileError::NONE )
+                    {
+                        showStatus( "Couldn't open the source file.", true );
+                    }
+                }
+                listDefines( "Defines", module._defines );
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+        }
+        if ( !descriptor._globalDefines.empty() )
+        {
+            listDefines( "Global defines", descriptor._globalDefines );
+        }
+        if ( ImGui::Button( "Rebuild from source" ) )
+        {
+            bool skipped = false;
+            const bool rebuilt = program.recompile( skipped );
+            showStatus( !rebuilt ? "Couldn't rebuild the shader. See Application Output." : skipped ? "The shader is up to date." : "Shader rebuilt.", !rebuilt );
+        }
+        ImGui::TreePop();
+    }
+
+    template<typename Value, typename DrawValue>
+    void MaterialWindow::renderStateField( const char* label, Value RenderStateBlock::* member, DrawValue&& drawValue, const char* const fieldLock )
+    {
+        Material& material = *Get( _material );
+        const bool followsMainPass = _stagePass._passType == RenderPassType::PRE_PASS && material.hasAlphaTestedDepthPass( _stagePass._stage );
+        const char* const lockReason = followsMainPass ? "The depth pass of a cutout takes its states from the main pass" : fieldLock;
+        ImGui::PushID( label );
+        DrawLabel( label, lockReason, false );
+        RenderStateBlock block = material.getOrCreateRenderStateBlock( _stagePass );
+        const Value before = block.*member;
+        ImGui::BeginGroup();
+        ImGui::SetNextItemWidth( -FLT_MIN );
+        ImGui::BeginDisabled( _locked || lockReason != nullptr );
+        const bool changed = drawValue( block.*member );
+        ImGui::EndDisabled();
+        ImGui::EndGroup();
+        Tooltip( lockReason );
+        const bool held = ImGui::IsItemActive();
+        const auto undoSetter = RenderStateUndoSetter( &material, _stagePass, member );
+        if ( changed )
+        {
+            material.setRenderStateBlock( block, _stagePass._stage, _stagePass._passType, _stagePass._variant );
+        }
+        trackEdit( changed, held, false, [this, label, member, before, undoSetter]
+        {
+            return [this, label, member, before, undoSetter, pass = _stagePass]
+            {
+                UndoEntry<Value> undo{};
+                undo._name = label;
+                undo._oldVal = before;
+                undo._newVal = Get( _material )->getOrCreateRenderStateBlock( pass ).*member;
+                undo._ownerGUID = _ownerGUID;
+                undo._dataSetter = undoSetter;
+                _parent.registerUndoEntry( undo );
+            };
+        } );
+        ImGui::PopID();
+    }
+
+    void MaterialWindow::drawRenderStates()
+    {
+        const auto mask = []( U32& value )
+        {
+            return Util::InputScalar( "##value", ImGuiDataType_U32, &value, nullptr, nullptr, "%08X", ImGuiInputTextFlags_CharsHexadecimal );
+        };
+        const auto compare = []( ComparisonFunction& value )
+        {
+            return EnumCombo( value, TypeUtil::ComparisonFunctionToString );
+        };
+        const auto stencil = []( StencilOperation& value )
+        {
+            return EnumCombo( value, TypeUtil::StencilOperationToString );
+        };
+
+        // See RenderPassExecutor::ConfigureOITCoverageMark
+        const char* const stencilLock = _stagePass._passType == RenderPassType::OIT_PASS ? "The renderer sets the stencil itself in this pass" : nullptr;
+        // See Material::matchAlphaTestedDepthPass
+        const bool depthReady = _stagePass._passType == RenderPassType::MAIN_PASS && Get( _material )->hasAlphaTestedDepthPass( _stagePass._stage );
+        const char* const depthLock = depthReady ? "A cutout's depth is already set by its depth pass" : nullptr;
+
+        renderStateField( "Cull mode", &RenderStateBlock::_cullMode, []( CullMode& value )
+        {
+            return EnumCombo( value, TypeUtil::CullModeToString );
+        } );
+        renderStateField( "Fill mode", &RenderStateBlock::_fillMode, []( FillMode& value )
+        {
+            return EnumCombo( value, TypeUtil::FillModeToString );
+        } );
+        renderStateField( "Counterclockwise front", &RenderStateBlock::_frontFaceCCW, Toggle );
+        renderStateField( "Written channels", &RenderStateBlock::_colourWrite, []( P32& value )
+        {
+            constexpr const char* CHANNELS[] = { "R", "G", "B", "A" };
+            bool changed = false;
+            for ( size_t i = 0u; i < std::size( CHANNELS ); ++i )
+            {
+                if ( i > 0u )
+                {
+                    ImGui::SameLine();
+                }
+                bool written = value.b[i] == 1u;
+                if ( ImGui::Checkbox( CHANNELS[i], &written ) )
+                {
+                    value.b[i] = written ? 1u : 0u;
+                    changed = true;
+                }
+            }
+            return changed;
+        } );
+        renderStateField( "Depth test", &RenderStateBlock::_depthTestEnabled, Toggle, depthLock );
+        renderStateField( "Depth write", &RenderStateBlock::_depthWriteEnabled, Toggle, depthLock );
+        renderStateField( "Depth function", &RenderStateBlock::_zFunc, compare, depthLock );
+        renderStateField( "Depth bias slope", &RenderStateBlock::_zBias, []( F32& value ) { return DragField( value, 0.05f, 0.f, 1000.f ); } );
+        renderStateField( "Depth bias units", &RenderStateBlock::_zUnits, []( F32& value ) { return DragField( value, 0.5f, 0.f, 65536.f ); } );
+        renderStateField( "Scissor test", &RenderStateBlock::_scissorTestEnabled, Toggle );
+        renderStateField( "Stencil test", &RenderStateBlock::_stencilEnabled, Toggle, stencilLock );
+        renderStateField( "Stencil function", &RenderStateBlock::_stencilFunc, compare, stencilLock );
+        renderStateField( "Stencil reference", &RenderStateBlock::_stencilRef, mask, stencilLock );
+        renderStateField( "Stencil mask", &RenderStateBlock::_stencilMask, mask, stencilLock );
+        renderStateField( "Stencil write mask", &RenderStateBlock::_stencilWriteMask, mask, stencilLock );
+        renderStateField( "Stencil fail", &RenderStateBlock::_stencilFailOp, stencil, stencilLock );
+        renderStateField( "Stencil depth fail", &RenderStateBlock::_stencilZFailOp, stencil, stencilLock );
+        renderStateField( "Stencil pass", &RenderStateBlock::_stencilPassOp, stencil, stencilLock );
+    }
+
+    void MaterialWindow::drawImagePreview( const Material& material )
+    {
+        if ( _previewedImage == TextureSlot::COUNT )
+        {
+            return;
+        }
+
+        const Handle<Texture> image = material.getTexture( _previewedImage );
+        if ( image == INVALID_HANDLE<Texture> )
+        {
+            _previewedImage = TextureSlot::COUNT;
+            return;
+        }
+
+        Str<256> title = "Texture Preview: ";
+        title.append( Get( image )->resourceName().c_str() );
+        const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,           //editor
+                                                                             title.c_str(),     //modalName
+                                                                             image,             //tex
+                                                                             float2{ 512.f },   //dimensions
+                                                                             true,              //preserveAspect
+                                                                             false );           //useModal
+        if ( closed )
+        {
+            _previewedImage = TextureSlot::COUNT;
+        }
+    }
+} //namespace Divide

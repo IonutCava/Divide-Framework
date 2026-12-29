@@ -334,6 +334,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/Utils.h
                            Editor/Headers/Utils.inl
                            Editor/Widgets/DockedWindows/Headers/ContentExplorerWindow.h
+                           Editor/Widgets/DockedWindows/Headers/MaterialWindow.h
                            Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h
                            Editor/Widgets/DockedWindows/Headers/OutputWindow.h
                            Editor/Widgets/DockedWindows/Headers/PostFXWindow.h
@@ -361,6 +362,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/MenuBar.cpp
                    Editor/Widgets/StatusBar.cpp
                    Editor/Widgets/DockedWindows/ContentExplorerWindow.cpp
+                   Editor/Widgets/DockedWindows/MaterialWindow.cpp
                    Editor/Widgets/DockedWindows/NodePreviewWindow.cpp
                    Editor/Widgets/DockedWindows/OutputWindow.cpp
                    Editor/Widgets/DockedWindows/PostFXWindow.cpp
@@ -417,6 +419,7 @@ set( GEOMETRY_SOURCE_HEADERS Geometry/Animations/Headers/AnimationClip.h
                              Geometry/Material/Headers/Material.h
                              Geometry/Material/Headers/Material.inl
                              Geometry/Material/Headers/LegacyMaterialConversion.h
+                             Geometry/Material/Headers/MaterialAppearance.h
                              Geometry/Material/Headers/MaterialEnums.h
                              Geometry/Material/Headers/MaterialExtensions.h
                              Geometry/Material/Headers/ShaderComputeQueue.h
@@ -444,6 +447,7 @@ set( GEOMETRY_SOURCE Geometry/Animations/Bone.cpp
                      Geometry/Importer/DVDConverter.cpp
                      Geometry/Importer/MeshImporter.cpp
                      Geometry/Material/Material.cpp
+                     Geometry/Material/MaterialAppearance.cpp
                      Geometry/Material/MaterialExtensions.cpp
                      Geometry/Material/MaterialProperties.cpp
                      Geometry/Material/ShaderComputeQueue.cpp
@@ -1101,6 +1105,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/LightingTests.cpp
                         UnitTests/Test-Engine/LoopTimingTests.cpp
                         UnitTests/Test-Engine/MainThreadTimingsTests.cpp
+                        UnitTests/Test-Engine/MaterialAppearanceTests.cpp
                         UnitTests/Test-Engine/MaterialReadinessTests.cpp
                         UnitTests/Test-Engine/NavMeshQueryTests.cpp
                         UnitTests/Test-Engine/NavMeshTestHelpers.h
