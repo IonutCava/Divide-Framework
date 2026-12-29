@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<model>glTF-Sample-Assets/Models/AlphaBlendModeTest/glTF-Binary/AlphaBlendModeTest.glb</model>
+<MESH/>
+<TRANSFORM>
+    <Transform>
+        <position x="-0.5" y="0" z="-6"/>
+        <orientation x="0" y="0" z="0"/>
+        <scale x="0.9" y="0.9" z="0.9"/>
+    </Transform>
+</TRANSFORM>
+<BOUNDS/>
+<SELECTION>
+    <Highlight__Channel>1</Highlight__Channel>
+</SELECTION>

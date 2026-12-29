@@ -57,6 +57,13 @@ namespace Divide
         app.mainLoopPaused( false );
         Attorney::KernelTestAccess::AdvanceSplashClock( kernel, true );
         CHECK( kernel.timingData().gameCurrentTimeUS() == FIXED_UPDATE_RATE_US );
+
+        kernel.togglePause();
+        Attorney::KernelTestAccess::ApplyPause( kernel );
+        CHECK( kernel.timingData().freezeGameTime() );
+        kernel.togglePause();
+        Attorney::KernelTestAccess::ApplyPause( kernel );
+        CHECK_FALSE( kernel.timingData().freezeGameTime() );
     }
 
     TEST_CASE( "A reveal gate that was never armed holds nothing back", "[warmup][reveal]" )

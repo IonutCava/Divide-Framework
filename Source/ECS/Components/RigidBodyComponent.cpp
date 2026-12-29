@@ -85,6 +85,14 @@ namespace Divide {
             };
             editorComponent().registerField(MOV(meshColliderField));
         }
+
+        EditorComponentField showColliderField = {};
+        showColliderField._name = "Show Collider";
+        showColliderField._type = EditorComponentFieldType::SWITCH_TYPE;
+        showColliderField._basicType = PushConstantType::BOOL;
+        showColliderField._dataGetter = [this]( void* dataOut, [[maybe_unused]] void* user_data ) { *static_cast<bool*>( dataOut ) = _showCollider; };
+        showColliderField._dataSetter = [this]( const void* data, [[maybe_unused]] void* user_data ) { showCollider( *static_cast<const bool*>( data ) ); };
+        editorComponent().registerField( MOV( showColliderField ) );
     }
 
     RigidBodyComponent::~RigidBodyComponent()
@@ -140,6 +148,15 @@ namespace Divide {
 
         // Applied to the body by RigidBodySystem::OnFrameStart, before the next physics step
         _physicsCollisionGroup = group;
+    }
+
+    void RigidBodyComponent::onCollisionCbk( const DELEGATE<void, const RigidBodyComponent&>& cbk )
+    {
+        _collisionCbk = cbk;
+        if ( _parentSGN != nullptr && _parentSGN->sceneGraph() != nullptr )
+        {
+            Divide::Attorney::SceneGraphRigidBodyComponent::onNodeCollisionListenerChanged( _parentSGN->sceneGraph(), _parentSGN->getGUID(), hasCollisionCbk() );
+        }
     }
 
     bool RigidBodyComponent::filterCollision([[maybe_unused]] const RigidBodyComponent& collider) {
