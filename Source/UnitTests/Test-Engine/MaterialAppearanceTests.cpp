@@ -169,11 +169,17 @@ namespace Divide
         special.computeShaderCBK( ownShaders );
         Material otherSpecial{ ResourceDescriptor<Material>{ "appearance-other-special" } };
         otherSpecial.computeShaderCBK( ownShaders );
+        Material::ShaderData treeShaders{};
+        treeShaders._colourShaderVertSource = "tree";
+        Material tree{ ResourceDescriptor<Material>{ "appearance-tree" } };
+        tree.baseShaderData( treeShaders );
 
         CHECK( MaterialAppearance{ standard }.fits( otherStandard ) );
         CHECK_FALSE( MaterialAppearance{ standard }.fits( special ) );
         CHECK_FALSE( MaterialAppearance{ special }.fits( standard ) );
         CHECK_FALSE( MaterialAppearance{ special }.fits( otherSpecial ) );
+        CHECK_FALSE( MaterialAppearance{ standard }.fits( tree ) );
+        CHECK_FALSE( MaterialAppearance{ tree }.fits( standard ) );
     }
 
     TEST_CASE( "A look keeps its images loaded and brings them back", "[materials][material_appearance][resources]" )
