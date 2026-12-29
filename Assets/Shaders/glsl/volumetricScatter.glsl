@@ -261,7 +261,7 @@ void main()
 {
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
     const vec4 screenColour = texelFetch(texScreen, pixel, 0);
-    if (dvd_MaterialDebugFlag != DEBUG_NONE && dvd_MaterialDebugFlag != DEBUG_VOLUMETRIC_SCATTERING)
+    if (dvd_MaterialDebugFlag != DEBUG_VOLUMETRIC_SCATTERING && (dvd_MaterialDebugFlag != DEBUG_NONE || IsDebugPixel(screenColour.a)))
     {
         _colourOut = screenColour;
         return;
