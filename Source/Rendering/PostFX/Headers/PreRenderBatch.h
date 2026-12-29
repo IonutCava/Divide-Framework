@@ -86,6 +86,7 @@ class PreRenderBatch {
     void reshape(U16 width, U16 height);
 
     void onFilterToggle(FilterType filter, bool state);
+    void onCameraCut(PlayerIndex idx);
 
     [[nodiscard]] RenderTargetHandle getInput(bool hdr) const;
     [[nodiscard]] RenderTargetHandle getOutput(bool hdr) const;

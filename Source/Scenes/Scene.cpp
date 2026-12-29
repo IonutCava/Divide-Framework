@@ -518,6 +518,7 @@ namespace Divide
                 cam->setRotation( cameraDefault._orientation );
                 cam->setVerticalFoV( cameraDefault._fov );
                 cam->setZPlanes( cameraDefault._zPlanes );
+                cam->updateLookAt();
                 state()->playerState( cameraDefault._playerIndex ).cameraUnderwater( checkCameraUnderwater( *cam ) );
             }
         }
@@ -1418,7 +1419,7 @@ namespace Divide
 
         const auto increaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
+            Camera* cam = displayCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
             if ( cam != nullptr &&
                  cam->mode() != Camera::Mode::STATIC &&
                  cam->mode() != Camera::Mode::SCRIPTED )
@@ -1436,7 +1437,7 @@ namespace Divide
 
         const auto decreaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
+            Camera* cam = displayCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
             if ( cam != nullptr &&
                  cam->mode() != Camera::Mode::STATIC &&
                  cam->mode() != Camera::Mode::SCRIPTED )
@@ -2018,13 +2019,17 @@ namespace Divide
         state()->playerPass( idx );
         updatePlayerCamera( idx );
 
-        Camera* activeCamera = playerCamera( idx );
-        activeCamera->updateLookAt();
-        state()->playerState( idx ).cameraUnderwater( checkCameraUnderwater( *activeCamera ) );
+        Camera* view = displayCamera( idx );
+        view->updateLookAt();
+        state()->playerState( idx ).cameraUnderwater( checkCameraUnderwater( *view ) );
 
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
-            const Editor& editor = _context.editor();
+            Editor& editor = _context.editor();
+            if ( idx == 0u )
+            {
+                editor.syncLinkedCameras( *view );
+            }
             if ( editor.inEditMode() && editor.stepQueue() == 0u && editor.nodePreviewWindowVisible() )
             {
                 editor.nodePreviewCamera()->updateLookAt();
@@ -2203,6 +2208,11 @@ namespace Divide
         _physicsPlayTools->player( idx ).enable( false );
         _physicsPlayTools->endPlayer( idx );
 
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _context.editor().onPlayerRemoved( idx, player->getBoundNode()->getGUID() );
+        }
+
         input()->onPlayerRemove( idx );
         state()->onPlayerRemove( idx );
         _sceneGraph->removeNode( player->getBoundNode()->getGUID(), true );
@@ -2270,11 +2280,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         SceneStatePerPlayer& playerState = state()->playerState( idx );
-        Camera*              camera      = playerCamera( idx );
+        Camera*              camera      = displayCamera( idx );
         const bool           canMove     = camera->mode() != Camera::Mode::STATIC &&
                              camera->mode() != Camera::Mode::SCRIPTED;
         const bool updated = canMove && camera->moveFromPlayerState( playerState );
-        playerState.cameraUpdated( updated );
+        playerState.cameraUpdated( updated && camera == playerCamera( idx ) );
 
         if ( updated )
         {
@@ -2747,14 +2757,6 @@ namespace Divide
         _lightPool->drawLightImpostors( bufferInOut );
     }
 
-    bool Scene::checkCameraUnderwater( const PlayerIndex idx ) const
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        const Camera* crtCamera = Attorney::ProjectManagerCameraAccessor::playerCamera( _parent.parent(), idx );
-        return checkCameraUnderwater( *crtCamera );
-    }
-
     bool Scene::checkCameraUnderwater( const Camera& camera ) const noexcept
     {
         const float3& eyePos = camera.snapshot()._eye;
@@ -2789,7 +2791,7 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
-        const Camera* crtCamera = playerCamera( idx );
+        const Camera* crtCamera = displayCamera( idx );
         if ( crtCamera == nullptr )
         {
             clearHoverTarget( idx );
@@ -3196,7 +3198,7 @@ namespace Divide
             return;
         }
 
-        Camera* camera = playerCamera( idx );
+        Camera* camera = displayCamera( idx );
         if ( camera == nullptr )
         {
             return;
@@ -3420,6 +3422,16 @@ namespace Divide
         }
         bufferInOut.readSkip( savedPlayerCount * PLAYER_BYTES );
         return _sceneGraph->dropSavedTransformEdits( bufferInOut );
+    }
+
+    Camera* Scene::displayCamera() const noexcept
+    {
+        return displayCamera( _parent.parent().playerPass() );
+    }
+
+    Camera* Scene::displayCamera( const PlayerIndex index ) const noexcept
+    {
+        return Attorney::ProjectManagerCameraAccessor::DisplayCamera( _parent.parent(), index );
     }
 
     Camera* Scene::playerCamera( const bool skipOverride ) const

@@ -43,6 +43,7 @@ namespace Divide {
         string _name = "";
         I64 _ownerGUID = -1;
         DELEGATE<void, std::string_view> _onChangedCbk;
+        DELEGATE_STD<bool> _canApply; ///< Unset if it always can. An entry that can't be applied keeps its place
         bool _editsScene = true; ///< False for the editor's own settings
 
         virtual void swapValues() = 0;
@@ -98,6 +99,7 @@ namespace Divide {
         }
 
     private:
+        [[nodiscard]] static bool CanApplyLast( const UndoStack& stack );
         [[nodiscard]] bool apply(const std::shared_ptr<IUndoEntry>& entry);
 
     private:
