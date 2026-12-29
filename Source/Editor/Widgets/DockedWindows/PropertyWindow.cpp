@@ -473,7 +473,7 @@ namespace Divide
                         frust = cam->getFrustum();
                     }
                     ImGui::PushID( cam->resourceName().c_str() );
-                    ImGui::ColorEdit3( "Frust Colour", colour._v, ImGuiColorEditFlags_DefaultOptions_ );
+                    Util::ColorEdit3( "Frust Colour", colour );
                     ImGui::PopID();
                 }
                 ImGui::PopID();
