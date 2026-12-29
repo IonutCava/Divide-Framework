@@ -747,7 +747,7 @@ namespace Divide {
             {
                 ImGui::SetTooltip("Physics-only speed multiplier (does not affect the game clock).\n0 pauses physics, 1 is real-time.\nHigh values increase physics cost.");
             }
-            if (committed && std::isfinite(simSpeed))
+            if (committed)
             {
                 context().pfx().updateTimeStep(simSpeed);
             }

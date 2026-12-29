@@ -1319,14 +1319,19 @@ namespace Divide
 
     }
 
-    SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
+    ResourceDescriptor<Sky> Scene::makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const
     {
-        ResourceDescriptor<Sky> skyDescriptor( ("DefaultSky_" + nodeName).c_str() );
+        ResourceDescriptor<Sky> skyDescriptor( Util::StringFormat( "Sky_{}_{}_{}", resourceName().c_str(), parentNode.getGUID(), nodeName.c_str() ) );
 
         //ToDo: Double check that this diameter is correct, otherwise fall back to default of "2"
         skyDescriptor.ID( to_U32( std::floor( _loadCameraFarPlane * 2 ) ) );
 
-        const Handle<Sky> handle = CreateResource( skyDescriptor, _loadingTasks );
+        return skyDescriptor;
+    }
+
+    SceneGraphNode* Scene::addSky( SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName )
+    {
+        const Handle<Sky> handle = CreateResource( makeSkyDescriptor( *parentNode, nodeName ), _loadingTasks );
         ResourcePtr<Sky> skyItem = Get(handle);
         skyItem->loadFromXML( pt );
 

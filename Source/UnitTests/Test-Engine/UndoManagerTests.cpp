@@ -246,16 +246,14 @@ namespace Divide
         {
             RenderStateBlock state = material.getOrCreateRenderStateBlock( depthPass );
             const F32 oldValue     = state._zBias;
-            // The property panel makes the factory before the edit and calls it afterwards
-            const EditorComponentField::UndoSetterFactory factory = RenderStateUndoFactory( &material, depthPass, &RenderStateBlock::_zBias );
+            UndoEntry<F32> entry;
+            entry._oldVal     = oldValue;
+            entry._newVal     = newValue;
+            entry._dataSetter = RenderStateUndoSetter( &material, depthPass, &RenderStateBlock::_zBias );
             state._zBias = newValue;
             material.setRenderStateBlock( state, depthPass._stage, depthPass._passType, depthPass._variant );
             REQUIRE( COMPARE( material.getOrCreateRenderStateBlock( depthPass )._zBias, 0.f ) );
 
-            UndoEntry<F32> entry;
-            entry._oldVal     = oldValue;
-            entry._newVal     = newValue;
-            entry._dataSetter = [setter = factory( &oldValue, &newValue )]( const F32& value ) { setter( &value ); };
             history.registerUndoEntry( entry );
         };
 
@@ -477,11 +475,8 @@ namespace Divide
 
         const FColour3 tint{ 1.f, 2.f, 4.f };
         CHECK( COMPARE( WithEmissiveStrength( tint, 8.f ), FColour3( 2.f, 4.f, 8.f ) ) );
-        // A zero strength keeps a faint copy of the tint so a later strength can restore its hue.
-        const FColour3 floor = WithEmissiveStrength( tint, 0.f );
-        CHECK( floor.r > 0.f );
-        CHECK( floor.g == Catch::Approx( 2.f * floor.r ) );
-        CHECK( floor.b == Catch::Approx( 4.f * floor.r ) );
+        const FColour3 black = WithEmissiveStrength( tint, 0.f );
+        CHECK( std::max( { black.r, black.g, black.b } ) == 0.f );
         CHECK( COMPARE( WithEmissiveStrength( FColour3{}, -1.f ), FColour3{} ) );
         CHECK_FALSE( COMPARE( WithEmissiveStrength( FColour3{}, 0.1f ), FColour3{} ) );
     }
