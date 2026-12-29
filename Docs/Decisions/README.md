@@ -53,6 +53,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0057 · Network trust boundary](0057-network-trust-boundary.md)
 - [0058 · Game-stepped characters](0058-game-stepped-characters.md)
 - [0059 · Render thread](0059-render-thread.md)
+- [0060 · Shadows of the procedural clouds](0060-cloud-shadow-map.md)
 - [0061 · Packed network datagrams](0061-packed-network-datagrams.md)
 - [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
 - [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)

@@ -93,6 +93,12 @@ float waterFoamNoise(in vec2 positionWXZ)
            0.35f * valueNoise(p * 2.3f - 0.14f * drift);
 }
 
+// Neighbouring stretches of shore take their waves at different times
+float waterSwashPhase(in vec2 positionWXZ)
+{
+    return fract(MSToSeconds(dvd_GameTimeMS) / WATER_SWASH_SECONDS + 1.5f * valueNoise(positionWXZ * 0.08f));
+}
+
 // The planar targets arrive already lit, but the foam is a rough white surface on the water: light it like the rest of the scene.
 // Water skips environment mapping, so the foam reads its diffuse indirect light from the probes itself, the way ApplyIBL does.
 vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewWV, in vec4 positionDx, in vec4 positionDy)
@@ -108,11 +114,15 @@ vec3 waterFoamRadiance(in NodeMaterialData data, in vec3 normalWV, in vec3 viewW
     material._roughness     = 1.f;
 
     const uint probeID = dvd_ProbeIndex(data);
-    vec3 irradiance = dvd_AmbientColour.rgb;
+    vec3 irradiance;
     if (probeID != SKY_LIGHT_LAYER_IDX || getWorldAO(positionDx, positionDy) >= 1.f)
     {
         const vec3 normalW = normalize(mat3(dvd_InverseViewMatrix) * normalWV);
         irradiance = textureLod(texEnvIrradiance, vec4(normalW, float(probeID)), 0.f).rgb;
+    }
+    else
+    {
+        irradiance = getFlatAmbient( VAR._vertexW.xyz );
     }
 
     const vec3 indirect = irradiance * material._diffuseColour;
@@ -318,7 +328,8 @@ void main()
         if (foamEdge > 0.f)
         {
             const vec3 positionW = waterPositionW();
-            foam = WATER_FOAM(foamEdge, waterFoamNoise(positionW.xz), _foamIntensity);
+            const float swash = WATER_SWASH(foamEdge, waterSwashPhase(positionW.xz));
+            foam = WATER_FOAM(swash, waterFoamNoise(positionW.xz), _foamIntensity);
         }
         if (foam > 0.f)
         {
@@ -354,7 +365,8 @@ void main()
 
     // Opposing sun and moon reflections share a cosine with opposite signs.
     const float specular = dot(reflect(-sunDirection, normalW), incident);
-    outColour += (1.f - foam) * WATER_HIGHLIGHT_WEIGHT(sunDirection.y, specular, daylight, moonlight) * pow(Saturate(abs(specular)), _specularShininess);
+    const float sunlight = daylight * (specular > 0.f && sunDirection.y > 0.f ? getCloudShadowW( VAR._vertexW.xyz, sunDirection ) : 1.f);
+    outColour += (1.f - foam) * WATER_HIGHLIGHT_WEIGHT(sunDirection.y, specular, sunlight, moonlight) * pow(Saturate(abs(specular)), _specularShininess);
     writeScreenColour(vec4(outColour, 1.f), vec3( 0.f ), normalWV );
 
 #else //!PRE_PASS

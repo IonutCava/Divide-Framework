@@ -102,6 +102,21 @@ namespace Divide
             return type == TextureType::TEXTURE_2D || IsLayeredTexture( type );
         }
 
+        /// The flat sampler of the UI shader. An array shows its first layer there
+        void SetImGuiTexture( DescriptorSetBindingData& data, const Handle<Texture> texture, const SamplerDescriptor& sampler )
+        {
+            const Texture* tex = texture != INVALID_HANDLE<Texture> ? Get( texture ) : nullptr;
+            const TextureType type = tex != nullptr ? tex->descriptor()._texType : TextureType::COUNT;
+            if ( type == TextureType::TEXTURE_2D_ARRAY )
+            {
+                Set( data, tex->getView( TextureType::TEXTURE_2D, { 0u, tex->mipCount() }, { 0u, 1u } ), sampler );
+            }
+            else
+            {
+                Set( data, type == TextureType::TEXTURE_2D ? texture : Texture::DefaultTexture2D(), sampler );
+            }
+        }
+
         [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
         {
             return value <= 0.04045f ? value / 12.92f : std::pow( (value + 0.055f) / 1.055f, 2.4f );
@@ -1734,6 +1749,7 @@ namespace Divide
             _optionsWindow->update( deltaTimeUS );
 
             static_cast<ContentExplorerWindow*>(_dockedWindows[to_base( WindowType::ContentExplorer )].get())->update( deltaTimeUS );
+            materialWindow()->update();
 
             auto& sMgr = _context.kernel().projectManager();
             const bool scenePaused = (simulationPaused() && _stepQueue == 0);
@@ -2401,13 +2417,12 @@ namespace Divide
                         const Handle<Texture> tex = from_TexID( imguiTexID );
                         const Texture* texPtr = tex != INVALID_HANDLE<Texture> ? Get( tex ) : nullptr;
                         const bool isLayered = texPtr != nullptr && IsLayeredTexture( texPtr->descriptor()._texType );
-                        const bool isFlat = texPtr != nullptr && texPtr->descriptor()._texType == TextureType::TEXTURE_2D;
 
                         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
 
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                            Set(binding._data, (isFlat ? tex : Texture::DefaultTexture2D()), _editorSampler );
+                            SetImGuiTexture( binding._data, tex, _editorSampler );
                         }
                         {
                             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );

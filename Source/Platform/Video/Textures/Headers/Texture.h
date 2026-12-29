@@ -224,6 +224,8 @@ NOINITVTABLE_CLASS(Texture) : public CachedResource, public GraphicsResource
         /// True when the inspected alpha contains a meaningful non-opaque region.
         PROPERTY_R( bool, hasTransparency, false );
         PROPERTY_R( bool, loadedFromFile, false );
+        /// True if the file couldn't be read, so that the texture shows MissingTextureFileName() instead
+        PROPERTY_R( bool, isPlaceholder, false );
         [[nodiscard]] U8 numChannels() const noexcept;
 
         bool load( PlatformContext& context ) override;
