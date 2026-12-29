@@ -9,6 +9,7 @@
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -60,6 +61,10 @@ namespace Divide
             static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
             static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
             [[nodiscard]] static size_t WaterBodyCount( const Scene& scene ) { return scene._waterBodySlots.size(); }
+            [[nodiscard]] static ResourceDescriptor<Sky> MakeSkyDescriptor( const Scene& scene, const SceneGraphNode& parentNode, const Str<64>& nodeName )
+            {
+                return scene.makeSkyDescriptor( parentNode, nodeName );
+            }
         };
 
         class MeshTestAccess
@@ -1444,6 +1449,31 @@ namespace Divide
                 CHECK( graph.findNode( "Model" ) == nullptr );
                 CHECK( graph.findNode( "Model_0" ) == nullptr );
             }
+        } );
+    }
+
+    TEST_CASE( "Scenes that are loaded together each get their own sky", "[scene_graph][sky][scene_loading]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "SkyPerSceneTest" } };
+            DestroyRecordingScene leaving{ context, project };
+            DestroyRecordingScene next{ context, project };
+            leaving.sceneGraph()->load();
+            next.sceneGraph()->load();
+            SCOPE_EXIT
+            {
+                next.sceneGraph()->unload();
+                leaving.sceneGraph()->unload();
+            };
+            const SceneGraphNode& leavingRoot = *leaving.sceneGraph()->getRoot();
+            const SceneGraphNode& nextRoot    = *next.sceneGraph()->getRoot();
+
+            // The resource cache returns the same sky for equal descriptors
+            CHECK( SceneAccess::MakeSkyDescriptor( leaving, leavingRoot, "DefaultSky" ) != SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
+            CHECK( SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) == SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
         } );
     }
 

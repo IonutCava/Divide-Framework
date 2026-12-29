@@ -1873,12 +1873,6 @@ namespace Divide
         _resourceBindingMetrics.endFrame();
         _drawBatchingMetrics.endFrame();
         GFX::CommandMemory::EndFrame();
-        if ( RenderSmokeTest::PerfModeRequested() )
-        {
-            const auto stats = GFX::CommandMemory::GetStats();
-            Console::printfn( "[CommandMemory] heapAllocs={} liveBytes={} retainedBytes={}",
-                              stats._heapAllocations, stats._liveBytes, stats._retainedBytes );
-        }
         frameDrawCalls( 0u );
 
         if ( _gfxBuffers._needsResizeCam )

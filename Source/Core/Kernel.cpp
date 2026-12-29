@@ -24,6 +24,7 @@
 #include "Platform/File/Headers/FileWatcherManager.h"
 #include "Platform/Headers/SDLEventManager.h"
 #include "Platform/Headers/PlatformRuntime.h"
+#include "Platform/Video/Headers/CommandMemory.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
@@ -590,6 +591,12 @@ void Kernel::onLoop()
 
             if ( RenderSmokeTest::Enabled() && RenderSmokeTest::ReadyToStop() ) [[unlikely]]
             {
+                if ( RenderSmokeTest::PerfModeRequested() )
+                {
+                    const GFX::CommandMemory::Stats stats = GFX::CommandMemory::GetStats();
+                    Console::printfn( "[CommandMemory] heapAllocs={} liveBytes={} retainedBytes={}",
+                                      stats._heapAllocations, stats._liveBytes, stats._retainedBytes );
+                }
                 _platformContext.app().RequestShutdown( false );
             }
 

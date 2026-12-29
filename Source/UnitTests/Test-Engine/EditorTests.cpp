@@ -1163,6 +1163,97 @@ namespace Divide
         CHECK( ImGui::IsMouseClicked( ImGuiMouseButton_Left ) );
     }
 
+    TEST_CASE( "Number fields only take finite numbers", "[editor][input]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        enum class Field : U8
+        {
+            INPUT,
+            INPUT_LOSING_FOCUS,
+            DRAG,
+            SLIDER,
+            COLOUR
+        };
+        static constexpr F32 BEFORE = 2.f;
+        const auto [text, expected] = GENERATE( table<const char*, F32>( { { "nan", BEFORE }, { "-inf", BEFORE }, { "1e39", BEFORE }, { "3.5", 3.5f } } ) );
+        const Field field = GENERATE( Field::INPUT, Field::INPUT_LOSING_FOCUS, Field::DRAG, Field::SLIDER, Field::COLOUR );
+        CAPTURE( text, to_base( field ) );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 400.f, 200.f );
+        io.ConfigMacOSXBehaviors = false; // Ctrl + click is a right click there
+
+        FColour3 colour{ BEFORE, BEFORE, BEFORE };
+        F32& value = colour.r;
+        ImVec2 insideField{};
+        bool changed = false;
+        const auto frame = [&colour, &value, &insideField, &changed, field]
+        {
+            constexpr F32 MIN = 0.f;
+            constexpr F32 MAX = 10.f;
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos( ImVec2( 0.f, 0.f ) );
+            ImGui::SetNextWindowSize( ImVec2( 400.f, 200.f ) );
+            ImGui::Begin( "Fields" );
+            switch ( field )
+            {
+                case Field::INPUT:              changed |= Util::InputFloat( "##value", &value ); break;
+                case Field::INPUT_LOSING_FOCUS: changed |= Util::InputFloat( "##value", &value, 0.f, 0.f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue ); break;
+                case Field::DRAG:               changed |= Util::DragScalar( "##value", ImGuiDataType_Float, &value, 0.1f, &MIN, &MAX, "%.3f" ); break;
+                case Field::SLIDER:             changed |= Util::SliderFloat( "##value", &value, MIN, MAX ); break;
+                case Field::COLOUR:             changed |= Util::ColorEdit3( "##value", colour, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR ); break;
+                default: break;
+            }
+            CHECK( std::isfinite( value ) );
+            insideField = ImVec2( ImGui::GetItemRectMin().x + 10.f, ImGui::GetItemRectMin().y + 5.f );
+            ImGui::End();
+            ImGui::EndFrame();
+        };
+
+        frame();
+        io.AddMousePosEvent( insideField.x, insideField.y );
+        frame();
+        io.AddKeyEvent( ImGuiMod_Ctrl, true );
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        frame();
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, false );
+        io.AddKeyEvent( ImGuiMod_Ctrl, false );
+        frame();
+        frame();
+        REQUIRE( io.WantTextInput );
+        io.AddInputCharactersUTF8( text );
+        frame();
+        if ( field == Field::INPUT_LOSING_FOCUS )
+        {
+            io.AddMousePosEvent( 390.f, 190.f );
+            frame();
+            io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        }
+        else
+        {
+            io.AddKeyEvent( ImGuiKey_Enter, true );
+        }
+        frame();
+        frame();
+        frame();
+        CHECK_FALSE( io.WantTextInput );
+        CHECK( value == expected );
+        CHECK( changed == ( expected != BEFORE && field != Field::INPUT_LOSING_FOCUS ) );
+    }
+
     TEST_CASE( "Dragging a panel border lists the size of every panel it touches", "[editor]" )
     {
         if constexpr ( !Config::Build::ENABLE_EDITOR )

@@ -268,7 +268,7 @@ inline bool colourInput4(Editor& parent, const char* name, FColour4& col, const 
     ImGui::PushID(name);
     const U32 item = ImGui::GetID( "" );
     const FColour4 previous = col;
-    const bool ret = ImGui::ColorEdit4("", col._v, ImGuiColorEditFlags_DefaultOptions_);
+    const bool ret = ColorEdit4("", col);
     // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
     const bool activated = ImGui::IsItemActivated();
     const bool deactivated = ImGui::IsItemDeactivated();
@@ -333,7 +333,7 @@ inline bool colourInput3(Editor& parent, const char* name, FColour3& col, const 
     ImGui::PushID(name);
     const U32 item = ImGui::GetID( "" );
     const FColour3 previous = col;
-    const bool ret = ImGui::ColorEdit3("", col._v, flags);
+    const bool ret = ColorEdit3("", col, flags);
     // Capture before EndPropertyTable; Dummy/table close would make IsItem* miss this widget.
     const bool activated = ImGui::IsItemActivated();
     const bool deactivated = ImGui::IsItemDeactivated();
