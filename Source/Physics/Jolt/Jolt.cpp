@@ -1882,7 +1882,7 @@ namespace Divide
 
         void resetSimulationState() override
         {
-            if ( !isValid() )
+            if ( _worldSpaceCollider || !isValid() )
             {
                 return;
             }
@@ -2415,7 +2415,7 @@ namespace Divide
         bool _syncRecorded = false;
         bool _cookedShapeDirty = false;
         const bool _terrainCollider;
-        const bool _worldSpaceCollider;
+        bool _worldSpaceCollider;
         bool _terrainPoseSuspended = false;
 #if defined(ENABLE_UNIT_TESTING)
         /// Stands in for the scene node in tests: the node's local pose under a fixed parent world pose or under another test body's node
@@ -6403,6 +6403,7 @@ namespace Divide
             asset._testNode._local  = defaultLocals[i];
             asset._testNode._parent = i == 1u ? assets[0].get() : nullptr;
             asset.physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            asset._worldSpaceCollider = setup._worldSpaceCollider;
         }
         backend._physicsSystem->OptimizeBroadPhase();
 
