@@ -6,9 +6,11 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -25,6 +27,7 @@
 #include "Managers/Headers/RenderPassManager.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
+#include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 
@@ -59,6 +62,13 @@ namespace Divide
         {
           public:
             static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
+            static void SetSun( Scene& scene, Sky& sky, DirectionalLightComponent& light )
+            {
+                scene._dayNightData._skyInstance = &sky;
+                scene._dayNightData._sunLight    = &light;
+                scene._dayNightData._resetTime   = false;
+            }
+            static void UpdateDayNight( Scene& scene ) { scene.updateDayNight( 0u ); }
             static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
             [[nodiscard]] static size_t WaterBodyCount( const Scene& scene ) { return scene._waterBodySlots.size(); }
             [[nodiscard]] static ResourceDescriptor<Sky> MakeSkyDescriptor( const Scene& scene, const SceneGraphNode& parentNode, const Str<64>& nodeName )
@@ -1474,6 +1484,73 @@ namespace Divide
             // The resource cache returns the same sky for equal descriptors
             CHECK( SceneAccess::MakeSkyDescriptor( leaving, leavingRoot, "DefaultSky" ) != SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
             CHECK( SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) == SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
+        } );
+    }
+
+    TEST_CASE( "The sky and its captured light follow a sun under a rotated parent", "[scene_graph][sky][lighting]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Attorney::ProjectManagerTestAccess::SetProject( manager, std::make_unique<Project>( manager, ProjectID{ ._name = "SunDirectionTest" } ) );
+            SCOPE_EXIT
+            {
+                Attorney::ProjectManagerTestAccess::SetProject( manager, nullptr );
+            };
+            Sky sky{ ResourceDescriptor<Sky>{ "SunDirectionSky" } };
+            DestroyRecordingScene scene{ context, *manager.activeProject() };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene );
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const U32 componentMask )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = componentMask;
+                descriptor._usageContext  = NodeUsageContext::NODE_DYNAMIC;
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode* parent = addNode( *graph.getRoot(), "Parent", to_base( ComponentType::TRANSFORM ) );
+            SceneGraphNode* sun    = addNode( *parent, "Sun", to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT ) );
+            parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 90.f } );
+            sun->get<TransformComponent>()->setDirection( Normalized( float3{ 1.f, -1.f, 0.f } ) );
+
+            DirectionalLightComponent& light = *sun->get<DirectionalLightComponent>();
+            SceneAccess::SetSun( scene, sky, light );
+            const auto update = [&graph, &scene]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+                SceneAccess::UpdateDayNight( scene );
+            };
+            update();
+
+            constexpr F32 TOLERANCE = 1e-4f;
+            REQUIRE_FALSE( light.directionCache().compare( sun->get<TransformComponent>()->getLocalDirection(), TOLERANCE ) );
+            CHECK( scene.getSunDirection().compare( light.directionCache(), TOLERANCE ) );
+
+            // The clock stands still, only the parent turns
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            update();
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+            parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 180.f } );
+            update();
+            CHECK( scene.getSunDirection().compare( light.directionCache(), TOLERANCE ) );
+            CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
         } );
     }
 
