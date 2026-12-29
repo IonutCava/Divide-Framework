@@ -338,6 +338,12 @@ U16 WarScene::registerInputActions() {
 
 void WarScene::toggleFlashlight( const PlayerIndex idx )
 {
+    Player* player = getPlayerForIndex( idx );
+    if ( player == nullptr )
+    {
+        return;
+    }
+
     Flashlight& flashlight = _flashlights[idx];
     SceneGraphNode* node = _sceneGraph->findNodeByGUID( flashlight._nodeGUID );
     if ( node == nullptr )
@@ -354,7 +360,6 @@ void WarScene::toggleFlashlight( const PlayerIndex idx )
                                              to_base( ComponentType::NETWORKING ) |
                                              to_base( ComponentType::SPOT_LIGHT );
 
-        Player* player = getPlayerForIndex( idx );
         // The player's node takes the light with it when the player leaves or the scene unloads
         node = player->getBoundNode()->addChildNode( lightNodeDescriptor );
         node->get<BoundsComponent>()->collisionsEnabled( false );
@@ -501,9 +506,14 @@ void WarScene::postLoadMainThread() {
                  Time::SecondsToMicroseconds( 0.25),
                  [this]( [[maybe_unused]] const U64 elapsedTimeUS )
                  {
-                     const Camera& cam = *_scenePlayers.front()->camera();
-                     float3 eyePos = cam.snapshot()._eye;
-                     const float3& euler = cam.euler();
+                     const Camera* cam = playerCamera( _parent.parent().playerSlot( 0u ), true );
+                     if ( cam == nullptr )
+                     {
+                         return;
+                     }
+
+                     float3 eyePos = cam->snapshot()._eye;
+                     const float3& euler = cam->euler();
                      static Str<512> line;
      
                      Util::StringFormatTo(line, "Number of items in Render Bin: {}.",
