@@ -813,6 +813,72 @@ namespace Divide
         CHECK( sawDefault );
     }
 
+    TEST_CASE( "Scene View links poses without taking control of gameplay cameras", "[editor][camera]" )
+    {
+        Camera editor{ "link-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "link-player", Camera::Mode::FREE_FLY };
+        Camera scripted{ "link-scripted", Camera::Mode::SCRIPTED };
+
+        CHECK( SceneViewCamera::ViewCount( 2u, &editor ) == 1u );
+        CHECK( SceneViewCamera::ViewCount( 2u, nullptr ) == 2u );
+        CHECK( SceneViewCamera::ViewCount( 0u, &editor ) == 0u );
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        const SceneViewCamera::CameraPair overridden{ &editor, &player, true };
+        const SceneViewCamera::CameraPair driven{ &editor, &scripted };
+
+        editor.setEye( { 1.f, 2.f, 3.f } );
+        editor.setVerticalFoV( 75.f );
+        player.setVerticalFoV( 55.f );
+        editor.updateLookAt();
+        player.updateLookAt();
+
+        const float3 originalEye = player.snapshot()._eye;
+        CHECK( overridden.syncFrom( editor ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( player.snapshot()._eye == originalEye );
+        CHECK( driven.copy( false ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( cameras.syncFrom( scripted ) == SceneViewCamera::CopyResult::REFUSED );
+
+        REQUIRE( cameras.syncFrom( editor ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( player.snapshot()._eye == editor.snapshot()._eye );
+        CHECK( player.snapshot()._fov == Catch::Approx( 55.f ) );
+
+        player.setEye( { 4.f, 5.f, 6.f } );
+        player.updateLookAt();
+        REQUIRE( overridden.syncFrom( player ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( editor.snapshot()._eye == player.snapshot()._eye );
+        CHECK( editor.snapshot()._fov == Catch::Approx( 75.f ) );
+    }
+
+    TEST_CASE( "A Scene View camera copy keeps the lens of the camera it moves", "[editor][camera]" )
+    {
+        const bool toEditor = GENERATE( false, true );
+        CAPTURE( toEditor );
+        Camera editor{ "lens-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "lens-player", Camera::Mode::FREE_FLY };
+        Camera& source      = toEditor ? player : editor;
+        Camera& destination = toEditor ? editor : player;
+
+        source.setProjection( 2.f, 75.f, float2{ 0.5f, 500.f } );
+        destination.setProjection( 1.5f, 55.f, float2{ 0.2f, 900.f } );
+        source.updateLookAt();
+        destination.updateLookAt();
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        CHECK( cameras.copy( toEditor ) == SceneViewCamera::CopyResult::UNCHANGED );
+
+        source.setEye( { 1.f, 2.f, 3.f } );
+        source.setRotation( 30.f, 10.f, 0.f );
+        source.updateLookAt();
+        REQUIRE( cameras.copy( toEditor ) == SceneViewCamera::CopyResult::CHANGED );
+
+        CHECK( destination.snapshot()._eye == source.snapshot()._eye );
+        CHECK( destination.snapshot()._orientation._elements == source.snapshot()._orientation._elements );
+        CHECK( destination.snapshot()._fov == Catch::Approx( 55.f ) );
+        CHECK( destination.snapshot()._zPlanes == float2( 0.2f, 900.f ) );
+        CHECK( destination.snapshot()._aspectRatio == Catch::Approx( 1.5f ) );
+    }
+
     TEST_CASE( "Node Preview isolates every button from scene bindings, including during a drag lock", "[editor][input][selection]" )
     {
         const bool locked = GENERATE( false, true );

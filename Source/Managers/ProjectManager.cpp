@@ -1101,7 +1101,7 @@ namespace Divide
 
         if ( RenderSmokeTest::CameraScriptRequested() ) [[unlikely]]
         {
-            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? playerCamera( playerSlot( 0u ), false ) : nullptr );
+            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? displayCamera( playerSlot( 0u ) ) : nullptr );
         }
 
         const SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
@@ -1159,7 +1159,7 @@ namespace Divide
         const RigidBodySystem*  rigidBodies  = activeScene->sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<RigidBodySystem>();
         if ( allColliders || rigidBodies->showsCollider() )
         {
-            platformContext().pfx().debugDraw( playerCamera()->snapshot()._eye, allColliders, bufferInOut, memCmdInOut );
+            platformContext().pfx().debugDraw( displayCamera( _currentPlayerPass )->snapshot()._eye, allColliders, bufferInOut, memCmdInOut );
         }
         // Draw bounding boxes, skeletons, axis gizmo, etc.
         platformContext().gfx().debugDraw( renderState, bufferInOut, memCmdInOut );
@@ -1192,6 +1192,12 @@ namespace Divide
         return players[idx]->camera();
     }
 
+    I64 ProjectManager::playerNodeGUID( const PlayerIndex idx ) const noexcept
+    {
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+        return idx < players.size() && players[idx] != nullptr ? players[idx]->getBoundNode()->getGUID() : I64{ -1 };
+    }
+
     PlayerIndex ProjectManager::playerSlot( U8 view ) const noexcept
     {
         const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
@@ -1216,6 +1222,21 @@ namespace Divide
     Camera* ProjectManager::playerCamera( const bool skipOverride ) const noexcept
     {
         return playerCamera( _currentPlayerPass, skipOverride );
+    }
+
+    Camera* ProjectManager::displayCamera( const PlayerIndex idx ) const noexcept
+    {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( platformContext().hasEditor() )
+            {
+                if ( Camera* camera = platformContext().editor().editingCamera() )
+                {
+                    return camera;
+                }
+            }
+        }
+        return playerCamera( idx );
     }
 
     void ProjectManager::currentPlayerPass( const PlayerIndex idx )
