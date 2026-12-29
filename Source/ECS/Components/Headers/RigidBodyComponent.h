@@ -37,6 +37,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "Physics/Headers/PhysicsAsset.h"
 
 namespace Divide {
+class SceneGraph;
 
     enum class PhysicsGroup : U8 {
         GROUP_STATIC = 0,
@@ -87,14 +88,26 @@ namespace Divide {
 
         void onCollision(const RigidBodyComponent& collider);
 
-        void onCollisionCbk(const DELEGATE<void, const RigidBodyComponent&>& cbk) { _collisionCbk = cbk; }
+        /// The scene graph only searches for collisions that involve a node with a callback. Pass an empty delegate to stop listening.
+        /// Call it between scene updates, not from a task or from inside a collision callback.
+        void onCollisionCbk( const DELEGATE<void, const RigidBodyComponent&>& cbk );
+        [[nodiscard]] bool hasCollisionCbk() const noexcept { return static_cast<bool>(_collisionCbk); }
 
         PROPERTY_R(PhysicsGroup, physicsCollisionGroup, PhysicsGroup::GROUP_COUNT);
         PROPERTY_R(bool, isKinematic, false);
+        PROPERTY_RW(bool, showCollider, false);
         PROPERTY_RW(StaticSubmeshCollider, staticSubmeshCollider, StaticSubmeshCollider::NONE);
 
         class Attorney
         {
+            friend class Divide::SceneGraph;
+            static void SetSimulationActive( RigidBodyComponent& body, const bool active )
+            {
+                if ( body._rigidBody != nullptr )
+                {
+                    body._rigidBody->sceneActive( active );
+                }
+            }
             friend class PhysicsJolt;
             friend class JoltTerrainColliderGate;
             friend class Terrain;

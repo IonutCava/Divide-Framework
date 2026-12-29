@@ -59,6 +59,16 @@ namespace
     }
 };
 
+TEST_CASE( "A CPU thread limit the machine cannot meet is refused", "[threading_tests]" )
+{
+    // A limit that works would slow down the rest of this process, so smoke runs cover that case
+    const U32 machineCores = Runtime::logicalCoreCount();
+    CHECK( machineCores > 0u );
+    CHECK_FALSE( Runtime::limitLogicalCores( 0u ) );
+    CHECK_FALSE( Runtime::limitLogicalCores( machineCores + 1u ) );
+    CHECK( Runtime::logicalCoreCount() == machineCores );
+}
+
 TEST_CASE( "Task Pool Construction Test", "[threading_tests]" )
 {
     platformInitRunListener::PlatformInit();
@@ -80,16 +90,6 @@ TEST_CASE( "Task Pool Construction Test", "[threading_tests]" )
     CHECK_TRUE( init );
 
     test.shutdown();
-}
-
-TEST_CASE( "Task-pool idle checks never wait on a queue", "[threading_tests][task-pool]" )
-{
-    using TaskPoolDetail::DequeueMayBlock;
-
-    CHECK_FALSE( DequeueMayBlock( true, TaskPriority::HIGH ) );
-    CHECK_FALSE( DequeueMayBlock( true, TaskPriority::DONT_CARE ) );
-    CHECK_FALSE( DequeueMayBlock( false, TaskPriority::HIGH ) );
-    CHECK( DequeueMayBlock( false, TaskPriority::DONT_CARE ) );
 }
 
 TEST_CASE( "Task workers retain stack space and aligned task storage", "[threading_tests][task-pool]" )

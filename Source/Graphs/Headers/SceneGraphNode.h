@@ -56,6 +56,7 @@ namespace Divide
 
     class SceneNode;
     class SceneGraph;
+    class ECSManager;
     class SceneState;
     class PropertyWindow;
     class BoundsComponent;
@@ -88,15 +89,18 @@ namespace Divide
 
     struct SceneGraphNodeDescriptor
     {
-        Str<64>            _name = "";
+        Str<64>            _name          = "";
         size_t             _instanceCount = 1u;
         SceneNodeHandle    _nodeHandle{};
         U32                _componentMask = 0u;
-        U32                _dataFlag = U32_MAX;
-        NodeUsageContext   _usageContext = NodeUsageContext::NODE_STATIC;
-        bool               _serialize = true;
+        U32                _dataFlag      = U32_MAX;
+        NodeUsageContext   _usageContext  = NodeUsageContext::NODE_STATIC;
+        bool               _serialize     = true;
+        bool               _isDetached    = false;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
-        bool               _generated = false;
+        bool               _generated      = false;
+        bool               _persistOnReset = false; ///< Keep the node even if it was added while the simulation runs. Needed for the parts a node adds itself
+        bool               _restoreOnReset = true; ///< Bring the node back if gameplay removed it
 
     };
 
@@ -163,7 +167,16 @@ namespace Divide
         {
             mutable SharedMutex _lock;
             fixed_vector<SceneGraphNode*, 32, true> _data;
-            U32 _count{ 0u };
+            /// Live children. Removed authored ones follow them in _data until Stop.
+            /// Changes under the lock, but a caller that only asks whether there are any children can read it without
+            std::atomic<U32> _count{ 0u };
+
+            void append( SceneGraphNode* child );
+            void suspend( SceneGraphNode* child );
+            /// Account for a permanent erasure from the live prefix. Caller holds the write lock.
+            void erased( size_t index );
+            [[nodiscard]] SceneGraphNode* authoredAt( size_t index ) const;
+            void restore();
 
             /// Return a specific child by index. Does not recurse.
             SceneGraphNode* getChild( const U32 idx );
@@ -180,6 +193,8 @@ namespace Divide
         }
 
         SceneGraphNode* addChildNode( const SceneGraphNodeDescriptor& descriptor );
+        /// False when scene files leave out this node or one above it
+        [[nodiscard]] bool savedWithScene() const noexcept;
 
         /// If this function returns true, the node will no longer be part of the scene hierarchy.
         /// If the node is not a child of the calling node, we will recursively look in all of its children for a match
@@ -204,7 +219,8 @@ namespace Divide
         bool removeNodesByType( SceneNodeType nodeType );
 
         /// Changing a node's parent means removing this node from the current parent's child list and appending it to the new parent's list (queued on the scene graph when defer is true)
-        void setParent( SceneGraphNode* parent, bool defer = false );
+        /// rebaseSimulationDefault: for editor edits, the simulation default keeps its authored world pose
+        void setParent( SceneGraphNode* parent, bool defer = false, bool rebaseSimulationDefault = false );
 
         /// Returns true if the current node is related somehow to the specified target node (see RelationshipType enum for more details)
         bool isRelated( const SceneGraphNode* target ) const;
@@ -234,6 +250,8 @@ namespace Divide
         bool intersect( const IntersectionRay& ray, float2 range, bool includeActiveColliders, vector<SGNRayResult>& intersections ) const;
 
         void changeUsageContext( const NodeUsageContext& newContext );
+
+        void invalidateWorldAO() const noexcept;
 
         /// General purpose flag management. Certain flags propagate to children (e.g. selection)!
         void setFlag( Flags flag, bool recursive = true );
@@ -270,6 +288,10 @@ namespace Divide
             return GetComponent<T>();
         }
 
+        [[nodiscard]] bool isDetached() const noexcept
+        {
+            return _descriptor._isDetached;
+        }
         FORCE_INLINE U32 dataFlag() const noexcept { return _descriptor._dataFlag; }
         FORCE_INLINE bool generated() const noexcept { return _descriptor._generated; }
 
@@ -298,7 +320,8 @@ namespace Divide
         [[nodiscard]] bool HasComponents( U32 componentMask ) const;
         /// Serialization: adds this node's XML file and those of its children to snapshotOut
         void saveToXML( const ResourcePath& sceneLocation, XML::SaveSnapshot& snapshotOut ) const;
-        void loadFromXML( const ResourcePath& sceneLocation );
+        /// Reads the node's XML file; transformLoadedOut tells whether the node took a transform from it
+        [[nodiscard]] NodeLoadResult loadFromXML( const ResourcePath& sceneLocation, bool& transformLoadedOut );
         /// Serialization: load from the root of the node's XML file
         void loadFromXML( const XML::Node& pt );
 
@@ -332,13 +355,14 @@ namespace Divide
         bool saveCache( ByteBuffer& outputBuffer ) const;
         /// Similar to the loadFromXML call but is geared towards temporary state (e.g. save game)
         bool loadCache( ByteBuffer& inputBuffer );
+        static bool DropSavedTransformEdit( const ECSManager& ecsManager, ByteBuffer& bufferInOut );
         /// As opposed to "postLoad()" that's called when the SceneNode is ready for processing, this call is used as a callback for when the SceneNode finishes loading as a Resource. postLoad() is called after this always.
         static void PostLoad( SceneNode* sceneNode, SceneGraphNode* sgn );
         /// This indirect is used to avoid including ECS headers in this file, but we still need the ECS engine for templated methods
         ECS::ECSEngine& GetECSEngine() const noexcept;
         /// Only called from within "setParent()" (which is also called from "addChildNode()"). Used to mark the existing relationship cache as invalid.
         void invalidateRelationshipCache( SceneGraphNode* source = nullptr );
-        void setParentInternal();
+        void setParentInternal( SceneGraphNode* immediateParent = nullptr );
 
         bool canDraw( const RenderStagePass& stagePass ) const;
 
@@ -358,13 +382,20 @@ namespace Divide
         // ToDo: Remove this HORRIBLE hack -Ionut
         struct hacks
         {
-            vector<EditorComponent*> _editorComponents;
+            vector<SGNComponent*> _components;
             TransformComponent* _transformComponentCache = nullptr;
             BoundsComponent* _boundsComponentCache = nullptr;
             RenderingComponent* _renderingComponent = nullptr;
         } Hacks;
 
         SceneNodeEventQueue _events;
+        U32                 _removedIndex = 0u;
+        PROPERTY_R( bool, simulationSpawned, false );
+        PROPERTY_R( bool, simulationRemoved, false );
+
+    private:
+        bool _permanentRemoval = false;
+        bool _rebaseSimulationDefaultOnParentChange = false;
 
         POINTER_R( SceneGraph, sceneGraph, nullptr );
         POINTER_R( SceneNode, node, nullptr );
@@ -390,14 +421,9 @@ namespace Divide
     {
         class SceneGraphNodeEditor
         {
-            static vector<EditorComponent*>& editorComponents( SceneGraphNode* node ) noexcept
+            static const vector<SGNComponent*>& components( const SceneGraphNode* node ) noexcept
             {
-                return node->Hacks._editorComponents;
-            }
-
-            static const vector<EditorComponent*>& editorComponents( const SceneGraphNode* node ) noexcept
-            {
-                return node->Hacks._editorComponents;
+                return node->Hacks._components;
             }
 
             friend class Divide::PropertyWindow;
@@ -405,6 +431,32 @@ namespace Divide
 
         class SceneGraphNodeSceneGraph
         {
+            static void PostLoadDetached( SceneGraphNode* const node )
+            {
+                SceneGraphNode::PostLoad( node->_node, node );
+            }
+
+            static void MarkPermanentRemoval( SceneGraphNode& node )
+            {
+                node._permanentRemoval = true;
+            }
+
+            static bool RetainOnRemoval( const SceneGraphNode& node )
+            {
+                return node._descriptor._restoreOnReset && !node._permanentRemoval && !node.simulationSpawned();
+            }
+
+            static void SetRemoved( SceneGraphNode& node, const bool removed )
+            {
+                node._simulationRemoved = removed;
+            }
+
+            static void ChildrenChanged( SceneGraphNode& node )
+            {
+                node.invalidateAggregateBounds();
+                node.invalidateRelationshipCache();
+            }
+
             static void processEvents( SceneGraphNode* node )
             {
                 node->processEvents();
@@ -431,6 +483,11 @@ namespace Divide
             static bool saveCache( const SceneGraphNode* node, ByteBuffer& outputBuffer )
             {
                 return node->saveCache( outputBuffer );
+            }
+
+            static bool DropSavedTransformEdit( const ECSManager& ecsManager, ByteBuffer& bufferInOut )
+            {
+                return SceneGraphNode::DropSavedTransformEdit( ecsManager, bufferInOut );
             }
 
             static bool loadCache( SceneGraphNode* node, ByteBuffer& inputBuffer )

@@ -40,6 +40,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
 
 class Editor;
+class DisplayWindow;
 class SceneGraphNode;
 class EditorComponent;
 class DockedWindow : NonCopyable, NonMovable {
@@ -65,6 +66,9 @@ class DockedWindow : NonCopyable, NonMovable {
             const char* _preview;
             const char* _scene;
             const char* _diagnostics;
+            const char* _dayNight;
+            const char* _material;
+            bool _migratePreview = true;
         };
 
     public:
@@ -77,7 +81,10 @@ class DockedWindow : NonCopyable, NonMovable {
         void backgroundUpdate();
 
         static void FocusOnFirstDraw(bool& pending) noexcept;
-        static void BuildDefaultLayoutIfNeeded(ImGuiID dockspace, ImVec2 size, const DefaultLayoutWindows& windows);
+        /// Builds the default layout if there is no saved one, or if reset is set
+        static void UpdateLayout(ImGuiID dockspace, ImVec2 size, const DefaultLayoutWindows& windows, bool reset);
+        /// While a panel's border is dragged, lists the size of every panel that border touches
+        static void DrawResizeTooltip();
 
         [[nodiscard]] virtual string name() const { return _descriptor.name; }
 
@@ -91,6 +98,8 @@ class DockedWindow : NonCopyable, NonMovable {
         PROPERTY_R_IW(bool, focused, false);
         PROPERTY_R_IW(bool, hovered, false);
         PROPERTY_R_IW(bool, visible, false);
+
+        [[nodiscard]] static bool HitTest( const char* name, ImVec2 position, const DisplayWindow* source );
 
     protected:
         virtual void drawInternal() = 0;
