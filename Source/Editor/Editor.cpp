@@ -1118,8 +1118,7 @@ namespace Divide
             return nullptr;
         }
 
-        const I32 player = SceneViewCamera::ResolvePlayer( projectManager->activePlayerCount(), projectManager->playerPass() );
-        return player == SceneViewCamera::NO_PLAYER ? nullptr : Attorney::ProjectManagerEditor::playerCamera( projectManager.get(), to_U8( player ), false );
+        return Attorney::ProjectManagerEditor::playerCamera( projectManager.get(), false );
     }
 
     void Editor::updateEditorFocus()
@@ -2330,7 +2329,8 @@ namespace Divide
     void Editor::copyPlayerCamToEditorCam() noexcept
     {
         _frameSceneSeconds = 0.f;
-        _editorCamera->fromSnapshot( Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0, true )->snapshot() );
+        const ProjectManager* projectManager = _context.kernel().projectManager().get();
+        _editorCamera->fromSnapshot( Attorney::ProjectManagerEditor::playerCamera( projectManager, projectManager->playerSlot( 0u ), true )->snapshot() );
     }
 
     bool Editor::usesEditorCamera() const noexcept
