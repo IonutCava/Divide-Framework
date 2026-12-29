@@ -111,6 +111,8 @@ class CloudShadowMap final
     GFXDevice& _context;
     Pipeline* _pipeline = nullptr;
     Handle<ShaderProgram> _program{ INVALID_HANDLE<ShaderProgram> };
+    std::atomic_uint _issuedDraws{ 0u };
+    bool _drawRecorded = false;
 };
 
 } //namespace Divide

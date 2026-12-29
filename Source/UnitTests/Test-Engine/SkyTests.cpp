@@ -129,12 +129,12 @@ namespace Divide
         U64 timeUS = 0u;
         CloudShadowKey key{ ._coverage = 0.5f };
         // One tick of the simulation per frame
-        const auto next = [&]() { return schedule.next( key, timeUS += FIXED_UPDATE_RATE_US ); };
+        const auto next = [&schedule, &key, &timeUS]() { return schedule.next( key, timeUS += FIXED_UPDATE_RATE_US ); };
         REQUIRE( next() == CloudShadowRows{ ._first = 0u, ._count = ROWS } );
         CHECK( next()._count == 0u );
 
         vector<U32> draws( ROWS, 0u );
-        const auto run = [&]( const U32 frames )
+        const auto run = [&next, &draws]( const U32 frames )
         {
             for ( U32 frame = 0u; frame < frames; ++frame )
             {
@@ -262,7 +262,8 @@ namespace Divide
             U32 frame = 0u;
             U32 tick = 0u;
             vector<F32> drawnAt( ROWS, std::tan( turned ) );
-            const auto play = [&]( const F32 timeFactor, const F32 seconds )
+            const auto play = [&schedule, &key, &timeUS, &turned, &waiting, &frame, &tick, &drawnAt, &direction, &framesPerSecond, &steps]
+                              ( const F32 timeFactor, const F32 seconds )
             {
                 Seen seen{};
                 const U32 last = frame + to_U32( seconds * to_F32( framesPerSecond ) );
@@ -307,7 +308,7 @@ namespace Divide
         SECTION( "A jump after a rest is no race" )
         {
             // The clouds change shape fast at the same time
-            const auto mostRows = [&]()
+            const auto mostRows = [&schedule, &key, &timeUS]()
             {
                 U32 most = 0u;
                 for ( U32 frame = 0u; frame < 240u; ++frame )
@@ -337,7 +338,7 @@ namespace Divide
         SECTION( "A race ends with an edit while the scene is paused, or with a scene time that starts again, and can go on afterwards" )
         {
             F32 turned = -0.35f;
-            const auto mostRowsOfRace = [&]()
+            const auto mostRowsOfRace = [&schedule, &key, &timeUS, &turned, &direction]()
             {
                 U32 most = 0u;
                 for ( U32 frame = 0u; frame < 10u; ++frame )

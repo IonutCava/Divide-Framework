@@ -172,8 +172,9 @@ float getIndirectOcclusion(in PBRMaterial material)
 #if !defined(NODE_PREVIEW_STUDIO)
 vec3 getFlatAmbient( in vec3 positionW )
 {
-    const vec3 toLightWV = getCloudShadedLightDirectionWV();
-    const float cloudShadow = toLightWV != vec3( 0.f ) ? getCloudShadow( positionW, toLightWV ) : 1.f;
+    // The ambient colour comes from the first directional light
+    const bool shaded = DIRECTIONAL_LIGHT_COUNT > 0u && IsShadedByClouds( dvd_LightSource[0] );
+    const float cloudShadow = shaded ? getCloudShadow( positionW, normalize( -dvd_LightSource[0]._directionWV.xyz ) ) : 1.f;
     return dvd_AmbientColour.rgb * mix( 1.f, cloudShadow, AMBIENT_DIRECT_LIGHT_SHARE );
 }
 

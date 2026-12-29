@@ -358,7 +358,8 @@ void main()
 
     // Opposing sun and moon reflections share a cosine with opposite signs.
     const float specular = dot(reflect(-sunDirection, normalW), incident);
-    outColour += (1.f - foam) * WATER_HIGHLIGHT_WEIGHT(sunDirection.y, specular, daylight, moonlight) * pow(Saturate(abs(specular)), _specularShininess);
+    const float sunlight = daylight * (specular > 0.f && sunDirection.y > 0.f ? getCloudShadowW( VAR._vertexW.xyz, sunDirection ) : 1.f);
+    outColour += (1.f - foam) * WATER_HIGHLIGHT_WEIGHT(sunDirection.y, specular, sunlight, moonlight) * pow(Saturate(abs(specular)), _specularShininess);
     writeScreenColour(vec4(outColour, 1.f), vec3( 0.f ), normalWV );
 
 #else //!PRE_PASS
