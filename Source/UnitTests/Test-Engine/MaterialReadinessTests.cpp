@@ -1443,8 +1443,10 @@ namespace Divide
 
         Handle<Material> source = CreateResource( ResourceDescriptor<Material>{ "fresh-import-template-test" } );
         Handle<Material> instance = INVALID_HANDLE<Material>;
+        Handle<Material> otherInstance = INVALID_HANDLE<Material>;
         SCOPE_EXIT
         {
+            DestroyResource( otherInstance );
             DestroyResource( instance );
             DestroyResource( source );
         };
@@ -1454,13 +1456,26 @@ namespace Divide
         sourceMaterial->properties().specular( {1.f, 1.f, 1.f} );
         sourceMaterial->properties().doubleSided( false );
         CHECK_FALSE( sourceMaterial->hasOwnShaders() );
-        sourceMaterial->computeShaderCBK( []( Material*, const RenderStagePass& ) { return ShaderProgramDescriptor{}; } );
+        CHECK( sourceMaterial->usesStandardShaders() );
+        const bool hasOwnShaders = GENERATE( false, true );
+        if ( hasOwnShaders )
+        {
+            sourceMaterial->computeShaderCBK( []( Material*, const RenderStagePass& ) { return ShaderProgramDescriptor{}; } );
+        }
+        else
+        {
+            Material::ShaderData shaders = sourceMaterial->baseShaderData();
+            shaders._colourShaderVertSource = "tree";
+            sourceMaterial->baseShaderData( shaders );
+        }
         const bool allowXMLOverrides = GENERATE( false, true );
         REQUIRE( Material::Clone( source, instance, "_scene-instance", allowXMLOverrides ) );
+        REQUIRE( Material::Clone( source, otherInstance, "_other-instance", allowXMLOverrides ) );
         Material* instanceMaterial = Get( instance );
         REQUIRE( instanceMaterial->ignoreXMLData() == !allowXMLOverrides );
-        CHECK( instanceMaterial->hasOwnShaders() );
-        CHECK( MaterialAppearance{ *instanceMaterial }.fits( *instanceMaterial ) ); // Objects that started with the same material share its shaders
+        CHECK( instanceMaterial->hasOwnShaders() == hasOwnShaders );
+        CHECK_FALSE( instanceMaterial->usesStandardShaders() );
+        CHECK( MaterialAppearance{ *instanceMaterial }.fits( *Get( otherInstance ) ) ); // Objects that started with the same material share its shaders
         CHECK_FALSE( MaterialAppearance{ *instanceMaterial }.fits( Material{ ResourceDescriptor<Material>{ "other-material" } } ) );
 
         XML::Document overrides;

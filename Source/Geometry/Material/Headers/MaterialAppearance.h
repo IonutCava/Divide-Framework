@@ -95,7 +95,7 @@ namespace Divide
         Material::Properties _properties;
         std::array<Image, to_base( TextureSlot::COUNT )> _images;
         Handle<Material> _baseMaterial{ INVALID_HANDLE<Material> };
-        bool _hasOwnShaders{ false };
+        bool _usesStandardShaders{ true };
     };
 } //namespace Divide
 

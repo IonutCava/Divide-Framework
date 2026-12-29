@@ -138,7 +138,7 @@ namespace Divide
     MaterialAppearance::MaterialAppearance( const Material& material )
         : _properties( material.properties() )
         , _baseMaterial( material.baseMaterial() )
-        , _hasOwnShaders( material.hasOwnShaders() )
+        , _usesStandardShaders( material.usesStandardShaders() )
     {
         ForEachSlot( [this, &material]( const TextureSlot slot )
         {
@@ -190,7 +190,7 @@ namespace Divide
     bool MaterialAppearance::fits( const Material& material ) const noexcept
     {
         const bool sameOrigin = _baseMaterial != INVALID_HANDLE<Material> && _baseMaterial == material.baseMaterial();
-        return sameOrigin || !( _hasOwnShaders || material.hasOwnShaders() );
+        return sameOrigin || ( _usesStandardShaders && material.usesStandardShaders() );
     }
 
     U64 MaterialAppearance::changedSettings( const Material& material ) const

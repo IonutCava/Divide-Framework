@@ -173,6 +173,8 @@ class Material final : public CachedResource {
 
         Str<64> _colourShaderFragSource = "material";
         Str<32> _colourShaderFragVariant = "";
+
+        [[nodiscard]] bool operator==( const ShaderData& ) const = default;
     };
 
     struct Properties
@@ -370,7 +372,6 @@ class Material final : public CachedResource {
     /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
     void captureImportedUVMappings();
 
-    /// How to load an image file for the slot
     [[nodiscard]] TextureDescriptor textureDescriptor( TextureSlot textureUsageSlot, bool srgb ) const;
 
     /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
@@ -444,6 +445,8 @@ class Material final : public CachedResource {
     /// Textures that the model or the scene's code sets stay, because an older file doesn't know them
     void restoreFromXML( const XML::Node& node );
     void computeShaderCBK( ComputeShaderCBK callback );
+    /// False with own shaders and with other shader sources, such as those of a terrain's trees
+    [[nodiscard]] bool usesStandardShaders() const noexcept;
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);

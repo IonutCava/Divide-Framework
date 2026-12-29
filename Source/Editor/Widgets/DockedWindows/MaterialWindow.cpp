@@ -83,6 +83,12 @@ namespace Divide
             return rendering != nullptr && rendering->getMaterialInstance() != INVALID_HANDLE<Material> ? rendering : nullptr;
         }
 
+        /// False if the scene file leaves out the material or the whole object, such as a tree of a terrain
+        [[nodiscard]] bool IsSaved( const RenderingComponent& owner )
+        {
+            return owner.parentSGN()->savedWithScene() && !Get( owner.getMaterialInstance() )->ignoreXMLData();
+        }
+
         /// False once the material is destroyed, when Get() can no longer be used
         [[nodiscard]] bool IsLoaded( const Handle<Material> material )
         {
@@ -311,7 +317,8 @@ namespace Divide
         looks.reserve( _savedLooks.size() );
         for ( const SavedLook& saved : _savedLooks )
         {
-            if ( IsLoaded( saved._material ) && !Get( saved._material )->ignoreXMLData() )
+            const RenderingComponent* owner = materialOwner( saved._nodeGUID );
+            if ( owner != nullptr && owner->getMaterialInstance() == saved._material && IsSaved( *owner ) )
             {
                 SavedLook& look = looks.emplace_back( saved );
                 look._look = std::make_shared<const MaterialAppearance>( *Get( saved._material ) );
@@ -495,7 +502,7 @@ namespace Divide
         const Handle<Material> material = owner.getMaterialInstance();
         const I64 ownerGUID = owner.editorComponent().getGUID();
         const auto it = std::ranges::find( _savedLooks, ownerGUID, &SavedLook::_ownerGUID );
-        SavedLook& saved = it != _savedLooks.end() ? *it : _savedLooks.emplace_back( SavedLook{ ._ownerGUID = ownerGUID } );
+        SavedLook& saved = it != _savedLooks.end() ? *it : _savedLooks.emplace_back( SavedLook{ ._ownerGUID = ownerGUID, ._nodeGUID = owner.parentSGN()->getGUID() } );
         if ( saved._material != material )
         {
             saved._material = material;
@@ -535,6 +542,7 @@ namespace Divide
         _saved = savedLook( *owner );
         _changedSinceSave = _saved->changedSettings( material );
 
+        _isSaved = IsSaved( *owner );
         _locked = !_parent.simulationPaused();
         ImGui::PushID( to_I32( _targetNode ) );
         drawHeader( material );
@@ -651,6 +659,10 @@ namespace Divide
         {
             ImGui::TextWrapped( "This object sets up its material itself. Your changes are not saved with the scene." );
         }
+        else if ( !_isSaved )
+        {
+            ImGui::TextWrapped( "This object is not saved with the scene, and neither are your changes." );
+        }
         ImGui::Separator();
     }
 
@@ -706,8 +718,7 @@ namespace Divide
         Tooltip( "Give settings of this material to the objects that started with the same one" );
 
         SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
-        const bool isSaved = !material.ignoreXMLData();
-        ImGui::BeginDisabled( _locked || !isSaved );
+        ImGui::BeginDisabled( _locked || !_isSaved );
         bool unique = material.unique();
         if ( ImGui::Checkbox( UNIQUE, &unique ) )
         {
@@ -721,8 +732,9 @@ namespace Divide
             material.unique( unique );
         }
         ImGui::EndDisabled();
-        Tooltip( isSaved ? "\"Apply to all\" on another object leaves this material alone. Saved with the scene."
-                         : "This object sets up its material itself, so this can't be saved with the scene" );
+        Tooltip( _isSaved                   ? "\"Apply to all\" on another object leaves this material alone. Saved with the scene."
+                 : material.ignoreXMLData() ? "This object sets up its material itself, so this can't be saved with the scene"
+                                            : "This object is not saved with the scene, so this can't be saved either" );
 
         drawPastePopup( material );
         drawApplyPopup( material );

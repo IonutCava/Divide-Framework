@@ -347,6 +347,11 @@ namespace Divide
         _hasOwnShaders = true;
     }
 
+    bool Material::usesStandardShaders() const noexcept
+    {
+        return !_hasOwnShaders && _baseShaderData == ShaderData{};
+    }
+
     void Material::RecomputeShaders()
     {
         s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );

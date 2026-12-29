@@ -24,6 +24,7 @@ namespace Divide
         {
             Look _look;
             I64 _ownerGUID{ -1 }; ///< The rendering component
+            I64 _nodeGUID{ -1 };
             Handle<Material> _material{ INVALID_HANDLE<Material> };
         };
 
@@ -134,6 +135,7 @@ namespace Divide
         bool _pinned{ false };
         bool _targetsOutdated{ false }; ///< The selection changed since they were looked up
         bool _locked{ false }; ///< While the game runs
+        bool _isSaved{ false }; ///< With the scene
     };
 } //namespace Divide
 
