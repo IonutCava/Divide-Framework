@@ -277,6 +277,8 @@ namespace Divide
         class PlayerScene final : public Scene
         {
           public:
+            using Scene::getPlayerForIndex;
+
             PlayerScene( PlatformContext& context, Project& project )
                 : Scene( context, project, SceneEntry{ ._name = "PlayerScene" } )
             {
@@ -1864,14 +1866,32 @@ namespace Divide
                 REQUIRE( scene.playerCount() == 1u );
                 CHECK( scene.playerCamera( 0u, true ) == nullptr );
                 CHECK( scene.playerCamera( 1u, true ) == &other );
-                CHECK( EditorTestAccess::Cameras( editor ).access( false ) == PoseAccess::NO_CAMERA );
-                CHECK( EditorTestAccess::Cameras( editor ).access( true ) == PoseAccess::NO_CAMERA );
+                CHECK( scene.getPlayerForIndex( 0u ) == nullptr );
                 CHECK_FALSE( EditorTestAccess::CamerasLinked( editor ) );
+                CHECK_FALSE( editor.Undo() );
 
+                // Copy and Link go on with the player who stayed
+                CHECK( EditorTestAccess::Cameras( editor )._gameplay == &other );
+                CHECK( EditorTestAccess::Cameras( editor ).access( false ) == PoseAccess::WRITABLE );
+                const float3 otherEye = other.snapshot()._eye;
+                EditorTestAccess::CopyCamera( editor, false );
+                CHECK( other.snapshot()._eye == viewEye );
+                EditorTestAccess::LinkCameras( editor );
+
+                // A new first player neither gets linked nor takes over the undo of the copy
                 Camera& next = scene.addPlayer( 0u );
                 next.setEye( float3{ 7.f, 8.f, 9.f } );
-                CHECK_FALSE( editor.Undo() );
+                next.updateLookAt();
+                CHECK_FALSE( EditorTestAccess::CamerasLinked( editor ) );
+                CHECK( EditorTestAccess::Cameras( editor )._gameplay == &next );
+                REQUIRE( editor.Undo() );
+                CHECK( other.snapshot()._eye == otherEye );
                 CHECK( next.snapshot()._eye == float3{ 7.f, 8.f, 9.f } );
+
+                scene.removePlayer( 0u );
+                scene.removePlayer( 1u );
+                CHECK( EditorTestAccess::Cameras( editor ).access( false ) == PoseAccess::NO_CAMERA );
+                CHECK( EditorTestAccess::Cameras( editor ).access( true ) == PoseAccess::NO_CAMERA );
             }
 
             SECTION( "A camera track drives the player" )

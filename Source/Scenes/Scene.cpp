@@ -2026,7 +2026,7 @@ namespace Divide
         if constexpr ( Config::Build::ENABLE_EDITOR )
         {
             Editor& editor = _context.editor();
-            if ( idx == 0u )
+            if ( idx == _parent.parent().playerSlot( 0u ) )
             {
                 editor.syncLinkedCameras( *view );
             }
@@ -2196,6 +2196,10 @@ namespace Divide
         const U8 slotBit = to_U8( 1u << player->index() );
         _reservedPlayerSlots &= static_cast<U8>( ~slotBit );
         ++_playerCount;
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            _context.editor().onPlayerAdded( player->index() );
+        }
     }
 
     void Scene::onPlayerRemove( const Player_ptr& player )
@@ -2237,7 +2241,14 @@ namespace Divide
 
     Player* Scene::getPlayerForIndex( const PlayerIndex idx ) const
     {
-        return _scenePlayers[getSceneIndexForPlayer( idx )].get();
+        for ( const Player_ptr& player : _scenePlayers )
+        {
+            if ( player != nullptr && player->index() == idx )
+            {
+                return player.get();
+            }
+        }
+        return nullptr;
     }
 
     U8 Scene::getPlayerIndexForDevice( const Input::InputDeviceType deviceType, const U32 deviceIndex ) const

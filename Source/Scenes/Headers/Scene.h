@@ -448,7 +448,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void currentPlayerPass( PlayerIndex idx);
 
         [[nodiscard]] U8          getSceneIndexForPlayer(PlayerIndex idx) const;
-        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const;
+        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const; ///< nullptr if that player left
         [[nodiscard]] PlayerIndex getPlayerIndexForDevice(Input::InputDeviceType deviceType, U32 deviceIndex) const;
 #pragma endregion
 
