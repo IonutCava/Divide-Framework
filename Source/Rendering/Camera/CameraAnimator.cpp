@@ -861,7 +861,7 @@ namespace Divide
         return true;
     }
 
-    bool CameraAnimator::GetDepthOfField( const Camera& camera, float2& focalDepthAndApertureOut ) noexcept
+    bool CameraAnimator::GetDepthOfField( const Camera& camera, float2& focalDepthAndApertureOut, std::optional<DepthOfFieldBlur>& blurOut ) noexcept
     {
         const Playback* playback = FindStarted( camera.getGUID() );
         if ( playback == nullptr || !HasChannel( playback->_track->channels(), CameraTrackChannel::DEPTH_OF_FIELD ) )
@@ -870,6 +870,7 @@ namespace Divide
         }
 
         focalDepthAndApertureOut = playback->_depthOfField;
+        blurOut = playback->_track->depthOfFieldBlur();
         return true;
     }
 

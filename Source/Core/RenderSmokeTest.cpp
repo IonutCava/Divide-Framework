@@ -112,6 +112,11 @@ namespace Divide::RenderSmokeTest
             bool _userQuit{ false };
         };
 
+        [[nodiscard]] U32 ProgressCount( const Runtime& state ) noexcept
+        {
+            return state._options._backend == Backend::NONE ? state._progress.tickCount() : state._progress.presentCount();
+        }
+
         struct LoadPresentStats
         {
             U64 _count{ 0u };
@@ -311,20 +316,20 @@ namespace Divide::RenderSmokeTest
                 }
                 if ( argument == "--frameworkSmokeTest" )
                 {
-                    errorOut = "--frameworkSmokeTest requires =Vulkan or =OpenGL";
+                    errorOut = "--frameworkSmokeTest requires =Vulkan, =OpenGL or =None";
                     return ParseResult::ERROR;
                 }
 
                 const std::string_view backend = frameworkMode
                     ? argument.substr( std::string_view{ "--frameworkSmokeTest=" }.size() )
                     : ( argument == "--vulkanSmokeTest" ? "Vulkan" : "OpenGL" );
-                if ( backend != "Vulkan" && backend != "OpenGL" )
+                if ( backend != "Vulkan" && backend != "OpenGL" && backend != "None" )
                 {
                     errorOut = "Invalid --frameworkSmokeTest backend";
                     return ParseResult::ERROR;
                 }
                 mode = true;
-                options._backend = backend == "Vulkan" ? Backend::VULKAN : Backend::OPENGL;
+                options._backend = backend == "Vulkan" ? Backend::VULKAN : backend == "OpenGL" ? Backend::OPENGL : Backend::NONE;
             }
             else if ( argument.starts_with( "--smokeOutput=" ) )
             {
@@ -702,6 +707,43 @@ namespace Divide::RenderSmokeTest
             return ParseResult::ERROR;
         }
 
+        if ( options._backend == Backend::NONE )
+        {
+            const std::array<std::pair<bool, const char*>, 21> needsPictures
+            {{
+                { options._windowCapture,                             "--smokeWindowCapture" },
+                { options._renderDocCapture,                          "--smokeRenderDocCapture" },
+                { options._pipelineTrace,                             "--smokePipelineTrace" },
+                { options._perfMode,                                  "--smokePerfMode" },
+                { options._gpuScopeTimings,                           "--smokeGpuScopeTimings" },
+                { options._serialViewRecording,                       "--smokeSerialViewRecording" },
+                { options._disableBindingCache,                       "--smokeDisableBindingCache" },
+                { options._pausedEditor,                              "--smokeEditorPaused" },
+                { options._freezeSimulation,                          "--smokeFreezeSimulation" },
+                { options._fixedCaptureStep,                          "--smokeFixedCaptureStep" },
+                { options._resetSimulationAtPresent != 0u,            "--smokeResetSimulationAt" },
+                { options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG,   "--smokeMSAASamples" },
+                { options._midFrameAllocs != MidFrameAllocMode::OFF,  "--smokeMidFrameAllocs" },
+                { hasExpectedGPU,                                     "--smokeExpectedGPU" },
+                { hasMaterialView,                                    "--smokeMaterialView" },
+                { hasCameraScript || hasCameraStep,                   "--smokeCameraScript" },
+                { hasCaptureEvery,                                    "--smokeCaptureEvery" },
+                { hasCaptureRange,                                    "--smokeCaptureRange" },
+                { hasBestPractices,                                   "--smokeBestPractices" },
+                { hasSyncValidation,                                  "--smokeSyncValidation" },
+                { hasSyncDebugOutput,                                 "--smokeSyncDebugOutput" }
+            }};
+            for ( const auto& [requested, name] : needsPictures )
+            {
+                if ( requested )
+                {
+                    errorOut = std::string{ name } + " needs pictures, a graphics card or a paused simulation; the None backend only runs simulation ticks";
+                    return ParseResult::ERROR;
+                }
+            }
+            options._apiBestPractices = false;
+        }
+
         if ( options._renderDocCapture && ( options._backend != Backend::VULKAN || !options._supervisorGate ) )
         {
             errorOut = "--smokeRenderDocCapture requires Vulkan and the supervisor gate";
@@ -940,7 +982,9 @@ namespace Divide::RenderSmokeTest
         _targetPresents          = targetPresents;
         _requireWindowCapture    = requireWindowCapture;
         _simulationResetConsumed = false;
+        _countTicks              = false;
         _presentCount.store( 0u );
+        _tickCount.store( 0u );
         _sceneReady.store( false );
         _sceneFrame.store( false );
         _viewPending.store( false );
@@ -948,6 +992,12 @@ namespace Divide::RenderSmokeTest
         _captureComplete.store( false );
         _windowCaptureComplete.store( false );
         _failed.store( false );
+    }
+
+    void Progress::resetForTicks( const U32 targetTicks ) noexcept
+    {
+        reset( targetTicks );
+        _countTicks = true;
     }
 
     bool Progress::consumeSimulationReset( const U32 atPresent ) noexcept
@@ -998,6 +1048,16 @@ namespace Divide::RenderSmokeTest
             return false;
         }
         _presentCount.fetch_add( 1u, std::memory_order_relaxed );
+        return true;
+    }
+
+    bool Progress::recordTick( const bool simulationFrozen ) noexcept
+    {
+        if ( !_countTicks || simulationFrozen || _failed.load( std::memory_order_acquire ) || !_sceneReady.load( std::memory_order_acquire ) )
+        {
+            return false;
+        }
+        _tickCount.fetch_add( 1u, std::memory_order_relaxed );
         return true;
     }
 
@@ -1056,6 +1116,11 @@ namespace Divide::RenderSmokeTest
     U32 Progress::presentCount() const noexcept
     {
         return _presentCount.load( std::memory_order_relaxed );
+    }
+
+    U32 Progress::tickCount() const noexcept
+    {
+        return _tickCount.load( std::memory_order_relaxed );
     }
 
     bool Progress::sceneReady() const noexcept
@@ -1535,6 +1600,11 @@ namespace Divide::RenderSmokeTest
 
     bool Progress::readyToStop() const noexcept
     {
+        if ( _countTicks )
+        {
+            return !_failed.load( std::memory_order_acquire ) && tickCount() >= _targetPresents;
+        }
+
         return !_failed.load( std::memory_order_acquire ) &&
                _sceneReady.load( std::memory_order_acquire ) &&
                presentCount() >= _targetPresents &&
@@ -1598,7 +1668,14 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        state._progress.reset( state._options._targetPresents, state._options._windowCapture );
+        if ( state._options._backend == Backend::NONE )
+        {
+            state._progress.resetForTicks( state._options._targetPresents );
+        }
+        else
+        {
+            state._progress.reset( state._options._targetPresents, state._options._windowCapture );
+        }
         state._midFrameAllocReducer.reset( state._options._midFrameAllocs,
                                            Config::AllocationTracking::SMOKE_WARMUP_PRESENTS,
                                            state._options._targetPresents );
@@ -1634,16 +1711,17 @@ namespace Divide::RenderSmokeTest
         {
             std::snprintf( msaaText, sizeof( msaaText ), "%u", to_U32( state._options._msaaSamples ) );
         }
-        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u",
+        Emit( "START run=%s target=%u backend=%s project=%s scene=%s music=%u msaa=%s bestPractices=%u syncValidation=%u syncDebugOutput=%u depth=%s",
               state._options._runID.c_str(), state._options._targetPresents,
-              state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
+              BackendName( state._options._backend ),
               state._options._project.empty() ? "<default>" : state._options._project.c_str(),
               state._options._scene.empty() ? "<first>" : state._options._scene.c_str(),
               state._options._music ? 1u : 0u,
               msaaText,
               state._options._apiBestPractices ? 1u : 0u,
               state._options._apiSyncValidation ? 1u : 0u,
-              state._options._apiSyncDebugOutput ? 1u : 0u );
+              state._options._apiSyncDebugOutput ? 1u : 0u,
+              Config::Depth::REVERSE_Z ? "reversed" : "forward" );
         if ( state._options._fixedCaptureStep )
         {
             Emit( "FIXED_CAPTURE_STEP step_us=%" PRIu64, FIXED_UPDATE_RATE_US );
@@ -1955,6 +2033,15 @@ namespace Divide::RenderSmokeTest
         Emit( "PRESENT count=%u", presentCount );
     }
 
+    void RecordTick( const bool simulationFrozen ) noexcept
+    {
+        Runtime& state = State();
+        if ( Enabled() && state._progress.recordTick( simulationFrozen ) )
+        {
+            Emit( "TICK count=%u", state._progress.tickCount() );
+        }
+    }
+
     bool InMidFrameAllocMeasurementWindow( const U32 presentsBefore ) noexcept
     {
         if ( !MidFrameAllocsActive() )
@@ -2179,12 +2266,26 @@ namespace Divide::RenderSmokeTest
         }
     }
 
+    std::string FormatResultRecord( const Options& options, const std::string_view status, const U32 progress )
+    {
+        const bool pictures = options._backend != Backend::NONE;
+        return fmt::format( "run_id={}\nstatus={}\nbackend={}\n{}={}\ntarget={}\ncapture={}\nwindow_capture={}\n",
+                            options._runID,
+                            status,
+                            BackendName( options._backend ),
+                            ProgressUnit( options._backend ),
+                            progress,
+                            options._targetPresents,
+                            pictures ? "scene.png" : "not_applicable",
+                            !pictures ? "not_applicable" : options._windowCapture ? "editor.png" : "not_requested" );
+    }
+
     void RecordUserQuit() noexcept
     {
         if ( Enabled() )
         {
             State()._userQuit = true;
-            Emit( "USER_QUIT presents=%u", State()._progress.presentCount() );
+            Emit( "USER_QUIT %s=%u", ProgressUnit( State()._options._backend ), ProgressCount( State() ) );
         }
     }
 
@@ -2244,7 +2345,7 @@ namespace Divide::RenderSmokeTest
         Emit( "%.*s", to_I32( warmup.size() ), warmup.data() );
 
         const char* const status = success ? "success" : outcome == RunOutcome::USER_CLOSED ? "user_closed" : "failed";
-        Emit( "RESULT status=%s presents=%u", status, state._progress.presentCount() );
+        Emit( "RESULT status=%s %s=%u", status, ProgressUnit( state._options._backend ), ProgressCount( state ) );
 
         const std::filesystem::path resultPath = std::filesystem::path{ state._options._outputDirectory } / "result.txt";
         std::FILE* output = OpenSharedOutput( resultPath );
@@ -2254,13 +2355,8 @@ namespace Divide::RenderSmokeTest
             return false;
         }
 
-        const bool baseWritten = std::fprintf( output, "run_id=%s\nstatus=%s\nbackend=%s\npresents=%u\ntarget=%u\ncapture=scene.png\nwindow_capture=%s\n",
-                                               state._options._runID.c_str(),
-                                               status,
-                                               state._options._backend == Backend::VULKAN ? "Vulkan" : "OpenGL",
-                                               state._progress.presentCount(),
-                                               state._options._targetPresents,
-                                               state._options._windowCapture ? "editor.png" : "not_requested" ) >= 0;
+        const std::string base = FormatResultRecord( state._options, status, ProgressCount( state ) );
+        const bool baseWritten = std::fwrite( base.data(), 1u, base.size(), output ) == base.size();
         if ( CameraScriptRequested() || FreezeSimulationRequested() || FrameCaptureRequested() )
         {
             std::array<char, 2048> line{};
@@ -2310,7 +2406,8 @@ namespace Divide::RenderSmokeTest
         const std::filesystem::path failurePath = std::filesystem::path{ state._options._outputDirectory } / "failure.txt";
         std::FILE* output = OpenSharedOutput( failurePath );
         if ( output == nullptr ||
-             std::fprintf( output, "kind=%s\nrun_id=%s\npresents=%u\n", kind, state._options._runID.c_str(), state._progress.presentCount() ) < 0 ||
+             std::fprintf( output, "kind=%s\nrun_id=%s\n%s=%u\n", kind, state._options._runID.c_str(),
+                           ProgressUnit( state._options._backend ), ProgressCount( state ) ) < 0 ||
              std::fflush( output ) != 0 )
         {
             FailOutput();

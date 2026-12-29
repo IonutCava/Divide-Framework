@@ -74,6 +74,9 @@ NOINITVTABLE_CLASS(PreRenderOperator)
 
     virtual void onToggle(bool state);
 
+    /// The view's last image came from another camera or an earlier time. Drop whatever was kept from it
+    virtual void onCameraCut([[maybe_unused]] PlayerIndex idx) {}
+
     /// False after loading means that a shader or texture failed
     [[nodiscard]] virtual bool ready() const noexcept { return true; }
 

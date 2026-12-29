@@ -100,10 +100,7 @@ void SceneGraphNode::AddSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        if (_sceneGraph != nullptr)
-        {
-            _sceneGraph->invalidateWorldAO();
-        }
+        invalidateWorldAO();
     }
 }
 
@@ -150,10 +147,7 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
-        if (_sceneGraph != nullptr)
-        {
-            _sceneGraph->invalidateWorldAO();
-        }
+        invalidateWorldAO();
     }
 }
 
@@ -255,6 +249,14 @@ SceneGraphNode::~SceneGraphNode()
     }
 
     RemoveAllComponents();
+}
+
+void SceneGraphNode::invalidateWorldAO() const noexcept
+{
+    if (_sceneGraph != nullptr && !isDetached())
+    {
+        _sceneGraph->invalidateWorldAO();
+    }
 }
 
 void SceneGraphNode::changeUsageContext(const NodeUsageContext& newContext)
@@ -361,11 +363,16 @@ void SceneGraphNode::setParent( SceneGraphNode* parent, const bool defer, const 
         Console::errorfn("Cannot reparent scene node {} to a null parent", name().c_str());
         return;
     }
+    // Detached roots have no GUID registration for deferred parent lookup.
+    if ( isDetached() != parent->isDetached() || ( isDetached() && defer ) )
+    {
+        return;
+    }
     _queuedNewParent = parent->getGUID();
     _rebaseSimulationDefaultOnParentChange = rebaseSimulationDefault;
     if (!defer)
     {
-        setParentInternal();
+        setParentInternal( isDetached() ? parent : nullptr );
     }
     else
     {
@@ -373,7 +380,7 @@ void SceneGraphNode::setParent( SceneGraphNode* parent, const bool defer, const 
     }
 }
 
-void SceneGraphNode::setParentInternal()
+void SceneGraphNode::setParentInternal( SceneGraphNode* immediateParent )
 {
     if (_queuedNewParent == -1)
     {
@@ -383,7 +390,7 @@ void SceneGraphNode::setParentInternal()
     const bool rebaseSimulationDefault     = _rebaseSimulationDefaultOnParentChange;
     _rebaseSimulationDefaultOnParentChange = false;
 
-    SceneGraphNode* newParent = sceneGraph()->findNode(_queuedNewParent);
+    SceneGraphNode* newParent = immediateParent != nullptr ? immediateParent : sceneGraph()->findNode( _queuedNewParent );
     _queuedNewParent = -1;
 
     if (newParent == nullptr)
@@ -897,7 +904,11 @@ bool SceneGraphNode::intersect(const IntersectionRay& ray, const float2 range, c
     }
     else
     {
-        const BoundsComponent* bounds = get<BoundsComponent>();
+        // The bounds of a view-attached node are in view space, so a world space ray says nothing about it.
+        // Nodes below it can still be in the world.
+        const RenderingComponent* rendering = get<RenderingComponent>();
+        const bool viewAttached = rendering != nullptr && rendering->viewAttachment().attached();
+        const BoundsComponent* bounds = viewAttached ? nullptr : get<BoundsComponent>();
         const bool traverseChildren = bounds == nullptr ||
                                       bounds->getBoundingSphere().intersect(ray, 0.f, range.max).hit;
 
@@ -1038,14 +1049,15 @@ void SceneGraphNode::processEvents()
                 if ( static_cast<Flags>(evt._flag) == Flags::VEGETATION_TREE ||
                      static_cast<Flags>(evt._flag) == Flags::IS_CONTAINER )
                 {
-                    sceneGraph()->invalidateWorldAO();
+                    invalidateWorldAO();
                 }
                 else if ( static_cast<Flags>(evt._flag) == Flags::ACTIVE ||
                           static_cast<Flags>(evt._flag) == Flags::LOADING )
                 {
-                    sceneGraph()->invalidateWorldAO();
+                    invalidateWorldAO();
                 }
-                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE )
+                else if ( static_cast<Flags>(evt._flag) == Flags::SHADOW_AT_ANY_SIZE ||
+                          static_cast<Flags>(evt._flag) == Flags::VISIBILITY_LOCKED )
                 {
                     if ( const BoundsComponent* bounds = get<BoundsComponent>(); bounds != nullptr )
                     {
@@ -1273,6 +1285,18 @@ SceneGraphNode* SceneGraphNode::addChildNode( const SceneGraphNodeDescriptor& de
         return nullptr;
     }
 
+    if ( isDetached() ) [[unlikely]]
+    {
+        SceneGraphNodeDescriptor child = descriptor;
+        child._isDetached     = true;
+        child._persistOnReset = true;
+        child._componentMask &= to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) |
+                                to_base( ComponentType::RENDERING ) | to_base( ComponentType::ANIMATION );
+        child._serialize      = false;
+        child._usageContext   = NodeUsageContext::NODE_DYNAMIC;
+        return addChildNode( _sceneGraph->createSceneGraphNode( _context, _sceneGraph, child ) );
+    }
+
     // If we did not supply a custom name use the SceneNode's name
     SceneGraphNode* sceneGraphNode = _sceneGraph->createSceneGraphNode( _context, _sceneGraph, descriptor );
     DIVIDE_ASSERT( sceneGraphNode != nullptr && sceneGraphNode->_node->getState() != ResourceState::RES_CREATED );
@@ -1304,6 +1328,12 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
     }
 
     const RenderingComponent* rendering = get<RenderingComponent>();
+    if ( rendering != nullptr &&
+         !DrawsInView( rendering->viewAttachment()._player, rendering->hiddenFromPlayer(), params._viewPlayer, params._eyePlayer ) )
+    {
+        return FrustumCollision::FRUSTUM_OUT;
+    }
+
     if (params._stagePass._stage == RenderStage::SHADOW &&
         (rendering == nullptr || !IsShadowCaster(_node->type(),
             rendering->renderOptionEnabled(RenderingComponent::RenderOptions::CAST_SHADOWS))))
@@ -1377,7 +1407,14 @@ FrustumCollision SceneGraphNode::stateCullNode(const NodeCullParams& params,
                               SQUARED( closest.z - params._rangeCameraEyePos.z );
         }
 
-        if (!IS_IN_RANGE_INCLUSIVE(rangeDistanceSQ, minDistanceSQ, maxDistanceSQ))
+        // The bounds are in view space, so their distance to the eye means nothing
+        const bool viewAttached = rComp->viewAttachment().attached();
+        if ( viewAttached )
+        {
+            rangeDistanceSQ = 0.f;
+        }
+
+        if (!viewAttached && !IS_IN_RANGE_INCLUSIVE(rangeDistanceSQ, minDistanceSQ, maxDistanceSQ))
         {
             return FrustumCollision::FRUSTUM_OUT;
         }
@@ -1435,6 +1472,11 @@ FrustumCollision SceneGraphNode::frustumCullNode(const NodeCullParams& params,
     const BoundsComponent* bComp = get<BoundsComponent>();
     // We may also not have a BoundsComponent for whatever reason
     if ( bComp == nullptr )
+    {
+        return FrustumCollision::FRUSTUM_IN;
+    }
+
+    if ( const RenderingComponent* rendering = get<RenderingComponent>(); rendering != nullptr && rendering->viewAttachment().attached() )
     {
         return FrustumCollision::FRUSTUM_IN;
     }

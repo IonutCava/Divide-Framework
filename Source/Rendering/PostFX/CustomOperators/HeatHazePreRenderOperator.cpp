@@ -84,10 +84,8 @@ bool HeatHazePreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, 
         counters.peakVolumes.store(to_U32(volumeCount), std::memory_order_relaxed);
     }
 
-    _parent.lineariseDepth(cameraSnapshot, bufferInOut);
-
     RTAttachment* screenAtt = input._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
-    RTAttachment* linearDepthAtt = _parent.getLinearDepthRT()._rt->getAttachment(RTAttachmentType::COLOUR);
+    RTAttachment* depthAtt = _parent.screenRT()._rt->getAttachment(RTAttachmentType::DEPTH);
 
     GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>(bufferInOut);
     renderPassCmd->_target = output._targetID;
@@ -100,6 +98,7 @@ bool HeatHazePreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, 
     _viewUniforms.record(GFXDevice::FrameCount(), {}, [&cameraSnapshot, &volumes, volumeCount, constantsCmd](UniformData& uniforms)
     {
         const mat4<F32>& projection = cameraSnapshot._projectionMatrix;
+        uniforms.set(_ID("projectionMatrix"), PushConstantType::MAT4, projection);
         uniforms.set(_ID("invProjectionMatrix"), PushConstantType::MAT4, cameraSnapshot._invProjectionMatrix);
         uniforms.set(_ID("invViewMatrix"), PushConstantType::MAT4, cameraSnapshot._invViewMatrix);
         uniforms.set(_ID("volumes"), PushConstantType::VEC4, reinterpret_cast<const float4*>(volumes.data()), volumes.size() * HeatHaze::VOLUME_VEC4_COUNT);
@@ -114,7 +113,7 @@ bool HeatHazePreRenderOperator::execute([[maybe_unused]] const PlayerIndex idx, 
     }
     {
         DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT);
-        Set(binding._data, linearDepthAtt->texture(), _nearestSampler);
+        Set(binding._data, depthAtt->texture(), _nearestSampler);
     }
 
     GFX::EnqueueCommand<GFX::DrawCommand>(bufferInOut)->_drawCommands.emplace_back();

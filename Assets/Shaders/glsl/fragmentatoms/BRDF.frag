@@ -55,7 +55,7 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
 #if defined(MATERIAL_DEBUG_VIEWS)
     if (getDebugColour(material, materialData, VAR._texCoord, normalWV, positionDx, positionDy, gradients, radianceOut))
     {
-        return vec4(radianceOut, albedo.a);
+        return vec4(radianceOut, DebugColourAlpha(albedo.a));
     }
 #endif //MATERIAL_DEBUG_VIEWS
 #endif //MAIN_DISPLAY_PASS

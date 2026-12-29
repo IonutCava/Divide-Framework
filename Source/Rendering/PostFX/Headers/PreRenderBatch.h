@@ -82,12 +82,11 @@ class PreRenderBatch {
     void update(U64 deltaTimeUS) noexcept;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
-    /// Refreshes getLinearDepthRT() from the screen depth. The pre-pass result lacks alpha-tested geometry.
-    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
     void execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut);
     void reshape(U16 width, U16 height);
 
     void onFilterToggle(FilterType filter, bool state);
+    void onCameraCut(PlayerIndex idx);
 
     [[nodiscard]] RenderTargetHandle getInput(bool hdr) const;
     [[nodiscard]] RenderTargetHandle getOutput(bool hdr) const;
@@ -106,7 +105,10 @@ class PreRenderBatch {
 
     /// The last value read back from `luminanceTex(idx)`. Every call asks for a new one.
     [[nodiscard]] F32 adaptiveExposureValue(PlayerIndex idx) const noexcept;
+    /// The scene depth, in metres, of the last view that wrote it
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
+    /// Whether the last executed view wrote its linear depth. Only depth of field and the depth debug view need it.
+    [[nodiscard]] bool hasLinearDepth() const noexcept;
 
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
     PROPERTY_RW(EdgeDetectionMethod, edgeDetectionMethod, EdgeDetectionMethod::Luma);
@@ -152,6 +154,9 @@ class PreRenderBatch {
     }
 
 
+    /// Writes the current scene depth, in metres, to the linear depth target
+    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
+
     [[nodiscard]] RenderTargetHandle getTarget(bool hdr, bool swapped) const noexcept;
 
   private:
@@ -184,6 +189,7 @@ class PreRenderBatch {
     RenderTargetHandle _linearDepthRT{};
     std::array<F32, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValue = create_array<Config::MAX_LOCAL_PLAYER_COUNT, F32>( 1.f );
     mutable std::array<bool, Config::MAX_LOCAL_PLAYER_COUNT> _adaptiveExposureValueNeedsUpdate{};
+    bool _hasLinearDepth{false};
 };
 
 }  // namespace Divide

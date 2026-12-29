@@ -332,6 +332,8 @@ void Material::Properties::saveToXML(const XML::Node& node) const
 
     node.ensureChild("ignoreTexDiffuseAlpha").setValue(overrides().ignoreTexDiffuseAlpha());
 
+    node.ensureChild( "albedoAlphaIsOpacity" ).setValue( albedoAlphaIsOpacity() );
+
     node.ensureChild("bumpMethod").setText(TypeUtil::BumpMethodToString(bumpMethod()));
 
     node.ensureChild("parallaxFactor").setValue(parallaxFactor());
@@ -440,6 +442,8 @@ void Material::Properties::loadFromXML(const XML::Node& node)
 
     ignoreTexDiffuseAlpha(node.child("ignoreTexDiffuseAlpha").value<bool>(overrides().ignoreTexDiffuseAlpha()));
 
+    albedoAlphaIsOpacity( node.child( "albedoAlphaIsOpacity" ).value<bool>( albedoAlphaIsOpacity() ) );
+
     bumpMethod(TypeUtil::StringToBumpMethod(node.child("bumpMethod").textOr(TypeUtil::BumpMethodToString(bumpMethod()))));
 
     parallaxFactor(node.child("parallaxFactor").value<F32>(parallaxFactor()));
@@ -478,11 +482,6 @@ void Material::Properties::loadFromXML(const XML::Node& node)
     reflectorType(TypeUtil::StringToReflectorType(node.child("reflectiveType").textOr(TypeUtil::ReflectorTypeToString(reflectorType()))));
 
     refractorType(TypeUtil::StringToRefractorType(node.child("refractiveType").textOr(TypeUtil::RefractorTypeToString(refractorType()))));
-
-    //Clear this flag when loading from XML as it will conflict with our custom RenderStateBlock when loading it from XML!!
-    //doubleSided calls set this flag to true thus invalidating our recently loaded render state.
-    cullUpdated(false);
-
 }
 
 } //namespace Divide

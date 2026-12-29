@@ -158,6 +158,14 @@ void VolumetricScatterPreRenderOperator::onToggle(const bool state)
     _historyValid = false;
 }
 
+void VolumetricScatterPreRenderOperator::onCameraCut(const PlayerIndex idx)
+{
+    if (idx == _historyPlayer)
+    {
+        _historyValid = false;
+    }
+}
+
 void VolumetricScatterPreRenderOperator::resizeTargets()
 {
     const vec2<U16> resolution = VolumetricScattering::ScatterResolution(_fullResolution, _settings.resolutionScale);

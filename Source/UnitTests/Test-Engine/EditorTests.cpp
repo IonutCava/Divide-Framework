@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Core/Headers/Application.h"
@@ -10,17 +11,150 @@
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/FieldEditStarts.h"
 #include "Editor/Headers/GizmoSelectionRefresh.h"
+#include "Editor/Headers/ModelSpawnQueue.h"
 #include "Editor/Headers/OutputLogQueue.h"
 #include "Editor/Headers/Utils.h"
-#include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
+#include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Editor/Widgets/Headers/MenuBar.h"
+#include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
+#include "Editor/Widgets/DockedWindows/Headers/OutputWindow.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "ECS/Components/Headers/EditorComponent.h"
+#include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/XMLParser.h"
 
 #include <charconv>
 #include <imgui_internal.h>
 
 namespace Divide
 {
+    TEST_CASE( "Node Preview excludes scene lighting inputs without changing other stages",
+               "[editor][render]" )
+    {
+        const PassFeatures preview = FeaturesForStage( RenderStage::NODE_PREVIEW );
+        CHECK_FALSE( preview._sceneLighting );
+        for ( const std::string_view define : { "NODE_PREVIEW_STUDIO", "NO_FOG", "NO_DECALS", "NO_SSAO",
+                                               "NO_SSR", "DISABLE_WORLD_AO", "DISABLE_SHADOW_MAPPING" } )
+        {
+            CAPTURE( define );
+            CHECK( std::ranges::find( preview._materialDefines,
+                                      define ) != preview._materialDefines.end() );
+        }
+        for ( const RenderStage stage : { RenderStage::DISPLAY, RenderStage::REFLECTION, RenderStage::REFRACTION, RenderStage::SHADOW } )
+        {
+            CAPTURE( stage );
+            CHECK( FeaturesForStage( stage )._sceneLighting );
+            CHECK( FeaturesForStage( stage )._materialDefines.empty() );
+        }
+    }
+
+    TEST_CASE( "Launcher theme updates preserve saved editor preferences", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+
+        std::string error;
+        constexpr std::string_view SETTINGS =
+            "<editor><theme>Light</theme><uiScalePercent>150</uiScalePercent><grid enabled_scene='true'/></editor>";
+        SECTION( "Updating an existing setting" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is missing" )
+        {
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "Restoring the backup when the primary file is unreadable" )
+        {
+            constexpr std::string_view TRUNCATED = "<editor><theme>Li";
+            REQUIRE( writeFile( directory, "Editor.xml", TRUNCATED.data(), TRUNCATED.size(), FileType::TEXT ) == FileError::NONE );
+            REQUIRE( writeFile( directory, "Editor.xml.bak", SETTINGS.data(), SETTINGS.size(), FileType::TEXT ) == FileError::NONE );
+        }
+        SECTION( "First run" )
+        {
+            REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            XML::Document saved;
+            REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+            CHECK( saved.root().child( "editor" ).child( "theme" ).text() == "System" );
+            return;
+        }
+        SECTION( "An unreadable document must not be replaced" )
+        {
+            constexpr std::string_view INVALID = "<editor>";
+            REQUIRE( writeFile( directory, "Editor.xml", INVALID.data(), INVALID.size(), FileType::TEXT ) == FileError::NONE );
+            CHECK_FALSE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+            CHECK_FALSE( error.empty() );
+            std::string original;
+            REQUIRE( readFile( directory / "Editor.xml", FileType::TEXT, original ) == FileError::NONE );
+            CHECK( original == INVALID );
+            return;
+        }
+
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_DARK, error ) );
+        XML::Document saved;
+        REQUIRE( saved.load( directory / "Editor.xml", XML::Whitespace::KEEP ) );
+        const XML::Node editor = saved.root().child( "editor" );
+        CHECK( editor.child( "theme" ).text() == "Dark" );
+        CHECK( editor.child( "uiScalePercent" ).value( 0 ) == 150 );
+        CHECK( editor.child( "grid" ).attribute( "enabled_scene", false ) );
+    }
+
+    TEST_CASE( "The editor keeps a launcher theme until its own theme is changed", "[editor]" )
+    {
+        using namespace EditorTheme;
+        CHECK( ThemeToSave( DIVIDE_LIGHT, false, DIVIDE_DARK ) == DIVIDE_DARK );
+        CHECK( ThemeToSave( DIVIDE_LIGHT, true, DIVIDE_DARK ) == DIVIDE_LIGHT );
+        CHECK( ThemeToSave( SYSTEM, false, std::nullopt ) == SYSTEM );
+    }
+
+    TEST_CASE( "Repeated editor saves keep a launcher theme equal to the shared default", "[editor][xml]" )
+    {
+        const ResourcePath directory = getTemporaryDirectory() /
+            ( "divide-theme-saves-" + std::to_string( std::chrono::steady_clock::now().time_since_epoch().count() ) );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( directory ) == FileError::NONE );
+        };
+        constexpr std::string_view SHARED = "<editor><theme>System</theme></editor>";
+        REQUIRE( writeFile( directory, "Shared.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
+        XML::Document shared{ XML::KeyCase::INSENSITIVE };
+        REQUIRE( shared.load( directory / "Shared.xml", XML::Whitespace::TRIM ) );
+        const XML::Node defaults = shared.root().child( "editor" );
+        const ResourcePath file = directory / EditorTheme::SETTINGS_FILE_NAME;
+
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+
+        std::string error;
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::DIVIDE_LIGHT, error ) );
+        CHECK( EditorTheme::SavedPreference( file, defaults ) == EditorTheme::DIVIDE_LIGHT );
+        REQUIRE( EditorTheme::SavePreference( directory, EditorTheme::SYSTEM, error ) );
+
+        for ( I32 save = 0; save < 2; ++save )
+        {
+            CAPTURE( save );
+            const I32 theme = EditorTheme::ThemeToSave( EditorTheme::DIVIDE_LIGHT, false, EditorTheme::SavedPreference( file, defaults ) );
+            CHECK( theme == EditorTheme::SYSTEM );
+
+            XML::detail::SerializerContext settings;
+            settings._rootNodeName = "editor";
+            settings._defaults     = defaults;
+            const XML::Node editor = settings._document.root().ensureChild( "editor" );
+            REQUIRE( editor.valid() );
+            settings.put( "theme", std::string_view{ EditorTheme::NAMES[theme] } );
+            REQUIRE( settings.write( directory, EditorTheme::SETTINGS_FILE_NAME ) );
+        }
+
+        constexpr std::string_view UNRELATED = "<other/>";
+        REQUIRE( writeFile( directory, EditorTheme::SETTINGS_FILE_NAME, UNRELATED.data(), UNRELATED.size(), FileType::TEXT ) == FileError::NONE );
+        CHECK_FALSE( EditorTheme::SavedPreference( file, defaults ).has_value() );
+    }
+
     TEST_CASE( "Editor frame timings respect the FPS cap and pacing tolerance", "[editor][timing][render_smoke]" )
     {
         ImGuiContext* previousGui = ImGui::GetCurrentContext();
@@ -680,18 +814,259 @@ namespace Divide
         CHECK( sawDefault );
     }
 
-    TEST_CASE( "Scene view camera resolves only a live player", "[editor]" )
+    TEST_CASE( "Scene View links poses without taking control of gameplay cameras", "[editor][camera]" )
     {
-        CHECK( SceneViewCamera::ResolvePlayer( 0u, 0u ) == SceneViewCamera::NO_PLAYER );
-        CHECK( SceneViewCamera::ResolvePlayer( 1u, 0u ) == 0 );
-        CHECK( SceneViewCamera::ResolvePlayer( 2u, 1u ) == 1 );
-        CHECK( SceneViewCamera::ResolvePlayer( 1u, 1u ) == SceneViewCamera::NO_PLAYER );
-        CHECK( SceneViewCamera::ResolvePlayer( 1u, 200u ) == SceneViewCamera::NO_PLAYER );
+        Camera editor{ "link-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "link-player", Camera::Mode::FREE_FLY };
+        Camera scripted{ "link-scripted", Camera::Mode::SCRIPTED };
+
+        CHECK( SceneViewCamera::ViewCount( 2u, &editor ) == 1u );
+        CHECK( SceneViewCamera::ViewCount( 2u, nullptr ) == 2u );
+        CHECK( SceneViewCamera::ViewCount( 0u, &editor ) == 0u );
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        const SceneViewCamera::CameraPair overridden{ &editor, &player, true };
+        const SceneViewCamera::CameraPair driven{ &editor, &scripted };
+
+        editor.setEye( { 1.f, 2.f, 3.f } );
+        editor.setVerticalFoV( 75.f );
+        player.setVerticalFoV( 55.f );
+        editor.updateLookAt();
+        player.updateLookAt();
+
+        const float3 originalEye = player.snapshot()._eye;
+        CHECK( overridden.syncFrom( editor ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( player.snapshot()._eye == originalEye );
+        CHECK( driven.copy( false ) == SceneViewCamera::CopyResult::REFUSED );
+        CHECK( cameras.syncFrom( scripted ) == SceneViewCamera::CopyResult::REFUSED );
+
+        REQUIRE( cameras.syncFrom( editor ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( player.snapshot()._eye == editor.snapshot()._eye );
+        CHECK( player.snapshot()._fov == Catch::Approx( 55.f ) );
+
+        player.setEye( { 4.f, 5.f, 6.f } );
+        player.updateLookAt();
+        REQUIRE( overridden.syncFrom( player ) == SceneViewCamera::CopyResult::CHANGED );
+        CHECK( editor.snapshot()._eye == player.snapshot()._eye );
+        CHECK( editor.snapshot()._fov == Catch::Approx( 75.f ) );
+    }
+
+    TEST_CASE( "A Scene View camera copy keeps the lens of the camera it moves", "[editor][camera]" )
+    {
+        const bool toEditor = GENERATE( false, true );
+        CAPTURE( toEditor );
+        Camera editor{ "lens-editor", Camera::Mode::FREE_FLY };
+        Camera player{ "lens-player", Camera::Mode::FREE_FLY };
+        Camera& source      = toEditor ? player : editor;
+        Camera& destination = toEditor ? editor : player;
+
+        source.setProjection( 2.f, 75.f, float2{ 0.5f, 500.f } );
+        destination.setProjection( 1.5f, 55.f, float2{ 0.2f, 900.f } );
+        source.updateLookAt();
+        destination.updateLookAt();
+
+        const SceneViewCamera::CameraPair cameras{ &editor, &player };
+        CHECK( cameras.copy( toEditor ) == SceneViewCamera::CopyResult::UNCHANGED );
+
+        source.setEye( { 1.f, 2.f, 3.f } );
+        source.setRotation( 30.f, 10.f, 0.f );
+        source.updateLookAt();
+        REQUIRE( cameras.copy( toEditor ) == SceneViewCamera::CopyResult::CHANGED );
+
+        CHECK( destination.snapshot()._eye == source.snapshot()._eye );
+        CHECK( destination.snapshot()._orientation._elements == source.snapshot()._orientation._elements );
+        CHECK( destination.snapshot()._fov == Catch::Approx( 55.f ) );
+        CHECK( destination.snapshot()._zPlanes == float2( 0.2f, 900.f ) );
+        CHECK( destination.snapshot()._aspectRatio == Catch::Approx( 1.5f ) );
+    }
+
+    TEST_CASE( "Node Preview isolates every button from scene bindings, including during a drag lock", "[editor][input][selection]" )
+    {
+        const bool locked = GENERATE( false, true );
+        for ( U8 i = 0u; i < to_base( Input::MouseButton::COUNT ); ++i )
+        {
+            const Input::MouseButton button = static_cast<Input::MouseButton>( i );
+            CAPTURE( i, locked );
+            PreviewMouseRouting routing;
+
+            CHECK( routing.route( button, true, true, locked ) );
+            CHECK( routing.owns( button ) == !locked );
+            CHECK( routing.route( button, false, false, !locked ) );
+            CHECK_FALSE( routing.anyOwned() );
+
+            CHECK_FALSE( routing.route( button, true, false, locked ) );
+            CHECK_FALSE( routing.route( button, false, true, locked ) );
+        }
+    }
+
+    TEST_CASE( "Node Preview drag-out and focus loss cannot turn a button release into a scene click", "[editor][input][selection]" )
+    {
+        using enum Input::MouseButton;
+        PreviewMouseRouting routing;
+        REQUIRE( routing.route( MB_Right, true, true ) );
+        CHECK( routing.route( MB_Left, true, false ) );
+        CHECK_FALSE( routing.owns( MB_Left ) );
+        CHECK( routing.route( MB_Left, false, false ) );
+        CHECK( routing.owns( MB_Right ) );
+        routing.cancel();
+        CHECK_FALSE( routing.anyOwned() );
+        CHECK( routing.route( MB_Right, false, false ) );
+
+        REQUIRE( routing.route( MB_Left, true, true ) );
+        routing.cancel();
+        CHECK_FALSE( routing.route( MB_Left, true, false ) );
+        CHECK_FALSE( routing.route( MB_Left, false, false ) );
+    }
+
+    TEST_CASE( "A mesh that is still loading is never added after a scene change", "[editor][resource]" )
+    {
+        using LoadState = ModelSpawnQueue::LoadState;
+        constexpr Handle<Mesh> PENDING_MESH{ ._generation = 1u, ._index = 7u };
+
+        ModelSpawnQueue queue;
+        LoadState state = LoadState::LOADING;
+        U32 loads = 0u, releases = 0u;
+        const auto resolve = [&]()
+        {
+            return queue.resolve( [&]( const string& ) { ++loads; return PENDING_MESH; },
+                                  [&]( const Handle<Mesh> mesh ) { CHECK( mesh == PENDING_MESH ); return state; },
+                                  [&]( Handle<Mesh>& mesh ) { CHECK( mesh == PENDING_MESH ); ++releases; mesh = INVALID_HANDLE<Mesh>; } );
+        };
+
+        queue.push( ModelSpawnRequest{ ._assetName = "large.gltf" } );
+        CHECK( loads == 0u );
+        CHECK( resolve() == 0u );
+        CHECK( resolve() == 0u );
+        CHECK( loads == 1u );
+        CHECK( queue.front() == nullptr );
+        CHECK( queue.loading( "large.gltf" ) );
+        CHECK_FALSE( queue.loading( "other.gltf" ) );
+
+        SECTION( "The scene changes during the load" )
+        {
+            queue.cancel();
+            CHECK_FALSE( queue.loading( "large.gltf" ) );
+            CHECK( resolve() == 0u );
+            CHECK( releases == 0u );
+            CHECK_FALSE( queue.empty() );
+
+            state = GENERATE( LoadState::LOADED, LoadState::FAILED );
+            CHECK( resolve() == 0u );
+            CHECK( queue.front() == nullptr );
+            CHECK( releases == 1u );
+            CHECK( queue.empty() );
+        }
+
+        SECTION( "The scene changes while the dialog is open" )
+        {
+            state = LoadState::LOADED;
+            CHECK( resolve() == 0u );
+            REQUIRE( queue.front() != nullptr );
+            CHECK( queue.front()->_showModal );
+            queue.cancel();
+            CHECK( queue.front() == nullptr );
+            CHECK( resolve() == 0u );
+            CHECK( releases == 1u );
+            CHECK( queue.empty() );
+        }
+
+        SECTION( "The load fails" )
+        {
+            state = LoadState::FAILED;
+            CHECK( resolve() == 1u );
+            CHECK( releases == 1u );
+            CHECK( queue.empty() );
+        }
+
+        SECTION( "The same scene stays open" )
+        {
+            state = LoadState::LOADED;
+            CHECK( resolve() == 0u );
+            REQUIRE( queue.front() != nullptr );
+            CHECK( queue.takeFront()._mesh == PENDING_MESH );
+            CHECK( releases == 0u );
+            CHECK( queue.empty() );
+        }
+    }
+
+    TEST_CASE( "A spawn request cancelled before its load starts never loads the mesh", "[editor][resource]" )
+    {
+        ModelSpawnQueue queue;
+        queue.push( ModelSpawnRequest{ ._assetName = "large.gltf" } );
+        queue.cancel();
+        CHECK( queue.resolve( []( const string& ) { FAIL( "loaded" ); return INVALID_HANDLE<Mesh>; },
+                              []( const Handle<Mesh> ) { return ModelSpawnQueue::LoadState::LOADED; },
+                              []( Handle<Mesh>& ) { FAIL( "released" ); } ) == 0u );
+        CHECK( queue.empty() );
+    }
+
+    TEST_CASE( "Node Preview orbit and wheel zoom drive the preview camera on their own", "[editor][input][camera]" )
+    {
+        Camera camera{ "preview-input-camera-test", Camera::Mode::ORBIT };
+        camera.setProjection( 1.f, 60.f, float2{ 0.1f, 1000.f } );
+        camera.lookAt( float3{ 2.f, 3.f, 8.f }, VECTOR3_ZERO, WORLD_Y_AXIS );
+        const float3 centre{ -7.f, 4.f, 2.f };
+        NodePreviewWindow::UpdateCamera( camera, centre, 2.f, true );
+        const F32    radius  = camera.curRadius();
+        const float3 forward = camera.viewMatrix().getForwardDirection();
+
+        const auto checkOrbit = [&camera, &centre, radius]( const F32 xRel, const F32 yRel )
+        {
+            CAPTURE( xRel, yRel );
+            NodePreviewWindow::OrbitCamera( camera, xRel, yRel );
+            // The rotation must be applied before the eye is placed, or the subject drifts off-centre
+            NodePreviewWindow::UpdateCamera( camera, centre, 2.f, false );
+            const float4 target = camera.viewMatrix() * float4{ centre.x, centre.y, centre.z, 1.f };
+            CHECK( std::abs( target.x ) < 0.001f );
+            CHECK( std::abs( target.y ) < 0.001f );
+            CHECK( target.z == Catch::Approx( -radius ).margin( 0.001f ) );
+            CHECK( camera.curRadius() == radius );
+        };
+
+        checkOrbit( 24.f, 0.f );
+        const float3 afterYaw = camera.viewMatrix().getForwardDirection();
+        CHECK( afterYaw != forward );
+        checkOrbit( 0.f, 12.f );
+        CHECK( camera.viewMatrix().getForwardDirection() != afterYaw );
+        const F32 before = camera.curRadius();
+        NodePreviewWindow::ZoomCamera( camera, 1 );
+        CHECK( camera.curRadius() < before );
+        NodePreviewWindow::ZoomCamera( camera, -3 );
+        CHECK( camera.curRadius() > before );
+        NodePreviewWindow::ZoomCamera( camera, 10000 );
+        CHECK( camera.curRadius() == camera.minRadius() );
+        NodePreviewWindow::ZoomCamera( camera, -10000 );
+        CHECK( camera.curRadius() == camera.maxRadius() );
+    }
+
+    TEST_CASE( "Node Preview fits its subject at every panel shape and keeps the zoom", "[editor][camera]" )
+    {
+        constexpr F32 radius = 2.f;
+        const float3 centre{ -7.f, 4.f, 2.f };
+        Camera camera{ "preview-resize-camera-test", Camera::Mode::ORBIT };
+        const F32 framedAspect = GENERATE( 0.4f, 1.f );
+        camera.setProjection( framedAspect, 60.f, float2{ 0.1f, 1000.f } );
+        NodePreviewWindow::UpdateCamera( camera, centre, radius, true );
+        const F32 start   = camera.curRadius();
+        const F32 closest = camera.minRadius() / start;
+        const F32 zoom    = GENERATE_COPY( closest, 0.5f, 1.f, 10.f );
+        camera.curRadius( start * zoom );
+
+        for ( const F32 aspectRatio : { 3.f, 0.4f, 1.f, 8.f, framedAspect } )
+        {
+            CAPTURE( framedAspect, zoom, aspectRatio );
+            NodePreviewWindow::ResizeCamera( camera, aspectRatio );
+            NodePreviewWindow::UpdateCamera( camera, centre, radius, false );
+            const F32 halfAngle = Angle::to_RADIANS( std::min( camera.snapshot()._fov, camera.getHorizontalFoV() ) ).value * 0.5f;
+            CHECK( camera.curRadius() * std::sin( halfAngle ) == Catch::Approx( radius * 1.1f * zoom ).epsilon( 0.001f ) );
+            CHECK( camera.snapshot()._zPlanes.max >= camera.curRadius() + radius );
+        }
+        CHECK( camera.curRadius() == Catch::Approx( start * zoom ).epsilon( 0.001f ) );
     }
 
     TEST_CASE( "Editor key routing keeps press and release together across focus changes", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 key = 17u;
         CHECK_FALSE( routing.route(key, true, false) );
         CHECK_FALSE( routing.route(key, true, true) );
@@ -710,6 +1085,334 @@ namespace Divide
         CHECK( routing.forwardedPress(key) );
         CHECK_FALSE( routing.route(key, false, false) );
         CHECK_FALSE( routing.forwardedPress(key) );
+    }
+
+    TEST_CASE( "Node Preview mouse routing keys ownership by input device", "[editor][input][selection]" )
+    {
+        using enum Input::MouseButton;
+        PreviewMouseRouting routing;
+        constexpr U32 DEVICE_A = 0u;
+        constexpr U32 DEVICE_B = 1u;
+
+        REQUIRE( routing.route( MB_Left, true, true, false, DEVICE_A ) );
+        CHECK( routing.owns( MB_Left, DEVICE_A ) );
+        CHECK_FALSE( routing.owns( MB_Left, DEVICE_B ) );
+        CHECK( routing.ownsAnyDevice( MB_Left ) );
+
+        CHECK_FALSE( routing.route( MB_Left, true, false, false, DEVICE_B ) );
+        CHECK_FALSE( routing.route( MB_Left, false, false, false, DEVICE_B ) );
+        CHECK( routing.owns( MB_Left, DEVICE_A ) );
+
+        REQUIRE( routing.route( MB_Right, true, true, false, DEVICE_B ) );
+        CHECK( routing.owns( MB_Right, DEVICE_B ) );
+        CHECK( routing.ownsMotion( DEVICE_B ) );
+        CHECK_FALSE( routing.ownsMotion( 42u ) );
+        REQUIRE( routing.route( MB_Right, true, true, false, DEVICE_A ) );
+        REQUIRE( routing.route( MB_Right, false, false, false, DEVICE_A ) );
+        CHECK( routing.ownsAnyDevice( MB_Right ) );
+        CHECK_FALSE( routing.owns( MB_Right, DEVICE_A ) );
+        CHECK( routing.ownsAnyDevice( MB_Right ) );
+
+        routing.cancel();
+        CHECK_FALSE( routing.anyOwned() );
+        CHECK( routing.route( MB_Left, false, false, false, DEVICE_A ) );
+        CHECK( routing.route( MB_Right, false, false, false, DEVICE_B ) );
+    }
+
+    TEST_CASE( "A modifier stays held until both of its keys are released", "[editor][input]" )
+    {
+        using Input::KeyCode;
+        const auto [left, right, defaultModifier, macOSModifier] =
+            GENERATE( table<KeyCode, KeyCode, ImGuiKey, ImGuiKey>( {
+                { KeyCode::KC_LCONTROL, KeyCode::KC_RCONTROL, ImGuiMod_Ctrl,  ImGuiMod_Super },
+                { KeyCode::KC_LSHIFT,   KeyCode::KC_RSHIFT,   ImGuiMod_Shift, ImGuiMod_Shift },
+                { KeyCode::KC_LMENU,    KeyCode::KC_RMENU,    ImGuiMod_Alt,   ImGuiMod_Alt },
+                { KeyCode::KC_LWIN,     KeyCode::KC_RWIN,     ImGuiMod_Super, ImGuiMod_Ctrl } } ) );
+        const bool leftFirst = GENERATE( true, false );
+        const bool macOSBehaviours = GENERATE( false, true );
+        const ImGuiKey modifier = macOSBehaviours ? macOSModifier : defaultModifier;
+        CAPTURE( to_U32( modifier ), leftFirst, macOSBehaviours );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+        io.ConfigMacOSXBehaviors = macOSBehaviours;
+
+        KeyRouting routing;
+        const auto held = [&]( const KeyCode key, const bool pressed )
+        {
+            AddImGuiKeyEvent( io, key, pressed, routing );
+            if ( pressed )
+            {
+                routing.markForwarded( to_U8( key ) );
+            }
+            auto consumed = routing.route( to_U8( key ), pressed, true );
+            DIVIDE_UNUSED( consumed );
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+            return ( io.KeyMods & modifier ) != 0;
+        };
+
+        CHECK( held( left, true ) );
+        CHECK( held( right, true ) );
+        CHECK( held( leftFirst ? left : right, false ) );
+        CHECK_FALSE( held( leftFirst ? right : left, false ) );
+    }
+
+    TEST_CASE( "The first click after the editor reopens counts, even if a button was held while it closed", "[editor][input]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        const bool pressSeen = GENERATE( false, true );
+        const bool macOSBehaviours = GENERATE( false, true );
+        CAPTURE( pressSeen, macOSBehaviours );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 100.f, 100.f );
+        io.ConfigMacOSXBehaviors = macOSBehaviours;
+
+        const auto frame = []()
+        {
+            ImGui::NewFrame();
+            ImGui::EndFrame();
+        };
+
+        io.AddMousePosEvent( 50.f, 50.f );
+        frame();
+        // On macOS, ImGui turns Ctrl + left click into a right click
+        io.AddKeyEvent( ImGuiMod_Ctrl, true );
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        io.AddKeyEvent( ImGuiKey_A, true );
+        if ( pressSeen )
+        {
+            frame();
+        }
+
+        // Closed here, and both releases are lost
+        ClearImGuiInput( io );
+        frame();
+        CHECK_FALSE( ImGui::IsAnyMouseDown() );
+        CHECK_FALSE( ImGui::IsKeyDown( ImGuiKey_A ) );
+
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        frame();
+        CHECK( ImGui::IsMouseClicked( ImGuiMouseButton_Left ) );
+    }
+
+    TEST_CASE( "Number fields only take finite numbers", "[editor][input]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        enum class Field : U8
+        {
+            INPUT,
+            INPUT_LOSING_FOCUS,
+            DRAG,
+            SLIDER,
+            COLOUR
+        };
+        static constexpr F32 BEFORE = 2.f;
+        const auto [text, expected] = GENERATE( table<const char*, F32>( { { "nan", BEFORE }, { "-inf", BEFORE }, { "1e39", BEFORE }, { "3.5", 3.5f } } ) );
+        const Field field = GENERATE( Field::INPUT, Field::INPUT_LOSING_FOCUS, Field::DRAG, Field::SLIDER, Field::COLOUR );
+        CAPTURE( text, to_base( field ) );
+
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.DisplaySize  = ImVec2( 400.f, 200.f );
+        io.ConfigMacOSXBehaviors = false; // Ctrl + click is a right click there
+
+        FColour3 colour{ BEFORE, BEFORE, BEFORE };
+        F32& value = colour.r;
+        ImVec2 insideField{};
+        bool changed = false;
+        const auto frame = [&colour, &value, &insideField, &changed, field]
+        {
+            constexpr F32 MIN = 0.f;
+            constexpr F32 MAX = 10.f;
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos( ImVec2( 0.f, 0.f ) );
+            ImGui::SetNextWindowSize( ImVec2( 400.f, 200.f ) );
+            ImGui::Begin( "Fields" );
+            switch ( field )
+            {
+                case Field::INPUT:              changed |= Util::InputFloat( "##value", &value ); break;
+                case Field::INPUT_LOSING_FOCUS: changed |= Util::InputFloat( "##value", &value, 0.f, 0.f, "%.3f", ImGuiInputTextFlags_EnterReturnsTrue ); break;
+                case Field::DRAG:               changed |= Util::DragScalar( "##value", ImGuiDataType_Float, &value, 0.1f, &MIN, &MAX, "%.3f" ); break;
+                case Field::SLIDER:             changed |= Util::SliderFloat( "##value", &value, MIN, MAX ); break;
+                case Field::COLOUR:             changed |= Util::ColorEdit3( "##value", colour, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR ); break;
+                default: break;
+            }
+            CHECK( std::isfinite( value ) );
+            insideField = ImVec2( ImGui::GetItemRectMin().x + 10.f, ImGui::GetItemRectMin().y + 5.f );
+            ImGui::End();
+            ImGui::EndFrame();
+        };
+
+        frame();
+        io.AddMousePosEvent( insideField.x, insideField.y );
+        frame();
+        io.AddKeyEvent( ImGuiMod_Ctrl, true );
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        frame();
+        io.AddMouseButtonEvent( ImGuiMouseButton_Left, false );
+        io.AddKeyEvent( ImGuiMod_Ctrl, false );
+        frame();
+        frame();
+        REQUIRE( io.WantTextInput );
+        io.AddInputCharactersUTF8( text );
+        frame();
+        if ( field == Field::INPUT_LOSING_FOCUS )
+        {
+            io.AddMousePosEvent( 390.f, 190.f );
+            frame();
+            io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+        }
+        else
+        {
+            io.AddKeyEvent( ImGuiKey_Enter, true );
+        }
+        frame();
+        frame();
+        frame();
+        CHECK_FALSE( io.WantTextInput );
+        CHECK( value == expected );
+        CHECK( changed == ( expected != BEFORE && field != Field::INPUT_LOSING_FOCUS ) );
+    }
+
+    TEST_CASE( "Dragging a panel border lists the size of every panel it touches", "[editor]" )
+    {
+        if constexpr ( !Config::Build::ENABLE_EDITOR )
+        {
+            SKIP( "Requires an editor build" );
+        }
+        ImGuiContext* previousContext = ImGui::GetCurrentContext();
+        ImGuiContext* context = ImGui::CreateContext();
+        ImGui::SetCurrentContext( context );
+        SCOPE_EXIT
+        {
+            ImGui::DestroyContext( context );
+            ImGui::SetCurrentContext( previousContext );
+        };
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename  = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.ConfigFlags  |= ImGuiConfigFlags_DockingEnable;
+        io.DisplaySize  = ImVec2( 1000.f, 600.f );
+
+        ImGuiID top    = 0u;
+        ImGuiID bottom = 0u;
+        ImGuiID right  = 0u;
+        std::string tooltip;
+        const auto frame = [&io, &top, &bottom, &right, &tooltip, context]()
+        {
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos( ImVec2( 0.f, 0.f ) );
+            ImGui::SetNextWindowSize( io.DisplaySize );
+            ImGui::Begin( "Host", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoBringToFrontOnFocus );
+            const ImGuiID dockspace = ImGui::GetID( "Dockspace" );
+            if ( top == 0u )
+            {
+                ImGui::DockBuilderAddNode( dockspace, ImGuiDockNodeFlags_DockSpace );
+                ImGui::DockBuilderSetNodeSize( dockspace, io.DisplaySize );
+                ImGui::DockBuilderSplitNode( dockspace, ImGuiDir_Left, 0.4f, &top, &right );
+                ImGui::DockBuilderSplitNode( top, ImGuiDir_Down, 0.3f, &bottom, &top );
+                ImGui::DockBuilderDockWindow( "Top", top );
+                ImGui::DockBuilderDockWindow( "Bottom", bottom );
+                ImGui::DockBuilderDockWindow( "Right", right );
+                ImGui::DockBuilderFinish( dockspace );
+            }
+            ImGui::DockSpace( dockspace );
+            for ( const char* name : { "Top", "Bottom", "Right" } )
+            {
+                ImGui::Begin( name );
+                ImGui::End();
+            }
+            ImGui::SetNextWindowPos( ImVec2( 600.f, 200.f ), ImGuiCond_FirstUseEver );
+            ImGui::SetNextWindowSize( ImVec2( 200.f, 150.f ), ImGuiCond_FirstUseEver );
+            ImGui::Begin( "Floating" );
+            ImGui::End();
+
+            ImGui::LogToBuffer();
+            DockedWindow::DrawResizeTooltip();
+            tooltip = context->LogBuffer.c_str();
+            ImGui::LogFinish();
+            ImGui::End();
+            ImGui::EndFrame();
+        };
+        const auto drag = [&io, &frame, &tooltip]( const ImVec2 from, const ImVec2 to )
+        {
+            io.AddMouseButtonEvent( ImGuiMouseButton_Left, false );
+            io.AddMousePosEvent( from.x, from.y );
+            frame();
+            frame();
+            CHECK( tooltip.find( " x " ) == std::string::npos );
+            io.AddMouseButtonEvent( ImGuiMouseButton_Left, true );
+            frame();
+            io.AddMousePosEvent( to.x, to.y );
+            frame();
+            frame();
+            frame();
+        };
+        const auto lists = []( const char* name, const ImVec2 size )
+        {
+            return Catch::Matchers::ContainsSubstring( Util::StringFormat( "{} | {:.0f} x {:.0f}", name, size.x, size.y ).c_str() );
+        };
+        const auto nodeSize = []( const ImGuiID id ) { return ImGui::DockBuilderGetNode( id )->Size; };
+
+        frame();
+        frame();
+        const ImVec2 topSize   = nodeSize( top );
+        const ImRect topBounds = ImGui::DockBuilderGetNode( top )->Rect();
+
+        drag( ImVec2( topBounds.Max.x + 1.f, 100.f ), ImVec2( topBounds.Max.x + 51.f, 100.f ) );
+        CHECK( nodeSize( top ).x == topSize.x + 50.f );
+        CHECK_THAT( tooltip, lists( "Top", nodeSize( top ) ) );
+        CHECK_THAT( tooltip, lists( "Bottom", nodeSize( bottom ) ) );
+        CHECK_THAT( tooltip, lists( "Right", nodeSize( right ) ) );
+
+        drag( ImVec2( 100.f, topBounds.Max.y + 1.f ), ImVec2( 100.f, topBounds.Max.y - 39.f ) );
+        CHECK( nodeSize( top ).y == topSize.y - 40.f );
+        CHECK_THAT( tooltip, lists( "Top", nodeSize( top ) ) );
+        CHECK_THAT( tooltip, lists( "Bottom", nodeSize( bottom ) ) );
+        CHECK( tooltip.find( "Right" ) == std::string::npos );
+
+        drag( ImVec2( 799.f, 275.f ), ImVec2( 829.f, 275.f ) );
+        const ImVec2 floatingSize = ImGui::FindWindowByName( "Floating" )->Size;
+        CHECK( floatingSize.x == 230.f );
+        CHECK_THAT( tooltip, lists( "Floating", floatingSize ) );
+        CHECK( tooltip.find( "Top" ) == std::string::npos );
     }
 
     TEST_CASE( "Undo and redo shortcuts follow the editing state, not keyboard focus", "[editor][input]" )
@@ -736,7 +1439,7 @@ namespace Divide
 
     TEST_CASE( "Held keys keep their owner while the editor is closed and after it reopens", "[editor][input]" )
     {
-        EditorKeyRouting routing;
+        KeyRouting routing;
         constexpr U8 owned = 17u;
         constexpr U8 forwarded = 18u;
         constexpr U8 game = 19u;
@@ -772,5 +1475,72 @@ namespace Divide
         // Reopened with the keyboard captured: the repeat and the release still reach the game
         CHECK_FALSE( routing.route(owned, true, true) );
         CHECK_FALSE( routing.route(owned, false, true) );
+    }
+
+    TEST_CASE( "Repeats of a key only act for the consumer that took the press", "[editor][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 typed = 17u;
+        constexpr U8 speed = 18u;
+
+        // Typed into an edit box that then loses the focus while the key is still down
+        CHECK( routing.mayAct(typed, false) );
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.mayAct(typed, true) );
+        CHECK_FALSE( routing.route(typed, true, true) );
+        CHECK_FALSE( routing.mayAct(typed, true) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+        CHECK( routing.mayAct(typed, false) );
+
+        // Taken by the editor: it goes on acting, and the repeats and the release stay out of the game
+        CHECK( routing.route(speed, true, true) );
+        CHECK( routing.mayAct(speed, true) );
+        CHECK( routing.route(speed, true, false) );
+        CHECK( routing.route(speed, false, false) );
+        CHECK_FALSE( routing.mayAct(speed, true) );
+    }
+
+    TEST_CASE( "Keys pressed or released while the editor is locked out keep their owner", "[editor][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 fly   = 17u;
+        constexpr U8 typed = 18u;
+
+        // Pressed during a selection rectangle: the repeats and the release after it are still the scene's
+        CHECK_FALSE( routing.routeWhileClosed(fly, true) );
+        CHECK_FALSE( routing.mayAct(fly, true) );
+        CHECK_FALSE( routing.route(fly, true, true) );
+        CHECK_FALSE( routing.route(fly, false, true) );
+
+        // Taken by the editor and released during the rectangle: the next press has no owner yet
+        CHECK( routing.route(typed, true, true) );
+        routing.markForwarded(typed);
+        CHECK( routing.forwardedPress(typed) );
+        CHECK( routing.routeWhileClosed(typed, false) );
+        CHECK_FALSE( routing.consumedPress(typed) );
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.forwardedPress(typed) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+    }
+
+    TEST_CASE( "A key released while its consumer is locked out does not swallow the next press", "[gui][input]" )
+    {
+        KeyRouting routing;
+        constexpr U8 typed = 17u;
+        constexpr U8 game = 18u;
+
+        // Typed into an edit box and still held when a drag selection takes the input
+        CHECK( routing.route(typed, true, true) );
+        CHECK( routing.routeWhileClosed(typed, true) );
+        CHECK( routing.routeWhileClosed(typed, false) );
+
+        // After the drag, and with the box no longer focused, the next press and its release are the game's
+        CHECK_FALSE( routing.route(typed, true, false) );
+        CHECK_FALSE( routing.route(typed, false, true) );
+
+        // Pressed during the drag: still the game's if an edit box gains focus before the release
+        CHECK_FALSE( routing.routeWhileClosed(game, true) );
+        CHECK_FALSE( routing.route(game, true, true) );
+        CHECK_FALSE( routing.route(game, false, true) );
     }
 }

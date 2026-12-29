@@ -129,6 +129,45 @@ TEST_CASE( "createNewFile claims a path only when nothing already exists", "[fil
     CHECK( contents == "owned" );
 }
 
+TEST_CASE( "createNewDirectory claims a path only when nothing already exists", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-create-new-directory" );
+    const ResourcePath& directory = temporary._path;
+
+    REQUIRE( createNewDirectory( directory / "claimed" ) );
+    CHECK( pathExists( directory / "claimed" ) );
+    CHECK_FALSE( createNewDirectory( directory / "claimed" ) );
+
+    WriteText( directory, "file", "x" );
+    CHECK_FALSE( createNewDirectory( directory / "file" ) );
+    CHECK( fileExists( directory / "file" ) );
+
+    CHECK_FALSE( createNewDirectory( directory / "missing" / "nested" ) );
+    CHECK_FALSE( entryExists( directory / "missing" ) );
+}
+
+TEST_CASE( "Reading a complete native path preserves Unicode filenames and binary contents", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-read-path" );
+    const ResourcePath& directory = temporary._path;
+
+    const ResourcePath file{ directory.fileSystemPath() / u8"\u753b\u50cf 1.bin" };
+    std::string bytes;
+    CHECK( readFile( file, FileType::BINARY, bytes ) == FileError::FILE_NOT_FOUND );
+    constexpr std::string_view DATA{ "a\0b\r\n", 5u };
+    REQUIRE( writeFile( directory, "source.bin", DATA.data(), DATA.size(), FileType::BINARY ) == FileError::NONE );
+    REQUIRE( movePath( directory / "source.bin", file ) == FileError::NONE );
+    REQUIRE( readFile( file, FileType::BINARY, bytes ) == FileError::NONE );
+    CHECK( bytes == DATA );
+
+    const ResourcePath empty = directory / "empty.bin";
+    REQUIRE( createFile( empty, true ) );
+    CHECK( readFile( empty, FileType::BINARY, bytes ) == FileError::FILE_EMPTY );
+    CHECK( bytes.empty() );
+}
+
 TEST_CASE( "writeNewFile never replaces a file or writes through a link", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();

@@ -193,6 +193,8 @@ namespace Divide
 
         /// A background scene load is running, or it finished and the main thread has not applied it yet.
         [[nodiscard]] bool sceneLoadInFlight() const noexcept { return _sceneLoad.inFlight(); }
+        /// Another scene is about to open or still loading, so edits of the active scene would be lost
+        [[nodiscard]] bool sceneSwitchPending() const noexcept { return IsSet( _sceneSwitchTarget ) || _sceneLoad.inFlight(); }
         /// Main thread. Applies a finished background load (unload previous, post-load, activate) and reports what happened.
         [[nodiscard]] SceneLoadPoll pollSceneLoad();
         /// Asks a queued load that has not started yet to give up (shutdown while loading).
@@ -212,6 +214,9 @@ namespace Divide
         PROPERTY_R_IW( ProjectID, id );
 
         PROPERTY_R(ScenePool, scenePool);
+
+        /// Trades some frame rate for newer input on screen: `<lowLatency>true</lowLatency>` in the project's config.xml.
+        PROPERTY_R_IW( bool, lowLatency, false );
 
       protected:
         [[nodiscard]] bool switchSceneInternal();
@@ -285,7 +290,11 @@ namespace Divide
         void               onSelectionPruned( Scene& scene, PlayerIndex idx );
         void cullSceneGraph( const NodeCullParams& cullParams, const U16 cullFlags, VisibleNodeList<>& nodesOut );
         /// Searches the scenegraph for the specified nodeGUID and, if found, adds it (and its children) to nodesOut, followed by the sky if requested
-        void findNode( const float3& cameraEye, const I64 nodeGUID, bool includeSky, VisibleNodeList<>& nodesOut );
+        void findNode( const float3& cameraEye,
+                       I64 nodeGUID,
+                       SceneGraphNode* detachedRoot,
+                       bool includeSky,
+                       VisibleNodeList<>& nodesOut );
         /// init default culling values like max cull distance and other scene related states
         void initDefaultCullValues( RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept;
         void getSortedReflectiveNodes( const Camera* camera, bool inView, VisibleNodeList<>& nodesOut ) const;
@@ -328,6 +337,8 @@ namespace Divide
         [[nodiscard]] SceneEnvironmentProbePool* getEnvProbes() const noexcept;
 
         [[nodiscard]] U8 activePlayerCount() const noexcept;
+        /// The slot of the player shown in this view. Views have no gaps, but slots do once a player leaves
+        [[nodiscard]] PlayerIndex playerSlot( U8 view ) const noexcept;
 
         public:  /// Input
          [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
@@ -383,9 +394,11 @@ namespace Divide
         [[nodiscard]] LightDataBinding prepareLightData( RenderStagePass stagePass, const CameraSnapshot& cameraSnapshot, GFX::MemoryBarrierCommand& memCmdInOut );
         [[nodiscard]] Camera* playerCamera( bool skipOverride = false ) const noexcept;
         [[nodiscard]] Camera* playerCamera( PlayerIndex idx, bool skipOverride = false ) const noexcept;
+        [[nodiscard]] I64 playerNodeGUID( PlayerIndex idx ) const noexcept; ///< -1 for an empty slot
         void editorPreviewNode( const I64 editorPreviewNode ) noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex idx ) const noexcept;
         void currentPlayerPass( PlayerIndex idx );
-        BoundingSphere moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const;
+        void refreshPlayerPass() noexcept; ///< The updates before the next view must not use a player who left
         bool saveNode( const SceneGraphNode* targetNode );
         NodeLoadResult loadNode( SceneGraphNode* targetNode, bool rebaseDefault );
         std::pair<Handle<Texture>, SamplerDescriptor> getSkyTexture() const;
@@ -573,6 +586,11 @@ namespace Divide
                 return mgr->playerCamera( idx, skipOverride );
             }
 
+            [[nodiscard]] static I64 playerNodeGUID( const Divide::ProjectManager* mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr->playerNodeGUID( idx );
+            }
+
             static void editorPreviewNode( Divide::ProjectManager* mgr, const I64 editorPreviewNode )
             {
                 return mgr->editorPreviewNode( editorPreviewNode );
@@ -593,6 +611,16 @@ namespace Divide
 
         class ProjectManagerCameraAccessor
         {
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
+            {
+                return mgr->displayCamera( mgr->playerPass() );
+            }
+
+            [[nodiscard]] static Camera* DisplayCamera( const Divide::ProjectManager& mgr, const PlayerIndex idx ) noexcept
+            {
+                return mgr.displayCamera( idx );
+            }
+
             static Camera* playerCamera( const Divide::ProjectManager* mgr, const bool skipOverride = false ) noexcept
             {
                 return mgr->playerCamera( skipOverride );
@@ -613,11 +641,6 @@ namespace Divide
                 return mgr.playerCamera( idx, skipOverride );
             }
 
-            static BoundingSphere moveCameraToNode( const Divide::ProjectManager* mgr, Camera* camera, const SceneGraphNode* targetNode )
-            {
-                return mgr->moveCameraToNode( camera, targetNode );
-            }
-
             friend class Divide::Scene;
             friend class Divide::Editor;
             friend class Divide::ShadowMap;
@@ -635,9 +658,18 @@ namespace Divide
                 mgr->cullSceneGraph( cullParams, cullFlags, nodesOut );
             }
 
-            static void findNode( Divide::ProjectManager* mgr, const float3& cameraEye, const I64 nodeGUID, const bool includeSky, VisibleNodeList<>& nodesOut )
+            static void FindNode( Divide::ProjectManager* const mgr,
+                                  const float3& cameraEye,
+                                  const I64 nodeGUID,
+                                  SceneGraphNode* const detachedRoot,
+                                  const bool includeSky,
+                                  VisibleNodeList<>& nodesOut )
             {
-                mgr->findNode( cameraEye, nodeGUID, includeSky, nodesOut );
+                mgr->findNode( cameraEye,
+                               nodeGUID,
+                               detachedRoot,
+                               includeSky,
+                               nodesOut );
             }
 
             static void initDefaultCullValues( Divide::ProjectManager* mgr, const RenderStage stage, NodeCullParams& cullParamsInOut ) noexcept
@@ -665,9 +697,9 @@ namespace Divide
                 mgr->postRender(bufferInOut, memCmdInOut);
             }
 
-            static const Camera* playerCamera( const Divide::ProjectManager* mgr ) noexcept
+            [[nodiscard]] static const Camera* DisplayCamera( const Divide::ProjectManager* mgr ) noexcept
             {
-                return mgr->playerCamera();
+                return mgr->displayCamera( mgr->playerPass() );
             }
 
             static const SceneStatePerPlayer& playerState( const Divide::ProjectManager* mgr ) noexcept

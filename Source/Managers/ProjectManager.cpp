@@ -70,6 +70,7 @@ namespace Divide
             temp._distanceToCameraSq = bComp == nullptr
                                            ? 0.f
                                            : bComp->getBoundingBox().nearestPoint( cameraEye ).distanceSquared( cameraEye );
+            nodesOut.reserveForAppend( 1u );
             nodesOut.append( temp );
         }
 
@@ -86,20 +87,41 @@ namespace Divide
             }
         }
 
-        /// Ignores case and also finds a scene file or folder on its own
+        /// Ignores case and also finds a scene file or folder on its own. True if the folder can't be listed
         [[nodiscard]] bool IsSceneOnDisk( const ResourcePath& scenesPath, const std::string_view name )
         {
             vector<DirectoryEntry> entries;
-            const FileError listError = listDirectory( scenesPath, false, entries );
-            DIVIDE_UNUSED( listError );
+            if ( listDirectory( scenesPath, false, entries ) != FileError::NONE )
+            {
+                return true;
+            }
 
             const string sceneFile = string{ name } + ".xml";
-            return std::ranges::any_of( entries, [name, &sceneFile]( const DirectoryEntry& entry )
+            const string temporaryFile = sceneFile + ".tmp"; // Writing the scene's file would replace it
+            return std::ranges::any_of( entries, [name, &sceneFile, &temporaryFile]( const DirectoryEntry& entry )
             {
                 const std::string entryName = StartupLaunch::Utf8Name( entry._path.fileSystemPath() );
                 return Util::CompareIgnoreCase( std::string_view{ entryName }, name ) ||
-                       Util::CompareIgnoreCase( std::string_view{ entryName }, std::string_view{ sceneFile } );
+                       Util::CompareIgnoreCase( std::string_view{ entryName }, std::string_view{ sceneFile } ) ||
+                       Util::CompareIgnoreCase( std::string_view{ entryName }, std::string_view{ temporaryFile } );
             } );
+        }
+
+        /// Fails for an empty content, as an empty file doesn't count as a scene
+        [[nodiscard]] bool WriteSceneFile( const ResourcePath& scenesPath, const std::string_view fileName, const std::string_view content )
+        {
+            const string temporaryFile = string{ fileName } + ".tmp";
+            if ( writeNewFile( scenesPath, temporaryFile, std::as_bytes( std::span{ content } ) ) != FileError::NONE )
+            {
+                return false;
+            }
+            if ( moveFile( scenesPath, temporaryFile, scenesPath, fileName ) == FileError::NONE )
+            {
+                return true;
+            }
+            const FileError removeError = deleteFile( scenesPath, temporaryFile );
+            DIVIDE_UNUSED( removeError );
+            return false;
         }
 
         /// Copies the folder of another scene. The scene's own file is claimed empty first and filled last, as an empty one
@@ -117,7 +139,8 @@ namespace Divide
             }
 
             const ResourcePath sceneFolder = scenesPath / name;
-            const FileError copyError = copyDirectory( sourceFolder, sceneFolder, true, false );
+            const bool createdFolder = createNewDirectory( sceneFolder );
+            const FileError copyError = createdFolder ? copyDirectory( sourceFolder, sceneFolder, true, true ) : FileError::FILE_CREATE_ERROR;
             if ( copyError == FileError::NONE && fillSceneFile() )
             {
                 return true;
@@ -125,7 +148,6 @@ namespace Divide
 
             const char* reason = copyError == FileError::NONE ? "a file could not be written" : Names::fileError[to_base( copyError )];
             Console::errorfn( "Failed to copy the scene '{}' to '{}': {}", sourceFolder, sceneFolder, reason );
-            const bool createdFolder = copyError == FileError::NONE || copyError == FileError::FILE_COPY_ERROR;
             // The empty file keeps a folder that can't be removed out of the scene list
             if ( ( createdFolder && removeDirectory( sceneFolder ) != FileError::NONE ) ||
                  deleteFile( scenesPath, sceneFile ) != FileError::NONE )
@@ -157,9 +179,7 @@ namespace Divide
                 {
                     msgCallback( sceneFile._progressMessage );
                 }
-                const string content = sceneFile._document.toString( XML::Indent::FOUR_SPACES );
-                const std::array<std::span<const Byte>, 1> parts{ std::as_bytes( std::span{ content } ) };
-                return writeFileReplacing( sceneFile._folder, sceneFile._fileName, parts ) == FileError::NONE;
+                return WriteSceneFile( sceneFile._folder, sceneFile._fileName, sceneFile._document.toString( XML::Indent::FOUR_SPACES ) );
             };
             return CreateSceneFiles( source, sceneFile._folder, name, writeFiles ) ? result : XML::WriteResult::FAILED;
         }
@@ -189,7 +209,12 @@ namespace Divide
         const auto copySceneFile = [&templatePath, &scenePath, &name]()
         {
             const string templateFile = string{ Config::DEFAULT_SCENE_NAME } + ".xml";
-            return copyFile( templatePath, templateFile, scenePath, name + ".xml", true ) == FileError::NONE;
+            string content;
+            U64 templateSize = 0u;
+            return readFile( templatePath, templateFile, FileType::BINARY, content ) == FileError::NONE &&
+                   fileSize( templatePath / templateFile, templateSize ) == FileError::NONE &&
+                   content.size() == templateSize &&
+                   WriteSceneFile( scenePath, name + ".xml", content );
         };
         return CreateSceneFiles( templatePath / Config::DEFAULT_SCENE_NAME, scenePath, name, copySceneFile );
     }
@@ -247,6 +272,7 @@ namespace Divide
         if (SerializerContext.read( projectPath, Config::PROJECT_CONFIG_FILE_NAME, "config" ) )
         {
             SerializerContext.get( "startupScene", _startupSceneConfig.startupScene );
+            SerializerContext.get( "lowLatency", _lowLatency );
             for ( SceneEntry& entry : _sceneEntries )
             {
                 entry._scriptEnabled = SceneScript::EnabledFor( SerializerContext.rootNode(), entry._name.c_str() );
@@ -513,6 +539,10 @@ namespace Divide
         DIVIDE_ASSERT( scene != nullptr );
         Attorney::ProjectManagerProject::waitForSaveTask( parent() );
 
+        if ( parent().platformContext().hasEditor() && scene == getActiveScene() )
+        {
+            parent().platformContext().editor().onUnloadActiveScene();
+        }
         parent().platformContext().gui().onUnloadScene( scene );
         Attorney::SceneProjectManager::onRemoveActive( scene );
         return Attorney::SceneProjectManager::unload( scene );
@@ -725,6 +755,7 @@ namespace Divide
         }
 
         _activeProject = std::make_unique<Project>( *this, project );
+        platformContext().gfx().framesInFlight( _activeProject->lowLatency() ? Config::LOW_LATENCY_FRAMES_IN_FLIGHT : Config::MAX_FRAMES_IN_FLIGHT );
 
         if ( DisplayWindow* mainWindow = parent().platformContext().app().windowManager().mainWindow(); mainWindow != nullptr )
         {
@@ -963,6 +994,7 @@ namespace Divide
             }
 
             Scene* activeScene = activeProject()->getActiveScene();
+            refreshPlayerPass();
             if ( RenderSmokeTest::Enabled() ) [[unlikely]]
             {
                 RenderSmokeTest::OnSceneFrameStart( *activeScene );
@@ -1069,7 +1101,7 @@ namespace Divide
 
         if ( RenderSmokeTest::CameraScriptRequested() ) [[unlikely]]
         {
-            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? playerCamera( 0u, false ) : nullptr );
+            RenderSmokeTest::UpdateCameraScript( activePlayerCount() > 0u ? displayCamera( playerSlot( 0u ) ) : nullptr );
         }
 
         const SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
@@ -1089,20 +1121,6 @@ namespace Divide
             positionOut = Lerp( world._previousValues._translation, world._values._translation, interpolationFactor );
             return true;
         }, interpolationFactor );
-
-        // Depth of field is a global PostFX setting, so only the camera rendering the first player drives it
-        PostFX& postFX = _parent.platformContext().gfx().getRenderer().postFX();
-        constexpr PlayerIndex firstPlayer = 0u;
-        const Camera* renderCamera = activePlayerCount() > firstPlayer ? playerCamera( firstPlayer, false ) : nullptr;
-        float2 depthOfField{};
-        if ( renderCamera != nullptr && CameraAnimator::GetDepthOfField( *renderCamera, depthOfField ) )
-        {
-            postFX.depthOfFieldOverride( depthOfField );
-        }
-        else
-        {
-            postFX.clearDepthOfFieldOverride();
-        }
     }
 
     void ProjectManager::drawCustomUI( const Rect<I32>& targetViewport, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
@@ -1141,7 +1159,7 @@ namespace Divide
         const RigidBodySystem*  rigidBodies  = activeScene->sceneGraph()->GetECSEngine().GetSystemManager()->GetSystem<RigidBodySystem>();
         if ( allColliders || rigidBodies->showsCollider() )
         {
-            platformContext().pfx().debugDraw( playerCamera()->snapshot()._eye, allColliders, bufferInOut, memCmdInOut );
+            platformContext().pfx().debugDraw( displayCamera( _currentPlayerPass )->snapshot()._eye, allColliders, bufferInOut, memCmdInOut );
         }
         // Draw bounding boxes, skeletons, axis gizmo, etc.
         platformContext().gfx().debugDraw( renderState, bufferInOut, memCmdInOut );
@@ -1149,12 +1167,19 @@ namespace Divide
 
     Camera* ProjectManager::playerCamera( const PlayerIndex idx, const bool skipOverride ) const noexcept
     {
-        if ( activePlayerCount() <= idx )
+        Scene* activeScene = activeProject()->getActiveScene();
+        if ( activeScene == nullptr )
         {
             return nullptr;
         }
 
-        Scene* activeScene = activeProject()->getActiveScene();
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeScene );
+        // A player who leaves keeps their slot empty, so the player count is not an index bound
+        if ( idx >= players.size() || players[idx] == nullptr )
+        {
+            return nullptr;
+        }
+
         if ( !skipOverride )
         {
             Camera* overrideCamera = activeScene->state()->playerState( idx ).overrideCamera();
@@ -1164,12 +1189,54 @@ namespace Divide
             }
         }
 
-        return Attorney::SceneProjectManager::getPlayers(activeScene)[idx]->camera();
+        return players[idx]->camera();
+    }
+
+    I64 ProjectManager::playerNodeGUID( const PlayerIndex idx ) const noexcept
+    {
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+        return idx < players.size() && players[idx] != nullptr ? players[idx]->getBoundNode()->getGUID() : I64{ -1 };
+    }
+
+    PlayerIndex ProjectManager::playerSlot( U8 view ) const noexcept
+    {
+        const auto& players = Attorney::SceneProjectManager::getPlayers( activeProject()->getActiveScene() );
+        for ( PlayerIndex slot = 0u; slot < players.size(); ++slot )
+        {
+            if ( players[slot] != nullptr && view-- == 0u )
+            {
+                return slot;
+            }
+        }
+        return Config::MAX_LOCAL_PLAYER_COUNT;
+    }
+
+    void ProjectManager::refreshPlayerPass() noexcept
+    {
+        if ( playerCamera( _currentPlayerPass, true ) == nullptr && activePlayerCount() > 0u )
+        {
+            _currentPlayerPass = playerSlot( 0u );
+        }
     }
 
     Camera* ProjectManager::playerCamera( const bool skipOverride ) const noexcept
     {
         return playerCamera( _currentPlayerPass, skipOverride );
+    }
+
+    Camera* ProjectManager::displayCamera( const PlayerIndex idx ) const noexcept
+    {
+        if constexpr ( Config::Build::ENABLE_EDITOR )
+        {
+            if ( platformContext().hasEditor() )
+            {
+                if ( Camera* camera = platformContext().editor().editingCamera() )
+                {
+                    return camera;
+                }
+            }
+        }
+        return playerCamera( idx );
     }
 
     void ProjectManager::currentPlayerPass( const PlayerIndex idx )
@@ -1183,36 +1250,6 @@ namespace Divide
     void ProjectManager::editorPreviewNode( const I64 editorPreviewNode ) noexcept
     {
         activeProject()->getActiveScene()->state()->renderState().singleNodeRenderGUID( editorPreviewNode );
-    }
-
-    BoundingSphere ProjectManager::moveCameraToNode( Camera* camera, const SceneGraphNode* targetNode ) const
-    {
-        PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
-
-        BoundingSphere bSphere;
-        float3 targetPos = WORLD_Z_NEG_AXIS;
-        float3 eyePos = VECTOR3_ZERO;
-
-        if ( camera == nullptr )
-        {
-            camera = playerCamera();
-        }
-
-        /// Root node just means a teleport to (0,0,0)
-        if ( targetNode->parent() != nullptr )
-        {
-            bSphere = SceneGraph::GetBounds(targetNode);
-            targetPos = bSphere._sphere.center;
-            eyePos = targetPos - (bSphere._sphere.radius * 1.5f * camera->viewMatrix().getForwardDirection());
-        }
-        else
-        {
-            bSphere.setCenter(VECTOR3_ZERO);
-            bSphere.setRadius(1.f);
-        }
-
-        camera->lookAt( eyePos, targetPos );
-        return bSphere;
     }
 
     bool ProjectManager::saveNode( const SceneGraphNode* targetNode )
@@ -1332,18 +1369,24 @@ namespace Divide
         }
     }
 
-    void ProjectManager::findNode( const float3& cameraEye, const I64 nodeGUID, const bool includeSky, VisibleNodeList<>& nodesOut )
+    void ProjectManager::findNode( const float3& cameraEye,
+                                   const I64 nodeGUID,
+                                   SceneGraphNode* const detachedRoot,
+                                   const bool includeSky,
+                                   VisibleNodeList<>& nodesOut )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
         if ( nodeGUID != -1 )
         {
-            SceneGraph* sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
-            SceneGraphNode* sgn = sceneGraph->findNode( nodeGUID );
+            SceneGraph*     sceneGraph = activeProject()->getActiveScene()->sceneGraph().get();
+            SceneGraphNode* sgn        = detachedRoot;
+            if ( sgn == nullptr || sgn->getGUID() != nodeGUID )
+            {
+                sgn = sceneGraph->findNodeByGUID( nodeGUID );
+            }
             if ( sgn != nullptr )
             {
-                // A preview adds a subtree and optionally the sky, all of them scene graph nodes
-                nodesOut.reserveForAppend( sceneGraph->getTotalNodeCount() );
                 AppendPreviewSubtree( sgn, cameraEye, nodesOut );
 
                 if ( includeSky )
@@ -1431,6 +1474,7 @@ namespace Divide
             return true;
         }
 
+        onSelectionPruned( *scene, idx ); // Locked nodes stay selected
         return false;
     }
 

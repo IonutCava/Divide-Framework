@@ -9,6 +9,7 @@
 #include "ECS/Components/Headers/NavigationComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -22,6 +23,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
@@ -59,6 +61,10 @@ namespace Divide
             static void FlushDirtyData( Scene& scene ) { scene.flushDirtySceneData(); }
             static void RebuildWaterBodies( Scene& scene ) { scene.rebuildWaterBodySlots(); }
             [[nodiscard]] static size_t WaterBodyCount( const Scene& scene ) { return scene._waterBodySlots.size(); }
+            [[nodiscard]] static ResourceDescriptor<Sky> MakeSkyDescriptor( const Scene& scene, const SceneGraphNode& parentNode, const Str<64>& nodeName )
+            {
+                return scene.makeSkyDescriptor( parentNode, nodeName );
+            }
         };
 
         class MeshTestAccess
@@ -1232,9 +1238,25 @@ namespace Divide
             const I64 unitGUID   = unit->getGUID();
             const I64 weaponGUID = weapon->getGUID();
 
+            Camera* follower = Camera::CreateCamera( "destroyed_target_test", Camera::Mode::ORBIT );
+            SCOPE_EXIT
+            {
+                DIVIDE_EXPECTED_CALL( Camera::DestroyCamera( follower ) );
+            };
+            const auto isFollowing = [follower]()
+            {
+                auto settled = follower->updateLookAt();
+                DIVIDE_UNUSED( settled );
+                Camera::Update( 16'667u );
+                return follower->updateLookAt();
+            };
+            follower->setTarget( unit->get<TransformComponent>() );
+            CHECK( isFollowing() );
+
             REQUIRE( graph.removeNode( unit ) );
             CHECK( scene._destroyed.empty() );
             REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            CHECK_FALSE( isFollowing() );
 
             CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon" } );
             CHECK( scene._destroyedWithoutComponents.empty() );
@@ -1427,6 +1449,31 @@ namespace Divide
                 CHECK( graph.findNode( "Model" ) == nullptr );
                 CHECK( graph.findNode( "Model_0" ) == nullptr );
             }
+        } );
+    }
+
+    TEST_CASE( "Scenes that are loaded together each get their own sky", "[scene_graph][sky][scene_loading]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "SkyPerSceneTest" } };
+            DestroyRecordingScene leaving{ context, project };
+            DestroyRecordingScene next{ context, project };
+            leaving.sceneGraph()->load();
+            next.sceneGraph()->load();
+            SCOPE_EXIT
+            {
+                next.sceneGraph()->unload();
+                leaving.sceneGraph()->unload();
+            };
+            const SceneGraphNode& leavingRoot = *leaving.sceneGraph()->getRoot();
+            const SceneGraphNode& nextRoot    = *next.sceneGraph()->getRoot();
+
+            // The resource cache returns the same sky for equal descriptors
+            CHECK( SceneAccess::MakeSkyDescriptor( leaving, leavingRoot, "DefaultSky" ) != SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
+            CHECK( SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) == SceneAccess::MakeSkyDescriptor( next, nextRoot, "DefaultSky" ) );
         } );
     }
 

@@ -8,6 +8,7 @@
 #include "Managers/Headers/ProjectManager.h"
 #include "Core/Headers/StartupLaunch.h"
 #include "ProjectManager/SceneLaunch.h"
+#include "Utility/Headers/XMLNode.h"
 #include "KernelTestAccess.h"
 #include "UnitTests/Test-Platform/TemporaryDirectory.h"
 
@@ -107,6 +108,31 @@ namespace Divide
             }
             return nullptr;
         }
+    }
+
+    TEST_CASE( "Launcher icons survive a scene settings round trip", "[startup_launch][xml]" )
+    {
+        XML::Document project;
+        REQUIRE( project.parse( Utf8( u8"<config><Icon> \n\u753b\u50cf/Day  &amp; Night.png\t</Icon></config>" ), XML::Whitespace::KEEP, "project" ) );
+        const std::string icon = ReadIconPath( project.root().child( "config" ) );
+        CHECK( icon == Utf8( u8"\u753b\u50cf/Day  & Night.png" ) );
+
+        XML::Document scene;
+        WriteIconPath( scene.root(), icon );
+        const string saved = scene.toString( XML::Indent::FOUR_SPACES );
+        XML::Document restored;
+        REQUIRE( restored.parse( { saved.c_str(), saved.size() }, XML::Whitespace::KEEP, "scene" ) );
+        CHECK( ReadIconPath( restored.root() ) == icon );
+    }
+
+    TEST_CASE( "Launcher icons are optional and only use the Icon entry", "[startup_launch][xml]" )
+    {
+        XML::Document document;
+        REQUIRE( document.parse( "<logo>old.png</logo><config><Icon>  </Icon></config>", XML::Whitespace::KEEP, "icons" ) );
+        CHECK( ReadIconPath( document.root() ).empty() );
+        CHECK( ReadIconPath( document.root().child( "config" ) ).empty() );
+        WriteIconPath( document.root(), {} );
+        CHECK_FALSE( document.root().child( "Icon" ).valid() );
     }
 
     TEST_CASE( "Startup arguments carry project, scene and editor override as single argv elements", "[startup_launch]" )
@@ -622,6 +648,14 @@ namespace Divide
             CHECK( ReadBinary( projects._scenes, "Foo.xml" ) == "mine" );
             CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
         }
+        SECTION( "a file that writing the scene would replace" )
+        {
+            WriteBinary( projects._scenes, "Foo.xml.tmp", "mine" );
+            CHECK_FALSE( projects.create( "foo" ) );
+            CHECK( ReadBinary( projects._scenes, "Foo.xml.tmp" ) == "mine" );
+            CHECK( numberOfFilesInDirectory( projects._scenes ) == 1u );
+            CHECK_FALSE( entryExists( projects._scenes / "foo" ) );
+        }
         SECTION( "a scene folder without its file" )
         {
             REQUIRE( createDirectory( projects._scenes / "Foo" ) == FileError::NONE );
@@ -656,6 +690,14 @@ namespace Divide
         SECTION( "a template without its file" )
         {
             REQUIRE( deleteFile( projects._templates, "Default.xml" ) == FileError::NONE );
+            CHECK_FALSE( projects.create( "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
+            CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );
+        }
+        SECTION( "a template with an empty file" )
+        {
+            REQUIRE( deleteFile( projects._templates, "Default.xml" ) == FileError::NONE );
+            REQUIRE( createNewFile( projects._templates / "Default.xml" ) );
             CHECK_FALSE( projects.create( "Foo" ) );
             CHECK_FALSE( entryExists( projects._scenes / "Foo" ) );
             CHECK_FALSE( entryExists( projects._scenes / "Foo.xml" ) );

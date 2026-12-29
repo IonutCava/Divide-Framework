@@ -42,7 +42,8 @@ namespace Divide
         _noiseTile = { 15.0f, 15.0f };
         _noiseFactor = { 0.1f, 0.1f };
         _refractionTint = { 0.f, 0.567f, 0.845f };
-        _waterDistanceFogColour = { 0.9f, 0.9f, 1.f };
+        // The default sky at its horizon, so water that fades out in the distance leaves no line against it
+        _waterDistanceFogColour = { 0.35f, 0.43f, 0.47f };
         _dimensions = { 500u, 500u, 500u };
         // The water doesn't cast shadows, doesn't need ambient occlusion and doesn't have real "depth"
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
@@ -616,11 +617,8 @@ namespace Divide
             renderParams._context.blurTarget(refractionTargetHandle,
                                              refractionBlurBuffer,
                                              refractionTargetHandle,
-                                             RTAttachmentType::COLOUR,
-                                             RTColourAttachmentSlot::SLOT_0,
                                              _blurKernelSize,
                                              true,
-                                             1,
                                              bufferInOut);
         }
 
@@ -761,11 +759,8 @@ namespace Divide
             renderParams._context.blurTarget( reflectionTargetHandle,
                                               reflectionBlurBuffer,
                                               reflectionTargetHandle,
-                                              RTAttachmentType::COLOUR,
-                                              RTColourAttachmentSlot::SLOT_0,
                                               _blurKernelSize,
                                               true,
-                                              1,
                                               bufferInOut );
         }
 

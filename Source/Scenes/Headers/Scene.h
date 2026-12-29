@@ -41,6 +41,7 @@
 #include "Core/Resources/Headers/Resource.h"
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Core/TemplateLibraries/Headers/SharedPtrFactory.h"
+#include "Environment/Sky/Headers/CloudDrift.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Rendering/HeatHaze/Headers/HeatHaze.h"
@@ -124,6 +125,12 @@ struct Selections
     std::array<I64, MAX_SELECTIONS> _selections = create_array<MAX_SELECTIONS, I64>(-1);
     U8 _selectionCount = 0u;
 
+    [[nodiscard]] bool contains(const I64 guid) const noexcept
+    {
+        const auto end = _selections.cbegin() + _selectionCount;
+        return std::find(_selections.cbegin(), end, guid) != end;
+    }
+
     /// Removes every entry for guid; the last entry fills each gap, so order is not kept
     void remove(const I64 guid) noexcept
     {
@@ -176,13 +183,13 @@ class Scene : public Resource, public PlatformContextComponent {
         struct DayNightData
         {
             // Largest members first to minimise padding.
-            std::tm _timeOfDay{};
+            SunClock _sunClock{};
             float3 _skyLightSunDirection = VECTOR3_ZERO; ///< Towards the sun, at the last sky light refresh
             Sky* _skyInstance = nullptr;
             DirectionalLightComponent* _sunLight = nullptr;
+            CloudDrift _cloudDrift{};
             SimpleLocation _location = { 51.4545f, -2.5879f };
             F32 _speedFactor = 1.0f;
-            F32 _timeAccumulatorSec = 0.0f;
             F32 _timeAccumulatorHour = 0.0f;
             SimpleTime _time = { 13u, 30u };
             SimpleDate _date = { Config::DayNight::DEFAULT_SUN_DAY, Config::DayNight::DEFAULT_SUN_MONTH };
@@ -216,6 +223,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
         [[nodiscard]] bool setScreenFade( bool toBlack, D64 durationMS );
+        /// The post effects of one player's view, or nullptr if this scene has no such player
+        [[nodiscard]] ViewEffects* playerViewEffects( PlayerIndex idx ) noexcept;
 
 #pragma region Logic Loop
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
@@ -226,7 +235,7 @@ class Scene : public Resource, public PlatformContextComponent {
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
         /// Once per player per present, paused or not, after look input and before that player's view is built. A camera
         /// that follows simulated state goes here, interpolated by GFXDevice::FrameInterpolationFactor(). The player pass
-        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns an override camera (editor or scene) while one is set.
+        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns the scene's override camera while one is set.
         virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState(U64 deltaTimeUS);
@@ -249,8 +258,9 @@ class Scene : public Resource, public PlatformContextComponent {
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
         [[nodiscard]] bool physicsToolsAvailable() const;
-        /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
+        /// True while the player's physics play tool takes the mouse: with the cursor off the editor windows, or anywhere during a grab
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
+        [[nodiscard]] bool physicsGrabActive(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool applySelection);
@@ -304,6 +314,8 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Player Camera
         [[nodiscard]] Camera* playerCamera(const bool skipOverride = false) const;
         [[nodiscard]] Camera* playerCamera(U8 index, const bool skipOverride = false) const;
+        [[nodiscard]] Camera* displayCamera() const noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex index ) const noexcept;
         enum class CameraUnlockCursor : U8
         {
             RESTORE_LOOK_START,
@@ -391,7 +403,6 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
         void       onNodeRemoved( SceneGraphNode* node );
-        void       clearFlashlight( PlayerIndex idx );
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
@@ -431,7 +442,6 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Editor rules in the editor's edit mode, gameplay rules otherwise
         [[nodiscard]] PickQuery selectionQuery() const;
         void clearHoverTarget(PlayerIndex idx);
-        void toggleFlashlight(PlayerIndex idx);
 
         void addPlayerInternal(bool queue);
         void removePlayerInternal(PlayerIndex idx);
@@ -440,7 +450,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void currentPlayerPass( PlayerIndex idx);
 
         [[nodiscard]] U8          getSceneIndexForPlayer(PlayerIndex idx) const;
-        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const;
+        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const; ///< nullptr if that player left
         [[nodiscard]] PlayerIndex getPlayerIndexForDevice(Input::InputDeviceType deviceType, U32 deviceIndex) const;
 #pragma endregion
 
@@ -459,7 +469,6 @@ class Scene : public Resource, public PlatformContextComponent {
 
     private:
         void processInternalTimers( U64 appDeltaUS, U64 gameDeltaUS, vector<TimerStruct>& timers );
-        [[nodiscard]] Camera* cameraForInput(PlayerIndex idx) const;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
@@ -469,9 +478,9 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
-        [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
+        [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
         [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
@@ -494,13 +503,13 @@ class Scene : public Resource, public PlatformContextComponent {
         std::array<Selections,      Config::MAX_LOCAL_PLAYER_COUNT> _tempSelection;
         std::array<I64,             Config::MAX_LOCAL_PLAYER_COUNT> _currentHoverTarget;
         std::array<DragSelectData,  Config::MAX_LOCAL_PLAYER_COUNT> _dragSelectData;
-        std::array<SceneGraphNode*, Config::MAX_LOCAL_PLAYER_COUNT> _flashLight;
-        std::array<U32,             Config::MAX_LOCAL_PLAYER_COUNT> _cameraUpdateListeners;
         /// One bit per player slot that a queued add has claimed but the project manager has not filled yet
         U8 _reservedPlayerSlots = 0u;
         static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
+        std::string _icon;
+
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;

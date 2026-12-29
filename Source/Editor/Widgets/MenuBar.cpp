@@ -12,6 +12,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/EditorAppearance.h"
 
 #include "Managers/Headers/ProjectManager.h"
 
@@ -42,7 +43,6 @@
 #include "Geometry/Material/Headers/MaterialEnums.h"
 
 #include <imgui_internal.h>
-#include <ImGuiMisc/imguifilesystem/imguifilesystem.h>
 #include <IconsForkAwesome.h>
 #include <ECS/SystemManager.h>
 
@@ -127,7 +127,8 @@ namespace Divide
         const string s_messages[] = {
             "Please wait while saving current scene! App may appear frozen or stuttery for up to 30 seconds ...",
             "Saved scene successfully",
-            "Failed to save all changes. See the log for details"
+            "Failed to save all changes. See the log for details",
+            "The copy doesn't have your newest edits, so this scene stays open"
         };
 
         struct SaveSceneParams
@@ -143,21 +144,21 @@ namespace Divide
         {
             if ( name.empty() )
             {
-                return "Scenes must be named!\n";
+                return "Scenes must be named";
             }
             const auto sameName = [name]( const Str<256>& other ) { return Util::CompareIgnoreCase( name, other.c_str() ); };
             const vector<Str<256>> codedScenes = project.scenePool().customCodeScenes( false );
             if ( sameName( Config::DEFAULT_SCENE_NAME ) || sameName( Config::DELETED_FOLDER_NAME ) || std::ranges::any_of( codedScenes, sameName ) )
             {
-                return "This scene name is reserved! Try a different name.\n";
+                return "This name is reserved. Try a different one";
             }
             if ( !Project::IsValidSceneName( name ) )
             {
-                return "This scene name is too long, contains any of < > : \" / \\ | ? * or ends with a dot or a space!\n";
+                return "The name is too long, contains any of < > : \" / \\ | ? * or ends with a dot or a space";
             }
             if ( project.isSceneNameTaken( name ) )
             {
-                return "The project's Scenes folder already has a file or folder with this name! Try a different name.\n";
+                return "The project's Scenes folder already has a file or folder with this name";
             }
             return nullptr;
         }
@@ -199,8 +200,6 @@ namespace Divide
     MenuBar::MenuBar( PlatformContext& context, const bool mainMenu )
         : PlatformContextComponent( context )
         , _isMainMenu( mainMenu )
-        , _sceneOpenDialog( true, true )
-        , _sceneSaveDialog( true )
     {
     }
 
@@ -216,6 +215,7 @@ namespace Divide
         const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext( _context.editor(), Editor::ImGuiContextType::Editor );
         const bool modifierPressed = imguiContext.IO.KeyShift;
         _titleDragArea = {};
+        run( std::exchange( _queuedCommand, Command::NONE ) );
 
         if ( readOnly )
         {
@@ -236,6 +236,7 @@ namespace Divide
             drawToolsMenu( modifierPressed );
             drawPostFXMenu( modifierPressed );
             drawDebugMenu( modifierPressed );
+            drawWindowsMenu( modifierPressed );
             drawHelpMenu( modifierPressed );
             drawTitleBandControls( readOnly, optionsOpen );
 
@@ -271,7 +272,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
 
                         ImGui::CloseCurrentPopup();
@@ -349,43 +350,55 @@ namespace Divide
                 Util::OpenCenteredPopup( "Save Scene As ..." );
                 if ( ImGui::BeginPopupModal( "Save Scene As ...", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    static char buf[256];
-                    ImGui::Text( "Target Name:" ); ImGui::SameLine();
-                    if ( Util::InputText( "##Target Name:", &buf[0], 254 ) )
-                    {
+                    static char s_name[256];
+                    static const char* s_warning = nullptr;
+                    static const char* s_nameProblem = nullptr;
 
-                    }
-                    static const char* warning = nullptr;
-                    if ( ImGui::IsWindowAppearing() )
+                    const Project& project = *_context.kernel().projectManager()->activeProject();
+                    const bool appearing = ImGui::IsWindowAppearing();
+                    if ( appearing )
                     {
-                        warning = SceneCopyWarning( *_context.kernel().projectManager()->activeProject() );
+                        s_name[0] = '\0';
+                        s_warning = SceneCopyWarning( project );
+                        ImGui::SetKeyboardFocusHere();
                     }
-                    if ( warning != nullptr )
-                    {
-                        ImGui::TextUnformatted( warning );
-                    }
-                    ImGui::Separator();
-                    if ( Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) )
-                    {
-                        ImGui::CloseCurrentPopup();
-                        _saveSceneAsPopup = false;
-                    }
-                    ImGui::SetItemDefaultFocus();
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextUnformatted( "Name" );
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Save", ImVec2( 120, 0 ) ) )
+                    ImGui::SetNextItemWidth( ImGui::GetFontSize() * 25.f );
+                    if ( Util::InputText( "##Name", s_name, sizeof( s_name ) ) || appearing )
+                    {
+                        s_nameProblem = SceneCopyNameBlockedReason( project, s_name );
+                    }
+                    ImGui::PushTextWrapPos( ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x );
+                    if ( s_nameProblem != nullptr && s_name[0] != '\0' )
+                    {
+                        ImGui::TextColored( Util::ThemeColours::Current()._danger, "%s", s_nameProblem );
+                    }
+                    const bool toggled = ImGui::Checkbox( "Open the copy", &_openSceneCopy );
+                    if ( s_warning != nullptr )
+                    {
+                        ImGui::TextUnformatted( s_warning );
+                    }
+                    ImGui::PopTextWrapPos();
+                    ImGui::Separator();
+
+                    const bool cancelled = Util::CancelButton( "Cancel", ImVec2( 120, 0 ) ) || ImGui::IsKeyPressed( ImGuiKey_Escape );
+                    ImGui::SameLine();
+                    ImGui::BeginDisabled( s_nameProblem != nullptr );
+                    const bool pressedEnter = ImGui::IsKeyPressed( ImGuiKey_Enter, false ) || ImGui::IsKeyPressed( ImGuiKey_KeypadEnter, false );
+                    const bool saveClicked = Util::ConfirmButton( "Save", ImVec2( 120, 0 ) );
+                    const bool confirmed = ( saveClicked || ( pressedEnter && !toggled ) ) && s_nameProblem == nullptr && !cancelled;
+                    ImGui::EndDisabled();
+                    if ( cancelled || confirmed )
                     {
                         ImGui::CloseCurrentPopup();
                         _saveSceneAsPopup = false;
-
-                        if ( const char* reason = SceneCopyNameBlockedReason( *_context.kernel().projectManager()->activeProject(), buf ) )
-                        {
-                            _errorMsg.append( reason );
-                        }
-                        else
-                        {
-                            const SceneEntry copy{ ._name = buf };
-                            saveAndDrawModalPopup( &copy );
-                        }
+                    }
+                    if ( confirmed )
+                    {
+                        const SceneEntry copy{ ._name = s_name };
+                        saveAndDrawModalPopup( &copy );
                     }
 
                     ImGui::EndPopup();
@@ -402,7 +415,8 @@ namespace Divide
                 Util::OpenCenteredPopup( "Confirm Quit" );
                 if ( ImGui::BeginPopupModal( "Confirm Quit", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::Text( "Are you sure you want to quit?" );
+                    const bool unsaved = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+                    ImGui::Text( unsaved ? "Are you sure you want to quit? You have unsaved changes!" : "Are you sure you want to quit?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
                     // Quitting stays allowed while the editor is read-only; deleting the cache does not
@@ -419,7 +433,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( unsaved ? Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) : Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _quitPopup = false;
@@ -439,7 +453,8 @@ namespace Divide
                 Util::OpenCenteredPopup( "Confirm Restart" );
                 if ( ImGui::BeginPopupModal( "Confirm Restart", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
                 {
-                    ImGui::Text( "Are you sure you want to restart the application?" );
+                    const bool unsaved = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+                    ImGui::Text( unsaved ? "Are you sure you want to restart the application? You have unsaved changes!" : "Are you sure you want to restart the application?" );
                     ImGui::NewLine();
                     static bool clearCache = false;
                     ImGui::Checkbox("Clear All Cache Items", &clearCache);
@@ -453,7 +468,7 @@ namespace Divide
                     }
                     ImGui::SetItemDefaultFocus();
                     ImGui::SameLine();
-                    if ( Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
+                    if ( unsaved ? Util::DangerButton( "Yes", ImVec2( 120, 0 ) ) : Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         _restartPopup = false;
@@ -475,7 +490,8 @@ namespace Divide
                     constexpr U32 maxSize = 40u;
                     const U32 ident = MAP( g_saveSceneParams._saveProgress, 0u, g_saveSceneParams._saveElementCount, 0u, maxSize - 5u /*overestimate a bit*/ );
 
-                    ImGui::Text( "Saving Scene!\n\n%s", g_saveSceneParams._saveMessage.c_str() );
+                    const bool openingCopy = _context.kernel().projectManager()->activeProject()->sceneSwitchPending();
+                    ImGui::Text( "%s\n\n%s", openingCopy ? "Opening the copy" : "Saving Scene!", g_saveSceneParams._saveMessage.c_str() );
                     ImGui::Separator();
 
                     string progress;
@@ -486,7 +502,7 @@ namespace Divide
                     ImGui::Text( "[%s]", progress.c_str() );
                     ImGui::Separator();
 
-                    if ( g_saveSceneParams._closePopup )
+                    if ( g_saveSceneParams._closePopup && !openingCopy )
                     {
                         _savePopup = false;
                         ImGui::CloseCurrentPopup();
@@ -669,6 +685,41 @@ namespace Divide
         }
     }
 
+    void MenuBar::run( const Command command )
+    {
+        const bool unsavedChanges = Attorney::EditorGeneralWidget::hasUnsavedSceneChanges( _context.editor() );
+        const bool isDefaultScene = Attorney::EditorGeneralWidget::isDefaultScene( _context.editor() );
+
+        switch ( command )
+        {
+            case Command::NEW_SCENE:
+            {
+                if ( unsavedChanges && !isDefaultScene )
+                {
+                    saveAndDrawModalPopup();
+                }
+                _newScenePopup = true;
+            } break;
+            case Command::SAVE_SCENE:
+            {
+                if ( isDefaultScene )
+                {
+                    _saveSceneAsPopup = true;
+                }
+                else if ( unsavedChanges )
+                {
+                    saveAndDrawModalPopup();
+                }
+                else
+                {
+                    Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), "There are no changes to save", Time::SecondsToMilliseconds<F32>( 3.f ), false );
+                }
+            } break;
+            case Command::SAVE_SCENE_AS: _saveSceneAsPopup = true; break;
+            default: break;
+        }
+    }
+
     void MenuBar::saveAndDrawModalPopup( const SceneEntry* copy )
     {
         g_saveSceneParams._saveMessage.clear();
@@ -681,13 +732,28 @@ namespace Divide
             g_saveSceneParams._messages.enqueue( string{ msg } );
         };
 
-        const auto closeDialog = [this]( const bool success )
+        const auto showResult = [this]( const string& message, const bool success )
         {
-            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), s_messages[success ? 1 : 2], Time::SecondsToMilliseconds<F32>( 6 ), !success );
+            Attorney::EditorGeneralWidget::showStatusMessage( _context.editor(), message, Time::SecondsToMilliseconds<F32>( 6 ), !success );
             g_saveSceneParams._closePopup = true;
         };
+        const auto closeDialog = [showResult]( const bool success )
+        {
+            showResult( s_messages[success ? 1 : 2], success );
+        };
+        const auto closeCopyDialog = [showResult, closeDialog]( const SceneCopyResult result )
+        {
+            if ( result == SceneCopyResult::OUTDATED )
+            {
+                showResult( s_messages[3], false );
+            }
+            else
+            {
+                closeDialog( result == SceneCopyResult::SAVED );
+            }
+        };
 
-        _savePopup = copy != nullptr ? _context.kernel().projectManager()->saveActiveSceneCopy( *copy, messageCbk, closeDialog )
+        _savePopup = copy != nullptr ? Attorney::EditorGeneralWidget::saveSceneCopy( _context.editor(), *copy, _openSceneCopy, messageCbk, closeCopyDialog )
                                      : Attorney::EditorGeneralWidget::saveSceneChanges( _context.editor(), messageCbk, closeDialog );
         if ( _savePopup )
         {
@@ -718,22 +784,11 @@ namespace Divide
         const F32 fontSize = ImGui::GetFontSize();
         ImDrawList* drawList = window->DrawList;
 
-        const Util::ThemeColours::Palette& palette = Util::ThemeColours::Current();
+        using EditorTheme::TitleState;
         const bool sceneStopped = _context.kernel().projectManager()->activeProject()->getActiveScene() == nullptr;
-        const ImVec4 background = ImGui::GetStyleColorVec4( ImGuiCol_WindowBg );
-        const F32 backgroundLuminance = background.x * 0.2126f + background.y * 0.7152f + background.z * 0.0722f;
-        const bool lightTheme = backgroundLuminance >= 0.5f;
-        const ImVec4 lightGradientPaused( 1.f, 0.82f, 0.1f, 1.f );
-        const ImVec4 lightGradientStopped( 0.878f, 0.302f, 0.302f, 1.f );
-        const ImVec4 stateColour = sceneStopped ? (lightTheme ? lightGradientStopped : palette._danger) :
-                                   _context.editor().simulationPaused() ? (lightTheme ? lightGradientPaused : palette._paused) :
-                                                                         palette._playing;
-        const F32 gradientAlpha = lightTheme ? 1.f : 0.14f;
-        const ImU32 gradientStart = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, gradientAlpha ) );
-        const ImU32 gradientEnd = ImGui::GetColorU32( ImVec4( stateColour.x, stateColour.y, stateColour.z, 0.f ) );
-        const F32 gradientWidth = std::max( fontSize * 30.f, bar.GetWidth() * 0.45f );
-        const ImVec2 gradientMax( std::min( bar.Min.x + gradientWidth, bar.Max.x ), bar.Max.y );
-        drawList->AddRectFilledMultiColor( bar.Min, gradientMax, gradientStart, gradientEnd, gradientEnd, gradientStart );
+        const TitleState state  = sceneStopped ? TitleState::STOPPED :
+                                  _context.editor().simulationPaused() ? TitleState::PAUSED : TitleState::PLAYING;
+        EditorTheme::DrawTitleGradient( bar.Min, bar.Max, state );
 
         F32 contentStart = window->DC.CursorPos.x;
         const Texture* logo = Get( _logoIcon );
@@ -1078,7 +1133,7 @@ namespace Divide
         const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
         const F32 height = ImGui::GetFrameHeight();
         const F32 gap = fontSize * 0.6f;
-        const char* label = ICON_FK_INFO_CIRCLE " Diagnostics###FrameDiagnosticsButton";
+        const char* label = ICON_FK_INFO_CIRCLE " Frame info###FrameDiagnosticsButton";
         F32 width = ImGui::CalcTextSize( label, nullptr, true ).x + style.FramePadding.x * 2.f;
         if ( rightLimit - gap - width < leftLimit )
         {
@@ -1097,7 +1152,7 @@ namespace Divide
         {
             ImGui::OpenPopup( "Frame diagnostics" );
         }
-        ImGui::SetItemTooltip( "Frame diagnostics: runtime, interpolation alpha and simulation updates" );
+        ImGui::SetItemTooltip( "Runtime, interpolation alpha and simulation updates" );
 
         const F32 popupWidth = std::max( 1.f, std::min( fontSize * 36.f, ImGui::GetMainViewport()->WorkSize.x - fontSize * 2.f ) );
         ImGui::SetNextWindowSizeConstraints( ImVec2( 0.f, 0.f ), ImVec2( popupWidth, FLT_MAX ) );
@@ -1105,7 +1160,7 @@ namespace Divide
         {
             ImGui::PushTextWrapPos( 0.f );
             const FrameStatus& status = _context.kernel().frameStatus();
-            ImGui::TextUnformatted( "Frame diagnostics" );
+            ImGui::TextUnformatted( "Frame info" );
             ImGui::Separator();
             ImGui::Text( "Runtime: %u s", status._runtimeSeconds );
             ImGui::Text( "Interpolation alpha: %.2f", status._alpha );
@@ -1212,86 +1267,41 @@ namespace Divide
     F32 MenuBar::drawThemeSelector( const F32 leftLimit, const F32 rightLimit, const bool hasWindowControls ) const
     {
         const F32 fontSize = ImGui::GetFontSize();
-        const ImVec2 size( fontSize * 1.95f, ImGui::GetFrameHeight() );
-        const F32 buttonSpacing = fontSize * 0.55f;
-        const F32 controlsSpacing = fontSize * (hasWindowControls ? 2.4f : 0.8f);
-        const F32 left = rightLimit - controlsSpacing - size.x * 3.f - buttonSpacing * 2.f;
+        const F32 controlsSpacing = fontSize * ( hasWindowControls ? 2.4f : 0.8f );
+        const F32 left = rightLimit - controlsSpacing - EditorTheme::SelectorWidth();
         if ( !_isMainMenu || left < leftLimit )
         {
             return rightLimit;
         }
 
         const ImRect bar = ImGui::GetCurrentWindow()->MenuBarRect();
-        const F32 top = bar.Min.y + (bar.GetHeight() - size.y) * 0.5f;
-
-        struct ThemeButton
-        {
-            I32 _selection;
-            const char* _icon;
-            const char* _id;
-            const char* _tooltip;
-        };
-        constexpr ThemeButton buttons[] = {
-            { EditorTheme::DIVIDE_LIGHT, ICON_FK_SUN_O, "##ThemeLight", "Light" },
-            { EditorTheme::DIVIDE_DARK, ICON_FK_MOON_O, "##ThemeDark", "Dark" },
-            { EditorTheme::SYSTEM, ICON_FK_DESKTOP, "##ThemeSystem", "Follow system appearance" },
-        };
-
+        const F32 height = ImGui::GetFrameHeight();
+        const F32 top = bar.Min.y + ( bar.GetHeight() - height ) * 0.5f;
         Editor& editor = _context.editor();
         const I32 selection = Attorney::EditorMenuBar::getTheme( editor );
-        ImDrawList* drawList = ImGui::GetWindowDrawList();
-        F32 buttonX = left;
-        for ( const ThemeButton& theme : buttons )
+        const I32 requested = EditorTheme::DrawSelector( ImVec2( left, top ), selection );
+        if ( requested != selection )
         {
-            const ImVec2 buttonPos( buttonX, top );
-            ImGui::SetCursorScreenPos( buttonPos );
-            const bool pressed = ImGui::InvisibleButton( theme._id, size, ImGuiButtonFlags_EnableNav );
-            const ImGuiID buttonID = ImGui::GetItemID();
-            const bool hovered = ImGui::IsItemHovered();
-            const bool selected = selection == theme._selection;
-            const ImGuiCol buttonColour = selected ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered;
-            if ( selected || hovered )
+            static UndoEntry<I32> undo = {};
+            undo._type = PushConstantType::INT;
+            undo._name = "Theme Selection";
+            undo._editsScene = false;
+            undo._oldVal = selection;
+            undo._newVal = requested;
+            undo._dataSetter = [this]( const I32& data )
             {
-                drawList->AddRectFilled( buttonPos,
-                                         buttonPos + size,
-                                         ImGui::GetColorU32( buttonColour ),
-                                         ImGui::GetStyle().FrameRounding );
-            }
-
-            const ImVec2 iconSize = ImGui::CalcTextSize( theme._icon );
-            const ImVec2 iconPos( buttonPos.x + (size.x - iconSize.x) * 0.5f,
-                                  buttonPos.y + (size.y - iconSize.y) * 0.5f );
-            drawList->AddText( iconPos, ImGui::GetColorU32( ImGuiCol_Text ), theme._icon );
-            ImGui::RenderNavCursor( ImRect( buttonPos, buttonPos + size ), buttonID, ImGuiNavRenderCursorFlags_Compact );
-
-            if ( pressed )
-            {
-                if ( selection != theme._selection )
-                {
-                    static UndoEntry<I32> undo = {};
-                    undo._type = PushConstantType::INT;
-                    undo._name = "Theme Selection";
-                    undo._editsScene = false;
-                    undo._oldVal = selection;
-                    undo._newVal = theme._selection;
-                    undo._dataSetter = [this]( const I32& data )
-                    {
-                        Attorney::EditorMenuBar::setTheme( _context.editor(), data );
-                    };
-                    editor.registerUndoEntry( undo );
-                }
-                Attorney::EditorMenuBar::setTheme( editor, theme._selection );
-            }
-            ImGui::SetItemTooltip( "%s", theme._tooltip );
-            buttonX += size.x + buttonSpacing;
+                Attorney::EditorMenuBar::setTheme( _context.editor(), data );
+            };
+            editor.registerUndoEntry( undo );
+            Attorney::EditorMenuBar::setTheme( editor, requested );
         }
         if ( hasWindowControls )
         {
             const F32 dividerX = rightLimit - controlsSpacing * 0.5f;
-            const F32 dividerPad = size.y * 0.15f;
-            drawList->AddLine( ImVec2( dividerX, top + dividerPad ),
-                               ImVec2( dividerX, top + size.y - dividerPad ),
-                               ImGui::GetColorU32( ImGuiCol_Separator ) );
+            const F32 dividerPad = height * 0.15f;
+            ImGui::GetWindowDrawList()->AddLine( ImVec2( dividerX, top + dividerPad ),
+                                                 ImVec2( dividerX, top + height - dividerPad ),
+                                                 ImGui::GetColorU32( ImGuiCol_Separator ) );
         }
         return left;
     }
@@ -1394,11 +1404,7 @@ namespace Divide
 
             if ( ImGui::MenuItem( "New Scene", "Ctrl+N", false, true ) )
             {
-                if ( hasUnsavedElements && !isDefaultScene )
-                {
-                    saveAndDrawModalPopup();
-                }
-                _newScenePopup = true;
+                run( Command::NEW_SCENE );
             }
 
             const SceneEntries& sceneList = Attorney::EditorMenuBar::getSceneList( _context.editor() );
@@ -1429,15 +1435,15 @@ namespace Divide
                 ImGui::EndMenu();
             }
 
-            if ( ImGui::MenuItem( modifierPressed ? (ICON_FK_FLOPPY_O" Save Scene (Forced)") : (ICON_FK_FLOPPY_O" Save Scene"), "", false, hasUnsavedElements || isDefaultScene || modifierPressed ) )
+            if ( ImGui::MenuItem( modifierPressed ? (ICON_FK_FLOPPY_O" Save Scene (Forced)") : (ICON_FK_FLOPPY_O" Save Scene"), "Ctrl+S", false, hasUnsavedElements || isDefaultScene || modifierPressed ) )
             {
-                if ( isDefaultScene )
+                if ( modifierPressed && !isDefaultScene )
                 {
-                    _saveSceneAsPopup = true;
+                    saveAndDrawModalPopup();
                 }
                 else
                 {
-                    saveAndDrawModalPopup();
+                    run( Command::SAVE_SCENE );
                 }
             }
             if ( modifierPressed )
@@ -1445,9 +1451,9 @@ namespace Divide
                 Util::AddUnderLine();
             }
 
-            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As" ) )
+            if ( ImGui::MenuItem( ICON_FK_FLOPPY_O" Save Scene As", "Ctrl+Shift+S" ) )
             {
-                _saveSceneAsPopup = true;
+                run( Command::SAVE_SCENE_AS );
             }
 
             ImGui::Separator();
@@ -1600,7 +1606,7 @@ namespace Divide
         if ( ImGui::BeginMenu( "Edit" ) )
         {
             const bool editing = _context.editor().simulationPaused();
-            if ( ImGui::MenuItem( "Undo", "CTRL+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Undo", "Ctrl+Z", false, editing && _context.editor().UndoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Undo() )
                 {
@@ -1608,7 +1614,7 @@ namespace Divide
                 }
             }
 
-            if ( ImGui::MenuItem( "Redo", "CTRL+Y", false, editing && _context.editor().RedoStackSize() > 0 ) )
+            if ( ImGui::MenuItem( "Redo", "Ctrl+Y", false, editing && _context.editor().RedoStackSize() > 0 ) )
             {
                 if ( !_context.editor().Redo() )
                 {
@@ -1618,15 +1624,15 @@ namespace Divide
 
             ImGui::Separator();
 
-            if ( ImGui::MenuItem( "Cut", "CTRL+X", false, false ) )
+            if ( ImGui::MenuItem( "Cut", "Ctrl+X", false, false ) )
             {
             }
 
-            if ( ImGui::MenuItem( "Copy", "CTRL+C", false, false ) )
+            if ( ImGui::MenuItem( "Copy", "Ctrl+C", false, false ) )
             {
             }
 
-            if ( ImGui::MenuItem( "Paste", "CTRL+V", false, false ) )
+            if ( ImGui::MenuItem( "Paste", "Ctrl+V", false, false ) )
             {
             }
 
@@ -1758,10 +1764,18 @@ namespace Divide
     {
         if ( ImGui::BeginMenu( "Window" ) )
         {
-            bool& sampleWindowEnabled = Attorney::EditorMenuBar::sampleWindowEnabled( _context.editor() );
-            if ( ImGui::MenuItem( "Sample Window", nullptr, &sampleWindowEnabled ) )
+            for ( const auto& window : Attorney::EditorMenuBar::dockedWindows( _context.editor() ) )
             {
-
+                const char* name = window->descriptor().name.c_str();
+                if ( ImGui::MenuItem( name ) )
+                {
+                    ImGui::SetWindowFocus( name );
+                }
+            }
+            ImGui::Separator();
+            if ( ImGui::MenuItem( "Reset Layout" ) )
+            {
+                Attorney::EditorMenuBar::resetLayout( _context.editor() );
             }
             ImGui::EndMenu();
         }
@@ -1802,6 +1816,11 @@ namespace Divide
                     {
                         _context.gfx().queueMaterialDebugFlag( debug ? flag : MaterialDebugFlag::COUNT );
                     }
+                }
+                ImGui::Separator();
+                if ( ImGui::MenuItem( "Clear views of single materials", "", false, Material::HasDebugViews() ) )
+                {
+                    Material::ClearDebugViews();
                 }
                 ImGui::EndMenu();
             }

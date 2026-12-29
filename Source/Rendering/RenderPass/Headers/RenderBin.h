@@ -93,12 +93,46 @@ struct RenderBinItem {
     return false;
 }
 
+/// Groups items that can share a draw call: by shader, then render state, albedo texture and geometry buffers. Nearer items come first within a group.
+[[nodiscard]] inline bool RenderBinItemStateLess( const RenderBinItem& lhs, const RenderBinItem& rhs ) noexcept
+{
+    if ( lhs._shaderKey != rhs._shaderKey )
+    {
+        return lhs._shaderKey < rhs._shaderKey;
+    }
+    if ( lhs._stateHash != rhs._stateHash )
+    {
+        return lhs._stateHash < rhs._stateHash;
+    }
+    if ( lhs._textureKey != rhs._textureKey )
+    {
+        return lhs._textureKey < rhs._textureKey;
+    }
+    if ( lhs._geometrySortKey != rhs._geometrySortKey )
+    {
+        return RenderBinGeometrySortKeyLess( lhs._geometrySortKey, rhs._geometrySortKey );
+    }
+
+    return lhs._distanceToCameraSq < rhs._distanceToCameraSq;
+}
+
+/// Same grouping, but every item without transparency comes before the first one with it
+[[nodiscard]] inline bool RenderBinItemStateAlphaLastLess( const RenderBinItem& lhs, const RenderBinItem& rhs ) noexcept
+{
+    if ( lhs._hasTransparency != rhs._hasTransparency )
+    {
+        return rhs._hasTransparency;
+    }
+
+    return RenderBinItemStateLess( lhs, rhs );
+}
+
 enum class RenderingOrder : U8 {
     NONE = 0,
     FRONT_TO_BACK,
-    FRONT_TO_BACK_ALPHA_LAST,
     BACK_TO_FRONT,
     BY_STATE,
+    BY_STATE_ALPHA_LAST,
     COUNT
 };
 
@@ -109,7 +143,7 @@ enum class RenderBinType : U8 {
     TERRAIN,     ///< Actual terrain. It should cover most of the remaining empty screen space
     TERRAIN_AUX, ///< E.g. infinite ground plane
     SKY,         ///< Sky needs to be drawn after ALL opaque geometry to save on fillrate
-    ALPHA_TESTED,///< Cutout geometry (e.g. foliage) skips the depth pre-pass and writes its own depth after the opaque main pass
+    ALPHA_TESTED,///< Cutout geometry (e.g. foliage) is absent from the opaque depth pre-pass and draws before the opaque main pass
     TRANSLUCENT, ///< Translucent items use a [0.0...1.0] alpha value supplied via an opacity map or via the albedo's alpha channel
     IMPOSTOR,    ///< Impostors should be overlayed over everything since they are a debugging tool
     COUNT
@@ -126,7 +160,7 @@ static_assert(std::size( Names::renderBinType ) == to_base( RenderBinType::COUNT
 /// The render bins a colour or depth pass draws. Shadow passes draw every bin.
 enum class RenderBinContent : U8 {
     OPAQUE,       ///< Every bin except alpha-tested and translucent ones: the depth pre-pass and the opaque main pass
-    ALPHA_TESTED, ///< Cutout geometry drawn with depth writes after the opaque main pass
+    ALPHA_TESTED, ///< Cutout geometry drawn before the opaque main pass, which it hides
     TRANSLUCENT,  ///< Blended geometry: weighted OIT or sorted forward transparency
     COUNT
 };

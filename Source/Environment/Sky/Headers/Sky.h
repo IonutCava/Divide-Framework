@@ -63,6 +63,13 @@ enum class RebuildCommandsState : U8
     DONE
 };
 
+/// Moves the clouds with the scene wind. Wraps at the distance the cloud textures repeat over, so the offset keeps its
+/// precision in long sessions and a change of wind never makes the clouds jump.
+[[nodiscard]] float2 AdvanceCloudOffset( float2 offset, float2 windDirectionXZ, F32 windSpeed, F32 cloudWindSpeed, F32 deltaSeconds ) noexcept;
+
+/// Moves the cloud noise up through the clouds, which changes their shape without moving them. Wraps like the wind offset.
+[[nodiscard]] F32 AdvanceCloudShape( F32 offset, F32 shapeSpeed, F32 deltaSeconds ) noexcept;
+
 DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
 {
    public:
@@ -72,7 +79,7 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     // Returns the sun position and intensity details for the specified date-time
     const SunInfo& setDateTime(struct tm *dateTime) noexcept;
     const SunInfo& setGeographicLocation(SimpleLocation location) noexcept;
-    const SunInfo& setDateTimeAndLocation(struct tm *dateTime, SimpleLocation location) noexcept;
+    const SunInfo& setDateTimeAndLocation(struct tm *dateTime, SimpleLocation location, D64 secondsAfter = 0.0) noexcept;
 
     [[nodiscard]] SimpleTime GetTimeOfDay() const noexcept;
     [[nodiscard]] SimpleLocation GetGeographicLocation() const noexcept;
@@ -90,12 +97,14 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(bool, useDaySkybox, true);
     PROPERTY_R(bool, useNightSkybox, true);
     PROPERTY_R(F32,  moonScale, 0.5f);
-    PROPERTY_R(F32,  exposure, 0.1f);
+    PROPERTY_R(F32,  exposure, 0.11f);
     PROPERTY_R(U16,  rayCount, 128u);
     PROPERTY_R(FColour4, moonColour, DefaultColours::WHITE);
     PROPERTY_R(FColour4, nightSkyColour, DefaultColours::BLACK);
     PROPERTY_R(FColour4, groundColour, DefaultColours::WHITE);
     PROPERTY_R(SamplerDescriptor, skyboxSampler);
+    PROPERTY_R(float2, cloudOffset, VECTOR2_ZERO);
+    PROPERTY_R(F32, cloudShapeOffset, 0.f);
 
     void setAtmosphere(const Atmosphere& atmosphere);
     void enableProceduralClouds(bool val);

@@ -55,6 +55,27 @@ namespace
         return ret;
     }
 
+    /// Sliders that also clamp typed values, so a control never stores a value outside its limits.
+    bool ClampedSlider( const char* label, F32& valueInOut, const F32 min, const F32 max )
+    {
+        return Util::SliderFloat( label,                           //label
+                                  &valueInOut,                     //v
+                                  min,                             //v_min
+                                  max,                             //v_max
+                                  "%.3f",                          //format
+                                  ImGuiSliderFlags_AlwaysClamp );  //flags
+    }
+
+    bool ClampedSlider( const char* label, float3& valueInOut, const F32 min, const F32 max )
+    {
+        return Util::SliderFloat3( label,                           //label
+                                   valueInOut._v,                   //v
+                                   min,                             //v_min
+                                   max,                             //v_max
+                                   "%.3f",                          //format
+                                   ImGuiSliderFlags_AlwaysClamp );  //flags
+    }
+
     bool DrawToneMapOverrides( const Configuration& config, SceneToneMapSettings& settings )
     {
         const SceneToneMapSettings previous = settings;
@@ -112,6 +133,45 @@ namespace
             settings._adaptive = adaptive;
         }
         ImGui::EndDisabled();
+
+        ImGui::SeparatorText( "Colour grading overrides" );
+        const auto overrideValue = [&beginOverride]( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
+        {
+            ImGui::PushID( label );
+            beginOverride( label, field, fallback );
+            F32 value = field.value_or( fallback );
+            if ( ClampedSlider( "##value", value, min, max ) )
+            {
+                field = value;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        };
+        const auto overrideColour = [&beginOverride]( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
+        {
+            ImGui::PushID( label );
+            beginOverride( label, field, fallback );
+            float3 value = field.value_or( fallback );
+            if ( ClampedSlider( "##value", value, min, max ) )
+            {
+                field = value;
+            }
+            ImGui::EndDisabled();
+            ImGui::PopID();
+        };
+
+        using namespace Config::ColourGrading;
+        SceneColourGrading& grading = settings._grading;
+        const ColourGrading& inheritedGrading = inherited._grading;
+        overrideValue( "Temperature", grading._temperature, inheritedGrading._temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+        overrideValue( "Tint", grading._tint, inheritedGrading._tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+        overrideValue( "Exposure offset", grading._exposureOffset, inheritedGrading._exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+        overrideValue( "Contrast", grading._contrast, inheritedGrading._contrast, MIN_CONTRAST, MAX_CONTRAST );
+        overrideValue( "Saturation", grading._saturation, inheritedGrading._saturation, 0.f, MAX_SATURATION );
+        overrideValue( "Vibrance", grading._vibrance, inheritedGrading._vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+        overrideColour( "Lift", grading._lift, inheritedGrading._lift, MIN_LIFT, MAX_LIFT );
+        overrideColour( "Gamma", grading._gamma, inheritedGrading._gamma, MIN_GAMMA, MAX_GAMMA );
+        overrideColour( "Gain", grading._gain, inheritedGrading._gain, MIN_GAIN, MAX_GAIN );
 
         ImGui::BeginDisabled( settings == SceneToneMapSettings{} );
         if ( ImGui::Button( "Clear scene overrides" ) )
@@ -178,10 +238,9 @@ namespace
             }
             {
                 F32 fogDensity = activeSceneState->renderState().fogDetails()._colourAndDensity.a;
-                // Ctrl+click text entry accepts "nan". No clamp: the shader uses any density above epsilon,
-                // and AlwaysClamp's 0.0001 minimum would raise a typed 0, which turns height fog off.
-                if ( Util::SliderFloat( "Fog Density", &fogDensity, 0.0001f, 0.25f, "%.6f" )
-                     && std::isfinite( fogDensity ) )
+                // No clamp: the shader uses any density above epsilon, and AlwaysClamp's 0.0001 minimum
+                // would raise a typed 0, which turns height fog off.
+                if ( Util::SliderFloat( "Fog Density", &fogDensity, 0.0001f, 0.25f, "%.6f" ) )
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourAndDensity.a = fogDensity;
@@ -193,14 +252,12 @@ namespace
                 constexpr ImGuiSliderFlags SCATTER_FLAGS = ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp;
 
                 F32 fogScatter = activeSceneState->renderState().fogDetails()._colourSunScatter.a;
-                // Ctrl+click text entry accepts "nan", which AlwaysClamp passes through unchanged.
                 if ( Util::SliderFloat( "Fog Scatter",    //label
                                         &fogScatter,      //value
                                         0.f,              //min
                                         1.f,              //max
                                         "%.6f",           //format
-                                        SCATTER_FLAGS )   //flags
-                     && std::isfinite( fogScatter ) )
+                                        SCATTER_FLAGS ) ) //flags
                 {
                     FogDetails details = activeSceneState->renderState().fogDetails();
                     details._colourSunScatter.a = fogScatter;
@@ -477,6 +534,47 @@ namespace
             auto& params = context().config().rendering.postFX.dof;
            
             bool dirty = false;
+            I32 blurType = to_I32( TypeUtil::StringToDepthOfFieldBlurType( params.blurType ) );
+            if ( Util::Combo( "Blur Type", &blurType, Names::depthOfFieldBlurType, to_I32( DepthOfFieldBlurType::COUNT ) ) )
+            {
+                params.blurType = Names::depthOfFieldBlurType[blurType];
+                dirty = true;
+            }
+            const bool isBokeh = blurType == to_I32( DepthOfFieldBlurType::BOKEH );
+            if ( isBokeh )
+            {
+                const auto shareSlider = [&dirty]( const char* label, F32& share )
+                {
+                    F32 value = share;
+                    if ( Util::SliderFloat( label,                         //label
+                                            &value,                        //value
+                                            0.f,                           //min
+                                            1.f,                           //max
+                                            "%.3f",                        //format
+                                            ImGuiSliderFlags_AlwaysClamp ) ) //flags
+                    {
+                        share = value;
+                        dirty = true;
+                    }
+                };
+                shareSlider( "Highlights", params.highlights );
+                shareSlider( "Disc Rim", params.discRim );
+                shareSlider( "Cat Eye", params.catEye );
+
+                const bool isRound = params.blades < DepthOfFieldBlur::MIN_BLADES;
+                I32 blades = isRound ? DepthOfFieldBlur::MIN_BLADES - 1 : params.blades;
+                if ( Util::SliderInt( "Aperture Blades",                //label
+                                      &blades,                          //value
+                                      DepthOfFieldBlur::MIN_BLADES - 1, //min
+                                      DepthOfFieldBlur::MAX_BLADES,     //max
+                                      isRound ? "Round" : "%d",         //format
+                                      ImGuiSliderFlags_AlwaysClamp ) )  //flags
+                {
+                    params.blades = blades < DepthOfFieldBlur::MIN_BLADES ? U8{ 0u } : to_U8( blades );
+                    dirty = true;
+                }
+            }
+
             F32& focalLength = params.focalLength;
             if (Util::SliderFloat("Focal Length (mm)", &focalLength, 0.0f, 100.0f))
             {
@@ -553,6 +651,10 @@ namespace
             {
                 ImGui::EndDisabled();
             }
+            if ( isBokeh )
+            {
+                ImGui::BeginDisabled();
+            }
             bool& vignetting = params.vignetting;
             if (ImGui::Checkbox("Use optical lens vignetting", &vignetting))
             {
@@ -573,6 +675,10 @@ namespace
                 dirty = true;
             }
             if (!vignetting)
+            {
+                ImGui::EndDisabled();
+            }
+            if ( isBokeh )
             {
                 ImGui::EndDisabled();
             }
@@ -713,6 +819,19 @@ namespace
                 dirty |= Util::SliderFloat( "Min Log Luminance", &global.minLogLuminance, -16.f, 0.f );
                 dirty |= Util::SliderFloat( "Max Log Luminance", &global.maxLogLuminance, 0.f, 16.f );
                 dirty |= Util::SliderFloat( "Tau", &global.tau, 0.1f, 2.f );
+
+                using namespace Config::ColourGrading;
+                auto& grading = global.grading;
+                ImGui::SeparatorText( "Colour grading" );
+                dirty |= ClampedSlider( "Temperature", grading.temperature, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ClampedSlider( "Tint", grading.tint, -MAX_WHITE_BALANCE, MAX_WHITE_BALANCE );
+                dirty |= ClampedSlider( "Exposure offset", grading.exposureOffset, -MAX_EXPOSURE_OFFSET, MAX_EXPOSURE_OFFSET );
+                dirty |= ClampedSlider( "Contrast", grading.contrast, MIN_CONTRAST, MAX_CONTRAST );
+                dirty |= ClampedSlider( "Saturation", grading.saturation, 0.f, MAX_SATURATION );
+                dirty |= ClampedSlider( "Vibrance", grading.vibrance, -MAX_VIBRANCE, MAX_VIBRANCE );
+                dirty |= ClampedSlider( "Lift", grading.lift, MIN_LIFT, MAX_LIFT );
+                dirty |= ClampedSlider( "Gamma", grading.gamma, MIN_GAMMA, MAX_GAMMA );
+                dirty |= ClampedSlider( "Gain", grading.gain, MIN_GAIN, MAX_GAIN );
                 if ( dirty )
                 {
                     _context.config().changed( true );

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <assets>assets.xml</assets>
+<Icon>preview.jpg</Icon>
 <vegetation>
     <grassVisibility>1000</grassVisibility>
     <treeVisibility>1000</treeVisibility>
@@ -40,6 +41,23 @@
     <fogScatter>0</fogScatter>
     <fogColour r="0.5" g="0.5" b="0.550000012"/>
 </fog>
+<postFX>
+    <!-- This scene judges exact brightness and colour, so it keeps an ungraded image instead of the outdoor look -->
+    <toneMap>
+        <mappingFunction>REINHARD_MODIFIED</mappingFunction>
+        <grading>
+            <lift r="0" g="0" b="0" />
+            <gamma r="1" g="1" b="1" />
+            <gain r="1" g="1" b="1" />
+            <temperature>0</temperature>
+            <tint>0</tint>
+            <exposureOffset>0</exposureOffset>
+            <contrast>1</contrast>
+            <saturation>1</saturation>
+            <vibrance>0</vibrance>
+        </grading>
+    </toneMap>
+</postFX>
 <lod>
     <lodThresholds x="25" y="45" z="85" w="165"/>
 </lod>
@@ -47,4 +65,5 @@
 <dayNight enabled="false">
     <timeOfDay hour="11" minute="0" timeFactor="1"/>
     <location latitude="0" longitude="0"/>
+    <clouds driftPerSecond="0.01" minCoverage="0.1" maxCoverage="0.9"/>
 </dayNight>

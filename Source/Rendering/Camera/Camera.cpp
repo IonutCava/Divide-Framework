@@ -31,6 +31,12 @@ namespace Divide
             return FStops::COUNT;
         }
 
+        F32 StringToAperture( const string& name )
+        {
+            const FStops stop = StringToFStops( name );
+            return g_FStopValues[to_base( stop == FStops::COUNT ? FStops::F_1_4 : stop )];
+        }
+
         const char* CameraModeToString( const Camera::Mode mode ) noexcept
         {
             return Names::cameraMode[to_base( mode )];
@@ -283,6 +289,22 @@ namespace Divide
         }
     }
 
+    void Camera::ReleaseTarget( const TransformComponent* target )
+    {
+        if ( target == nullptr )
+        {
+            return;
+        }
+
+        ForEachCamera( [target]( Camera& camera )
+        {
+            if ( camera._targetTransform == target )
+            {
+                camera.setTarget( nullptr );
+            }
+        } );
+    }
+
     bool Camera::RemoveChangeListener( const U32 id )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
@@ -380,31 +402,30 @@ namespace Divide
 
     void Camera::update() noexcept
     {
-        if ( (mode() == Mode::ORBIT || mode() == Mode::THIRD_PERSON) && _targetTransform != nullptr )
+        if ( !followsTarget() )
         {
-            PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
-
-            vec3<Angle::DEGREES_F> newTargetOrientation = Angle::to_DEGREES(_targetTransform->getWorldOrientation().getEuler());
-            newTargetOrientation.yaw = M_PI_f - newTargetOrientation.yaw;
-            setRotation(newTargetOrientation);
-
-            _minRadius = std::max( _minRadius, 0.01f );
-            if ( _minRadius > _maxRadius )
-            {
-                std::swap( _minRadius, _maxRadius );
-            }
-            CLAMP<F32>( _curRadius, _minRadius, _maxRadius );
-
-            const float3 targetPos = _targetTransform->getWorldPosition() + _offsetDir;
-            setEye( _data._viewMatrix.getForwardDirection() * _curRadius + targetPos );
-            _viewMatrixDirty = true;
+            return;
         }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
+
+        if ( mode() == Mode::THIRD_PERSON )
+        {
+            setOrientation( _targetTransform->getWorldOrientation().inverse() );
+        }
+        _viewMatrixDirty = true;
+    }
+
+    bool Camera::followsTarget() const noexcept
+    {
+        return ( mode() == Mode::ORBIT || mode() == Mode::THIRD_PERSON ) && _targetTransform != nullptr;
     }
 
     void Camera::setTarget( TransformComponent* tComp, const float3& offsetDirection ) noexcept
     {
         _targetTransform = tComp;
         _offsetDir = Normalized( offsetDirection );
+        _viewMatrixDirty = true;
     }
 
     const mat4<F32>& Camera::lookAt( const mat4<F32>& viewMatrix )
@@ -764,6 +785,18 @@ namespace Divide
 
         _rotationAccumulator.reset();
         
+        if ( followsTarget() )
+        {
+            _minRadius = std::max( _minRadius, 0.01f );
+            if ( _minRadius > _maxRadius )
+            {
+                std::swap( _minRadius, _maxRadius );
+            }
+            CLAMP<F32>( _curRadius, _minRadius, _maxRadius );
+
+            _data._eye = _targetTransform->getWorldPosition() + _offsetDir - worldForwardAxis() * _data._orientation * _curRadius;
+        }
+
         // Reconstruct the view matrix.
         const quatf orientationInv = _data._orientation.inverse();
         _euler = Angle::to_DEGREES(_data._orientation.getEuler());
