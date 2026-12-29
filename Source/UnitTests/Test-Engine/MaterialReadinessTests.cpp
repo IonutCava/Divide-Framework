@@ -2790,7 +2790,9 @@ namespace Divide
         DIVIDE_UNUSED( ret );
         const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
         ShaderProgramInfo& info = MaterialTestAccess::Slot( material, pass );
+        CHECK_FALSE( material.shaderRequested( pass ) );
         CHECK( material.computeAndGetProgramHandle( pass ) == INVALID_HANDLE<ShaderProgram> );
+        CHECK( material.shaderRequested( pass ) );
         CHECK( material.shaderPending( pass ) );
         const Handle<ShaderProgram> testHandle{ ._generation = 0u, ._index = 0u };
         info._shaderRef = testHandle;

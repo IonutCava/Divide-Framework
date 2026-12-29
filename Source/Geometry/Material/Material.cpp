@@ -1220,6 +1220,11 @@ namespace Divide
                (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
 
+    bool Material::shaderRequested( const RenderStagePass renderStagePass ) const
+    {
+        return shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::COUNT;
+    }
+
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
     {
         ModuleDefines& defines = _extraShaderDefines[to_base(type)];

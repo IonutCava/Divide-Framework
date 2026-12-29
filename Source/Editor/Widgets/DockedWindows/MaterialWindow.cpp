@@ -739,12 +739,15 @@ namespace Divide
         drawSharing( material );
 
         const I32 changes = std::popcount( _changedSinceSave );
-        const char* shaderState = material.shaderPending( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) ? ", building its shader" : "";
+        constexpr RenderStagePass VIEW_PASS{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        const bool isBuilding = material.shaderRequested( VIEW_PASS ) && material.shaderPending( VIEW_PASS );
+        const char* shaderState = isBuilding ? ", building its shader" : "";
         ImGui::TextDisabled( "%s, %s%s", ShadingName( material ), SurfaceKind( material ), shaderState );
         if ( changes > 0 )
         {
-            ImGui::SameLine();
-            ImGui::TextColored( Util::ThemeColours::Current()._accent, "%d changed since the last save", changes );
+            const string text = Util::StringFormat( "{} changed since the last save", changes );
+            SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
+            ImGui::TextColored( Util::ThemeColours::Current()._accent, "%s", text.c_str() );
         }
         if ( _locked )
         {
@@ -857,7 +860,7 @@ namespace Divide
         ImGui::EndDisabled();
         if ( _leftOut > 0u )
         {
-            ImGui::TextDisabled( "%zu of the selected objects can't take it: no material, or shaders of their own", _leftOut );
+            ImGui::TextDisabled( "%zu of the selected objects can't take it: no material, or different shaders", _leftOut );
         }
         else if ( !_copied->fits( material ) )
         {

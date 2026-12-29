@@ -432,6 +432,8 @@ class Material final : public CachedResource {
     [[nodiscard]] bool isRefractive() const noexcept;
     [[nodiscard]] bool canDraw(RenderStagePass renderStagePass, bool& shaderJustFinishedLoading);
     [[nodiscard]] bool shaderPending(RenderStagePass renderStagePass) const;
+    /// False until the pass first tries to draw the material
+    [[nodiscard]] bool shaderRequested( RenderStagePass renderStagePass ) const;
     [[nodiscard]] const ModuleDefines& shaderDefines(ShaderType type) const;
 
     // type == ShaderType::Count = add to all stages
