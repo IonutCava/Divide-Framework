@@ -117,6 +117,7 @@ enum class MeshDetailLevel : U8 {
 
 /// Value-owned snapshot of one scene node's navigation geometry captured on the caller thread.
 struct NavGeometryEntry {
+    U64 _nodePathHash = 0u;
     MeshDetailLevel _detailLevel = MeshDetailLevel::MAXIMUM;
     SamplePolyAreas _areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
     mat4<F32> _worldMatrix = MAT4_IDENTITY;
@@ -128,6 +129,8 @@ struct NavGeometryEntry {
 /// Self-contained scene geometry snapshot safe to transform and rasterize on a worker without touching SceneGraphNode pointers.
 struct NavSceneSnapshot {
     vector<NavGeometryEntry> _entries;
+
+    void sortByNodePath();
 
     void clear()
     {

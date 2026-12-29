@@ -26,6 +26,30 @@ void ByteBufferException::printPosError() const {
 void ByteBuffer::clear() noexcept {
     _storage.clear();
     _rpos = _wpos = 0u;
+    _readFailed = false;
+}
+
+void ByteBuffer::onReadPastEnd(const size_t pos, const size_t len) const
+{
+    if (!_readFailed && _logFailedRead)
+    {
+        Console::errorfn(LOCALE_STR("BYTE_BUFFER_ERROR"), "read", pos, len, _storage.size());
+    }
+    _readFailed = true;
+}
+
+std::string_view ByteBuffer::peekText() const
+{
+    const size_t available = _rpos < _storage.size() ? _storage.size() - _rpos : 0u;
+    const char* const text = reinterpret_cast<const char*>(_storage.data()) + (available > 0u ? _rpos : 0u);
+    const void* const terminator = available > 0u ? std::memchr(text, 0, available) : nullptr;
+    if (terminator == nullptr)
+    {
+        onReadPastEnd(_rpos, available + 1u);
+        return {};
+    }
+
+    return { text, to_size(static_cast<const char*>(terminator) - text) };
 }
 
 void ByteBuffer::append(const Byte *src, const size_t cnt)
