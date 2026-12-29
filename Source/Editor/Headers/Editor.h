@@ -36,6 +36,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "EditorAppearance.h"
 #include "EditorCameraControl.h"
 #include "GizmoSelectionRefresh.h"
+#include "ModelSpawnQueue.h"
 #include "UndoManager.h"
 
 #include "Core/Headers/FrameListener.h"
@@ -114,6 +115,49 @@ namespace Divide
         }
     }
 
+    class PreviewMouseRouting
+    {
+    public:
+        [[nodiscard]] bool route( Input::MouseButton button,
+                                  bool pressed,
+                                  bool overPreview,
+                                  bool locked      = false,
+                                  U32  deviceIndex = 0u ) noexcept;
+
+        [[nodiscard]] bool owns( Input::MouseButton button, U32 deviceIndex = 0u ) const noexcept;
+
+        [[nodiscard]] bool ownsAnyDevice( Input::MouseButton button ) const noexcept;
+
+        [[nodiscard]] bool ownsMotion( U32 deviceIndex ) const noexcept;
+
+        [[nodiscard]] bool anyOwned() const noexcept;
+
+        void cancel() noexcept;
+
+    private:
+        struct DeviceState
+        {
+            U32 _deviceIndex{ 0u };
+            U8 _owned{ 0u };
+            U8 _cancelled{ 0u };
+            bool _active{ false };
+        };
+
+        [[nodiscard]] DeviceState* findDevice( U32 deviceIndex ) noexcept;
+
+        [[nodiscard]] const DeviceState* findDevice( U32 deviceIndex ) const noexcept;
+
+        [[nodiscard]] DeviceState* allocateDevice( U32 deviceIndex ) noexcept;
+
+        [[nodiscard]] static constexpr U8 Bit( const Input::MouseButton button ) noexcept
+        {
+            static_assert( to_base( Input::MouseButton::COUNT ) <= 8u, "One bit per mouse button in a U8" );
+            return to_base( button ) < to_base( Input::MouseButton::COUNT ) ? to_U8( 1u << to_base( button ) ) : U8{ 0u };
+        }
+
+        std::array<DeviceState, 8> _devices{};
+    };
+
     namespace Attorney
     {
         class EditorGizmo;
@@ -151,6 +195,7 @@ namespace Divide
     class PostFXWindow;
     class DisplayWindow;
     class ShaderProgram;
+    class MaterialWindow;
     class PropertyWindow;
     class RenderingComponent;
     class SceneGraphNode;
@@ -231,8 +276,6 @@ namespace Divide
         friend class Attorney::EditorKernel;
         friend class Attorney::EditorTestAccess;
 
-        struct QueueModelSpawn;
-
         public:
         static std::array<const char*, 3> g_supportedExportPlatforms;
 
@@ -247,6 +290,7 @@ namespace Divide
             SceneView,
             Diagnostics,
             DayNight,
+            Material,
             COUNT
         };
 
@@ -260,9 +304,7 @@ namespace Divide
         struct FocusedWindowState
         {
             bool _focusedScenePreview{ false };
-            bool _focusedNodePreview{ false };
             bool _hoveredScenePreview{ false };
-            bool _hoveredNodePreview{ false };
             ImVec2 _globalMousePos{ 0.f, 0.f };
             ImVec2 _scaledMousePos{ 0.f, 0.f }; ///< In the display size of the gizmo
         };
@@ -287,11 +329,12 @@ namespace Divide
         void toggle( bool state );
         void onWindowSizeChange( const SizeChangeParams& params );
         void onResolutionChange( const SizeChangeParams& params );
-        void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes ) const;
+        void selectionChangeCallback( PlayerIndex idx, std::span<SceneGraphNode* const> nodes );
         /// Returns false if the scene was already the active one, which keeps its unsaved changes
         [[nodiscard]] bool onChangeScene( Scene* newScene );
         /// Call it after the saved state of a newly opened scene was applied
         void onSceneStateRestored( const Scene& scene );
+        void onUnloadActiveScene();
         void onNodeReparented( const SceneGraphNode& node );
         void onNodeSpatialChange( const SceneGraphNode& node);
 
@@ -336,6 +379,9 @@ namespace Divide
         [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
         [[nodiscard]] bool onMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
+        [[nodiscard]] bool routeIsolatedMouseButton( const Input::MouseButtonEvent& event, bool locked );
+        void releaseIsolatedMouseButtons();
+        void onWindowFocusLost();
         void onLockedOutMouseMoved(Input::MouseMoveEvent& argInOut) override;
         void onLockedOutMouseButton(Input::MouseButtonEvent& argInOut) override;
         [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
@@ -387,7 +433,10 @@ namespace Divide
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
-        void sendMousePosition( ImVec2 mousePos );
+        [[nodiscard]] bool isOverNodePreview( ImVec2 globalMousePos, const DisplayWindow* source ) const;
+        /// A gizmo drag or a physics grab keeps the mouse until it ends
+        [[nodiscard]] bool sceneGestureActive( const Input::MouseMoveEvent& event ) const;
+        void sendMousePosition( ImVec2 mousePos, bool sendToGizmo = true );
         /// Closing the editor clears ImGui's mouse position, and a click or a wheel turn can come before the next move
         void restoreMousePosition();
         /// Configures the font atlas for the current DPI scale
@@ -406,6 +455,7 @@ namespace Divide
         void renderModelSpawnModal();
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
+        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept;
         PROPERTY_R_IW( bool, running, false );
         PROPERTY_R_IW( FocusedWindowState, windowFocusState );
         POINTER_R_IW( Camera, selectedCamera, nullptr );
@@ -413,13 +463,10 @@ namespace Divide
         POINTER_R_IW( Camera, nodePreviewCamera, nullptr );
         PROPERTY_R_IW( bool, nodePreviewWindowVisible, false);
         PROPERTY_RW( bool, infiniteGridEnabledScene, true );
-        PROPERTY_RW( bool, infiniteGridEnabledNode, true );
         PROPERTY_R( F32, infiniteGridAxisWidth, Config::Editor::GRID_AXIS_WIDTH );
         PROPERTY_R( F32, infiniteGridScale, Config::Editor::GRID_SCALE );
         PROPERTY_R( F32, gizmoThickness, Config::Editor::GIZMO_THICKNESS );
         PROPERTY_R_IW( FColour3, nodePreviewBGColour );
-        /// Draw the scene's sky behind the previewed node. When off, nodePreviewBGColour fills the background instead.
-        PROPERTY_R_IW( bool, nodePreviewRenderSky, true );
         /// True while the preview window has a supported node to draw this frame.
         PROPERTY_R_IW( bool, nodePreviewHasNode, false );
         PROPERTY_INTERNAL( bool, lockSolutionExplorer, false );
@@ -438,10 +485,17 @@ namespace Divide
         /// Returns true if the model was queued
         [[nodiscard]] bool modalModelSpawn( Handle<Mesh> mesh, bool showSpawnModalFirst, const float3& scale, const float3& position);
         /// Return true if the model was spawned as a scene node
-        [[nodiscard]] bool spawnGeometry( SceneGraphNode& root, const QueueModelSpawn& model ) const;
+        [[nodiscard]] bool spawnGeometry( SceneGraphNode& root, const ModelSpawnRequest& model ) const;
+        /// Returns at once. The mesh is added once it has loaded, at the camera if there is no dialog
+        void requestModelSpawn( string assetName, bool showSpawnModalFirst );
+        void resolveModelSpawns();
+        void clearNodePreview();
         /// Return true if the specified node passed frustum culling during the main render pass
         [[nodiscard]] bool isNodeInView( const SceneGraphNode& node ) const noexcept;
 
+        /// Null until init creates the windows
+        [[nodiscard]] MaterialWindow* materialWindow() const;
+        [[nodiscard]] bool readyForHistory();
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
 
@@ -478,7 +532,8 @@ namespace Divide
         void initBasicImGUIState(ImGuiIO& io, ImGuiPlatformIO& platform_io, bool enableViewportSupport, string& clipboardStringBuffer) noexcept;
 
     protected:
-        SceneGraphNode* _previewNode{ nullptr };
+        I64 _framedPreviewGUID{ -1 };
+        bool _previewLayoutInitialized{ false };
 
     private:
         Time::ProfileTimer& _editorUpdateTimer;
@@ -529,6 +584,7 @@ namespace Divide
         F32            _appliedEffectiveScale = -1.f;
         I32            _uiScalePercent = EditorUIScale::DEFAULT_PERCENT;
         KeyRouting     _keyRouting{};
+        PreviewMouseRouting _previewMouse{};
         F32            _frameSceneSeconds = 0.f; ///< Time left in which the camera follows the bounds of a scene that was just opened
         I32            _currentTheme = EditorTheme::SYSTEM;
         I32            _appliedTheme = -1;
@@ -549,14 +605,8 @@ namespace Divide
         CameraSnapshot _render2DSnapshot;
         RenderTargetHandle _nodePreviewRTHandle{};
 
-        struct QueueModelSpawn
-        {
-            Handle<Mesh> _mesh{ INVALID_HANDLE<Mesh> };
-            TransformValues transform{};
-            bool _showModal{true};
-        };
-
-        eastl::queue<QueueModelSpawn> _queuedModelSpawns;
+        ModelSpawnQueue  _modelSpawns;
+        std::atomic_uint _modelSpawnLoadTasks{ 0u };
 
     }; //Editor
 
@@ -648,19 +698,9 @@ namespace Divide
                 return editor._activeSceneUndoGUID;
             }
 
-            static FColour3& nodePreviewBGColour( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewBGColour;
-            }
-
             [[nodiscard]] static const Camera* effectiveSceneViewCamera( const Editor& editor ) noexcept
             {
                 return editor.effectiveSceneViewCamera();
-            }
-
-            static bool& nodePreviewRenderSky( Editor& editor ) noexcept
-            {
-                return editor._nodePreviewRenderSky;
             }
 
             friend class Divide::SceneViewWindow;
@@ -766,6 +806,11 @@ namespace Divide
             [[nodiscard]] static bool SimulationBaselineActive( const Editor& editor ) noexcept
             {
                 return editor.simulationBaselineActive();
+            }
+
+            [[nodiscard]] static MaterialWindow* materialWindow( const Editor& editor )
+            {
+                return editor.materialWindow();
             }
 
             friend class Divide::PropertyWindow;
@@ -991,6 +1036,11 @@ namespace Divide
                 return editor.modalModelSpawn( mesh, showSpawnModalFirst, scale, position );
             }
 
+            static void requestModelSpawn( Editor& editor, string assetName, const bool showSpawnModalFirst )
+            {
+                editor.requestModelSpawn( MOV( assetName ), showSpawnModalFirst );
+            }
+
             [[nodiscard]] static ImGuiContext& getImGuiContext( Editor& editor, const Editor::ImGuiContextType type ) noexcept
             {
                 return *editor._imguiContexts[to_base( type )];
@@ -1036,6 +1086,7 @@ namespace Divide
             friend class Divide::MenuBar;
             friend class Divide::PostFXWindow;
             friend class Divide::PropertyWindow;
+            friend class Divide::MaterialWindow;
             friend class Divide::NodePreviewWindow;
             friend class Divide::EditorOptionsWindow;
             friend class Divide::ContentExplorerWindow;

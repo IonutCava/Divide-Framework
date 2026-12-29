@@ -1409,7 +1409,7 @@ namespace Divide
 
         const auto increaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = cameraForInput( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
+            Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
             if ( cam->mode() != Camera::Mode::STATIC &&
                 cam->mode() != Camera::Mode::SCRIPTED )
             {
@@ -1426,7 +1426,7 @@ namespace Divide
 
         const auto decreaseCameraSpeed = [this]( const InputParams params )
         {
-            Camera* cam = cameraForInput( getPlayerIndexForDevice(params._deviceType, params._deviceIndex ) );
+            Camera* cam = playerCamera( getPlayerIndexForDevice( params._deviceType, params._deviceIndex ) );
             if ( cam->mode() != Camera::Mode::STATIC &&
                  cam->mode() != Camera::Mode::SCRIPTED )
             {
@@ -2254,31 +2254,16 @@ namespace Divide
         return false;
     }
 
-    Camera* Scene::cameraForInput( const PlayerIndex idx ) const
-    {
-        if constexpr ( Config::Build::ENABLE_EDITOR )
-        {
-            const Editor& editor = _context.editor();
-            if ( editor.inEditMode() && editor.stepQueue() == 0u && editor.nodePreviewWindowVisible() &&
-                 editor.windowFocusState()._focusedNodePreview )
-            {
-                return editor.nodePreviewCamera();
-            }
-        }
-        return playerCamera( idx );
-    }
-
     bool Scene::updateCameraControls( const PlayerIndex idx ) const
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
 
         SceneStatePerPlayer& playerState = state()->playerState( idx );
-        Camera* activeCamera = playerCamera( idx );
-        Camera* inputCamera = cameraForInput( idx );
-        const bool canMove = inputCamera->mode() != Camera::Mode::STATIC &&
-                             inputCamera->mode() != Camera::Mode::SCRIPTED;
-        const bool updated = canMove && inputCamera->moveFromPlayerState( playerState );
-        playerState.cameraUpdated( updated && inputCamera == activeCamera );
+        Camera*              camera      = playerCamera( idx );
+        const bool           canMove     = camera->mode() != Camera::Mode::STATIC &&
+                             camera->mode() != Camera::Mode::SCRIPTED;
+        const bool updated = canMove && camera->moveFromPlayerState( playerState );
+        playerState.cameraUpdated( updated );
 
         if ( updated )
         {
@@ -3038,12 +3023,17 @@ namespace Divide
                 return false;
             }
             const Editor& editor = _context.editor();
-            return !editor.running() || !editor.isHovered();
+            return physicsGrabActive( idx ) || !editor.running() || !editor.isHovered();
         }
         else
         {
             return false;
         }
+    }
+
+    bool Scene::physicsGrabActive( const PlayerIndex idx ) const
+    {
+        return _physicsPlayTools->player( idx ).grabActive();
     }
 
     bool Scene::physicsToolsCanSpawn() const
@@ -3075,7 +3065,11 @@ namespace Divide
                     return;
                 }
 
-                simulationPaused  = _context.editor().simulationPaused();
+                simulationPaused = _context.editor().simulationPaused();
+                if ( !_context.editor().hasFocus() )
+                {
+                    _context.kernel().lockInputToConsumer( Kernel::InputConsumerType::Scene );
+                }
             }
         }
 

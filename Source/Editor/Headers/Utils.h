@@ -249,6 +249,12 @@ namespace Util {
                       F32 max,
                       const char* format = "%.3f",
                       ImGuiSliderFlags flags = 0);
+    bool SliderFloat3(const char* label,
+                      F32 values[3],
+                      F32 min,
+                      F32 max,
+                      const char* format = "%.3f",
+                      ImGuiSliderFlags flags = 0);
     bool SliderInt(const char* label,
                    I32* value,
                    I32 min,

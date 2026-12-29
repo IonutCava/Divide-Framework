@@ -89,15 +89,16 @@ namespace Divide
 
     struct SceneGraphNodeDescriptor
     {
-        Str<64>            _name = "";
+        Str<64>            _name          = "";
         size_t             _instanceCount = 1u;
         SceneNodeHandle    _nodeHandle{};
         U32                _componentMask = 0u;
-        U32                _dataFlag = U32_MAX;
-        NodeUsageContext   _usageContext = NodeUsageContext::NODE_STATIC;
-        bool               _serialize = true;
+        U32                _dataFlag      = U32_MAX;
+        NodeUsageContext   _usageContext  = NodeUsageContext::NODE_STATIC;
+        bool               _serialize     = true;
+        bool               _isDetached    = false;
         /// Created by its parent's scene node (a model's transform hierarchy) rather than by the scene file
-        bool               _generated = false;
+        bool               _generated      = false;
         bool               _persistOnReset = false; ///< Keep the node even if it was added while the simulation runs. Needed for the parts a node adds itself
         bool               _restoreOnReset = true; ///< Bring the node back if gameplay removed it
 
@@ -250,6 +251,8 @@ namespace Divide
 
         void changeUsageContext( const NodeUsageContext& newContext );
 
+        void invalidateWorldAO() const noexcept;
+
         /// General purpose flag management. Certain flags propagate to children (e.g. selection)!
         void setFlag( Flags flag, bool recursive = true );
         /// Clearing a flag might propagate to child nodes (e.g. selection).
@@ -285,6 +288,10 @@ namespace Divide
             return GetComponent<T>();
         }
 
+        [[nodiscard]] bool isDetached() const noexcept
+        {
+            return _descriptor._isDetached;
+        }
         FORCE_INLINE U32 dataFlag() const noexcept { return _descriptor._dataFlag; }
         FORCE_INLINE bool generated() const noexcept { return _descriptor._generated; }
 
@@ -355,7 +362,7 @@ namespace Divide
         ECS::ECSEngine& GetECSEngine() const noexcept;
         /// Only called from within "setParent()" (which is also called from "addChildNode()"). Used to mark the existing relationship cache as invalid.
         void invalidateRelationshipCache( SceneGraphNode* source = nullptr );
-        void setParentInternal();
+        void setParentInternal( SceneGraphNode* immediateParent = nullptr );
 
         bool canDraw( const RenderStagePass& stagePass ) const;
 
@@ -424,6 +431,11 @@ namespace Divide
 
         class SceneGraphNodeSceneGraph
         {
+            static void PostLoadDetached( SceneGraphNode* const node )
+            {
+                SceneGraphNode::PostLoad( node->_node, node );
+            }
+
             static void MarkPermanentRemoval( SceneGraphNode& node )
             {
                 node._permanentRemoval = true;

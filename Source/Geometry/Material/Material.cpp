@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Material.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
 
@@ -340,6 +341,12 @@ namespace Divide
                !IsDepthPass( stagePass );
     }
 
+    void Material::computeShaderCBK( ComputeShaderCBK callback )
+    {
+        _computeShaderCBK = MOV( callback );
+        _hasOwnShaders = true;
+    }
+
     void Material::RecomputeShaders()
     {
         s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
@@ -445,6 +452,7 @@ namespace Divide
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
+        cloneMat->_hasOwnShaders = srcMat->_hasOwnShaders;
         cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
@@ -1282,6 +1290,11 @@ namespace Divide
             {
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
             }
+        }
+        for ( const char* define : FeaturesForStage( renderStagePass._stage )._materialDefines )
+        {
+            shaderDescriptor._globalDefines.emplace_back( define,
+                                                          true );
         }
         if ( renderStagePass._passType == RenderPassType::OIT_PASS )
         {

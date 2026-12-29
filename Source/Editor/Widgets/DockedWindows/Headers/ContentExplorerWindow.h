@@ -39,6 +39,8 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 namespace Divide {
     class Mesh;
     class Texture;
+    class SceneGraph;
+    class SceneGraphNode;
 
     struct File
     {
@@ -97,6 +99,17 @@ namespace Divide {
         void drawInternal() override;
         void init();
         void update(U64 deltaTimeUS);
+        void frameEnded();
+        [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept
+        {
+            return _clearPreviewQueued ? nullptr : _previewMeshNode;
+        }
+        void clearMeshPreview() noexcept;
+
+        /// The path below the models folder, with forward slashes
+        [[nodiscard]] static string ModelAssetName( const ResourcePath& modelPath, std::string_view modelName );
+        /// Returns at once. taskCounter drops back when the load has finished or failed.
+        [[nodiscard]] static Handle<Mesh> LoadModel( const string& assetName, std::atomic_uint& taskCounter );
 
     private:
         void getDirectoryStructureForPath(const ResourcePath& directoryPath, Directory& directoryOut) const;
@@ -107,7 +120,6 @@ namespace Divide {
         void searchDirectory( const Directory& dir );
 
         Handle<Texture> getTextureForPath(const ResourcePath& texturePath, std::string_view textureName) const;
-        Handle<Mesh> getModelForPath(const ResourcePath& modelPath, std::string_view modelName) const;
         
     private:
         Handle<Texture> _fileIcon = INVALID_HANDLE<Texture>;
@@ -125,7 +137,15 @@ namespace Divide {
 
         hashMap<size_t, Handle<Texture>> _loadedTextures;
 
-        Handle<Texture> _previewTexture = INVALID_HANDLE<Texture>;
+        Handle<Texture> _previewTexture     = INVALID_HANDLE<Texture>;
+        Handle<Mesh>    _pendingPreviewMesh = INVALID_HANDLE<Mesh>;
+        std::atomic_uint _pendingPreviewLoadTasks{ 0u };
+        SceneGraph*     _previewSceneGraph  = nullptr;
+        SceneGraphNode* _previewMeshNode    = nullptr;
+        bool            _clearPreviewQueued = false;
+        bool            _discardPendingMesh = false;
+        const Directory* _requestedPreviewDir = nullptr;
+        const File*      _selectedMesh        = nullptr;
 
         bool _textureLoadQueueLocked = false;
         eastl::stack<EditorFileEntry> _textureLoadQueue;
