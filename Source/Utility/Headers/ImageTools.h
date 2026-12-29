@@ -187,6 +187,9 @@ struct ImageData final : NonCopyable
     [[nodiscard]] bool loadUncooked( const ImportOptions& options, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name );
     [[nodiscard]] bool loadFromFile(PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name);
     [[nodiscard]] bool loadFromFile( PlatformContext& context, bool srgb, U16 refWidth, U16 refHeight, const ResourcePath& path, std::string_view name, ImportOptions& options, bool isRetry = false);
+    /// Loads an image that the CPU samples as data, such as a density map. The texels are the same with and without a cache entry:
+    /// the entry is uncompressed, and a block-compressed one cooked from the same file for the GPU is ignored.
+    [[nodiscard]] bool loadDataMap( PlatformContext& context, const ResourcePath& path, std::string_view name );
 
     [[nodiscard]] FORCE_INLINE ResourcePath fullPath() const noexcept { return _path / _name; }
     [[nodiscard]] const ResourcePath& decodedPath() const noexcept { return _decodedPath; }
