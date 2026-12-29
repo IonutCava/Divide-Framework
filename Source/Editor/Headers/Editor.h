@@ -183,6 +183,7 @@ namespace Divide
     class PostFXWindow;
     class DisplayWindow;
     class ShaderProgram;
+    class MaterialWindow;
     class PropertyWindow;
     class RenderingComponent;
     class SceneGraphNode;
@@ -277,6 +278,7 @@ namespace Divide
             SceneView,
             Diagnostics,
             DayNight,
+            Material,
             COUNT
         };
 
@@ -479,6 +481,9 @@ namespace Divide
         /// Return true if the specified node passed frustum culling during the main render pass
         [[nodiscard]] bool isNodeInView( const SceneGraphNode& node ) const noexcept;
 
+        /// Null until init creates the windows
+        [[nodiscard]] MaterialWindow* materialWindow() const;
+        [[nodiscard]] bool readyForHistory();
         void onRemoveComponent( const EditorComponent& comp ) const;
         void clearUndoForOwner( I64 ownerGUID ) const;
 
@@ -791,6 +796,11 @@ namespace Divide
                 return editor.simulationBaselineActive();
             }
 
+            [[nodiscard]] static MaterialWindow* materialWindow( const Editor& editor )
+            {
+                return editor.materialWindow();
+            }
+
             friend class Divide::PropertyWindow;
         };
 
@@ -1064,6 +1074,7 @@ namespace Divide
             friend class Divide::MenuBar;
             friend class Divide::PostFXWindow;
             friend class Divide::PropertyWindow;
+            friend class Divide::MaterialWindow;
             friend class Divide::NodePreviewWindow;
             friend class Divide::EditorOptionsWindow;
             friend class Divide::ContentExplorerWindow;
