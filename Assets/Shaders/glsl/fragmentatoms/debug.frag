@@ -7,6 +7,20 @@
 #include "lightingCalc.frag"
 #include "turboColormap.frag"
 
+// Blending and alpha-to-coverage need the real alpha, so tone mapping still applies to those debug colours
+#if defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TO_COVERAGE)
+#define DebugColourAlpha(ALPHA) (ALPHA)
+#else //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
+// The scattering view replaces the whole picture later, so its pixels stay normal
+#define DebugColourAlpha(ALPHA) (dvd_MaterialDebugFlag == DEBUG_VOLUMETRIC_SCATTERING ? (ALPHA) : DEBUG_PIXEL_ALPHA)
+#endif //OIT_PASS || TRANSPARENCY_PASS || ALPHA_TO_COVERAGE
+
+// The scene-wide view wins over the material's own
+int getDebugView(in NodeMaterialData materialData)
+{
+    return dvd_MaterialDebugFlag != DEBUG_NONE ? dvd_MaterialDebugFlag : dvd_MaterialDebugView(materialData);
+}
+
 bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, in vec2 uv, in vec3 normalWV,
                     in vec4 positionDx, in vec4 positionDy, in IBLGradients gradients, out vec3 debugColour) {
 
@@ -15,7 +29,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
     debugColour = vec3(0.f);
 
     bool returnFlag = true;
-    switch (dvd_MaterialDebugFlag) {
+    switch (getDebugView(materialData)) {
         case DEBUG_NONE:
         case DEBUG_SSR:
         case DEBUG_VELOCITY:
@@ -33,6 +47,10 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
             materialCopy._diffuseColour = vec3(1.f);
             materialCopy._emissive = vec3(0.f);
             debugColour = getFlatAmbient( VAR._vertexW.xyz ) * materialCopy._diffuseColour * materialCopy._occlusion;
+#if defined(ENABLE_VERTEX_OCCLUSION)
+            // The ambient term is indirect light, so it takes the same factor getIndirectOcclusion() applies.
+            debugColour *= VAR._vertexOcclusion;
+#endif //ENABLE_VERTEX_OCCLUSION
             debugColour = getLightContribution(materialCopy, normalWV, viewVec, dvd_ReceivesShadows(materialData), positionDx, positionDy, debugColour);
         } break;
         case DEBUG_SPECULAR:
@@ -192,7 +210,7 @@ bool getDebugColour(in PBRMaterial material, in NodeMaterialData materialData, i
                 if (shadowIndex > -1)
                 {
                     const vec3 lightVec = normalize(-dvd_LightSource[lightIdx]._directionWV.xyz);
-                    directionalShadowVisibility(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy, penumbraFraction);
+                    directionalShadowVisibility(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), normalWV, positionDx, positionDy, penumbraFraction);
                     break;
                 }
             }
