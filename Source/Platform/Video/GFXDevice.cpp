@@ -39,6 +39,7 @@
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 
@@ -106,7 +107,6 @@ namespace Divide
 
         constexpr U32 GROUP_SIZE_AABB = OCCLUSION_CULL_GROUP_SIZE;
         constexpr U32 INSTANCE_COUNT_PATCH_GROUP_SIZE = 64u;
-        constexpr U32 MAX_INVOCATIONS_BLUR_SHADER_LAYERED = 4u;
         // HiZ reduction has no shared memory, so 16x16 (256 invocations) keeps occupancy good without needing 1024-invocation groups.
         constexpr U32 DEPTH_REDUCE_LOCAL_SIZE = 16u;
 
@@ -282,7 +282,7 @@ namespace Divide
 
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::DEPTH,                    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
-        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TRANSMITTANCE,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SCENE_NORMALS_MS,         DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSR_SAMPLE,               DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::SSAO_SAMPLE,              DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerPassSlot::TREE_DATA,                DescriptorSetBindingType::SHADER_STORAGE_BUFFER_STATIC,  ShaderStageVisibility::COMPUTE_AND_GEOMETRY );
@@ -1039,7 +1039,7 @@ namespace Divide
             environmentDescriptorPlanar._mipMappingState = MipMappingState::MANUAL;
 
             TextureDescriptor depthDescriptorPlanar{};
-            depthDescriptorPlanar._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorPlanar._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorPlanar._baseFormat = GFXImageFormat::RED;
             depthDescriptorPlanar._packing = GFXImagePacking::DEPTH;
             depthDescriptorPlanar._mipMappingState = MipMappingState::OFF;
@@ -1101,7 +1101,7 @@ namespace Divide
 
             TextureDescriptor depthDescriptorCube{};
             depthDescriptorCube._texType = TextureType::TEXTURE_CUBE_ARRAY;
-            depthDescriptorCube._dataType = GFXDataFormat::UNSIGNED_INT;
+            depthDescriptorCube._dataType = GFXDataFormat::FLOAT_32;
             depthDescriptorCube._baseFormat = GFXImageFormat::RED;
             depthDescriptorCube._packing = GFXImagePacking::DEPTH;
 
@@ -1328,98 +1328,25 @@ namespace Divide
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "blur.glsl";
             fragModule._variant = "Generic";
-            fragModule._defines.emplace_back("layer uint(PushData0[0].x)" );
-            fragModule._defines.emplace_back("size PushData0[0].yz");
             fragModule._defines.emplace_back("kernelSize int(PushData0[0].w)");
             fragModule._defines.emplace_back("verticalBlur uint(PushData0[1].x)");
-            {
-                ShaderProgramDescriptor shaderDescriptorSingle = {};
-                shaderDescriptorSingle._modules.push_back( blurVertModule );
-                shaderDescriptorSingle._modules.push_back( fragModule );
+            fragModule._defines.emplace_back("gaussianWeights uint(PushData0[1].z)");
 
-                ResourceDescriptor<ShaderProgram> blur( "BoxBlur_Single", shaderDescriptorSingle );
-                blur.waitForReady( false );
-                _blurBoxShaderSingle = CreateResource( blur, loadTasks );
+            ShaderProgramDescriptor shaderDescriptor = {};
+            shaderDescriptor._modules.push_back( blurVertModule );
+            shaderDescriptor._modules.push_back( fragModule );
 
-                PipelineDescriptor pipelineDescriptor;
-                pipelineDescriptor._stateBlock = get2DStateBlock();
-                pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
-                pipelineDescriptor._shaderProgramHandle = _blurBoxShaderSingle;
-                _blurBoxPipelineSingleCmd._pipeline = newPipeline( pipelineDescriptor );
-            }
-            {
-                ShaderProgramDescriptor shaderDescriptorLayered = {};
-                shaderDescriptorLayered._modules.push_back( blurVertModule );
-                shaderDescriptorLayered._modules.push_back( fragModule );
-                shaderDescriptorLayered._modules.back()._variant += ".Layered";
-                shaderDescriptorLayered._modules.back()._defines.emplace_back( "LAYERED" );
+            ResourceDescriptor<ShaderProgram> blur( "SeparableBlur", shaderDescriptor );
+            blur.waitForReady( false );
+            _blurShader = CreateResource( blur, loadTasks );
 
-                ResourceDescriptor<ShaderProgram> blur( "BoxBlur_Layered", shaderDescriptorLayered );
-                blur.waitForReady( false );
-                _blurBoxShaderLayered = CreateResource( blur, loadTasks );
-
-                PipelineDescriptor pipelineDescriptor;
-                pipelineDescriptor._stateBlock = get2DStateBlock();
-                pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
-                pipelineDescriptor._shaderProgramHandle = _blurBoxShaderLayered;
-                _blurBoxPipelineLayeredCmd._pipeline = newPipeline( pipelineDescriptor );
-            }
+            PipelineDescriptor pipelineDescriptor;
+            pipelineDescriptor._stateBlock = get2DStateBlock();
+            pipelineDescriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+            pipelineDescriptor._shaderProgramHandle = _blurShader;
+            _blurPipelineCmd._pipeline = newPipeline( pipelineDescriptor );
         }
         {
-            {
-                ShaderModuleDescriptor geomModule = {};
-                geomModule._moduleType = ShaderType::GEOMETRY;
-                geomModule._sourceFile = "blur.glsl";
-                geomModule._variant = "GaussBlur";
-
-                geomModule._defines.emplace_back( "verticalBlur uint(PushData0[1].x)" );
-                geomModule._defines.emplace_back( "layerCount int(PushData0[1].y)" );
-                geomModule._defines.emplace_back( "layerOffsetRead int(PushData0[1].z)" );
-                geomModule._defines.emplace_back( "layerOffsetWrite int(PushData0[1].w)" );
-
-                ShaderModuleDescriptor fragModule = {};
-                fragModule._moduleType = ShaderType::FRAGMENT;
-                fragModule._sourceFile = "blur.glsl";
-                fragModule._variant = "GaussBlur";
-
-                {
-                    ShaderProgramDescriptor shaderDescriptorSingle = {};
-                    shaderDescriptorSingle._modules.push_back( blurVertModule );
-                    shaderDescriptorSingle._modules.push_back( geomModule );
-                    shaderDescriptorSingle._modules.push_back( fragModule );
-                    shaderDescriptorSingle._globalDefines.emplace_back( "GS_MAX_INVOCATIONS 1" );
-
-                    ResourceDescriptor<ShaderProgram> blur( "GaussBlur_Single", shaderDescriptorSingle );
-                    blur.waitForReady( false );
-                    _blurGaussianShaderSingle = CreateResource( blur, loadTasks );
-
-                    PipelineDescriptor pipelineDescriptor;
-                    pipelineDescriptor._stateBlock = get2DStateBlock();
-                    pipelineDescriptor._shaderProgramHandle = _blurGaussianShaderSingle;
-                    pipelineDescriptor._primitiveTopology = PrimitiveTopology::POINTS;
-                    _blurGaussianPipelineSingleCmd._pipeline = newPipeline( pipelineDescriptor );
-                }
-                {
-                    ShaderProgramDescriptor shaderDescriptorLayered = {};
-                    shaderDescriptorLayered._modules.push_back( blurVertModule );
-                    shaderDescriptorLayered._modules.push_back( geomModule );
-                    shaderDescriptorLayered._modules.push_back( fragModule );
-                    shaderDescriptorLayered._modules.back()._variant += ".Layered";
-                    shaderDescriptorLayered._modules.back()._defines.emplace_back( "LAYERED" );
-                    shaderDescriptorLayered._globalDefines.emplace_back( Util::StringFormat( "GS_MAX_INVOCATIONS {}", MAX_INVOCATIONS_BLUR_SHADER_LAYERED ) );
-
-                    ResourceDescriptor<ShaderProgram> blur( "GaussBlur_Layered", shaderDescriptorLayered );
-                    blur.waitForReady( false );
-                    _blurGaussianShaderLayered = CreateResource( blur, loadTasks );
-
-                    PipelineDescriptor pipelineDescriptor;
-                    pipelineDescriptor._stateBlock = get2DStateBlock();
-                    pipelineDescriptor._shaderProgramHandle = _blurGaussianShaderLayered;
-                    pipelineDescriptor._primitiveTopology = PrimitiveTopology::POINTS;
-
-                    _blurGaussianPipelineLayeredCmd._pipeline = newPipeline( pipelineDescriptor );
-                }
-            }
             // Create an immediate mode rendering shader that simulates the fixed function pipeline
             _imShaders = std::make_unique<ImShaders>( loadTasks );
         }
@@ -1433,6 +1360,7 @@ namespace Divide
             fragModule._moduleType = ShaderType::FRAGMENT;
             fragModule._sourceFile = "display.glsl";
             fragModule._defines.emplace_back( "convertToSRGB uint(PushData0[0].x)" );
+            fragModule._defines.emplace_back( "isUserInterface uint(PushData0[0].y)" );
 
             ShaderProgramDescriptor shaderDescriptor = {};
             shaderDescriptor._modules.push_back( vertModule );
@@ -1451,7 +1379,8 @@ namespace Divide
 
                 BlendingSettings& blendState = pipelineDescriptor._blendStates._settings[0];
                 blendState.enabled( true );
-                blendState.blendSrc( BlendProperty::SRC_ALPHA );
+                // For render targets that start out transparent: blending into one leaves its colour multiplied by its alpha
+                blendState.blendSrc( BlendProperty::ONE );
                 blendState.blendDest( BlendProperty::INV_SRC_ALPHA );
                 blendState.blendOp( BlendOperation::ADD );
                 _drawFSTexturePipelineBlendCmd._pipeline = newPipeline( pipelineDescriptor );
@@ -1500,6 +1429,7 @@ namespace Divide
         const D64 startupShadersQueuedUS = Time::App::ElapsedMicroseconds();
         WAIT_FOR_CONDITION( loadTasks.load() == 0 );
         const D64 startupShadersEndUS = Time::App::ElapsedMicroseconds();
+        Console::printfn( "Depth convention: {}", Config::Depth::REVERSE_Z ? "reversed" : "forward" );
         Console::printfn( "Startup shaders: queued in {:.2f} ms, waited {:.2f} ms, total {:.2f} ms",
                           ( startupShadersQueuedUS - startupShadersBeginUS ) / 1000.,
                           ( startupShadersEndUS - startupShadersQueuedUS ) / 1000.,
@@ -1578,10 +1508,7 @@ namespace Divide
         DestroyResource( _instanceCountPatchProgram );
         DestroyResource(_displayShader );
         DestroyResource(_depthShader );
-        DestroyResource(_blurBoxShaderSingle );
-        DestroyResource(_blurBoxShaderLayered );
-        DestroyResource(_blurGaussianShaderSingle );
-        DestroyResource(_blurGaussianShaderLayered );
+        DestroyResource(_blurShader );
 
         _imShaders.reset();
         _gfxBuffers.reset( true, true );
@@ -1644,16 +1571,40 @@ namespace Divide
     void GFXDevice::drawToWindow( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO(Profiler::Category::Graphics);
+        const Time::ScopedMainThreadPhase gpuWaitPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::GPU_WAIT };
         if ( !_api->drawToWindow( window ) && RenderSmokeTest::FixedCaptureStepRequested() && window.getGUID() == context().mainWindow().getGUID() )
         {
             RenderSmokeTest::SkipCaptureFrame();
         }
     }
 
-    bool GFXDevice::flushWindow( DisplayWindow& window )
+    void GFXDevice::noteIncompleteFrame() noexcept
+    {
+        _incompleteFrame = true;
+        if ( Warmup::GetRevealGate().armed() )
+        {
+            Warmup::GetRevealGate().noteUnsettled();
+        }
+    }
+
+    void GFXDevice::noteBindFailed( std::atomic_bool* const failure ) noexcept
+    {
+        noteIncompleteFrame();
+        if ( _passBindFailure != nullptr )
+        {
+            _passBindFailure->store( true, std::memory_order_relaxed );
+        }
+        if ( failure != nullptr )
+        {
+            failure->store( true, std::memory_order_relaxed );
+        }
+    }
+
+    bool GFXDevice::executeQueuedCommandBuffers( DisplayWindow& window )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
+        const Time::ScopedMainThreadPhase translationPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::TRANSLATION };
         const bool canFlush = _api->prepareFlushWindow( window );
         if ( canFlush )
         {
@@ -1670,7 +1621,8 @@ namespace Divide
                 const bool isMainWindow = window.getGUID() == context().mainWindow().getGUID();
                 const bool timePasses = isMainWindow && queryPerformanceStats();
                 GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
-                if ( timePasses )
+                // A second batch before presentation appends to the same timestamp sequence.
+                if ( timePasses && passNames._frameNumber != FrameCount() )
                 {
                     U64 resolvedFrame = U64_MAX;
                     const U32 timestampCount = _api->readPassTimestamps( _gpuPassTimestampScratch, resolvedFrame );
@@ -1681,11 +1633,14 @@ namespace Divide
                                                   { resolvedNames._names.data(), resolvedNames._count },
                                                   _gpuPassTimings );
                     }
-                }
-                if ( isMainWindow )
-                {
                     passNames._frameNumber = FrameCount();
                     passNames._count = 0u;
+
+                    U64 finishedFrame = 0u;
+                    if ( const U64 finishedNS = _api->readFrameFinishedNS( finishedFrame ); finishedNS != 0u )
+                    {
+                        context().kernel().mainThreadTimings().gpuFinished( finishedFrame, finishedNS );
+                    }
                 }
                 _gpuScopeNames = timePasses ? &passNames : nullptr;
                 _gpuScopeTimingActive = timePasses && queryGPUScopeTimings();
@@ -1720,16 +1675,33 @@ namespace Divide
                     flushCommandBufferInternal( entry._buffer );
                 }
 
-                if ( timePasses && passNames._count > 0u )
-                {
-                    _api->writePassTimestamp( passNames._count );
-                }
                 _gpuScopeNames = nullptr;
                 _gpuScopeTimingActive = false;
             }
             ResetCommandBufferQueue(queue);
         }
-        return canFlush && _api->flushWindow( window );
+        return canFlush;
+    }
+
+    bool GFXDevice::flushWindow( DisplayWindow& window )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+        const bool executed = executeQueuedCommandBuffers( window );
+        if ( executed && window.getGUID() == context().mainWindow().getGUID() && queryPerformanceStats() )
+        {
+            GPUPassNameFrame& passNames = _gpuPassNames[FrameCount() % GPU_PASS_NAME_HISTORY];
+            if ( passNames._count > 0u )
+            {
+                _api->writePassTimestamp( passNames._count );
+            }
+        }
+        const Time::ScopedMainThreadPhase presentPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::PRESENT };
+        return executed && _api->flushWindow( window );
+    }
+
+    void GFXDevice::framesInFlight( const U8 count ) noexcept
+    {
+        _framesInFlight = std::clamp( count, U8_ONE, Config::MAX_FRAMES_IN_FLIGHT );
     }
 
     void GFXDevice::queueMaterialDebugFlag( const MaterialDebugFlag flag ) noexcept
@@ -1809,6 +1781,7 @@ namespace Divide
             _queuedMaterialDebugFlag.reset();
         }
 
+        const Time::ScopedMainThreadPhase gpuWaitPhase{ context().kernel().mainThreadTimings(), Time::MainThreadPhase::GPU_WAIT };
         if ( _api->frameStarted() )
         {
             if ( !_uniformUploadArena->beginFrame( FrameCount() ) )
@@ -1833,6 +1806,7 @@ namespace Divide
         bool splashScenePresented = false;
         bool presentSucceeded = false;
         lastFramePresented( false );
+        _incompleteFrame = false;
         {
             Attorney::AllocationTrackerGFX::ScopedPresentationResume allocPresentResume{};
             const Memory::ScopedAllocationTag presentTag{ Memory::AllocationPhase::PRESENTATION };
@@ -1842,7 +1816,7 @@ namespace Divide
             splashScenePresented = splashPresenting &&
                                    Attorney::KernelGFXDevice::scenePresentationPending( context().kernel() );
             // Present the scene only for the selected handoff frame; otherwise keep the splash.
-            if ( splashScenePresented || (!editorRunning && !splashPresenting) )
+            if ( canRender() && (splashScenePresented || (!editorRunning && !splashPresenting)) )
             {
                 PROFILE_SCOPE("Blit Backbuffer", Profiler::Category::Graphics);
 
@@ -1864,6 +1838,17 @@ namespace Divide
 
                 GFX::EnqueueCommand<GFX::EndRenderPassCommand>( *buffer );
                 flushCommandBuffer( MOV(bufferHandle) );
+            }
+
+            // Include the final blit in the selected frame. A failed bind queues the splash over it,
+            // unless the reveal wait was waived.
+            if ( splashScenePresented )
+            {
+                const bool executed = executeQueuedCommandBuffers( context().mainWindow() );
+                if ( executed && _incompleteFrame )
+                {
+                    splashScenePresented = Attorney::KernelGFXDevice::AcceptIncompleteFrame( context().kernel() );
+                }
             }
 
             Memory::EndFrameRingSlot( to_U8( FrameCount() % Config::MAX_FRAMES_IN_FLIGHT ) );
@@ -1888,12 +1873,6 @@ namespace Divide
         _resourceBindingMetrics.endFrame();
         _drawBatchingMetrics.endFrame();
         GFX::CommandMemory::EndFrame();
-        if ( RenderSmokeTest::PerfModeRequested() )
-        {
-            const auto stats = GFX::CommandMemory::GetStats();
-            Console::printfn( "[CommandMemory] heapAllocs={} liveBytes={} retainedBytes={}",
-                              stats._heapAllocations, stats._liveBytes, stats._retainedBytes );
-        }
         frameDrawCalls( 0u );
 
         if ( _gfxBuffers._needsResizeCam )
@@ -2092,44 +2071,27 @@ namespace Divide
         }
     }
 
-    void GFX::RecordBlurDrawCommands( CommandBuffer& buffer,
-                                     PushConstantsStruct pushData,
-                                     const bool gaussian,
-                                     const U8 layerCount )
+    void GFX::RecordBlurDrawCommands( CommandBuffer& buffer, const PushConstantsStruct& pushData )
     {
-        const U8 loopCount = gaussian ? 1u : layerCount;
-        for ( U8 loop = 0u; loop < loopCount; ++loop )
-        {
-            pushData.data[0]._vec[0].x = gaussian ? 0.f : to_F32( loop );
-            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_fastData = pushData;
-            GFX::EnqueueCommand<GFX::DrawCommand>( buffer )->_drawCommands.emplace_back();
-        }
+        GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( buffer )->_fastData = pushData;
+        GFX::EnqueueCommand<GFX::DrawCommand>( buffer )->_drawCommands.emplace_back();
     }
 
     void GFXDevice::blurTarget( RenderTargetHandle& blurSource,
                                 RenderTargetHandle& blurBuffer,
                                 const RenderTargetHandle& blurTarget,
-                                const RTAttachmentType att,
-                                const RTColourAttachmentSlot slot,
                                 const I32 kernelSize,
                                 const bool gaussian,
-                                const U8 layerCount,
                                 GFX::CommandBuffer& bufferInOut )
     {
-        const auto& inputAttachment = blurSource._rt->getAttachment( att, slot );
-        const auto& bufferAttachment = blurBuffer._rt->getAttachment( att, slot );
+        const auto& inputAttachment = blurSource._rt->getAttachment( RTAttachmentType::COLOUR );
+        const auto& bufferAttachment = blurBuffer._rt->getAttachment( RTAttachmentType::COLOUR );
 
         PushConstantsStruct pushData{};
-        pushData.data[0]._vec[0].w = to_F32( kernelSize );
-        pushData.data[0]._vec[1].y = to_F32( layerCount );
-        pushData.data[0]._vec[1].z = 0.f;
-        pushData.data[0]._vec[1].w = 0.f;
-
+        pushData.data[0]._vec[0].w = to_F32( std::clamp( kernelSize, 0, Config::Blur::MAX_KERNEL_SIZE ) );
+        pushData.data[0]._vec[1].z = gaussian ? 1.f : 0.f;
         {// Blur horizontally
-            pushData.data[0]._vec[0].x = 0.f;
             pushData.data[0]._vec[1].x = 0.f;
-            pushData.data[0]._vec[0].yz = float2( blurBuffer._rt->getResolution() );
-            pushData.data[0]._vec[2].xy.set( 1.f / blurBuffer._rt->getResolution().width, 1.f / blurBuffer._rt->getResolution().height );
 
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurBuffer._targetID;
@@ -2137,22 +2099,18 @@ namespace Divide
             renderPassCmd->_clearDescriptor[to_base(RTColourAttachmentSlot::SLOT_0)] = DEFAULT_CLEAR_ENTRY;
             renderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
 
-            GFX::EnqueueCommand( bufferInOut, gaussian ? (layerCount > 1 ? _blurGaussianPipelineLayeredCmd : _blurGaussianPipelineSingleCmd)
-                                 : (layerCount > 1 ? _blurBoxPipelineLayeredCmd : _blurBoxPipelineSingleCmd) );
+            GFX::EnqueueCommand( bufferInOut, _blurPipelineCmd );
 
             auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, inputAttachment->texture(), inputAttachment->_descriptor._sampler );
 
-            GFX::RecordBlurDrawCommands( bufferInOut, pushData, gaussian, layerCount );
+            GFX::RecordBlurDrawCommands( bufferInOut, pushData );
 
             GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
         }
         {// Blur vertically
-            pushData.data[0]._vec[0].x = 0.f;
             pushData.data[0]._vec[1].x = 1.f;
-            pushData.data[0]._vec[0].yz = float2( blurTarget._rt->getResolution() );
-            pushData.data[0]._vec[2].xy.set( 1.0f / blurTarget._rt->getResolution().width, 1.0f / blurTarget._rt->getResolution().height );
 
             GFX::BeginRenderPassCommand* renderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             renderPassCmd->_target = blurTarget._targetID;
@@ -2165,7 +2123,7 @@ namespace Divide
             DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
             Set( binding._data, bufferAttachment->texture(), bufferAttachment->_descriptor._sampler );
 
-            GFX::RecordBlurDrawCommands( bufferInOut, pushData, gaussian, layerCount );
+            GFX::RecordBlurDrawCommands( bufferInOut, pushData );
 
             GFX::EnqueueCommand( bufferInOut, GFX::EndRenderPassCommand{} );
         }
@@ -2492,6 +2450,9 @@ namespace Divide
             viewDirty = true;
         }
 
+        // Set for every camera, not only a changed view: the Vulkan backend resets it at the end of each frame
+        _api->setFrontFaceFlipped( Camera::IsMirroredView( cameraSnapshot._viewMatrix ) );
+
         if ( projectionDirty || viewDirty )
         {
             mat4<F32>::Multiply(data.dvd_ProjectionMatrix, data.dvd_ViewMatrix, data.dvd_ViewProjectionMatrix);
@@ -2551,7 +2512,6 @@ namespace Divide
         {
             mat4<F32>::Multiply( frameData._previousProjectionMatrix, frameData._previousViewMatrix, frameData._previousViewProjectionMatrix );
         }
-        prevViewProjectionMatrix( frameData._previousViewProjectionMatrix );
     }
 
     bool GFXDevice::setViewport( const Rect<I32>& viewport )
@@ -2753,6 +2713,12 @@ namespace Divide
 
             switch ( cmd->type() )
             {
+                case GFX::CommandType::BEGIN_RENDER_PASS:
+                    _passBindFailure = cmd->As<GFX::BeginRenderPassCommand>()->_descriptor._bindFailure;
+                    break;
+                case GFX::CommandType::END_RENDER_PASS:
+                    _passBindFailure = nullptr;
+                    break;
                 case GFX::CommandType::READ_BUFFER_DATA:
                 {
                     PROFILE_SCOPE( "READ_BUFFER_DATA", Profiler::Category::Graphics );
@@ -2859,6 +2825,12 @@ namespace Divide
 
                     renderFromCamera( _cameraSnapshots.top() );
                     _cameraSnapshots.pop();
+                } break;
+                case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
+                {
+                    PROFILE_SCOPE( "SET_PREVIOUS_VIEW_PROJECTION", Profiler::Category::Graphics );
+
+                    prevViewProjectionMatrix( cmd->As<GFX::SetPreviousViewProjectionCommand>()->_viewProjectionMatrix );
                 } break;
                 case GFX::CommandType::SET_CLIP_PLANES:
                 {
@@ -3186,11 +3158,11 @@ namespace Divide
 #pragma endregion
 
 #pragma region Drawing functions
-    void GFXDevice::drawTextureInViewport( const ImageView& texture, const SamplerDescriptor sampler, const Rect<I32>& viewport, const bool convertToSrgb, const bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut )
+    void GFXDevice::drawTextureInViewport( const ImageView& texture, const SamplerDescriptor sampler, const Rect<I32>& viewport, const bool convertToSrgb, const bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut )
     {
         GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Draw Texture In Viewport";
         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = Camera::GetUtilityCamera( Camera::UtilityCamera::_2D )->snapshot();
-        GFX::EnqueueCommand( bufferInOut, drawToDepthOnly ? _drawFSDepthPipelineCmd : drawBlend ? _drawFSTexturePipelineBlendCmd : _drawFSTexturePipelineCmd );
+        GFX::EnqueueCommand( bufferInOut, drawToDepthOnly ? _drawFSDepthPipelineCmd : isUserInterface ? _drawFSTexturePipelineBlendCmd : _drawFSTexturePipelineCmd );
 
         auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
         DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
@@ -3200,7 +3172,9 @@ namespace Divide
 
         if ( !drawToDepthOnly )
         {
-            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0].x = convertToSrgb ? 1.f : 0.f;
+            auto& settings = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut)->_fastData.data[0]._vec[0];
+            settings.x = convertToSrgb ? 1.f : 0.f;
+            settings.y = isUserInterface ? 1.f : 0.f;
         }
 
         GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
@@ -3245,14 +3219,11 @@ namespace Divide
             };
 
             DebugView_ptr HiZ = std::make_shared<DebugView>();
-            HiZ->_shader = _renderTargetDraw;
+            HiZ->_shader = _previewDepthMapShader;
             HiZ->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::UTILS.HI_Z )->getAttachment( RTAttachmentType::COLOUR ) );
             HiZ->_name = "Hierarchical-Z";
             HiZ->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.f );
-            HiZ->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-            HiZ->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
-            HiZ->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+            HiZ->_shaderData.set( _ID( "_zPlanes" ), PushConstantType::VEC2, float2( Camera::s_minNearZ, _context.config().runtime.cameraViewDistance ) );
             HiZ->_cycleMips = true;
 
             DebugView_ptr DepthPreview = std::make_shared<DebugView>();
@@ -3343,18 +3314,6 @@ namespace Divide
             lumaSampler._mipSampling = TextureMipSampling::NONE;
             lumaSampler._anisotropyLevel = 0u;
 
-            DebugView_ptr Luminance = std::make_shared<DebugView>();
-            Luminance->_shader = _renderTargetDraw;
-            Luminance->_texture = getRenderer().postFX().getFilterBatch().luminanceTex();
-            Luminance->_sampler = lumaSampler;
-            Luminance->_name = "Luminance";
-            Luminance->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
-            Luminance->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
-            Luminance->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
-            Luminance->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
-            Luminance->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
-            Luminance->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
-
             const RenderTargetHandle& edgeRTHandle = getRenderer().postFX().getFilterBatch().edgesRT();
 
             DebugView_ptr Edges = std::make_shared<DebugView>();
@@ -3377,7 +3336,22 @@ namespace Divide
             addDebugView( BloomPreview );
             addDebugView( AlphaAccumulationHigh );
             addDebugView( AlphaRevealageHigh );
-            addDebugView( Luminance );
+            for ( PlayerIndex player = 0u; player < Config::MAX_LOCAL_PLAYER_COUNT; ++player )
+            {
+                DebugView_ptr Luminance = std::make_shared<DebugView>();
+                Luminance->_shader = _renderTargetDraw;
+                Luminance->_texture = getRenderer().postFX().getFilterBatch().luminanceTex( player );
+                Luminance->_sampler = lumaSampler;
+                Luminance->_name = Util::StringFormat( "Luminance (player {})", player + 1u );
+                Luminance->_availability = [this, player]() { return getRenderer().postFX().getFilterBatch().viewActive( player ); };
+                Luminance->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
+                Luminance->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
+                Luminance->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 0u );
+                Luminance->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
+                Luminance->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
+                Luminance->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+                addDebugView( Luminance );
+            }
             addDebugView( Edges );
         }
     }
@@ -3396,7 +3370,7 @@ namespace Divide
         I32 viewCount = to_I32( views.size() );
         for ( const auto& view : views )
         {
-            if ( !view->_enabled )
+            if ( !view->_enabled || !view->available() )
             {
                 --viewCount;
             }
@@ -3431,7 +3405,7 @@ namespace Divide
         const I32 mipTimer = to_I32( std::ceil( Time::App::ElapsedMilliseconds() / 750.0f ) );
         for ( U16 i = 0; i < to_U16( views.size() ); ++i )
         {
-            if ( !views[i]->_enabled )
+            if ( !views[i]->_enabled || !views[i]->available() )
             {
                 continue;
             }
@@ -3580,7 +3554,10 @@ namespace Divide
         namesOut.clear();
         for ( const auto& view : _active )
         {
-            namesOut.emplace_back( view->_name, view->_groupID, view->_sortIndex, view->_enabled.load( std::memory_order_relaxed ) );
+            if ( view->available() )
+            {
+                namesOut.emplace_back( view->_name, view->_groupID, view->_sortIndex, view->_enabled.load( std::memory_order_relaxed ) );
+            }
         }
     }
 

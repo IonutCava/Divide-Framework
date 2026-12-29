@@ -10,8 +10,19 @@ UndoManager::UndoManager(const U32 maxSize)
 {
 }
 
+bool UndoManager::CanApplyLast( const UndoStack& stack )
+{
+    if ( stack.empty() )
+    {
+        return false;
+    }
+
+    const std::shared_ptr<IUndoEntry>& entry = stack.back();
+    return entry == nullptr || !entry->_canApply || entry->_canApply();
+}
+
 bool UndoManager::Undo() {
-    if (!_undoStack.empty()) {
+    if (CanApplyLast(_undoStack)) {
         auto entry = _undoStack.back();
         const bool ret = apply(entry);
         _undoStack.pop_back();
@@ -26,7 +37,7 @@ bool UndoManager::Undo() {
 }
 
 bool UndoManager::Redo() {
-    if (!_redoStack.empty()) {
+    if (CanApplyLast(_redoStack)) {
         auto entry = _redoStack.back();
         const bool ret = apply(entry);
         _redoStack.pop_back();
@@ -57,6 +68,7 @@ bool UndoManager::apply(const std::shared_ptr<IUndoEntry>& entry) {
     if (entry != nullptr) {
         entry->apply();
         _lastActionName = entry->_name;
+        _lastActionEditsScene = entry->_editsScene;
         return true;
     }
     return false;

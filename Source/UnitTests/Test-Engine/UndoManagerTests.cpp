@@ -129,6 +129,159 @@ namespace Divide
         CHECK( material.getOrCreateRenderStateBlock( selected )._fillMode == FillMode::SOLID );
     }
 
+    TEST_CASE( "An undo entry that can't be applied keeps its place in the history", "[editor][undo]" )
+    {
+        I32  value    = 2;
+        bool writable = false;
+
+        UndoEntry<I32> entry;
+        entry._oldVal     = 1;
+        entry._newVal     = 2;
+        entry._dataSetter = [&value]( const I32& newValue ) { value = newValue; };
+        entry._canApply   = [&writable]() { return writable; };
+
+        UndoManager history( 2u );
+        history.registerUndoEntry( entry );
+        CHECK_FALSE( history.Undo() );
+        CHECK( value == 2 );
+        writable = true;
+        REQUIRE( history.Undo() );
+        CHECK( value == 1 );
+
+        writable = false;
+        CHECK_FALSE( history.Redo() );
+        CHECK( value == 1 );
+        writable = true;
+        REQUIRE( history.Redo() );
+        CHECK( value == 2 );
+    }
+
+    TEST_CASE( "Undo and redo of a render state also restore whether it was set by hand", "[editor][undo][materials]" )
+    {
+        const RenderStagePass pass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS };
+        Material material{ ResourceDescriptor<Material>{ "render-state-undo" } };
+        UndoManager history( 2u );
+        const auto edit = [&material, &history, pass]( const CullMode mode )
+        {
+            RenderStateBlock state = material.getOrCreateRenderStateBlock( pass );
+            UndoEntry<I32> entry;
+            entry._oldVal     = to_I32( state._cullMode );
+            entry._newVal     = to_I32( mode );
+            entry._dataSetter = RenderStateUndoSetter( &material, pass, &RenderStateBlock::_cullMode );
+            state._cullMode   = mode;
+            material.setRenderStateBlock( state, pass._stage, pass._passType, pass._variant );
+            history.registerUndoEntry( entry );
+        };
+        const auto cullMode = [&material, pass]( const bool doubleSided )
+        {
+            material.properties().doubleSided( doubleSided );
+            material.clearRenderStates();
+            return material.getOrCreateRenderStateBlock( pass )._cullMode;
+        };
+
+        // Making the material double-sided changes the computed value from BACK to NONE. Undo does not know about it.
+        REQUIRE( cullMode( false ) == CullMode::BACK );
+        edit( CullMode::NONE );
+
+        SECTION( "An earlier edit stays" )
+        {
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            edit( CullMode::FRONT );
+            REQUIRE( history.Undo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+        }
+        SECTION( "An earlier edit comes back when a later one had removed it" )
+        {
+            edit( CullMode::BACK );
+            REQUIRE( material.editedRenderStateFields( pass ) == 0u );
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Undo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+            REQUIRE( history.Redo() );
+            CHECK( material.editedRenderStateFields( pass ) == 0u );
+        }
+        SECTION( "Without an earlier edit nothing stays" )
+        {
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Undo() );
+            CHECK( material.editedRenderStateFields( pass ) == 0u );
+            CHECK( cullMode( true ) == CullMode::NONE );
+            CHECK( cullMode( false ) == CullMode::BACK );
+        }
+        SECTION( "Redo brings the edit back" )
+        {
+            REQUIRE( history.Undo() );
+            REQUIRE( cullMode( true ) == CullMode::NONE );
+            REQUIRE( history.Redo() );
+            CHECK( cullMode( false ) == CullMode::NONE );
+        }
+    }
+
+    TEST_CASE( "Undo of a render state that a depth-first cutout hides restores the saved value", "[editor][undo][materials]" )
+    {
+        const RenderStagePass depthPass{ RenderStage::DISPLAY, RenderPassType::PRE_PASS };
+        const auto zBiasAfterReload = [depthPass]( const Material& material )
+        {
+            XML::Document tree;
+            const XML::Node savedMaterial = tree.root().appendChild( "Material" );
+            material.saveToXML( savedMaterial );
+            Material loaded{ ResourceDescriptor<Material>{ "hidden-render-state-load" } };
+            loaded.loadFromXML( savedMaterial );
+            loaded.properties().alphaTested( false );
+            const U32 updateResult = loaded.update( 0u );
+            DIVIDE_UNUSED( updateResult );
+            loaded.clearRenderStates();
+            return loaded.getOrCreateRenderStateBlock( depthPass )._zBias;
+        };
+
+        Material material{ ResourceDescriptor<Material>{ "hidden-render-state-undo" } };
+        material.properties().alphaTested( true );
+        material.properties().baseColour( FColour4( 1.f, 1.f, 1.f, 0.5f ) );
+        const U32 updateResult = material.update( 0u );
+        DIVIDE_UNUSED( updateResult );
+        REQUIRE( material.hasAlphaTestedDepthPass( depthPass._stage ) );
+
+        UndoManager history( 2u );
+        const auto edit = [&material, &history, depthPass]( const F32 newValue )
+        {
+            RenderStateBlock state = material.getOrCreateRenderStateBlock( depthPass );
+            const F32 oldValue     = state._zBias;
+            UndoEntry<F32> entry;
+            entry._oldVal     = oldValue;
+            entry._newVal     = newValue;
+            entry._dataSetter = RenderStateUndoSetter( &material, depthPass, &RenderStateBlock::_zBias );
+            state._zBias = newValue;
+            material.setRenderStateBlock( state, depthPass._stage, depthPass._passType, depthPass._variant );
+            REQUIRE( COMPARE( material.getOrCreateRenderStateBlock( depthPass )._zBias, 0.f ) );
+
+            history.registerUndoEntry( entry );
+        };
+
+        edit( 1.f );
+        CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+
+        SECTION( "Without an earlier edit nothing stays" )
+        {
+            REQUIRE( history.Undo() );
+            CHECK( material.editedRenderStateFields( depthPass ) == 0u );
+            CHECK( COMPARE( zBiasAfterReload( material ), 0.f ) );
+            REQUIRE( history.Redo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+        }
+        SECTION( "An earlier hidden edit comes back" )
+        {
+            edit( 2.f );
+            CHECK( COMPARE( zBiasAfterReload( material ), 2.f ) );
+            REQUIRE( history.Undo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 1.f ) );
+            REQUIRE( history.Undo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 0.f ) );
+            REQUIRE( history.Redo() );
+            REQUIRE( history.Redo() );
+            CHECK( COMPARE( zBiasAfterReload( material ), 2.f ) );
+        }
+    }
+
     TEST_CASE("Undo and redo retain capacity and discard superseded history", "[editor][undo]")
     {
         UndoManager history(2u);
@@ -322,11 +475,8 @@ namespace Divide
 
         const FColour3 tint{ 1.f, 2.f, 4.f };
         CHECK( COMPARE( WithEmissiveStrength( tint, 8.f ), FColour3( 2.f, 4.f, 8.f ) ) );
-        // A zero strength keeps a faint copy of the tint so a later strength can restore its hue.
-        const FColour3 floor = WithEmissiveStrength( tint, 0.f );
-        CHECK( floor.r > 0.f );
-        CHECK( floor.g == Catch::Approx( 2.f * floor.r ) );
-        CHECK( floor.b == Catch::Approx( 4.f * floor.r ) );
+        const FColour3 black = WithEmissiveStrength( tint, 0.f );
+        CHECK( std::max( { black.r, black.g, black.b } ) == 0.f );
         CHECK( COMPARE( WithEmissiveStrength( FColour3{}, -1.f ), FColour3{} ) );
         CHECK_FALSE( COMPARE( WithEmissiveStrength( FColour3{}, 0.1f ), FColour3{} ) );
     }

@@ -6,13 +6,16 @@
 #include "Physics/Jolt/Headers/Jolt.h"
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
+#include "ECS/Components/Headers/CharacterControllerComponent.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
 #include "Core/Math/Headers/Ray.h"
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
+#include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
@@ -613,6 +616,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Quad colliders stay on the rendered surface at any scale", "[physics]" )
+    {
+        constexpr F32 minHalfExtent = 0.01f;
+        constexpr F32 margin = Quad3D::BOUNDS_DEPTH_MARGIN;
+        const float3 groundScale{ 400.f, 400.f, 400.f };
+
+        SECTION( "A flat quad's collider is the thin clamp around its plane" )
+        {
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.f }, float3{ 0.5f, 0.5f, margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const float3 half = ScaledBoxHalfExtents( collider.getHalfExtent(), groundScale, minHalfExtent );
+            const F32 top = collider.getCenter().z * groundScale.z + half.z;
+            CHECK( top == Catch::Approx( minHalfExtent ) );
+            CHECK( half.x == Catch::Approx( 200.f ) );
+        }
+
+        SECTION( "A quad with depth between its corners keeps that depth" )
+        {
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, -0.25f }, float3{ 0.5f, 0.5f, 0.25f + margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            CHECK( collider._min.z == Catch::Approx( -0.25f ) );
+            CHECK( collider._max.z == Catch::Approx( 0.25f ) );
+        }
+
+        SECTION( "A small local offset counts once the node's scale makes it visible" )
+        {
+            // A flat quad at local z = 0.0005 under a 400x scale renders at z = 0.2
+            const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.0005f }, float3{ 0.5f, 0.5f, 0.0005f + margin } };
+            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            float3 offset;
+            REQUIRE( ScaledShapeOffset( collider.getCenter(), groundScale, 0.001f, offset ) );
+            CHECK( offset.z == Catch::Approx( 0.2f ).margin( 1e-4f ) );
+            CHECK_FALSE( ScaledShapeOffset( collider.getCenter(), float3{ 1.f, 1.f, 1.f }, 0.001f, offset ) );
+        }
+
+        SECTION( "Mirrored scale mirrors the offset" )
+        {
+            float3 offset;
+            REQUIRE( ScaledShapeOffset( float3{ 0.f, 0.f, 0.5f }, float3{ 1.f, 1.f, -2.f }, 0.001f, offset ) );
+            CHECK( offset.z == Catch::Approx( -1.f ) );
+        }
+    }
+
     TEST_CASE( "Pose position tolerance grows with distance from the origin", "[physics]" )
     {
         const F32 nearTolerance = PositionTolerance( float3{ 0.f, 0.f, 0.f } );
@@ -810,6 +856,30 @@ namespace Divide
             CHECK( counts._contactCap == 300u );
             CHECK( context.config().physics.maxBodies == 1u );
             CHECK( context.config().physics.maxBodyPairs == Config::Physics::MAX_CAPACITY );
+        }
+
+        SECTION( "a raised contact limit can be stepped" )
+        {
+            // Every step reserves scratch memory for the whole contact limit, however few contacts there are
+            context.config().physics.maxContactConstraints = 32768u;
+
+            PhysicsJolt jolt{ context };
+            const ErrorCode initResult = jolt.initPhysicsAPI( 1.f );
+            SCOPE_EXIT
+            {
+                if ( initResult == ErrorCode::NO_ERR )
+                {
+                    CHECK( jolt.closePhysicsAPI() );
+                }
+            };
+            REQUIRE( initResult == ErrorCode::NO_ERR );
+            CHECK( jolt.bodyCounts()._contactCap == 32768u );
+            // The contacts alone take 15 MiB. Check the size here because the heap fallback would hide a smaller block.
+            CHECK( jolt.bodyCounts()._tempAllocatorMiB > 15u );
+
+            PhysicsJoltRayTestAccess::WaterProbeSetup setup{};
+            setup._ticks = 2u;
+            CHECK( PhysicsJoltRayTestAccess::probeWaterVolume( jolt, setup )._valid );
         }
     }
     namespace
@@ -1481,6 +1551,610 @@ namespace Divide
         }
     }
 
+    namespace
+    {
+        using CharacterRig = PhysicsJoltRayTestAccess::CharacterRig;
+        using CharacterRigSetup = PhysicsJoltRayTestAccess::CharacterRigSetup;
+
+        constexpr U64 CHARACTER_TICK_US = 16'666u;
+        constexpr F32 CHARACTER_STAND_HEIGHT = 1.8f;
+        constexpr F32 CHARACTER_CROUCH_HEIGHT = 1.1f;
+
+        /// Flat ground, a walkable ramp ahead, a steep one behind it, a step and a wall to the right and a low ceiling to the left
+        vector<CharacterBox> CharacterCourse()
+        {
+            CharacterBox steep = CharacterRamp(60.f);
+            steep._center.x -= 14.f;
+            return
+            {
+                CharacterGround(),
+                CharacterRamp(30.f),
+                steep,
+                CharacterBox{ ._center = { 9.f, -0.7f, -6.f }, ._halfExtents = { 3.f, 1.f, 5.f } },
+                CharacterBox{ ._center = { 14.f, 1.5f, -6.f }, ._halfExtents = { 0.5f, 1.5f, 5.f } },
+                CharacterBox{ ._center = { -8.f, 1.9f, -6.f }, ._halfExtents = { 3.f, 0.5f, 3.f } }
+            };
+        }
+
+        struct CharacterCommand
+        {
+            float3 _walk{};
+            bool _jump = false;
+            bool _crouch = false;
+        };
+
+        /// A 600-tick tour of the course: up and off the ramp, over the step into the wall, under the ceiling, onto the steep ramp
+        CharacterCommand CourseCommand(const U32 tick)
+        {
+            CharacterCommand command{};
+            command._jump = tick % 97u == 40u;
+            command._crouch = tick >= 260u && tick < 400u;
+            if (tick < 90u)       { command._walk = { 0.5f, 0.f, 6.f }; }
+            else if (tick < 180u) { command._walk = { 1.f, 0.f, -9.f }; }
+            else if (tick < 250u) { command._walk = { 9.f, 0.f, 0.f }; }
+            else if (tick < 400u) { command._walk = { -9.f, 0.f, 0.f }; }
+            else                  { command._walk = { -2.f, 0.f, 7.f }; }
+            return command;
+        }
+
+        /// What a game does before a step: ask for a height, a horizontal velocity and maybe a jump
+        void ApplyCommand(CharacterControllerComponent& controller, const CharacterCommand& command)
+        {
+            PhysicsCharacterSettings settings = controller.settings();
+            settings._height = command._crouch ? CHARACTER_CROUCH_HEIGHT : CHARACTER_STAND_HEIGHT;
+            controller.settings(settings);
+
+            float3 velocity = controller.velocity();
+            velocity.x = command._walk.x;
+            velocity.z = command._walk.z;
+            if (command._jump && controller.isOnGround())
+            {
+                velocity.y = 5.f;
+            }
+            controller.velocity(velocity);
+        }
+
+        /// Bit-exact outcome of one tick
+        struct CharacterTick
+        {
+            std::array<U32, 12> _bits{};
+            bool operator==(const CharacterTick& other) const = default;
+        };
+
+        CharacterTick ObserveTick(CharacterRig& rig)
+        {
+            const CharacterControllerComponent& controller = rig.controller();
+            // Not the node's position: write-back skips changes too small to matter
+            PhysicsCharacterState state{};
+            REQUIRE(controller.saveState(state));
+            const float3& position = state._position;
+            const auto bits = [](const F32 value) { return std::bit_cast<U32>(value); };
+            return CharacterTick{ ._bits =
+            {
+                bits(position.x), bits(position.y), bits(position.z),
+                bits(controller.velocity().x), bits(controller.velocity().y), bits(controller.velocity().z),
+                bits(controller.groundNormal().x), bits(controller.groundNormal().y), bits(controller.groundNormal().z),
+                bits(controller.appliedSettings()._height),
+                to_U32(controller.groundState()),
+                controller.shapeChangeRejected() ? 1u : 0u
+            } };
+        }
+
+        void StepCourse(CharacterRig& rig, const U32 tick)
+        {
+            ApplyCommand(rig.controller(), CourseCommand(tick));
+            REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+        }
+    }
+
+    TEST_CASE( "A character stepped on demand moves as the physics step would move it", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            constexpr U32 TICKS = 600u;
+            const auto run = [&](const CharacterStepMode mode)
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{ ._stepMode = mode } });
+                vector<CharacterTick> trace;
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    ApplyCommand(rig.controller(), CourseCommand(tick));
+                    CHECK(rig.controller().step(CHARACTER_TICK_US) == (mode == CharacterStepMode::ON_DEMAND));
+                    const CharacterTick stepped = ObserveTick(rig);
+                    rig.frameStart();
+                    rig.physicsTick(CHARACTER_TICK_US);
+                    trace.push_back(ObserveTick(rig));
+                    if (mode == CharacterStepMode::ON_DEMAND)
+                    {
+                        // Neither the frame nor the physics step moves it again
+                        REQUIRE(trace.back() == stepped);
+                    }
+                }
+                return trace;
+            };
+
+            const vector<CharacterTick> automatic = run(CharacterStepMode::PHYSICS_STEP);
+            const vector<CharacterTick> onDemand = run(CharacterStepMode::ON_DEMAND);
+            U32 firstDifference = 0u;
+            while (firstDifference < TICKS && automatic[firstDifference] == onDemand[firstDifference])
+            {
+                ++firstDifference;
+            }
+            CHECK(firstDifference == TICKS);
+
+            // The tour has to visit what makes stepping stateful
+            std::array<U32, to_base(CharacterGroundState::COUNT)> visits{};
+            U32 blocked = 0u;
+            for (const CharacterTick& tick : onDemand)
+            {
+                ++visits[tick._bits[10]];
+                blocked += tick._bits[11];
+            }
+            CHECK(visits[to_base(CharacterGroundState::ON_GROUND)] > 0u);
+            CHECK(visits[to_base(CharacterGroundState::ON_STEEP_GROUND)] > 0u);
+            CHECK(visits[to_base(CharacterGroundState::IN_AIR)] > 0u);
+            CHECK(blocked > 0u);
+        });
+    }
+
+    TEST_CASE( "Restoring a saved character replays the same ticks", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            constexpr U32 TICKS = 600u;
+            constexpr U32 REPLAYED_TICKS = 20u;
+
+            SECTION("A state saved in this process continues bit for bit")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                vector<PhysicsCharacterState> states(TICKS);
+                vector<CharacterTick> trace;
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    REQUIRE(rig.controller().saveState(states[tick]));
+                    REQUIRE(states[tick].isExact());
+                    StepCourse(rig, tick);
+                    trace.push_back(ObserveTick(rig));
+                }
+
+                U32 differences = 0u;
+                for (U32 start = 0u; start + REPLAYED_TICKS <= TICKS; ++start)
+                {
+                    REQUIRE(rig.controller().restoreState(states[start]));
+                    for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
+                    {
+                        StepCourse(rig, tick);
+                        differences += ObserveTick(rig) == trace[tick] ? 0u : 1u;
+                    }
+                }
+                CHECK(differences == 0u);
+            }
+            SECTION("A state without contacts is exact on walkable ground and in the air, and close against steep ground")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                vector<PhysicsCharacterState> states(TICKS);
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    REQUIRE(rig.controller().saveState(states[tick]));
+                    StepCourse(rig, tick);
+                }
+
+                F32 largestError = 0.f;
+                U32 inexactAwayFromSteepGround = 0u;
+                for (U32 start = 0u; start + REPLAYED_TICKS < TICKS; ++start)
+                {
+                    PhysicsCharacterState received = states[start];
+                    received.makePortable();
+                    CHECK_FALSE(received.isExact());
+                    REQUIRE(rig.controller().restoreState(received));
+                    for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
+                    {
+                        StepCourse(rig, tick);
+                    }
+                    const F32 error = (rig.nodePosition() - states[start + REPLAYED_TICKS]._position).length();
+                    largestError = std::max(largestError, error);
+                    const bool usesContacts = received._groundState == CharacterGroundState::ON_STEEP_GROUND || received._groundState == CharacterGroundState::NOT_SUPPORTED;
+                    inexactAwayFromSteepGround += error > 0.f && !usesContacts ? 1u : 0u;
+                }
+                CHECK(inexactAwayFromSteepGround == 0u);
+                CHECK(largestError < 0.1f);
+            }
+            SECTION("Contacts that cannot be trusted are searched for again")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                vector<PhysicsCharacterState> states(TICKS);
+                for (U32 tick = 0u; tick < TICKS; ++tick)
+                {
+                    REQUIRE(rig.controller().saveState(states[tick]));
+                    StepCourse(rig, tick);
+                }
+
+                const auto replay = [&](const PhysicsCharacterState& state, const U32 start)
+                {
+                    REQUIRE(rig.controller().restoreState(state));
+                    vector<CharacterTick> trace;
+                    for (U32 tick = start; tick < start + REPLAYED_TICKS; ++tick)
+                    {
+                        StepCourse(rig, tick);
+                        trace.push_back(ObserveTick(rig));
+                    }
+                    return trace;
+                };
+
+                // A start where the contacts matter, so that using them and searching for them again can be told apart
+                U32 start = 0u;
+                vector<CharacterTick> exact;
+                vector<CharacterTick> rebuilt;
+                for (; start + REPLAYED_TICKS <= TICKS; ++start)
+                {
+                    PhysicsCharacterState portable = states[start];
+                    portable.makePortable();
+                    exact   = replay(states[start], start);
+                    rebuilt = replay(portable, start);
+                    if (exact != rebuilt)
+                    {
+                        break;
+                    }
+                }
+                REQUIRE(exact != rebuilt);
+
+                // Neither good contacts nor none at all count as rejected
+                CHECK(rig.contactRejects() == 0u);
+
+                const PhysicsCharacterState& good = states[start];
+                const auto isRejected = [&](const auto& damage)
+                {
+                    PhysicsCharacterState state = good;
+                    damage(state._contacts);
+                    const U32 rejects = rig.contactRejects();
+                    return replay(state, start) == rebuilt && rig.contactRejects() == rejects + 1u;
+                };
+
+                const U32 byteCount = good._contacts._byteCount;
+                for (const U32 truncated : { 1u, byteCount / 2u, byteCount - 1u })
+                {
+                    CAPTURE(truncated);
+                    CHECK(isRejected([truncated](PhysicsCharacterContacts& contacts) { contacts._byteCount = truncated; }));
+                }
+                for (const U32 tooMany : { byteCount + 1u, to_U32(good._contacts._bytes.size()) + 1u, std::numeric_limits<U32>::max() })
+                {
+                    CAPTURE(tooMany);
+                    CHECK(isRejected([tooMany](PhysicsCharacterContacts& contacts) { contacts._byteCount = tooMany; }));
+                }
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0xFFu }); }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { contacts._bytes.fill(Byte{ 0u }); }));
+                U32 acceptedFlips = 0u;
+                for (U32 i = 0u; i < byteCount; ++i)
+                {
+                    acceptedFlips += isRejected([i](PhysicsCharacterContacts& contacts) { contacts._bytes[i] ^= Byte{ 0x10u }; }) ? 0u : 1u;
+                }
+                CHECK(acceptedFlips == 0u);
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { ++contacts._layout; }));
+                CHECK(isRejected([](PhysicsCharacterContacts& contacts) { ++contacts._worldID; }));
+
+                // None of it wore off on the character
+                const U32 rejects = rig.contactRejects();
+                CHECK(replay(good, start) == exact);
+                CHECK(rig.contactRejects() == rejects);
+            }
+            SECTION("Saving over a longer state leaves nothing of it behind")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                StepCourse(rig, 0u);
+                PhysicsCharacterState fresh{};
+                REQUIRE(rig.controller().saveState(fresh));
+                REQUIRE(fresh.isExact());
+                REQUIRE(fresh._contacts._byteCount < fresh._contacts._bytes.size());
+                PhysicsCharacterState reused{};
+                reused._contacts._bytes.fill(Byte{ 0xFFu });
+                REQUIRE(rig.controller().saveState(reused));
+                CHECK(reused._contacts._byteCount == fresh._contacts._byteCount);
+                CHECK(reused._contacts._bytes == fresh._contacts._bytes);
+            }
+            SECTION("A state saved on a body that is gone falls to the ground below")
+            {
+                const CharacterBox platform{ ._center = { 0.f, 1.f, 0.f }, ._halfExtents = { 1.f, 1.f, 1.f } };
+                CharacterRig rig(jolt, { CharacterGround(), platform }, { CharacterRigSetup{ ._start = { 0.f, 2.f, 0.f } } });
+                StepCourse(rig, 0u);
+                REQUIRE(rig.controller().isOnGround());
+                PhysicsCharacterState state{};
+                REQUIRE(rig.controller().saveState(state));
+                REQUIRE(state.isExact());
+
+                rig.removeBox(1u);
+                REQUIRE(rig.controller().restoreState(state));
+                rig.controller().velocity(VECTOR3_ZERO);
+                REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                CHECK(rig.controller().groundState() == CharacterGroundState::IN_AIR);
+                for (U32 tick = 0u; tick < 90u; ++tick)
+                {
+                    rig.controller().velocity({ 0.f, rig.controller().velocity().y, 0.f });
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                CHECK(rig.controller().isOnGround());
+                CHECK(rig.nodePosition().y == Catch::Approx(0.f).margin(0.05f));
+            }
+            SECTION("A state with more contacts than fit is saved without them")
+            {
+                vector<CharacterBox> tiles;
+                for (I32 x = -5; x <= 5; ++x)
+                {
+                    for (I32 z = -5; z <= 5; ++z)
+                    {
+                        tiles.push_back(CharacterBox{ ._center = { x * 0.15f, -0.5f, z * 0.15f }, ._halfExtents = { 0.07f, 0.5f, 0.07f } });
+                    }
+                }
+                PhysicsCharacterSettings settings{};
+                settings._shape = CharacterShape::BOX;
+                settings._radius = 0.6f;
+                CharacterRig rig(jolt, tiles, { CharacterRigSetup{ ._settings = settings } });
+                for (U32 tick = 0u; tick < 5u; ++tick)
+                {
+                    rig.controller().velocity(VECTOR3_ZERO);
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                REQUIRE(rig.controller().isOnGround());
+                PhysicsCharacterState state{};
+                const U32 overflows = rig.contactOverflows();
+                REQUIRE(rig.controller().saveState(state));
+                CHECK_FALSE(state.isExact());
+                CHECK(rig.contactOverflows() == overflows + 1u);
+                REQUIRE(rig.controller().restoreState(state));
+                REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                CHECK(rig.controller().isOnGround());
+            }
+            SECTION("The node, the component and the ray target follow the restored state")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                PhysicsCharacterState saved{};
+                REQUIRE(rig.controller().saveState(saved));
+                for (U32 tick = 0u; tick < 60u; ++tick)
+                {
+                    CharacterCommand command = CourseCommand(tick);
+                    command._crouch = true;
+                    ApplyCommand(rig.controller(), command);
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                REQUIRE(rig.nodePosition().z > 3.f);
+                REQUIRE(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+
+                REQUIRE(rig.controller().restoreState(saved));
+                CHECK(rig.nodePosition() == saved._position);
+                CHECK(rig.controller().velocity() == saved._velocity);
+                CHECK(rig.controller().settings() == saved._settings);
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_STAND_HEIGHT);
+
+                Ray ray{};
+                ray._origin = { 0.f, 20.f, 0.f, 1.f };
+                ray._direction = { 0.f, -1.f, 0.f, 0.f };
+                PhysicsRayQueryScratch scratch;
+                vector<SGNRayResult> hits;
+                REQUIRE(jolt.intersect(ray, { 0.f, 19.f }, hits, scratch) == PhysicsQueryStatus::EXECUTED);
+                REQUIRE(hits.size() == 1u);
+                CHECK(hits.front().sgnGUID == rig.nodeGUID());
+            }
+            SECTION("A malformed state is refused")
+            {
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+                PhysicsCharacterState state{};
+                REQUIRE(rig.controller().saveState(state));
+                const CharacterTick before = ObserveTick(rig);
+                PhysicsCharacterState broken = state;
+                broken._position.y = std::numeric_limits<F32>::quiet_NaN();
+                CHECK_FALSE(rig.controller().restoreState(broken));
+                broken = state;
+                broken._groundState = CharacterGroundState::COUNT;
+                CHECK_FALSE(rig.controller().restoreState(broken));
+                CHECK(ObserveTick(rig) == before);
+            }
+        });
+    }
+
+    TEST_CASE( "A height change belongs to a tick at every frame rate", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            constexpr U32 TICKS = 90u;
+            constexpr U32 CROUCH_TICK = 31u;
+            constexpr U32 STAND_TICK = 62u;
+
+            const auto run = [&](const U32 framesPerSecond)
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                vector<CharacterTick> trace;
+                U64 elapsedUS = 0u;
+                for (U32 frame = 1u; trace.size() < TICKS; ++frame)
+                {
+                    rig.frameStart();
+                    for (const U64 frameEndUS = Time::SecondsToMicroseconds<U64>(1u) * frame / framesPerSecond;
+                         elapsedUS + CHARACTER_TICK_US <= frameEndUS && trace.size() < TICKS;
+                         elapsedUS += CHARACTER_TICK_US)
+                    {
+                        const U32 tick = to_U32(trace.size());
+                        ApplyCommand(rig.controller(), { ._walk = { 3.f, 0.f, 0.f }, ._crouch = tick >= CROUCH_TICK && tick < STAND_TICK });
+                        REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                        trace.push_back(ObserveTick(rig));
+                        rig.physicsTick(CHARACTER_TICK_US);
+                    }
+                }
+                return trace;
+            };
+
+            const vector<CharacterTick> reference = run(60u);
+            for (U32 tick = 0u; tick < TICKS; ++tick)
+            {
+                CAPTURE(tick);
+                const F32 expected = tick >= CROUCH_TICK && tick < STAND_TICK ? CHARACTER_CROUCH_HEIGHT : CHARACTER_STAND_HEIGHT;
+                CHECK(std::bit_cast<F32>(reference[tick]._bits[9]) == expected);
+            }
+            CHECK(run(30u) == reference);
+            CHECK(run(144u) == reference);
+
+            SECTION("A frame start leaves the pending height of an on-demand character alone, applySettings does not")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                ApplyCommand(rig.controller(), { ._crouch = true });
+                rig.frameStart();
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_STAND_HEIGHT);
+                CHECK(rig.controller().applySettings());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+            SECTION("applySettings reports a blocked stand-up")
+            {
+                PhysicsCharacterSettings crouched{};
+                crouched._height = CHARACTER_CROUCH_HEIGHT;
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{ ._settings = crouched, ._start = { -8.f, 0.f, -6.f } } });
+                ApplyCommand(rig.controller(), {});
+                CHECK_FALSE(rig.controller().applySettings());
+                CHECK(rig.controller().shapeChangeRejected());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+
+            SECTION("A height that was asked for but not tried yet is not refused after a restore")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                ApplyCommand(rig.controller(), { ._crouch = true });
+
+                PhysicsCharacterState waiting{};
+                REQUIRE(rig.controller().saveState(waiting));
+                REQUIRE(rig.controller().restoreState(waiting));
+                CHECK_FALSE(rig.controller().shapeChangeRejected());
+                CHECK(rig.controller().applySettings());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+            SECTION("Giving up a refused stand-up after a restore clears the refusal")
+            {
+                PhysicsCharacterSettings crouched{};
+                crouched._height = CHARACTER_CROUCH_HEIGHT;
+                CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{ ._settings = crouched, ._start = { -8.f, 0.f, -6.f } } });
+                CharacterControllerComponent& controller = rig.controller();
+                ApplyCommand(controller, {});
+                REQUIRE_FALSE(controller.applySettings());
+
+                PhysicsCharacterState refused{};
+                REQUIRE(controller.saveState(refused));
+                REQUIRE(controller.restoreState(refused));
+                REQUIRE(controller.shapeChangeRejected());
+
+                controller.settings(controller.appliedSettings());
+                CHECK(controller.applySettings());
+                CHECK_FALSE(controller.shapeChangeRejected());
+            }
+        });
+    }
+
+    TEST_CASE( "Characters pass through ignored nodes and characters without a body", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            const auto walkInto = [&](const bool ignore, const bool innerBody)
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{}, CharacterRigSetup{ ._start = { 2.f, 0.f, 0.f }, ._innerBody = innerBody } });
+                if (ignore)
+                {
+                    const std::array<I64, 1> ignored{ rig.nodeGUID(1u) };
+                    REQUIRE(rig.controller().ignoredNodes(ignored));
+                }
+                for (U32 tick = 0u; tick < 60u; ++tick)
+                {
+                    rig.controller().velocity({ 4.f, 0.f, 0.f });
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                return rig.nodePosition().x;
+            };
+
+            CHECK(walkInto(false, true) < 1.6f);
+            CHECK(walkInto(true, true) == Catch::Approx(4.f).margin(0.05f));
+            CHECK(walkInto(false, false) == Catch::Approx(4.f).margin(0.05f));
+
+            SECTION("A character without an inner body adds no body and still stands")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{ ._start = { 0.f, 0.2f, 0.f }, ._innerBody = false } });
+                CHECK(rig.bodyCount() == 1u);
+                for (U32 tick = 0u; tick < 30u; ++tick)
+                {
+                    ApplyCommand(rig.controller(), { ._crouch = tick > 10u });
+                    REQUIRE(rig.controller().step(CHARACTER_TICK_US));
+                }
+                CHECK(rig.controller().isOnGround());
+                CHECK(rig.controller().appliedSettings()._height == CHARACTER_CROUCH_HEIGHT);
+            }
+            SECTION("A list that is too long is refused and the old one kept")
+            {
+                CharacterRig rig(jolt, { CharacterGround() }, { CharacterRigSetup{} });
+                const std::array<I64, 1> one{ 7 };
+                REQUIRE(rig.controller().ignoredNodes(one));
+                const std::array<I64, Config::Physics::MAX_CHARACTER_IGNORED_NODES + 1u> tooMany{};
+                CHECK_FALSE(rig.controller().ignoredNodes(tooMany));
+                REQUIRE(rig.controller().ignoredNodes().size() == 1u);
+                CHECK(rig.controller().ignoredNodes().front() == 7);
+                CHECK(rig.controller().ignoredNodes(std::span<const I64>{}));
+                CHECK(rig.controller().ignoredNodes().empty());
+            }
+        });
+    }
+
+    TEST_CASE( "Stepping, crouching, saving and restoring a character does not allocate", "[physics][jolt][character]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
+        {
+            CharacterRig rig(jolt, CharacterCourse(), { CharacterRigSetup{} });
+            CharacterControllerComponent& controller = rig.controller();
+            PhysicsCharacterState start{};
+            PhysicsCharacterState state{};
+            REQUIRE(controller.saveState(start));
+
+            U32 failures = 0u;
+            const auto tour = [&]()
+            {
+                failures += controller.restoreState(start) ? 0u : 1u;
+                for (U32 tick = 0u; tick < 600u; ++tick)
+                {
+                    ApplyCommand(controller, CourseCommand(tick));
+                    failures += controller.saveState(state) ? 0u : 1u;
+                    failures += controller.step(CHARACTER_TICK_US) ? 0u : 1u;
+                    failures += controller.restoreState(state) ? 0u : 1u;
+                    failures += controller.step(CHARACTER_TICK_US) ? 0u : 1u;
+                }
+            };
+            // The first tour builds the crouched shape and grows Jolt's contact list to its working size
+            tour();
+
+            Attorney::AllocationTrackerTest::ResetSession();
+            SCOPE_EXIT { Attorney::AllocationTrackerTest::ResetSession(); };
+            U64 joltAllocations = 0u;
+            const U32 epoch = Attorney::AllocationTrackerTest::BeginMidFrameTracking();
+            {
+                const PhysicsJoltRayTestAccess::JoltAllocationCounter counter;
+                tour();
+                joltAllocations = counter.count();
+            }
+            const Memory::FrameAllocationSnapshot engine = Attorney::AllocationTrackerTest::EndMidFrameTracking();
+
+            CHECK(failures == 0u);
+            CHECK(joltAllocations == 0u);
+            if (epoch != 0u)
+            {
+                CHECK(engine._disallowed._count == 0u);
+            }
+        });
+    }
+
     TEST_CASE( "Character controllers stand, walk, climb and collide", "[physics][jolt][character]" )
     {
         platformInitRunListener::PlatformInit();
@@ -1646,6 +2320,22 @@ namespace Divide
                 REQUIRE(holding._valid);
                 CHECK(holding._groundState == CharacterGroundState::ON_STEEP_GROUND);
                 CHECK(holding._finalPosition.y > RampHeightAt(60.f, startZ) - 0.3f);
+            }
+            SECTION("A character standing still on a walkable slope stays put")
+            {
+                for (const F32 degrees : { 10.f, 20.f, 35.f })
+                {
+                    const F32 startZ = 6.f;
+                    CharacterSetup setup{};
+                    setup._boxes = { CharacterGround(), CharacterRamp(degrees) };
+                    setup._start = { 0.f, RampHeightAt(degrees, startZ) + 0.05f, startZ };
+                    setup._ticks = 300u;
+                    const auto standing = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+                    REQUIRE(standing._valid);
+                    INFO("ramp " << degrees << " degrees, final z " << standing._finalPosition.z);
+                    CHECK(standing._groundState == CharacterGroundState::ON_GROUND);
+                    CHECK(std::abs(standing._finalPosition.z - startZ) < 0.02f);
+                }
             }
             SECTION("Floor stick distance keeps a fast character on descending ground")
             {
@@ -2068,6 +2758,125 @@ namespace Divide
             CHECK(result._farSpeed == Catch::Approx(5.f).margin(0.1f));
             CHECK(result._outsideSpeed == 0.f);
             CHECK(result._cappedSpeed == Catch::Approx(1.f).margin(0.01f));
+        });
+    }
+
+    namespace
+    {
+        void CheckNear( const float3& actual, const float3& expected, const F32 margin )
+        {
+            CHECK( actual.x == Catch::Approx( expected.x ).margin( margin ) );
+            CHECK( actual.y == Catch::Approx( expected.y ).margin( margin ) );
+            CHECK( actual.z == Catch::Approx( expected.z ).margin( margin ) );
+        }
+    }
+
+    TEST_CASE( "A simulation reset puts a fallen dynamic body back on its node", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._angularVelocity = float3{ 0.f, 2.f, 1.f };
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
+            REQUIRE( result._valid );
+            REQUIRE( result._bodyCount == 1u );
+            // Exercise the next write-back on the same backend after the probe destroyed its bodies.
+            REQUIRE( PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup )._valid );
+            const auto& body = result._bodies[0];
+
+            REQUIRE(body._positionAfterFall.y < setup._start.y - 0.5f);
+            CHECK(body._linearVelocityAfterFall.y < -1.f);
+            REQUIRE(body._angularVelocityAfterFall.y > 1.f);
+
+            CheckNear(body._nodeWorld, setup._start, 1e-5f);
+            CheckNear(body._positionAfterReset, body._nodeWorld, 1e-4f);
+            CHECK(body._linearVelocityAfterReset == float3{});
+            CHECK(body._angularVelocityAfterReset == float3{});
+            CHECK(body._activeAfterReset);
+
+            // One more sync without a step leaves both the body and the node where the reset put them
+            CheckNear(body._positionAfterSync, body._nodeWorld, 1e-4f);
+            CHECK(body._nodeLocalAfterSync == setup._start);
+            CHECK(result._writeBackDuringSync == 0u);
+            CHECK(result._syncRebased == 0u);
+            CHECK(result._syncTeleported == 0u);
+
+            // It falls again from the start pose, as it did the first time
+            CHECK(body._positionAfterRun.y < setup._start.y);
+            CHECK(body._positionAfterRun.y == Catch::Approx(body._referenceAfterRun.y).margin(1e-3f));
+            CHECK(body._positionAfterRun.x == Catch::Approx(setup._start.x).margin(1e-4f));
+        });
+    }
+
+    TEST_CASE( "A simulation reset does not re-base a dynamic child onto its body", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._withChild = true;
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
+            REQUIRE(result._valid);
+            REQUIRE(result._bodyCount == 2u);
+            const auto& parent = result._bodies[0];
+            const auto& child = result._bodies[1];
+
+            CheckNear(child._nodeWorld, setup._start + setup._childOffset, 1e-5f);
+            for (const auto& body : result._bodies)
+            {
+                REQUIRE(body._positionAfterFall.y < body._nodeWorld.y - 0.5f);
+                CheckNear(body._positionAfterReset, body._nodeWorld, 1e-4f);
+                CHECK(body._linearVelocityAfterReset == float3{});
+                CHECK(body._angularVelocityAfterReset == float3{});
+                CHECK(body._activeAfterReset);
+                CheckNear(body._positionAfterSync, body._nodeWorld, 1e-4f);
+                CHECK(body._positionAfterRun.y == Catch::Approx(body._referenceAfterRun.y).margin(1e-3f));
+            }
+
+            CHECK(parent._nodeLocalAfterSync == setup._start);
+            CHECK(child._nodeLocalAfterSync == setup._childOffset);
+            CHECK(result._writeBackDuringSync == 0u);
+            CHECK(result._syncRebased == 0u);
+            CHECK(result._syncTeleported == 0u);
+            CHECK(child._positionAfterRun.y - parent._positionAfterRun.y == Catch::Approx(setup._childOffset.y).margin(1e-3f));
+        });
+    }
+
+    TEST_CASE( "A simulation reset puts a character back on its node with no velocity or ground state", "[physics][jolt][character][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            CharacterSetup setup{};
+            setup._boxes = { CharacterGround() };
+            setup._sceneNode = true;
+            setup._resetToStart = true;
+            setup._walkVelocity = { 2.f, 0.f, 0.f };
+            setup._ticks = 30u;
+            const auto result = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
+            REQUIRE(result._valid);
+
+            REQUIRE(result._positionBeforeReset.x > 1.f);
+            CHECK(result._velocityBeforeReset.x == Catch::Approx(2.f).margin(0.05f));
+            CHECK(result._groundStateBeforeReset == CharacterGroundState::ON_GROUND);
+
+            CheckNear(result._positionAfterReset, setup._start, 1e-4f);
+            CHECK(result._velocityAfterReset == float3{});
+            CHECK(result._groundStateAfterReset == CharacterGroundState::IN_AIR);
+            CHECK(result._groundNormalAfterReset == float3{});
+            CHECK(result._groundVelocityAfterReset == float3{});
+            CHECK(result._submergedFractionAfterReset == 0.f);
+
+            CHECK(result._teleportsAfterReset == 0u);
+            CHECK_FALSE(result._writeBackMovedNodeAfterReset);
+            CheckNear(result._nodeAfterReset, setup._start, 1e-4f);
         });
     }
 } //namespace Divide
