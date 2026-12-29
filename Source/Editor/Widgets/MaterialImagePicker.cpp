@@ -29,8 +29,8 @@ namespace Divide
                                                                                    : file.getRelative( getWorkingDirectory() ).fileSystemPath();
             const string name = path.filename().string().c_str();
             const bool isAsset = !path.empty() && ( *path.begin() == Paths::g_assetsLocation.fileSystemPath() || *path.begin() == Paths::g_projectsLocation.fileSystemPath() );
-            // A comma in a texture's name separates the layers of an array, whose names are trimmed
-            if ( !isAsset || name.contains( ',' ) || name != Util::Trim( name ) )
+            // A comma separates the layers of a texture array, whose names are trimmed
+            if ( !isAsset || path.string().contains( ',' ) || name != Util::Trim( name ) )
             {
                 return std::nullopt;
             }
@@ -209,7 +209,10 @@ namespace Divide
             return image;
         }
         Release( image );
-        _problem = LOAD_PROBLEM;
+        if ( image._nodeGUID != -1 )
+        {
+            _problem = LOAD_PROBLEM;
+        }
         return std::nullopt;
     }
 
