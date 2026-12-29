@@ -3674,6 +3674,10 @@ namespace Divide
     {
         _modelSpawns.cancel();
         clearNodePreview();
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->onUnloadScene();
+        }
     }
 
     void Editor::clearNodePreview()
@@ -4260,6 +4264,15 @@ namespace Divide
             {
                 window->onRemoveComponent( comp );
             }
+        }
+    }
+
+    void Editor::registerUndoGroup( const UndoGroup& group )
+    {
+        _undoManager->registerUndoGroup( group );
+        if ( group._editsScene && !group._entries.empty() )
+        {
+            unsavedSceneChanges( true );
         }
     }
 

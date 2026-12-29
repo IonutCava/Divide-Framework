@@ -10,6 +10,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/UndoManager.h"
 #include "Editor/Headers/Utils.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -64,10 +65,28 @@ namespace Divide
             return isCombined && material.getTexture( slot ) != INVALID_HANDLE<Texture>;
         }
 
+        /// Values the shader doesn't read, because a texture replaces them
+        [[nodiscard]] U64 ReplacedSettings( const Material& material )
+        {
+            using enum MaterialSetting;
+            const auto bitIfReplaced = [&material]( const MaterialSetting setting, const TextureSlot slot )
+            {
+                return material.textureReplacesFactor( slot ) ? MaterialSettingBit( setting ) : 0u;
+            };
+            return bitIfReplaced( SPECULAR, TextureSlot::SPECULAR ) | bitIfReplaced( METALLIC, TextureSlot::METALNESS ) |
+                   bitIfReplaced( ROUGHNESS, TextureSlot::ROUGHNESS ) | bitIfReplaced( OCCLUSION, TextureSlot::OCCLUSION );
+        }
+
         [[nodiscard]] RenderingComponent* MaterialOwner( SceneGraphNode* node )
         {
             RenderingComponent* rendering = node == nullptr ? nullptr : node->get<RenderingComponent>();
             return rendering != nullptr && rendering->getMaterialInstance() != INVALID_HANDLE<Material> ? rendering : nullptr;
+        }
+
+        /// False if the scene file leaves out the material or the whole object, such as a tree of a terrain
+        [[nodiscard]] bool IsSaved( const RenderingComponent& owner )
+        {
+            return owner.parentSGN()->savedWithScene() && !Get( owner.getMaterialInstance() )->ignoreXMLData();
         }
 
         /// False once the material is destroyed, when Get() can no longer be used
@@ -167,6 +186,24 @@ namespace Divide
             return changed;
         }
 
+        using Look = MaterialWindow::Look;
+
+        [[nodiscard]] UndoEntry<Look> LookUndo( const char*            name,
+                                                const I64              ownerGUID,
+                                                const Handle<Material> material,
+                                                const Look&            before,
+                                                const Look&            after,
+                                                const U64              settings )
+        {
+            UndoEntry<Look> undo{};
+            undo._name = name;
+            undo._oldVal = before;
+            undo._newVal = after;
+            undo._ownerGUID = ownerGUID;
+            undo._dataSetter = [material, settings]( const Look& look ) { look->applyTo( *Get( material ), settings ); };
+            return undo;
+        }
+
         [[nodiscard]] bool IsColourPickerOpen()
         {
             ImGui::PushID( "##picker" );
@@ -190,11 +227,21 @@ namespace Divide
             const ImGuiStyle& style = ImGui::GetStyle();
             const F32 fontSize = ImGui::GetFontSize();
             const F32 labelWidth = std::min( fontSize * 10.f, ImGui::GetContentRegionAvail().x * 0.4f );
-            const F32 buttonsWidth = ImGui::CalcTextSize( ICON_FK_UNDO "A" ).x + style.FramePadding.x * 4.f + style.ItemInnerSpacing.x;
+            const F32 buttonWidth = ImGui::CalcTextSize( ICON_FK_UNDO ).x + style.FramePadding.x * 2.f;
             ImGui::TableSetupColumn( "##label", ImGuiTableColumnFlags_WidthFixed, labelWidth );
             ImGui::TableSetupColumn( "##value", ImGuiTableColumnFlags_WidthStretch );
-            ImGui::TableSetupColumn( "##buttons", ImGuiTableColumnFlags_WidthFixed, buttonsWidth );
+            ImGui::TableSetupColumn( "##button", ImGuiTableColumnFlags_WidthFixed, buttonWidth );
             return true;
+        }
+
+        /// Stays on the line unless the next item needs more room
+        void SameLineIfRoom( const F32 width )
+        {
+            ImGui::SameLine();
+            if ( ImGui::GetContentRegionAvail().x < width )
+            {
+                ImGui::NewLine();
+            }
         }
 
         void DrawLabel( const char* label, const char* tooltip, const bool changed )
@@ -248,6 +295,11 @@ namespace Divide
         erase_if( _savedLooks, [guid]( const SavedLook& saved ) { return saved._ownerGUID == guid; } );
     }
 
+    void MaterialWindow::onUnloadScene() noexcept
+    {
+        _copied.reset();
+    }
+
     void MaterialWindow::editMaterial( const I64 nodeGUID )
     {
         updateTarget();
@@ -265,7 +317,8 @@ namespace Divide
         looks.reserve( _savedLooks.size() );
         for ( const SavedLook& saved : _savedLooks )
         {
-            if ( IsLoaded( saved._material ) && !Get( saved._material )->ignoreXMLData() )
+            const RenderingComponent* owner = materialOwner( saved._nodeGUID );
+            if ( owner != nullptr && owner->getMaterialInstance() == saved._material && IsSaved( *owner ) )
             {
                 SavedLook& look = looks.emplace_back( saved );
                 look._look = std::make_shared<const MaterialAppearance>( *Get( saved._material ) );
@@ -296,9 +349,50 @@ namespace Divide
         return MaterialOwner( activeScene().sceneGraph()->findNodeByGUID( nodeGUID ) );
     }
 
-    vector<RenderingComponent*> MaterialWindow::sharingOwners() const
+    const char* MaterialWindow::nodeName( const I64 nodeGUID ) const
     {
-        vector<RenderingComponent*> owners;
+        const SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( nodeGUID );
+        return node != nullptr ? node->name().c_str() : "";
+    }
+
+    vector<I64> MaterialWindow::selectedOwners() const
+    {
+        vector<I64> owners;
+        for ( const I64 nodeGUID : _selection )
+        {
+            SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( nodeGUID );
+            if ( node != nullptr && node->parent() != nullptr )
+            {
+                AppendMaterialOwners( *node, owners );
+            }
+        }
+        // A model and its parts may be selected together
+        std::unordered_set<I64> seen;
+        erase_if( owners, [&seen]( const I64 nodeGUID ) { return !seen.insert( nodeGUID ).second; } );
+        return owners;
+    }
+
+    void MaterialWindow::findPasteRecipients()
+    {
+        _recipients = selectedOwners();
+        const size_t ownerCount = _recipients.size();
+        erase_if( _recipients, [this]( const I64 nodeGUID ) { return !_copied->fits( *Get( materialOwner( nodeGUID )->getMaterialInstance() ) ); } );
+        _leftOut = ownerCount - _recipients.size();
+        for ( const I64 nodeGUID : _selection )
+        {
+            SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( nodeGUID );
+            vector<I64> owners;
+            if ( node != nullptr )
+            {
+                AppendMaterialOwners( *node, owners );
+            }
+            _leftOut += owners.empty() ? 1u : 0u;
+        }
+    }
+
+    vector<I64> MaterialWindow::sharingOwners() const
+    {
+        vector<I64> owners;
         const SceneGraph& sceneGraph = *activeScene().sceneGraph();
         const Handle<Material> baseMaterial = Get( _material )->baseMaterial();
         if ( baseMaterial == INVALID_HANDLE<Material> )
@@ -306,12 +400,13 @@ namespace Divide
             return owners;
         }
 
-        for ( SceneGraphNode* node : sceneGraph.getNodesByType( sceneGraph.findNode( _targetNode )->getNode().type() ) )
+        for ( SceneGraphNode* node : sceneGraph.getNodesByType( sceneGraph.findNodeByGUID( _targetNode )->getNode().type() ) )
         {
-            RenderingComponent* owner = MaterialOwner( node );
-            if ( owner != nullptr && owner->getMaterialInstance() != _material && Get( owner->getMaterialInstance() )->baseMaterial() == baseMaterial )
+            const RenderingComponent* owner = MaterialOwner( node );
+            const Material* material = owner != nullptr ? Get( owner->getMaterialInstance() ) : nullptr;
+            if ( material != nullptr && node->getGUID() != _targetNode && material->baseMaterial() == baseMaterial && !material->unique() )
             {
-                owners.push_back( owner );
+                owners.push_back( node->getGUID() );
             }
         }
         return owners;
@@ -341,15 +436,7 @@ namespace Divide
         {
             _targetsOutdated = false;
             _lastSearch = ImGui::GetTime();
-            _targets.clear();
-            for ( const I64 guid : _selection )
-            {
-                SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( guid );
-                if ( node != nullptr && node->parent() != nullptr )
-                {
-                    AppendMaterialOwners( *node, _targets );
-                }
-            }
+            _targets = selectedOwners();
             if ( std::ranges::find( _targets, _targetNode ) == _targets.end() )
             {
                 _targetNode = _targets.empty() ? I64{ -1 } : _targets.front();
@@ -415,7 +502,7 @@ namespace Divide
         const Handle<Material> material = owner.getMaterialInstance();
         const I64 ownerGUID = owner.editorComponent().getGUID();
         const auto it = std::ranges::find( _savedLooks, ownerGUID, &SavedLook::_ownerGUID );
-        SavedLook& saved = it != _savedLooks.end() ? *it : _savedLooks.emplace_back( SavedLook{ ._ownerGUID = ownerGUID } );
+        SavedLook& saved = it != _savedLooks.end() ? *it : _savedLooks.emplace_back( SavedLook{ ._ownerGUID = ownerGUID, ._nodeGUID = owner.parentSGN()->getGUID() } );
         if ( saved._material != material )
         {
             saved._material = material;
@@ -455,6 +542,7 @@ namespace Divide
         _saved = savedLook( *owner );
         _changedSinceSave = _saved->changedSettings( material );
 
+        _isSaved = IsSaved( *owner );
         _locked = !_parent.simulationPaused();
         ImGui::PushID( to_I32( _targetNode ) );
         drawHeader( material );
@@ -512,21 +600,15 @@ namespace Divide
         drawImagePreview( material );
     }
 
-    void MaterialWindow::drawHeader( const Material& material )
+    void MaterialWindow::drawHeader( Material& material )
     {
-        const auto nameOf = [this]( const I64 nodeGUID )
-        {
-            const SceneGraphNode* node = activeScene().sceneGraph()->findNodeByGUID( nodeGUID );
-            return node != nullptr ? node->name().c_str() : "";
-        };
-
         constexpr const char* PIN = ICON_FK_THUMB_TACK "##pin";
         constexpr const char* REVERT = ICON_FK_UNDO " Revert all";
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 pinWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( PIN, nullptr, true ).x;
         const F32 revertWidth = ImGui::CalcTextSize( REVERT ).x + style.FramePadding.x * 2.f;
         ImGui::SetNextItemWidth( -( pinWidth + revertWidth + style.ItemSpacing.x * 2.f ) );
-        if ( Util::BeginCombo( "##target", nameOf( _targetNode ) ) )
+        if ( Util::BeginCombo( "##target", nodeName( _targetNode ) ) )
         {
             ImGuiListClipper clipper;
             clipper.Begin( to_I32( _targets.size() ) );
@@ -535,7 +617,7 @@ namespace Divide
                 for ( I32 i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i )
                 {
                     ImGui::PushID( i );
-                    if ( ImGui::Selectable( nameOf( _targets[i] ), _targets[i] == _targetNode ) )
+                    if ( ImGui::Selectable( nodeName( _targets[i] ), _targets[i] == _targetNode ) )
                     {
                         _targetNode = _targets[i];
                     }
@@ -554,10 +636,12 @@ namespace Divide
         ImGui::BeginDisabled( _locked || _changedSinceSave == 0u );
         if ( ImGui::Button( REVERT ) )
         {
-            applyLook( "Revert material", *_saved, MaterialAppearance::ALL_SETTINGS );
+            applyLook( "Revert material", _saved, MaterialAppearance::ALL_SETTINGS, { &_targetNode, 1u } );
         }
         ImGui::EndDisabled();
         Tooltip( "Bring back the settings and textures of the last save. Render states only change back with Undo." );
+
+        drawSharing( material );
 
         const I32 changes = std::popcount( _changedSinceSave );
         const char* shaderState = material.shaderPending( { RenderStage::DISPLAY, RenderPassType::MAIN_PASS } ) ? ", building its shader" : "";
@@ -575,7 +659,194 @@ namespace Divide
         {
             ImGui::TextWrapped( "This object sets up its material itself. Your changes are not saved with the scene." );
         }
+        else if ( !_isSaved )
+        {
+            ImGui::TextWrapped( "This object is not saved with the scene, and neither are your changes." );
+        }
         ImGui::Separator();
+    }
+
+    void MaterialWindow::drawSharing( Material& material )
+    {
+        constexpr const char* COPY = ICON_FK_FILES_O " Copy";
+        constexpr const char* PASTE = ICON_FK_CLIPBOARD " Paste";
+        constexpr const char* APPLY = "Apply to all...";
+        constexpr const char* UNIQUE = "Unique";
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const auto buttonWidth = [&style]( const char* label ) { return ImGui::CalcTextSize( label ).x + style.FramePadding.x * 2.f; };
+
+        if ( ImGui::Button( COPY ) )
+        {
+            _copied = std::make_shared<const MaterialAppearance>( material );
+        }
+        Tooltip( "Copy all settings and textures of this material. Kept until the scene closes." );
+
+        SameLineIfRoom( buttonWidth( PASTE ) );
+        ImGui::BeginDisabled( _locked || _copied == nullptr );
+        if ( ImGui::Button( PASTE ) )
+        {
+            findPasteRecipients();
+            const bool onlyTarget = _recipients.empty() || ( _recipients.size() == 1u && _recipients.front() == _targetNode );
+            if ( onlyTarget && _leftOut == 0u && _copied->fits( material ) )
+            {
+                applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, { &_targetNode, 1u } );
+            }
+            else
+            {
+                ImGui::OpenPopup( "##paste" );
+            }
+        }
+        ImGui::EndDisabled();
+        Tooltip( _copied == nullptr ? "Copy a material first" : "Give the copied settings and textures to this material" );
+
+        SameLineIfRoom( buttonWidth( APPLY ) );
+        ImGui::BeginDisabled( _locked );
+        if ( ImGui::Button( APPLY ) )
+        {
+            _recipients = sharingOwners();
+            _applicable = 0u;
+            const MaterialAppearance look{ material };
+            for ( const I64 nodeGUID : _recipients )
+            {
+                _applicable |= look.changedSettings( *Get( materialOwner( nodeGUID )->getMaterialInstance() ) );
+            }
+            _applicable &= ~ReplacedSettings( material );
+            _chosen = _applicable & _changedSinceSave;
+            ImGui::OpenPopup( "##apply" );
+        }
+        ImGui::EndDisabled();
+        Tooltip( "Give settings of this material to the objects that started with the same one" );
+
+        SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
+        ImGui::BeginDisabled( _locked || !_isSaved );
+        bool unique = material.unique();
+        if ( ImGui::Checkbox( UNIQUE, &unique ) )
+        {
+            UndoEntry<bool> undo{};
+            undo._name = "Unique material";
+            undo._oldVal = !unique;
+            undo._newVal = unique;
+            undo._ownerGUID = _ownerGUID;
+            undo._dataSetter = [handle = _material]( const bool& value ) { Get( handle )->unique( value ); };
+            _parent.registerUndoEntry( undo );
+            material.unique( unique );
+        }
+        ImGui::EndDisabled();
+        Tooltip( _isSaved                   ? "\"Apply to all\" on another object leaves this material alone. Saved with the scene."
+                 : material.ignoreXMLData() ? "This object sets up its material itself, so this can't be saved with the scene"
+                                            : "This object is not saved with the scene, so this can't be saved either" );
+
+        drawPastePopup( material );
+        drawApplyPopup( material );
+    }
+
+    void MaterialWindow::drawPastePopup( const Material& material )
+    {
+        if ( _copied == nullptr || !ImGui::BeginPopup( "##paste" ) )
+        {
+            return;
+        }
+
+        ImGui::BeginDisabled( _locked );
+        if ( _copied->fits( material ) && ImGui::Selectable( Util::StringFormat( "Only {}###target", nodeName( _targetNode ) ).c_str() ) )
+        {
+            applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, { &_targetNode, 1u } );
+        }
+        const bool onlyTarget = _recipients.size() == 1u && _recipients.front() == _targetNode;
+        const string selected = _recipients.size() == 1u ? Util::StringFormat( "Selected: {}###selected", nodeName( _recipients.front() ) )
+                                                         : Util::StringFormat( "{} selected objects###selected", _recipients.size() );
+        if ( !_recipients.empty() && !onlyTarget && ImGui::Selectable( selected.c_str() ) )
+        {
+            applyLook( "Paste material", _copied, MaterialAppearance::ALL_SETTINGS, _recipients );
+        }
+        ImGui::EndDisabled();
+        if ( _leftOut > 0u )
+        {
+            ImGui::TextDisabled( "%zu of the selected objects can't take it: no material, or shaders of their own", _leftOut );
+        }
+        else if ( !_copied->fits( material ) )
+        {
+            ImGui::TextDisabled( "%s can't take it: one of the two has shaders of its own", nodeName( _targetNode ) );
+        }
+        ImGui::EndPopup();
+    }
+
+    void MaterialWindow::drawApplyPopup( const Material& material )
+    {
+        if ( !ImGui::BeginPopup( "##apply" ) )
+        {
+            return;
+        }
+
+        const F32 lineHeight = ImGui::GetTextLineHeightWithSpacing();
+        if ( _recipients.empty() )
+        {
+            ImGui::TextUnformatted( "No other object started with this material, or the others are all unique." );
+        }
+        else if ( _applicable == 0u )
+        {
+            ImGui::TextUnformatted( "All objects that started with this material have the same settings." );
+        }
+        else
+        {
+            ImGui::TextUnformatted( "Settings that differ:" );
+            const F32 rows = std::min( to_F32( std::popcount( _applicable ) ), 8.f );
+            if ( ImGui::BeginChild( "##settings", ImVec2( ImGui::GetFontSize() * 18.f, ImGui::GetFrameHeightWithSpacing() * rows ) ) )
+            {
+                for ( U64 left = _applicable; left != 0u; left &= left - 1u )
+                {
+                    const I32 index = std::countr_zero( left );
+                    const I32 image = index - to_I32( to_base( MaterialSetting::COUNT ) );
+                    const U64 setting = U64{ 1u } << index;
+                    const string label = image < 0 ? string{ SETTING_NAMES[index] } : Util::StringFormat( "{} texture", IMAGE_NAMES[image] );
+                    bool chosen = ( _chosen & setting ) != 0u;
+                    if ( ImGui::Checkbox( label.c_str(), &chosen ) )
+                    {
+                        _chosen ^= setting;
+                    }
+                }
+            }
+            ImGui::EndChild();
+        }
+
+        if ( !_recipients.empty() )
+        {
+            const string title = Util::StringFormat( "Other objects: {}###objects", _recipients.size() );
+            if ( ImGui::TreeNode( title.c_str() ) )
+            {
+                const F32 rows = std::min( to_F32( _recipients.size() ), 8.f );
+                if ( ImGui::BeginChild( "##names", ImVec2( ImGui::GetFontSize() * 18.f, lineHeight * rows ) ) )
+                {
+                    ImGuiListClipper clipper;
+                    clipper.Begin( to_I32( _recipients.size() ), lineHeight );
+                    while ( clipper.Step() )
+                    {
+                        for ( I32 i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i )
+                        {
+                            ImGui::TextUnformatted( nodeName( _recipients[i] ) );
+                        }
+                    }
+                }
+                ImGui::EndChild();
+                ImGui::TreePop();
+            }
+        }
+
+        ImGui::BeginDisabled( _locked || _chosen == 0u );
+        if ( ImGui::Button( "Apply" ) )
+        {
+            // An undo may have made one of them unique since the popup opened
+            erase_if( _recipients, [owners = sharingOwners()]( const I64 nodeGUID ) { return std::ranges::find( owners, nodeGUID ) == owners.end(); } );
+            applyLook( "Apply to all", std::make_shared<const MaterialAppearance>( material ), _chosen, _recipients );
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if ( ImGui::Button( "Cancel" ) )
+        {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
     }
 
     void MaterialWindow::trackEdit( const bool changed, const bool held, const bool pickerOpen, const auto& makeRegisterUndo )
@@ -613,56 +884,50 @@ namespace Divide
             return;
         }
 
-        UndoEntry<Look> undo{};
-        undo._name = name;
-        undo._oldVal = _before;
-        undo._newVal = std::make_shared<const MaterialAppearance>( material );
-        undo._ownerGUID = _ownerGUID;
-        undo._dataSetter = [handle = _material, changes]( const Look& look )
-        {
-            look->applyTo( *Get( handle ), changes );
-        };
-        _parent.registerUndoEntry( undo );
+        const Look after = std::make_shared<const MaterialAppearance>( material );
+        _parent.registerUndoEntry( LookUndo( name,        //name
+                                             _ownerGUID,  //ownerGUID
+                                             _material,   //material
+                                             _before,     //before
+                                             after,       //after
+                                             changes ) ); //settings
     }
 
-    void MaterialWindow::applyLook( const char* name, const MaterialAppearance& look, const U64 settings )
+    void MaterialWindow::applyLook( const char* name, const Look& look, const U64 settings, const std::span<const I64> nodeGUIDs )
     {
         finishPendingEdit();
-        rememberState();
-        look.applyTo( *Get( _material ), settings );
-        registerLookUndo( name, settings );
-        rememberState();
-        Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
-    }
 
-    void MaterialWindow::applyToInstances( const U64 settings )
-    {
-        const Material& source = *Get( _material );
-        const MaterialAppearance look{ source };
-        const TextureSlot image = ImageOf( settings );
-        const auto applyTo = [&source, &look, image, settings]( const Handle<Material> handle )
+        UndoGroup group{};
+        group._name = name;
+        for ( const I64 nodeGUID : nodeGUIDs )
         {
-            Material& target = *Get( handle );
-            if ( image != TextureSlot::COUNT )
+            RenderingComponent* owner = materialOwner( nodeGUID );
+            if ( owner == nullptr )
             {
-                target.setTextureOperation( image, source.getTextureInfo( image )._operation ); // The others keep their own textures
+                continue;
             }
-            else
-            {
-                look.applyTo( target, settings );
-            }
-        };
-        for ( const RenderingComponent* owner : sharingOwners() )
-        {
+
+            const Handle<Material> handle = owner->getMaterialInstance();
+            const I64 ownerGUID = owner->editorComponent().getGUID();
+            Material& material = *Get( handle );
             auto ret = savedLook( *owner );
             DIVIDE_UNUSED( ret );
-            applyTo( owner->getMaterialInstance() );
+            const U64 changes = look->changedSettings( material ) & settings;
+            if ( changes != 0u )
+            {
+                const Look before = std::make_shared<const MaterialAppearance>( material );
+                const UndoEntry<Look> undo = LookUndo( name,      //name
+                                                       ownerGUID, //ownerGUID
+                                                       handle,    //material
+                                                       before,    //before
+                                                       look,      //after
+                                                       changes ); //settings
+                group._entries.push_back( std::make_shared<UndoEntry<Look>>( undo ) );
+                look->applyTo( material, changes );
+            }
         }
-        if ( IsLoaded( source.baseMaterial() ) )
-        {
-            applyTo( source.baseMaterial() ); // New objects start with this one
-        }
-        Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _parent );
+        _parent.registerUndoGroup( group );
+        rememberState();
     }
 
     template<typename DrawValue>
@@ -699,18 +964,10 @@ namespace Divide
         ImGui::BeginDisabled( _locked || !changedSinceSave );
         if ( ImGui::SmallButton( ICON_FK_UNDO ) )
         {
-            applyLook( label, *_saved, info._settings );
+            applyLook( label, _saved, info._settings, { &_targetNode, 1u } );
         }
         ImGui::EndDisabled();
         Tooltip( "Back to the last saved value" );
-        ImGui::SameLine( 0.f, ImGui::GetStyle().ItemInnerSpacing.x );
-        ImGui::BeginDisabled( _locked || replaced || ( isImage && !HasOperation( *Get( _material ), image ) ) );
-        if ( ImGui::SmallButton( "A" ) )
-        {
-            applyToInstances( info._settings );
-        }
-        ImGui::EndDisabled();
-        Tooltip( isImage ? "Apply how the texture is combined to all instances" : "Apply to all instances" );
         ImGui::PopID();
     }
 
