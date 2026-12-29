@@ -7,6 +7,7 @@
 #undef NO_REFLECTIONS
 #undef NO_IBL
 #undef NO_ENV_MAPPING
+#undef SKY_LIGHT_SHARE
 #endif
 
 #if defined(NO_POST_FX)
