@@ -404,6 +404,7 @@ namespace Divide
             U32 _ticksBeforeReset = 30u;
             U32  _ticksAfterReset = 10u; ///< At most _ticksBeforeReset
             bool _withChild       = false;
+            bool _worldSpaceCollider = false;
         };
 
         struct SimulationResetBody
