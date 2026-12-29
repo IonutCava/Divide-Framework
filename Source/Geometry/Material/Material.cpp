@@ -341,6 +341,12 @@ namespace Divide
                !IsDepthPass( stagePass );
     }
 
+    void Material::computeShaderCBK( ComputeShaderCBK callback )
+    {
+        _computeShaderCBK = MOV( callback );
+        _hasOwnShaders = true;
+    }
+
     void Material::RecomputeShaders()
     {
         s_shaderEpoch.fetch_add( 1u, std::memory_order_relaxed );
@@ -446,6 +452,7 @@ namespace Divide
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
+        cloneMat->_hasOwnShaders = srcMat->_hasOwnShaders;
         cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
