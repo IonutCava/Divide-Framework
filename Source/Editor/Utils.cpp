@@ -655,11 +655,11 @@ namespace Divide
             bool changed = false;
             if constexpr( std::is_same_v<Colour, FColour3> )
             {
-                changed = ImGui::ColorEdit3( "", value._v, ImGuiColorEditFlags_DefaultOptions_ );
+                changed = ColorEdit3( "", value );
             }
             else
             {
-                changed = ImGui::ColorEdit4( "", value._v, ImGuiColorEditFlags_DefaultOptions_ );
+                changed = ColorEdit4( "", value );
             }
             const bool activated = ImGui::IsItemActivated();
             const bool deactivated = ImGui::IsItemDeactivated();
@@ -741,6 +741,47 @@ namespace Divide
                 return text;
             }
 
+            /// ImGui also reads "nan", "inf" and numbers that are too large. They would spread from a setting to the picture or the physics
+            [[nodiscard]] bool IsFinite( const ImGuiDataType dataType, const void* data )
+            {
+                switch ( dataType )
+                {
+                    case ImGuiDataType_Float:  return std::isfinite( *static_cast<const F32*>( data ) );
+                    case ImGuiDataType_Double: return std::isfinite( *static_cast<const D64*>( data ) );
+                    default: break;
+                }
+                return true;
+            }
+
+            /// A field can write its value and still report no change (ImGuiInputTextFlags_EnterReturnsTrue)
+            template<typename Function>
+            [[nodiscard]] bool DrawFiniteField( const ImGuiDataType dataType, void* data, Function&& drawField )
+            {
+                const size_t size = ImGui::DataTypeGetInfo( dataType )->Size;
+                ImGuiDataTypeStorage previous{};
+                std::memcpy( &previous, data, size );
+                const bool changed = drawField();
+                if ( IsFinite( dataType, data ) )
+                {
+                    return changed;
+                }
+                std::memcpy( data, &previous, size );
+                return false;
+            }
+
+            template<typename Colour, typename Function>
+            [[nodiscard]] bool DrawFiniteColour( Colour& colour, Function&& drawField )
+            {
+                const Colour previous = colour;
+                const bool changed = drawField();
+                if ( std::ranges::all_of( colour._v, []( const F32 channel ) { return std::isfinite( channel ); } ) )
+                {
+                    return changed;
+                }
+                colour = previous;
+                return false;
+            }
+
             template<typename Function>
             [[nodiscard]] bool DrawComponents( const char* label, const I32 components, Function&& drawComponent )
             {
@@ -811,13 +852,16 @@ namespace Divide
         {
             const F32 stepButtonsWidth = step != nullptr ? (ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x) * 2.f : 0.f;
             const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() - stepButtonsWidth );
-            return ImGui::InputScalar( label,    //label
-                                       dataType, //data_type
-                                       data,     //p_data
-                                       step,     //p_step
-                                       stepFast, //p_step_fast
-                                       format,   //format
-                                       flags );  //flags
+            return DrawFiniteField( dataType, data, [label, dataType, data, step, stepFast, format, flags]
+            {
+                return ImGui::InputScalar( label,    //label
+                                           dataType, //data_type
+                                           data,     //p_data
+                                           step,     //p_step
+                                           stepFast, //p_step_fast
+                                           format,   //format
+                                           flags );  //flags
+            } );
         }
 
         bool InputScalarN( const char* label,
@@ -868,14 +912,17 @@ namespace Divide
                          const ImGuiSliderFlags flags )
         {
             const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
-            return ImGui::DragScalar( label,    //label
-                                      dataType, //data_type
-                                      data,     //p_data
-                                      speed,    //v_speed
-                                      min,      //p_min
-                                      max,      //p_max
-                                      format,   //format
-                                      flags );  //flags
+            return DrawFiniteField( dataType, data, [label, dataType, data, speed, min, max, format, flags]
+            {
+                return ImGui::DragScalar( label,    //label
+                                          dataType, //data_type
+                                          data,     //p_data
+                                          speed,    //v_speed
+                                          min,      //p_min
+                                          max,      //p_max
+                                          format,   //format
+                                          flags );  //flags
+            } );
         }
 
         bool SliderScalar( const char* label,
@@ -887,13 +934,26 @@ namespace Divide
                            const ImGuiSliderFlags flags )
         {
             const ScopedCentredText centred( label, FormatScalar( dataType, data, format ).data(), ImGui::CalcItemWidth() );
-            return ImGui::SliderScalar( label,    //label
-                                        dataType, //data_type
-                                        data,     //p_data
-                                        min,      //p_min
-                                        max,      //p_max
-                                        format,   //format
-                                        flags );  //flags
+            return DrawFiniteField( dataType, data, [label, dataType, data, min, max, format, flags]
+            {
+                return ImGui::SliderScalar( label,    //label
+                                            dataType, //data_type
+                                            data,     //p_data
+                                            min,      //p_min
+                                            max,      //p_max
+                                            format,   //format
+                                            flags );  //flags
+            } );
+        }
+
+        bool ColorEdit3( const char* label, FColour3& colour, const ImGuiColorEditFlags flags )
+        {
+            return DrawFiniteColour( colour, [label, &colour, flags] { return ImGui::ColorEdit3( label, colour._v, flags ); } );
+        }
+
+        bool ColorEdit4( const char* label, FColour4& colour, const ImGuiColorEditFlags flags )
+        {
+            return DrawFiniteColour( colour, [label, &colour, flags] { return ImGui::ColorEdit4( label, colour._v, flags ); } );
         }
 
         bool SliderFloat( const char* label,
