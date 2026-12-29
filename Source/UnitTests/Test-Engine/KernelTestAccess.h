@@ -65,6 +65,16 @@ namespace Divide::Attorney
             managerInOut._activeProject->startActiveScene( scene );
         }
 
+        static void SetPlayerPass( ProjectManager& managerInOut, const PlayerIndex slot )
+        {
+            managerInOut._currentPlayerPass = slot;
+        }
+
+        static void RefreshPlayerPass( ProjectManager& managerInOut )
+        {
+            managerInOut.refreshPlayerPass();
+        }
+
         [[nodiscard]] static bool SaveNode( ProjectManager& managerInOut, const SceneGraphNode& node )
         {
             return managerInOut.saveNode( &node );
