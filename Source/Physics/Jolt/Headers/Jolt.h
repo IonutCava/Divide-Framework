@@ -149,8 +149,7 @@ private:
     JoltWaterVolumes _waterVolumes;
     /// Live characters in creation order, which is also their update order
     vector<PhysicsCharacterJolt*> _characters;
-    /// Every ragdoll whose bodies are in _physicsSystem, parked ones included
-    vector<JoltRagdoll*> _ragdolls;
+    vector<JoltRagdoll*> _ragdolls; ///< All whose bodies are in _physicsSystem, parked ones included
     /// Advances once per write-back pass; bodies record when the simulation last moved them against it
     U64 _writeBackGeneration = 0u;
     std::unique_ptr<JPH::Factory> _factory;

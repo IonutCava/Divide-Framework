@@ -339,8 +339,13 @@ namespace Divide
         {
             description._parts = {};
             CHECK( FindRagdollError( description ) != nullptr );
-            const vector<PhysicsRagdollPart> tooMany( Config::Physics::MAX_RAGDOLL_PARTS + 1u );
-            description._parts = tooMany;
+            const PhysicsRagdollPart child{ ._parent = 0 };
+            vector<PhysicsRagdollPart> limbs( Config::Physics::MAX_RAGDOLL_PARTS, child );
+            limbs.front()._parent = -1;
+            description._parts = limbs;
+            REQUIRE( FindRagdollError( description ) == nullptr );
+            limbs.push_back( child );
+            description._parts = limbs;
             CHECK( FindRagdollError( description ) != nullptr );
         }
         SECTION( "Second root" )

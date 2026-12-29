@@ -43,8 +43,7 @@ public:
 
     struct DebrisTotals
     {
-        /// Kilograms
-        F32 _mass  = 0.f;
+        F32 _mass  = 0.f; ///< Kilograms
         U32 _count = 0u;
     };
     /// Over every debris body in the backend, in the world or not

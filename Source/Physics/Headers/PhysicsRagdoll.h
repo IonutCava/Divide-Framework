@@ -25,30 +25,22 @@ struct PhysicsRagdollPart
     /// makes a joint that bends one way only.
     quatf _restRotation{};
     float3 _halfExtents{ 0.1f };
-    /// Centre of the shape
-    float3 _shapeOffset{ 0.f };
+    float3 _shapeOffset{ 0.f }; ///< Centre of the shape
     float3 _joint{ 0.f };
-    /// The same joint in the parent's space
-    float3 _jointInParent{ 0.f };
-    /// Kilograms. A backend may shift mass between parts to keep the joints stable; their sum stays the same.
-    F32 _mass = 1.f;
-    /// Largest swing either way about the part's X and Z axes
-    F32 _swingXDegrees = 0.f;
-    F32 _swingZDegrees = 0.f;
-    /// Twist range about the part's Y axis
-    F32 _twistMinDegrees = 0.f;
-    F32 _twistMaxDegrees = 0.f;
-    /// Index of an earlier part, or -1 for the first part, which is the only root
-    I32 _parent = -1;
+    float3 _jointInParent{ 0.f }; ///< The same joint in the parent's space
+    F32 _mass = 1.f; ///< Kilograms. A backend may shift mass between parts to steady joints; the sum stays the same.
+    F32 _swingXDegrees = 0.f; ///< Largest swing either way about the part's X axis
+    F32 _swingZDegrees = 0.f; ///< Largest swing either way about the part's Z axis
+    F32 _twistMinDegrees = 0.f; ///< About the part's Y axis
+    F32 _twistMaxDegrees = 0.f; ///< About the part's Y axis
+    I32 _parent = -1; ///< Index of an earlier part, or -1 for the first part, which is the only root
     PhysicsRagdollShape _shape = PhysicsRagdollShape::CAPSULE;
 };
 
 struct PhysicsRagdollDescription
 {
-    /// Only read while the ragdoll is created
-    std::span<const PhysicsRagdollPart> _parts;
-    /// Torque each joint resists turning with (N*m)
-    F32 _jointFriction = Config::Physics::DEFAULT_RAGDOLL_JOINT_FRICTION;
+    std::span<const PhysicsRagdollPart> _parts; ///< Only read while the ragdoll is created
+    F32 _jointFriction = Config::Physics::DEFAULT_RAGDOLL_JOINT_FRICTION; ///< Torque each joint resists with (N*m)
     F32 _linearDamping = Config::Physics::DEFAULT_RAGDOLL_LINEAR_DAMPING;
     F32 _angularDamping = Config::Physics::DEFAULT_RAGDOLL_ANGULAR_DAMPING;
 };
@@ -62,15 +54,11 @@ struct PhysicsRagdollPose
 
 struct PhysicsRagdollStart
 {
-    /// One pose per part, in the order of the description
-    std::span<const PhysicsRagdollPose> _pose;
-    /// Added to _velocity, one per part (m/s), for pushes that differ along the body such as a blast. Empty for none.
-    std::span<const float3> _partVelocities;
-    /// Given to every part (m/s)
-    float3 _velocity{ 0.f };
-    /// Applied to _impulsePart at a world point (N*s)
-    float3 _impulse{ 0.f };
-    float3 _impulsePoint{ 0.f };
+    std::span<const PhysicsRagdollPose> _pose; ///< One per part, in the order of the description
+    std::span<const float3> _partVelocities; ///< Added to _velocity, one per part (m/s), as in a blast. May be empty.
+    float3 _velocity{ 0.f }; ///< Given to every part (m/s)
+    float3 _impulse{ 0.f }; ///< Applied to _impulsePart at _impulsePoint (N*s)
+    float3 _impulsePoint{ 0.f }; ///< In world space
     U32 _impulsePart = 0u;
 };
 
