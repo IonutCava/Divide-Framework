@@ -1168,20 +1168,24 @@ namespace Divide
         return CopyResult::REFUSED;
     }
 
+    PlayerIndex Editor::firstPlayer() const noexcept
+    {
+        return activeSceneOrNull() != nullptr ? _context.kernel().projectManager()->playerSlot( 0u ) : Config::MAX_LOCAL_PLAYER_COUNT;
+    }
+
     SceneViewCamera::CameraPair Editor::sceneViewCameras() const noexcept
     {
-        const ProjectManager* projectManager = _context.kernel().projectManager().get();
-        if ( projectManager == nullptr || projectManager->activeProject() == nullptr ||
-             activeSceneOrNull() == nullptr )
+        const PlayerIndex player = firstPlayer();
+        if ( player == Config::MAX_LOCAL_PLAYER_COUNT )
         {
-            return {};
+            return { ._editor = _editorCamera };
         }
 
         return
         {
             _editorCamera,
-            Attorney::ProjectManagerEditor::playerCamera( projectManager, 0u, false ),
-            activeSceneOrNull()->state()->playerState( 0u ).overrideCamera() != nullptr
+            Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), player, false ),
+            activeSceneOrNull()->state()->playerState( player ).overrideCamera() != nullptr
         };
     }
 
@@ -1216,24 +1220,25 @@ namespace Divide
             return;
         }
 
+        const PlayerIndex player = firstPlayer();
         UndoEntry<CameraPose> undo{};
         undo._name       = "Copy editor camera to player";
-        undo._ownerGUID  = Attorney::ProjectManagerEditor::playerNodeGUID( _context.kernel().projectManager().get(), 0u );
+        undo._ownerGUID  = Attorney::ProjectManagerEditor::playerNodeGUID( _context.kernel().projectManager().get(), player );
         undo._oldVal     = previousPose;
         undo._newVal     = CaptureCameraPose( *cameras._gameplay );
-        undo._dataSetter = [this]( const CameraPose& pose )
+        undo._dataSetter = [this, player]( const CameraPose& pose )
         {
-            restorePlayerCameraPose( pose );
+            restorePlayerCameraPose( player, pose );
         };
-        undo._canApply   = [this]
+        undo._canApply   = [this, player]
         {
-            return canRestorePlayerCameraPose();
+            return canRestorePlayerCameraPose( player );
         };
         registerUndoEntry( undo );
         unsavedSceneChanges( true );
     }
 
-    void Editor::restorePlayerCameraPose( const CameraPose& pose )
+    void Editor::restorePlayerCameraPose( const PlayerIndex player, const CameraPose& pose )
     {
         Scene* scene = activeSceneOrNull();
         if ( scene == nullptr )
@@ -1244,9 +1249,9 @@ namespace Divide
         _cameraLinkEnabled = false; // Link would overwrite the restored pose
         if ( scene->simulationBaseline().active() )
         {
-            scene->simulationBaseline().rebasePlayerCamera( 0u, pose._eye, pose._orientation );
+            scene->simulationBaseline().rebasePlayerCamera( player, pose._eye, pose._orientation );
         }
-        else if ( Camera* camera = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0u, true ) )
+        else if ( Camera* camera = Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), player, true ) )
         {
             ApplyCameraPose( *camera, pose, CameraTrackChannel::EYE | CameraTrackChannel::ROTATION );
             camera->updateLookAt();
@@ -1254,7 +1259,7 @@ namespace Divide
         unsavedSceneChanges( true );
     }
 
-    bool Editor::canRestorePlayerCameraPose() const noexcept
+    bool Editor::canRestorePlayerCameraPose( const PlayerIndex player ) const noexcept
     {
         if ( activeSceneOrNull() == nullptr )
         {
@@ -1264,7 +1269,7 @@ namespace Divide
         const SceneViewCamera::CameraPair cameras
         {
             _editorCamera,
-            Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), 0u, true )
+            Attorney::ProjectManagerEditor::playerCamera( _context.kernel().projectManager().get(), player, true )
         };
         const SceneViewCamera::PoseAccess access = cameras.access( false );
         // A simulation restores its baseline when it ends, whatever drives the camera now
@@ -1272,11 +1277,20 @@ namespace Divide
                ( access == SceneViewCamera::PoseAccess::DRIVEN && simulationBaselineActive() );
     }
 
+    void Editor::onPlayerAdded( const PlayerIndex idx ) noexcept
+    {
+        // Link must not move on to the player who is first now
+        if ( idx == firstPlayer() )
+        {
+            _cameraLinkEnabled = false;
+        }
+    }
+
     void Editor::onPlayerRemoved( const PlayerIndex idx, const I64 nodeGUID )
     {
         // The next player in this slot must not get the camera pose of the one who left
         _undoManager->removeEntriesForOwner( nodeGUID );
-        if ( idx == 0u )
+        if ( idx == firstPlayer() )
         {
             _cameraLinkEnabled = false;
         }
