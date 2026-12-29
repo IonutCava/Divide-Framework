@@ -5,6 +5,7 @@
 #include "Headers/GFXDevice.h"
 #include "Headers/GFXRTPool.h"
 #include "Core/Time/Headers/ApplicationTimer.h"
+#include "Utility/Headers/Localization.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 #include "Platform/Video/Textures/Headers/TextureDescriptor.h"
 
@@ -24,12 +25,10 @@ namespace Divide
             return sampler;
         }
 
-        /// Reflections and refractions hold lit (HDR, linear) scene colour that gets composited back into the HDR scene, so use a
-        /// float format to avoid clamping highlights to 1.0 and banding in dark areas.
         [[nodiscard]] TextureDescriptor SceneColourDescriptor( const MipMappingState mipMapping )
         {
             TextureDescriptor descriptor{};
-            descriptor._dataType        = GFXDataFormat::FLOAT_16;
+            descriptor._dataType        = GFXDataFormat::FLOAT_16; // Composited into the HDR scene, so highlights must not clamp
             descriptor._packing         = GFXImagePacking::UNNORMALIZED;
             descriptor._mipMappingState = mipMapping;
             return descriptor;
@@ -40,11 +39,15 @@ namespace Divide
         : _pool( pool )
         , _oitNormals( oitNormals )
     {
+        DIVIDE_ASSERT( RenderTargetNames::REFLECT::PLANAR[0] == INVALID_RENDER_TARGET_ID &&
+                       RenderTargetNames::REFRACT::PLANAR[0] == INVALID_RENDER_TARGET_ID,
+                       "PlanarTargets: only one instance may hold slots, the target names are shared" );
     }
 
     PlanarTargets::~PlanarTargets()
     {
-        DIVIDE_UNUSED( update( {}, _resolution ) );
+        const bool ret = update( {}, _resolution );
+        DIVIDE_UNUSED( ret );
     }
 
     size_t PlanarTargets::SlotCount( const U32 surfaces, const size_t slotLimit ) noexcept
@@ -88,8 +91,7 @@ namespace Divide
 
             texturesReplaced = texturesReplaced || held > wanted || (resized && held > 0u);
 
-            // An OIT target wraps its slot's textures, so it goes first
-            for ( ; held > wanted; --held )
+            for ( ; held > wanted; --held ) // An OIT target wraps its slot's textures, so it goes first
             {
                 release( names._oit[held - 1u] );
                 release( names._planar[held - 1u] );
@@ -105,9 +107,8 @@ namespace Divide
                 resize( names._utils.HI_Z );
                 for ( size_t slot = 0u; slot < held; ++slot )
                 {
-                    // The other way around: the OIT target picks up its slot's new textures
                     resize( names._planar[slot] );
-                    resize( names._oit[slot] );
+                    resize( names._oit[slot] ); // Picks up the slot's new textures
                 }
             }
 
@@ -121,13 +122,8 @@ namespace Divide
             }
 
             const D64 durationMS = Time::MicrosecondsToMilliseconds( Time::App::ElapsedMicroseconds() - startUS );
-            Console::printfn( "{} planar targets: {} of {} slots at {}x{} ({:.2f} ms).", //format
-                              names._label,                                              //kind
-                              held,                                                      //slots held
-                              names._planar.size(),                                      //slot limit
-                              _resolution.width,                                         //width
-                              _resolution.height,                                        //height
-                              durationMS );                                              //duration
+            Console::printfn( LOCALE_STR( "PLANAR_TARGETS_UPDATED" ),
+                              names._label, held, names._planar.size(), _resolution.width, _resolution.height, durationMS );
         }
 
         return texturesReplaced;
@@ -184,7 +180,7 @@ namespace Divide
         }
 
         TextureDescriptor depthDescriptor{};
-        depthDescriptor._dataType        = GFXDataFormat::UNSIGNED_INT;
+        depthDescriptor._dataType        = GFXDataFormat::FLOAT_32;
         depthDescriptor._baseFormat      = GFXImageFormat::RED;
         depthDescriptor._packing         = GFXImagePacking::DEPTH;
         depthDescriptor._mipMappingState = MipMappingState::OFF;

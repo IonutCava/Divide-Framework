@@ -23,122 +23,107 @@ void DestroyPools() noexcept
 }
 
 CommandBufferPool::CommandBufferPool(const size_t poolSizeFactor)
-    : _poolSizeFactor( poolSizeFactor )
+    : _slots( poolSizeFactor )
 {
-    _pool.resize( _poolSizeFactor, nullptr);
-    _freeList.resize( _poolSizeFactor, std::make_pair(true, U8_ZERO));
+    prependFreeSlotsLocked( 0u, _slots.size() );
 }
 
 CommandBufferPool::~CommandBufferPool()
 {
-    for ( CommandBuffer* buffer : _pool )
+    for ( size_t i = 0u; i < _slots.size(); ++i )
     {
-        _memPool.deleteElement( buffer );
+        _memPool.deleteElement( _slots.find( i )->_buffer );
+    }
+}
+
+void CommandBufferPool::prependFreeSlotsLocked( const size_t first, const size_t last ) noexcept
+{
+    for ( size_t i = last; i > first; --i )
+    {
+        const U32 index = to_U32( i - 1u );
+        _slots.find( index )->_nextFree = _freeHead;
+        _freeHead = index;
     }
 }
 
 void CommandBufferPool::reset() noexcept
 {
-    LockGuard<SharedMutex> lock( _mutex );
-    for ( CommandBuffer* buffer : _pool )
+    LockGuard<Mutex> lock( _mutex );
+    for ( size_t i = 0u; i < _slots.size(); ++i )
     {
-        if ( buffer != nullptr )
+        Slot* slot = _slots.find( i );
+        slot->_liveGeneration.store( NOT_IN_USE, std::memory_order_relaxed );
+        if ( slot->_buffer != nullptr )
         {
-            buffer->clear();
+            slot->_buffer->clear();
         }
     }
-    for (auto& it : _freeList )
-    {
-        it.first = true; // is available = true
-        ++it.second;     // inc generation
-    }
+
+    _freeHead = NO_FREE_SLOT;
+    prependFreeSlotsLocked( 0u, _slots.size() );
 }
 
 Handle<CommandBuffer> CommandBufferPool::allocateBuffer( const char* name, const size_t reservedCmdCount )
 {
-    LockGuard<SharedMutex> lock(_mutex);
-    return allocateBufferLocked(name, reservedCmdCount);
-}
-
-Handle<CommandBuffer> CommandBufferPool::allocateBufferLocked( const char* name, size_t reservedCmdCount, bool retry )
-{
-    Handle<CommandBuffer> ret{};
-
-    bool found = false;
-    for (auto& it : _freeList)
+    LockGuard<Mutex> lock( _mutex );
+    if ( _freeHead == NO_FREE_SLOT )
     {
-        if (it.first)
+        const size_t oldSize = _slots.size();
+        if ( !_slots.grow() )
         {
-            it.first = false;
-            ret._generation = it.second;
-            CommandBuffer*& buf = _pool[ret._index];
-            if (buf)
-            {
-                buf->clear( name, reservedCmdCount );
-            }
-            else
-            {
-                buf = _memPool.newElement();
-            }
-            found = true;
-            break;
+            DIVIDE_UNEXPECTED_CALL();
         }
-        ++ret._index;
+        prependFreeSlotsLocked( oldSize, _slots.size() );
     }
 
-    if (!found)
+    const U32 index = _freeHead;
+    Slot* slot = _slots.find( index );
+    _freeHead = slot->_nextFree;
+
+    if ( slot->_buffer == nullptr )
     {
-        DIVIDE_EXPECTED_CALL(!retry);
-
-        const size_t newSize = _pool.size() + _poolSizeFactor;
-        _pool.resize( newSize, nullptr );
-        _freeList.resize( newSize, std::make_pair( true, U8_ZERO ) );
-        return allocateBufferLocked(name, reservedCmdCount, true);
+        slot->_buffer = _memPool.newElement();
     }
+    slot->_buffer->clear( name, reservedCmdCount );
 
-    return MOV(ret);
+    // Publishes the buffer to get(), so it has to come after every write above.
+    const U8 generation = slot->_nextGeneration++;
+    slot->_liveGeneration.store( generation, std::memory_order_release );
+
+    return Handle<CommandBuffer>
+    {
+        ._generation = generation,
+        ._index      = index
+    };
 }
 
 void CommandBufferPool::deallocateBuffer( Handle<CommandBuffer>& handle )
 {
-    if ( handle != INVALID_HANDLE<CommandBuffer>)
+    if ( handle != INVALID_HANDLE<CommandBuffer> )
     {
-        LockGuard<SharedMutex> lock(_mutex);
-        auto& it = _freeList[handle._index];
-        if (it.second == handle._generation)
+        LockGuard<Mutex> lock( _mutex );
+        // A stale handle must not free its slot again: that would link the slot into the free list twice.
+        CommandBuffer* buffer = get( handle );
+        if ( buffer != nullptr )
         {
-            _pool[handle._index]->clear();
-            it.first = true;
-            ++it.second;
-        }
-        else
-        {
-            // Pool was reset and all command buffers deallocated in bulk
-            NOP();
+            _slots.find( handle._index )->_liveGeneration.store( NOT_IN_USE, std::memory_order_relaxed );
+            buffer->clear();
+            prependFreeSlotsLocked( handle._index, handle._index + 1u );
         }
 
         handle = INVALID_HANDLE<CommandBuffer>;
     }
 }
 
-CommandBuffer* CommandBufferPool::get( Handle<CommandBuffer> handle )
+CommandBuffer* CommandBufferPool::get( const Handle<CommandBuffer> handle ) const noexcept
 {
-    if ( handle != INVALID_HANDLE<CommandBuffer> )
-    {
-        SharedLock<SharedMutex> lock( _mutex );
-        if ( _freeList[handle._index].second == handle._generation )
-        {
-            return _pool[handle._index];
-        }
-    }
-
-    return nullptr;
+    const Slot* slot = _slots.find( handle._index );
+    const bool isCurrent = slot != nullptr && slot->_liveGeneration.load( std::memory_order_acquire ) == handle._generation;
+    return isCurrent ? slot->_buffer : nullptr;
 }
 
-CommandBuffer* Get( Handle<CommandBuffer> handle )
+CommandBuffer* Get( const Handle<CommandBuffer> handle ) noexcept
 {
-    PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
-
     return g_sCommandBufferPool->get( handle );
 }
 

@@ -12,26 +12,23 @@ namespace Divide
 class GFXRTPool;
 struct PerPassUtils;
 
-/// How many loaded surfaces can ask for a planar view, whether or not they are on screen
+/// Loaded surfaces that can ask for a planar view, on screen or not
 struct PlanarTargetDemand
 {
     U32 _reflectors{ 0u };
     U32 _refractors{ 0u };
 };
 
-/// Render targets for planar reflections and refractions. One slot serves one surface per frame and is only held while a loaded
-/// surface can need it. The blur and Hi-Z targets each kind shares follow its first slot. IDs are published in RenderTargetNames.
+/// Planar reflection and refraction targets, held only while a loaded surface can need them. IDs are published in RenderTargetNames.
 class PlanarTargets
 {
 public:
     PlanarTargets( GFXRTPool& pool, const TextureDescriptor& oitNormals );
     ~PlanarTargets();
 
-    /// Matches the held slots and their size to the arguments. Returns true if a target that existed before was resized or
-    /// released: every handle taken from one is stale then. Call on the main thread while no commands are being recorded.
+    /// Returns true if handles taken from these targets are now stale. Main thread, while no commands are being recorded.
     [[nodiscard]] bool update( const PlanarTargetDemand& demand, vec2<U16> resolution );
 
-    /// Slots to hold for this many surfaces
     [[nodiscard]] static size_t SlotCount( U32 surfaces, size_t slotLimit ) noexcept;
 
 private:
