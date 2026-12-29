@@ -477,6 +477,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
+        [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
         [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
