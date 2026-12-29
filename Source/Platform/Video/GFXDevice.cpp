@@ -117,7 +117,7 @@ namespace Divide
         };
 
         /// Every fixed compute workgroup shape the engine dispatches. Literal shapes mirror the layout declared in the named shader/source.
-        constexpr std::array<RequiredComputeWorkgroup, 11> REQUIRED_COMPUTE_WORKGROUPS
+        constexpr std::array<RequiredComputeWorkgroup, 12> REQUIRED_COMPUTE_WORKGROUPS
         { {
             { "lightCull.glsl", Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS },
             { "HiZConstruct.glsl", DEPTH_REDUCE_LOCAL_SIZE, DEPTH_REDUCE_LOCAL_SIZE, 1u },
@@ -130,6 +130,7 @@ namespace Divide
             { "irradianceCalc.glsl (BRDF LUT)", 16u, 16u, 1u },
             { "irradianceCalc.glsl (prefilter)", 8u, 8u, 1u },
             { "waterFoamEdge.glsl", Config::Water::FOAM_EDGE_GROUP_SIZE, Config::Water::FOAM_EDGE_GROUP_SIZE, 1u },
+            { "cloudShadow.glsl", Config::Sky::CLOUD_SHADOW_GROUP_SIZE, Config::Sky::CLOUD_SHADOW_GROUP_SIZE, 1u },
         } };
 
         FORCE_INLINE U32 getGroupCount( const U32 threadCount, U32 const localSize )
@@ -312,6 +313,7 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_COLOUR_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_NORMAL_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_SURFACE_ARRAY,    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::CLOUD_SHADOW,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
     }
 
     ErrorCode GFXDevice::initDescriptorSets()

@@ -374,6 +374,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
 )
 
 set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
+                                Environment/Sky/Headers/CloudShadowMap.h
                                 Environment/Sky/Headers/Sky.h
                                 Environment/Sky/Headers/Sun.h
                                 Environment/Terrain/Headers/InfinitePlane.h
@@ -391,6 +392,7 @@ set( ENVIRONMENT_SOURCE_HEADERS Environment/Sky/Headers/CloudDrift.h
 )
 
 set( ENVIRONMENT_SOURCE Environment/Sky/CloudDrift.cpp
+                        Environment/Sky/CloudShadowMap.cpp
                         Environment/Sky/Sky.cpp
                         Environment/Sky/Sun.cpp
                         Environment/Terrain/InfinitePlane.cpp
