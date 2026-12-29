@@ -818,7 +818,7 @@ bool Kernel::mainLoopScene(FrameEvent& evt)
                     _mainThreadTimings.inputUsed();
                     for (U8 i = 0u; i < playerCount; ++i) {
                         PROFILE_TAG("Player index", i);
-                        _projectManager->activeProject()->getActiveScene()->processInput(i, evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
+                        _projectManager->activeProject()->getActiveScene()->processInput(_projectManager->playerSlot(i), evt._time._game._deltaTimeUS, evt._time._app._deltaTimeUS );
                     }
                 }
 
@@ -1046,7 +1046,7 @@ bool Kernel::presentToScreen(FrameEvent& evt) {
 
     for (U8 i = 0u; i < playerCount; ++i)
     {
-        Attorney::ProjectManagerKernel::currentPlayerPass(_projectManager.get(), i);
+        Attorney::ProjectManagerKernel::currentPlayerPass(_projectManager.get(), _projectManager->playerSlot(i));
         renderParams._playerPass = i;
 
         if (!frameListenerMgr().createAndProcessEvent(FrameEventType::FRAME_SCENERENDER_START, evt))
