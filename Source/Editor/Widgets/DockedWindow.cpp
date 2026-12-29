@@ -48,6 +48,66 @@ namespace Divide {
                 ImGui::DockBuilderDockWindow( window, node->ID );
             }
         }
+
+        /// Matches the ID that ImGui gives the border between the two halves of a split node
+        const ImGuiDockNode* FindResizedNode( const ImGuiDockNode* node, const ImGuiWindow* host, const ImGuiID activeID )
+        {
+            if ( node == nullptr || !node->IsSplitNode() )
+            {
+                return nullptr;
+            }
+            if ( ImHashStr( "##Splitter", 0u, ImHashData( &node->ID, sizeof( node->ID ), host->ID ) ) == activeID )
+            {
+                return node;
+            }
+            const ImGuiDockNode* found = FindResizedNode( node->ChildNodes[0], host, activeID );
+            return found != nullptr ? found : FindResizedNode( node->ChildNodes[1], host, activeID );
+        }
+
+        bool IsResizedByEdge( ImGuiWindow* window, const ImGuiID activeID )
+        {
+            for ( I32 i = 0; i < 4; ++i )
+            {
+                if ( ImGui::GetWindowResizeCornerID( window, i ) == activeID ||
+                     ImGui::GetWindowResizeBorderID( window, static_cast<ImGuiDir>( i ) ) == activeID )
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void DrawSizeRow( const char* name, const ImVec2 size )
+        {
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted( name, ImGui::FindRenderedTextEnd( name ) );
+            ImGui::TableNextColumn();
+            ImGui::Text( "%.0f x %.0f", size.x, size.y );
+        }
+
+        /// In a split along axis only the child nearest to the border touches it. ImGuiAxis_None lists every panel
+        void DrawSizeRows( const ImGuiDockNode* node, const ImGuiAxis axis, const size_t nearest )
+        {
+            if ( !node->IsVisible )
+            {
+                return;
+            }
+            if ( node->IsSplitNode() )
+            {
+                const bool nearestOnly = node->SplitAxis == axis && node->ChildNodes[nearest]->IsVisible;
+                for ( size_t i = 0u; i < 2u; ++i )
+                {
+                    if ( !nearestOnly || i == nearest )
+                    {
+                        DrawSizeRows( node->ChildNodes[i], axis, nearest );
+                    }
+                }
+            }
+            else if ( node->VisibleWindow != nullptr )
+            {
+                DrawSizeRow( node->VisibleWindow->Name, node->Size );
+            }
+        }
     }
 
     DockedWindow::DockedWindow(Editor& parent, Descriptor descriptor) noexcept
@@ -152,23 +212,63 @@ namespace Divide {
         ImGui::DockBuilderAddNode( dockspace, ImGuiDockNodeFlags_DockSpace );
         ImGui::DockBuilderSetNodeSize( dockspace, size );
         ImGuiID centre = dockspace;
-        ImGuiID bottomLeft = 0u;
-        ImGuiID bottomRight = 0u;
-        ImGuiID bottomPreview = 0u;
         ImGuiID left = 0u;
         ImGuiID right = 0u;
-        ImGui::DockBuilderSplitNode( centre, ImGuiDir_Down, 0.135f, &bottomLeft, &centre );
-        ImGui::DockBuilderSplitNode( bottomLeft, ImGuiDir_Right, 0.2f, &bottomPreview, &bottomLeft );
-        ImGui::DockBuilderSplitNode( bottomLeft, ImGuiDir_Right, 0.5625f, &bottomRight, &bottomLeft );
+        ImGuiID diagnostics = 0u;
+        ImGuiID preview = 0u;
+        ImGuiID output = 0u;
+        ImGuiID content = 0u;
         ImGui::DockBuilderSplitNode( centre, ImGuiDir_Left, 0.17f, &left, &centre );
         ImGui::DockBuilderSplitNode( centre, ImGuiDir_Right, 0.2f, &right, &centre );
+        ImGui::DockBuilderSplitNode( left, ImGuiDir_Down, 0.25f, &diagnostics, &left );
+        ImGui::DockBuilderSplitNode( right, ImGuiDir_Down, 0.25f, &preview, &right );
+        ImGui::DockBuilderSplitNode( centre, ImGuiDir_Down, 0.17f, &output, &centre );
+        ImGui::DockBuilderSplitNode( output, ImGuiDir_Right, 0.5f, &content, &output );
         DockWindows( left, { windows._solution, windows._postFX, windows._dayNight } );
+        DockWindows( diagnostics, { windows._diagnostics } );
         DockWindows( right, { windows._properties, windows._material } );
+        DockWindows( preview, { windows._preview } );
         DockWindows( centre, { windows._scene } );
-        DockWindows( bottomLeft, { windows._output, windows._diagnostics } );
-        DockWindows( bottomRight, { windows._content } );
-        DockWindows( bottomPreview, { windows._preview } );
+        DockWindows( output, { windows._output } );
+        DockWindows( content, { windows._content } );
         ImGui::DockBuilderFinish( dockspace );
+    }
+
+    void DockedWindow::DrawResizeTooltip()
+    {
+        const ImGuiContext& context = *ImGui::GetCurrentContext();
+        ImGuiWindow* window = context.ActiveIdWindow;
+        if ( context.ActiveId == 0u || window == nullptr )
+        {
+            return;
+        }
+
+        const ImGuiDockNode* root = window->DockNodeAsHost;
+        const ImGuiDockNode* split = FindResizedNode( root, window, context.ActiveId );
+        const bool floating = split == nullptr && ( window->Flags & ImGuiWindowFlags_ChildWindow ) == 0 && IsResizedByEdge( window, context.ActiveId );
+        if ( ( split == nullptr && !floating ) || !ImGui::BeginTooltip() )
+        {
+            return;
+        }
+
+        if ( ImGui::BeginTable( "PanelSizes", 2, ImGuiTableFlags_SizingFixedFit ) )
+        {
+            if ( split != nullptr )
+            {
+                DrawSizeRows( split->ChildNodes[0], split->SplitAxis, 1u );
+                DrawSizeRows( split->ChildNodes[1], split->SplitAxis, 0u );
+            }
+            else if ( root != nullptr )
+            {
+                DrawSizeRows( root, ImGuiAxis_None, 0u );
+            }
+            else
+            {
+                DrawSizeRow( window->Name, window->Size );
+            }
+            ImGui::EndTable();
+        }
+        ImGui::EndTooltip();
     }
 
     bool DockedWindow::HitTest( const char* name, const ImVec2 position, const DisplayWindow* source )
