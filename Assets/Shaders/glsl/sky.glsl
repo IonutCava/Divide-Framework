@@ -53,12 +53,10 @@ DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_9 ) uniform sampler2DArray curl;
 #define UP_DIR WORLD_Y_AXIS
 
 #if USE_GLOBAL_INIT
-    float TIME = MSToSeconds( dvd_GameTimeMS );
     float sky_b_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.x;//bottom of cloud layer
     float sky_t_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.y;//top of cloud layer
     vec3 sunDirection = -GetSunFWDDirection();
 #else //USE_GLOBAL_INIT
-    float TIME;
     float sky_b_radius;
     float sky_t_radius;
     vec3 sunDirection;
@@ -67,8 +65,6 @@ DESCRIPTOR_SET_RESOURCE( PER_DRAW, TEX_9 ) uniform sampler2DArray curl;
 // optical length at zenith for molecules
 #define rayleigh_zenith_size 8.4e3
 #define mie_zenith_size 1.25e3
-#define _time_scale 1.f
-#define _time_offset 0.f
 
 float SimplexPolkaDot3D(in vec3 P, in float density)
 {
@@ -254,10 +250,12 @@ float intersectSphere( vec3 pos, vec3 dir, float r )
 // Heavily based on method from Schneider
 float density( vec3 pip, vec3 weather, float mip, in bool fast )
 {
-    const float time = TIME;
+    const float height_fraction = GetHeightFractionForPoint( length( pip ) );
+    // Sampling against the wind offset carries the clouds with the wind
     vec3 p = pip;
-    p.x += time * 10.0 * _time_scale + _time_offset;
-    float height_fraction = GetHeightFractionForPoint( length( p ) );
+    p.xz -= dvd_CloudOffset;
+    // The noise rises through the weather pattern, so clouds change shape as they travel
+    p.y -= dvd_CloudShapeOffset;
     vec4 n = textureLod( perlworlnoise, p.xyz * 0.00008, mip - 2.0 );
     float fbm = n.g * 0.625 + n.b * 0.25 + n.a * 0.125;
     float g = densityHeightGradient( height_fraction, weather.r );
@@ -314,13 +312,12 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
     vec3 atmosphere_ambient = atmosphere( normalize( vec3( 1.0, 1.0, 0.0 ) ) );
 
     const float weather_scale = 0.00006;
-    float time = TIME * 0.003 * _time_scale + 0.005 * _time_offset;
-    vec2 weather_pos = vec2( time * 0.9, time );
+    const vec2 weather_pos = 0.5f - dvd_CloudOffset * weather_scale;
 
     for ( int i = 0; i < depth; i++ )
     {
         p += dir * ss;
-        vec3 weather_sample = texture(weathermap, vec3(p.xz * weather_scale + 0.5f + weather_pos, 0)).xyz;
+        vec3 weather_sample = texture(weathermap, vec3(p.xz * weather_scale + weather_pos, 0)).xyz;
         float height_fraction = GetHeightFractionForPoint( length( p ) );
 
         t = density( p, weather_sample, 0.0, false );
@@ -338,7 +335,7 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
             {
                 lp += (ldir + RANDOM_VECTORS[j] * float( j )) * lss;
                 lheight_fraction = GetHeightFractionForPoint( length( lp ) );
-                vec3 lweather = texture(weathermap, vec3(lp.xz * weather_scale + 0.5 + weather_pos, 0)).xyz;
+                vec3 lweather = texture(weathermap, vec3(lp.xz * weather_scale + weather_pos, 0)).xyz;
                 lt = density( lp, lweather, float( j ), true );
                 cd += lt;
             }
@@ -346,7 +343,7 @@ vec4 march(vec3 pos, vec3 end, vec3 dir, int depth )
             // Take a single distant sample
             lp = p + ldir * 18.0 * lss;
             lheight_fraction = GetHeightFractionForPoint( length( lp ) );
-            vec3 lweather = texture(weathermap, vec3(lp.xz * weather_scale + 0.5, 0)).xyz;
+            vec3 lweather = texture(weathermap, vec3(lp.xz * weather_scale + weather_pos, 0)).xyz;
             lt = pow( density( lp, lweather, 5.0, true ), (1.0 - lheight_fraction) * 0.8 + 0.5 );
             cd += lt;
 
@@ -547,7 +544,6 @@ vec3 getRawAlbedo(in vec3 rayDirection, in float lerpValue)
 void main()
 {
 #if !USE_GLOBAL_INIT
-    TIME = MSToSeconds( dvd_GameTimeMS );
     sky_b_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.x;//bottom of cloud layer
     sky_t_radius = dvd_PlanetRadius + dvd_CloudLayerMinMaxHeight.y;//top of cloud layer
     sunDirection = -GetSunFWDDirection();
