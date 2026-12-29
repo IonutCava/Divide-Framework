@@ -4,8 +4,10 @@
 #ifndef _LIGHTING_CALC_FRAG_
 #define _LIGHTING_CALC_FRAG_
 
+#if !defined(NODE_PREVIEW_STUDIO)
 #include "lightInput.cmn"
 #include "spotAttenuation.cmn"
+#endif
 
 #include "IBL.frag"
 
@@ -19,6 +21,7 @@
 #define TanAcosNdL(NdL) (Saturate(sqrt(1.f - Squared(NdL)) / NdL))
 #define GetNdotL(N, L) clamp(dot(N, L), M_EPSILON, 1.f)
 
+#if !defined(NODE_PREVIEW_STUDIO)
 void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
 {
     const vec3 right = vec3(unpackHalf2x16(uint(light._options.z)), intBitsToFloat(light._options.w));
@@ -73,6 +76,23 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
     }
     return result;
 }
+
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+// A thin surface sends more of the light it passes on towards a viewer who faces the light than to the sides: this many
+// times the share it passes in every direction, in a lobe this tight around the light's direction.
+#define TRANSMISSION_FORWARD_GAIN 4.5f
+#define TRANSMISSION_FORWARD_POWER 6.f
+
+// Light that crosses a thin surface, such as a leaf, and leaves it on the far side. The vertex stage gives the share
+// passed in every direction. The surface is lit from either side, so the normal plays no part. radiance is the light
+// that reaches the surface, shadows included.
+vec3 getTransmittedLight(in PBRMaterial material, in vec3 lightVec, in vec3 V, in vec3 radiance)
+{
+    const float forward = pow(Saturate(dot(-V, lightVec)), TRANSMISSION_FORWARD_POWER);
+    return material._diffuseColour * radiance * (VAR._vertexTransmission * (1.f + TRANSMISSION_FORWARD_GAIN * forward) * INV_M_PI);
+}
+#endif //ENABLE_VERTEX_TRANSMISSION
+
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -120,13 +140,50 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 
     return ret;
 }
+#endif
 
 vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool receivesShadows,
                           in vec4 positionDx, in vec4 positionDy, vec3 radianceIn)
 {
     radianceIn += material._emissive;
 
+#if defined(NODE_PREVIEW_STUDIO)
+    const float ndv           = max( abs( dot( N, V ) ), M_EPSILON );
+    const mat3  worldToView   = mat3( dvd_ViewMatrix );
+    const vec3  keyDirection  = normalize( worldToView * vec3( -0.45f, 0.72f, 0.52f ) );
+    const vec3  fillDirection = normalize( worldToView * vec3( 0.62f, 0.35f, 0.70f ) );
+    const vec3  rimDirection  = normalize( worldToView * vec3( 0.12f, 0.82f, -0.56f ) );
 #if defined(SHADING_MODE_FLAT)
+    radianceIn += material._diffuseColour * ( vec3( 1.0f, 0.91f, 0.78f ) * max( dot( N, keyDirection ), 0.f ) * 0.76f );
+    radianceIn += material._diffuseColour * ( vec3( 0.62f, 0.76f, 1.0f ) * max( dot( N, fillDirection ), 0.f ) * 0.37f );
+    radianceIn += material._diffuseColour * ( vec3( 1.0f ) * max( dot( N, rimDirection ), 0.f ) * 0.54f );
+#else
+    radianceIn += GetBRDF( keyDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 0.91f, 0.78f ),  //lightColour
+                           2.4f,                        //lightAttenuation
+                           GetNdotL( N, keyDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
+    radianceIn += GetBRDF( fillDirection,                //L
+                           V,                            //V
+                           N,                            //N
+                           vec3( 0.62f, 0.76f, 1.0f ),   //lightColour
+                           1.15f,                        //lightAttenuation
+                           GetNdotL( N, fillDirection ), //NdotL
+                           ndv,                          //NdotV
+                           material );                   //material
+    radianceIn += GetBRDF( rimDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 1.0f, 1.0f ),    //lightColour
+                           1.7f,                        //lightAttenuation
+                           GetNdotL( N, rimDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
+#endif
+#elif defined(SHADING_MODE_FLAT)
     radianceIn += material._diffuseColour * material._occlusion * (receivesShadows ? getShadowMultiplier(N, positionDx, positionDy) : 1.f);
 #else //SHADING_MODE_FLAT
 
@@ -139,6 +196,10 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const int shadowIndex = light._options.y;
         const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), N, positionDx, positionDy) : 1.f;
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+        // Sunlight only: the local lights do not pass through
+        radianceIn += getTransmittedLight(material, lightVec, V, light._colour.rgb * shadowMultiplier);
+#endif //ENABLE_VERTEX_TRANSMISSION
     }
 
     const LightGrid grid = lightGrid[GetClusterIndex(gl_FragCoord)];

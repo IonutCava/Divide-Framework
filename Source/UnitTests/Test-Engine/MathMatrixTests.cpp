@@ -730,4 +730,37 @@ TEST_CASE( "Euler rotations follow the right-hand rule about Y, X and Z", "[math
     CHECK_TRUE( turnsQuarterAbout( Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ 0.f }, Angle::DEGREES_F{ 90.f }, WORLD_Z_AXIS, WORLD_X_AXIS, WORLD_Y_AXIS ) );
 }
 
+TEST_CASE( "A matrix taken apart into scale, rotation and translation gives the same matrix back", "[math_matrix_test]" )
+{
+    // As TransformSystem builds node matrices
+    const auto toMatrix = []( const TransformValues& values )
+    {
+        return mat4<F32>{ values._translation, values._scale, values._orientation.getConjugate() };
+    };
+
+    Transform written( quatf{}, float3( 3.f, -2.f, 7.f ), float3( 2.f, 0.5f, 3.f ) );
+
+    F32 largest = 0.f;
+    for ( I32 pitch = -180; pitch <= 180; pitch += 15 )
+    {
+        for ( const F32 yaw : { -90.f, -89.999f, -89.95f, -89.f, -45.f, 0.f, 30.f, 88.f, 89.99f, 90.f, 135.f, 180.f } )
+        {
+            for ( I32 roll = -180; roll <= 180; roll += 15 )
+            {
+                written.setRotation( Angle::DEGREES_F{ to_F32( pitch ) }, Angle::DEGREES_F{ yaw }, Angle::DEGREES_F{ to_F32( roll ) } );
+                const mat4<F32> matrix = toMatrix( written );
+
+                Transform read;
+                read.setTransforms( matrix );
+                const mat4<F32> result = toMatrix( read );
+                for ( U8 i = 0u; i < 16u; ++i )
+                {
+                    largest = std::max( largest, std::abs( result.mat[i] - matrix.mat[i] ) );
+                }
+            }
+        }
+    }
+    CHECK( largest < 1e-3f );
+}
+
 } //namespace Divide
