@@ -384,6 +384,7 @@ namespace Divide
             return inEditMode() ? _editorCamera : nullptr;
         }
         void syncLinkedCameras( const Camera& view );
+        void onPlayerAdded( PlayerIndex idx ) noexcept;
         void onPlayerRemoved( PlayerIndex idx, I64 nodeGUID );
         void copySceneViewCamera( bool toEditor );
         [[nodiscard]] inline bool simulationPaused() const noexcept;
@@ -465,9 +466,10 @@ namespace Divide
         void updateEditorFocus();
         /// The camera the scene view renders through, or nullptr if there is no such player or camera
         [[nodiscard]] const Camera* effectiveSceneViewCamera() const noexcept;
+        [[nodiscard]] PlayerIndex firstPlayer() const noexcept; ///< Slot of the player whose camera Copy and Link use
         [[nodiscard]] SceneViewCamera::CameraPair sceneViewCameras() const noexcept;
-        void restorePlayerCameraPose( const CameraPose& pose );
-        [[nodiscard]] bool canRestorePlayerCameraPose() const noexcept;
+        void restorePlayerCameraPose( PlayerIndex player, const CameraPose& pose );
+        [[nodiscard]] bool canRestorePlayerCameraPose( PlayerIndex player ) const noexcept;
         void applyUIScale();
         void updateFocusState( ImVec2 mousePos );
         [[nodiscard]] bool isOverNodePreview( ImVec2 globalMousePos, const DisplayWindow* source ) const;
