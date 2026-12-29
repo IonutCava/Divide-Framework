@@ -93,7 +93,6 @@ namespace Divide
     void MaterialPreview::draw( SceneGraph& sceneGraph, const Material& material, const MaterialAppearance& saved )
     {
         _sceneGraph = &sceneGraph;
-        _drawn = true;
         _resizable = !ImGui::IsMouseDown( ImGuiMouseButton_Left ); // A new target for every step of a splitter drag is slow
         if ( std::exchange( _nextRendered, false ) && !_shaderPending )
         {
@@ -103,6 +102,10 @@ namespace Divide
 
         const bool compareFromToolbar = drawToolbar();
         const bool compareFromPicture = drawPicture();
+        if ( !_drawn )
+        {
+            return;
+        }
         if ( _look == nullptr || _look->changedSettings( material ) != 0u )
         {
             _look = std::make_unique<const MaterialAppearance>( material );
@@ -142,6 +145,7 @@ namespace Divide
             return false;
         }
 
+        _drawn = true;
         const F32 scale = std::min( 1.f, std::sqrt( Config::EditorPreview::MAX_MATERIAL_PIXELS / ( size.x * size.y ) ) );
         _size.set( to_U16( std::max( size.x * scale, 1.f ) ), to_U16( std::max( size.y * scale, 1.f ) ) );
         const ImVec2 min = ImGui::GetCursorScreenPos();
@@ -244,15 +248,20 @@ namespace Divide
         }
 
         _framesHidden = 0u;
-        RenderTargetHandle& next = _targets[1u - _shown];
-        if ( next._rt == nullptr )
+        if ( _targets[0]._rt == nullptr )
         {
-            next = _editor.createPreviewTarget( _shown == 0u ? "Material_Preview_1" : "Material_Preview_0" );
+            _targets = { _editor.createPreviewTarget( "Material_Preview_0" ), _editor.createPreviewTarget( "Material_Preview_1" ) };
         }
-        const bool outdated = _size != next._rt->getResolution() || ( _hasPicture && _size != _targets[_shown]._rt->getResolution() );
-        if ( outdated && ( _resizable || !_hasPicture ) && _size.x > 0u && _size.y > 0u )
+        RenderTarget& next = *_targets[1u - _shown]._rt;
+        RenderTarget& shown = *_targets[_shown]._rt;
+        const bool outdated = _size != next.getResolution() || _size != shown.getResolution();
+        if ( outdated && ( _resizable || !_hasPicture ) )
         {
-            next._rt->resize( _size.x, _size.y );
+            next.resize( _size.x, _size.y );
+            if ( !_hasPicture )
+            {
+                shown.resize( _size.x, _size.y );
+            }
             NodePreviewWindow::ResizeCamera( *_camera, to_F32( _size.x ) / _size.y );
             redraw();
         }

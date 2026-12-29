@@ -35,8 +35,8 @@ namespace Divide
         void frameEnded();
         /// Call before the scene unloads
         void release();
+        void redraw() noexcept;
 
-        /// The picture is out of date
         [[nodiscard]] bool needsRender() const noexcept;
         /// Call only when the picture is rendered in this frame
         [[nodiscard]] PreviewView nextView();
@@ -46,14 +46,13 @@ namespace Divide
         [[nodiscard]] bool drawToolbar();
         [[nodiscard]] bool drawPicture();
         void dress( const MaterialAppearance& look );
-        void redraw() noexcept;
         void resetCamera();
         void destroyNode();
 
     private:
         Editor& _editor;
         Camera* _camera{ nullptr };
-        SceneGraph* _sceneGraph{ nullptr }; ///< Owns the node
+        SceneGraph* _sceneGraph{ nullptr };
         SceneGraphNode* _node{ nullptr };
         std::unique_ptr<const MaterialAppearance> _look;
         std::array<RenderTargetHandle, 2u> _targets{};

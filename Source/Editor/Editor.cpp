@@ -3577,6 +3577,12 @@ namespace Divide
         }
 
         Attorney::GizmoEditor::onWindowSizeChange(_gizmo.get(), params);
+
+        // Frames can be dropped while the window resizes
+        if ( MaterialWindow* materials = materialWindow() )
+        {
+            materials->preview().redraw();
+        }
     }
 
     void Editor::onResolutionChange( const SizeChangeParams& params )
