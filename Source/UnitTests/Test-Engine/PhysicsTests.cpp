@@ -2847,6 +2847,23 @@ namespace Divide
         });
     }
 
+    TEST_CASE( "A simulation reset leaves a world-space collider where it is", "[physics][jolt][simulation_reset]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
+            setup._worldSpaceCollider = true;
+            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
+            REQUIRE( result._valid );
+            const auto& body = result._bodies[0];
+            REQUIRE( body._positionAfterFall.y < body._nodeWorld.y - 0.5f );
+            CHECK( body._positionAfterReset == body._positionAfterFall );
+        } );
+    }
+
     TEST_CASE( "A simulation reset puts a character back on its node with no velocity or ground state", "[physics][jolt][character][simulation_reset]" )
     {
         platformInitRunListener::PlatformInit();

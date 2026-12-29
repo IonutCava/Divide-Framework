@@ -33,7 +33,7 @@ namespace Divide
         class BoxNode
         {
         public:
-            explicit BoxNode( PlatformContext& context )
+            explicit BoxNode( PlatformContext& context, const SceneNodeType type = SceneNodeType::TYPE_BOX_3D )
             {
                 SceneGraphNodeDescriptor descriptor{};
                 descriptor._name                    = "DebrisTestNode";
@@ -41,7 +41,7 @@ namespace Divide
                 descriptor._usageContext            = NodeUsageContext::NODE_DYNAMIC;
                 descriptor._nodeHandle._handle      = Handle<SceneNode>{ ._generation = 0u, ._index = 0u };
                 descriptor._nodeHandle._nodePtr     = &_sceneNode;
-                descriptor._nodeHandle._type        = SceneNodeType::TYPE_BOX_3D;
+                descriptor._nodeHandle._type        = type;
                 descriptor._nodeHandle._deleter     = [] {};
                 _entity = _engine.GetEntityManager()->CreateEntity<SceneGraphNode>( context, nullptr, descriptor );
                 _node   = static_cast<SceneGraphNode*>( _engine.GetEntityManager()->GetEntity( _entity ) );
@@ -257,6 +257,30 @@ namespace Divide
             // Two moving bodies share the way out
             CHECK( world.position( box ).x > ( solidGroup == PhysicsGroup::GROUP_STATIC ? 0.9f : 0.65f ) );
         }
+    }
+
+    TEST_CASE( "Tree trunk colliders refuse to become debris", "[physics][jolt][debris][vegetation]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        JoltTestWorld world;
+        const BoxNode box{ world.context() };
+        const BoxNode vegetation{ world.context(), SceneNodeType::TYPE_VEGETATION };
+
+        vegetation.body().physicsCollisionGroup( PhysicsGroup::GROUP_DEBRIS );
+        CHECK( vegetation.body().physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC );
+
+        // The box lends its shape, because no test builds a planted chunk
+        const std::unique_ptr<PhysicsAsset> trunk{ world.jolt().createRigidActor( &box.node(), vegetation.body() ) };
+        REQUIRE( trunk != nullptr );
+        const U32 resting = world.addBox( JoltTestBodyKind::MOVING, { 0.f, 1.f, 0.f }, float3{ 0.5f } );
+        world.tick( SETTLED_TICKS );
+        REQUIRE_FALSE( world.bodies().isActive( resting ) );
+
+        trunk->physicsCollisionGroup( PhysicsGroup::GROUP_DEBRIS );
+        CHECK_FALSE( world.bodies().isActive( resting ) );
+        world.tick( SETTLED_TICKS );
+        CHECK( world.position( resting ).y == Catch::Approx( 1.f ).margin( 0.05f ) );
     }
 
     TEST_CASE( "Debris nodes are not picked and raise no collision callbacks", "[physics][debris]" )
