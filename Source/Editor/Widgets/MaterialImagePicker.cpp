@@ -22,15 +22,15 @@ namespace Divide
             return slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR || slot == TextureSlot::EMISSIVE;
         }
 
-        /// Nothing if the file has to be copied to the project first. An absolute path makes it wait for the disk or the network
+        /// Nothing if the file has to be copied to the project first
         [[nodiscard]] std::optional<FileNameAndPath> FindAsset( const ResourcePath& file )
         {
             const std::filesystem::path path = file.fileSystemPath().is_relative() ? file.fileSystemPath()
                                                                                    : file.getRelative( getWorkingDirectory() ).fileSystemPath();
             const string name = path.filename().string().c_str();
             const bool isAsset = !path.empty() && ( *path.begin() == Paths::g_assetsLocation.fileSystemPath() || *path.begin() == Paths::g_projectsLocation.fileSystemPath() );
-            // A comma in a texture's name separates the layers of an array
-            if ( !isAsset || name.contains( ',' ) )
+            // A comma in a texture's name separates the layers of an array, whose names are trimmed
+            if ( !isAsset || name.contains( ',' ) || name != Util::Trim( name ) )
             {
                 return std::nullopt;
             }
@@ -49,6 +49,7 @@ namespace Divide
         {
             string name = file.fileSystemPath().filename().string().c_str();
             std::ranges::replace( name, ',', '_' );
+            Util::Trim( name );
             bool isNew = false;
             const FileError error = copyFileIntoFolder( file, Paths::g_texturesLocation, name, isNew );
             assetOut = FileNameAndPath{ ._fileName = name, ._path = Paths::g_texturesLocation };
@@ -109,14 +110,6 @@ namespace Divide
             return;
         }
 
-        // Paths from the Content Explorer are relative
-        const std::optional<FileNameAndPath> asset = file.fileSystemPath().is_relative() ? FindAsset( file ) : std::nullopt;
-        if ( asset.has_value() && !fileExists( file ) )
-        {
-            _problem = READ_PROBLEM;
-            return;
-        }
-
         // The last choice for a slot wins, whatever finishes first
         const auto giveUp = [&target]( Image& image )
         {
@@ -128,16 +121,9 @@ namespace Divide
         std::ranges::for_each( _loading, giveUp );
         std::ranges::for_each( _imports, [&giveUp]( const auto& import ) { giveUp( import->_target ); } );
 
-        Image wanted = target;
-        wanted._slotRevision = Get( target._material )->getTextureInfo( target._slot )._revision;
-        if ( asset.has_value() )
-        {
-            startLoading( *asset, wanted );
-            return;
-        }
-
         const std::shared_ptr<Import>& import = _imports.emplace_back( std::make_shared<Import>() );
-        import->_target = wanted;
+        import->_target = target;
+        import->_target._slotRevision = Get( target._material )->getTextureInfo( target._slot )._revision;
         import->_file = file;
         _context.taskPool( TaskPoolType::ASSET_LOADER ).enqueue(
             *CreateTask( [import, &context = _context]( const Task& )

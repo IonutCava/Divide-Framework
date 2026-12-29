@@ -592,7 +592,7 @@ namespace Divide {
                             _previewTexture = tex;
                             previewTexture = true;
                         }
-                        if ( Util::IsImageFile( file._path ) )
+                        if ( ImGui::IsItemActive() && Util::IsImageFile( file._path ) )
                         {
                             Util::DragImageFile( dir._path / file._path );
                         }
