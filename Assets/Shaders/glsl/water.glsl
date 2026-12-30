@@ -373,7 +373,7 @@ void main()
 #endif
 
     const float daylight = WATER_DAYLIGHT(nightWeight);
-    const float moonlight = dvd_sunIntensity > 0.f ? WATER_MOONLIGHT(nightWeight) : 0.f;
+    const float moonlight = dvd_sunIntensity > 0.f ? WATER_MOONLIGHT(nightWeight) * (1.f - dvd_dusk) : 0.f;
 
 #if defined(NO_FOG)
     vec3 outColour     = surfaceColour;
