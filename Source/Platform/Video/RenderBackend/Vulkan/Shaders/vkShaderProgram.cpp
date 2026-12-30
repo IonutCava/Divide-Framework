@@ -85,7 +85,7 @@ namespace Divide {
             bool usesDrawIndex = false;
             if ( !SpirvHelper::UsesDrawIndex( data._sourceCodeSpirV, usesDrawIndex ) )
             {
-                Console::errorfn( "Invalid SPIR-V instruction stream for Vulkan shader '{}'", name().c_str() );
+                Console::errorfn( LOCALE_STR( "ERROR_VK_INVALID_SPIR_V_INSTRUCTION_STREAM_VULKAN" ), name().c_str() );
                 return false;
             }
             _multiDrawCompatible = !usesDrawIndex;

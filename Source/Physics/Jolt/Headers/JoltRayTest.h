@@ -17,16 +17,10 @@ namespace Divide
     struct Ray;
     struct RayResult;
     struct SGNRayResult;
-    struct TrunkCollider;
 
     class PhysicsJoltRayTestAccess
     {
     public:
-        [[nodiscard]] static bool intersectTrunks( PhysicsJolt& backend,
-                                                   std::span<const TrunkCollider> trunks,
-                                                   const Ray& ray,
-                                                   RayResult& resultOut );
-
         struct ScratchStats
         {
             const void* _rayHitData = nullptr;
@@ -190,7 +184,7 @@ namespace Divide
         /// Drops a temporary dynamic sphere through one simulated step and returns its vertical velocity
         [[nodiscard]] static F32 stepFallingSphereVelocityY(PhysicsJolt& backend, U64 simulatedStepUS);
 
-        struct WaterProbeSetup
+        struct FluidProbeSetup
         {
             PhysicsFluidSettings _fluid{};
             float3 _volumeMin{ -5.f, -10.f, -5.f };
@@ -206,7 +200,7 @@ namespace Divide
             bool _volumeActive = true;
         };
 
-        struct WaterProbe
+        struct FluidProbe
         {
             float3 _finalPosition{};
             float3 _finalVelocity{};
@@ -219,9 +213,9 @@ namespace Divide
             bool _valid = false;
         };
 
-        /// Adds one water volume and one 1 m dynamic (or kinematic) box at _bodyStart, runs _ticks backend steps (and the optional
+        /// Adds one fluid volume and one 1 m dynamic (or kinematic) box at _bodyStart, runs _ticks backend steps (and the optional
         /// surface-raise phase), then removes both
-        [[nodiscard]] static WaterProbe probeWaterVolume(PhysicsJolt& backend, const WaterProbeSetup& setup);
+        [[nodiscard]] static FluidProbe probeFluidVolume(PhysicsJolt& backend, const FluidProbeSetup& setup);
 
         struct CharacterProbeBox
         {
@@ -244,8 +238,8 @@ namespace Divide
             float3 _start{};
             /// Horizontal velocity set every tick, as game code would; the vertical part is left to the controller
             float3 _walkVelocity{};
-            float3 _waterMin{};
-            float3 _waterMax{};
+            float3 _fluidMin{};
+            float3 _fluidMax{};
             /// Given to the pose sync after _ticks when _teleport is set
             float3 _teleportTo{};
             U64 _tickUS = 33'333u;
@@ -256,7 +250,7 @@ namespace Divide
             U32 _ticksAfterChange = 0u;
             bool _changeSettings = false;
             bool _teleport = false;
-            bool _water = false;
+            bool _hasFluid = false;
             bool _nodeBackedQuery = false;
             /// The character gets a stand-in scene node: pose sync before and write-back after every tick
             bool _sceneNode = false;
@@ -329,7 +323,7 @@ namespace Divide
             bool _valid = false;
         };
 
-        /// Adds static (or dynamic) boxes and an optional water volume, creates a character at _start through the backend's
+        /// Adds static (or dynamic) boxes and an optional fluid volume, creates a character at _start through the backend's
         /// character path without a scene node, runs _ticks backend steps with the walk velocity, then removes everything
         [[nodiscard]] static CharacterProbe probeCharacter(PhysicsJolt& backend, const CharacterProbeSetup& setup);
 
@@ -404,7 +398,6 @@ namespace Divide
             U32 _ticksBeforeReset = 30u;
             U32  _ticksAfterReset = 10u; ///< At most _ticksBeforeReset
             bool _withChild       = false;
-            bool _worldSpaceCollider = false;
         };
 
         struct SimulationResetBody

@@ -129,6 +129,76 @@ TEST_CASE( "createNewFile claims a path only when nothing already exists", "[fil
     CHECK( contents == "owned" );
 }
 
+TEST_CASE( "copyFileIntoFolder keeps the files that are already there", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-copy-into-folder" );
+    const ResourcePath& directory = temporary._path;
+    const ResourcePath folder = directory / "assets" / "images";
+    REQUIRE( createDirectory( directory / "other" ) == FileError::NONE );
+    WriteText( directory, "leaf.txt", "first" );
+    WriteText( directory / "other", "leaf.txt", "second" );
+
+    bool isNew = false;
+    string name = "leaf.txt";
+    REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name, isNew ) == FileError::NONE );
+    CHECK( name == "leaf.txt" );
+    CHECK( isNew );
+
+    // The same content again needs no second copy
+    REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name, isNew ) == FileError::NONE );
+    CHECK( name == "leaf.txt" );
+    CHECK_FALSE( isNew );
+    CHECK( numberOfFilesInDirectory( folder ) == 1u );
+    if ( fileExists( folder / "LEAF.txt" ) )
+    {
+        name = "LEAF.txt";
+        REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name, isNew ) == FileError::NONE );
+        CHECK( name == "leaf.txt" );
+    }
+
+    for ( U32 i = 0u; i < 2u; ++i )
+    {
+        name = "leaf.txt";
+        REQUIRE( copyFileIntoFolder( directory / "other" / "leaf.txt", folder, name, isNew ) == FileError::NONE );
+        CHECK( name == "leaf_1.txt" );
+    }
+    CHECK( numberOfFilesInDirectory( folder ) == 2u );
+    string contents;
+    REQUIRE( readFile( folder, "leaf.txt", FileType::BINARY, contents ) == FileError::NONE );
+    CHECK( contents == "first" );
+    REQUIRE( readFile( folder, "leaf_1.txt", FileType::BINARY, contents ) == FileError::NONE );
+    CHECK( contents == "second" );
+
+    CHECK( copyFileIntoFolder( directory / "missing.txt", folder, name, isNew ) == FileError::FILE_NOT_FOUND );
+}
+
+TEST_CASE( "copyFileIntoFolder never takes a symbolic link for a copy", "[file_management]" )
+{
+    platformInitRunListener::PlatformInit();
+    const TemporaryDirectory temporary( "divide-copy-beside-link" );
+    const ResourcePath& directory = temporary._path;
+    const ResourcePath folder = directory / "images";
+    REQUIRE( createDirectory( folder ) == FileError::NONE );
+    WriteText( directory, "leaf.txt", "first" );
+    WriteText( directory, "gone.txt", "second" );
+    if ( createSymlink( directory / "leaf.txt", folder / "leaf.txt" ) != FileError::NONE )
+    {
+        SKIP( "This machine cannot create symbolic links" );
+    }
+    REQUIRE( createSymlink( directory / "gone.txt", folder / "gone.txt" ) == FileError::NONE );
+    REQUIRE( deleteFile( directory / "gone.txt" ) == FileError::NONE );
+
+    bool isNew = false;
+    string name = "leaf.txt";
+    REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name, isNew ) == FileError::NONE );
+    CHECK( name == "leaf_1.txt" );
+    CHECK( isNew );
+    name = "gone.txt";
+    REQUIRE( copyFileIntoFolder( directory / "leaf.txt", folder, name, isNew ) == FileError::NONE );
+    CHECK( name == "gone_1.txt" );
+}
+
 TEST_CASE( "createNewDirectory claims a path only when nothing already exists", "[file_management]" )
 {
     platformInitRunListener::PlatformInit();

@@ -155,28 +155,44 @@ namespace Divide
                 {
                     PROFILE_SCOPE( "RenderPass - Node Preview", Profiler::Category::Scene );
                     const Editor& editor = _context.context().editor();
-                    if ( editor.running() && editor.nodePreviewWindowVisible() && editor.nodePreviewHasNode() )
+                    const PreviewView& view = editor.previewView();
+                    if ( editor.running() && view._camera != nullptr )
                     {
                         RenderPassParams params = {};
                         SetDefaultDrawDescriptor(params);
 
                         params._singleNodeRenderGUID = renderState.singleNodeRenderGUID();
-                        params._singleNodeRoot       = editor.previewMeshNode();
+                        params._singleNodeRoot       = view._detachedRoot;
                         params._singleNodeIncludeSky = false;
                         params._refreshLightData     = FeaturesForStage( _stageFlag )._sceneLighting;
                         params._minExtents.set( 1.0f );
                         params._stagePass = { _stageFlag, RenderPassType::COUNT };
-                        params._target = editor.getNodePreviewTarget()._targetID;
+                        params._target = view._target;
+                        params._pendingShaderOut = view._pendingShaderOut;
                         params._passName = "Node Preview";
                         params._clearDescriptorPrePass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
-                        params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = {editor.nodePreviewBGColour(), true};
+                        RTClearEntry& background = params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )];
+                        background = { view._background, true };
                         params._targetDescriptorPrePass._keepMSAADataAfterResolve = true;
                         params._targetDescriptorMainPass._autoResolveMSAA = false; ///< We use a custom GBuffer resolve for this
                         params._targetDescriptorMainPass._keepMSAADataAfterResolve = true;
 
-                        _parent.doCustomPass( editor.nodePreviewCamera(), params, bufferInOut, memCmdInOut );
+                        if ( view._checker != nullptr )
+                        {
+                            GFX::BeginRenderPassCommand* checkerPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
+                            checkerPassCmd->_name = "NODE_PREVIEW_CHECKER";
+                            checkerPassCmd->_target = params._target;
+                            checkerPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
+                            checkerPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = std::exchange( background, {} );
+                            GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = view._checker;
+                            GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData.data[0]._vec[0].x = view._checkerCell;
+                            GFX::EnqueueCommand<GFX::DrawCommand>( bufferInOut )->_drawCommands.emplace_back();
+                            GFX::EnqueueCommand<GFX::EndRenderPassCommand>( bufferInOut );
+                        }
 
-                        const CameraSnapshot& camSnapshot = editor.nodePreviewCamera()->snapshot();
+                        _parent.doCustomPass( view._camera, params, bufferInOut, memCmdInOut );
+
+                        const CameraSnapshot& camSnapshot = view._camera->snapshot();
                         GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = camSnapshot;
 
                         GFX::BeginRenderPassCommand* beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
