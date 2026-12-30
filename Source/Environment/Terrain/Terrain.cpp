@@ -1401,6 +1401,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     if ( vegDetails.placementRules._enabled )
     {
         WarnAboutUnusedPlacementRules( vegDetails.placementRules, vegDetails.treeMeshes.size(), billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
+        ResolveGrassSlotRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size() );
     }
 
     const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
