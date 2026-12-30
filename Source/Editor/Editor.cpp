@@ -2310,19 +2310,18 @@ namespace Divide
 
         if ( editorPass )
         {
-            ImVec4 windowBGColour = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+            const ImVec4& styleColour = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
+            FColour4 windowBGColour{ styleColour.x, styleColour.y, styleColour.z, 1.f };
             if ( !g_imguiTargetIsLinearScreen )
             {
                 // ImGui colours are sRGB authored, but clear values get encoded to sRGB by the screen (same as our shader outputs)
-                windowBGColour.x = Util::SRGBToLinear( windowBGColour.x );
-                windowBGColour.y = Util::SRGBToLinear( windowBGColour.y );
-                windowBGColour.z = Util::SRGBToLinear( windowBGColour.z );
+                windowBGColour = Util::SRGBToLinear( windowBGColour );
             }
 
             auto beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
             beginRenderPassCmd->_target = SCREEN_TARGET_ID;
             beginRenderPassCmd->_name = "Render IMGUI [ External ]";
-            beginRenderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = {{windowBGColour.x, windowBGColour.y, windowBGColour.z, 1.f}, true};
+            beginRenderPassCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )] = { windowBGColour, true };
             beginRenderPassCmd->_descriptor._drawMask[to_base( RTColourAttachmentSlot::SLOT_0 )] = true;
         }
         else
