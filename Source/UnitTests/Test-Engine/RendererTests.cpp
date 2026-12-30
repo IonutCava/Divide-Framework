@@ -3312,6 +3312,10 @@ namespace Divide
             const Pipeline changed{ bakedStates[i] };
             CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
+        PipelineDescriptor movedAttribute = descriptor;
+        movedAttribute._vertexFormat._attributes[1] = bakedStates[6]._vertexFormat._attributes[0];
+        CHECK( GetHash( movedAttribute ) != GetHash( bakedStates[6] ) );
+        CHECK( Pipeline{ movedAttribute }.vertexFormatHash() != Pipeline{ bakedStates[6] }.vertexFormatHash() );
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
@@ -3453,6 +3457,38 @@ namespace Divide
         const Pipeline positivePipeline{ positiveDescriptor };
         const Pipeline negativePipeline{ negativeDescriptor };
         CHECK( negativePipeline.stateHash() != positivePipeline.stateHash() );
+    }
+
+    TEST_CASE( "Pipelines of different shader programs never share a key", "[render_smoke][pipeline]" )
+    {
+        // A reloaded program often takes a slot near a released one, whose pipelines stay in the cache
+        std::unordered_set<size_t> descriptorKeys;
+        std::unordered_set<size_t> compiledKeys;
+        std::unordered_set<size_t> stateKeys;
+        size_t pipelineCount = 0u;
+
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        for ( const U8 sampleCount : { to_U8( 0u ), to_U8( 4u ) } )
+        {
+            descriptor._multiSampleCount = sampleCount;
+            for ( U32 generation = 0u; generation < 4u; ++generation )
+            {
+                for ( U32 index = 0u; index < 512u; ++index )
+                {
+                    descriptor._shaderProgramHandle = Handle<ShaderProgram>{ ._generation = generation, ._index = index };
+                    const Pipeline pipeline{ descriptor };
+                    descriptorKeys.insert( GetHash( descriptor ) );
+                    compiledKeys.insert( pipeline.compiledPipelineHash() );
+                    stateKeys.insert( pipeline.stateHash() );
+                    ++pipelineCount;
+                }
+            }
+        }
+
+        CHECK( descriptorKeys.size() == pipelineCount );
+        CHECK( compiledKeys.size() == pipelineCount );
+        CHECK( stateKeys.size() == pipelineCount );
     }
 
     TEST_CASE( "Vulkan rebinds retained graphics pipelines when pass compatibility changes", "[render_smoke][pipeline]" )
