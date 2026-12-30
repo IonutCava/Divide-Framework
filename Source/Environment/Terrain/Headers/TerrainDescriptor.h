@@ -50,15 +50,11 @@ struct GrassMapEntry
     U8 _channelMask{ 15u };
 };
 
-/// How a layer's height map carves its parallax relief.
 struct TerrainLayerRelief
 {
-    /// Depth of the deepest point, as a share of the base detail tile.
-    F32 _depth{ Config::Terrain::DEFAULT_RELIEF_DEPTH };
-    /// Heights at or below this value reach the full depth.
-    F32 _bottom{ 0.f };
-    /// Heights at or above this value lie on the terrain surface.
-    F32 _top{ 1.f };
+    F32 _depth{ Config::Terrain::DEFAULT_RELIEF_DEPTH }; // Share of the base detail tile
+    F32 _bottom{ 0.f };                                  // Heights at or below this reach the full depth
+    F32 _top{ 1.f };                                     // Heights at or above this lie on the surface
 
     bool operator==( const TerrainLayerRelief& ) const = default;
 };
