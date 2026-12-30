@@ -159,8 +159,6 @@ namespace Divide
         void refreshHud();
 
         Scene& _parentScene;
-        vector<SGNRayResult> _hits;
-        PhysicsRayQueryScratch _rayScratch;
         std::array<PlayerState, Config::MAX_LOCAL_PLAYER_COUNT> _players{};
         std::array<SpawnedNode, Config::Physics::PLAY_TOOL_MAX_SPAWNED_NODES> _spawned{};
         struct HudKey
