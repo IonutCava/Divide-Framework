@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0" z="0" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<NETWORKING />
+<ENVIRONMENT_PROBE>
+    <Is__Local>true</Is__Local>
+    <Bounding__Box>
+        <aabb>
+            <min x="-5" y="-2.5" z="-5" />
+            <max x="5" y="5" z="5" />
+        </aabb>
+    </Bounding__Box>
+</ENVIRONMENT_PROBE>

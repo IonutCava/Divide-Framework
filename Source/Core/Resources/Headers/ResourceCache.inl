@@ -43,6 +43,7 @@
 #include "Platform/Video/RenderBackend/Vulkan/Shaders/Headers/vkShaderProgram.h"
 #include "Platform/Video/RenderBackend/OpenGL/Textures/Headers/glTexture.h"
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShaderProgram.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
