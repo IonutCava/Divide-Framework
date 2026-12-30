@@ -34,7 +34,7 @@
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
-#include "Utility/Headers/ImageTools.h"
+#include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
