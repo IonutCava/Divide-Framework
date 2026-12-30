@@ -8,8 +8,10 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/DecalComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
+#include "ECS/Systems/Headers/DecalSystem.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -25,6 +27,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Decals/Headers/DecalPool.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Scenes/Headers/Scene.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
@@ -803,6 +806,55 @@ namespace Divide
 
             edited.properties().roughness( 0.75f );
             CHECK( other.properties().roughness() != 0.75f );
+        } );
+    }
+
+    TEST_CASE( "A decal without a slot gets the one that a scattered decal gives back", "[scene_graph][decals]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            REQUIRE( Attorney::GFXDeviceTestAccess::CreateNoneAPI( context.gfx() ) == ErrorCode::NO_ERR );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
+            };
+            context.config().rendering.decals.enabled = true;
+
+            Scene scene{ context, project, SceneEntry{ ._name = "DecalSlotTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const std::array<Str<64>, 1> names{ "NoSuchDecal" };
+            const std::array<Decals::ScatteredDecal, 1> scattered{};
+            const std::array<float3, 1> besideScattered{ float3{ 0.f, 0.f, 0.f } };
+            const std::array<float3, 1> farAway{ float3{ 1000.f, 0.f, 0.f } };
+            DecalPool& pool = *scene.decalPool();
+            Decals::DecalStore& store = pool.store();
+            pool.scatter().add( names, scattered );
+            pool.loadDefinitions( names );
+            pool.updateScatter( besideScattered );
+            REQUIRE( store.liveCount() == 1u );
+            while ( store.freeAuthoredCount() > 0u )
+            {
+                REQUIRE( store.addAuthored( Decals::Placement{} ) != Decals::INVALID_SLOT );
+            }
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Late";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Late" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DECAL );
+            graph.getRoot()->addChildNode( descriptor )->get<DecalComponent>()->definitionName( names[0] );
+            DecalSystem& decals = *graph.GetECSEngine().GetSystemManager()->GetSystem<DecalSystem>();
+            decals.syncToPool( pool );
+
+            pool.updateScatter( farAway );
+            REQUIRE( store.freeAuthoredCount() == 1u );
+            decals.syncToPool( pool );
+            CHECK( store.freeAuthoredCount() == 0u );
         } );
     }
 
