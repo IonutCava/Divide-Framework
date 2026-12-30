@@ -44,6 +44,7 @@ class Texture;
 class Pipeline;
 class StaticCamera;
 class ShaderProgram;
+class PlanarReflector;
 
 namespace Attorney
 {
@@ -97,6 +98,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_RW(bool, blurReflections, true);
     PROPERTY_RW(bool, blurRefractions, true);
 
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
     /// Buoyancy volume tuning read by the physics backend at frame start
     [[nodiscard]] const PhysicsFluidSettings& fluidSettings() const noexcept { return _fluidSettings; }
     void fluidSettings(const PhysicsFluidSettings& settings) noexcept { _fluidSettings = settings; }
@@ -142,7 +144,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     Handle<Quad3D> _plane{ INVALID_HANDLE<Quad3D> };
     Handle<ShaderProgram> _foamEdgeProgram{ INVALID_HANDLE<ShaderProgram> };
     Pipeline* _foamEdgePipeline{ nullptr };
-    Camera* _reflectionCam{ nullptr };
+    std::unique_ptr<PlanarReflector> _reflector;
 };
 
 TYPEDEF_SMART_POINTERS_FOR_TYPE(WaterPlane);

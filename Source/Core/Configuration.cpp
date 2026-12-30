@@ -46,7 +46,7 @@ bool Configuration::loadSettings( const ResourcePath& sharedDirectory, const Res
 
     if ( !SerializerContext.readOverrides( userDirectory, fileName ) )
     {
-        Console::errorfn( "Cannot recover personal settings. Using shared defaults without saving." );
+        Console::errorfn( LOCALE_STR( "ERROR_CONFIG_CANNOT_RECOVER_PERSONAL_SETTINGS_USING_SHARED" ) );
         return true;
     }
     if ( SerializerContext.rootNode() )
@@ -248,6 +248,7 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.godRays.weight);
     GET_PARAM(rendering.postFX.godRays.exposure);
     GET_PARAM(rendering.postFX.godRays.sampleCount);
+    GET_PARAM(rendering.postFX.heatHaze.enabled);
     GET_PARAM(rendering.postFX.volumetricScattering.enabled);
     GET_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     GET_PARAM(rendering.postFX.volumetricScattering.sampleCount);
@@ -277,6 +278,13 @@ void Configuration::readValues()
     GET_PARAM(rendering.postFX.ssao.HalfRes.BlurKernelSize);
     GET_PARAM(rendering.postFX.ssao.HalfRes.MaxRange);
     GET_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.enabled);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.rayCount);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.strength);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.reach);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.thickness);
+    GET_PARAM(rendering.postFX.screenSpaceShadows.fadeDistance);
     GET_PARAM(rendering.shadowMapping.enabled);
     GET_PARAM(rendering.shadowMapping.csm.enabled);
     GET_PARAM(rendering.shadowMapping.csm.shadowMapResolution);
@@ -477,6 +485,7 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.godRays.weight);
     PUT_PARAM(rendering.postFX.godRays.exposure);
     PUT_PARAM(rendering.postFX.godRays.sampleCount);
+    PUT_PARAM(rendering.postFX.heatHaze.enabled);
     PUT_PARAM(rendering.postFX.volumetricScattering.enabled);
     PUT_PARAM(rendering.postFX.volumetricScattering.resolutionScale);
     PUT_PARAM(rendering.postFX.volumetricScattering.sampleCount);
@@ -506,6 +515,13 @@ void Configuration::writeValues() const
     PUT_PARAM(rendering.postFX.ssao.HalfRes.BlurKernelSize);
     PUT_PARAM(rendering.postFX.ssao.HalfRes.MaxRange);
     PUT_PARAM(rendering.postFX.ssao.HalfRes.FadeDistance);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.enabled);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.sampleCount);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.rayCount);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.strength);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.reach);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.thickness);
+    PUT_PARAM(rendering.postFX.screenSpaceShadows.fadeDistance);
     PUT_PARAM(rendering.reflectionProbeResolution);
     PUT_PARAM(rendering.shadowMapping.enabled);
     PUT_PARAM(rendering.shadowMapping.csm.enabled);

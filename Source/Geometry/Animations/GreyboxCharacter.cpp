@@ -4,6 +4,7 @@
 #include "Headers/Skeleton.h"
 
 #include <assimp/anim.h>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide::Animation
 {
@@ -222,12 +223,12 @@ namespace Divide::Animation
     {
         if ( !std::isfinite( descriptor._clipDurationSeconds ) || descriptor._clipDurationSeconds <= 0.f )
         {
-            Console::errorfn( "GreyboxCharacter: clip duration must be finite and positive." );
+            Console::errorfn( LOCALE_STR( "ERROR_ANIM_GREYBOXCHARACTER_CLIP_DURATION_MUST_BE_FINITE" ) );
             return {};
         }
         if ( !std::isfinite( descriptor._keyRateHz ) || descriptor._keyRateHz <= 0.f )
         {
-            Console::errorfn( "GreyboxCharacter: key rate must be finite and positive." );
+            Console::errorfn( LOCALE_STR( "ERROR_ANIM_GREYBOXCHARACTER_KEY_RATE_MUST_BE_FINITE" ) );
             return {};
         }
 
@@ -235,7 +236,7 @@ namespace Divide::Animation
         if ( !std::isfinite( durationTicks ) ||
              durationTicks > to_D64( Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT - 1u ) )
         {
-            Console::errorfn( "GreyboxCharacter: clip duration requires more than {} keys per channel.",
+            Console::errorfn( LOCALE_STR( "ERROR_ANIM_GREYBOXCHARACTER_CLIP_DURATION_REQUIRES_MORE_THAN" ),
                               Config::Animation::MAX_GREYBOX_CLIP_KEY_COUNT );
             return {};
         }
