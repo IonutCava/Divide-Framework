@@ -37,6 +37,7 @@
 #include "Utility/Headers/ImageTools.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Physics/Headers/ManualCollider.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Rendering/Camera/Headers/CameraTrail.h"
 
@@ -87,16 +88,12 @@ struct VegetationData
 };
 
 struct WaterBodyData;
+class RigidBodyComponent;
 
-struct TrunkCollider
-{
-    float3 _centre{};
-    F32    _radius             = 0.f;
-    F32    _halfCylinderHeight = 0.f;
-};
-
-[[nodiscard]] std::optional<TrunkCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
-void DropSubmergedTrunks( vector<TrunkCollider>& trunks, std::span<const WaterBodyData> waterBodies );
+[[nodiscard]] std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
+/// Gives the body every trunk that does not stand in water. The body only changes when that set of trunks does.
+void UpdateTrunkColliders( RigidBodyComponent& body, std::span<const ManualCollider> trunks,
+                           std::span<const WaterBodyData> waterBodies );
 
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
 {
@@ -413,7 +410,6 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     void flushSceneData( SceneGraphNode* sgn, SceneState& sceneState ) override;
 
     void finalizeInstance(SceneGraphNode* sgn, const SceneState& sceneState);
-    [[nodiscard]] std::span<const TrunkCollider> trunkColliders( U32 chunkID ) const;
 
     void saveSettingsToXML( const XML::Node& pt ) const;
     void loadSettingsFromXML( const XML::Node& pt );
@@ -439,7 +435,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     /// Sets the chunk's node bounds from its instances, padded for the strongest wind and camera push seen so far.
     void updateChunkBounds(SceneGraphNode* sgn, VegetationInstance& instance, F32 windX, F32 windZ, F32 cameraPushFactor) const;
     [[nodiscard]] Handle<Material> treeMaterialFor(Handle<Material> source);
-    [[nodiscard]] VegetationInstance* findInstance(U32 chunkID) const;
+    [[nodiscard]] VegetationInstance* findInstance(U32 chunkID);
     void applyWindAnimation();
 
    protected:
@@ -450,7 +446,7 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 
     vector<Str<256>> _treeMeshNames;
 
-    mutable SharedMutex _instanceLock;
+    SharedMutex _instanceLock;
     vector<std::pair<U32, VegetationInstance*>> _instances;
 
   private:
@@ -519,7 +515,7 @@ public:
 
     void computeTransforms();
 
-    [[nodiscard]] std::span<const TrunkCollider> trunkColliders() const noexcept { return _trunkColliders; }
+    [[nodiscard]] bool hasTrunkColliders() const noexcept { return !_trunkColliders.empty(); }
 
 private:
     vector<VegetationData> computeTransforms( bool treeData );
@@ -530,7 +526,7 @@ protected:
     std::array<VegetationTreeRange, MAX_VEGETATION_TREE_MESHES> _treeRanges{};
     vector<VegetationData> _grassCandidates;
     vector<VegetationData> _treeCandidates;
-    vector<TrunkCollider> _trunkColliders;
+    vector<ManualCollider> _trunkColliders; ///< Every trunk, also those under water
     VegetationInstanceBounds _grassBounds{};
     VegetationChunkDrawState _drawState;
     /// Largest absolute wind components the chunk's node bounds are padded for. Negative until they are first set.

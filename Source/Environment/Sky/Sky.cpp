@@ -1,6 +1,7 @@
 
 
 #include "Headers/Sky.h"
+#include "Headers/CloudShadowMap.h"
 
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/PlatformContext.h"
@@ -14,10 +15,12 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Headers/RenderStateBlock.h"
 #include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
+#include "Rendering/Lighting/Headers/Light.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "Utility/Headers/Localization.h"
 
 DISABLE_MSVC_WARNING_PUSH(4505)
 
@@ -262,45 +265,45 @@ void Sky::OnStartup( PlatformContext& context )
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( curlNoise ) )
     {
-        Console::printfn( "Generating Curl Noise 128x128 RGB" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_CURL_NOISE_128X128_RGB" ) );
         tasks[0] = CreateTask( [fileName = curlNoise.string()]( const Task& )
                                {
                                    GenerateCurlNoise( fileName.c_str(), 128, 128 );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[0] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
     
     if ( g_alwaysGenerateWeatherTextures || !fileExists( weather ) )
     {
-        Console::printfn( "Generating Perlin Noise for LUT's" );
-        Console::printfn( "Generating weather Noise 512x512 RGB" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_PERLIN_NOISE_LUT_S" ) );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_WEATHER_NOISE_512X512_RGB" ) );
         tasks[1] = CreateTask( [fileName = weather.string()]( const Task& )
                                {
                                    GeneratePerlinNoise( fileName.c_str(), 512, 512 );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[1] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( worlNoise ) )
     {
         //worley and perlin-worley are from github/sebh/TileableVolumeNoise
         //which is in turn based on noise described in 'real time rendering of volumetric cloudscapes for horizon zero dawn'
-        Console::printfn( "Generating Worley Noise {}x{}x{} RGB", worleySlices, worleySlices, worleySlices );
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_WORLEY_NOISE_X_X_RGB" ), worleySlices, worleySlices, worleySlices );
         tasks[2] = CreateTask( [fileName = worlNoise.string()]( const Task& )
                                {
                                    GenerateWorleyNoise( fileName.c_str(), worleySlices, worleySlices, worleySlices );
                                } );
         context.taskPool(TaskPoolType::HIGH_PRIORITY).enqueue( *tasks[2] );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     if ( g_alwaysGenerateWeatherTextures || !fileExists( perWordNoise ) )
     {
-        Console::printfn( "Generating Perlin-Worley Noise {}x{}x{} RGBA", perlinWorleySlices, perlinWorleySlices, perlinWorleySlices);
+        Console::printfn( LOCALE_STR( "LOG_SKY_GENERATING_PERLIN_WORLEY_NOISE_X_X" ), perlinWorleySlices, perlinWorleySlices, perlinWorleySlices);
         GeneratePerlinWorleyNoise( context, perWordNoise.string().c_str(), perlinWorleySlices, perlinWorleySlices, perlinWorleySlices );
-        Console::printfn( "Done!" );
+        Console::printfn( LOCALE_STR( "LOG_SKY_DONE" ) );
     }
 
     bool keepWaiting = true;
@@ -334,6 +337,8 @@ Sky::Sky( const ResourceDescriptor<Sky>& descriptor )
     _renderState.addToDrawExclusionMask( RenderStage::SHADOW );
 }
 
+Sky::~Sky() = default;
+
 bool Sky::load( PlatformContext& context )
 {
     if ( _sky != INVALID_HANDLE<Sphere3D> )
@@ -352,7 +357,7 @@ bool Sky::load( PlatformContext& context )
     _skyboxSampler._mipSampling = TextureMipSampling::NONE;
     _skyboxSampler._anisotropyLevel = 0u;
 
-    SamplerDescriptor noiseSamplerMipMap {};
+    SamplerDescriptor& noiseSamplerMipMap = _cloudSampler;
     noiseSamplerMipMap._wrapU = TextureWrap::REPEAT;
     noiseSamplerMipMap._wrapV = TextureWrap::REPEAT;
     noiseSamplerMipMap._wrapW = TextureWrap::REPEAT;
@@ -538,6 +543,12 @@ bool Sky::load( PlatformContext& context )
     setMaterialTemplate( skyMat, attributes );
 
     setBounds( BoundingBox( float3( -radius ), float3( radius ) ) );
+
+    // Without shadow mapping no shader reads the map
+    if ( context.config().rendering.shadowMapping.enabled )
+    {
+        _cloudShadowMap = std::make_unique<CloudShadowMap>( context.gfx() );
+    }
 
     Console::printfn( LOCALE_STR( "CREATE_SKY_RES_OK" ) );
 
@@ -800,6 +811,17 @@ void Sky::registerEditorFields( PlatformContext& context )
         cloudShapeSpeedField._range = { 0.f, 100.f };
         cloudShapeSpeedField._basicType = PushConstantType::FLOAT;
         _editorComponent->registerField( MOV( cloudShapeSpeedField ) );
+
+        EditorComponentField cloudShadowStrengthField = {};
+        cloudShadowStrengthField._name = "Cloud Shadow Strength";
+        cloudShadowStrengthField._tooltip = "How dark the shadows of the procedural clouds are. 0 turns them off.";
+        cloudShadowStrengthField._data = &_atmosphere._cloudShadowStrength;
+        cloudShadowStrengthField._type = EditorComponentFieldType::SLIDER_TYPE;
+        cloudShadowStrengthField._resetValue = Config::Sky::DEFAULT_CLOUD_SHADOW_STRENGTH;
+        cloudShadowStrengthField._readOnly = false;
+        cloudShadowStrengthField._range = { 0.f, 1.f };
+        cloudShadowStrengthField._basicType = PushConstantType::FLOAT;
+        _editorComponent->registerField( MOV( cloudShadowStrengthField ) );
     }
     {
         EditorComponentField separator3Field = {};
@@ -898,6 +920,7 @@ bool Sky::postLoad()
 
 bool Sky::unload()
 {
+    _cloudShadowMap.reset();
     DestroyResource(_sky);
     return SceneNode::unload();
 }
@@ -979,6 +1002,50 @@ void Sky::setAtmosphere( const Atmosphere& atmosphere )
 Handle<Texture> Sky::activeSkyBox() const noexcept
 {
     return _skybox;
+}
+
+F32 Sky::cloudShadowStrength( const Light* light ) const noexcept
+{
+    return _enableProceduralClouds && light != nullptr ? CloudShadowStrength( _atmosphere._cloudShadowStrength, -light->directionCache().y ) : 0.f;
+}
+
+float4 Sky::cloudShadowDetails( const Light* light ) const noexcept
+{
+    const bool ready = _cloudShadowMap != nullptr && _cloudShadowMap->ready();
+    return { _cloudOffset.x, _cloudOffset.y, _atmosphere._cloudLayerMinMaxHeight.min, ready ? cloudShadowStrength( light ) : 0.f };
+}
+
+void Sky::PrepareCloudShadows( Sky* sky, const Light* light, const U64 sceneTimeUS, GFX::CommandBuffer& bufferInOut )
+{
+    CloudShadowMap* const map = sky != nullptr ? sky->_cloudShadowMap.get() : nullptr;
+    if ( map != nullptr && sky->cloudShadowStrength( light ) > 0.f )
+    {
+        const ResourcePtr<Texture> curl = Get( sky->_curlNoiseTex );
+        const Atmosphere& atmosphere = sky->_atmosphere;
+        // The other textures are loaded before the sky is
+        if ( curl != nullptr && curl->getState() == ResourceState::RES_LOADED )
+        {
+            const CloudShadowKey key
+            {
+                ._directionToLight = -light->directionCache(),
+                ._layerHeights   = atmosphere._cloudLayerMinMaxHeight,
+                ._planetRadius   = atmosphere._planetRadius,
+                ._coverage       = atmosphere._cloudCoverage,
+                ._density        = atmosphere._cloudDensity,
+                ._shapeOffset    = sky->_cloudShapeOffset
+            };
+            const CloudTextures textures
+            {
+                ._shape   = sky->_perlWorlNoiseTex,
+                ._weather = sky->_weatherTex,
+                ._detail  = sky->_worlNoiseTex,
+                ._curl    = sky->_curlNoiseTex,
+                ._sampler = sky->_cloudSampler
+            };
+            map->update( key, sceneTimeUS, textures, bufferInOut );
+        }
+    }
+    CloudShadowMap::Bind( map, bufferInOut );
 }
 
 void Sky::sceneUpdate( const U64 deltaTimeUS, SceneGraphNode* sgn, SceneState& sceneState )

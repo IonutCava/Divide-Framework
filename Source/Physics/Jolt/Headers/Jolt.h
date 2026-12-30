@@ -38,7 +38,7 @@
 #endif
 
 #include "Physics/Headers/PhysicsAPIWrapper.h"
-#include "Physics/Jolt/Headers/JoltWaterVolumes.h"
+#include "Physics/Jolt/Headers/JoltFluidVolumes.h"
 
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -146,7 +146,7 @@ private:
     JPH::BodyIDVector _writeBackBodies;
     /// Reused by bodies waking their neighbours, so wake queries do not allocate
     JPH::BodyIDVector _wakeScratch;
-    JoltWaterVolumes _waterVolumes;
+    JoltFluidVolumes _fluidVolumes;
     /// Live characters in creation order, which is also their update order
     vector<PhysicsCharacterJolt*> _characters;
     vector<JoltRagdoll*> _ragdolls; ///< All whose bodies are in _physicsSystem, parked ones included

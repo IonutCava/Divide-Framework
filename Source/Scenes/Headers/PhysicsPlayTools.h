@@ -100,7 +100,7 @@ namespace Divide
         /// controller's gravity for this tick (gravity * gravity scale * tick), which the drag compensates.
         [[nodiscard]] static float3 CharacterDragVelocity(const float3& velocity, const float3& error, const float3& gravityStep,
                                                           PhysicsDragMode mode, F32 deltaTimeSec) noexcept;
-        [[nodiscard]] static const char* ModeName(PhysicsDragMode mode) noexcept;
+        [[nodiscard]] static const char* ModeName(PhysicsDragMode mode);
 
         explicit PhysicsPlayTools(Scene& parentScene) noexcept;
 

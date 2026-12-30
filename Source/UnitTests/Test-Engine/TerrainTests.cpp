@@ -1,14 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
-#include "Core/Headers/Application.h"
-#include "Core/Headers/PlatformContext.h"
-#include "Core/Math/Headers/Ray.h"
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
-#include "Physics/Jolt/Headers/Jolt.h"
-#include "Physics/Jolt/Headers/JoltRayTest.h"
-#include "Scenes/Headers/SceneState.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
@@ -39,83 +33,18 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Scaled tree trunks leave gaps within a static chunk", "[physics][jolt][vegetation]" )
+    TEST_CASE( "Trunk colliders stand on their tree and scale with it", "[vegetation][physics]" )
     {
-        platformInitRunListener::PlatformInit();
-        const platformInitRunListener::LocalizationScope localization{};
-        Application app;
-        PlatformContext context{ app };
-        PhysicsJolt jolt{ context };
-        REQUIRE( jolt.initPhysicsAPI( 1.f ) == ErrorCode::NO_ERR );
-        SCOPE_EXIT
-        {
-            CHECK( jolt.closePhysicsAPI() );
-        };
-
         VegetationData tree{};
         tree._positionAndScale = float4{ 3.f, 4.f, 5.f, 2.f };
         CHECK_FALSE( BuildTrunkCollider( tree, {} ) );
         CHECK_FALSE( BuildTrunkCollider( tree, { 1.f, 1.f } ) );
-        const auto first = BuildTrunkCollider( tree, { 0.25f, 2.f } );
-        REQUIRE( first.has_value() );
-        tree._positionAndScale = float4{ 3.f, 4.f, 9.f, 1.f };
-        const auto second = BuildTrunkCollider( tree, { 0.25f, 2.f } );
-        REQUIRE( second.has_value() );
-        const std::array trunks{ *first, *second };
 
-        Ray ray{};
-        ray._origin    = float4{ 0.f, 5.f, 5.f, 1.f };
-        ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
-        RayResult result{};
-        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
-        REQUIRE( result.hit );
-        CHECK( result.dist == Catch::Approx( 2.5f ) );
-        ray._origin.z = 7.f;
-        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
-        CHECK_FALSE( result.hit );
-        ray._origin.z = 9.f;
-        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
-        REQUIRE( result.hit );
-        CHECK( result.dist == Catch::Approx( 2.75f ) );
-        ray._origin.y = 7.f;
-        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, trunks, ray, result ) );
-        CHECK_FALSE( result.hit );
-        ray._origin.z = 5.f;
-        REQUIRE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, std::span{ trunks }.first( 1u ), ray, result ) );
-        CHECK( result.hit );
-        CHECK_FALSE( PhysicsJoltRayTestAccess::intersectTrunks( jolt, {}, ray, result ) );
-        CHECK( jolt.bodyCounts()._bodies == 0u );
-    }
-
-    TEST_CASE( "Trees that stand in water lose their trunk collider", "[vegetation][water]" )
-    {
-        const auto trunkAt = []( const float3& base )
-        {
-            VegetationData tree{};
-            tree._positionAndScale = float4{ base, 1.f };
-            return BuildTrunkCollider( tree, { 0.5f, 10.f } ).value();
-        };
-        const TrunkCollider inWater    = trunkAt( { 0.f, -1.f, 0.f } );
-        const TrunkCollider aboveWater = trunkAt( { 0.f, 1.f, 0.f } );
-        const TrunkCollider besideLake = trunkAt( { 20.f, -1.f, 0.f } );
-        const TrunkCollider inDryLake  = trunkAt( { 100.f, -1.f, 0.f } );
-
-        WaterBodyData lake{};
-        lake._extents = { 10.f, 4.f, 10.f, 0.f };
-        WaterBodyData inactive{};
-        inactive._positionW = { 100.f, 0.f, 0.f, 0.f };
-        const std::array waterBodies{ inactive, lake };
-
-        vector<TrunkCollider> trunks{ inWater, aboveWater, besideLake, inDryLake };
-        DropSubmergedTrunks( trunks, waterBodies );
-        REQUIRE( trunks.size() == 3u );
-        CHECK( trunks[0]._centre == aboveWater._centre );
-        CHECK( trunks[1]._centre == besideLake._centre );
-        CHECK( trunks[2]._centre == inDryLake._centre );
-
-        trunks = { inWater };
-        DropSubmergedTrunks( trunks, waterBodies );
-        CHECK( trunks.empty() );
+        const auto trunk = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( trunk.has_value() );
+        CHECK( trunk->_centre == float3{ 3.f, 6.f, 5.f } );
+        CHECK( trunk->_radius == Catch::Approx( 0.5f ) );
+        CHECK( trunk->_halfCylinderHeight == Catch::Approx( 1.5f ) );
     }
 
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
@@ -209,6 +138,8 @@ namespace Divide
 
     TEST_CASE("Grass camera push settings round-trip and reject invalid values", "[vegetation][serialization]")
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         GrassCameraPushSettings settings{};
         settings._enabled = false;
         settings._radius = 2.5f;
@@ -255,6 +186,8 @@ namespace Divide
 
     TEST_CASE( "Out-of-range vegetation tuning is clamped instead of failing the load", "[vegetation][serialization]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         CHECK( ClampVegetationTuning( "frequency", 2.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 2.f ) );
         CHECK( ClampVegetationTuning( "frequency", 4.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 3.5f ) );
         CHECK( ClampVegetationTuning( "radius", -1.f, 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
@@ -825,6 +758,8 @@ namespace Divide
 
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const auto addGrassMap = []( const XML::Node& node, const std::string& file, const I32 mask )
         {
             const XML::Node child = node.appendChild( "grassMap" );

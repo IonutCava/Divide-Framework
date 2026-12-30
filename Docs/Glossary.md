@@ -23,7 +23,7 @@ For source locations, use the [component map](Architecture/index.md).
 | Display camera | The camera a view renders and picks through: the editor camera while editing, otherwise the gameplay camera. |
 | Solution Explorer | The editor's tree of scene objects. |
 | `PXDevice` | The engine's physics service. |
-| Debris | Cosmetic physics bodies that only static bodies stop, not moving platforms or doors, and that ray queries miss unless asked for them (`GROUP_DEBRIS`). |
+| Non-blocking body | A simulated physics body that only static bodies stop, not moving platforms or doors, and that ray queries miss unless asked for it (`GROUP_NON_BLOCKING`). |
 | Ragdoll | A set of physics bodies held together by joints, which falls limp and never affects gameplay (`PhysicsRagdoll`). |
 | Physics play tools | The editor build's tool for dragging, poking and spawning physics bodies in a running scene that opts in (`PhysicsPlayTools`). |
 | Selection pick | A point or rectangle query that finds the nodes a player or the editor can select, with collision shapes hiding what is behind them (`SelectionPicker`). |
@@ -77,10 +77,12 @@ For source locations, use the [component map](Architecture/index.md).
 | `RenderBin` | A group of render items with a common ordering policy. |
 | `RenderPackage` | The draw or compute work and associated state prepared for submission. |
 | `GFXRTPool` | The graphics device's render target pool. |
+| `PlanarReflector` | Renders the scene mirrored about a plane into a planar reflection target, for water, mirrors and other flat reflectors. |
 | `DecalPool` | A scene's collection of projected decals and their shared definitions. |
 | Decal definition | The appearance and priority shared by a set of decals, described in one descriptor file. |
 | Decal placement | One oriented projection box that references a decal definition. |
 | `DecalComponent` | A scene node component that places one authored decal at the node's transform. |
+| Heat haze volume | A box or sphere of shimmering air that bends the picture behind it (`HeatHazeComponent`). |
 | Reveal | The transition from the startup splash to the scene. |
 | Diagnostic run | A targeted smoke run for investigation or a quick PR check. |
 | Acceptance run | A full smoke run for merge validation under normal rendering conditions. |

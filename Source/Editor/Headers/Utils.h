@@ -35,6 +35,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "UndoManager.h"
 #include "Editor/Headers/Editor.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 
@@ -265,6 +266,16 @@ namespace Util {
     bool BeginCombo(const char* label, const char* preview, ImGuiComboFlags flags = 0);
     bool Combo(const char* label, I32* selection, const char* const items[], I32 itemCount);
 
+    /// The image files that a material can use
+    inline constexpr const char* IMAGE_FILE_EXTENSIONS = "png;jpg;jpeg;tga;bmp;dds";
+    [[nodiscard]] bool IsImageFile(const ResourcePath& file);
+    /// Lets the user drag the last item as this image file
+    void DragImageFile(const ResourcePath& file);
+    /// The image file that was dropped on the current table row in this frame. Empty if there is none
+    [[nodiscard]] ResourcePath ImageFileDroppedOnRow();
+
+    /// Stays on the line unless the next item needs more room
+    void SameLineIfRoom( F32 width );
     void CenterNextWindow( ImGuiCond condition = ImGuiCond_Always );
     void OpenCenteredPopup(const char* name, ImGui::ImGuiPopupFlags popup_flags = 0);
     void PrintColouredText(const std::string_view text, const ImVec4& colour);

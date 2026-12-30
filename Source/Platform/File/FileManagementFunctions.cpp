@@ -917,6 +917,55 @@ FileError copyFile(const ResourcePath& sourcePath, const std::string_view source
     return ret;
 }
 
+FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& folder, string& nameInOut, bool& isNewOut )
+{
+    isNewOut = false;
+    std::string content;
+    if ( const FileError error = readFile( source, FileType::BINARY, content ); error != FileError::NONE )
+    {
+        return error;
+    }
+    if ( const FileError error = createDirectory( folder ); error != FileError::NONE )
+    {
+        return error;
+    }
+
+    const std::filesystem::path wanted{ nameInOut.c_str() };
+    const string stem = wanted.stem().string().c_str();
+    const string extension = wanted.extension().string().c_str();
+    const std::span<const Byte> bytes{ reinterpret_cast<const Byte*>( content.data() ), content.size() };
+    // Another copy of the same file that is only half written would look like a different file
+    NO_DESTROY static Mutex s_CopyLock;
+    LockGuard<Mutex> w_lock( s_CopyLock );
+    for ( U32 number = 1u;; ++number )
+    {
+        const FileError error = writeNewFile( folder, nameInOut, bytes );
+        std::error_code ec;
+        const std::filesystem::file_type type = std::filesystem::symlink_status( ( folder / nameInOut ).fileSystemPath(), ec ).type();
+        const bool isTaken = type != std::filesystem::file_type::not_found && type != std::filesystem::file_type::none;
+        if ( error != FileError::FILE_CREATE_ERROR || !isTaken )
+        {
+            isNewOut = error == FileError::NONE;
+            return error;
+        }
+
+        std::string existing;
+        if ( type == std::filesystem::file_type::regular &&
+             readFile( folder, nameInOut, FileType::BINARY, existing ) == FileError::NONE &&
+             existing == content )
+        {
+            // A file system that ignores case finds the file under any spelling
+            const string onDisk = std::filesystem::canonical( ( folder / nameInOut ).fileSystemPath(), ec ).filename().string().c_str();
+            if ( Util::CompareIgnoreCase( onDisk, nameInOut ) )
+            {
+                nameInOut = onDisk;
+            }
+            return FileError::NONE;
+        }
+        nameInOut = Util::StringFormat( "{}_{}{}", stem, number, extension );
+    }
+}
+
 FileError copyDirectoryInternal( const ResourcePath& sourcePath, const ResourcePath& targetPath, bool recursively, bool overwrite )
 {
     if (!pathExists(sourcePath))

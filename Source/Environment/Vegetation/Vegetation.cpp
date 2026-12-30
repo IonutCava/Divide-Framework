@@ -34,9 +34,12 @@
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 #include <bit>
+#include <ranges>
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -775,12 +778,19 @@ namespace Divide
     {
         applyWindAnimation();
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
-        if ( instance == nullptr || instance->_initialized )
+        if ( instance == nullptr )
         {
             return;
         }
 
-        DropSubmergedTrunks( instance->_trunkColliders, sceneState.waterBodies() );
+        if ( RigidBodyComponent* body = sgn->get<RigidBodyComponent>(); body != nullptr )
+        {
+            UpdateTrunkColliders( *body, instance->_trunkColliders, sceneState.waterBodies() );
+        }
+        if ( instance->_initialized )
+        {
+            return;
+        }
 
         instance->_drawState._grassInstanceCount = to_U32( instance->_grassCandidates.size() );
         instance->_drawState._treeInstanceCount = to_U32( instance->_treeCandidates.size() );
@@ -950,7 +960,7 @@ namespace Divide
         const string suffix = Util::StringFormat( "_vegetation_{}_{}", getGUID(), _maxTreeInstances );
         if ( !Material::Clone( source, variant, suffix.c_str() ) || variant == INVALID_HANDLE<Material> )
         {
-            Console::errorfn( "Failed to create a vegetation tree material for {}", Get( source )->resourceName().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_FAILED_CREATE_VEGETATION_TREE_MATERIAL" ), Get( source )->resourceName().c_str() );
             return INVALID_HANDLE<Material>;
         }
 
@@ -1083,7 +1093,7 @@ namespace Divide
                     const Handle<Material> source = node.getMaterialTemplate();
                     if ( source == INVALID_HANDLE<Material> )
                     {
-                        Console::errorfn( "Tree submesh {} has no material", node.resourceName().c_str() );
+                        Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_SUBMESH_HAS_NO_MATERIAL" ), node.resourceName().c_str() );
                         return;
                     }
                     const Handle<Material> variant = treeMaterialFor( source );
@@ -1104,7 +1114,7 @@ namespace Divide
                 const U8 meshBit = to_U8( 1u << meshID );
                 if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
                 {
-                    Console::errorfn( "Tree mesh {} has no height above its root. Its wind sway and canopy shading use a placeholder height",
+                    Console::errorfn( LOCALE_STR( "ERROR_VEGETATION_TREE_MESH_HAS_NO_HEIGHT_ABOVE" ),
                                       meshName.c_str() );
                 }
             }
@@ -1566,7 +1576,7 @@ namespace Divide
         }
     };
 
-    VegetationInstance* Vegetation::findInstance( const U32 chunkID ) const
+    VegetationInstance* Vegetation::findInstance( const U32 chunkID )
     {
         {
             SharedLock<SharedMutex> r_lock( _instanceLock );
@@ -1617,7 +1627,7 @@ namespace Divide
         Get( _parent )->unregisterInstance( _chunk->id() );
     }
 
-    std::optional<TrunkCollider> BuildTrunkCollider( const VegetationData& placement, const float2 dimensions ) noexcept
+    std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, const float2 dimensions ) noexcept
     {
         // Trees stand upright and only spin about Y, which leaves an upright capsule unchanged
         const float4& base       = placement._positionAndScale;
@@ -1628,26 +1638,33 @@ namespace Divide
         {
             return std::nullopt;
         }
-        return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+        return ManualCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
     }
 
-    void DropSubmergedTrunks( vector<TrunkCollider>& trunks, const std::span<const WaterBodyData> waterBodies )
+    void UpdateTrunkColliders( RigidBodyComponent& body, const std::span<const ManualCollider> trunks,
+                               const std::span<const WaterBodyData> waterBodies )
     {
-        dvd_erase_if( trunks, [waterBodies]( const TrunkCollider& trunk )
+        auto dryTrunks = trunks | std::views::filter( [waterBodies]( const ManualCollider& trunk )
         {
             float3 treeBase = trunk._centre;
             treeBase.y -= trunk._halfCylinderHeight + trunk._radius;
-            return std::ranges::any_of( waterBodies, [&treeBase]( const WaterBodyData& water )
+            return std::ranges::none_of( waterBodies, [&treeBase]( const WaterBodyData& water )
             {
                 return PointInsideWater( water, treeBase );
             } );
         } );
-    }
+        if ( std::ranges::equal( dryTrunks, body.manualColliders() ) )
+        {
+            return;
+        }
 
-    std::span<const TrunkCollider> Vegetation::trunkColliders( const U32 chunkID ) const
-    {
-        const VegetationInstance* instance = findInstance( chunkID );
-        return instance != nullptr && instance->_initialized ? instance->trunkColliders() : std::span<const TrunkCollider>{};
+        vector<ManualCollider> colliders;
+        colliders.reserve( trunks.size() );
+        for ( const ManualCollider& trunk : dryTrunks )
+        {
+            colliders.push_back( trunk );
+        }
+        body.manualColliders( MOV( colliders ) );
     }
 
     void VegetationInstance::computeTransforms()
@@ -1771,7 +1788,7 @@ namespace Divide
             }
             if ( !cacheValid )
             {
-                Console::warnfn( "Regenerating incompatible or invalid vegetation cache: {}", cacheFileName.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_REGENERATING_INCOMPATIBLE_OR_INVALID_VEGETATION" ), cacheFileName.c_str() );
             }
         }
         if ( !cacheValid )
@@ -1842,11 +1859,8 @@ namespace Divide
 
                 // terrain slope should be taken into account
                 const F32 dot = Dot( vert._normal, WORLD_Y_AXIS );
-                //const F32 lengthSq1 = vert._normal.lengthSquared(); = 1.0f (normalised)
-                //const F32 lengthSq2 = WORLD_Y_AXIS.lengthSquared(); = 1.0f (normalised)
-                //const F32 length = Sqrt(lengthSq1 * lengthSq2); = 1.0f
-                constexpr F32 length = 1.0f;
-                const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F(std::acos( std::clamp( dot / length, -1.f, 1.f ) ) ));
+                // Both vectors are normalised, so the dot product is the cosine of the angle
+                const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F( std::acos( std::clamp( dot, -1.f, 1.f ) ) ) );
                 if ( angle > slopeLimit )
                 {
                     continue;

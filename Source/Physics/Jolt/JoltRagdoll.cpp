@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/JoltRagdoll.h"
 #include "Headers/JoltLayers.h"
+#include "Utility/Headers/Localization.h"
 
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -97,9 +98,9 @@ namespace Divide
 
                 JPH::RagdollSettings::Part& body = settings->mParts[i];
                 body.SetShape( CreateShape( part ) );
-                body.mObjectLayer                  = Layers::DEBRIS;
+                body.mObjectLayer                  = Layers::NON_BLOCKING;
                 body.mMotionType                   = JPH::EMotionType::Dynamic;
-                // Limbs are thin and start fast
+                // Parts can be thin and start fast
                 body.mMotionQuality                = JPH::EMotionQuality::LinearCast;
                 body.mLinearDamping                = description._linearDamping;
                 body.mAngularDamping               = description._angularDamping;
@@ -115,7 +116,7 @@ namespace Divide
             const bool stabilized = settings->Stabilize();
             if ( !stabilized )
             {
-                Console::warnfn( "PhysicsJolt: a ragdoll's masses could not be balanced; its joints may be unsteady" );
+                Console::warnfn( LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_RAGDOLL_MASSES_NOT_BALANCED" ) );
             }
             return settings;
         }
@@ -126,7 +127,7 @@ namespace Divide
                                                       vector<JoltRagdoll*>& live )
     {
         const JPH::Ref<JPH::RagdollSettings> settings = CreateSettings( description );
-        // Debris never touches debris, so the parts need no collision group.
+        // Non-blocking bodies never touch each other, so the parts need no collision group.
         // No user data: queries and pose write-back skip bodies without a scene node.
         JPH::Ref<JPH::Ragdoll> ragdoll = settings->CreateRagdoll( JPH::CollisionGroup::cInvalidGroup, 0u, &system );
         return ragdoll != nullptr ? std::unique_ptr<JoltRagdoll>( new JoltRagdoll( MOV( ragdoll ), system, live ) ) : nullptr;

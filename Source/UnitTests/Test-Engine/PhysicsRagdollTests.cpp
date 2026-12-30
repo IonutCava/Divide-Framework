@@ -329,6 +329,8 @@ namespace Divide
 
     TEST_CASE( "Ragdoll descriptions and starts are validated", "[physics][ragdoll]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         Parts parts = HumanParts();
         PhysicsRagdollDescription description{ ._parts = parts };
         REQUIRE( FindRagdollError( description ) == nullptr );
@@ -684,7 +686,7 @@ namespace Divide
         CHECK( twistAfterPush( -1.6f ).x == Catch::Approx( -10.f ).margin( 6.f ) );
     }
 
-    TEST_CASE( "A ragdoll weighs as much as its parts and is all debris", "[physics][jolt][ragdoll]" )
+    TEST_CASE( "A ragdoll weighs as much as its parts and never blocks", "[physics][jolt][ragdoll]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
@@ -698,7 +700,7 @@ namespace Divide
             described += part._mass;
         }
 
-        const JoltTestBodies::DebrisTotals built = world.bodies().debrisTotals();
+        const JoltTestBodies::NonBlockingTotals built = world.bodies().nonBlockingTotals();
         CHECK( built._count == BONE_COUNT );
         CHECK( world.jolt().bodyCounts()._bodies == BONE_COUNT );
         CHECK( built._mass == Catch::Approx( described ).epsilon( 0.001f ) );
@@ -855,15 +857,15 @@ namespace Divide
 
         const Pose resting = Read( *ragdoll );
         const float3& hips = resting[0]._position;
-        // The ray really crosses a part, on the debris layer
-        REQUIRE( world.bodies().crossesDebris( { hips.x, 10.f, hips.z }, { hips.x, 0.01f, hips.z } ) );
+        // The ray really crosses a part, on the non-blocking layer
+        REQUIRE( world.bodies().crossesNonBlocking( { hips.x, 10.f, hips.z }, { hips.x, 0.01f, hips.z } ) );
 
         Ray ray{};
         ray._origin    = float4{ hips.x, 10.f, hips.z, 1.f };
         ray._direction = float4{ 0.f, -1.f, 0.f, 0.f };
         PhysicsRayQueryScratch scratch;
         vector<SGNRayResult> hits;
-        for ( const PhysicsQueryScope scope : { PhysicsQueryScope::DEFAULT, PhysicsQueryScope::WITH_DEBRIS } )
+        for ( const PhysicsQueryScope scope : { PhysicsQueryScope::DEFAULT, PhysicsQueryScope::WITH_NON_BLOCKING } )
         {
             CHECK( world.jolt().intersect( ray, float2{ 0.f, 9.99f }, hits, scratch, scope ) == PhysicsQueryStatus::EXECUTED );
             CHECK( hits.empty() );

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (c) 2026 DIVIDE-Studio -->
+<!-- Planar reflector: the scene is mirrored about its local +Y face, which the stand turns towards the camera -->
+<static>true</static>
+<halfExtent x="1.3" y="0.02" z="1.8" />
+<model>BOX_3D</model>
+<BOX_3D />
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="1.95" z="0" />
+        <orientation x="90" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<RENDERING>
+    <Material>
+        <version>1</version>
+        <shadingMode>PBR_MR</shadingMode>
+        <colour r="0.95" g="0.95" b="0.95" a="1" />
+        <emissive r="0" g="0" b="0" />
+        <ambient r="0" g="0" b="0" />
+        <metallic>1</metallic>
+        <roughness>0.02</roughness>
+        <doubleSided>false</doubleSided>
+        <receivesShadows>true</receivesShadows>
+        <bumpMethod>NONE</bumpMethod>
+        <transparencyEnabled>false</transparencyEnabled>
+        <useAlphaDiscard>false</useAlphaDiscard>
+        <reflectiveType>PLANAR</reflectiveType>
+    </Material>
+</RENDERING>

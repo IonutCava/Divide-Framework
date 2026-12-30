@@ -208,10 +208,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void toggleBoundingBoxes();
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
-    [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
-    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
-    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
-    [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     [[nodiscard]] vec2<U16> getDimensions() const noexcept;
@@ -267,6 +264,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
    public:
     bool _collisionHeightDataValid = false;
+    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
+    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
     U64 _collisionHeightRevision = 0u;
     /// Content hash of the heightfield bytes loaded into `_physicsVerts` (placement caches bind to this snapshot)
     U64 _heightfieldContentHash = 0u;

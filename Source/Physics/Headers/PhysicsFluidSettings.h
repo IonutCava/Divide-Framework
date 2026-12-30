@@ -8,7 +8,7 @@
 namespace Divide
 {
 
-/// Backend-agnostic tuning for one water buoyancy volume, owned by the water node and edited through its editor fields
+/// Backend-agnostic tuning for one buoyancy volume, owned by the node that supplies it
 struct PhysicsFluidSettings
 {
     float3 _flowVelocity = VECTOR3_ZERO;

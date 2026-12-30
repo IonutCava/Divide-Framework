@@ -1,6 +1,8 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/PhysicsRagdoll.h"
 
+#include "Utility/Headers/Localization.h"
+
 namespace Divide
 {
     namespace
@@ -22,16 +24,16 @@ namespace Divide
             return value >= min && value <= max;
         }
 
-        [[nodiscard]] const char* FindPartError( const PhysicsRagdollPart& part, const size_t index ) noexcept
+        [[nodiscard]] const char* FindPartError( const PhysicsRagdollPart& part, const size_t index )
         {
             const bool validParent = index == 0u ? part._parent == -1 : part._parent >= 0 && to_size( part._parent ) < index;
             if ( !validParent )
             {
-                return "the first part must be the only root, and every other part needs an earlier part as its parent";
+                return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_PARENT" );
             }
             if ( part._shape >= PhysicsRagdollShape::COUNT )
             {
-                return "a part has an unknown shape";
+                return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_SHAPE" );
             }
             const float3& halfExtents = part._halfExtents;
             const bool usesDepth = part._shape == PhysicsRagdollShape::BOX;
@@ -39,45 +41,45 @@ namespace Divide
                  std::min( halfExtents.x, halfExtents.y ) < Config::Physics::MIN_RAGDOLL_HALF_EXTENT ||
                  ( usesDepth && halfExtents.z < Config::Physics::MIN_RAGDOLL_HALF_EXTENT ) )
             {
-                return "a part is too small or too large";
+                return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_SIZE" );
             }
             if ( part._shape == PhysicsRagdollShape::CAPSULE && halfExtents.y < halfExtents.x )
             {
-                return "a capsule is shorter than it is wide";
+                return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_CAPSULE" );
             }
             if ( !IsInRange( part._mass, Config::Physics::MIN_RAGDOLL_PART_MASS, Config::Physics::MAX_RAGDOLL_PART_MASS ) )
             {
-                return "the mass of a part is out of range";
+                return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_MASS" );
             }
             if ( !IsWithin( part._shapeOffset, Config::Physics::MAX_RAGDOLL_LENGTH ) ||
                  !IsWithin( part._joint, Config::Physics::MAX_RAGDOLL_LENGTH ) ||
                  !IsWithin( part._jointInParent, Config::Physics::MAX_RAGDOLL_LENGTH ) ||
                  !IsRotation( part._restRotation ) )
             {
-                return "a part has an offset or a rest rotation that is not valid";
+                return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_OFFSET" );
             }
             if ( !IsInRange( part._swingXDegrees, 0.f, 180.f ) ||
                  !IsInRange( part._swingZDegrees, 0.f, 180.f ) ||
                  !IsInRange( part._twistMinDegrees, -180.f, 0.f ) ||
                  !IsInRange( part._twistMaxDegrees, 0.f, 180.f ) )
             {
-                return "a joint limit is out of range";
+                return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_JOINT_LIMIT" );
             }
             return nullptr;
         }
     } // namespace
 
-    const char* FindRagdollError( const PhysicsRagdollDescription& description ) noexcept
+    const char* FindRagdollError( const PhysicsRagdollDescription& description )
     {
         if ( description._parts.empty() || description._parts.size() > Config::Physics::MAX_RAGDOLL_PARTS )
         {
-            return "it has no parts or too many";
+            return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_PART_COUNT" );
         }
         if ( !IsInRange( description._jointFriction, 0.f, Config::Physics::MAX_RAGDOLL_JOINT_FRICTION ) ||
              !IsInRange( description._linearDamping, 0.f, Config::Physics::MAX_RAGDOLL_DAMPING ) ||
              !IsInRange( description._angularDamping, 0.f, Config::Physics::MAX_RAGDOLL_DAMPING ) )
         {
-            return "its friction or damping is out of range";
+            return LOCALE_TEXT( "PHYSICS_RAGDOLL_ERROR_FRICTION" );
         }
         for ( size_t i = 0u; i < description._parts.size(); ++i )
         {

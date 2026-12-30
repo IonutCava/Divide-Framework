@@ -63,14 +63,14 @@ struct PhysicsRagdollStart
 };
 
 /// Null when a backend can build the description, otherwise what is wrong with it
-[[nodiscard]] const char* FindRagdollError( const PhysicsRagdollDescription& description ) noexcept;
+[[nodiscard]] const char* FindRagdollError( const PhysicsRagdollDescription& description );
 [[nodiscard]] bool IsValidRagdollStart( const PhysicsRagdollStart& start, size_t partCount ) noexcept;
 
 /// A jointed set of bodies, created parked by PhysicsAPIWrapper::createRagdoll and owned by the caller, who can keep and
 /// restart it any number of times. Nothing after creation allocates in engine code, though the physics library may.
 /// Use it on the game thread, outside the physics step.
-/// The parts are always debris, and no query ever reports one, not even with PhysicsQueryScope::WITH_DEBRIS, because they
-/// belong to no scene node. A character that must stay hittable while limp keeps its hit volumes or its capsule.
+/// The parts are always non-blocking, and no query ever reports one, not even with PhysicsQueryScope::WITH_NON_BLOCKING,
+/// because they belong to no scene node.
 /// The ragdoll belongs to no scene either: its owner parks it when the scene is left, or it falls once the floor is gone.
 class PhysicsRagdoll
 {

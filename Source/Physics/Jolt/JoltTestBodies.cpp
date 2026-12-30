@@ -3,8 +3,8 @@
 
 #if defined( ENABLE_UNIT_TESTING )
 #include "Headers/Jolt.h"
+#include "Headers/JoltFluidVolumes.h"
 #include "Headers/JoltLayers.h"
-#include "Headers/JoltWaterVolumes.h"
 
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -64,9 +64,9 @@ namespace Divide
                 settings.mMotionType  = JPH::EMotionType::Static;
                 settings.mObjectLayer = Layers::NON_MOVING;
             } break;
-            case JoltTestBodyKind::DEBRIS:
+            case JoltTestBodyKind::NON_BLOCKING:
             {
-                settings.mObjectLayer = Layers::DEBRIS;
+                settings.mObjectLayer = Layers::NON_BLOCKING;
             } break;
             case JoltTestBodyKind::SENSOR:
             {
@@ -128,15 +128,15 @@ namespace Divide
         return _backend._physicsSystem->GetBodyInterface().GetLinearVelocity( JPH::BodyID( body ) ).Length();
     }
 
-    JoltTestBodies::DebrisTotals JoltTestBodies::debrisTotals() const
+    JoltTestBodies::NonBlockingTotals JoltTestBodies::nonBlockingTotals() const
     {
         JPH::BodyIDVector bodies;
         _backend._physicsSystem->GetBodies( bodies );
-        DebrisTotals totals{};
+        NonBlockingTotals totals{};
         for ( const JPH::BodyID body : bodies )
         {
             const JPH::BodyLockRead lock( _backend._physicsSystem->GetBodyLockInterface(), body );
-            if ( lock.Succeeded() && lock.GetBody().GetObjectLayer() == Layers::DEBRIS )
+            if ( lock.Succeeded() && lock.GetBody().GetObjectLayer() == Layers::NON_BLOCKING )
             {
                 totals._mass += 1.f / lock.GetBody().GetMotionProperties()->GetInverseMass();
                 ++totals._count;
@@ -145,12 +145,12 @@ namespace Divide
         return totals;
     }
 
-    bool JoltTestBodies::crossesDebris( const float3& from, const float3& to ) const
+    bool JoltTestBodies::crossesNonBlocking( const float3& from, const float3& to ) const
     {
         const float3 reach = to - from;
         const JPH::RRayCast ray{ JPH::RVec3( from.x, from.y, from.z ), JPH::Vec3( reach.x, reach.y, reach.z ) };
         JPH::RayCastResult hit;
-        return _backend._physicsSystem->GetNarrowPhaseQuery().CastRay( ray, hit, {}, JPH::SpecifiedObjectLayerFilter( Layers::DEBRIS ) );
+        return _backend._physicsSystem->GetNarrowPhaseQuery().CastRay( ray, hit, {}, JPH::SpecifiedObjectLayerFilter( Layers::NON_BLOCKING ) );
     }
 
     void JoltTestBodies::tick( const U32 count )
@@ -171,7 +171,7 @@ namespace Divide
         return counter._contacts.load();
     }
 
-    U32 JoltTestBodies::tickInWater( JoltWaterVolumes& volumes, const U32 count )
+    U32 JoltTestBodies::tickInFluid( JoltFluidVolumes& volumes, const U32 count )
     {
         JPH::PhysicsSystem& system = *_backend._physicsSystem;
         U32 pushes = 0u;

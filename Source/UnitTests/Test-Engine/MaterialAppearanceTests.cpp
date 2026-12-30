@@ -142,6 +142,30 @@ namespace Divide
 
         look.applyTo( material );
         CHECK( material.properties().ambient().r == 0.f );
+
+        material.properties().dielectricSpecular( { ._colour = FColour3{ 0.9999999f, 1.f, 1.f } } );
+        CHECK( look.changedSettings( material ) == MaterialSettingBit( MaterialSetting::SPECULAR_TINT ) );
+        look.applyTo( material );
+        CHECK( look.changedSettings( material ) == 0u );
+    }
+
+    TEST_CASE( "A change that needs no new shader stays pending until the material's next update", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "pending-update" } };
+        material.properties().dielectricSpecular( { ._ior = 1.3f } );
+        auto ret = material.update( 0u );
+        ret = material.update( 0u );
+        REQUIRE_FALSE( material.updatePending() );
+
+        material.properties().dielectricSpecular( { ._ior = 1.4f } );
+        CHECK( material.updatePending() );
+        ret = material.update( 0u );
+        CHECK_FALSE( material.updatePending() );
+
+        // Gives the material's block in the shared buffer back
+        material.properties().dielectricSpecular( {} );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
     }
 
     TEST_CASE( "Applying a look that a material already has changes nothing", "[materials][material_appearance]" )
@@ -332,6 +356,22 @@ namespace Divide
         reloaded->loadFromXML( savedWithImage.root().child( "Material" ) );
         CHECK( reloaded->getTexture( SLOT ) == image );
 
+        // Another alpha cutoff needs other mips
+        const auto cutout = newMaterial( "images-cutout", false );
+        cutout->properties().alphaCutoff( 0.25f );
+        ResourceDescriptor<Texture> albedo{ "image.pgm", cutout->textureDescriptor( TextureSlot::UNIT0, true ) };
+        albedo.assetLocation( folder._path );
+        albedo.assetName( "image.pgm" );
+        REQUIRE( cutout->setTexture( TextureSlot::UNIT0, albedo, {}, TextureOperation::MULTIPLY ) );
+        const XML::Document savedCutout = SavedMaterial( *cutout );
+        const Handle<Texture> cutoutImage = cutout->getTexture( TextureSlot::UNIT0 );
+        cutout->properties().alphaCutoff( 0.75f );
+        const XML::Document savedOtherCutoff = SavedMaterial( *cutout );
+        cutout->loadFromXML( savedCutout.root().child( "Material" ) );
+        CHECK( cutout->getTexture( TextureSlot::UNIT0 ) == cutoutImage );
+        cutout->loadFromXML( savedOtherCutoff.root().child( "Material" ) );
+        CHECK( Get( cutout->getTexture( TextureSlot::UNIT0 ) )->descriptor()._textureOptions._alphaCutoff == 0.75f );
+
         // An older file doesn't know an image that the model or the scene's code sets
         reloaded->restoreFromXML( savedNeverSet.root().child( "Material" ) );
         CHECK( reloaded->getTexture( SLOT ) == image );
@@ -353,5 +393,75 @@ namespace Divide
         REQUIRE( undone->getTexture( SLOT ) == image );
         bare.applyTo( *undone );
         CHECK( SavedMaterial( *undone ).toString( XML::Indent::TAB ) == savedNeverSet.toString( XML::Indent::TAB ) );
+
+        // The same image with another colour space or use is not what the material already has
+        const auto edited = newMaterial( "images-edited", true );
+        ResourceDescriptor<Texture> colourImage{ "image.pgm", edited->textureDescriptor( SLOT, true ) };
+        colourImage.assetLocation( folder._path );
+        colourImage.assetName( "image.pgm" );
+        REQUIRE( edited->overrideTexture( SLOT, CreateResource( colourImage ), {}, TextureOperation::MULTIPLY, true ) );
+        const XML::Document savedEdited = SavedMaterial( *edited );
+        const auto fromModel = newMaterial( "images-from-model", true );
+        fromModel->loadFromXML( savedEdited.root().child( "Material" ) );
+        CHECK( fromModel->getTexture( SLOT ) == edited->getTexture( SLOT ) );
+        CHECK( fromModel->getTextureInfo( SLOT )._useInGeometryPasses );
+    }
+
+    TEST_CASE( "An unreadable image is marked as a placeholder, and a slot counts its textures", "[materials][resources]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const TemporaryDirectory folder{ "divide-material-placeholder" };
+        const ResourcePath previousTextures = Paths::g_texturesLocation;
+        Paths::g_texturesLocation = folder._path;
+        SCOPE_EXIT { Paths::g_texturesLocation = previousTextures; };
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& context = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            context.terminate();
+        };
+        TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+        REQUIRE( loader.init( 1u ) );
+        SCOPE_EXIT { loader.shutdown(); };
+        InitConditionalWait( context );
+        ResourceCache::Init( RenderAPI::None, context );
+        SCOPE_EXIT { ResourceCache::Stop(); };
+
+        constexpr TextureSlot SLOT = TextureSlot::NORMALMAP;
+        constexpr const char* PIXELS = "P5\n2 2\n255\nABCD";
+        WriteBinary( folder._path, "image.pgm", PIXELS );
+        WriteBinary( folder._path, "broken.pgm", "P5\n2 2" );
+        WriteBinary( folder._path, Texture::MissingTextureFileName().c_str(), PIXELS );
+        Material material{ ResourceDescriptor<Material>{ "placeholder-test" } };
+        const auto load = [&folder, &material]( const char* name )
+        {
+            ResourceDescriptor<Texture> descriptor{ name, material.textureDescriptor( SLOT, false ) };
+            descriptor.assetLocation( folder._path );
+            descriptor.assetName( name );
+            return CreateResource( descriptor );
+        };
+
+        Handle<Texture> broken = load( "broken.pgm" );
+        const Handle<Texture> image = load( "image.pgm" );
+        REQUIRE( broken != INVALID_HANDLE<Texture> );
+        REQUIRE( image != INVALID_HANDLE<Texture> );
+        CHECK( Get( broken )->isPlaceholder() );
+        CHECK_FALSE( Get( image )->isPlaceholder() );
+        DestroyResource( broken );
+
+        // The slot tells that it held something else in between, also when the same texture returns
+        REQUIRE( material.setTexture( SLOT, image, {}, TextureOperation::MULTIPLY ) );
+        const MaterialAppearance look{ material };
+        const U32 revision = material.getTextureInfo( SLOT )._revision;
+        look.applyTo( material );
+        CHECK( material.getTextureInfo( SLOT )._revision == revision );
+        REQUIRE( material.overrideTexture( SLOT, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE ) );
+        look.applyTo( material );
+        CHECK( material.getTexture( SLOT ) == image );
+        CHECK( material.getTextureInfo( SLOT )._revision != revision );
     }
 } //namespace Divide

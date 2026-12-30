@@ -114,7 +114,7 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Water fog and highlights dim continuously from daylight to moonlight", "[water][render_smoke]" )
+    TEST_CASE( "Water light and highlights dim continuously from daylight to moonlight", "[water][render_smoke]" )
     {
         const F32 noon = SKY_NIGHT_WEIGHT( 1.f );
         CHECK( WATER_DAYLIGHT( noon ) == 1.f );
@@ -124,17 +124,6 @@ namespace Divide
         CHECK( WATER_DAYLIGHT( midnight ) == 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) > 0.f );
         CHECK( WATER_MOONLIGHT( midnight ) < 0.1f );
-
-        // The sky already blends towards day before sunrise. A fully fogged
-        // horizon must stay as dark as the rest of the night until sunrise.
-        REQUIRE( WATER_DAYLIGHT( SKY_NIGHT_WEIGHT( -0.08f ) ) > 0.f );
-        CHECK( WATER_FOG_LIGHT( -0.08f ) == WATER_FOG_LIGHT( -1.f ) );
-        CHECK( WATER_FOG_LIGHT( 0.f ) == WATER_MOONLIGHT( midnight ) );
-        CHECK( WATER_FOG_LIGHT( 0.01f ) > WATER_FOG_LIGHT( 0.f ) );
-        CHECK( WATER_FOG_LIGHT( 0.01f ) < 0.03f );
-        CHECK( WATER_FOG_LIGHT( 0.15f ) == 1.f );
-        CHECK( WATER_FOG_LIGHT( 0.5f ) == 1.f );
-        CHECK( WATER_FOG_LIGHT( 1.f ) == 1.f );
 
         CHECK( WATER_HIGHLIGHT_WEIGHT( -0.08f, 1.f, 0.3f, 0.007f ) == 0.f );
         CHECK( WATER_HIGHLIGHT_WEIGHT( 0.08f, -1.f, 0.8f, 0.002f ) == 0.f );
@@ -210,6 +199,45 @@ namespace Divide
         // Further out only the noise peaks keep foam
         CHECK( WATER_FOAM( 0.3f, 0.2f, 1.f ) == 0.f );
         CHECK( WATER_FOAM( 0.3f, 1.f, 1.f ) == Catch::Approx( 0.3f ) );
+    }
+
+    TEST_CASE( "Waves wash the shore foam in and out without a jump", "[water][render_smoke]" )
+    {
+        using std::abs;
+        using std::max;
+
+        constexpr I32 STEPS = 200;
+        for ( I32 e = 0; e <= 20; ++e )
+        {
+            const F32 edge = to_F32( e ) / 20.f;
+            CAPTURE( edge );
+
+            // One wave ends exactly as the next begins, with the whole band covered
+            CHECK( WATER_SWASH( edge, 0.f ) == Catch::Approx( edge ).margin( 1e-5f ) );
+            CHECK( WATER_SWASH( edge, 1.f ) == Catch::Approx( edge ).margin( 1e-5f ) );
+
+            F32 previous = WATER_SWASH( edge, 0.f );
+            for ( I32 i = 1; i <= STEPS; ++i )
+            {
+                const F32 swash = WATER_SWASH( edge, to_F32( i ) / STEPS );
+                CHECK( swash >= 0.f );
+                CHECK( swash <= 1.f );
+                CHECK( abs( swash - previous ) < 0.1f );
+                previous = swash;
+            }
+        }
+
+        // The contact always keeps its foam, and open water never gets any
+        for ( I32 i = 0; i <= STEPS; ++i )
+        {
+            const F32 phase = to_F32( i ) / STEPS;
+            CHECK( WATER_SWASH( 1.f, phase ) == 1.f );
+            CHECK( WATER_SWASH( 0.f, phase ) == 0.f );
+        }
+
+        // Halfway through, the band has drawn back and the next line is on its way in
+        CHECK( WATER_SWASH_BAND( 0.5f, 0.5f ) == 0.f );
+        CHECK( WATER_SWASH_LINE( 0.5f, 0.5f ) == 1.f );
     }
 
     TEST_CASE( "Water refraction keeps the scene at the waterline on both sides of the surface", "[water][render_smoke]" )

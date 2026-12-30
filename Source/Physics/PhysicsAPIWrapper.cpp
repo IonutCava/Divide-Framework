@@ -122,7 +122,7 @@ namespace Divide
         }
 
         const PhysicsBodyCounts counts = bodyCounts();
-        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={} waterVolumes={} buoyant={} characters={} grounded={} charContactOverflow={} charContactReject={}",
+        Console::printfn("[PerfMetrics] physics frames={} steps={} stepMS mean={:.3f} max={:.3f} syncMS mean={:.3f} max={:.3f} writeBackMS mean={:.3f} max={:.3f} bodies={} activeBodies={} bodyCap={} pairCap={} contactCap={} tempAllocatorMiB={} syncMatch={} syncTeleport={} syncRebase={} writeBack={} writeSkipEdit={} writeSkipLocal={} writeSkipParent={} writeReparentFail={} fluidVolumes={} buoyant={} characters={} grounded={} charContactOverflow={} charContactReject={}",
                          _perfFrames,
                          _perfSteps,
                          Time::MicrosecondsToMilliseconds<D64>(_perfStep._totalUS) / to_D64(_perfFrames),
@@ -145,7 +145,7 @@ namespace Divide
                          _perfWriteBackSkippedLocal,
                          _perfWriteBackSkippedParent,
                          _perfWriteBackReparentFail,
-                         counts._waterVolumes,
+                         counts._fluidVolumes,
                          _perfBuoyantBodies,
                          counts._characters,
                          counts._groundedCharacters,

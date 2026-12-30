@@ -8,14 +8,14 @@
 namespace Divide
 {
 
-class JoltWaterVolumes;
+class JoltFluidVolumes;
 class PhysicsJolt;
 
 enum class JoltTestBodyKind : U8
 {
     FIXED = 0,
     MOVING,
-    DEBRIS,
+    NON_BLOCKING,
     /// Stays in place on the moving layer and only reports what overlaps it
     SENSOR
 };
@@ -41,21 +41,21 @@ public:
     /// Metres per second
     [[nodiscard]] F32 speed( U32 body ) const;
 
-    struct DebrisTotals
+    struct NonBlockingTotals
     {
         F32 _mass  = 0.f; ///< Kilograms
         U32 _count = 0u;
     };
-    /// Over every debris body in the backend, in the world or not
-    [[nodiscard]] DebrisTotals debrisTotals() const;
-    /// Asks the physics library itself, so it also finds debris that the backend's own queries leave out
-    [[nodiscard]] bool crossesDebris( const float3& from, const float3& to ) const;
+    /// Over every non-blocking body in the backend, in the world or not
+    [[nodiscard]] NonBlockingTotals nonBlockingTotals() const;
+    /// Asks the physics library itself, so it also finds non-blocking bodies that the backend's own queries leave out
+    [[nodiscard]] bool crossesNonBlocking( const float3& from, const float3& to ) const;
 
     void tick( U32 count );
     /// Ticks and returns how many contacts began meanwhile, those reported by sensors included
     [[nodiscard]] U32 tickCountingContacts( U32 count );
-    /// Ticks with these water volumes instead of the backend's own and returns how many pushes they gave
-    [[nodiscard]] U32 tickInWater( JoltWaterVolumes& volumes, U32 count );
+    /// Ticks with these fluid volumes instead of the backend's own and returns how many pushes they gave
+    [[nodiscard]] U32 tickInFluid( JoltFluidVolumes& volumes, U32 count );
 
 private:
     PhysicsJolt& _backend;

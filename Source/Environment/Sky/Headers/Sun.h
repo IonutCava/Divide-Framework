@@ -90,6 +90,9 @@ namespace Divide {
     {
         [[nodiscard]] static F32 AmbientShare(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
         [[nodiscard]] static F32 LightVisibility(Angle::RADIANS_F altitude, const float3& travelDirection) noexcept;
+        /// How far the haze near the horizon has turned from its day colour to its night colour: 0 while the sun stands higher than
+        /// about 9 degrees, 1 from 2 degrees down. The sky low over the horizon goes dark as early.
+        [[nodiscard]] static F32 HazeDarkness(Angle::RADIANS_F altitude) noexcept;
         void SetLocation(Angle::DEGREES_F longitude, Angle::DEGREES_F latitude) noexcept;
         void SetDate(const struct tm &dateTime, D64 secondsAfter = 0.0) noexcept;
         SimpleTime GetTimeOfDay() const noexcept;
@@ -127,6 +130,7 @@ namespace Divide {
         F32 _cloudWindSpeed = Config::Sky::DEFAULT_CLOUD_WIND_SPEED;
         /// Metres per second the cloud noise rises through the clouds. 0 keeps their shape.
         F32 _cloudShapeSpeed = Config::Sky::DEFAULT_CLOUD_SHAPE_SPEED;
+        F32 _cloudShadowStrength = Config::Sky::DEFAULT_CLOUD_SHADOW_STRENGTH; ///< 0 - no shadows, 1 - no sun gets through thick clouds
     };
 }  // namespace Divide
 
