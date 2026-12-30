@@ -1084,7 +1084,7 @@ namespace Divide
                 case GFXDataFormat::SIGNED_BYTE:
                 {
                     // Vulkan leaves values outside the format's range undefined
-                    const vec4<U8> clamped{ std::min<U8>( colour.r, I8_MAX ),
+                    const UColour4 clamped{ std::min<U8>( colour.r, I8_MAX ),
                                             std::min<U8>( colour.g, I8_MAX ),
                                             std::min<U8>( colour.b, I8_MAX ),
                                             std::min<U8>( colour.a, I8_MAX ) };
