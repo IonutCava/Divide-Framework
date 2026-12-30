@@ -7,6 +7,7 @@
 #undef NO_REFLECTIONS
 #undef NO_IBL
 #undef NO_ENV_MAPPING
+#undef SKY_LIGHT_SHARE
 #endif
 
 #if defined(NO_POST_FX)
@@ -142,6 +143,30 @@ vec3 ApplySSR(in float roughness, in vec3 reflectedRadiance)
 
 #endif  //NO_SSR || NO_IBL
 
+// Only the main view reads a planar reflection, which was rendered for its camera.
+#if defined(USE_PLANAR_REFLECTOR) && defined(MAIN_DISPLAY_PASS) && !defined(SKIP_REFLECT_REFRACT) && !defined(NO_IBL)
+
+// The pass mirrored this view about the node's local +Y face, so a point there is reflected at its own screen position.
+vec3 ApplyPlanarReflection(in float roughness, in vec3 reflectedRadiance)
+{
+    if (textureSize(texReflect, 0).x <= 1) // The default texture: no reflection this frame
+    {
+        return reflectedRadiance;
+    }
+
+    const vec4 rotation = dvd_Transforms[TRANSFORM_IDX]._transform._rotation;
+    const vec3 mirrorNormalW = QuaternionRotate(rotation, vec3(0.f, 1.f, 0.f));
+    const vec3 faceNormalW = normalize(mat3(dvd_InverseViewMatrix) * VAR._normalWV);
+    const float weight = getPlanarReflectionWeight(dot(faceNormalW, mirrorNormalW), roughness);
+    return weight > 0.f ? mix(reflectedRadiance, SampleScreenTexture(texReflect).rgb, weight) : reflectedRadiance;
+}
+
+#else //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
+
+#define ApplyPlanarReflection(Mr,R) (R)
+
+#endif //USE_PLANAR_REFLECTOR && MAIN_DISPLAY_PASS
+
 // Alpha-tested grass/canopies are absent from the depth pre-pass that feeds SSAO, so sampling
 // the buffer would darken them with occlusion from terrain and other surfaces behind them.
 #if defined(NO_SSAO) || defined(OIT_PASS) || defined(TRANSPARENCY_PASS) || defined(ALPHA_TEST_PASS)
@@ -188,6 +213,21 @@ vec3 getIBLAmbient( in PBRMaterial material, in vec3 positionW )
 
 // Unlit: FLAT takes no indirect light, whether or not probes, world AO or IBL apply.
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) vec3(0.f)
+
+#elif defined(SKY_LIGHT_SHARE)
+
+// For surfaces that face up. Foliage cards do so from both sides, so a normal flipped for a back face turns up again.
+vec3 getSharedSkyLight( in PBRMaterial material, in vec3 normalWV, in vec3 positionW )
+{
+    const vec3  normalW       = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
+    const vec3  upNormalW     = normalW.y < 0.f ? -normalW : normalW;
+    const vec3  skyIrradiance = textureLod( texEnvIrradiance, vec4( upNormalW, float( SKY_LIGHT_LAYER_IDX ) ), 0.f ).rgb;
+    const float skyShare      = SKY_LIGHT_SHARE * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
+    const vec3  irradiance    = mix( getFlatAmbient( positionW ), skyIrradiance, skyShare );
+    return irradiance * material._diffuseColour * getIndirectOcclusion( material );
+}
+
+#define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getSharedSkyLight( M, N, P )
 
 #elif !defined(NO_ENV_MAPPING) && !defined(NO_IBL)
 #if !defined(NODE_PREVIEW_STUDIO)
@@ -285,6 +325,7 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.
     reflectedRadiance = ApplySSR(material._roughness, reflectedRadiance * getSpecularOcclusion(viewNdotV, occlusion, material._roughness));
+    reflectedRadiance = ApplyPlanarReflection(material._roughness, reflectedRadiance);
 
     const vec2 envBRDF = textureGrad(texBRDFLut, vec2(viewNdotV, material._roughness), gradients._brdfDx, gradients._brdfDy).rg;
 

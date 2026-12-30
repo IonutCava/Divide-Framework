@@ -120,7 +120,7 @@ bool ByteBuffer::loadFromFile(const ResourcePath& path, const std::string_view f
         const auto endPosition = data.tellg();
         if (endPosition < 0)
         {
-            Console::errorfn("Failed to determine the size of byte buffer file '{}'.", path / fileName);
+            Console::errorfn(LOCALE_STR( "ERROR_BYTE_BUFFER_FAILED_DETERMINE_SIZE_BYTE_BUFFER_FILE" ), path / fileName);
             return false;
         }
         const size_t fileSize = to_size(endPosition);
@@ -128,7 +128,7 @@ bool ByteBuffer::loadFromFile(const ResourcePath& path, const std::string_view f
         _storage.resize(fileSize);
         if (fileSize > 0u && !data.read(reinterpret_cast<char*>(_storage.data()), fileSize))
         {
-            Console::errorfn("Failed to read byte buffer file '{}'.", path / fileName);
+            Console::errorfn(LOCALE_STR( "ERROR_BYTE_BUFFER_FAILED_READ_BYTE_BUFFER_FILE" ), path / fileName);
             clear();
             return false;
         }

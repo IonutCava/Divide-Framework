@@ -56,6 +56,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/UnitComponent.h"
 #include "ECS/Systems/Headers/RigidBodySystem.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -147,12 +148,12 @@ namespace Divide
             }
 
             const char* reason = copyError == FileError::NONE ? "a file could not be written" : Names::fileError[to_base( copyError )];
-            Console::errorfn( "Failed to copy the scene '{}' to '{}': {}", sourceFolder, sceneFolder, reason );
+            Console::errorfn( LOCALE_STR( "ERROR_PROJECT_MGR_FAILED_COPY_SCENE" ), sourceFolder, sceneFolder, reason );
             // The empty file keeps a folder that can't be removed out of the scene list
             if ( ( createdFolder && removeDirectory( sceneFolder ) != FileError::NONE ) ||
                  deleteFile( scenesPath, sceneFile ) != FileError::NONE )
             {
-                Console::errorfn( "Failed to remove the unfinished scene '{}'", sceneFolder );
+                Console::errorfn( LOCALE_STR( "ERROR_PROJECT_MGR_FAILED_REMOVE_UNFINISHED_SCENE" ), sceneFolder );
             }
             return false;
         }
@@ -253,12 +254,12 @@ namespace Divide
         {
             if ( name.size() > StartupLaunch::MAX_NAME_BYTES )
             {
-                Console::errorfn( "Scene name [ {} ] in project [ {} ] exceeds {} bytes", name, id()._name, StartupLaunch::MAX_NAME_BYTES );
+                Console::errorfn( LOCALE_STR( "ERROR_PROJECT_MGR_SCENE_NAME_PROJECT_EXCEEDS_BYTES" ), name, id()._name, StartupLaunch::MAX_NAME_BYTES );
                 continue;
             }
             if ( fileIsEmpty( scenesPath, name + ".xml" ) )
             {
-                Console::warnfn( "Scene [ {} ] in project [ {} ] was not written to the end and is skipped", name, id()._name );
+                Console::warnfn( LOCALE_STR( "WARN_PROJECT_MGR_SCENE_PROJECT_NOT_WRITTEN_END_AND" ), name, id()._name );
                 continue;
             }
             _sceneEntries.emplace_back( SceneEntry{ ._name = name.c_str() } );
@@ -696,7 +697,7 @@ namespace Divide
         {
             if ( projectName.size() > StartupLaunch::MAX_NAME_BYTES )
             {
-                Console::errorfn( "Project name [ {} ] exceeds {} bytes", projectName, StartupLaunch::MAX_NAME_BYTES );
+                Console::errorfn( LOCALE_STR( "ERROR_PROJECT_MGR_PROJECT_NAME_EXCEEDS_BYTES" ), projectName, StartupLaunch::MAX_NAME_BYTES );
                 continue;
             }
 
@@ -718,6 +719,10 @@ namespace Divide
     {
         if ( _init )
         {
+            // Destroy the active project (and its scenes) before clearing the project override path.
+            // Do not reload and notify during teardown.
+            _activeProject.reset();
+            Locale::ClearProjectOverridePath( false );
             LightPool::DestroyStaticData();
             Console::printfn( LOCALE_STR( "STOP_SCENE_MANAGER" ) );
             _recast.reset();
@@ -754,6 +759,12 @@ namespace Divide
             parent().platformContext().networking().onChangeScene( {}, 0u );
         }
 
+        if ( Locale::IsInitialized() )
+        {
+            const ResourcePath projectLocalisationPath = Paths::g_projectsLocation / project._name / Paths::g_projectLocalisationLocation;
+            DIVIDE_EXPECTED_CALL( Locale::SetProjectOverridePath( projectLocalisationPath ) == ErrorCode::NO_ERR );
+        }
+
         _activeProject = std::make_unique<Project>( *this, project );
         platformContext().gfx().framesInFlight( _activeProject->lowLatency() ? Config::LOW_LATENCY_FRAMES_IN_FLIGHT : Config::MAX_FRAMES_IN_FLIGHT );
 
@@ -774,7 +785,7 @@ namespace Divide
         const auto sceneChoice = StartupLaunch::ChooseScene( sceneOverride, sceneNames, _activeProject->startupSceneConfig().startupScene, Config::DEFAULT_SCENE_NAME );
         if ( !sceneChoice._index.has_value() )
         {
-            Console::errorfn( "Startup scene selection failed for project [ {} ]: {}", project._name, sceneChoice._error );
+            Console::errorfn( LOCALE_STR( "ERROR_PROJECT_MGR_STARTUP_SCENE_SELECTION_FAILED_PROJECT" ), project._name, sceneChoice._error );
             return ErrorCode::MISSING_SCENE_DATA;
         }
 
@@ -1046,8 +1057,10 @@ namespace Divide
         const Angle::DEGREES_F sunAltitudeMax =                  ( activeScene->getCurrentSunDetails().altitudeMax );
         const Angle::DEGREES_F sunAltitude    = Angle::to_DEGREES( activeScene->getCurrentSunDetails().altitude );
         const Angle::DEGREES_F sunAzimuth     = Angle::to_DEGREES( activeScene->getCurrentSunDetails().azimuth );
+        // Without a sun, the light comes from straight above
+        const F32 altitudeShare = IS_ZERO( sunAltitudeMax.value ) ? 1.f : (sunAltitude / sunAltitudeMax).value;
 
-        sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
+        sceneData->sunDetails( activeScene->getSunDirection(), sunColour, altitudeShare, sunAzimuth);
         const auto& parallax = parent().platformContext().config().rendering.parallax;
         sceneData->appData( _elapsedGameTimeMS,
                             _elapsedAppTimeMS,
@@ -1055,8 +1068,10 @@ namespace Divide
                             parallax.quality,
                             parallax.selfShadow );
 
-        FogDetails fog = activeScene->state()->renderState().fogDetails();
+        const SceneRenderState& renderState = activeScene->state()->renderState();
+        FogDetails fog = renderState.fogDetails();
         fog._colourSunScatter.rgb = sunColour;
+        fog._colourAndDensity.rgb = FogColourInDarkness( fog._colourAndDensity.rgb, renderState.nightFogColour(), activeScene->getHazeDarkness() );
 
         if ( !platformContext().config().rendering.enableFog )
         {
@@ -1681,13 +1696,13 @@ namespace Divide
                                                                                            : SceneStateCache::OpenResult::DAMAGED;
             if ( result == SceneStateCache::OpenResult::OTHER_VERSION )
             {
-                Console::warnfn( "Ignoring the saved scene state '{}': it has format version {} and this build reads version {}.",
+                Console::warnfn( LOCALE_STR( "WARN_PROJECT_MGR_IGNORING_SAVED_SCENE_STATE_IT_HAS" ),
                                  path / file, version, SceneStateCache::VERSION );
                 continue;
             }
             if ( result == SceneStateCache::OpenResult::DAMAGED )
             {
-                Console::warnfn( "Ignoring the damaged saved scene state '{}'.", path / file );
+                Console::warnfn( LOCALE_STR( "WARN_PROJECT_MGR_IGNORING_DAMAGED_SAVED_SCENE_STATE" ), path / file );
                 continue;
             }
 
@@ -1785,7 +1800,7 @@ namespace Divide
             SceneStateCache::UpdateHash( save );
             if ( !ReplaceSave( path, file, save.dumpToFile( path, g_tempSaveFile ) ) )
             {
-                Console::errorfn( "Failed to remove the editor's object moves from the saved scene state '{}'.", path / file );
+                Console::errorfn( LOCALE_STR( "ERROR_PROJECT_MGR_FAILED_REMOVE_EDITOR_S_OBJECT_MOVES" ), path / file );
             }
         }
     }

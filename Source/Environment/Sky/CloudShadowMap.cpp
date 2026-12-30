@@ -9,6 +9,7 @@
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -127,7 +128,7 @@ CloudShadowMap::CloudShadowMap( GFXDevice& context )
     const ResourcePtr<ShaderProgram> program = Get( _program );
     if ( program == nullptr || program->getState() != ResourceState::RES_LOADED )
     {
-        Console::errorfn( "The cloud shadow shader failed to load, so the clouds cast no shadows" );
+        Console::errorfn( LOCALE_STR( "ERROR_SKY_CLOUD_SHADOW_SHADER_FAILED" ) );
         if ( program != nullptr )
         {
             DestroyResource( _program );
