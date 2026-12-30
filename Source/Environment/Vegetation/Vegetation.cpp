@@ -34,9 +34,11 @@
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 #include <bit>
+#include <ranges>
 #include "Utility/Headers/Localization.h"
 
 namespace Divide
@@ -776,7 +778,16 @@ namespace Divide
     {
         applyWindAnimation();
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
-        if ( instance == nullptr || instance->_initialized )
+        if ( instance == nullptr )
+        {
+            return;
+        }
+
+        if ( RigidBodyComponent* body = sgn->get<RigidBodyComponent>(); body != nullptr )
+        {
+            UpdateTrunkColliders( *body, instance->_trunkColliders, sceneState.waterBodies() );
+        }
+        if ( instance->_initialized )
         {
             return;
         }
@@ -1008,7 +1019,6 @@ namespace Divide
             owner->setPreparationOwner( owner );
             // Package LoD picks the billboard-plane partition (6 → 3 → 2). The cull shader's per-instance
             // fade thins coverage at the visibility edge so chunks do not hard-cut.
-            sgn->get<BoundsComponent>()->collisionsEnabled( false );///< Grass collision detection should be handled in shaders (for now)
         }
 
         const U32 ID = sgn->dataFlag();
@@ -1616,6 +1626,46 @@ namespace Divide
         Get( _parent )->unregisterInstance( _chunk->id() );
     }
 
+    std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, const float2 dimensions ) noexcept
+    {
+        // Trees stand upright and only spin about Y, which leaves an upright capsule unchanged
+        const float4& base       = placement._positionAndScale;
+        const F32     radius     = dimensions.x * base.w;
+        const F32     halfHeight = dimensions.y * base.w * 0.5f;
+        if ( radius <= 0.f || halfHeight <= radius || !std::isfinite( radius ) || !std::isfinite( halfHeight ) ||
+             !std::isfinite( base.x ) || !std::isfinite( base.z ) || !std::isfinite( base.y + 2.f * halfHeight ) )
+        {
+            return std::nullopt;
+        }
+        return ManualCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+    }
+
+    void UpdateTrunkColliders( RigidBodyComponent& body, const std::span<const ManualCollider> trunks,
+                               const std::span<const WaterBodyData> waterBodies )
+    {
+        auto dryTrunks = trunks | std::views::filter( [waterBodies]( const ManualCollider& trunk )
+        {
+            float3 treeBase = trunk._centre;
+            treeBase.y -= trunk._halfCylinderHeight + trunk._radius;
+            return std::ranges::none_of( waterBodies, [&treeBase]( const WaterBodyData& water )
+            {
+                return PointInsideWater( water, treeBase );
+            } );
+        } );
+        if ( std::ranges::equal( dryTrunks, body.manualColliders() ) )
+        {
+            return;
+        }
+
+        vector<ManualCollider> colliders;
+        colliders.reserve( trunks.size() );
+        for ( const ManualCollider& trunk : dryTrunks )
+        {
+            colliders.push_back( trunk );
+        }
+        body.manualColliders( MOV( colliders ) );
+    }
+
     void VegetationInstance::computeTransforms()
     {
         ResourcePtr<Vegetation> parentPtr = Get(_parent);
@@ -1631,9 +1681,27 @@ namespace Divide
         {
             hasEnabledTrees |= parentPtr->_descriptor.treeDensities[i] > 0.f;
         }
-        if ( context().config().debug.renderFilter.treeInstances && hasEnabledTrees )
+        const bool renderTrees = context().config().debug.renderFilter.treeInstances;
+        const bool collide     = parentPtr->_descriptor.hasTrunkCollision();
+        if ( hasEnabledTrees && ( renderTrees || collide ) )
         {
             _treeCandidates = computeTransforms( true );
+            if ( collide )
+            {
+                const auto& dimensions = parentPtr->_descriptor.trunkDimensions;
+                _trunkColliders.reserve( _treeCandidates.size() );
+                for ( const VegetationData& entry : _treeCandidates )
+                {
+                    if ( const auto collider = BuildTrunkCollider( entry, dimensions[to_size( entry._data.x )] ) )
+                    {
+                        _trunkColliders.push_back( *collider );
+                    }
+                }
+            }
+            if ( !renderTrees )
+            {
+                _treeCandidates.clear();
+            }
         }
     }
 

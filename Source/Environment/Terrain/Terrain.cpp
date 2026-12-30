@@ -24,6 +24,7 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/Headers/PlatformDefines.h"
@@ -1016,6 +1017,9 @@ void Terrain::createVegetation( PlatformContext& context )
             vegDetails.treeMeshes.push_back( currentMesh );
             vegDetails.treeScales[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeScale{}", i ) );
             vegDetails.treeDensities[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDensity{}", i ) );
+            vegDetails.trunkDimensions[meshIndex].set(
+                GetVariableF( _descriptor, Util::StringFormat( "trunkRadius{}", i ) ),
+                GetVariableF( _descriptor, Util::StringFormat( "trunkHeight{}", i ) ) );
             vegDetails.treeRotations[meshIndex].set(
                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationX{}", i ) ),
                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationY{}", i ) ),
@@ -1095,11 +1099,22 @@ void Terrain::createVegetation( PlatformContext& context )
     }
 }
 
+CollisionGeometry Terrain::collisionGeometry() const
+{
+    const bool usable = _collisionHeightDataValid && getState() == ResourceState::RES_LOADED;
+    return {
+        ._vertices = usable ? &getVerts() : nullptr,
+        ._revision = _collisionHeightRevision,
+        ._gridSize = getDimensions(),
+        ._shape    = CollisionShape::HEIGHTFIELD,
+    };
+}
+
 void Terrain::clearGeometryRejection(SceneGraphNode& node)
 {
     if (RigidBodyComponent* body = node.get<RigidBodyComponent>())
     {
-        RigidBodyComponent::Attorney::rejectTerrainGeometry(*body, false);
+        RigidBodyComponent::Attorney::rejectGeometry( *body, false );
     }
 }
 
@@ -1295,16 +1310,23 @@ void Terrain::postLoad(SceneGraphNode* sgn)
     vegetationNodeDescriptor._serialize = false;
     vegetationNodeDescriptor._persistOnReset = true;
     vegetationNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
-    vegetationNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
-                                              to_base( ComponentType::BOUNDS ) |
-                                              to_base( ComponentType::RENDERING );
+    constexpr auto CHUNK_COMPONENTS = to_base( ComponentType::TRANSFORM ) |
+                                      to_base( ComponentType::BOUNDS ) |
+                                      to_base( ComponentType::RENDERING );
 
     for ( const TerrainChunk* chunk : _terrainChunks )
     {
+        const VegetationInstance* instance = Attorney::TerrainChunkVegetation::getVegetation( *chunk );
+        vegetationNodeDescriptor._componentMask = CHUNK_COMPONENTS;
+        if ( instance != nullptr && instance->hasTrunkColliders() )
+        {
+            vegetationNodeDescriptor._componentMask |= to_base( ComponentType::RIGID_BODY );
+        }
         vegetationNodeDescriptor._nodeHandle = FromSharedHandle( _vegetation );
         Util::StringFormatTo( vegetationNodeDescriptor._name, "Vegetation_chunk_{}", chunk->id() );
         vegetationNodeDescriptor._dataFlag = chunk->id();
-        vegParent->addChildNode( vegetationNodeDescriptor );
+        SceneGraphNode* chunkNode = vegParent->addChildNode( vegetationNodeDescriptor );
+        chunkNode->get<BoundsComponent>()->collisionsEnabled( false ); // the box covers the whole chunk
     }
 
     sgn->get<RenderingComponent>()->lockLoD(0u);

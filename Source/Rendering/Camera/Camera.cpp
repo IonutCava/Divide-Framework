@@ -74,13 +74,15 @@ namespace Divide
     {
         const float4 FULL_PROJECTION_CROP{ -1.f, -1.f, 1.f, 1.f };
 
-        [[nodiscard]] float4 OrthoRectOf( const CameraSnapshot& snapshot ) noexcept ///< Of the uncropped view
+        /// The rectangle (left, right, bottom, top) that an orthographic snapshot's uncropped view covers
+        [[nodiscard]] float4 OrthoRectOf( const CameraSnapshot& snapshot ) noexcept
         {
             const float4& crop     = snapshot._projectionCrop;
             const float2  halfSize = (crop.zw - crop.xy) * 0.5f;
             const float2  centre   = (crop.zw + crop.xy) * 0.5f;
 
-            // The uncropped view's edges in the snapshot's normalised device coordinates
+            // The uncropped view's edges in the snapshot's normalised device coordinates. An orthographic projection maps a
+            // view-space x to x * m[0][0] + m[3][0], and y likewise.
             const float2 ndcMin{ (-1.f - centre.x) / halfSize.x, (-1.f - centre.y) / halfSize.y };
             const float2 ndcMax{ ( 1.f - centre.x) / halfSize.x, ( 1.f - centre.y) / halfSize.y };
 
@@ -415,8 +417,9 @@ namespace Divide
         setVerticalFoV( snapshot._fov );
         if ( snapshot._hasCustomProjection )
         {
+            // Nothing here can rebuild this matrix, and it already includes the snapshot's crop
             setProjection( snapshot._projectionMatrix, snapshot._zPlanes, snapshot._isOrthoCamera );
-            _data._projectionCrop = snapshot._projectionCrop; // Already part of the matrix
+            _data._projectionCrop = snapshot._projectionCrop;
         }
         else
         {

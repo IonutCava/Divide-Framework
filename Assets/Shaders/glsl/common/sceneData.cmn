@@ -28,7 +28,9 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];
     // x,y - how far the wind has carried the clouds (metres), z - height of the clouds' underside, w - strength (0 = off)
     vec4 dvd_cloudShadow;
-    vec4 _padding[15];
+    // Material preview: rgb - light of the sun, w - 1: lit by the scene, 0: by the studio
+    vec4 dvd_previewLight;
+    vec4 _padding[14];
 };
 
 #define GetSunFWDDirection() normalize(dvd_sunDirection.xyz)

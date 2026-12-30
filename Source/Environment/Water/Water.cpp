@@ -10,6 +10,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
@@ -545,6 +546,12 @@ namespace Divide
         rComp.setIndexBufferElementOffset(waterBuffer->firstIndexOffsetCount());
 
         SceneNode::prepareRender( sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData );
+    }
+
+    CollisionGeometry WaterPlane::collisionGeometry() const
+    {
+        const bool loaded = getState() == ResourceState::RES_LOADED;
+        return { ._fluid = loaded ? &_fluidSettings : nullptr, ._shape = CollisionShape::FLUID_VOLUME };
     }
 
     bool WaterPlane::PointUnderwater( const SceneGraphNode* sgn, const float3& point ) noexcept
