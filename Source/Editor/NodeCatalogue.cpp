@@ -48,6 +48,8 @@ namespace Divide
               ._type = SceneNodeType::TYPE_PARTICLE_EMITTER, ._group = NodeKindGroup::PARTICLES },
             { ._label = "Decal",                    ._nodeName = "Decal",                ._icon = ICON_FK_STICKY_NOTE,  ._templateName = "decal",
               ._component = ComponentType::DECAL, ._group = NodeKindGroup::EFFECTS },
+            { ._label = "Heat Haze",                ._nodeName = "Heat Haze",            ._icon = ICON_FK_THERMOMETER_HALF, ._templateName = "heat_haze",
+              ._component = ComponentType::HEAT_HAZE, ._group = NodeKindGroup::EFFECTS, ._placement = NodePlacement::RAISED },
 
             { ._label = "Sky",                      ._nodeName = "Sky",                  ._icon = ICON_FK_CLOUD,        ._templateName = "sky",
               ._type = SceneNodeType::TYPE_SKY, ._group = NodeKindGroup::ENVIRONMENT, ._placement = NodePlacement::TEMPLATE, ._limit = NodeKindLimit::ONE_UNDER_ROOT },

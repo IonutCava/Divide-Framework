@@ -27,6 +27,7 @@ namespace Divide
         PARTICLES_SPARKS,
         PARTICLES_MIST,
         DECAL,
+        HEAT_HAZE,
         SKY,
         WATER,
         REFLECTION_PROBE,

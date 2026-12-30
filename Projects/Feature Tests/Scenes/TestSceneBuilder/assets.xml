@@ -19,6 +19,7 @@
         <node name="Sparks" type="PARTICLE_EMITTER" />
         <node name="Mist" type="PARTICLE_EMITTER" />
         <node name="Decal" type="TRANSFORM" />
+        <node name="Heat Haze" type="TRANSFORM" />
         <node name="Collision Box" type="BOX_3D" />
         <node name="Character Controller" type="TRANSFORM" />
         <node name="Reflection Probe" type="TRANSFORM" />
