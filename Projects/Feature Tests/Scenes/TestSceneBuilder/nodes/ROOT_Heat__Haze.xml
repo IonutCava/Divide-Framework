@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<static>false</static>
+<TRANSFORM>
+    <Transform>
+        <position x="-4" y="1.60000002" z="-8" />
+        <orientation x="0" y="0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<BOUNDS />
+<NETWORKING />
+<HEAT_HAZE>
+    <Enabled>true</Enabled>
+    <Shape>0</Shape>
+    <Size x="1" y="1.5" z="1" />
+    <Strength>0.0149999997</Strength>
+    <Speed>0.800000012</Speed>
+    <Ripple__Size>0.119999997</Ripple__Size>
+    <Edge__Softness>0.600000024</Edge__Softness>
+</HEAT_HAZE>

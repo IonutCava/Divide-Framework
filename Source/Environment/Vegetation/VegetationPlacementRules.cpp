@@ -4,6 +4,8 @@
 
 #include "Headers/VegetationDescriptor.h"
 
+#include "Utility/Headers/Localization.h"
+
 namespace Divide
 {
     namespace
@@ -44,11 +46,11 @@ namespace Divide
         {
             for ( const std::string_view attribute : node.unknownAttributes( attributes ) )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> with an attribute [ {} ] that nothing reads. Names are case sensitive. Ignoring it.", source, node.name(), attribute );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_UNREAD_ATTRIBUTE" ), source, node.name(), attribute );
             }
             for ( const XML::Node child : node.unknownChildren( children ) )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> with a child <{}> that nothing reads. Names are case sensitive. Ignoring it.", source, node.name(), child.name() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_UNREAD_CHILD" ), source, node.name(), child.name() );
             }
         }
 
@@ -63,7 +65,7 @@ namespace Divide
                     first = child;
                     continue;
                 }
-                Console::warnfn( "Vegetation placement in {} has more than one <{}> in its <{}>. Reading the first and ignoring the rest.", source, name, parent.name() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_MORE_THAN_ONE_CHILD" ), source, name, parent.name() );
                 break;
             }
             return first;
@@ -84,7 +86,7 @@ namespace Divide
             response._field = PlacementFieldFromName( fieldName );
             if ( response._field == PlacementField::COUNT )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], which no field is called. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_RESPONSE_UNKNOWN_FIELD" ), source, node.name(), fieldName );
                 return std::nullopt;
             }
             if ( (available & PlacementFieldBit( response._field )) == 0u )
@@ -102,7 +104,7 @@ namespace Divide
             if ( !zeroBelow && !fullFrom && !fullTo && !zeroAbove )
             {
                 // Kept, it would count as the terrain answering for this field while changing nothing
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ] without a bound, which answers the same everywhere. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_RESPONSE_WITHOUT_BOUND" ), source, node.name(), fieldName );
                 return std::nullopt;
             }
             // A side with one bound steps at it and a side with none stays open
@@ -116,7 +118,7 @@ namespace Divide
             const F32 orderedZeroAbove = std::max( response._zeroAbove, orderedFullTo );
             if ( orderedFullFrom != response._fullFrom || orderedFullTo != response._fullTo || orderedZeroAbove != response._zeroAbove )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ] whose bounds are out of order. Raising the later ones to follow the earlier ones.", source, node.name(), fieldName );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_RESPONSE_BOUNDS_OUT_OF_ORDER" ), source, node.name(), fieldName );
                 response._fullFrom  = orderedFullFrom;
                 response._fullTo    = orderedFullTo;
                 response._zeroAbove = orderedZeroAbove;
@@ -132,7 +134,7 @@ namespace Divide
             {
                 if ( responsesOut.size() == MAX_PLACEMENT_RESPONSES )
                 {
-                    Console::warnfn( "Vegetation placement in {} lists more than {} <{}> responses for one rule. Ignoring the rest.", source, MAX_PLACEMENT_RESPONSES, kind );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TOO_MANY_RESPONSES" ), source, MAX_PLACEMENT_RESPONSES, kind );
                     return;
                 }
                 if ( const std::optional<PlacementResponse> response = ReadResponse( node, available, source ) )
@@ -153,10 +155,15 @@ namespace Divide
             bool value = fallback;
             if ( !XML::ParseValue( *text, value ) )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> whose [ {} ] is [ {} ], which is neither true nor false. Using [ {} ].", source, node.name(), name, *text, fallback );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_NOT_A_BOOLEAN" ), source, node.name(), name, *text, fallback );
                 return fallback;
             }
             return value;
+        }
+
+        [[nodiscard]] const char* GrassSlotLabel( const bool clutter )
+        {
+            return clutter ? LOCALE_TEXT( "VEGETATION_CLUTTER_CARD" ) : LOCALE_TEXT( "VEGETATION_BILLBOARD" );
         }
 
         /// An image's RGBA bit mask, or nothing, with a warning, for one that selects no channel
@@ -165,7 +172,7 @@ namespace Divide
             const F32 channelMask = ReadVegetationTuning( node.attribute( "channelMask" ), "channelMask", to_F32( fallback ) );
             if ( channelMask < 1.f || channelMask > 15.f || channelMask != std::floor( channelMask ) )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> [ {} ] whose channelMask selects no channel: it must be an RGBA bit mask from 1 to 15. Ignoring it.", source, node.name(), file );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_IMAGE_WITHOUT_CHANNEL" ), source, node.name(), file );
                 return std::nullopt;
             }
             return to_U8( channelMask );
@@ -177,7 +184,7 @@ namespace Divide
             const F32 slot = ReadVegetationTuning( node.attribute( name ), name, 0.f );
             if ( slot < 1.f || slot > 255.f || slot != std::floor( slot ) )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> whose [ {} ] names no slot: it must be a whole number from 1. Ignoring the rule.", source, node.name(), name );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_RULE_WITHOUT_SLOT" ), source, node.name(), name );
                 return std::nullopt;
             }
             return to_U8( slot - 1.f );
@@ -196,7 +203,7 @@ namespace Divide
             forest._file = string{ node.text() };
             if ( forest._file.empty() )
             {
-                Console::warnfn( "Vegetation placement in {} has a <forest> that names no mask. Ignoring it.", source );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_FOREST_WITHOUT_MASK" ), source );
                 return;
             }
             const std::optional<U8> channelMask = ReadChannelMask( node, forest._channelMask, forest._file, source );
@@ -232,7 +239,7 @@ namespace Divide
             {
                 if ( rulesOut.size() == MAX_PLACEMENT_TREE_RULES )
                 {
-                    Console::warnfn( "Vegetation placement in {} lists more than {} <treeRule> elements. Ignoring the rest.", source, MAX_PLACEMENT_TREE_RULES );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TOO_MANY_TREE_RULES" ), source, MAX_PLACEMENT_TREE_RULES );
                     return;
                 }
                 WarnAboutUnknownNames( node, TREE_RULE_ATTRIBUTES, TREE_RULE_CHILDREN, source );
@@ -244,7 +251,7 @@ namespace Divide
                 }
                 if ( std::ranges::any_of( rulesOut, [&mesh]( const TreePlacementRule& rule ) { return rule._mesh == *mesh; } ) )
                 {
-                    Console::warnfn( "Vegetation placement in {} has more than one <treeRule> for mesh {}. Reading the first and ignoring the rest.", source, *mesh + 1u );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_MORE_THAN_ONE_TREE_RULE" ), source, *mesh + 1u );
                     continue;
                 }
                 TreePlacementRule rule{};
@@ -275,7 +282,7 @@ namespace Divide
             {
                 if ( rulesOut.size() == MAX_PLACEMENT_GRASS_SLOT_RULES )
                 {
-                    Console::warnfn( "Vegetation placement in {} lists more than {} <grassRule> elements. Ignoring the rest.", source, MAX_PLACEMENT_GRASS_SLOT_RULES );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TOO_MANY_GRASS_RULES" ), source, MAX_PLACEMENT_GRASS_SLOT_RULES );
                     return;
                 }
                 WarnAboutUnknownNames( node, GRASS_RULE_ATTRIBUTES, GRASS_RULE_CHILDREN, source );
@@ -284,7 +291,7 @@ namespace Divide
                 const bool clutter = node.attribute( "clutter" ).has_value();
                 if ( billboard == clutter )
                 {
-                    Console::warnfn( "Vegetation placement in {} has a <grassRule> that names {}: it must name one. Ignoring the rule.", source, billboard ? "both a billboard and a clutter card" : "neither a billboard nor a clutter card" );
+                    Console::warnfn( billboard ? LOCALE_STR( "WARN_VEGETATION_PLACEMENT_GRASS_RULE_NAMES_BOTH" ) : LOCALE_STR( "WARN_VEGETATION_PLACEMENT_GRASS_RULE_NAMES_NEITHER" ), source );
                     continue;
                 }
                 const std::optional<U8> slot = ReadSlot( node, clutter ? "clutter" : "billboard", source );
@@ -294,7 +301,7 @@ namespace Divide
                 }
                 if ( std::ranges::any_of( rulesOut, [&slot, clutter]( const GrassSlotRule& rule ) { return rule._slot == *slot && rule._clutter == clutter; } ) )
                 {
-                    Console::warnfn( "Vegetation placement in {} has more than one <grassRule> for {} {}. Reading the first and ignoring the rest.", source, clutter ? "clutter card" : "billboard", *slot + 1u );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_MORE_THAN_ONE_GRASS_RULE" ), source, GrassSlotLabel( clutter ), *slot + 1u );
                     continue;
                 }
 
@@ -304,7 +311,7 @@ namespace Divide
                 ReadResponses( node, "habitat", rule._habitat, available, source );
                 if ( rule._habitat.empty() )
                 {
-                    Console::warnfn( "Vegetation placement in {} has a <grassRule> for {} {} without a <habitat> response it can read. Ignoring the rule.", source, clutter ? "clutter card" : "billboard", *slot + 1u );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_GRASS_RULE_WITHOUT_HABITAT" ), source, GrassSlotLabel( clutter ), *slot + 1u );
                     continue;
                 }
                 rulesOut.push_back( MOV( rule ) );
@@ -317,7 +324,7 @@ namespace Divide
             {
                 if ( exclusionsOut.size() == MAX_PLACEMENT_EXCLUSIONS )
                 {
-                    Console::warnfn( "Vegetation placement in {} lists more than {} <exclusion> maps. Ignoring the rest.", source, MAX_PLACEMENT_EXCLUSIONS );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TOO_MANY_EXCLUSIONS" ), source, MAX_PLACEMENT_EXCLUSIONS );
                     return;
                 }
                 WarnAboutUnknownNames( node, EXCLUSION_ATTRIBUTES, {}, source );
@@ -326,7 +333,7 @@ namespace Divide
                 exclusion._file = string{ node.text() };
                 if ( exclusion._file.empty() )
                 {
-                    Console::warnfn( "Vegetation placement in {} has an <exclusion> that names no image. Ignoring it.", source );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_EXCLUSION_WITHOUT_IMAGE" ), source );
                     continue;
                 }
 
@@ -341,7 +348,7 @@ namespace Divide
                 exclusion._grass = ReadFlag( node, "grass", exclusion._grass, source );
                 if ( !exclusion._trees && !exclusion._grass )
                 {
-                    Console::warnfn( "Vegetation placement in {} has an <exclusion> [ {} ] that excludes neither trees nor grass. Ignoring it.", source, exclusion._file );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_EXCLUSION_EXCLUDES_NOTHING" ), source, exclusion._file );
                     continue;
                 }
 
@@ -564,7 +571,7 @@ namespace Divide
         WarnAboutUnknownNames( placement, PLACEMENT_ATTRIBUTES, PLACEMENT_CHILDREN, source );
         if ( placement.nextSibling( "placement" ) )
         {
-            Console::warnfn( "Vegetation placement in {} has more than one <placement>. Reading the first and ignoring the rest.", source );
+            Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_MORE_THAN_ONE_PLACEMENT" ), source );
         }
 
         TerrainFieldSettings& fields = rules._fields;
@@ -623,7 +630,7 @@ namespace Divide
             const auto number = std::ranges::find( meshNumbers, rule._mesh );
             if ( number == meshNumbers.end() )
             {
-                Console::warnfn( "Vegetation placement in {} has a <treeRule> for mesh {}, but the terrain names no <treeMesh{}>. Ignoring the rule.", source, rule._mesh + 1u, rule._mesh + 1u );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TREE_RULE_UNUSED" ), source, rule._mesh + 1u, rule._mesh + 1u );
                 continue;
             }
             assigned.push_back( rule );
@@ -639,7 +646,7 @@ namespace Divide
             const size_t count = rule._clutter ? clutterCount : billboardCount;
             if ( rule._slot >= count )
             {
-                Console::warnfn( "Vegetation placement in {} has a <grassRule> for {} {}, but the terrain names {} of them. The rule does nothing.", source, rule._clutter ? "clutter card" : "billboard", rule._slot + 1u, count );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_GRASS_RULE_UNUSED" ), source, GrassSlotLabel( rule._clutter ), rule._slot + 1u, count );
             }
         }
     }

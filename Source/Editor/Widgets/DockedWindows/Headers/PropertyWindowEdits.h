@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Graphs/Headers/SceneGraphNode.h"
 #include "Rendering/Camera/Headers/Camera.h"
 
 namespace Divide
@@ -24,6 +25,16 @@ namespace Divide
             };
         }
     };
+
+    /// A node whose parent can move stays dynamic
+    inline void SetUsageUnderParent( SceneGraphNode& node, const NodeUsageContext usage )
+    {
+        const SceneGraphNode* parent = node.parent();
+        if ( usage == NodeUsageContext::NODE_DYNAMIC || parent == nullptr || parent->usageContext() == NodeUsageContext::NODE_STATIC )
+        {
+            node.changeUsageContext( usage );
+        }
+    }
 
     [[nodiscard]] inline FColour3 WithEmissiveStrength( const FColour3& colour, const F32 requested ) noexcept
     {

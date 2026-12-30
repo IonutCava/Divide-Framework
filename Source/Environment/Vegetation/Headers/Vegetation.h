@@ -38,6 +38,7 @@
 #include "Utility/Headers/ImageTools.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Physics/Headers/ManualCollider.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Rendering/Camera/Headers/CameraTrail.h"
 
@@ -86,6 +87,14 @@ struct VegetationData
     // z - visibility/fade, w - grass camera distance (draw)/tree height
     float4 _data = { 1.0f, 1.0f, 1.0f, 0.0f };
 };
+
+struct WaterBodyData;
+class RigidBodyComponent;
+
+[[nodiscard]] std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
+/// Gives the body every trunk that does not stand in water. The body only changes when that set of trunks does.
+void UpdateTrunkColliders( RigidBodyComponent& body, std::span<const ManualCollider> trunks,
+                           std::span<const WaterBodyData> waterBodies );
 
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
 {
@@ -624,6 +633,8 @@ public:
     /// Places the chunk's grass
     void placeGrass();
 
+    [[nodiscard]] bool hasTrunkColliders() const noexcept { return !_trunkColliders.empty(); }
+
 private:
     vector<VegetationData> computeTransforms( bool treeData );
     /// Places the chunk's trees by the terrain's placement rules
@@ -635,6 +646,7 @@ protected:
     std::array<VegetationTreeRange, MAX_VEGETATION_TREE_MESHES> _treeRanges{};
     vector<VegetationData> _grassCandidates;
     vector<VegetationData> _treeCandidates;
+    vector<ManualCollider> _trunkColliders; ///< Every trunk, also those under water
     VegetationInstanceBounds _grassBounds{};
     VegetationChunkDrawState _drawState;
     /// Largest absolute wind components the chunk's node bounds are padded for. Negative until they are first set.

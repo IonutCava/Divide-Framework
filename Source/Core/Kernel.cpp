@@ -37,6 +37,7 @@
 #include "Scripting/Headers/Script.h"
 #include "Utility/Headers/DDSCache.h"
 #include "Utility/Headers/XMLParser.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -268,7 +269,7 @@ void Kernel::revealMainWindowAfterHandoff() noexcept
         }
     }
 
-    Console::errorfn( "Failed to restore main window opacity after {} attempts; restoration remains pending.",
+    Console::errorfn( LOCALE_STR( "ERROR_KERNEL_FAILED_RESTORE_MAIN_WINDOW_OPACITY_AFTER" ),
                       maxRestoreAttempts );
 }
 
@@ -1200,7 +1201,7 @@ void Kernel::warmupSplashUntilSceneReady()
 
         if ( _splashScenePresented )
         {
-            Console::printfn( "Splash revealed after {} warmup frames.", frameIndex );
+            Console::printfn( LOCALE_STR( "LOG_KERNEL_SPLASH_REVEALED_AFTER_WARMUP_FRAMES" ), frameIndex );
             return;
         }
 
@@ -1215,7 +1216,7 @@ void Kernel::warmupSplashUntilSceneReady()
         {
             _splashRevealTimedOut = true;
             revealMainWindowAfterHandoff();
-            Console::warnfn( "Splash reveal timed out after {} frames; keeping the splash visible until a scene frame is ready.", frameIndex );
+            Console::warnfn( LOCALE_STR( "WARN_KERNEL_SPLASH_REVEAL_TIMED_OUT_AFTER_FRAMES" ), frameIndex );
             return;
         }
     }
@@ -1261,7 +1262,7 @@ ErrorCode Kernel::loadStartupSceneBehindSplash()
     // The poll that ended the loop already applied the result, successful or not
     const bool success = poll == Project::SceneLoadPoll::ACTIVATED;
     RenderSmokeTest::ReportSceneLoad( to_U64( loadMS * 1000.0 ), success );
-    Console::printfn( "Startup scene {} after {:.0f} ms; {} loading frames presented.",
+    Console::printfn( LOCALE_STR( "LOG_KERNEL_STARTUP_SCENE_AFTER_MS_LOADING_FRAMES" ),
                       success ? "loaded" : (cancelRequested ? "cancelled" : "failed"),
                       loadMS,
                       presentedFrames );
@@ -1392,7 +1393,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     const ResourcePath userDirectory = RenderSmokeTest::Enabled() ? ResourcePath{} : Paths::g_userDataLocation;
     if ( !config.loadSettings( Paths::g_xmlDataLocation, userDirectory, entryPoint.c_str() ) )
     {
-        Console::errorfn( "Failed to load settings from {}", entryPoint );
+        Console::errorfn( LOCALE_STR( "ERROR_KERNEL_FAILED_LOAD_SETTINGS_FROM" ), entryPoint );
         return ErrorCode::PATHS_ERROR;
     }
 
@@ -1401,7 +1402,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     std::string startupError;
     if ( !_commandLine._startupValid )
     {
-        Console::errorfn( "Invalid startup arguments: {}", _commandLine._startupParseError );
+        Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INVALID_STARTUP_ARGUMENTS" ), _commandLine._startupParseError );
         return ErrorCode::INVALID_STARTUP_ARGUMENTS;
     }
     StartupLaunch::Options startup = _commandLine._startup;
@@ -1411,7 +1412,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         std::string smokeWarning;
         if ( !StartupLaunch::ApplySmokeSelection( startup, RenderSmokeTest::Project(), RenderSmokeTest::Scene(), smokeWarning, startupError ) )
         {
-            Console::errorfn( "Invalid startup arguments: {}", startupError );
+            Console::errorfn( LOCALE_STR( "ERROR_KERNEL_INVALID_STARTUP_ARGUMENTS" ), startupError );
             return ErrorCode::INVALID_STARTUP_ARGUMENTS;
         }
         if ( !smokeWarning.empty() )
@@ -1423,7 +1424,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
     const auto editorStartup = StartupLaunch::ResolveEditorStartup( startup._editor, Config::Build::IS_EDITOR_BUILD, Config::Build::ENABLE_EDITOR );
     if ( editorStartup == StartupLaunch::EditorStartup::UNAVAILABLE )
     {
-        Console::errorfn( "--enableEditor was requested but this build does not include the editor." );
+        Console::errorfn( LOCALE_STR( "ERROR_KERNEL_ENABLEEDITOR_REQUESTED_BUT_THIS_BUILD_DOES" ) );
         return ErrorCode::INVALID_STARTUP_ARGUMENTS;
     }
 
@@ -1443,7 +1444,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
              startup._editor == StartupLaunch::EditorOverride::DISABLE ||
              _commandLine._flags._disableRenderAPIDebugging )
         {
-            Console::errorfn( "The render smoke test requires an editor build and API debugging." );
+            Console::errorfn( LOCALE_STR( "ERROR_KERNEL_RENDER_SMOKE_TEST_REQUIRES_EDITOR_BUILD" ) );
             return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
 
@@ -1462,7 +1463,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         }
         if ( const U8 logicalCores = RenderSmokeTest::RequestedLogicalCores(); logicalCores != 0u && !Runtime::limitLogicalCores( logicalCores ) )
         {
-            Console::errorfn( "The render smoke test could not limit itself to {} CPU threads.", logicalCores );
+            Console::errorfn( LOCALE_STR( "ERROR_KERNEL_RENDER_SMOKE_TEST_COULD_NOT_LIMIT" ), logicalCores );
             return ErrorCode::RENDER_SMOKE_TEST_FAILED;
         }
     }
@@ -1511,7 +1512,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         return initError;
     }
 
-    Locale::ChangeLanguage(config.language.c_str());
+    DIVIDE_UNUSED( Locale::ChangeLanguage( config.language.c_str() ) );
 
     Console::printfn(LOCALE_STR("START_RENDER_INTERFACE"));
 
@@ -1670,7 +1671,7 @@ ErrorCode Kernel::initialize(const string& entryPoint)
         const auto choice = StartupLaunch::ChooseProject( startup._project, projectNames, config );
         if ( !choice._index.has_value() )
         {
-            Console::errorfn( "Startup project selection failed: {}", choice._error );
+            Console::errorfn( LOCALE_STR( "ERROR_KERNEL_STARTUP_PROJECT_SELECTION_FAILED" ), choice._error );
             return ErrorCode::MISSING_PROJECT_DATA;
         }
 
@@ -1802,7 +1803,7 @@ void Kernel::shutdown()
     {
         if ( RenderSmokeTest::Enabled() )
         {
-            Console::printfn( "Shutdown: {} took {:.1f} ms",
+            Console::printfn( LOCALE_STR( "LOG_KERNEL_SHUTDOWN_TOOK_MS" ),
                               name,
                               Time::App::ElapsedMilliseconds() - startMs );
         }
@@ -1815,7 +1816,7 @@ void Kernel::shutdown()
         _platformContext.taskPool( static_cast<TaskPoolType>(i) ).shutdown();
         if ( RenderSmokeTest::Enabled() )
         {
-            Console::printfn( "Shutdown: task pool {} joined in {:.1f} ms",
+            Console::printfn( LOCALE_STR( "LOG_KERNEL_SHUTDOWN_TASK_POOL_JOINED_MS" ),
                               to_U32( i ),
                               Time::App::ElapsedMilliseconds() - poolStartMs );
         }
