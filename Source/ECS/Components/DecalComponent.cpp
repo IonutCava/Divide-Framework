@@ -173,7 +173,7 @@ namespace Divide
         EditorComponentField enabledField = {};
         enabledField._name = "Enabled";
         enabledField._tooltip = "Controls whether this decal is active and rendered";
-        enabledField._type = EditorComponentFieldType::SWITCH_TYPE;
+        enabledField._type = EditorComponentFieldType::PUSH_TYPE;
         enabledField._basicType = PushConstantType::BOOL;
         enabledField._dataGetter = [this](void* dataOut, [[maybe_unused]] void* user_data)
         {

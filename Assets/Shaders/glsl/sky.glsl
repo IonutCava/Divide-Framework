@@ -37,9 +37,9 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform samplerCubeArray texSky;
 #define NO_POST_FX
 
 #include "sceneData.cmn"
+#include "skyTwilight.cmn"
 #include "skyGround.cmn"
 #include "skyHorizon.cmn"
-#include "skyTwilight.cmn"
 #include "utility.frag"
 #include "output.frag"
 

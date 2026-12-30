@@ -4,9 +4,11 @@
 #ifndef _LIGHTING_CALC_FRAG_
 #define _LIGHTING_CALC_FRAG_
 
+#if !defined(NODE_PREVIEW_STUDIO)
 #include "lightInput.cmn"
 #include "scatteringPhase.cmn"
 #include "spotAttenuation.cmn"
+#endif
 
 #include "IBL.frag"
 
@@ -20,6 +22,7 @@
 #define TanAcosNdL(NdL) (Saturate(sqrt(1.f - Squared(NdL)) / NdL))
 #define GetNdotL(N, L) clamp(dot(N, L), M_EPSILON, 1.f)
 
+#if !defined(NODE_PREVIEW_STUDIO)
 void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
 {
     const vec3 right = vec3(unpackHalf2x16(uint(light._options.z)), intBitsToFloat(light._options.w));
@@ -79,6 +82,30 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
     return result;
 }
 
+// The mask holds what the main view's camera sees. Reflections, blended surfaces and previews keep the cascades alone.
+#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(NO_SSAO)
+// How much of the mask a surface takes. A shader can define its own share before it includes this.
+#if !defined(SCREEN_SPACE_SHADOW_SHARE)
+#if defined(ALPHA_TEST_DEPTH_READY)
+// Leaves and blades are thin and pass light on, and their crossed cards stand in for more detail than they hold. At full
+// strength the cards would darken each other in hard-edged patches.
+#define SCREEN_SPACE_SHADOW_SHARE 0.25f
+#else //ALPHA_TEST_DEPTH_READY
+#define SCREEN_SPACE_SHADOW_SHARE 1.f
+#endif //ALPHA_TEST_DEPTH_READY
+#endif //!SCREEN_SPACE_SHADOW_SHARE
+// A held item takes no part, not even in a multisampled pixel that it shares with the world behind it
+#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) && VAR._viewAttached == 0u ? mix(1.f, SampleScreenTexture(texSSAO).g, SCREEN_SPACE_SHADOW_SHARE) : 1.f)
+#else //MAIN_DISPLAY_PASS...
+#define GetScreenSpaceShadow(LIGHT) 1.f
+#endif //MAIN_DISPLAY_PASS...
+
+// Cascades and contact shadows often see the same occluder, so the darker one wins instead of both adding up
+float directionalVisibility(in Light light, in float tanAcosNdL, in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
+{
+    return min(getShadowMultiplierDirectional(light._options.y, tanAcosNdL, normalWV, positionDx, positionDy), GetScreenSpaceShadow(light));
+}
+
 #if defined(ENABLE_VERTEX_TRANSMISSION)
 // A thin surface sends more of the light it passes on towards a viewer who faces the light than to the sides: this many
 // times the share it passes in every direction, in a lobe this tight around the light's direction.
@@ -94,29 +121,6 @@ vec3 getTransmittedLight(in PBRMaterial material, in vec3 lightVec, in vec3 V, i
     return material._diffuseColour * radiance * (VAR._vertexTransmission * (1.f + TRANSMISSION_FORWARD_GAIN * forward) * INV_M_PI);
 }
 #endif //ENABLE_VERTEX_TRANSMISSION
-
-// The mask holds what the main view's camera sees. Reflections, blended surfaces and previews keep the cascades alone.
-#if defined(MAIN_DISPLAY_PASS) && !defined(PRE_PASS) && !defined(OIT_PASS) && !defined(TRANSPARENCY_PASS) && !defined(NO_SSAO)
-// How much of the mask a surface takes. A shader can define its own share before it includes this.
-#if !defined(SCREEN_SPACE_SHADOW_SHARE)
-#if defined(ALPHA_TEST_DEPTH_READY)
-// Leaves and blades are thin and pass light on, and their crossed cards stand in for more detail than they hold. At full
-// strength the cards would darken each other in hard-edged patches.
-#define SCREEN_SPACE_SHADOW_SHARE 0.25f
-#else //ALPHA_TEST_DEPTH_READY
-#define SCREEN_SPACE_SHADOW_SHARE 1.f
-#endif //ALPHA_TEST_DEPTH_READY
-#endif //!SCREEN_SPACE_SHADOW_SHARE
-#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) ? mix(1.f, SampleScreenTexture(texSSAO).g, SCREEN_SPACE_SHADOW_SHARE) : 1.f)
-#else //MAIN_DISPLAY_PASS...
-#define GetScreenSpaceShadow(LIGHT) 1.f
-#endif //MAIN_DISPLAY_PASS...
-
-// Cascades and contact shadows often see the same occluder, so the darker one wins instead of both adding up
-float directionalVisibility(in Light light, in float tanAcosNdL, in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
-{
-    return min(getShadowMultiplierDirectional(light._options.y, tanAcosNdL, normalWV, positionDx, positionDy), GetScreenSpaceShadow(light));
-}
 
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
@@ -165,6 +169,7 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 
     return ret;
 }
+#endif
 
 #if defined( SURFACE_RELIEF_SHADOW )
 float surfaceShadow( vec3 lightWV );
@@ -180,7 +185,43 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 {
     radianceIn += material._emissive;
 
+#if defined(NODE_PREVIEW_STUDIO)
+    const float ndv           = max( abs( dot( N, V ) ), M_EPSILON );
+    const mat3  worldToView   = mat3( dvd_ViewMatrix );
+    const vec3  keyDirection  = normalize( worldToView * vec3( -0.45f, 0.72f, 0.52f ) );
+    const vec3  fillDirection = normalize( worldToView * vec3( 0.62f, 0.35f, 0.70f ) );
+    const vec3  rimDirection  = normalize( worldToView * vec3( 0.12f, 0.82f, -0.56f ) );
 #if defined(SHADING_MODE_FLAT)
+    radianceIn += material._diffuseColour * ( vec3( 1.0f, 0.91f, 0.78f ) * max( dot( N, keyDirection ), 0.f ) * 0.76f );
+    radianceIn += material._diffuseColour * ( vec3( 0.62f, 0.76f, 1.0f ) * max( dot( N, fillDirection ), 0.f ) * 0.37f );
+    radianceIn += material._diffuseColour * ( vec3( 1.0f ) * max( dot( N, rimDirection ), 0.f ) * 0.54f );
+#else
+    radianceIn += GetBRDF( keyDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 0.91f, 0.78f ),  //lightColour
+                           2.4f,                        //lightAttenuation
+                           GetNdotL( N, keyDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
+    radianceIn += GetBRDF( fillDirection,                //L
+                           V,                            //V
+                           N,                            //N
+                           vec3( 0.62f, 0.76f, 1.0f ),   //lightColour
+                           1.15f,                        //lightAttenuation
+                           GetNdotL( N, fillDirection ), //NdotL
+                           ndv,                          //NdotV
+                           material );                   //material
+    radianceIn += GetBRDF( rimDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 1.0f, 1.0f ),    //lightColour
+                           1.7f,                        //lightAttenuation
+                           GetNdotL( N, rimDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
+#endif
+#elif defined(SHADING_MODE_FLAT)
     radianceIn += material._diffuseColour * material._occlusion * (receivesShadows ? getShadowMultiplier(N, positionDx, positionDy) : 1.f);
 #else //SHADING_MODE_FLAT
 
@@ -190,11 +231,8 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const Light light = dvd_LightSource[lightIdx];
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const float ndl = GetNdotL(N, lightVec);
-        const int shadowIndex = light._options.y;
-        float shadowMultiplier = shadowIndex >= 0 && receivesShadows
-                               ? directionalVisibility( light, TanAcosNdL( ndl ), N, positionDx, positionDy )
-                               : 1.f;
-        shadowMultiplier *= receivesShadows && IsShadedByClouds( light ) ? getCloudShadow( VAR._vertexW.xyz, lightVec ) : 1.f;
+        float shadowMultiplier = light._options.y >= 0 && receivesShadows ? directionalVisibility(light, TanAcosNdL(ndl), N, positionDx, positionDy) : 1.f;
+        shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
 #if defined( MATERIAL_DEBUG_VIEWS )
         float reliefVisibility = 1.f;
 #endif
