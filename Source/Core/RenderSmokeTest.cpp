@@ -12,6 +12,7 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/TextureData.h"
 #include "Platform/Video/Shaders/Headers/WarmupCounters.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Rendering/Lighting/Headers/VolumetricScattering.h"
 #include "Scenes/Headers/Scene.h"
 
@@ -2449,6 +2450,12 @@ namespace Divide::RenderSmokeTest
             success = renderSuccess && allocSuccess;
             extraResultFields = FormatMidFrameAllocRecord( state._options, summary, true );
         }
+
+        const HeatHaze::Counters& heatHaze = HeatHaze::GetCounters();
+        Emit( "HEAT_HAZE drawn=%" PRIu64 " skipped=%" PRIu64 " peak_volumes=%u",
+              heatHaze.drawnFrames.load( std::memory_order_relaxed ),
+              heatHaze.skippedFrames.load( std::memory_order_relaxed ),
+              heatHaze.peakVolumes.load( std::memory_order_relaxed ) );
 
         const VolumetricScattering::Counters& volumetric = VolumetricScattering::GetCounters();
         Emit( "VOLUMETRIC_SCATTERING marched=%" PRIu64 " skipped=%" PRIu64 " history_resets=%" PRIu64 " march=%ux%u lights=%u",

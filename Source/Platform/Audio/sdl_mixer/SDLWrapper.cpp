@@ -47,7 +47,7 @@ static MIX_Audio* load_audio(MIX_Mixer* mixer, const char* path, const bool pred
         {
             if (reportErrors)
             {
-                Console::errorfn("MIDI playback requires DIVIDE_MIDI_SOUNDFONT to name a readable SoundFont: {}", path);
+                Console::errorfn(LOCALE_STR( "ERROR_SFX_MIDI_PLAYBACK_REQUIRES_DIVIDE_MIDI_SOUNDFONT" ), path);
             }
             return nullptr;
         }
@@ -157,7 +157,7 @@ ErrorCode SDL_API::initAudioAPI()
             Console::errorfn("{}", SDL_GetError());
             return ErrorCode::SDL_AUDIO_MIX_INIT_ERROR;
         }
-        Console::printfn("SDL mixer: {} channel(s) at {} Hz (device {} channel(s) at {} Hz)", spec.channels, spec.freq, deviceChannels, deviceFrequency);
+        Console::printfn(LOCALE_STR( "LOG_SFX_SDL_MIXER_CHANNEL_S_HZ_DEVICE" ), spec.channels, spec.freq, deviceChannels, deviceFrequency);
         _activeSongDetails._sfx = &_owner;
         _activeSongDetails._isMusic = true;
         _activeSongProperties = SDL_CreateProperties();

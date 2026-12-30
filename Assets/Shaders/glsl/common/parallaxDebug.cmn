@@ -36,11 +36,10 @@ void recordReliefWork( int kind )
     }
 }
 
-// RenderSmokeTest::MeasureParallax reads these bytes after the sRGB back-buffer write.
+// sRGB codes. RenderSmokeTest::MeasureParallax reads these bytes after the sRGB back-buffer write.
 vec3 reliefBytes( ivec3 bytes )
 {
-    const vec3 code = vec3( bytes ) / 255.f;
-    return mix( pow( ( code + 0.055f ) / 1.055f, vec3( 2.4f ) ), code / 12.92f, lessThanEqual( code, vec3( 0.04045f ) ) );
+    return vec3( bytes ) / 255.f;
 }
 
 vec3 reliefSourceBytes( ivec2 indices, int kind )
