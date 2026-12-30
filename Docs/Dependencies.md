@@ -167,7 +167,8 @@ the leaf material to one of their own.
   browned fronds and moss lie in a pile that thins out to a ragged edge, each darker the deeper it lies. The sticks
   are drawn. The fern card is darkened as the grass cards are, so the floor in the trees' shade reads no brighter than
   the meadow. On the litter card only the moss and fronds are: a flat card faces the sky as the ground does, so its
-  leaves keep their colour.
+  leaves keep their colour. Its roughness `r` is raised to `0.5 + 0.5 * r`, so lamps at a low angle do not make it
+  glint.
 
   | Card | Atlas | Authors | Pieces used |
   |---|---|---|---|
