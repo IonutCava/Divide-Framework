@@ -33,7 +33,7 @@ float mirroredHeight( vec3 coords, vec2 tile, vec2 dx, vec2 dy )
 float climateHeight( int layer, vec2 uv, vec2 uvDx, vec2 uvDy )
 {
     const vec2 factor = CURRENT_TILE_FACTORS[layer];
-    const vec3 coords = vec3( uv * factor, layer );
+    const vec3 coords = vec3( uv * factor, TerrainSlice( layer ) );
     const vec2 dx     = uvDx * factor;
     const vec2 dy     = uvDy * factor;
 #if defined( REDUCE_TEXTURE_TILE_ARTIFACT )
@@ -68,10 +68,10 @@ float g_terrainReliefDepth;
 
 float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 {
-    float depth = terrainCarvedDepth( climateHeight( g_heightLayers.x, uv, uvDx, uvDy ), TERRAIN_LAYER_RELIEF[g_heightLayers.x] );
+    float depth = terrainCarvedDepth( climateHeight( g_heightLayers.x, uv, uvDx, uvDy ), TerrainLayerRelief( g_heightLayers.x ) );
     if ( g_secondHeightWeight > 0.f )
     {
-        const float second = terrainCarvedDepth( climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), TERRAIN_LAYER_RELIEF[g_heightLayers.y] );
+        const float second = terrainCarvedDepth( climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), TerrainLayerRelief( g_heightLayers.y ) );
         depth = mix( depth, second, g_secondHeightWeight );
     }
     return 1.f - depth / g_terrainReliefDepth;
@@ -154,13 +154,9 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 {
     const vec2 uvDx = dFdx( baseUV );
     const vec2 uvDy = dFdy( baseUV );
-    const int layerCount  = textureSize( texMetalness, 0 ).z;
     for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
     {
-        g_terrainWeights[i] = texture( texOpacityMap, vec3( splatUV, i ) );
-        // An incomplete last splat map has no matching slices for the unused channels.
-        const ivec4 layers = i * 4 + ivec4( 0, 1, 2, 3 );
-        g_terrainWeights[i] *= vec4( lessThan( layers, ivec4( layerCount ) ) );
+        g_terrainWeights[i] = GetBlend( vec3( splatUV, i ) );
     }
     // Outer rings use different tile transforms. Keep their painted weights.
     if ( ring != 0u )
@@ -224,8 +220,8 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 
     vec2 uv = baseUV;
 #if defined( TERRAIN_POM )
-    g_terrainReliefDepth = mix( TERRAIN_LAYER_RELIEF[g_heightLayers.x].x,
-                                TERRAIN_LAYER_RELIEF[g_heightLayers.y].x,
+    g_terrainReliefDepth = mix( TerrainLayerRelief( g_heightLayers.x ).x,
+                                TerrainLayerRelief( g_heightLayers.y ).x,
                                 g_secondHeightWeight );
     if ( fade > 0.f && g_terrainReliefDepth > 0.f )
     {

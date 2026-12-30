@@ -60,7 +60,7 @@ public:
     size_t getDataOffset() const;
     size_t getDataSize() const;
     bufferPtr getDataPtr() const;
-    [[nodiscard]] bool hasPersistentMapping() const noexcept { return _memoryBlock._ptr != nullptr; }
+    [[nodiscard]] bool hasPersistentMapping() const noexcept { return _memoryBlock._ptr != nullptr; } // False if the allocation failed
     gl46core::GLuint getBufferHandle() const;
 
     BufferImplParams _params{};

@@ -45,7 +45,6 @@ class NPC;
 namespace AI {
 class AITeam;
 class AIProcessor;
-class Order;
 namespace Navigation {
     class DivideRecast;
     class DivideDtCrowd;
@@ -77,7 +76,7 @@ class AIEntity final : public GUIDWrapper {
     [[nodiscard]] bool setAndSurrenderAIProcessor(AIProcessor* processor);
 
     /// Queues the message in the receiver's inbox. The receiver handles it at the start of its next processInput.
-    void sendMessage(AIEntity& receiver,  AIMsg msg, const std::any& msg_content);
+    void sendMessage(AIEntity& receiver,  AIMessageID msg, const std::any& msg_content);
     /// Every constructed entity, whether or not it belongs to a team. Entities are destroyed outside AIManager::update,
     /// so a pointer found from an AI task stays valid for the rest of that update.
     [[nodiscard]] static AIEntity* FindLiveEntity(I64 entityGUID);
@@ -160,7 +159,7 @@ class AIEntity final : public GUIDWrapper {
     void setDestination(const float3& destination) noexcept;
 
     void setTeamPtr(AITeam* teamPtr);
-    void receiveMessage(AIEntity& sender, AIMsg msg, const std::any& msg_content);
+    void receiveMessage(AIEntity& sender, AIMessageID msg, const std::any& msg_content);
     void processMessages();
     [[nodiscard]] bool processInput(U64 deltaTimeUS);
     [[nodiscard]] bool processData(U64 deltaTimeUS);

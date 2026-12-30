@@ -110,8 +110,10 @@ protected:
     [[nodiscard]] bool supportsIndirectDrawBatching( const GenericDrawCommand& draw ) const noexcept override;
     void writePassTimestamp( U32 index ) override;
     [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) override;
+    [[nodiscard]] U64 readFrameFinishedNS( U64& frameNumberOut ) override;
     bool setViewportInternal(const Rect<I32>& newViewport) noexcept override;
     bool setScissorInternal(const Rect<I32>& newScissor) noexcept override;
+    void setFrontFaceFlipped( bool flipped ) noexcept override;
 
     void onThreadCreated( const size_t threadIndex, const std::thread::id& threadID ) noexcept override;
     void initDescriptorSets() override;
@@ -146,8 +148,7 @@ private:
     /// Shader modules outlive every pipeline build that may still read them
     void destroyRetiredShaderModules();
     void loadPipelineCache( VkPhysicalDevice physicalDevice, VkDevice device );
-    /// Asynchronous saves need a running low priority task pool
-    void savePipelineCache( bool async );
+    void writePipelineCacheFile() const;
     void savePipelineCacheWhenSettled();
     VkDescriptorSetLayout createLayoutFromBindings( const DescriptorSetUsage usage, const ShaderProgram::BindingsPerSetArray& bindings, DynamicBindings& dynamicBindings );
 
@@ -203,6 +204,7 @@ private:
     bool _pipelineCacheDirty{ false };
     /// Background saves are best effort, so shutdown rewrites the file whenever this run compiled a pipeline
     bool _pipelineCacheGrew{ false };
+    std::atomic_bool _pipelineCacheSaving{ false }; ///< A background task reads _pipelineCache
 
     struct PendingBufferReadback
     {
