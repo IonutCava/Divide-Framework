@@ -86,8 +86,13 @@ struct RenderStateBlock
 
 
 size_t GetHash( const RenderStateBlock& block );
-void SaveToXML( const RenderStateBlock& block, const XML::Node& node );
-void LoadFromXML( const XML::Node& node, RenderStateBlock& blockInOut );
+/// Bit mask of the fields whose values differ. CopyFields and SaveToXML take the same mask.
+[[nodiscard]] U32 ChangedFields( const RenderStateBlock& lhs, const RenderStateBlock& rhs ) noexcept;
+[[nodiscard]] U32 FieldAt( const RenderStateBlock& block, const void* value ) noexcept; ///< The mask of the field that holds this value
+void CopyFields( const RenderStateBlock& source, U32 fields, RenderStateBlock& destinationInOut ) noexcept;
+void SaveToXML( const RenderStateBlock& block, const XML::Node& node, U32 fields = U32_MAX );
+/// Returns the mask of the fields that the node holds
+U32 LoadFromXML( const XML::Node& node, RenderStateBlock& blockInOut );
 
 };  // namespace Divide
 #endif //DVD_RENDER_STATE_BLOCK_H_
