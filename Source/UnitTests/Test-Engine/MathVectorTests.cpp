@@ -261,4 +261,22 @@ TEST_CASE( "An object at rest stays in place at every blend between two ticks", 
     CHECK( farthest < 1e-4f );
 }
 
+TEST_CASE( "sRGB colour channels convert to linear light and back", "[math_vectors_test]" )
+{
+    CHECK( Util::SRGBToLinear( 0.f ) == 0.f );
+    CHECK( Util::SRGBToLinear( 1.f ) == Catch::Approx( 1.f ) );
+    CHECK( Util::SRGBToLinear( 0.5f ) == Catch::Approx( 0.21404f ).epsilon( 1e-4 ) );
+    CHECK( Util::LinearToSRGB( 0.18f ) == Catch::Approx( 0.46136f ).epsilon( 1e-4 ) );
+
+    F32 previous = -1.f;
+    for ( U32 byte = 0u; byte < 256u; ++byte )
+    {
+        CAPTURE( byte );
+        const F32 linear = Util::SRGBToLinear( to_F32( byte ) / 255.f );
+        CHECK( linear > previous );
+        CHECK( std::lround( Util::LinearToSRGB( linear ) * 255.f ) == to_I32( byte ) );
+        previous = linear;
+    }
+}
+
 } //namespace Divide

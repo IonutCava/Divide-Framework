@@ -419,6 +419,10 @@ void Normalize(vec3<Angle::RADIANS_F>& inputRotation,
 [[nodiscard]] FColour4 ToFloatColour( const uint4& colour ) noexcept;
 [[nodiscard]] FColour3 ToFloatColour( const uint3& colour ) noexcept;
 
+/// One colour channel, from 0 to 1. Alpha is linear and must not be converted.
+[[nodiscard]] F32 SRGBToLinear( F32 value ) noexcept;
+[[nodiscard]] F32 LinearToSRGB( F32 value ) noexcept;
+
 void ToByteColour(const FColour4& floatColour, UColour4& colourOut) noexcept;
 void ToByteColour(const FColour3& floatColour, UColour3& colourOut) noexcept;
 void ToFloatColour(const UColour4& byteColour, FColour4& colourOut) noexcept;
