@@ -759,6 +759,7 @@ namespace Divide
             }
 
             SaveSceneFog( pt, state()->renderState().fogDetails() );
+            SaveSceneNightFogColour( pt, state()->renderState().nightFogColour() );
 
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("x", state()->renderState().lodThresholds().x);
             pt.ensureChild("lod").ensureChild("lodThresholds").setAttribute("y", state()->renderState().lodThresholds().y);
@@ -864,6 +865,7 @@ namespace Divide
         fogDefaults._colourAndDensity.set( config.rendering.fogColour, config.rendering.fogDensity );
         fogDefaults._colourSunScatter.a = config.rendering.fogScatter;
         state()->renderState().fogDetails( LoadSceneFog( pt, fogDefaults ) );
+        state()->renderState().nightFogColour( LoadSceneNightFogColour( pt ) );
 
         vec4<U16> lodThresholds( config.rendering.lodThresholds );
 
@@ -3358,6 +3360,11 @@ namespace Divide
         }
 
         return {};
+    }
+
+    F32 Scene::getHazeDarkness() const noexcept
+    {
+        return _dayNightData._skyInstance != nullptr ? Sun::HazeDarkness( getCurrentSunDetails().altitude ) : 0.f;
     }
 
     Atmosphere Scene::getCurrentAtmosphere() const noexcept

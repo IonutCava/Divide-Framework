@@ -494,6 +494,10 @@ namespace EditorPreview
 {
     constexpr F32 ORBIT_DEGREES_PER_PIXEL = 0.25f;
     constexpr F32 ZOOM_STEP_PER_TICK      = 0.9f;
+    constexpr F32 MATERIAL_SHAPE_RADIUS   = 1.1f;
+    constexpr U8  RENDERS_PER_CHANGE      = 3u; ///< A changed material needs a frame to ask for its shader
+    constexpr U8  FRAMES_KEPT_HIDDEN      = 120u; ///< A preview out of sight lets go of its GPU memory after these
+    constexpr F32 MAX_MATERIAL_PIXELS     = 2'000'000.f; ///< Two targets with colour and depth then take about 32 MB
 } // namespace EditorPreview
 
 /// Speeds are in metres per second and distances in metres

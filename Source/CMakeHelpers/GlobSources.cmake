@@ -332,6 +332,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/ModelSpawnQueue.h
                            Editor/Headers/OutputLogQueue.h
+                           Editor/Headers/PreviewView.h
                            Editor/Headers/PropertyEditState.h
                            Editor/Headers/Sample.h
                            Editor/Headers/UndoManager.h
@@ -350,6 +351,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/Headers/Gizmo.h
                            Editor/Widgets/Headers/ImGuiExtensions.h
                            Editor/Widgets/Headers/MaterialImagePicker.h
+                           Editor/Widgets/Headers/MaterialPreview.h
                            Editor/Widgets/Headers/MenuBar.h
                            Editor/Widgets/Headers/StatusBar.h
 )
@@ -365,6 +367,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/Gizmo.cpp
                    Editor/Widgets/ImGuiExtensions.cpp
                    Editor/Widgets/MaterialImagePicker.cpp
+                   Editor/Widgets/MaterialPreview.cpp
                    Editor/Widgets/MenuBar.cpp
                    Editor/Widgets/StatusBar.cpp
                    Editor/Widgets/DockedWindows/ContentExplorerWindow.cpp
@@ -707,6 +710,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/GPUCompletionGuard.h
                              Platform/Video/Headers/LockManager.h
                              Platform/Video/Headers/Pipeline.h
+                             Platform/Video/Headers/PlanarTargets.h
                              Platform/Video/Headers/PushConstants.h
                              Platform/Video/Headers/PushConstants.inl
                              Platform/Video/Headers/RenderAPIEnums.h
@@ -820,6 +824,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/LockManager.cpp
                      Platform/Video/NodeDrawCommands.cpp
                      Platform/Video/Pipeline.cpp
+                     Platform/Video/PlanarTargets.cpp
                      Platform/Video/PushConstants.cpp
                      Platform/Video/RenderPackage.cpp
                      Platform/Video/RenderPackageTable.cpp
@@ -1143,6 +1148,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
+                        UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
