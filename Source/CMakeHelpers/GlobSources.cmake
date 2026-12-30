@@ -939,6 +939,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/DepthOfFieldBlur.h
                               Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
+                              Rendering/RenderPass/Headers/PlanarReflector.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/PassFeatures.h
                               Rendering/RenderPass/Headers/RenderPass.h
@@ -983,6 +984,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
                       Rendering/RenderPass/NodeBufferedData.cpp
+                      Rendering/RenderPass/PlanarReflector.cpp
                       Rendering/RenderPass/RenderBin.cpp
                       Rendering/RenderPass/RenderPass.cpp
                       Rendering/RenderPass/RenderPassCuller.cpp
@@ -1132,6 +1134,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/KernelShutdownTests.cpp
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
+                        UnitTests/Test-Engine/LocalizationTests.cpp
                         UnitTests/Test-Engine/LoopTimingTests.cpp
                         UnitTests/Test-Engine/MainThreadTimingsTests.cpp
                         UnitTests/Test-Engine/MaterialAppearanceTests.cpp

@@ -47,11 +47,9 @@
 #include "glm/gtc/quaternion.hpp"
 #include "glm/gtc/matrix_transform.hpp"
 
-// Start of CEGUI namespace section
 namespace CEGUI
 {
 
-//----------------------------------------------------------------------------//
 DVDGeometryBuffer::DVDGeometryBuffer( CEGUIRenderer& owner)
     : _owner( &owner )
     , _buffers( createBuffer( owner, INITIAL_VERTEX_CAPACITY ) )

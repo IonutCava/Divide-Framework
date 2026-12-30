@@ -56,6 +56,7 @@ JPH_SUPPRESS_WARNING_POP
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Utility/Headers/Localization.h"
 
 #if defined(ENABLE_UNIT_TESTING)
 #include <ECS/ComponentManager.h>
@@ -78,7 +79,7 @@ static void TraceImpl(const char* inFMT, ...)
     vsnprintf(buffer, sizeof(buffer) - 1, inFMT, list);
     va_end(list);
 
-    Divide::Console::printfn("JoltPhysics: {}", buffer);
+    Divide::Console::printfn( LOCALE_STR( "LOG_PHYSICS_JOLTPHYSICS" ), buffer );
 }
 
 #ifdef JPH_ENABLE_ASSERTS
@@ -529,7 +530,7 @@ namespace Divide
         JPH::ShapeRefC rejectFile(const ResourcePath& path, const char* reason)
         {
             ++_counters._diskRejects;
-            Console::warnfn("PhysicsJolt: ignoring collision shape cache file [ {} ]: {}; the shape will be recooked",
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_IGNORING_COLLISION_SHAPE_CACHE_FILE" ),
                             path.fileSystemPath().filename().string().c_str(), reason);
             return {};
         }
@@ -685,7 +686,7 @@ namespace Divide
                 DIVIDE_UNUSED(removeError);
                 if (!_writeWarned)
                 {
-                    Console::warnfn("PhysicsJolt: could not write collision shape cache file under [ {} ]; shapes are cooked in memory only",
+                    Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_COULD_NOT_WRITE_COLLISION_SHAPE" ),
                                     _directory.string().c_str());
                     _writeWarned = true;
                 }
@@ -735,7 +736,7 @@ namespace Divide
             const U32 clamped = std::clamp(capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY);
             if (clamped != capacity)
             {
-                Console::errorfn("PhysicsJolt: physics.{} value [ {} ] is outside [ {} - {} ]; clamping to [ {} ]",
+                Console::errorfn(LOCALE_STR( "ERROR_PHYSICS_PHYSICSJOLT_PHYSICS_VALUE_OUTSIDE_CLAMPING" ),
                                  settingName, capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY, clamped);
                 capacity = clamped;
             }
@@ -2070,7 +2071,7 @@ namespace Divide
                 const char* nodeName = getParent().parentSGN() != nullptr
                     ? getParent().parentSGN()->name().c_str()
                     : "tick-pose-test";
-                Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", nodeName);
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_SUSPENDING_TERRAIN_COLLIDER_WITH_INVALI" ), nodeName);
                 _terrainPoseSuspended = true;
             }
             removeFromWorld(bodyInterface);
@@ -2457,7 +2458,7 @@ namespace Divide
             const bool corrected = SanitizePhysicsFluidSettings(settings);
             if (corrected && !_settingsWarned)
             {
-                Console::warnfn("PhysicsJolt: fluid volume [ {} ] has out-of-range buoyancy settings; using corrected values", node->name().c_str());
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_FLUID_VOLUME_HAS_OUT_RANGE_BUOYANCY" ), node->name().c_str());
             }
             _settingsWarned = corrected;
             _volumes.setShown( _slot, getParent().showCollider() );
@@ -2792,7 +2793,7 @@ namespace Divide
             const bool corrected = SanitizePhysicsCharacterSettings(requested);
             if (corrected && !_settingsWarned)
             {
-                Console::warnfn("PhysicsJolt: character [ {} ] has out-of-range controller settings; using corrected values", nodeName());
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CHARACTER_HAS_OUT_RANGE_CONTROLLER" ), nodeName());
             }
             _settingsWarned = corrected;
             applySettings(requested);
@@ -4059,7 +4060,7 @@ namespace Divide
             const auto cooked = CookManualColliders( manualColliders );
             if ( !cooked.IsValid() )
             {
-                Console::warnfn( "PhysicsJolt: cannot build the manual colliders of [ {} ]: {}",
+                Console::warnfn( LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CANNOT_BUILD_MANUAL_COLLIDERS" ),
                                  node->name().c_str(),
                                  cooked.GetError().c_str() );
                 RigidBodyComponent::Attorney::rejectGeometry( parentComp );
@@ -4085,10 +4086,10 @@ namespace Divide
             {
                 case TerrainCreateResult::READY: break;
                 case TerrainCreateResult::GEOMETRY_REJECTED:
-                    Console::warnfn("PhysicsJolt: invalid heightfield grid on terrain [ {} ]", node->name().c_str());
+                    Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_INVALID_HEIGHTFIELD_GRID_TERRAIN" ), node->name().c_str());
                     return nullptr;
                 case TerrainCreateResult::POSE_REJECTED:
-                    Console::warnfn("PhysicsJolt: terrain collider [ {} ] has an invalid transform", node->name().c_str());
+                    Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_TERRAIN_COLLIDER_HAS_INVALID_TRANSFORM" ), node->name().c_str());
                     return nullptr;
                 case TerrainCreateResult::SKIPPED:
                 case TerrainCreateResult::POSE_STILL_REJECTED:
@@ -4097,7 +4098,7 @@ namespace Divide
             }
 
             const auto duration = std::chrono::duration<D64, std::milli>(std::chrono::steady_clock::now() - start);
-            Console::printfn("PhysicsJolt: terrain [ {} ] heightfield ready in {:.2f} ms, cooked bytes={}",
+            Console::printfn(LOCALE_STR( "LOG_PHYSICS_PHYSICSJOLT_TERRAIN_HEIGHTFIELD_READY_MS_COOKED" ),
                               node->name().c_str(), duration.count(), cookedStaticShape->GetStats().mSizeBytes);
             shape = ScaleStaticShape(*cookedStaticShape.GetPtr(), worldTransform._scale);
         }
@@ -4130,7 +4131,7 @@ namespace Divide
                 const char* failureHint = collider == StaticSubmeshCollider::CONVEX_HULL
                     ? "check indices, finite positions, volume, and Jolt's 256-point limit"
                     : "check indices and finite positions";
-                Console::warnfn("PhysicsJolt: failed to cook {} collider geometry on submesh [ {} ]; {}",
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_FAILED_COOK_COLLIDER_GEOMETRY_SUBMESH" ),
                                 SubmeshColliderName(collider), node->name().c_str(), failureHint);
                 RigidBodyComponent::Attorney::rejectSubmeshColliderGeometry(parentComp, collider);
                 return nullptr;
@@ -4177,7 +4178,7 @@ namespace Divide
         {
             if (!_capacityWarned)
             {
-                Console::warnfn("PhysicsJolt: body capacity [ {} ] reached; [ {} ] and further nodes get no collider until bodies are freed",
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_BODY_CAPACITY_REACHED_AND_FURTHER" ),
                                 _physicsSystem->GetMaxBodies(), nodeName);
                 _capacityWarned = true;
             }
@@ -4193,7 +4194,7 @@ namespace Divide
         noteCharacterContactOverflow();
         if (!_contactOverflowWarned)
         {
-            Console::warnfn("PhysicsJolt: character [ {} ] touches more surfaces than a saved state can hold; restoring it may differ slightly", nodeName);
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CHARACTER_TOUCHES_MORE_SURFACES_THAN" ), nodeName);
             _contactOverflowWarned = true;
         }
     }
@@ -4203,7 +4204,7 @@ namespace Divide
         noteCharacterContactReject();
         if (!_contactRejectWarned)
         {
-            Console::warnfn("PhysicsJolt: the saved contacts of character [ {} ] are damaged or from another physics world; searching for them again", nodeName);
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_SAVED_CONTACTS_CHARACTER_DAMAGED_OR" ), nodeName);
             _contactRejectWarned = true;
         }
     }
@@ -4231,7 +4232,7 @@ namespace Divide
         const bool corrected = SanitizePhysicsCharacterSettings(settings);
         if (corrected)
         {
-            Console::warnfn("PhysicsJolt: character [ {} ] has out-of-range controller settings; using corrected values", node->name().c_str());
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CHARACTER_HAS_OUT_RANGE_CONTROLLER" ), node->name().c_str());
         }
 
         return new PhysicsCharacterJolt(parentComp, *this, settings, corrected, world._translation, world._orientation);
