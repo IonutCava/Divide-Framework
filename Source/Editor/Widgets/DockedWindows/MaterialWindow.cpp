@@ -336,16 +336,6 @@ namespace Divide
             return true;
         }
 
-        /// Stays on the line unless the next item needs more room
-        void SameLineIfRoom( const F32 width )
-        {
-            ImGui::SameLine();
-            if ( ImGui::GetContentRegionAvail().x < width )
-            {
-                ImGui::NewLine();
-            }
-        }
-
         void DrawLabel( const char* label, const char* tooltip, const bool changed )
         {
             ImGui::TableNextRow();
@@ -378,6 +368,7 @@ namespace Divide
     MaterialWindow::MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor )
         : DockedWindow( parent, descriptor )
         , PlatformContextComponent( context )
+        , _preview( parent )
         , _imagePicker( context )
     {
     }
@@ -668,6 +659,7 @@ namespace Divide
         ImGui::PushID( to_I32( _targetNode ) );
         drawHeader( material );
         ImGui::PopID();
+        drawPreview( material );
 
         // Open groups stay open for the next object, but the field that is being edited doesn't carry over to it
         const auto drawGroup = [this]( const char* label, const ImGuiTreeNodeFlags flags, const auto& drawContent )
@@ -772,7 +764,7 @@ namespace Divide
         if ( changes > 0 )
         {
             const string text = Util::StringFormat( "{} changed since the last save", changes );
-            SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
+            Util::SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
             ImGui::TextColored( Util::ThemeColours::Current()._accent, "%s", text.c_str() );
         }
         if ( _locked )
@@ -805,7 +797,7 @@ namespace Divide
         }
         Tooltip( "Copy all settings and textures of this material. Kept until the scene closes." );
 
-        SameLineIfRoom( buttonWidth( PASTE ) );
+        Util::SameLineIfRoom( buttonWidth( PASTE ) );
         ImGui::BeginDisabled( _locked || _copied == nullptr );
         if ( ImGui::Button( PASTE ) )
         {
@@ -823,7 +815,7 @@ namespace Divide
         ImGui::EndDisabled();
         Tooltip( _copied == nullptr ? "Copy a material first" : "Give the copied settings and textures to this material" );
 
-        SameLineIfRoom( buttonWidth( APPLY ) );
+        Util::SameLineIfRoom( buttonWidth( APPLY ) );
         ImGui::BeginDisabled( _locked );
         if ( ImGui::Button( APPLY ) )
         {
@@ -841,7 +833,7 @@ namespace Divide
         ImGui::EndDisabled();
         Tooltip( "Give settings of this material to the objects that started with the same one" );
 
-        SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
+        Util::SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
         ImGui::BeginDisabled( _locked || !_isSaved );
         bool unique = material.unique();
         if ( ImGui::Checkbox( UNIQUE, &unique ) )
@@ -862,6 +854,36 @@ namespace Divide
 
         drawPastePopup( material );
         drawApplyPopup( material );
+    }
+
+    void MaterialWindow::drawPreview( const Material& material )
+    {
+        if ( material.hasOwnShaders() )
+        {
+            ImGui::TextDisabled( "No preview: this object has its own shaders" );
+            return;
+        }
+
+        const F32 fontSize = ImGui::GetFontSize();
+        const F32 width = ImGui::GetContentRegionAvail().x;
+        const bool beside = width >= fontSize * 46.f;
+        if ( !beside && !ImGui::CollapsingHeader( "Preview", ImGuiTreeNodeFlags_DefaultOpen ) )
+        {
+            return;
+        }
+
+        constexpr ImGuiWindowFlags FLAGS = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        const bool visible = beside ? ImGui::BeginChild( "##previewBeside", ImVec2( width * 0.36f, 0.f ), ImGuiChildFlags_ResizeX, FLAGS )
+                                    : ImGui::BeginChild( "##previewAbove", ImVec2( 0.f, fontSize * 16.f ), ImGuiChildFlags_ResizeY, FLAGS );
+        if ( visible )
+        {
+            _preview.draw( *materialOwner( _targetNode )->parentSGN(), material, *_saved );
+        }
+        ImGui::EndChild();
+        if ( beside )
+        {
+            ImGui::SameLine();
+        }
     }
 
     void MaterialWindow::drawPastePopup( const Material& material )
