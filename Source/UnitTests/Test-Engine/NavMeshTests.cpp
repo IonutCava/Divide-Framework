@@ -2,10 +2,26 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "AI/Headers/AIManager.h"
+#include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshConfig.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshConfigParser.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshAtomicFile.h"
+#include "Core/Headers/Application.h"
+#include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/LoopTimingData.h"
+#include "Core/Headers/PlatformContext.h"
+#include "Core/Headers/TaskPool.h"
+#include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/NavigationComponent.h"
+#include "Graphs/Headers/SceneGraph.h"
+#include "Graphs/Headers/SceneGraphNode.h"
+#include "Managers/Headers/ProjectManager.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Scenes/Headers/Scene.h"
+#include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 
 #include <cstdio>
 #include <limits>
@@ -54,6 +70,158 @@ namespace Divide
                 }
             }
             return false;
+        }
+
+        constexpr AI::AIEntity::PresetAgentRadius REQUEST_RADIUS = AI::AIEntity::PresetAgentRadius::AGENT_RADIUS_SMALL;
+
+        /// A slab that stands in for a terrain. The test decides when it has loaded
+        class RequestGround final : public SceneNode
+        {
+          public:
+            static constexpr U32 COMPONENTS = to_base( ComponentType::TRANSFORM ) |
+                                              to_base( ComponentType::BOUNDS ) |
+                                              to_base( ComponentType::NAVIGATION );
+
+            RequestGround()
+                : SceneNode( ResourceDescriptorBase{ "NavMeshRequestGround" }, SceneNodeType::TYPE_TERRAIN, COMPONENTS )
+            {
+                setBounds( BoundingBox{ float3{ -8.f, -0.5f, -8.f }, float3{ 8.f, 0.5f, 8.f } } );
+                setState( ResourceState::RES_LOADING );
+            }
+
+            void finishLoading()
+            {
+                setState( ResourceState::RES_LOADED );
+            }
+        };
+
+        class RequestScene final : public Scene
+        {
+          public:
+            RequestScene( PlatformContext& context, Project& project )
+                : Scene( context, project, SceneEntry{ ._name = "NavMeshRequest" } )
+            {
+                sceneGraph()->load();
+            }
+
+            ~RequestScene() override
+            {
+                aiManager()->destroy();
+                sceneGraph()->unload();
+            }
+
+            void addGround( RequestGround& groundInOut )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = "Ground";
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &groundInOut,
+                                              ._type    = groundInOut.type(),
+                                              ._deleter = [](){} };
+                descriptor._componentMask = RequestGround::COMPONENTS;
+                descriptor._usageContext  = NodeUsageContext::NODE_STATIC;
+                const SceneGraphNode* node = sceneGraph()->getRoot()->addChildNode( descriptor );
+                REQUIRE( node != nullptr );
+                using NavigationContext = NavigationComponent::NavigationContext;
+                node->get<NavigationComponent>()->navigationContext( NavigationContext::NODE_OBSTACLE );
+            }
+
+            void finishLoading()
+            {
+                loadComplete( true );
+            }
+
+            void tick( const U32 count )
+            {
+                for ( U32 i = 0u; i < count; ++i )
+                {
+                    sceneGraph()->GetECSEngine().OnFrameStart();
+                    sceneGraph()->sceneUpdate( FIXED_UPDATE_RATE_US, *state() );
+                    aiManager()->update( FIXED_UPDATE_RATE_US );
+                }
+            }
+
+            /// Waits for the background build and applies its result
+            void finishBuild()
+            {
+                context().taskPool( TaskPoolType::HIGH_PRIORITY ).waitForAllTasks( true );
+            }
+
+            [[nodiscard]] AI::NavMeshStatus status() const
+            {
+                return aiManager()->navMeshStatus( REQUEST_RADIUS );
+            }
+        };
+
+        /// Runs body( scene ) with an empty scene that is still loading and a temporary folder for the mesh files
+        template<typename Body>
+        void WithRequestScene( Body&& body )
+        {
+            platformInitRunListener::PlatformInit();
+            const platformInitRunListener::LocalizationScope localization{};
+            Application app;
+            Kernel kernel{ EngineCommandLine{}, app };
+            PlatformContext& context = kernel.platformContext();
+            SCOPE_EXIT
+            {
+                Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+                context.terminate();
+            };
+            context.config().rendering.decals.enabled = false;
+
+            TaskPool& loader = context.taskPool( TaskPoolType::ASSET_LOADER );
+            REQUIRE( loader.init( 1u ) );
+            SCOPE_EXIT
+            {
+                loader.shutdown();
+            };
+            TaskPool& builder = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( builder.init( 2u ) );
+            SCOPE_EXIT
+            {
+                builder.shutdown();
+            };
+            ResourceCache::Init( RenderAPI::None, context );
+            SCOPE_EXIT
+            {
+                ResourceCache::Stop();
+            };
+
+            std::atomic_uint loadTasks{ 0u };
+            Attorney::GFXDeviceTestAccess::CreateImShaders( context.gfx(), loadTasks );
+            WAIT_FOR_CONDITION( loadTasks.load() == 0u );
+            SCOPE_EXIT
+            {
+                Attorney::GFXDeviceTestAccess::DestroyImShaders( context.gfx() );
+                ResourceCache::OnFrameStart();
+            };
+
+            const ResourcePath projects = Paths::g_projectsLocation;
+            const ResourcePath cache    = Paths::g_cacheLocation;
+            const ResourcePath folder{ MakeTempDir( "divide_navmesh_request" ) };
+            Paths::g_projectsLocation = folder / "Projects";
+            Paths::g_cacheLocation    = folder / "Cache";
+            SCOPE_EXIT
+            {
+                Paths::g_projectsLocation = projects;
+                Paths::g_cacheLocation    = cache;
+                const FileError removeError = removeDirectory( folder );
+                DIVIDE_UNUSED( removeError );
+            };
+
+            using ManagerAccess = Attorney::ProjectManagerTestAccess;
+            ProjectManager& manager = *kernel.projectManager();
+            ManagerAccess::CreateRecast( manager );
+            const ProjectID projectID{ ._name = "NavMeshRequestTest" };
+            ManagerAccess::SetProject( manager, std::make_unique<Project>( manager, projectID ) );
+            SCOPE_EXIT
+            {
+                ManagerAccess::SetProject( manager, nullptr );
+            };
+
+            RequestScene scene{ context, *manager.activeProject() };
+            ManagerAccess::SetActiveScene( manager, scene );
+            body( scene );
         }
     }
 
@@ -180,5 +348,105 @@ namespace Divide
 
         const FileError removeError = removeDirectory( ResourcePath{ dir } );
         DIVIDE_UNUSED( removeError );
+    }
+
+    TEST_CASE( "A requested navigation mesh is built once the scene, its terrain and its bounds are ready", "[ai][navmesh]" )
+    {
+        // The ground outlives the scene that holds it
+        RequestGround ground;
+        WithRequestScene( [&ground]( RequestScene& scene )
+        {
+            AI::AIManager& manager = *scene.aiManager();
+            scene.addGround( ground );
+            CHECK( scene.status() == AI::NavMeshStatus::NONE );
+
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+            scene.tick( 3u );
+            CHECK( scene.status() == AI::NavMeshStatus::WAITING );
+
+            scene.finishLoading();
+            scene.tick( 3u );
+            CHECK( scene.status() == AI::NavMeshStatus::WAITING );
+
+            ground.finishLoading();
+            scene.tick( 1u );
+            CHECK( scene.status() == AI::NavMeshStatus::WAITING );
+            scene.tick( 1u );
+            CHECK( scene.status() == AI::NavMeshStatus::BUILDING );
+            CHECK_FALSE( manager.requestNavMesh( REQUEST_RADIUS ) );
+
+            scene.finishBuild();
+            CHECK( scene.status() == AI::NavMeshStatus::READY );
+            const AI::Navigation::NavigationMesh* mesh = manager.getNavMesh( REQUEST_RADIUS );
+            REQUIRE( mesh != nullptr );
+            CHECK( mesh->isComplete() );
+
+            // The mesh stays in use while the next one is built
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+            scene.tick( 2u );
+            CHECK( scene.status() == AI::NavMeshStatus::BUILDING );
+            CHECK( manager.getNavMesh( REQUEST_RADIUS ) == mesh );
+            CHECK( mesh->isComplete() );
+            scene.finishBuild();
+            CHECK( scene.status() == AI::NavMeshStatus::READY );
+            CHECK( manager.getNavMesh( REQUEST_RADIUS ) != mesh );
+        } );
+    }
+
+    TEST_CASE( "A requested navigation mesh that fails is not built again", "[ai][navmesh]" )
+    {
+        WithRequestScene( []( RequestScene& scene )
+        {
+            AI::AIManager& manager = *scene.aiManager();
+            scene.finishLoading();
+
+            // An empty scene has nothing to walk on
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+            scene.tick( 2u );
+            scene.finishBuild();
+            CHECK( scene.status() == AI::NavMeshStatus::FAILED );
+            CHECK( manager.getNavMesh( REQUEST_RADIUS ) == nullptr );
+
+            scene.tick( 3u );
+            CHECK( scene.status() == AI::NavMeshStatus::FAILED );
+
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+            CHECK( scene.status() == AI::NavMeshStatus::WAITING );
+        } );
+    }
+
+    TEST_CASE( "Destroying a navigation mesh cancels its request", "[ai][navmesh]" )
+    {
+        RequestGround ground;
+        ground.finishLoading();
+        WithRequestScene( [&ground]( RequestScene& scene )
+        {
+            AI::AIManager& manager = *scene.aiManager();
+            scene.addGround( ground );
+            scene.finishLoading();
+            REQUIRE( manager.requestNavMesh( REQUEST_RADIUS ) );
+
+            const bool isBuilding = GENERATE( false, true );
+            const bool destroysAll = GENERATE( false, true );
+            CAPTURE( isBuilding, destroysAll );
+            scene.tick( isBuilding ? 2u : 1u );
+            REQUIRE( scene.status() == (isBuilding ? AI::NavMeshStatus::BUILDING : AI::NavMeshStatus::WAITING) );
+
+            if ( destroysAll )
+            {
+                manager.destroy();
+            }
+            else
+            {
+                // False: there was no finished mesh to destroy
+                CHECK_FALSE( manager.destroyNavMesh( REQUEST_RADIUS ) );
+            }
+            CHECK( scene.status() == AI::NavMeshStatus::NONE );
+
+            scene.tick( 3u );
+            scene.finishBuild();
+            CHECK( scene.status() == AI::NavMeshStatus::NONE );
+            CHECK( manager.getNavMesh( REQUEST_RADIUS ) == nullptr );
+        } );
     }
 }  // namespace Divide

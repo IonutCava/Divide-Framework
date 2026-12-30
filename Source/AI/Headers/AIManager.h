@@ -61,6 +61,15 @@ namespace Navigation {
     }
 } //namespace Navigation
 
+enum class NavMeshStatus : U8
+{
+    NONE     = 0u, ///< Never requested, cancelled or destroyed
+    WAITING  = 1u, ///< For the scene to load and its terrain and bounds to settle
+    BUILDING = 2u, ///< Or being edited
+    READY    = 3u,
+    FAILED   = 4u  ///< The last request failed. An older mesh may still be in use
+};
+
 class AIManager final : public SceneComponent
 {
   public:
@@ -108,6 +117,12 @@ class AIManager final : public SceneComponent
                               SceneGraphNode* targetNode,
                               DELEGATE<void, bool> callback = {} );
     bool destroyNavMesh( AIEntity::PresetAgentRadius radius );
+    /// Builds a mesh of the whole scene in the background as soon as the scene, its terrain and its bounds are ready.
+    /// An existing mesh stays in use until the new one replaces it. A failed build is logged and not repeated.
+    /// destroyNavMesh, replaceNavMesh and destroy cancel the request.
+    /// Returns false, and changes nothing, while a mesh for this radius is being built or edited.
+    bool requestNavMesh( AIEntity::PresetAgentRadius radius );
+    [[nodiscard]] NavMeshStatus navMeshStatus( AIEntity::PresetAgentRadius radius ) const;
 
     inline Navigation::NavigationMesh* getNavMesh(const AIEntity::PresetAgentRadius radius) const
     {
@@ -189,6 +204,9 @@ class AIManager final : public SceneComponent
     };
 
     void flushDeferredNavMeshWork();
+    [[nodiscard]] bool isSceneReady() const;
+    [[nodiscard]] bool isBuildingNavMesh( AIEntity::PresetAgentRadius radius ) const;
+    void startRequestedNavMeshes();
     void startNextRegionRebuild();
     void runRegionRebuild(AIEntity::PresetAgentRadius radius,
                           const SceneGraphNode* root,
@@ -223,6 +241,15 @@ class AIManager final : public SceneComponent
     /// crowds are not refreshed; every canceller (replace, destroy) then removes those crowds and clears it.
     /// Guarded by _updateMutex.
     U8 _incompleteNavMeshes = 0u;
+    /// Call with _navMeshMutex held
+    void clearNavMeshRequest( const AIEntity::PresetAgentRadius radius ) noexcept
+    {
+        _requestedNavMeshes = to_U8( _requestedNavMeshes & ~to_U32( RadiusBit( radius ) ) );
+        _failedNavMeshes    = to_U8( _failedNavMeshes & ~to_U32( RadiusBit( radius ) ) );
+    }
+    U8 _requestedNavMeshes = 0u;    ///< One bit per agent radius. Guarded by _navMeshMutex
+    U8 _failedNavMeshes    = 0u;    ///< One bit per agent radius. Guarded by _navMeshMutex
+    bool _wasSceneReady    = false; ///< At the previous check. Guarded by _navMeshMutex
     std::atomic_bool _rebuildCancel = false;
     std::atomic_bool _rebuildSucceeded = false;
     NavMeshMap _navMeshes;
