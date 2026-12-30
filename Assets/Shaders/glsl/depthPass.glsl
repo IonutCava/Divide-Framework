@@ -2,6 +2,20 @@
 
 // Copyright (c) 2026 DIVIDE-Studio
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+
+#include "alphaTestDepth.frag"
+
+void main() {
+#if defined( MESH_POM )
+    prepareMeshParallax();
+#endif
+    const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
+    writeAlphaTestedDepth(alphaTestCoverage(getAlpha(data, vec3(VAR._texCoord, 0)), dvd_AlphaCutoff(data)));
+}
+
+#else //ALPHA_TEST_DEPTH_PASS
+
 #include "prePass.frag"
 #if defined(USE_ALPHA_DISCARD)
 #include "materialData.frag"
@@ -26,6 +40,8 @@ void main() {
     writeGBuffer( data, normalDerivativesSq );
 #endif
 }
+
+#endif //ALPHA_TEST_DEPTH_PASS
 
 -- Fragment.Shadow
 
@@ -98,7 +114,9 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 //linear depth
 layout(location = 0) out float _output;
 
+#define MAX_HALF_FLOAT 65504.f
+
 void main() {
     const float depth = texture(texDepth, VAR._texCoord).r;
-    _output = ToLinearDepth(depth, _zPlanes);
+    _output = min(ToLinearDepth(depth, _zPlanes), MAX_HALF_FLOAT);
 }

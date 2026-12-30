@@ -56,6 +56,7 @@ public:
 
 public:
     explicit ShaderComputeQueue();
+    ~ShaderComputeQueue();
 
     // This is the main loop that steps through the queue and processes each entry
     void idle();
