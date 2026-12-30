@@ -575,6 +575,11 @@ namespace Divide
         return _world._values._orientation;
     }
 
+    TransformValues TransformComponent::getInterpolatedWorldValues( const F32 factor ) const
+    {
+        return Lerp( _world._previousValues, _world._values, factor );
+    }
+
     const float3& TransformComponent::getLocalPosition() const
     {
         return _local._values._translation;

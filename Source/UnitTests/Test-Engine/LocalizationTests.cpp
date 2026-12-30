@@ -404,6 +404,10 @@ TEST_CASE( "Locale checks exact placeholder tokens, allows plain percent text, e
                       "PRINTF_STR = Name: %s\n"
                       "PRINTF_PAIR = Item %d: %s\n"
                       "PLAIN_TEXT = Half as many\n"
+                      "PLAIN_NEARER = Half as far\n"
+                      "PLAIN_PERCENT = Red: 25% or more over budget\n"
+                      "PRINTF_WRITE = Total: %u\n"
+                      "PRINTF_SPACE = Size: %d\n"
                       "ESCAPED_FMT = Prefix {{literal}} {}\n"
                       "ESCAPED_PCT = Progress 100%% done: %u\n"
                       "[UI {}]\n"
@@ -418,6 +422,10 @@ TEST_CASE( "Locale checks exact placeholder tokens, allows plain percent text, e
                       "PRINTF_STR = Nom: %Ls\n"           // mismatched printf length modifier
                       "PRINTF_PAIR = Objet %s: %d\n"      // swapped printf token order
                       "PLAIN_TEXT = 50% fewer\n"          // plain text (0 % in base): literal % allowed
+                      "PLAIN_NEARER = 50% nearer\n"       // plain text: "% n" is not a conversion
+                      "PLAIN_PERCENT = Rouge : 25% de plus\n" // plain base with its own literal %
+                      "PRINTF_WRITE = Total : %u%n\n"     // %n next to a real conversion
+                      "PRINTF_SPACE = Taille : % d\n"     // added space flag
                       "ESCAPED_FMT = {{ok}} {}\n"         // valid escaped {{ }} + matching {}
                       "ESCAPED_PCT = 100%% fini: %u\n"    // valid escaped %% + matching %u
                       "LONE_BRACE = Broken {\n" );        // lone "{"
@@ -474,6 +482,10 @@ TEST_CASE( "Locale checks exact placeholder tokens, allows plain percent text, e
     CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_PAIR" ) } == "Item %d: %s" );
     // Plain text override with "50% fewer" and valid escaped entries succeed
     CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "50% fewer" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_NEARER" ) } == "50% nearer" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_PERCENT" ) } == "Rouge : 25% de plus" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_WRITE" ) } == "Total: %u" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_SPACE" ) } == "Size: %d" );
     CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_FMT" ) } == "{{ok}} {}" );
     CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_PCT" ) } == "100%% fini: %u" );
     // New entry with lone "{" is rejected
