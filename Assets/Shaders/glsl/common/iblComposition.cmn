@@ -78,6 +78,36 @@ vec2 getPlanarReflectionShift(in vec2 tilt)
     return tilt * (PLANAR_REFLECTION_SHIFT_SCALE / (1.f + length(tilt) * PLANAR_REFLECTION_SHIFT_SCALE / PLANAR_REFLECTION_MAX_SHIFT));
 }
 
+// The change in view distance across one depth texel along one axis. Neighbours both nearer or both further mark a thin
+// feature, not a slope. The smaller side counts, so a silhouette on the other does not.
+float getSSRAxisStep(in float before, in float centre, in float after)
+{
+    return (before - centre) * (after - centre) < 0.f ? min(abs(before - centre), abs(after - centre)) : 0.f;
+}
+
+float getSSRSurfaceStep(in float centre, in vec4 neighbours) // -x, +x, -y, +y
+{
+    return getSSRAxisStep(neighbours.x, centre, neighbours.y) + getSSRAxisStep(neighbours.z, centre, neighbours.w);
+}
+
+// A real hit ends behind the surface by at most the ray's depth change across its refined bracket plus the surface's
+// change within a texel, because the depth buffer turns a steep surface into a staircase. Confidence falls to 0 over
+// the same distance again, and by maxThickness at the latest.
+float getSSRHitConfidence(in float behind,
+                          in float bracketDepth,
+                          in float surfaceStep,
+                          in float minSurfaceTerm,
+                          in float maxThickness)
+{
+    if (maxThickness <= 0.f)
+    {
+        return 0.f; // smoothstep needs two different edges
+    }
+
+    const float tolerance = min(0.5f * maxThickness, bracketDepth + max(minSurfaceTerm, surfaceStep));
+    return 1.f - smoothstep(tolerance, 2.f * tolerance, behind);
+}
+
 // On a plane the mean view distance of opposite neighbours is at least the centre distance.
 // Subtract the opposing slope so a grazing surface does not look like a foreground silhouette.
 float getSSRForegroundGap(in float centre, in vec4 distances, in ivec2 texel, in ivec2 size)

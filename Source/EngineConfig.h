@@ -479,6 +479,10 @@ namespace EditorPreview
 {
     constexpr F32 ORBIT_DEGREES_PER_PIXEL = 0.25f;
     constexpr F32 ZOOM_STEP_PER_TICK      = 0.9f;
+    constexpr F32 MATERIAL_SHAPE_RADIUS   = 1.1f;
+    constexpr U8  RENDERS_PER_CHANGE      = 3u; ///< A changed material needs a frame to ask for its shader
+    constexpr U8  FRAMES_KEPT_HIDDEN      = 120u; ///< A preview out of sight lets go of its GPU memory after these
+    constexpr F32 MAX_MATERIAL_PIXELS     = 2'000'000.f; ///< Two targets with colour and depth then take about 32 MB
 } // namespace EditorPreview
 
 /// Speeds are in metres per second and distances in metres
@@ -838,6 +842,10 @@ namespace Lighting {
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
     constexpr F32 MAX_SHADOW_SOURCE_ANGLE_DEGREES = 10.f;
+    /// A screen-space shadow ray starts in front of its surface if the cosine between the ray and the surface's normal is above
+    /// this. The same limit decides whether a surface is turned towards the sun. More than zero, so that the error in a normal
+    /// rebuilt from depth does not shade grazing surfaces
+    constexpr F32 SCREEN_SPACE_SHADOW_MIN_FACING_COSINE = 0.05f;
 
     /// World AO keeps one top-down depth map per level, each centred on the camera. Finer levels come first
     constexpr U8 WORLD_AO_LEVEL_COUNT = 2u;
