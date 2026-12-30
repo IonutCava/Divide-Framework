@@ -206,7 +206,7 @@ namespace
         overrideGrading( "day", settings._grading, inherited._grading );
         if ( ImGui::TreeNode( "Night" ) )
         {
-            ImGui::TextWrapped( "Checked fields replace the ones above once the sky is dark." );
+            ImGui::TextWrapped( "Checked fields replace the ones above. They fade in as the moon rises." );
             overrideGrading( "night", settings._nightGrading, ResolveToneMap( config, settings )._grading );
             ImGui::TreePop();
         }
