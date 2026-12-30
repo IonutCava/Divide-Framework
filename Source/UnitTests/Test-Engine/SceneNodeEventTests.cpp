@@ -11,6 +11,8 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Editor/Headers/NodeCreator.h"
+#include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
@@ -1302,6 +1304,62 @@ namespace Divide
             graph.unload();
             CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon", "Bystander" } );
             CHECK( scene._destroyedWithoutComponents.empty() );
+        } );
+    }
+
+    TEST_CASE( "The editor keeps names, saved files and static nodes consistent", "[scene_graph][serialisation][editor]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "EditorNodeTest" } };
+            Scene scene{ context, project, SceneEntry{ ._name = "EditorNodeTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const NodeUsageContext usage = NodeUsageContext::NODE_STATIC )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._usageContext  = usage;
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode& root = *graph.getRoot();
+
+            SECTION( "A new node shares neither its name nor its saved file" )
+            {
+                const SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+
+                CHECK( NodeCreator::IsNameTaken( graph, root, "c" ) );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "B_C" ) );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
+                CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
+                CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+            }
+
+            SECTION( "A node under one that moves can't be made static" )
+            {
+                SceneGraphNode* moving = addNode( root, "Moving", NodeUsageContext::NODE_DYNAMIC );
+                SceneGraphNode* child = addNode( *moving, "Child", NodeUsageContext::NODE_DYNAMIC );
+
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_STATIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_DYNAMIC );
+
+                SetUsageUnderParent( *moving, NodeUsageContext::NODE_STATIC );
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_STATIC );
+                CHECK( moving->usageContext() == NodeUsageContext::NODE_STATIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_STATIC );
+
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_DYNAMIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_DYNAMIC );
+            }
         } );
     }
 

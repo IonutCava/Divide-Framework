@@ -454,6 +454,12 @@ namespace Editor
     constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
     constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
     constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+    /// A new node goes to the surface in view if it is within this distance, in metres
+    constexpr F32 NEW_NODE_MAX_DISTANCE = 100.f;
+    /// Distance from the camera, in metres, without such a surface
+    constexpr F32 NEW_NODE_FREE_DISTANCE = 5.f;
+    /// Height above the surface, in metres, for lights and other nodes without a shape
+    constexpr F32 NEW_NODE_RAISED_HEIGHT = 2.f;
 } // namespace Editor
 
 namespace Camera

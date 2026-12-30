@@ -28,6 +28,7 @@ ResourcePath Paths::g_imagesLocation;
 ResourcePath Paths::g_materialsLocation;
 ResourcePath Paths::g_decalsLocation;
 ResourcePath Paths::g_decalTexturesLocation;
+ResourcePath Paths::g_nodeTemplatesLocation;
 ResourcePath Paths::g_navMeshesLocation;
 ResourcePath Paths::g_GUILocation;
 ResourcePath Paths::g_fontsPath;
@@ -114,6 +115,7 @@ ErrorCode Paths::initPaths()
     g_decalsLocation    = g_assetsLocation / "Decals";
 
     g_decalTexturesLocation = g_decalsLocation / "textures";
+    g_nodeTemplatesLocation = g_assetsLocation / "NodeTemplates";
 
     g_fontsPath = g_GUILocation / "fonts";
 
