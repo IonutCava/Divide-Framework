@@ -495,6 +495,7 @@ namespace Divide
 
         PROPERTY_R_IW( I64, previewNodeGUID, -1 );
         [[nodiscard]] SceneGraphNode* previewMeshNode() const noexcept;
+        [[nodiscard]] Handle<Texture> previewTexture() const noexcept;
         PROPERTY_R_IW( bool, running, false );
         PROPERTY_R_IW( FocusedWindowState, windowFocusState );
         POINTER_R_IW( Camera, selectedCamera, nullptr );
