@@ -174,8 +174,8 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 MSAASamples = 0u;
         U8 maxAnisotropicFilteringLevel = 16;
-        U16 reflectionProbeResolution = 256;
-        U16 reflectionPlaneResolution = 512;
+        U16 reflectionProbeResolution = 256; ///< Face size of probe and cube reflector captures, rounded up to a power of two
+        U16 reflectionPlaneResolution = 1024; ///< Short side of planar targets. See GFXDevice::PlanarTargetResolution
         struct Reflection
         {
             // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
@@ -308,6 +308,17 @@ struct Configuration final : XML::IXMLSerializable {
                 SSAOSettings FullRes;
                 SSAOSettings HalfRes;
             } ssao;
+            /// Contact shadows from the sun, traced through the depth buffer. Scenes can override strength and reach.
+            struct ScreenSpaceShadows
+            {
+                F32 strength = 0.6f; ///< Share of the sun's light a full shadow removes. Below 1, as leaves let light through
+                F32 reach = 0.5f; ///< Longest shadow ray, in metres
+                F32 thickness = 0.1f; ///< Assumed depth of an occluder, in metres. Thicker adds halos behind thin geometry
+                F32 fadeDistance = 40.f; ///< View distance at which the effect has faded out, in metres
+                U8 sampleCount = 8u; ///< Most depth samples per ray. More rays need fewer samples each
+                U8 rayCount = 4u; ///< Rays per pixel. The main quality and cost control
+                bool enabled = true;
+            } screenSpaceShadows;
         } postFX = {};
         struct ShadowMapping
         {

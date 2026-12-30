@@ -26,6 +26,6 @@ The extra variant adds one slot to every material's per-pass shader and render s
 
 A level can lag the scene by one frame per level after a change that invalidates all of them. A level is skipped until it has rendered for the current scene. Node types without a depth-only shadow shader stay out of world AO, whatever a node's override says.
 
-Trees stay out of the map as casters, and tree materials do not sample it: a top-down test cannot resolve a canopy. They take their sky visibility from a per-vertex canopy term computed in the [tree vertex shader](../../Assets/Shaders/glsl/tree.glsl), which attenuates indirect light only.
+Trees stay out of the map as casters, and tree materials do not sample it: a top-down test cannot resolve a canopy. They take their sky visibility from a per-vertex canopy term computed in the [tree vertex shader](../../Assets/Shaders/glsl/tree.glsl), which attenuates indirect light only. The map cannot tell how much sky the crowns hide from the ground either, so [terrain and grass](../../Assets/Shaders/glsl/common/groundLighting.cmn) take only a small share of the captured sky light. The flat ambient light makes up the rest.
 
 The wall test cannot tell a wide overhang from a shallow room. Its reach is a trade between walls under eaves that read as covered and rooms that read as open. Levels agree on a wall except where its overhang is within a texel of that reach. World AO still renders in the shadow stage and is off when shadow mapping is off. See the [lighting tests](../../Source/UnitTests/Test-Engine/LightingTests.cpp).
