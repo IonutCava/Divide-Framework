@@ -146,6 +146,30 @@ namespace Divide
 
         look.applyTo( material );
         CHECK( material.properties().ambient().r == 0.f );
+
+        material.properties().dielectricSpecular( { ._colour = FColour3{ 0.9999999f, 1.f, 1.f } } );
+        CHECK( look.changedSettings( material ) == MaterialSettingBit( MaterialSetting::SPECULAR_TINT ) );
+        look.applyTo( material );
+        CHECK( look.changedSettings( material ) == 0u );
+    }
+
+    TEST_CASE( "A change that needs no new shader stays pending until the material's next update", "[materials]" )
+    {
+        Material material{ ResourceDescriptor<Material>{ "pending-update" } };
+        material.properties().dielectricSpecular( { ._ior = 1.3f } );
+        auto ret = material.update( 0u );
+        ret = material.update( 0u );
+        REQUIRE_FALSE( material.updatePending() );
+
+        material.properties().dielectricSpecular( { ._ior = 1.4f } );
+        CHECK( material.updatePending() );
+        ret = material.update( 0u );
+        CHECK_FALSE( material.updatePending() );
+
+        // Gives the material's block in the shared buffer back
+        material.properties().dielectricSpecular( {} );
+        ret = material.update( 0u );
+        DIVIDE_UNUSED( ret );
     }
 
     TEST_CASE( "Applying a look that a material already has changes nothing", "[materials][material_appearance]" )
