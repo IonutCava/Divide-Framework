@@ -33,7 +33,7 @@ layout(location = ATTRIB_FREE_START + 5) flat out vec3  _groundTint;
 // xy: world XZ of the ground colour map's first corner. zw: one over its world size.
 uniform vec4 dvd_grassGroundUV;
 // x: share of the card's height that fades into the ground. y: strength of the fade at the root. z: contact occlusion at the root.
-// w: share of the card's buried foot by which its picture moves up.
+// w: how far the card's picture moves up, as a share of the depth its foot is buried.
 uniform vec4 dvd_grassRootBlend;
 // Camera distances between which the foot's fade lets go, because the ground there takes the grass's colour instead
 uniform vec2 dvd_grassRootFade;

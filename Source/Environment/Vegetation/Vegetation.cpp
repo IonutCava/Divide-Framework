@@ -74,10 +74,10 @@ namespace Divide
             F32 _wave{ 0.f }; ///< Opposite arcs on the card's two halves
         };
 
-        /// How far the card moves sideways over the ground, across its foot, at `side`, which runs from -1 to 1 along the foot
+        /// How far the card's foot moves off its straight line at `side`, which runs from -1 to 1 along it
         [[nodiscard]] F32 GrassCardOffset( const GrassCardCurve& curve, const F32 side ) noexcept
         {
-            // The arc is centred a third of the bow off the plane, so its middle and its ends move opposite ways
+            // The bow moves the middle by two thirds of its size and the ends by one third the other way
             return curve._bow * (2.f / 3.f - side * side) + curve._wave * std::sin( M_PI_f * side );
         }
 
