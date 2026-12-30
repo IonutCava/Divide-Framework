@@ -125,6 +125,7 @@ namespace Divide {
         void searchDirectory( const Directory& dir );
 
         Handle<Texture> getTextureForPath(const ResourcePath& texturePath, std::string_view textureName) const;
+        void addModel( const string& assetName ) const;
         
     private:
         Handle<Texture> _fileIcon = INVALID_HANDLE<Texture>;

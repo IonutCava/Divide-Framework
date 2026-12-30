@@ -5,6 +5,7 @@
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
 
 #include "Platform/Headers/PlatformRuntime.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 namespace GLUtil {
@@ -26,7 +27,7 @@ void ReportAllocationFailure(const size_t sizeInBytes)
 {
     if ( !g_allocationFailureReported.exchange( true ) )
     {
-        Console::errorfn( "OpenGL: out of buffer memory, failed to allocate {} bytes. Rendering continues without the missing buffers.", sizeInBytes );
+        Console::errorfn( LOCALE_STR( "ERROR_GL_OPENGL_OUT_BUFFER_MEMORY_FAILED_ALLOCATE" ), sizeInBytes );
     }
 }
 

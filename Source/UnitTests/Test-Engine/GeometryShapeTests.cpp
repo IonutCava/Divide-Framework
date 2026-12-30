@@ -79,6 +79,8 @@ namespace Divide
 
     TEST_CASE( "Quad edges that enclose no area are not loaded", "[geometry][quad3d]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const auto loads = []( const std::string_view xml )
         {
             XML::Document document;

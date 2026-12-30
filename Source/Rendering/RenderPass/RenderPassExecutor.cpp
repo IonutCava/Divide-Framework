@@ -41,6 +41,7 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SelectionComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Utility/Headers/Localization.h"
 
 
 namespace Divide
@@ -426,7 +427,7 @@ namespace Divide
         {
             // Regular pages are sized for the old pass capacity. The old buffers go through the usual deferred deletion.
             buffers._pages.clear();
-            Console::printfn( "RenderPassExecutor: [ {} ] indirect command capacity per pass is now {}",
+            Console::printfn( LOCALE_STR( "LOG_RENDER_RENDERPASSEXECUTOR_INDIRECT_COMMAND_CAPACITY_PER_PASS" ),
                               TypeUtil::RenderStageToString( _stage ), buffers._tracker.passCapacity() );
         }
     }
@@ -498,7 +499,7 @@ namespace Divide
 
             if ( transformSlotsGrew || indirectionSlotsGrew )
             {
-                Console::printfn( "RenderPassExecutor: per-node slots grew to {} transform and {} indirection entries", transformCount, indirectionCount );
+                Console::printfn( LOCALE_STR( "LOG_RENDER_RENDERPASSEXECUTOR_PER_NODE_SLOTS_GREW_TRANSFORM" ), transformCount, indirectionCount );
             }
             ResizeGPUBuffers(context, indirectionCount, transformCount, materialCount, ringLength);
         }
