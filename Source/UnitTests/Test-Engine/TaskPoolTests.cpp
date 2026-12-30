@@ -203,12 +203,14 @@ namespace Divide
         }
 
         std::array<std::atomic_uint, 1000u> visits{};
+        std::atomic_uint partitions{ 0u };
         ParallelForDescriptor descriptor{};
         descriptor._iterCount = to_U32( visits.size() );
         descriptor._partitionSize = 16u;
         descriptor._priority = TaskPriority::HIGH;
         Parallel_For( pool, descriptor, [&]( const U32 start, const U32 end )
         {
+            partitions.fetch_add( 1u );
             for ( U32 i = start; i < end; ++i )
             {
                 visits[i].fetch_add( 1u );
@@ -225,6 +227,7 @@ namespace Divide
         CHECK( started.load() == 2u );
         CHECK( finishedWithWorkersBlocked );
         CHECK_FALSE( watchdogExpired.load() );
+        CHECK( partitions.load() == 63u ); // 62 full partitions and one of 8 iterations
         for ( const auto& visit : visits )
         {
             CHECK( visit.load() == 1u );

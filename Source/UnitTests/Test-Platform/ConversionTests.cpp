@@ -3,6 +3,33 @@
 namespace Divide
 {
 
+TEST_CASE( "Metric and byte scale factors", "[conversion_tests]" )
+{
+    constexpr U64 value = 3u;
+
+    STATIC_CHECK_EQUAL(Metric::Peta<U64>(value),  3'000'000'000'000'000u);
+    STATIC_CHECK_EQUAL(Metric::Tera<U64>(value),  3'000'000'000'000u);
+    STATIC_CHECK_EQUAL(Metric::Giga<U64>(value),  3'000'000'000u);
+    STATIC_CHECK_EQUAL(Metric::Mega<U64>(value),  3'000'000u);
+    STATIC_CHECK_EQUAL(Metric::Kilo<U64>(value),  3'000u);
+    STATIC_CHECK_EQUAL(Metric::Hecto<U64>(value), 300u);
+    STATIC_CHECK_EQUAL(Metric::Deca<U64>(value),  30u);
+    STATIC_CHECK_EQUAL(Metric::Base<U64>(value),  3u);
+    STATIC_CHECK_EQUAL(Metric::Deci<D64>(value),  3e-1);
+    STATIC_CHECK_EQUAL(Metric::Centi<D64>(value), 3e-2);
+    STATIC_CHECK_EQUAL(Metric::Milli<D64>(value), 3e-3);
+    STATIC_CHECK_EQUAL(Metric::Micro<D64>(value), 3e-6);
+    STATIC_CHECK_EQUAL(Metric::Nano<D64>(value),  3e-9);
+    STATIC_CHECK_EQUAL(Metric::Pico<D64>(value),  3e-12);
+
+    STATIC_CHECK_EQUAL(Bytes::Base<U64>(value), 3u);
+    STATIC_CHECK_EQUAL(Bytes::Kilo<U64>(value), value << 10u);
+    STATIC_CHECK_EQUAL(Bytes::Mega<U64>(value), value << 20u);
+    STATIC_CHECK_EQUAL(Bytes::Giga<U64>(value), value << 30u);
+    STATIC_CHECK_EQUAL(Bytes::Tera<U64>(value), value << 40u);
+    STATIC_CHECK_EQUAL(Bytes::Peta<U64>(value), value << 50u);
+}
+
 TEST_CASE( "Time Downcast", "[conversion_tests]" )
 {
     constexpr U32 inputSeconds = 4;
