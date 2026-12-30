@@ -218,8 +218,9 @@ namespace Divide
             REQUIRE( loaded._blendMaps.size() == 2u );
             REQUIRE( loaded._blendMaps[0]._file == loaded._blendMaps[1]._file );
 
-            string otherName = GENERATE( "", "./" );
-            otherName += loaded._blendMaps[1]._file;
+            const string                 folderName = folder._path.fileSystemPath().filename().string().c_str();
+            const std::array<string, 3u> prefixes{ "", "./", "../" + folderName + "/" };
+            const string                 otherName = prefixes[GENERATE( 0u, 1u, 2u )] + loaded._blendMaps[1]._file;
             string alphaMaps;
             REQUIRE( readFile( folder._path, "alpha_maps.xml", FileType::TEXT, alphaMaps ) == FileError::NONE );
             alphaMaps.replace( alphaMaps.rfind( loaded._blendMaps[1]._file ), loaded._blendMaps[1]._file.size(), otherName );
@@ -354,6 +355,21 @@ namespace Divide
             CHECK( fileExists( copy / "tree_map.png" ) );
             REQUIRE( LoadTerrainSettings( source, loaded ) );
             CHECK( loaded == saved );
+        }
+
+        SECTION( "Files left from a failed change stay with the first one" )
+        {
+            REQUIRE( createDirectory( source / "masks" ) == FileError::NONE );
+            for ( const char* name : { "descriptor.xml.staged", "masks/mask.png.staged" } )
+            {
+                Write( source, name, vector<Byte>( 4u ) );
+            }
+            REQUIRE( CopyTerrainFolder( source, copy, changed, error ) );
+            for ( const char* name : { "descriptor.xml.staged", "masks/mask.png.staged" } )
+            {
+                CHECK( fileExists( source / name ) );
+                CHECK_FALSE( fileExists( copy / name ) );
+            }
         }
 
         SECTION( "A folder that exists is not touched" )

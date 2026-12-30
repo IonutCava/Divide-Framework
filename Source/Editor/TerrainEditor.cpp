@@ -252,7 +252,11 @@ namespace Divide
         ++_changeCount;
         if ( !job._error.empty() )
         {
-            showMessage( Util::StringFormat( "ERROR: {}", job._error ), true );
+            // The entry moved to the other list when it queued this job
+            const char* retry = job._kind == JobKind::UNDO   ? ". Redo and then Undo tries again"
+                                : job._kind == JobKind::REDO ? ". Undo and then Redo tries again"
+                                                             : "";
+            showMessage( Util::StringFormat( "ERROR: {}{}", job._error, job._abandoned ? "" : retry ), true );
         }
         if ( job._abandoned )
         {

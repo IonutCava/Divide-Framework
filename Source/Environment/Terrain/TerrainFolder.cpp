@@ -245,10 +245,13 @@ namespace Divide
         }
 
         /// "mask.png" and "./Mask.png" can be the same file
-        [[nodiscard]] bool SameFile( const string& name, const string& other )
+        [[nodiscard]] bool SameFile( const ResourcePath& folder, const string& name, const string& other )
         {
-            const auto normal = []( const string& file ) { return ResourcePath{ file }.fileSystemPath().lexically_normal().generic_string(); };
-            return Util::CompareIgnoreCase( std::string_view{ normal( name ) }, std::string_view{ normal( other ) } );
+            ResourcePath path;
+            ResourcePath otherPath;
+            return getCanonicalPath( folder / name, path ) == FileError::NONE &&
+                   getCanonicalPath( folder / other, otherPath ) == FileError::NONE &&
+                   Util::CompareIgnoreCase( path.string(), otherPath.string() );
         }
 
         [[nodiscard]] string NewBlendMapName( const vector<TerrainBlendMap>& blendMaps, const ResourcePath& folder )
@@ -321,7 +324,7 @@ namespace Divide
                 }
 
                 TerrainBlendMap& blendMap = settings._blendMaps[i];
-                const auto usesFile = [&blendMap]( const TerrainBlendMap& other ) { return SameFile( other._file, blendMap._file ); };
+                const auto usesFile = [&folder, &blendMap]( const TerrainBlendMap& other ) { return SameFile( folder, other._file, blendMap._file ); };
                 const bool isShared = std::ranges::count_if( settings._blendMaps, usesFile ) > 1;
                 if ( isShared || !hasExtension( blendMap._file, "png" ) )
                 {
@@ -430,6 +433,25 @@ namespace Divide
             }
             std::ranges::sort( names );
             return names;
+        }
+
+        void DeleteStagedFiles( const ResourcePath& folder )
+        {
+            vector<ResourcePath> files;
+            const bool           found = getFilesInDirectory( folder, files );
+            DIVIDE_UNUSED( found );
+            for ( const ResourcePath& file : files )
+            {
+                if ( hasExtension( file, "staged" ) )
+                {
+                    const FileError deleted = deleteFile( folder / file );
+                    DIVIDE_UNUSED( deleted );
+                }
+            }
+            for ( const string& subfolder : SubfolderNames( folder ) )
+            {
+                DeleteStagedFiles( folder / subfolder );
+            }
         }
 
         [[nodiscard]] bool IsAlphanumeric( const char c ) noexcept
@@ -747,7 +769,7 @@ namespace Divide
         const auto leftOver = std::ranges::find_if( files, [&folder]( const TerrainFile& file ) { return fileExists( folder / StagedName( file ) ); } );
         if ( leftOver != files.end() )
         {
-            errorOut = Util::StringFormat( "The terrain's folder has a [ {} ] from a change that failed. Rename it to [ {} ] or delete it, then try again", StagedName( *leftOver ), leftOver->_name );
+            errorOut = Util::StringFormat( "The terrain's folder has a [ {} ] from a change that failed. Rename it to [ {} ] or delete it first", StagedName( *leftOver ), leftOver->_name );
             return false;
         }
 
@@ -817,9 +839,13 @@ namespace Divide
         {
             errorOut = Util::StringFormat( "Couldn't copy [ {} ] to [ {} ]", source.string(), target.string() );
         }
-        else if ( BuildTerrainFiles( target, settings, files, errorOut ) && SwapTerrainFiles( target, files, errorOut ) )
+        else
         {
-            return true;
+            DeleteStagedFiles( target ); // A failed change of the source left them
+            if ( BuildTerrainFiles( target, settings, files, errorOut ) && SwapTerrainFiles( target, files, errorOut ) )
+            {
+                return true;
+            }
         }
 
         const FileError removed = removeDirectory( target );
