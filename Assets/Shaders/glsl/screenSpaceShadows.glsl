@@ -222,7 +222,13 @@ void main()
 {
     const ivec2 centre = ivec2(gl_FragCoord.xy);
     const ivec2 last = textureSize(texDepth, 0) - 1;
-    const float viewDistance = ViewDistanceFromDepth(texelFetch(texDepth, centre, 0).r, projectionMatrix);
+    const float depth = texelFetch(texDepth, centre, 0).r;
+    if (IsViewAttached(depth, projectionMatrix))
+    {
+        _sunVisibility = vec2(1.f);
+        return;
+    }
+    const float viewDistance = ViewDistanceFromDepth(depth, projectionMatrix);
     const float invTolerance = 1.f / (SAME_SURFACE_BASE + SAME_SURFACE_SLOPE * viewDistance);
 
     float sum = 0.f;
@@ -232,8 +238,9 @@ void main()
         for (int x = -1; x <= 1; ++x)
         {
             const ivec2 texel = clamp(centre + ivec2(x, y), ivec2(0), last);
-            const float difference = ViewDistanceFromDepth(texelFetch(texDepth, texel, 0).r, projectionMatrix) - viewDistance;
-            const float weight = max(1.f - abs(difference) * invTolerance, 0.f);
+            const float texelDepth = texelFetch(texDepth, texel, 0).r;
+            const float difference = ViewDistanceFromDepth(texelDepth, projectionMatrix) - viewDistance;
+            const float weight = IsViewAttached(texelDepth, projectionMatrix) ? 0.f : max(1.f - abs(difference) * invTolerance, 0.f);
             sum += weight * texelFetch(texMarch, texel, 0).r;
             weights += weight;
         }
