@@ -25,7 +25,7 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
     : BaseComponentType<DirectionalLightComponent, ComponentType::DIRECTIONAL_LIGHT>(sgn, context), 
       Light(sgn, g_defaultLightDistance, LightType::DIRECTIONAL, *sgn->sceneGraph()->parentScene().lightPool())
 {
-    _shadowProperties._lightDetails.z = 0.00001f;
+    _shadowDetails.z = 0.00001f;
     // Must match the layers the shadow maps reserve per light, and split data lives in fixed per-light arrays.
     const U8 splitCount = context.config().rendering.shadowMapping.csm.splitCount;
     csmSplitCount( CSMCascadeCount( splitCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT ) );
@@ -45,7 +45,6 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
         Util::StringFormatTo( sceneFitField._name, "Fit CSM To AABB [ {} ]", cascade);
         sceneFitField._data = &_csmUseSceneAABBFit[cascade];
         sceneFitField._type = EditorComponentFieldType::PUSH_TYPE;
-        sceneFitField._readOnly = cascade >= csmSplitCount();
         sceneFitField._basicType = PushConstantType::BOOL;
 
         editorComponent().registerField(MOV(sceneFitField));
@@ -99,7 +98,37 @@ DirectionalLightComponent::DirectionalLightComponent(SceneGraphNode* sgn, Platfo
     Attorney::SceneNodeLightComponent::setBounds(sgn->getNode(), BoundingBox(float3(-g_defaultLightDistance * 0.5f), float3(-g_defaultLightDistance * 0.5f)));
 
     _positionCache.set(VECTOR3_ZERO);
-    _cascadeBoundsFeedback.resize(csmSplitCount());
+    setCascadeCount(csmSplitCount());
+}
+
+void DirectionalLightComponent::setCascadeCount(const U8 cascadeCount)
+{
+    csmSplitCount(CSMCascadeCount(cascadeCount, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT));
+    for (U8 cascade = 0u; cascade < Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT; ++cascade)
+    {
+        for (EditorComponentField& field : editorComponent().fields())
+        {
+            if (field._data == &_csmUseSceneAABBFit[cascade])
+            {
+                field._readOnly = cascade >= csmSplitCount();
+            }
+        }
+    }
+    forgetCasterBounds(0u);
+    for (auto& radii : _cascadeRadii)
+    {
+        radii.fill(0.f);
+    }
+    invalidateShadows();
+}
+
+void DirectionalLightComponent::forgetCasterBounds(const U8 firstView)
+{
+    for (size_t view = firstView; view < _cascadeBoundsFeedback.size(); ++view)
+    {
+        _cascadeBoundsFeedback[view].clear();
+        _cascadeBoundsFeedback[view].resize(csmSplitCount());
+    }
 }
 
 void DirectionalLightComponent::lockDirection(const bool state) noexcept {

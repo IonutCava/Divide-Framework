@@ -64,6 +64,18 @@ mixing it ([SDL_mixer#869](https://github.com/libsdl-org/SDL_mixer/issues/869)).
 3.2.4 read a track's format and spatialisation without that lock while other
 threads changed them.
 
+## Project icons
+
+The following project icons are unmodified 3D PNGs from
+[Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets)
+under the [MIT licence](../Projects/FluentEmoji-LICENSE.txt). Include the notice when redistributing them.
+
+| Project | Upstream file |
+|---|---|
+| [Feature Tests](../Projects/Feature%20Tests/icon.png) | `Test tube/3D/test_tube_3d.png` |
+| [Games](../Projects/Games/icon.png) | `Video game/3D/video_game_3d.png` |
+| [Rendering Experiments](../Projects/Rendering%20Experiments/icon.png) | `Artist palette/3D/artist_palette_3d.png` |
+
 ## Legacy character assets
 
 - [Bob](../Assets/Models/bob.source.txt) by Ken Beyer (kat), © 2009 KatsBits.
@@ -160,7 +172,8 @@ darkened and layered into seven clusters. The stems beside them are generated.
   browned fronds and moss lie in a pile that thins out to a ragged edge, each darker the deeper it lies. The sticks
   are drawn. The fern card is darkened as the grass cards are, so the floor in the trees' shade reads no brighter than
   the meadow. On the litter card only the moss and fronds are: a flat card faces the sky as the ground does, so its
-  leaves keep their colour.
+  leaves keep their colour. Its roughness `r` is raised to `0.5 + 0.5 * r`, so lamps at a low angle do not make it
+  glint.
 
   | Card | Atlas | Authors | Pieces used |
   |---|---|---|---|
@@ -178,3 +191,27 @@ darkened and layered into seven clusters. The stems beside them are generated.
   [CC0](https://polyhaven.com/license)): its 4k diffuse, roughness, OpenGL normal and displacement maps. The diffuse
   was reduced to its luminance, lowered in contrast and set to a neutral grey, with roughness in alpha. The 1k and
   0.5k sets are scaled down from 4k. The 4k albedo is the 1k one scaled back up.
+
+## Terrain ground textures
+
+The `std_*` layers in `Assets/Terrain/climates_{05k,1k,4k}` are made from scans released under CC0
+by [Poly Haven](https://polyhaven.com/license) and [ambientCG](https://docs.ambientcg.com/license/).
+
+| Layer | Source |
+|---|---|
+| `std_grass_steep` | [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01) by Rob Tuytel (Poly Haven) |
+| `std_grass` | [Ground037](https://ambientcg.com/view?id=Ground037) (ambientCG) |
+| `std_grass_lush` | [Grass004](https://ambientcg.com/view?id=Grass004) (ambientCG) |
+| `std_cliffs` | [Rock051](https://ambientcg.com/view?id=Rock051) (ambientCG) |
+| `std_cliffs_steep` | [Marble Cliff 05](https://polyhaven.com/a/marble_cliff_05) by Amal Kumar (Poly Haven) |
+| `std_cliffs_grey` | [Rock058](https://ambientcg.com/view?id=Rock058) (ambientCG) |
+| `std_pebbles` | [Ganges River Pebbles](https://polyhaven.com/a/ganges_river_pebbles) by Amal Kumar (Poly Haven) |
+| `std_sand_yellow` | [Ground080](https://ambientcg.com/view?id=Ground080) (ambientCG) |
+| `std_mud` | [Brown Mud Dry](https://polyhaven.com/a/brown_mud_dry) by Rob Tuytel (Poly Haven) |
+| `std_default` | Generated: flat, neutral grey |
+
+Changes from the scans: colours are toned and desaturated, broad light and dark patches are evened out, part of
+the ambient occlusion is multiplied into the colour, and roughness is remapped and stored in its alpha channel.
+Heights are rescaled around a shared middle, with rock slightly lower, ready for the height blending planned in
+[decision 0009](Decisions/0009-parallax-occlusion-mapping.md). The normals of `std_cliffs_grey` are strengthened.
+The 512 and 1024 pixel sets come from the 1K scans and the 4096 pixel set from the 4K scans.
