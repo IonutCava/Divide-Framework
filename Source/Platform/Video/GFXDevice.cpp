@@ -3022,7 +3022,7 @@ namespace Divide
         pushConstantsCmd->_uniformData = passData._uniforms;
 
         PushConstantsStruct& fastConstants = pushConstantsCmd->_fastData;
-        mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix, fastConstants.data[0] );
+        fastConstants.data[0] = Camera::FullViewProjection( cameraSnapshot ); // The Hi-Z buffer spans the whole target
         fastConstants.data[1] = cameraSnapshot._viewMatrix;
 
         GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize = { dispatch._groupsX, dispatch._groupsY, 1u };
