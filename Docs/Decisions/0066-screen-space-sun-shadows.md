@@ -17,6 +17,7 @@ A cascade texel covers several centimetres of ground at best, and the cascades' 
 - **Cutout surfaces receive only a share.** Foliage cards stand in for finer, light-passing geometry, so cards that cross would otherwise shade each other in hard-edged patches. They still cast in full on the ground and on solid objects. A shader whose surface blends into the ground can set a larger share there, so that its foot matches the ground's shadow.
 - **Reuse the ambient occlusion target.** The mask is its second channel. That adds no descriptor slot, because the last per-frame slot belongs to cloud shadows. Either effect can run without the other, and each leaves the other's channel lit.
 - **One light, main view only.** The mask belongs to the first visible directional light that casts shadows. Without one, as at night, the pass does not run. Every split-screen view marches its own depth. Reflections, blended surfaces and previews use the cascades alone, because the mask describes a different view or a different surface.
+- **Held items take no part.** [View-attached nodes](0055-view-attached-nodes.md) write a reserved depth range from which no position in the world follows. They receive no contact shadow, and a ray that passes behind one learns nothing from it.
 - **Scenes choose the look and the engine settings choose the cost.** A scene may override the strength and the reach. Ray and sample counts, thickness and fade distance stay [engine-wide](../../Source/Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h).
 
 ## Consequences
