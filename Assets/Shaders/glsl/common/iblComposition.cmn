@@ -15,8 +15,7 @@ float getSpecularOcclusion(in float NdotV, in float occlusion, in float roughnes
     return Saturate(pow(NdotV + occlusion, exp2(-16.f * alpha - 1.f)) - 1.f + occlusion);
 }
 
-// Traced reflections (screen-space hits, planar reflectors) are sharp images with no mips that could widen into a
-// GGX lobe, so they fade out as the surface gets rough and leave the probes' prefiltered radiance.
+// Screen-space hits and planar reflections cannot widen into a GGX lobe, so they fade out as the surface gets rough.
 float getTracedReflectionFade(in float roughness)
 {
     return 1.f - smoothstep(0.3f, 0.6f, roughness);
@@ -29,8 +28,7 @@ float getSSRWeight(in float hitConfidence, in float roughness)
     return Saturate(hitConfidence) * getTracedReflectionFade(roughness);
 }
 
-// How much of the reflected radiance a planar reflector's own pass replaces. That pass mirrors the view about a single
-// face, so only fragments facing along the mirror normal (faceAlignment = dot of the two unit normals) see its image.
+// How much of the reflected radiance a planar reflection replaces. faceAlignment = dot(face normal, mirror normal).
 float getPlanarReflectionWeight(in float faceAlignment, in float roughness)
 {
     return smoothstep(0.9f, 0.99f, faceAlignment) * getTracedReflectionFade(roughness);

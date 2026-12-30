@@ -103,6 +103,7 @@ namespace Divide {
             { 29u, "#328: give tangent-less submeshes the default tangent (master)" },
             { 30u, "#187: merge of master's #328 (default tangent)" },
             { 31u, "#191: glTF KHR_materials_transmission factor and blend fallback" },
+            { 33u, "Matrix skinning for bind poses that scale, shear or mirror (32 is the POM branch's)" },
         };
 
         /// The newest entry of GEOMETRY_CACHE_VERSION_HISTORY. Bump it by appending an entry there.
@@ -298,6 +299,10 @@ namespace Divide {
             U8 _lodCount{0u};
             U8 _boneCount{0u};
         };
+
+        [[nodiscard]] ResourceDescriptor<SubMesh> SubMeshDescriptor( const SubMeshData& data,
+                                                                     U64 ownerHash,
+                                                                     U8 boneCount );
 
         struct ImportData
         {

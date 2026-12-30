@@ -75,7 +75,8 @@ namespace Divide
 
             [[nodiscard]] bool grabbing() const noexcept { return _grabbedNode != -1; }
             /// While true, mouse buttons and the wheel drive the tool instead of selection, camera look and zoom
-            [[nodiscard]] bool ownsMouse() const noexcept { return _enabled || grabbing() || _grabRequested; }
+            [[nodiscard]] bool ownsMouse() const noexcept { return _enabled || grabActive(); }
+            [[nodiscard]] bool grabActive() const noexcept { return grabbing() || _grabRequested; }
 
             void enable(bool state) noexcept;
             void toggleEnabled() noexcept { enable(!_enabled); }
@@ -112,6 +113,7 @@ namespace Divide
         void frameStarted();
         void endPlayer(PlayerIndex idx);
         void endAll();
+        void onSimulationReset();
 
         /// Spawned nodes that still exist, including live grenades
         [[nodiscard]] U32 spawnedCount() const noexcept { return _spawnedCount; }

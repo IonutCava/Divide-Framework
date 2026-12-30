@@ -74,16 +74,18 @@ namespace Divide
         if ( settings._blurKernelSize > 0u )
         {
             RenderTargetHandle reflectionTargetHandle{ reflectTarget, params._renderTarget };
-            RenderTargetHandle reflectionBlurBuffer{ rtPool.getRenderTarget( RenderTargetNames::REFLECT::UTILS.BLUR ), RenderTargetNames::REFLECT::UTILS.BLUR };
+            RenderTargetHandle reflectionBlurBuffer
+            {
+                rtPool.getRenderTarget( RenderTargetNames::REFLECT::UTILS.BLUR ),
+                RenderTargetNames::REFLECT::UTILS.BLUR
+            };
 
-            params._context.blurTarget( reflectionTargetHandle,          //blurSource
-                                        reflectionBlurBuffer,            //blurBuffer
-                                        reflectionTargetHandle,          //blurTarget
-                                        RTAttachmentType::COLOUR,        //att
-                                        RTColourAttachmentSlot::SLOT_0,  //slot
-                                        settings._blurKernelSize,        //kernelSize
-                                        settings._gaussianBlur,          //gaussian
-                                        bufferInOut );                   //bufferInOut
+            params._context.blurTarget( reflectionTargetHandle,   //blurSource
+                                        reflectionBlurBuffer,     //blurBuffer
+                                        reflectionTargetHandle,   //blurTarget
+                                        settings._blurKernelSize, //kernelSize
+                                        settings._gaussianBlur,   //gaussian
+                                        bufferInOut );            //bufferInOut
         }
 
         GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
