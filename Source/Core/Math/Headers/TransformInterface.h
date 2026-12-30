@@ -64,60 +64,39 @@ public:
     virtual void setPositionX(F32 positionX) = 0;
     virtual void setPositionY(F32 positionY) = 0;
     virtual void setPositionZ(F32 positionZ) = 0;
-    /// Add the specified translation factors to the current local position
     virtual void translate(const float3& axisFactors) = 0;
 
-    /// Set the local X,Y and Z scale to the same factor
     virtual void setScale(F32 amount) = 0;
     virtual void setScale(const float3& amount) = 0;
     virtual void setScale(F32 X, F32 Y, F32 Z) = 0;
     virtual void setScaleX(F32 amount) = 0;
     virtual void setScaleY(F32 amount) = 0;
     virtual void setScaleZ(F32 amount) = 0;
-    /// Multiply the local scale by the specified factors
     virtual void scale(const float3& axisFactors) = 0;
-    /// Increase the scaling factor on the X axis by the specified factor
     virtual void scaleX(F32 amount) = 0;
-    /// Increase the scaling factor on the Y axis by the specified factor
     virtual void scaleY(F32 amount) = 0;
-    /// Increase the scaling factor on the Z axis by the specified factor
     virtual void scaleZ(F32 amount) = 0;
 
-    /// Set the local orientation using the Axis-Angle system.
     virtual void setRotation(const float3& axis, Angle::DEGREES_F degrees) = 0;
-    /// Set the local orientation using the Euler system.
     virtual void setRotation(Angle::DEGREES_F pitch, Angle::DEGREES_F yaw, Angle::DEGREES_F roll) = 0;
-    /// Set the local orientation so that it matches the specified quaternion.
     virtual void setRotation(const quatf& quat) = 0;
-    /// Set the rotation on the X axis (Axis-Angle used) by the specified angle
     virtual void setRotationX(Angle::DEGREES_F angle) = 0;
-    /// Set the rotation on the Y axis (Axis-Angle used) by the specified angle
     virtual void setRotationY(Angle::DEGREES_F angle) = 0;
-    /// Set the rotation on the Z axis (Axis-Angle used) by the specified angle
     virtual void setRotationZ(Angle::DEGREES_F angle) = 0;
-    /// Apply the specified Axis-Angle rotation starting from the current orientation.
     virtual void rotate(const float3& axis, Angle::DEGREES_F degrees) = 0;
-    /// Apply the specified Euler rotation starting from the current orientation.
     virtual void rotate(Angle::DEGREES_F pitch, Angle::DEGREES_F yaw, Angle::DEGREES_F roll) = 0;
-    /// Apply the specified Quaternion rotation starting from the current orientation.
     virtual void rotate(const quatf& quat) = 0;
     /// Perform a SLERP rotation towards the specified quaternion
     virtual void rotateSlerp(const quatf& quat, D64 deltaTime) = 0;
-    /// Rotate on the X axis (Axis-Angle used) by the specified angle
     virtual void rotateX(Angle::DEGREES_F angle) = 0;
-    /// Rotate on the Y axis (Axis-Angle used) by the specified angle
     virtual void rotateY(Angle::DEGREES_F angle) = 0;
-    /// Rotate on the Z axis (Axis-Angle used) by the specified angle
     virtual void rotateZ(Angle::DEGREES_F angle) = 0;
-    /// Set the euler rotation in degrees
     void setRotationEuler( const vec3<Angle::DEGREES_F>& euler );
     void translate( F32 x, F32 y, F32 z );
     void translateX( F32 positionX);
     void translateY( F32 positionY);
     void translateZ( F32 positionZ);
-    /// Increase the scaling factor on all three axis by an uniform factor
     void scale( F32 amount);
-    /// Increase the scaling factor on all three axis by the specified amounts
     void scale( F32 x, F32 y, F32 z);
     void rotate( F32 xAxis, F32 yAxis, F32 zAxis, Angle::DEGREES_F degrees);
     void rotate( const vec3<Angle::DEGREES_F>& euler);

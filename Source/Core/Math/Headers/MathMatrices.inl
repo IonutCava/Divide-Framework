@@ -176,18 +176,6 @@ namespace SSE
         const __m128 detB = _mm_set1_ps( inM.m[2][0] * inM.m[3][1] - inM.m[2][1] * inM.m[3][0] );
         const __m128 detD = _mm_set1_ps( inM.m[2][2] * inM.m[3][3] - inM.m[2][3] * inM.m[3][2] );
 
-#if 0 // for determinant, float version is faster
-        // determinant as (|A| |C| |B| |D|)
-        __m128 detSub = _mm_sub_ps(
-            _mm_mul_ps( VecShuffle( inM._reg[0]._reg, inM._reg[2]._reg, 0, 2, 0, 2 ), VecShuffle( inM._reg[1]._reg, inM._reg[3]._reg, 1, 3, 1, 3 ) ),
-            _mm_mul_ps( VecShuffle( inM._reg[0]._reg, inM._reg[2]._reg, 1, 3, 1, 3 ), VecShuffle( inM._reg[1]._reg, inM._reg[3]._reg, 0, 2, 0, 2 ) )
-        );
-        __m128 detA = VecSwizzle1( detSub, 0 );
-        __m128 detC = VecSwizzle1( detSub, 1 );
-        __m128 detB = VecSwizzle1( detSub, 2 );
-        __m128 detD = VecSwizzle1( detSub, 3 );
-#endif
-
         // let iM = 1/|M| * | X  Y |
         //                  | Z  W |
 
