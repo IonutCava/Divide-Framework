@@ -352,4 +352,24 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A cached placement notices which of the descriptor's exclusion maps could be read", "[vegetation][placement][exclusion]" )
+    {
+        const auto image = std::make_shared<ImageTools::ImageData>();
+        constexpr std::array<Byte, 4u> texels{ Byte{ 0u }, Byte{ 255u }, Byte{ 0u }, Byte{ 255u } };
+        REQUIRE( image->loadFromMemory( texels, vec3<U16>( 2u, 2u, 1u ), 1u, 1u ) );
+
+        constexpr U64 before = 7u;
+        const auto hashOf = [&image]( const U8 source )
+        {
+            const std::array<PlacementExclusionMap, 1u> maps{ PlacementExclusionMap{ ._image = image, ._source = source } };
+            return HashPlacementExclusionMaps( maps, before );
+        };
+
+        // The same picture under the first entry's name and then under the second's: the rules did not change
+        CHECK( hashOf( 0u ) == hashOf( 0u ) );
+        CHECK( hashOf( 0u ) != hashOf( 1u ) );
+        CHECK( hashOf( 0u ) != before );
+        CHECK( HashPlacementExclusionMaps( {}, before ) == before );
+    }
+
 } //namespace Divide
