@@ -28,7 +28,7 @@ namespace Divide
         constexpr const char* SHADING_MODE_NAMES[] = { "Flat", "Toon", "Metallic / roughness", "Specular / glossiness", "None" };
         static_assert( std::size( SHADING_MODE_NAMES ) == to_base( ShadingMode::COUNT ) + 1u );
 
-        constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal map", "Parallax", "Parallax occlusion", "None" };
+        constexpr const char* BUMP_METHOD_NAMES[] = { "None", "Normal map", "Legacy parallax (normal only)", "Parallax occlusion", "None" };
         static_assert( std::size( BUMP_METHOD_NAMES ) == to_base( BumpMethod::COUNT ) + 1u );
 
         constexpr const char* OPERATION_NAMES[] =
@@ -54,7 +54,7 @@ namespace Divide
         {
             "Shading", "Base colour", "Emissive", "Ambient", "Specular", "Glossiness",
             "Specular strength", "Refraction index", "Specular tint", "Metallic", "Roughness", "Occlusion",
-            "Occlusion strength", "Normal scale", "Relief", "Parallax depth", "Transmission", "See-through",
+            "Occlusion strength", "Normal scale", "Relief", "Parallax depth", "Parallax shadows", "Parallax depth offset", "Clip parallax at UV edges", "Clip curved silhouettes", "Transmission", "See-through",
             "Drop clear texels", "Cut out", "Cutout edge", "Ignore albedo alpha", "Albedo alpha is opacity", "Double sided",
             "Receives shadows", "Decal layers", "Steady highlights", "Reflection", "Refraction"
         };
@@ -164,6 +164,25 @@ namespace Divide
         [[nodiscard]] bool Toggle( bool& value )
         {
             return ImGui::Checkbox( "##value", &value );
+        }
+
+        [[nodiscard]] bool BumpMethodCombo( BumpMethod& value )
+        {
+            if ( !Util::BeginCombo( "##value", BUMP_METHOD_NAMES[to_base( value )] ) )
+            {
+                return false;
+            }
+
+            const BumpMethod previous = value;
+            for ( const BumpMethod method : { BumpMethod::NONE, BumpMethod::NORMAL, BumpMethod::PARALLAX_OCCLUSION } )
+            {
+                if ( ImGui::Selectable( BUMP_METHOD_NAMES[to_base( method )], method == previous ) )
+                {
+                    value = method;
+                }
+            }
+            ImGui::EndCombo();
+            return value != previous;
         }
 
         [[nodiscard]] bool UnitSlider( F32& value )
@@ -1434,15 +1453,34 @@ namespace Divide
         propertyField( { ._settings = MaterialSettingBit( DOUBLE_SIDED ) },
                        []( auto& p, const auto... value ) { return p.doubleSided( value... ); },
                        Toggle );
-        propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = "Needs a normal texture. Both kinds of parallax also need a height texture." },
+        propertyField( { ._settings = MaterialSettingBit( BUMP_METHOD ), ._tooltip = "Needs a normal texture. Parallax occlusion also needs a height texture." },
                        []( auto& p, const auto... value ) { return p.bumpMethod( value... ); },
-                       []( BumpMethod& value ) { return EnumCombo( value, []( const BumpMethod method ) { return BUMP_METHOD_NAMES[to_base( method )]; } ); } );
+                       BumpMethodCombo );
+        if ( const Material& material = *Get( _material );
+             material.properties().bumpMethod() == BumpMethod::PARALLAX_OCCLUSION && material.getTexture( TextureSlot::HEIGHTMAP ) == INVALID_HANDLE<Texture> )
+        {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex( 1 );
+            ImGui::TextDisabled( "No height texture, so parallax is off" );
+        }
         propertyField( { ._settings = MaterialSettingBit( NORMAL_SCALE ), ._tooltip = "Strength of the normal texture. Negative values turn bumps into dents." },
                        []( auto& p, const auto... value ) { return p.normalScale( value... ); },
                        []( F32& value ) { return DragField( value, 0.01f, -FLT_MAX, FLT_MAX ); } );
         propertyField( { ._settings = MaterialSettingBit( PARALLAX_FACTOR ) },
                        []( auto& p, const auto... value ) { return p.parallaxFactor( value... ); },
-                       UnitSlider );
+                       []( F32& value ) { return Util::SliderFloat( "##value", &value, 0.f, 0.2f, "%.3f", ImGuiSliderFlags_AlwaysClamp ); } );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_SELF_SHADOW ), ._tooltip = "Raised parts of the relief cast shadows from directional lights" },
+                       []( auto& p, const auto... value ) { return p.parallaxSelfShadow( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_DEPTH_OFFSET ), ._tooltip = "The relief writes its own depth, so other objects meet it at its true surface. Leaves this material out of screen-space effects." },
+                       []( auto& p, const auto... value ) { return p.parallaxDepthOffset( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_CLIP_UV ), ._tooltip = "Cuts away relief that leaves the height texture. Leaves this material out of screen-space effects." },
+                       []( auto& p, const auto... value ) { return p.parallaxClipUV( value... ); },
+                       Toggle );
+        propertyField( { ._settings = MaterialSettingBit( PARALLAX_CURVATURE ), ._tooltip = "Cuts away relief beyond the outline of a curved surface. Leaves this material out of screen-space effects." },
+                       []( auto& p, const auto... value ) { return p.parallaxCurvature( value... ); },
+                       Toggle );
     }
 
     void MaterialWindow::drawRendering()

@@ -1,0 +1,28 @@
+// Copyright (c) 2026 DIVIDE-Studio
+
+#ifndef _TERRAIN_HEIGHT_BLEND_CMN_
+#define _TERRAIN_HEIGHT_BLEND_CMN_
+
+// The painted odds bias the height comparison. A flat pair keeps its paint,
+// and an absent layer cannot emerge even at maximum height contrast.
+float terrainHeightCoverage( const float painted, const float heightDelta )
+{
+    const float bias = clamp( 4.f * heightDelta, -1.f, 1.f );
+    return clamp( painted + bias * 4.f * painted * ( 1.f - painted ), 0.f, 1.f );
+}
+
+// Depth carved at a height. relief holds the layer's full depth and the
+// heights that map to that depth and to the surface.
+float terrainCarvedDepth( const float height, const vec3 relief )
+{
+    return relief.x * clamp( ( relief.z - height ) / ( relief.z - relief.y ), 0.f, 1.f );
+}
+
+// Distance at which relief ends for an eye this high above the ground. A fixed
+// multiple of the height ends the relief at the same view angle for every eye.
+float terrainReliefReach( const float eyeHeight, const float nearest, const float farthest )
+{
+    return clamp( 15.f * eyeHeight, nearest, farthest );
+}
+
+#endif //_TERRAIN_HEIGHT_BLEND_CMN_

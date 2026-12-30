@@ -307,6 +307,9 @@ namespace Decals
     constexpr U32 MAX_VISIBLE_DECALS_PER_VIEW = 1024u;
     /// Upper bound of the per-cluster decal slice
     constexpr U32 MAX_DECALS_PER_CLUSTER = 32u;
+    /// One candidate word per row and per column, one bit per retained decal.
+    constexpr U32 SUBTILES_PER_AXIS = 8u;
+    static_assert( MAX_DECALS_PER_CLUSTER <= 32u );
     /// Visible decals loaded into shared memory per step of the decal cull
     constexpr U32 CULL_BATCH_SIZE = 128u;
     /// Entries in the definitions table that follows the records
@@ -389,6 +392,12 @@ namespace Terrain
     /// Texels per side of a terrain's environment fields (F32, 1 MiB each at 512). They exist only while vegetation
     /// placement reads them.
     constexpr U16 ENVIRONMENT_FIELD_SIZE = 512u;
+    /// Relief depth of a layer that sets none, as a share of the base detail tile
+    constexpr F32 DEFAULT_RELIEF_DEPTH = 0.025f;
+    /// Deepest relief a layer can ask for, as a share of its own tile
+    constexpr F32 MAX_RELIEF_DEPTH = 0.25f;
+    /// Narrowest height range a layer can stretch over its relief. Tighter ranges amplify the steps of 8-bit height maps
+    constexpr F32 MIN_RELIEF_HEIGHT_RANGE = 0.05f;
     constexpr U16 LAYER_MAP_SIZE = 1024u; // texels per side
     /// Times a layer's texture repeats along each side of a terrain at a tile factor of one, whatever its resolution
     constexpr U16 TEXTURE_TILE_REPEATS = 512u;

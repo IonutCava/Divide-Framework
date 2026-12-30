@@ -31,7 +31,7 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
     vec4 dvd_windGust;
     // x,y - noise values at which a gust starts and reaches full strength
     vec4 dvd_windGustRange;
-    // x - sun intensity, y,z,w - unused
+    // x - sun intensity, y - parallax quality (bits 0-1) and self-shadow (bit 2), z,w - unused
     vec4 dvd_sunDetails;
     FogDetails dvd_fogDetails;
     WaterBodyData dvd_waterEntities[GLOBAL_WATER_BODIES_COUNT];
@@ -46,6 +46,8 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 // Game time at the rendered frame, so motion driven by it advances every frame rather than every simulation tick.
 // It starts again from zero every RENDER_CLOCK_PERIOD seconds: read it through renderClock.cmn or windPhase.
 #define dvd_RenderTimeSeconds dvd_appData.w
+#define dvd_ParallaxQuality ( int( dvd_sunDetails.y ) & 3 )
+#define dvd_ParallaxSelfShadow ( ( int( dvd_sunDetails.y ) & 4 ) != 0 )
 #define dvd_MaterialDebugFlag int(dvd_appData.z)
 // 0 once the sun has set
 #define dvd_sunIntensity dvd_sunDetails.x

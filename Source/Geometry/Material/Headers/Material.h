@@ -189,7 +189,11 @@ class Material final : public CachedResource {
         PROPERTY_RW(F32, metallic, 0.f);
         PROPERTY_RW(F32, roughness, 0.5f);
         PROPERTY_RW(F32, occlusion, 1.0f);
-        PROPERTY_RW(F32, parallaxFactor, 1.0f);
+        PROPERTY_RW(F32, parallaxFactor, 0.05f);
+        PROPERTY_R( bool, parallaxSelfShadow, false );
+        PROPERTY_R( bool, parallaxDepthOffset, false );
+        PROPERTY_R( bool, parallaxClipUV, false );
+        PROPERTY_R( bool, parallaxCurvature, false );
         /// glTF normalTexture.scale: multiplies the X and Y of the sampled tangent-space normal
         PROPERTY_RW(F32, normalScale, 1.0f);
         /// glTF occlusionTexture.strength: occlusion = 1 + strength * (texture - 1)
@@ -274,6 +278,10 @@ class Material final : public CachedResource {
         void useAlphaDiscard(bool state) noexcept;
         void alphaTested(bool state) noexcept;
         void alphaModeFromContent(bool state) noexcept;
+        void parallaxSelfShadow( bool state ) noexcept;
+        void parallaxDepthOffset( bool state ) noexcept;
+        void parallaxClipUV( bool state ) noexcept;
+        void parallaxCurvature( bool state ) noexcept;
         void specularAntiAliasing(bool state) noexcept;
         void multipliesByVertexColour(bool state) noexcept;
         void dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept;
@@ -320,6 +328,9 @@ class Material final : public CachedResource {
     static void OnStartup();
     static void OnShutdown();
     static void RecomputeShaders();
+    /// True when only the display colour pass marches relief, because no screen-space pass reads the pre-pass normals.
+    /// A new reader of those normals must be added to PostFX::ReadsSceneNormals.
+    [[nodiscard]] static bool ShadesReliefForward( const Configuration& config ) noexcept;
     /// Display colour passes draw with the dedicated debug programs while a view that the material shaders draw is selected
     static void SelectDebugView(MaterialDebugFlag flag) noexcept;
     /// True for the views that the material shaders draw. The others are drawn by post-processing.
@@ -378,6 +389,7 @@ class Material final : public CachedResource {
     /// Records the current UV mappings as the import baseline used when deciding which defaults to write to XML
     void captureImportedUVMappings();
 
+    [[nodiscard]] bool isSurfaceHeight( TextureSlot textureUsageSlot ) const noexcept;
     [[nodiscard]] TextureDescriptor textureDescriptor( TextureSlot textureUsageSlot, bool srgb ) const;
 
     /// Shared by every material: the renderer uploads it once per frame (RenderPassExecutor)
@@ -415,6 +427,7 @@ class Material final : public CachedResource {
     [[nodiscard]] bool textureReplacesFactor(TextureSlot slot) const noexcept;
     [[nodiscard]] const TextureInfo& getTextureInfo(TextureSlot usage) const;
     [[nodiscard]] const RenderStateBlock& getOrCreateRenderStateBlock(RenderStagePass renderStagePass);
+    [[nodiscard]] RenderStateBlock pipelineRenderState( RenderStagePass renderStagePass );
     [[nodiscard]] Handle<Texture> getTexture(TextureSlot textureUsage) const;
     [[nodiscard]] bool getDescriptorSet(const RenderStagePass& renderStagePass,
                                         const ShaderProgramDescriptor& shaderDescriptor,
@@ -458,6 +471,7 @@ class Material final : public CachedResource {
 
     PROPERTY_RW(Properties, properties);
     PROPERTY_RW(ShaderData, baseShaderData);
+    [[nodiscard]] bool writesReliefDepth( RenderStage stage ) const noexcept;
     PROPERTY_R(ComputeShaderCBK, computeShaderCBK);
     /// Skies, terrains and others choose their shaders themselves, and those may read the images in their own way
     PROPERTY_R(bool, hasOwnShaders, false);
@@ -586,7 +600,9 @@ class Material final : public CachedResource {
     [[nodiscard]] bool usesTextureInShader(TextureSlot slot, bool isPrePass, bool isShadowPass) const noexcept;
 
    private:
-     GFXDevice* _context = nullptr;
+    GFXDevice* _context        = nullptr;
+    bool       _lateRelief     = false;
+    bool       _reliefEligible = false;
 
     struct RenderStateBlockEntry
     {
