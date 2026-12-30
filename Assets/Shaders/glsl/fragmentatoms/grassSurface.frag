@@ -5,7 +5,7 @@
 
 // The grass cards' surface maps. The including stage defines USE_CUSTOM_TEXTURE_OMR before it includes materialData.frag
 // and declares the flat _layer, _variation and _groundBlend inputs before it includes this. Each stage calls
-// prepareGrassRootBlend() before it reads the surface, so the colour pass and the G-buffer agree on the foot of a card.
+// prepareGrassRootBlend() before it uses the surface, so the colour pass and the G-buffer agree on the foot of a card.
 
 // How far the blade normal map tilts the card normal across the card
 #define GRASS_BLADE_NORMAL_STRENGTH 0.6f
@@ -57,13 +57,26 @@ vec3 grassRootAlbedo( in vec3 albedo, in vec2 patches )
                 _grassRootFade );
 }
 
+vec3 _grassORM = vec3( 1.f ); // R = occlusion, G = roughness and B = metalness
+vec2 _grassNormalTexel = vec2( 0.5f );
+
+// Call before any discard: implicit derivatives are undefined after one
+void readGrassSurfaceMaps( in vec2 uv )
+{
+#if defined(USE_METALNESS_TEXTURE)
+    _grassORM = texture( texMetalness, vec3( uv, _layer ) ).rgb;
+#endif //USE_METALNESS_TEXTURE
+#if defined(USE_NORMALMAP_TEXTURE)
+    _grassNormalTexel = texture( texNormalMap, vec3( uv, _layer ) ).rg;
+#endif //USE_NORMALMAP_TEXTURE
+}
+
 // The cards' packed map uses the glTF layout: R = occlusion, G = roughness and B = metalness, the last two scaling the material factors
 void getTextureOMR(in bool usePacked, in vec3 uv, in uvec3 texOps, inout vec3 OMR)
 {
 #if defined(USE_METALNESS_TEXTURE)
-    const vec3 orm = texture(texMetalness, vec3(uv.xy, _layer)).rgb;
-    OMR.r = orm.r;
-    OMR.gb *= orm.bg;
+    OMR.r = _grassORM.r;
+    OMR.gb *= _grassORM.bg;
 #endif //USE_METALNESS_TEXTURE
     // The foot takes the ground's roughness, and the blades around it shade it
     OMR.b = mix(OMR.b, _grassGround.a, _grassRootFade);
@@ -127,19 +140,19 @@ vec3 grassSheenLight(in vec3 viewVec, in vec3 lightVec)
 
 // Both faces of a card share its normal, so a card seen from behind is lit like its front.
 // The card normals face up, so the blade normal map only tilts them across the card, along its tangent.
-vec3 grassNormalWV(in vec2 uv)
+vec3 grassNormalWV()
 {
     vec3 normalWV = normalize(VAR._normalWV);
 #if defined(USE_NORMALMAP_TEXTURE)
     // A mirrored card reads its texture right to left
     // The tilt fades out with the blade towards the ground
-    const float bladeTilt = (2.f * texture(texNormalMap, vec3(uv, _layer)).r - 1.f) * _variation.z * (1.f - _grassRootFade);
+    const float bladeTilt = (2.f * _grassNormalTexel.r - 1.f) * _variation.z * (1.f - _grassRootFade);
     normalWV = normalize(normalWV + (GRASS_BLADE_NORMAL_STRENGTH * bladeTilt) * normalize(VAR._tbnWV[0]));
 #if defined(GRASS_FLAT_LAYERS)
     // A flat card's relief runs along it too. The texture's V runs along the card, which lies along the tangent crossed
     // with the normal whatever the mesh's handedness.
     if (GRASS_LAYER_FLAT(_layer)) {
-        const float lengthTilt = 2.f * texture(texNormalMap, vec3(uv, _layer)).g - 1.f;
+        const float lengthTilt = 2.f * _grassNormalTexel.g - 1.f;
         normalWV = normalize(normalWV + (GRASS_BLADE_NORMAL_STRENGTH * lengthTilt) * normalize(cross(VAR._tbnWV[0], VAR._normalWV)));
     }
 #endif //GRASS_FLAT_LAYERS
