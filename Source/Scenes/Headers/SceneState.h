@@ -96,6 +96,11 @@ namespace XML
 [[nodiscard]] FogDetails LoadSceneFog( const XML::Node& sceneTree, const FogDetails& defaults );
 void SaveSceneFog( const XML::Node& sceneTree, const FogDetails& fog );
 
+/// The fog's colour once the sky is dark. A scene without `<fogNightColour>` keeps one colour day and night.
+[[nodiscard]] std::optional<FColour3> LoadSceneNightFogColour( const XML::Node& sceneTree );
+void SaveSceneNightFogColour( const XML::Node& sceneTree, const std::optional<FColour3>& colour );
+[[nodiscard]] FColour3 FogColourInDarkness( const FColour3& day, const std::optional<FColour3>& night, F32 darkness ) noexcept;
+
 /// Reads a scene's `<savedState enabled="..." />`, see SceneState::saveLoadDisabled. A scene without it saves its state
 [[nodiscard]] bool LoadSavedStateEnabled( const XML::Node& sceneTree );
 void SaveSavedStateEnabled( const XML::Node& sceneTree, bool enabled );
@@ -144,6 +149,7 @@ class SceneRenderState : public SceneComponent {
     PROPERTY_RW(F32, treeVisibility, 1000.0f);
     PROPERTY_RW(U8, renderPass, 0u);
     PROPERTY_RW(FogDetails, fogDetails);
+    PROPERTY_RW(std::optional<FColour3>, nightFogColour);
     PROPERTY_RW(SceneToneMapSettings, toneMapSettings);
     PROPERTY_RW(SceneScreenSpaceShadowSettings, screenSpaceShadowSettings);
     PROPERTY_RW(I64, singleNodeRenderGUID, -1);
