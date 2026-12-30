@@ -9,14 +9,15 @@
 #define MAX_STORED_DISTANCE 65000.f
 #define MAX_STORED_RADIANCE 65000.f
 #include "shadowMapping.frag"
+#include "cloudShadow.frag"
 
 DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 
 uniform mat4 invProjectionMatrix;
 uniform mat4 invViewMatrix;
-// x = density, y = anisotropy, z = max distance, w = intensity
+// x = scene fog falloff, y = anisotropy, z = max distance, w = intensity
 uniform vec4 mediumParams;
-// x = sample count, y = noise frame offset, z = scene fog falloff (0 = constant density), w = scene fog density
+// x = sample count, y = noise frame offset, z = scene fog scatter (density), w unused
 uniform vec4 marchParams;
 
 layout(location = 0) out vec4 _scatterOut;
@@ -34,13 +35,10 @@ float PhaseHenyeyGreenstein(in float cosTheta, in float g)
 
 float MediumDensity(in vec3 positionW)
 {
-    const float fogFalloff = marchParams.z;
-    if (fogFalloff > M_EPSILON)
-    {
-        // Same extinction as ApplyFog (b * c * exp(-b * y)), clamped so samples far below the ground stay finite.
-        return fogFalloff * marchParams.w * exp(min(-positionW.y * fogFalloff, 8.f));
-    }
-    return mediumParams.x;
+    // The scene's height fog is the medium: the same extinction as ApplyFog (b * c * exp(-b * y)), clamped so samples
+    // far below the ground stay finite.
+    const float fogFalloff = mediumParams.x;
+    return fogFalloff * marchParams.z * exp(min(-positionW.y * fogFalloff, 8.f));
 }
 
 #if !defined(DISABLE_SHADOW_MAPPING_SPOT)
@@ -155,7 +153,9 @@ void main()
         {
             if (dvd_CSMShadowTransforms[light].dvd_shadowLightScattering.w > 0.f)
             {
-                lit += lightPhaseColour[light] * getVolumeShadowDirectional(light, positionW);
+                const vec4 lightDirection = dvd_CSMShadowTransforms[light].dvd_shadowLightDirection;
+                const float cloudShadow = lightDirection.w > 0.f ? getCloudShadowW( positionW, -lightDirection.xyz ) : 1.f;
+                lit += lightPhaseColour[light] * ( getVolumeShadowDirectional( light, positionW ) * cloudShadow );
             }
         }
 
@@ -264,7 +264,7 @@ void main()
 {
     const ivec2 pixel = ivec2(gl_FragCoord.xy);
     const vec4 screenColour = texelFetch(texScreen, pixel, 0);
-    if (dvd_MaterialDebugFlag != DEBUG_NONE && dvd_MaterialDebugFlag != DEBUG_VOLUMETRIC_SCATTERING)
+    if (dvd_MaterialDebugFlag != DEBUG_VOLUMETRIC_SCATTERING && (dvd_MaterialDebugFlag != DEBUG_NONE || IsDebugPixel(screenColour.a)))
     {
         _colourOut = screenColour;
         return;
