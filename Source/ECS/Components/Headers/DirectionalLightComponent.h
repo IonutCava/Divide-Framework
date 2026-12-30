@@ -33,6 +33,7 @@
 #ifndef DVD_DIRECTIONAL_LIGHT_COMPONENT_H_
 #define DVD_DIRECTIONAL_LIGHT_COMPONENT_H_
 
+#include "Rendering/Lighting/Headers/CascadeGridAnchor.h"
 #include "Rendering/Lighting/Headers/Light.h"
 #include "Rendering/Lighting/Headers/ShadowCasterBounds.h"
 
@@ -48,8 +49,14 @@ BEGIN_COMPONENT_EXT1(DirectionalLight, ComponentType::DIRECTIONAL_LIGHT, Light)
 
     void setDirection(const float3& direction);
 
-    [[nodiscard]] vector<ShadowCasterBounds>& cascadeBoundsFeedback() noexcept { return _cascadeBoundsFeedback; }
-    [[nodiscard]] F32& cascadeRadius(const U8 split) noexcept { return _cascadeRadii[split]; }
+    /// Caster bounds and cascade radii of the selected shadow view: each local player's cascades follow its own camera.
+    [[nodiscard]] vector<ShadowCasterBounds>& cascadeBoundsFeedback() noexcept { return _cascadeBoundsFeedback[shadowView()]; }
+    [[nodiscard]] const vector<ShadowCasterBounds>& cascadeBoundsFeedback() const noexcept { return _cascadeBoundsFeedback[shadowView()]; }
+    [[nodiscard]] F32& cascadeRadius(const U8 split) noexcept { return _cascadeRadii[shadowView()][split]; }
+    /// Follows a change of the configured cascade count. The caller recreates the shadow layers.
+    void setCascadeCount(U8 cascadeCount);
+    void forgetCasterBounds(U8 firstView);
+    [[nodiscard]] CascadeGridAnchor& cascadeGrid(const PlayerIndex player, const U8 split) noexcept { return _cascadeGrids.at(player, split); }
 
     PROPERTY_RW(U8, csmSplitCount, 3u);
     /// CSM extra back up distance for light position
@@ -84,8 +91,9 @@ protected:
 protected:
     friend class LightPool;
     ShadowDirectionalSettingsState<Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _shadowDirectionalSettings;
-    vector<ShadowCasterBounds> _cascadeBoundsFeedback;
-    std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT> _cascadeRadii{};
+    std::array<vector<ShadowCasterBounds>, Config::MAX_LOCAL_PLAYER_COUNT> _cascadeBoundsFeedback;
+    CascadeGridAnchors _cascadeGrids;
+    std::array<std::array<F32, Config::Lighting::MAX_CSM_SPLITS_PER_LIGHT>, Config::MAX_LOCAL_PLAYER_COUNT> _cascadeRadii{};
 END_COMPONENT(DirectionalLight);
 
 }  // namespace Divide

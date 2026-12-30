@@ -52,13 +52,12 @@ struct glSyncObject final : SyncObject
 // --------------------------------------------------------------------------------------------------------------------
 class glLockManager final : public LockManager {
   public:
-      ~glLockManager() override;
-
       static bool InitLockPoolEntry( BufferLockPoolEntry& entry, U8 flag, U64 frameIdx );
+      static void PlaceFence( SyncObject& sync );
 
   protected:
-      bool waitForLockedRangeLocked(const SyncObject_uptr& sync, const BufferRange<>& testRange, const BufferLockInstance& lock) override;
-
+      bool waitForSyncObject( SyncObject& sync, const BufferRange<>& testRange, bool failedBefore ) override;
+      bool waitForIssuedCommands( const BufferRange<>& testRange ) override;
 };
 
 };  // namespace Divide

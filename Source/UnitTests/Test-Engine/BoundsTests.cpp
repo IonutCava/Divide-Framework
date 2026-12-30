@@ -196,7 +196,7 @@ namespace Divide
 
     TEST_CASE( "Camera copies keep the source's projection", "[camera]" )
     {
-        // Depth is left out because it follows the depth convention. A perspective projection gives w = -z, an orthographic one w = 1.
+        // Depth is left out because it follows the depth convention. Perspective gives w = -z, orthographic w = 1.
         const auto checkProjected = []( const mat4<F32>& projection, const float3& viewPoint, const float2& clipXY, const F32 clipW )
         {
             CAPTURE( viewPoint.x, viewPoint.y, viewPoint.z );
@@ -354,7 +354,7 @@ namespace Divide
             CHECK( copy.snapshot()._hasCustomProjection );
             CHECK( copy.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
             checkSameMatrix( copy.snapshot()._projectionMatrix, source.snapshot()._projectionMatrix );
-            // Uncropped, (1, 1, -2) lands on x = 0.35, y = 1.45 with w = 2. The lower left quarter doubles both and adds w.
+            // Uncropped, (1, 1, -2) lands on x = 0.35, y = 1.45 with w = 2. The quarter doubles both and adds w.
             checkProjected( copy.snapshot()._projectionMatrix, float3{ 1.f, 1.f, -2.f }, float2{ 2.7f, 4.9f }, 2.f );
 
             // Dropping the crop returns the matrix that was set
@@ -392,7 +392,7 @@ namespace Divide
     TEST_CASE( "Frustum classification checks later planes after intersections", "[camera][frustum][render_smoke]" )
     {
         Frustum frustum;
-        frustum.computePlanes( MAT4_IDENTITY );
+        frustum.computePlanes( MAT4_IDENTITY, false );
 
         for ( const I8 cached : std::array<I8, 6>{{ -1, to_I8( FrustumPlane::PLANE_LEFT ),
                                                     to_I8( FrustumPlane::PLANE_TOP ),
@@ -1069,6 +1069,26 @@ namespace Divide
         const BoundingSphere offset{ float3{ 5.f, 0.f, 0.f }, 2.f };
         CHECK( offset.containsBoundingBox( BoundingBox{ float3{ 4.5f, -0.5f, -0.5f }, float3{ 5.5f, 0.5f, 0.5f } } ) );
         CHECK_FALSE( offset.containsBoundingBox( BoundingBox{ float3{ -1.f, -1.f, -1.f }, float3{ 1.f, 1.f, 1.f } } ) );
+    }
+
+    TEST_CASE( "Previous bounds keep the place that was last reported", "[bounds][bounding_sphere]" )
+    {
+        PreviousBounds previous{};
+        CHECK_FALSE( previous.take().has_value() );
+
+        // Two changes before anyone reports them: the node was last reported at the first place
+        previous.record( BoundingSphere{ float3{ 1.f, 0.f, 0.f }, 1.f } );
+        previous.record( BoundingSphere{ float3{ 2.f, 0.f, 0.f }, 1.f } );
+
+        const std::optional<BoundingSphere> reported = previous.take();
+        REQUIRE( reported.has_value() );
+        CHECK( reported->_sphere.center.x == 1.f );
+        CHECK_FALSE( previous.take().has_value() );
+
+        previous.record( BoundingSphere{ float3{ 3.f, 0.f, 0.f }, 1.f } );
+        const std::optional<BoundingSphere> next = previous.take();
+        REQUIRE( next.has_value() );
+        CHECK( next->_sphere.center.x == 3.f );
     }
 
     TEST_CASE( "Bounding sphere squared surface distance is clamped inside the sphere", "[bounds][bounding_sphere]" )
