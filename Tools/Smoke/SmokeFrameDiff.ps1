@@ -17,7 +17,8 @@ listed and skipped; the run fails when no frame names match.
 -Mask x,y,w,h excludes a screen rectangle (repeatable). -Region x,y,w,h restricts every comparison to one screen
 rectangle and adds it to the CSV name (frame-diff-x_y_w_h.csv), so one run can be measured per region. -HeatmapDirectory writes one grey-scale difference image per
 comparison. -MaxChangedFraction fails the run (exit code 1) when any comparison changes a larger fraction of pixels.
-See .github/skills/divide-visual-debug/SKILL.md.
+
+Runs on Windows under Windows PowerShell 5.1 or PowerShell 7. See .github/skills/divide-visual-debug/SKILL.md.
 #>
 [CmdletBinding()]
 param(
@@ -89,15 +90,14 @@ elseif ($frames.Count -lt 2)
 }
 
 Add-Type -AssemblyName System.Drawing
-if (-not ('SmokeFrameDiffer' -as [type]))
+# Bitmaps are read and written from PowerShell, where both editions resolve System.Drawing at run time. Compiling
+# against it needs different references under each edition and .NET version, so the compiled helper takes bytes only.
+if (-not ('SmokeFrameComparer' -as [type]))
 {
-    Add-Type -ReferencedAssemblies System.Drawing -Language CSharp -TypeDefinition @'
+    Add-Type -Language CSharp -TypeDefinition @'
 using System;
-using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 
-public static class SmokeFrameDiffer
+public static class SmokeFrameComparer
 {
     public sealed class Result
     {
@@ -107,37 +107,12 @@ public static class SmokeFrameDiffer
         public int MaxAbs;
     }
 
-    public static byte[] Load(string path, out int width, out int height, byte[] reuse)
-    {
-        using (Bitmap bitmap = new Bitmap(path))
-        {
-            width = bitmap.Width;
-            height = bitmap.Height;
-            Rectangle rect = new Rectangle(0, 0, width, height);
-            BitmapData data = bitmap.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-            try
-            {
-                int rowBytes = width * 4;
-                byte[] pixels = (reuse != null && reuse.Length == rowBytes * height) ? reuse : new byte[rowBytes * height];
-                for (int y = 0; y < height; ++y)
-                {
-                    Marshal.Copy(IntPtr.Add(data.Scan0, y * data.Stride), pixels, y * rowBytes, rowBytes);
-                }
-                return pixels;
-            }
-            finally
-            {
-                bitmap.UnlockBits(data);
-            }
-        }
-    }
-
-    // masks: x, y, w, h quadruples; region: empty or one x, y, w, h quadruple
-    public static Result Compare(byte[] a, byte[] b, int width, int height, int threshold, int[] masks, int[] region, string heatmapPath)
+    // a, b: width * height BGRA pixels; masks: x, y, w, h quadruples; region: empty or one x, y, w, h quadruple;
+    // heat: null or a zeroed width * height BGRA buffer that receives the grey-scale difference
+    public static Result Compare(byte[] a, byte[] b, int width, int height, int threshold, int[] masks, int[] region, byte[] heat)
     {
         Result result = new Result();
         long sum = 0;
-        byte[] heat = string.IsNullOrEmpty(heatmapPath) ? null : new byte[width * height * 4];
         for (int y = 0; y < height; ++y)
         {
             for (int x = 0; x < width; ++x)
@@ -188,30 +163,73 @@ public static class SmokeFrameDiffer
             }
         }
         result.MeanAbs = result.Pixels > 0 ? (double)sum / (result.Pixels * 3) : 0.0;
-
-        if (heat != null)
-        {
-            using (Bitmap bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb))
-            {
-                BitmapData data = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-                try
-                {
-                    for (int y = 0; y < height; ++y)
-                    {
-                        Marshal.Copy(heat, y * width * 4, IntPtr.Add(data.Scan0, y * data.Stride), width * 4);
-                    }
-                }
-                finally
-                {
-                    bitmap.UnlockBits(data);
-                }
-                bitmap.Save(heatmapPath, ImageFormat.Png);
-            }
-        }
         return result;
     }
 }
 '@
+}
+
+$bitmapFormat = [System.Drawing.Imaging.PixelFormat]::Format32bppArgb
+
+# Arrays are assigned by statement: an if used as an expression sends its result through the pipeline,
+# which unrolls a pixel buffer element by element and turns an empty array into $null.
+function Read-FramePixels([string] $path, [byte[]] $reuse)
+{
+    $bitmap = [System.Drawing.Bitmap]::new($path)
+    try
+    {
+        $width = $bitmap.Width
+        $height = $bitmap.Height
+        $rowBytes = $width * 4
+        $pixels = $reuse
+        if ($null -eq $pixels -or $pixels.Length -ne $rowBytes * $height)
+        {
+            $pixels = [byte[]]::new($rowBytes * $height)
+        }
+        $data = $bitmap.LockBits([System.Drawing.Rectangle]::new(0, 0, $width, $height), [System.Drawing.Imaging.ImageLockMode]::ReadOnly, $bitmapFormat)
+        try
+        {
+            for ($y = 0; $y -lt $height; ++$y)
+            {
+                [Runtime.InteropServices.Marshal]::Copy([IntPtr]::Add($data.Scan0, $y * $data.Stride), $pixels, $y * $rowBytes, $rowBytes)
+            }
+        }
+        finally
+        {
+            $bitmap.UnlockBits($data)
+        }
+    }
+    finally
+    {
+        $bitmap.Dispose()
+    }
+    return [PSCustomObject]@{ Width = $width; Height = $height; Pixels = $pixels }
+}
+
+function Save-Heatmap([byte[]] $heat, [int] $width, [int] $height, [string] $path)
+{
+    $bitmap = [System.Drawing.Bitmap]::new($width, $height, $bitmapFormat)
+    try
+    {
+        $rowBytes = $width * 4
+        $data = $bitmap.LockBits([System.Drawing.Rectangle]::new(0, 0, $width, $height), [System.Drawing.Imaging.ImageLockMode]::WriteOnly, $bitmapFormat)
+        try
+        {
+            for ($y = 0; $y -lt $height; ++$y)
+            {
+                [Runtime.InteropServices.Marshal]::Copy($heat, $y * $rowBytes, [IntPtr]::Add($data.Scan0, $y * $data.Stride), $rowBytes)
+            }
+        }
+        finally
+        {
+            $bitmap.UnlockBits($data)
+        }
+        $bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
+    }
+    finally
+    {
+        $bitmap.Dispose()
+    }
 }
 
 $maskValues = New-Object 'System.Collections.Generic.List[int]'
@@ -220,12 +238,32 @@ foreach ($rect in $Mask)
     foreach ($value in $rect.Split(',')) { $maskValues.Add([int]$value) }
 }
 $masks = $maskValues.ToArray()
-$regionValues = if ($Region) { [int[]]@($Region.Split(',') | ForEach-Object { [int]$_ }) } else { [int[]]@() }
+[int[]] $regionValues = @()
+if ($Region)
+{
+    $regionValues = $Region.Split(',')
+}
 $csvSuffix = if ($Region) { '-' + ($Region -replace ',', '_') } else { '' }
 
 if ($HeatmapDirectory)
 {
     [IO.Directory]::CreateDirectory($HeatmapDirectory) | Out-Null
+}
+
+# Compares two frames from Read-FramePixels and writes the heat map when a path is given.
+function Compare-FramePixels($from, $to, [string] $heatmapPath)
+{
+    $heat = $null
+    if ($heatmapPath)
+    {
+        $heat = [byte[]]::new($to.Pixels.Length)
+    }
+    $result = [SmokeFrameComparer]::Compare($from.Pixels, $to.Pixels, $to.Width, $to.Height, $Threshold, $masks, $regionValues, $heat)
+    if ($heatmapPath)
+    {
+        Save-Heatmap $heat $to.Width $to.Height $heatmapPath
+    }
+    return $result
 }
 
 $rows = New-Object 'System.Collections.Generic.List[string]'
@@ -248,19 +286,17 @@ if ($ReferenceDirectory)
     foreach ($frame in $frames)
     {
         $present = Get-PresentNumber $frame
-        $width = 0
-        $height = 0
-        $referenceWidth = 0
-        $referenceHeight = 0
-        $currentPixels = [SmokeFrameDiffer]::Load($frame.FullName, [ref]$width, [ref]$height, $currentPixels)
-        $referencePixels = [SmokeFrameDiffer]::Load($referenceByName[$frame.Name].FullName, [ref]$referenceWidth, [ref]$referenceHeight, $referencePixels)
-        if ($referenceWidth -ne $width -or $referenceHeight -ne $height)
+        $current = Read-FramePixels $frame.FullName $currentPixels
+        $reference = Read-FramePixels $referenceByName[$frame.Name].FullName $referencePixels
+        $currentPixels = $current.Pixels
+        $referencePixels = $reference.Pixels
+        if ($reference.Width -ne $current.Width -or $reference.Height -ne $current.Height)
         {
-            throw "Frame $present is ${width}x${height}; its reference is ${referenceWidth}x${referenceHeight}."
+            throw "Frame $present is $($current.Width)x$($current.Height); its reference is $($reference.Width)x$($reference.Height)."
         }
 
         $heatmap = if ($HeatmapDirectory) { Join-Path $HeatmapDirectory ('diff-ref-{0:D6}.png' -f $present) } else { $null }
-        $result = [SmokeFrameDiffer]::Compare($referencePixels, $currentPixels, $width, $height, $Threshold, $masks, $regionValues, $heatmap)
+        $result = Compare-FramePixels $reference $current $heatmap
         Add-Comparison "ref->$present" "$present" $result
     }
     $csv = Join-Path $Directory "reference-diff$csvSuffix.csv"
@@ -268,28 +304,24 @@ if ($ReferenceDirectory)
 else
 {
     $rows.Add('previous,current,pixels,changed_pixels,changed_fraction,mean_abs,max_abs')
-    $width = 0
-    $height = 0
-    $previousPixels = [SmokeFrameDiffer]::Load($frames[0].FullName, [ref]$width, [ref]$height, $null)
+    $previous = Read-FramePixels $frames[0].FullName $null
     $spare = $null
     $previousPresent = Get-PresentNumber $frames[0]
     for ($index = 1; $index -lt $frames.Count; ++$index)
     {
-        $currentWidth = 0
-        $currentHeight = 0
-        $currentPixels = [SmokeFrameDiffer]::Load($frames[$index].FullName, [ref]$currentWidth, [ref]$currentHeight, $spare)
+        $current = Read-FramePixels $frames[$index].FullName $spare
         $present = Get-PresentNumber $frames[$index]
-        if ($currentWidth -ne $width -or $currentHeight -ne $height)
+        if ($current.Width -ne $previous.Width -or $current.Height -ne $previous.Height)
         {
-            throw "Frame $present is ${currentWidth}x${currentHeight}; frame $previousPresent is ${width}x${height}."
+            throw "Frame $present is $($current.Width)x$($current.Height); frame $previousPresent is $($previous.Width)x$($previous.Height)."
         }
 
         $heatmap = if ($HeatmapDirectory) { Join-Path $HeatmapDirectory ('diff-{0:D6}-{1:D6}.png' -f $previousPresent, $present) } else { $null }
-        $result = [SmokeFrameDiffer]::Compare($previousPixels, $currentPixels, $width, $height, $Threshold, $masks, $regionValues, $heatmap)
+        $result = Compare-FramePixels $previous $current $heatmap
         Add-Comparison "$previousPresent->$present" "$previousPresent,$present" $result
 
-        $spare = $previousPixels
-        $previousPixels = $currentPixels
+        $spare = $previous.Pixels
+        $previous = $current
         $previousPresent = $present
     }
     $csv = Join-Path $Directory "frame-diff$csvSuffix.csv"

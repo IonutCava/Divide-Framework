@@ -219,7 +219,8 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     explicit PhysicsAPIWrapper( PlatformContext& context );
 
     [[nodiscard]] virtual PhysicsBodyCounts bodyCounts() const = 0;
-    virtual void debugDraw(const float3&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand&) {}
+    /// Draws every collider, or only those of the components that ask for it
+    virtual void debugDraw( const float3&, [[maybe_unused]] bool allColliders, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) {}
 
     /// Impulse (N*s) at a world point on the node's dynamic body. False when the node has no dynamic body in the world.
     [[nodiscard]] virtual bool applyImpulse(const SceneGraphNode& node, const float3& impulse, const float3& worldPoint);
@@ -247,6 +248,12 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     void noteWriteBackReparentFail() noexcept { ++_perfWriteBackReparentFail; }
     void noteBuoyantBodies(const U32 count) noexcept { _perfBuoyantBodies += count; }
     void noteSyncUS(const U64 syncUS) noexcept;
+    /// Simulation work done outside fixedUpdate, counted into the same step time
+    void noteStepUS(U64 stepUS) noexcept;
+    void noteCharacterContactOverflow() noexcept { ++_perfCharacterContactOverflow; }
+    void noteCharacterContactReject() noexcept { ++_perfCharacterContactReject; }
+    /// True from the start of a physics step until its results are written back. Read it on the game thread.
+    [[nodiscard]] bool isStepping() const noexcept { return _isStepping; }
 
    protected:
     friend class PXDevice;
@@ -257,7 +264,10 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
     virtual bool destroyPhysicsScene(const Scene& scene) = 0;
     /// Applies the active scene's settings to the shared world. Backends sanitize before use.
     virtual void applySceneSettings(const PhysicsSceneSettings& settings) = 0;
-   
+    virtual void resetSimulationState()
+    {
+    }
+
     virtual void frameStartedInternal( const U64 deltaTimeGameUS ) = 0;
     virtual void frameEndedInternal( const U64 deltaTimeGameUS ) = 0;
 
@@ -316,6 +326,11 @@ NOINITVTABLE_CLASS(PhysicsAPIWrapper) : public PlatformContextComponent
        U32 _perfWriteBackReparentFail = 0u;
        /// Bodies that received a buoyancy impulse, summed over ticks
        U32 _perfBuoyantBodies = 0u;
+       /// Character states saved without contacts because they did not fit
+       U32 _perfCharacterContactOverflow = 0u;
+       /// Character states restored without their contacts because those were damaged or from another physics world
+       U32 _perfCharacterContactReject = 0u;
+       bool _isStepping = false;
 };
 
 FWD_DECLARE_MANAGED_CLASS(PhysicsAPIWrapper);
