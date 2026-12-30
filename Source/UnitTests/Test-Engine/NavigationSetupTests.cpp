@@ -397,15 +397,20 @@ namespace Divide
         NavSceneSnapshot snapshot;
         {
             NavGeometryEntry boxEntry;
+            boxEntry._nodePathHash = 2u;
             boxEntry._detailLevel = MeshDetailLevel::BOUNDINGBOX;
             boxEntry._areaType = SamplePolyAreas::SAMPLE_AREA_OBSTACLE;
             BoundingBox bb;
             bb.set( float3( -1.f, 0.f, -1.f ), float3( 1.f, 2.f, 1.f ) );
             boxEntry._boxPoints = bb.getPoints();
             snapshot._entries.push_back( MOV( boxEntry ) );
+            NavGeometryEntry sibling = snapshot._entries.front();
+            sibling._boxPoints[0].x += 1.f;
+            snapshot._entries.push_back( MOV( sibling ) );
         }
         {
             NavGeometryEntry meshEntry;
+            meshEntry._nodePathHash = 1u;
             meshEntry._detailLevel = MeshDetailLevel::MAXIMUM;
             meshEntry._areaType = SamplePolyAreas::SAMPLE_POLYAREA_GROUND;
             meshEntry._worldMatrix = mat4<F32>( float3( 3.f, 0.f, -2.f ), float3( 2.f, 1.f, 2.f ) );
@@ -431,12 +436,15 @@ namespace Divide
 
         NavModelData serial;
         NavModelData parallel;
+        snapshot.sortByNodePath();
         REQUIRE( BuildModelData( snapshot, serial, nullptr ) );
+        std::ranges::reverse( snapshot._entries );
+        snapshot.sortByNodePath();
         REQUIRE( BuildModelData( snapshot, parallel, &pool ) );
 
         REQUIRE( serial.getVertCount() == parallel.getVertCount() );
         REQUIRE( serial.getTriCount() == parallel.getTriCount() );
-        CHECK( serial.getVertCount() == 8u + Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD + 64u );
+        CHECK( serial.getVertCount() == 16u + Config::Navigation::PARALLEL_GEOMETRY_VERTEX_THRESHOLD + 64u );
         CHECK( std::equal( serial.getVerts(), serial.getVerts() + to_size( serial.getVertCount() ) * 3u, parallel.getVerts() ) );
         CHECK( std::equal( serial.getTris(), serial.getTris() + to_size( serial.getTriCount() ) * 3u, parallel.getTris() ) );
         CHECK( serial.getAreaTypes() == parallel.getAreaTypes() );

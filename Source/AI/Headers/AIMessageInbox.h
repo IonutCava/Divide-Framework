@@ -34,14 +34,14 @@
 
 namespace Divide::AI
 {
-    enum class AIMsg : U8; ///< scene dependent message list
+    using AIMessageID = U8; ///< scene dependent message list
 
     struct AIMessage
     {
         std::any _content;
         /// The receiver looks the sender up with AIEntity::FindLiveEntity when it handles the message, so a destroyed sender is skipped
         I64 _senderGUID{ -1 };
-        AIMsg _type{};
+        AIMessageID _type{};
     };
 
     struct AIMessageInboxTraits : moodycamel::ConcurrentQueueDefaultTraits
