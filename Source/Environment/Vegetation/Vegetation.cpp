@@ -182,11 +182,7 @@ namespace Divide
             {
                 hash = MixPlacementImage( placementMaps._forestMask, hash );
             }
-            for ( const PlacementRockImage& rock : placementMaps._rocks )
-            {
-                hash = MixPlacementImage( rock._image, hash );
-            }
-            return hash;
+            return HashPlacementRockMaps( placementMaps._rocks, hash );
         }
 
         /// Adds to every texel of a terrain's fieldInOut what shareAt( colour ), in [0, 1], makes of the image there
@@ -477,6 +473,16 @@ namespace Divide
         for ( const PlacementExclusionMap& map : maps )
         {
             hash = (hash ^ (map._source + 1u)) * prime_64_const;
+            hash = MixPlacementImage( map._image, hash );
+        }
+        return hash;
+    }
+
+    U64 HashPlacementRockMaps( const std::span<const PlacementRockImage> maps, U64 hash )
+    {
+        for ( const PlacementRockImage& map : maps )
+        {
+            hash = (_ID( "rock", hash ) ^ (map._source + 1u)) * prime_64_const;
             hash = MixPlacementImage( map._image, hash );
         }
         return hash;

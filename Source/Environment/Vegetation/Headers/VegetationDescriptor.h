@@ -71,6 +71,7 @@ struct PlacementRockImage
 {
     std::shared_ptr<ImageTools::ImageData> _image;
     U8 _channelMask = 7u;
+    U8 _source = 0u; ///< Which of the descriptor's rock maps it is. One whose image cannot be read leaves a gap.
 };
 
 /// The images a terrain's placement rules name, read for the vegetation to place by

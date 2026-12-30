@@ -221,6 +221,8 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// Mixes the exclusion maps that were read into the key of a terrain's cached placements: their pixels and which of the
 /// descriptor's exclusions each one is. Without any map the hash stays as it is.
 [[nodiscard]] U64 HashPlacementExclusionMaps( std::span<const PlacementExclusionMap> maps, U64 hash );
+/// The same for the rock maps that were read
+[[nodiscard]] U64 HashPlacementRockMaps( std::span<const PlacementRockImage> maps, U64 hash );
 
 /// Whether grass placed by these rules may read and write its placement caches. Grass that answers to the canopy is
 /// what its cache says only when the trees it grew under were placed, so a run without them keeps what it places to

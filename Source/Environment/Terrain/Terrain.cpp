@@ -343,15 +343,16 @@ namespace
         if ( rules.readsRock() )
         {
             placementMaps._rocks.reserve( rules._rocks.size() );
-            for ( const PlacementRockMap& rock : rules._rocks )
+            for ( size_t i = 0u; i < rules._rocks.size(); ++i )
             {
+                const PlacementRockMap& rock = rules._rocks[i];
                 std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, rock._file );
                 if ( image == nullptr )
                 {
                     Console::errorfn( "Terrain [ {} ] cannot read its rock map [ {} ]. Vegetation grows as if the map painted no rock.", terrainName, rock._file );
                     continue;
                 }
-                placementMaps._rocks.push_back( PlacementRockImage{ ._image = MOV( image ), ._channelMask = rock._channelMask } );
+                placementMaps._rocks.push_back( PlacementRockImage{ ._image = MOV( image ), ._channelMask = rock._channelMask, ._source = to_U8( i ) } );
             }
         }
         return placementMaps;
