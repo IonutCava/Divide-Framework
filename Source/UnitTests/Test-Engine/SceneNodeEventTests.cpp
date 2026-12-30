@@ -1481,6 +1481,34 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A part shown without its model leaves the bounds it shares alone", "[scene_graph][animation]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "LonePartTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Part";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Part" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+            SceneGraphNode* part = graph.createDetachedNode( descriptor );
+            REQUIRE( part != nullptr );
+
+            // This part has no animations, so looking up the bounds of one would fail
+            const BoundingBox bounds = part->getNode().getBounds();
+            part->SendEvent( ECS::CustomEvent{ ._type = ECS::CustomEvent::Type::AnimationChanged, ._flag = 0u } );
+            CHECK( part->getNode().getBounds() == bounds );
+            graph.destroySceneGraphNode( part );
+        } );
+    }
+
     TEST_CASE( "Scenes that are loaded together each get their own sky", "[scene_graph][sky][scene_loading]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )

@@ -95,6 +95,11 @@ void SyncAnimationForAllChildren(SceneGraphNode* parentNode, const D64 parentTim
 
 void SubMesh::onAnimationChange(SceneGraphNode* sgn, const U32 newIndex, const bool applyToAllSiblings, const bool playInReverse)
 {
+    if ( sgn->parent() == nullptr )
+    {
+        return; // Shown without its mesh. The bounds follow the nodes in the scene
+    }
+
     computeBBForAnimation(sgn, newIndex);
 
     if ( applyToAllSiblings )
