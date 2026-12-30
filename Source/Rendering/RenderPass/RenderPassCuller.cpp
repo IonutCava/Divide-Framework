@@ -150,6 +150,12 @@ namespace Divide
             }
 
             SceneGraphNode::ChildContainer& children = currentNode->getChildren();
+            if ( children._count.load( std::memory_order_relaxed ) == 0u )
+            {
+                // Most visible nodes end here, so don't make them pay for the lock and the loop below
+                return;
+            }
+
             SharedLock<SharedMutex> r_lock(children._lock);
 
             Parallel_For
