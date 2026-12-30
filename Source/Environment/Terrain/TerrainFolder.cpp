@@ -6,6 +6,7 @@
 
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/ImageTools.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -151,19 +152,19 @@ namespace Divide
                 {
                     return true;
                 }
-                errorOut = Util::StringFormat( "[ {} ] is not a square 16-bit heightmap", file.string() );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_RAW_HEIGHTMAP" ), file.string() );
                 return false;
             }
 
             U16 height = 0u;
             if ( !ImageTools::LoadGrey16( file, heightsOut, sideOut, height ) )
             {
-                errorOut = Util::StringFormat( "Couldn't read the heightmap [ {} ]", file.string() );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_READ_HEIGHTMAP" ), file.string() );
                 return false;
             }
             if ( sideOut != height )
             {
-                errorOut = Util::StringFormat( "The heightmap is {} x {}: it must be square", sideOut, height );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_HEIGHTMAP_SHAPE" ), sideOut, height );
                 return false;
             }
             return true;
@@ -218,7 +219,7 @@ namespace Divide
                                          imageOut._height, //heightOut
                                          &channelCount ) ) //sourceChannelsOut
             {
-                errorOut = Util::StringFormat( "Couldn't read the blend map [ {} ]", file.string() );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_READ_BLEND_MAP" ), file.string() );
                 return false;
             }
 
@@ -477,23 +478,23 @@ namespace Divide
         }
     }
 
-    const char* TerrainSettingsProblem( const TerrainSettings& settings ) noexcept
+    const char* TerrainSettingsProblem( const TerrainSettings& settings )
     {
         if ( settings._side < Config::Terrain::MIN_SIDE || settings._side > Config::Physics::MAX_TERRAIN_HEIGHTFIELD_SIDE || !std::has_single_bit( settings._side ) )
         {
-            return "The size must be a power of two between 64 and 2048 metres";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_SIZE" );
         }
         if ( !TerrainAltitudeRangeIsValid( settings._altitudeRange ) || settings._altitudeRange.x >= settings._altitudeRange.y )
         {
-            return "The highest altitude must be above the lowest one";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_ALTITUDE" );
         }
         if ( settings._heightSource == TerrainHeightSource::FILE && settings._heightFile.empty() )
         {
-            return "Choose a heightmap";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NO_HEIGHTMAP" );
         }
         if ( settings._blendMaps.empty() || settings._blendMaps.size() > Config::Terrain::MAX_BLEND_MAPS )
         {
-            return "A terrain needs one to eight blend maps";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_BLEND_MAP_COUNT" );
         }
 
         bool hasMaterial = false;
@@ -509,11 +510,11 @@ namespace Divide
                 const auto [smallest, largest] = std::minmax( { layer._tileSize.s, layer._tileSize.t } );
                 if ( !( smallest > 0.f && largest <= to_F32( settings._side ) ) )
                 {
-                    return "Tile sizes must be above zero, and not above the size of the terrain";
+                    return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_TILE_SIZE" );
                 }
             }
         }
-        return hasMaterial ? nullptr : "Choose a ground material for at least one channel";
+        return hasMaterial ? nullptr : LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NO_MATERIAL" );
     }
 
     string UsableFolderName( const std::string_view text )
@@ -539,23 +540,23 @@ namespace Divide
     {
         if ( name.empty() || !IsAlphanumeric( name.front() ) || !IsAlphanumeric( name.back() ) )
         {
-            return "The name must start and end with a letter or a digit";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_ENDS" );
         }
         if ( name.size() > MAX_NAME_LENGTH )
         {
-            return "The name is too long";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_LENGTH" );
         }
         if ( !std::ranges::all_of( name, IsNameCharacter ) )
         {
-            return "The name can only have letters, digits, spaces, _ and -";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_CHARACTERS" );
         }
         if ( IsDeviceName( name ) )
         {
-            return "Windows can't have a folder with this name";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_DEVICE" );
         }
         const vector<string> folders = SubfolderNames( Paths::g_heightmapLocation );
         const bool           taken   = std::ranges::any_of( folders, [name]( const string& folder ) { return Util::CompareIgnoreCase( std::string_view{ folder }, name ); } );
-        return taken ? "Assets/Terrain already has a folder with this name" : nullptr;
+        return taken ? LOCALE_TEXT( "EDITOR_TERRAIN_PROBLEM_NAME_TAKEN" ) : nullptr;
     }
 
     TerrainSettings ReadTerrainSettings( const XML::Node& descriptor, const XML::Node& alphaMaps )
@@ -725,7 +726,7 @@ namespace Divide
         }
         else if ( !ReadDocuments( folder, descriptor, alphaMaps, alphaMapsFile ) )
         {
-            errorOut = Util::StringFormat( "Couldn't read the terrain files in [ {} ]", folder.string() );
+            errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_READ_FILES" ), folder.string() );
             return false;
         }
         const string oldDescriptor = isNew ? string{} : descriptor.toString( XML::Indent::FOUR_SPACES );
@@ -752,12 +753,12 @@ namespace Divide
         {
             if ( file._bytes.empty() )
             {
-                errorOut = Util::StringFormat( "Couldn't make the image [ {} ]. There may be too little memory", file._name );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_MAKE_IMAGE" ), file._name );
                 return false;
             }
             if ( !IsInFolder( folder, file._name ) )
             {
-                errorOut = Util::StringFormat( "The terrain uses [ {} ], which is not in its folder. The editor can't change that file", file._name );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_OUTSIDE_FOLDER" ), file._name );
                 return false;
             }
         }
@@ -769,7 +770,7 @@ namespace Divide
         const auto leftOver = std::ranges::find_if( files, [&folder]( const TerrainFile& file ) { return fileExists( folder / StagedName( file ) ); } );
         if ( leftOver != files.end() )
         {
-            errorOut = Util::StringFormat( "The terrain's folder has a [ {} ] from a change that failed. Rename it to [ {} ] or delete it first", StagedName( *leftOver ), leftOver->_name );
+            errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_LEFT_OVER" ), StagedName( *leftOver ), leftOver->_name );
             return false;
         }
 
@@ -777,12 +778,12 @@ namespace Divide
         vector<TerrainFile> previous;
         if ( !ReadFiles( folder, files, previous ) )
         {
-            errorOut = Util::StringFormat( "Couldn't read the terrain files in [ {} ]", folder.string() );
+            errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_READ_FILES" ), folder.string() );
             return false;
         }
         if ( isNew && createDirectory( folder ) != FileError::NONE )
         {
-            errorOut = Util::StringFormat( "Couldn't create the folder [ {} ]", folder.string() );
+            errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_CREATE_FOLDER" ), folder.string() );
             return false;
         }
 
@@ -803,12 +804,12 @@ namespace Divide
             return true;
         }
 
-        errorOut = Util::StringFormat( "Couldn't write [ {} ] in [ {} ]", files[staged == files.size() ? written : staged]._name, folder.string() );
+        errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_WRITE" ), files[staged == files.size() ? written : staged]._name, folder.string() );
         if ( isNew )
         {
             if ( removeDirectory( folder ) != FileError::NONE )
             {
-                errorOut += " or remove the folder";
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_REMOVE_FOLDER" ), errorOut );
             }
             return false;
         }
@@ -820,7 +821,7 @@ namespace Divide
         {
             if ( !StageFile( folder, previous[i] ) || !PutStagedFile( folder, previous[i] ) )
             {
-                errorOut += Util::StringFormat( ", or put back the old [ {} ]. If there is a [ {} ], it is the old file", previous[i]._name, StagedName( previous[i] ) );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_PUT_BACK" ), errorOut, previous[i]._name, StagedName( previous[i] ) );
             }
         }
         return false;
@@ -830,14 +831,14 @@ namespace Divide
     {
         if ( pathExists( target ) )
         {
-            errorOut = Util::StringFormat( "[ {} ] already exists", target.string() );
+            errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_EXISTS" ), target.string() );
             return false;
         }
 
         vector<TerrainFile> files;
         if ( copyDirectory( source, target, true, false ) != FileError::NONE )
         {
-            errorOut = Util::StringFormat( "Couldn't copy [ {} ] to [ {} ]", source.string(), target.string() );
+            errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_COPY" ), source.string(), target.string() );
         }
         else
         {

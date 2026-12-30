@@ -5,7 +5,9 @@
 #include "Editor/Headers/NodeCreator.h"
 #include "Editor/Headers/TerrainEditor.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 
@@ -13,23 +15,32 @@ namespace Divide
 {
     namespace
     {
-        constexpr const char* DIALOG_NAME      = "Add Terrain";
-        constexpr const char* SAVE_AS_NAME     = "Save As New Terrain";
-        constexpr const char* NEW_FOLDER_LABEL = "New terrain";
         constexpr const char* DEFAULT_MATERIAL = "std_grass";
         constexpr F32         MIN_TILE_SIZE    = 0.1f; // Metres
 
-        constexpr FileDialogFilter HEIGHTMAP_FILTER{ "Heightmaps", "png;raw;r16" };
-        constexpr FileDialogFilter BLEND_MAP_FILTER{ "Images", "png;tga;jpg" };
+        [[nodiscard]] Str<256> DialogName()
+        {
+            return ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_TERRAIN_ADD_TITLE" ), "Add Terrain" );
+        }
+
+        [[nodiscard]] Str<256> SaveAsName()
+        {
+            return ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_TERRAIN_SAVE_AS_TITLE" ), "Save As New Terrain" );
+        }
+
+        [[nodiscard]] string SizeLabel( const U32 side )
+        {
+            return Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_SIZE_OPTION" ), side );
+        }
 
         void DrawSize( U16& side )
         {
-            DrawFieldLabel( "Size" );
-            if ( Util::BeginCombo( "##Size", Util::StringFormat( "{0} x {0} m", side ).c_str() ) )
+            DrawFieldLabel( LOCALE_TEXT( "EDITOR_TERRAIN_SIZE" ) );
+            if ( Util::BeginCombo( "##Size", SizeLabel( side ).c_str() ) )
             {
                 for ( U32 option = Config::Terrain::MIN_SIDE; option <= Config::Physics::MAX_TERRAIN_HEIGHTFIELD_SIDE; option *= 2u )
                 {
-                    if ( ImGui::Selectable( Util::StringFormat( "{0} x {0} m", option ).c_str(), option == side ) )
+                    if ( ImGui::Selectable( SizeLabel( option ).c_str(), option == side ) )
                     {
                         side = to_U16( option );
                     }
@@ -38,7 +49,7 @@ namespace Divide
             }
             if ( ImGui::IsItemHovered() )
             {
-                ImGui::SetTooltip( "One height sample per metre. Heightmaps of another size are resized to fit" );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_TERRAIN_SIZE_TIP" ) );
             }
         }
     }
@@ -65,7 +76,7 @@ namespace Divide
 
     void TerrainWidget::FolderName::draw()
     {
-        DrawFieldLabel( "Name" );
+        DrawFieldLabel( LOCALE_TEXT( "EDITOR_COMMON_NAME" ) );
         if ( DrawTextField( "##Name", "", _text ) )
         {
             _problem = TerrainNameProblem( _text );
@@ -96,7 +107,7 @@ namespace Divide
     {
         if ( std::exchange( _dialogRequested, false ) )
         {
-            ImGui::OpenPopup( DIALOG_NAME );
+            ImGui::OpenPopup( DialogName().c_str() );
         }
 
         const bool      isNew    = _selectedFolder == 0u;
@@ -105,7 +116,7 @@ namespace Divide
         const ImGuiCond sizeCond = isNew && wasTall ? ImGuiCond_Appearing : ImGuiCond_Always;
         ImGui::SetNextWindowPos( ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2( 0.5f, 0.5f ) );
         ImGui::SetNextWindowSize( ImVec2( fontSize * 40.f, isNew ? fontSize * 42.f : 0.f ), sizeCond );
-        if ( !ImGui::BeginPopupModal( DIALOG_NAME ) )
+        if ( !ImGui::BeginPopupModal( DialogName().c_str() ) )
         {
             return;
         }
@@ -118,12 +129,13 @@ namespace Divide
         ImGui::BeginDisabled( isWriting );
         if ( ImGui::BeginChild( "Settings", ImVec2( 0.f, isNew ? -footerHeight : 0.f ), isNew ? ImGuiChildFlags_None : ImGuiChildFlags_AutoResizeY ) )
         {
-            DrawFieldLabel( "Files" );
-            if ( Util::BeginCombo( "##Files", isNew ? NEW_FOLDER_LABEL : _folders[_selectedFolder - 1u].c_str() ) )
+            const Str<256> newFolderLabel = ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_TERRAIN_FILES_NEW" ), "New" );
+            DrawFieldLabel( LOCALE_TEXT( "EDITOR_TERRAIN_FILES" ) );
+            if ( Util::BeginCombo( "##Files", isNew ? LOCALE_TEXT( "EDITOR_TERRAIN_FILES_NEW" ) : _folders[_selectedFolder - 1u].c_str() ) )
             {
                 for ( size_t i = 0u; i <= _folders.size(); ++i )
                 {
-                    if ( ImGui::Selectable( i == 0u ? NEW_FOLDER_LABEL : _folders[i - 1u].c_str(), i == _selectedFolder ) )
+                    if ( ImGui::Selectable( i == 0u ? newFolderLabel.c_str() : _folders[i - 1u].c_str(), i == _selectedFolder ) )
                     {
                         _selectedFolder = i;
                     }
@@ -139,8 +151,7 @@ namespace Divide
             }
             else
             {
-                ImGui::TextWrapped( "Adds the terrain as it is. Every scene that uses it shares its files, so a change to it shows up in all of them. "
-                                    "For a terrain of its own, add it and choose \"Save as new terrain...\" in the property panel." );
+                ImGui::TextWrapped( "%s", LOCALE_TEXT( "EDITOR_TERRAIN_FILES_EXISTING_HINT" ) );
             }
         }
         ImGui::EndChild();
@@ -149,15 +160,15 @@ namespace Divide
         {
             problem = _terrainEditor.blockedReason();
         }
-        const bool cancelled = Util::CancelButton( "Cancel", ImVec2( fontSize * 8.f, 0.f ) ) || ( !isWriting && !_new._images.isDialogOpen() && ImGui::Shortcut( ImGuiKey_Escape ) );
+        const bool cancelled = Util::CancelButton( LOCALE_TEXT( "EDITOR_COMMON_CANCEL" ), ImVec2( fontSize * 8.f, 0.f ) ) || ( !isWriting && !_new._images.isDialogOpen() && ImGui::Shortcut( ImGuiKey_Escape ) );
         ImGui::SameLine();
         ImGui::BeginDisabled( problem != nullptr );
-        const bool confirmed = Util::ConfirmButton( "Add", ImVec2( fontSize * 8.f, 0.f ) );
+        const bool confirmed = Util::ConfirmButton( LOCALE_TEXT( "EDITOR_ADD_NODE_MENU" ), ImVec2( fontSize * 8.f, 0.f ) );
         ImGui::EndDisabled();
         ImGui::EndDisabled();
         if ( isWriting )
         {
-            ImGui::TextUnformatted( "Creating the terrain..." );
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_TERRAIN_CREATING_NOW" ) );
         }
         else
         {
@@ -185,7 +196,7 @@ namespace Divide
 
     void TerrainWidget::drawProperties( const string& folder, const I64 nodeGUID )
     {
-        if ( !ImGui::CollapsingHeader( ICON_FK_TREE " Heights and Ground", ImGuiTreeNodeFlags_DefaultOpen ) )
+        if ( !ImGui::CollapsingHeader( ImGui::LocalisedIconLabel( ICON_FK_TREE, LOCALE_TEXT( "EDITOR_TERRAIN_PANEL" ), "Heights and Ground" ).c_str(), ImGuiTreeNodeFlags_DefaultOpen ) )
         {
             return;
         }
@@ -208,7 +219,7 @@ namespace Divide
         }
         if ( !_editable )
         {
-            ImGui::TextWrapped( "Only square terrains can be changed here, and only if the files in Assets/Terrain/%s can be read.", folder.c_str() );
+            ImGui::TextWrapped( LOCALE_TEXT( "EDITOR_TERRAIN_NOT_EDITABLE" ), folder.c_str() );
             return;
         }
 
@@ -221,18 +232,18 @@ namespace Divide
         const bool  changed = _edited._settings != _saved;
         const char* problem = TerrainSettingsProblem( _edited._settings );
         ImGui::BeginDisabled( !changed );
-        const bool reverted = Util::CancelButton( "Revert" );
+        const bool reverted = Util::CancelButton( LOCALE_TEXT( "EDITOR_TERRAIN_REVERT" ) );
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled( !changed || problem != nullptr );
-        const bool applied = Util::ConfirmButton( "Apply" );
+        const bool applied = Util::ConfirmButton( LOCALE_TEXT( "EDITOR_COMMON_APPLY" ) );
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled( problem != nullptr );
-        if ( ImGui::Button( "Save as new terrain..." ) )
+        if ( ImGui::Button( LOCALE_TEXT( "EDITOR_TERRAIN_SAVE_AS" ) ) )
         {
             _copyName.reset( folder );
-            ImGui::OpenPopup( SAVE_AS_NAME );
+            ImGui::OpenPopup( SaveAsName().c_str() );
         }
         ImGui::EndDisabled();
         ImGui::EndDisabled();
@@ -246,7 +257,7 @@ namespace Divide
         {
             DrawProblem( reason );
         }
-        ImGui::TextWrapped( "Apply changes the files in Assets/Terrain/%s at once, for every scene that uses them. It resets changes made in the Material window.", folder.c_str() );
+        ImGui::TextWrapped( LOCALE_TEXT( "EDITOR_TERRAIN_APPLY_HINT" ), folder.c_str() );
         ImGui::PopID();
 
         if ( applied )
@@ -265,7 +276,7 @@ namespace Divide
         const F32 fontSize = ImGui::GetFontSize();
         ImGui::SetNextWindowPos( ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2( 0.5f, 0.5f ) );
         ImGui::SetNextWindowSize( ImVec2( fontSize * 35.f, 0.f ) );
-        if ( !ImGui::BeginPopupModal( SAVE_AS_NAME ) )
+        if ( !ImGui::BeginPopupModal( SaveAsName().c_str() ) )
         {
             return;
         }
@@ -275,14 +286,14 @@ namespace Divide
             ImGui::SetKeyboardFocusHere();
         }
         _copyName.draw();
-        ImGui::TextWrapped( "Copies Assets/Terrain/%s with the settings in the property panel. Only this node uses the copy.", folder.c_str() );
+        ImGui::TextWrapped( LOCALE_TEXT( "EDITOR_TERRAIN_SAVE_AS_HINT" ), folder.c_str() );
 
         const char* problem   = _copyName._problem != nullptr ? _copyName._problem : _terrainEditor.blockedReason();
-        const bool  cancelled = Util::CancelButton( "Cancel", ImVec2( fontSize * 8.f, 0.f ) ) || ImGui::IsKeyPressed( ImGuiKey_Escape );
+        const bool  cancelled = Util::CancelButton( LOCALE_TEXT( "EDITOR_COMMON_CANCEL" ), ImVec2( fontSize * 8.f, 0.f ) ) || ImGui::IsKeyPressed( ImGuiKey_Escape );
         ImGui::SameLine();
         ImGui::BeginDisabled( problem != nullptr );
         const bool pressedEnter = ImGui::IsKeyPressed( ImGuiKey_Enter ) || ImGui::IsKeyPressed( ImGuiKey_KeypadEnter );
-        const bool confirmed    = ( Util::ConfirmButton( "Save", ImVec2( fontSize * 8.f, 0.f ) ) || pressedEnter ) && problem == nullptr && !cancelled;
+        const bool confirmed    = ( Util::ConfirmButton( LOCALE_TEXT( "EDITOR_COMMON_SAVE" ), ImVec2( fontSize * 8.f, 0.f ) ) || pressedEnter ) && problem == nullptr && !cancelled;
         ImGui::EndDisabled();
         DrawProblem( problem );
 
@@ -301,26 +312,30 @@ namespace Divide
     {
         TerrainSettings& settings = form._settings;
 
-        ImGui::SeparatorText( "Heights" );
+        ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_TERRAIN_HEIGHTS" ) );
         I32 source = to_base( settings._heightSource );
         if ( hasHeights )
         {
-            ImGui::RadioButton( "Keep", &source, to_base( TerrainHeightSource::CURRENT ) );
+            ImGui::RadioButton( LOCALE_TEXT( "EDITOR_TERRAIN_HEIGHTS_KEEP" ), &source, to_base( TerrainHeightSource::CURRENT ) );
             ImGui::SameLine();
         }
-        ImGui::RadioButton( "Flat", &source, to_base( TerrainHeightSource::FLAT ) );
+        ImGui::RadioButton( LOCALE_TEXT( "EDITOR_TERRAIN_HEIGHTS_FLAT" ), &source, to_base( TerrainHeightSource::FLAT ) );
         ImGui::SameLine();
-        ImGui::RadioButton( "From a heightmap", &source, to_base( TerrainHeightSource::FILE ) );
+        ImGui::RadioButton( LOCALE_TEXT( "EDITOR_TERRAIN_HEIGHTS_FROM_FILE" ), &source, to_base( TerrainHeightSource::FILE ) );
         settings._heightSource = static_cast<TerrainHeightSource>( source );
         if ( settings._heightSource == TerrainHeightSource::FILE )
         {
-            DrawFieldLabel( "Heightmap" );
-            form._images.draw( "PNG, best with 16 bits, or 16-bit RAW", HEIGHTMAP_FILTER, "Choose a heightmap", Paths::g_heightmapLocation, settings._heightFile );
+            DrawFieldLabel( LOCALE_TEXT( "EDITOR_TERRAIN_HEIGHTMAP" ) );
+            form._images.draw( LOCALE_TEXT( "EDITOR_TERRAIN_HEIGHTMAP_HINT" ),
+                               { LOCALE_TEXT( "EDITOR_TERRAIN_FILTER_HEIGHTMAPS" ), "png;raw;r16" },
+                               LOCALE_TEXT( "EDITOR_TERRAIN_PICK_HEIGHTMAP" ),
+                               Paths::g_heightmapLocation,
+                               settings._heightFile );
         }
         DrawSize( settings._side );
-        DrawFieldLabel( "Lowest altitude (m)" );
+        DrawFieldLabel( LOCALE_TEXT( "EDITOR_TERRAIN_LOWEST" ) );
         Util::InputFloat( "##Lowest", &settings._altitudeRange.x, 0.f, 0.f, "%.2f" );
-        DrawFieldLabel( "Highest altitude (m)" );
+        DrawFieldLabel( LOCALE_TEXT( "EDITOR_TERRAIN_HIGHEST" ) );
         Util::InputFloat( "##Highest", &settings._altitudeRange.y, 0.f, 0.f, "%.2f" );
 
         size_t removed = settings._blendMaps.size();
@@ -328,12 +343,16 @@ namespace Divide
         {
             TerrainBlendMap& blendMap = settings._blendMaps[i];
             ImGui::PushID( to_I32( i ) );
-            ImGui::SeparatorText( Util::StringFormat( "Blend map {}", i + 1u ).c_str() );
-            const char* hint = blendMap._file.empty() ? "No image: the red channel everywhere" : blendMap._file.c_str();
-            DrawFieldLabel( "Image" );
-            form._images.draw( hint, BLEND_MAP_FILTER, "Choose a blend map", Paths::g_heightmapLocation, blendMap._source );
+            ImGui::SeparatorText( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_BLEND_MAP_N" ), i + 1u ).c_str() );
+            const char* hint = blendMap._file.empty() ? LOCALE_TEXT( "EDITOR_TERRAIN_NO_BLEND_IMAGE" ) : blendMap._file.c_str();
+            DrawFieldLabel( LOCALE_TEXT( "EDITOR_TERRAIN_IMAGE" ) );
+            form._images.draw( hint,
+                               { LOCALE_TEXT( "EDITOR_TERRAIN_FILTER_IMAGES" ), "png;tga;jpg" },
+                               LOCALE_TEXT( "EDITOR_TERRAIN_PICK_BLEND_MAP" ),
+                               Paths::g_heightmapLocation,
+                               blendMap._source );
             drawLayers( blendMap );
-            if ( settings._blendMaps.size() > 1u && ImGui::Button( ICON_FK_TRASH " Remove blend map" ) )
+            if ( settings._blendMaps.size() > 1u && ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_TRASH, LOCALE_TEXT( "EDITOR_TERRAIN_REMOVE_BLEND_MAP" ) ).c_str() ) )
             {
                 removed = i;
             }
@@ -347,7 +366,7 @@ namespace Divide
 
         ImGui::Spacing();
         ImGui::BeginDisabled( settings._blendMaps.size() >= Config::Terrain::MAX_BLEND_MAPS );
-        if ( ImGui::Button( ICON_FK_PLUS " Add blend map" ) )
+        if ( ImGui::Button( ImGui::LocalisedIconLabel( ICON_FK_PLUS, LOCALE_TEXT( "EDITOR_TERRAIN_ADD_BLEND_MAP" ) ).c_str() ) )
         {
             settings._blendMaps.emplace_back();
         }
@@ -356,31 +375,37 @@ namespace Divide
 
     void TerrainWidget::drawLayers( TerrainBlendMap& blendMap ) const
     {
-        constexpr std::array<const char*, 4> channelLabels = { "Red", "Green", "Blue", "Alpha" };
+        constexpr std::array<U64, 4> CHANNEL_KEYS
+        {
+            _ID( "EDITOR_TERRAIN_CHANNEL_RED" ),
+            _ID( "EDITOR_TERRAIN_CHANNEL_GREEN" ),
+            _ID( "EDITOR_TERRAIN_CHANNEL_BLUE" ),
+            _ID( "EDITOR_TERRAIN_CHANNEL_ALPHA" )
+        };
 
         if ( !ImGui::BeginTable( "Layers", 3, ImGuiTableFlags_SizingStretchProp ) )
         {
             return;
         }
-        ImGui::TableSetupColumn( "Channel", ImGuiTableColumnFlags_WidthFixed );
-        ImGui::TableSetupColumn( "Ground material", ImGuiTableColumnFlags_WidthStretch, 2.f );
-        ImGui::TableSetupColumn( "Tile size (m)", ImGuiTableColumnFlags_WidthStretch, 1.f );
+        ImGui::TableSetupColumn( LOCALE_TEXT( "EDITOR_TERRAIN_CHANNEL" ), ImGuiTableColumnFlags_WidthFixed );
+        ImGui::TableSetupColumn( LOCALE_TEXT( "EDITOR_TERRAIN_GROUND_MATERIAL" ), ImGuiTableColumnFlags_WidthStretch, 2.f );
+        ImGui::TableSetupColumn( LOCALE_TEXT( "EDITOR_TERRAIN_TILE_SIZE" ), ImGuiTableColumnFlags_WidthStretch, 1.f );
         ImGui::TableHeadersRow();
 
-        for ( size_t channel = 0u; channel < channelLabels.size(); ++channel )
+        for ( size_t channel = 0u; channel < CHANNEL_KEYS.size(); ++channel )
         {
             TerrainGroundLayer& layer = blendMap._layers[channel];
             ImGui::PushID( to_I32( channel ) );
 
             ImGui::TableNextColumn();
             ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted( channelLabels[channel] );
+            ImGui::TextUnformatted( Locale::Get( CHANNEL_KEYS[channel], false ) );
 
             ImGui::TableNextColumn();
             ImGui::SetNextItemWidth( -FLT_MIN );
-            if ( Util::BeginCombo( "##material", layer._material.empty() ? "None" : layer._material.c_str() ) )
+            if ( Util::BeginCombo( "##material", layer._material.empty() ? LOCALE_TEXT( "EDITOR_COMMON_NONE" ) : layer._material.c_str() ) )
             {
-                if ( ImGui::Selectable( "None", layer._material.empty() ) )
+                if ( ImGui::Selectable( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_COMMON_NONE" ), "None" ).c_str(), layer._material.empty() ) )
                 {
                     layer._material.clear();
                 }

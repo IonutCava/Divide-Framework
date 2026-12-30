@@ -6,6 +6,7 @@
 #include "Editor/Headers/Utils.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Headers/DisplayWindow.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 
@@ -51,12 +52,13 @@ namespace Divide
     {
         const F32         clearWidth  = ImGui::GetFrameHeight();
         const ImGuiStyle& style       = ImGui::GetStyle();
-        const F32         browseWidth = ImGui::CalcTextSize( "Browse..." ).x + style.FramePadding.x * 2.f;
+        const char*       browseLabel = LOCALE_TEXT( "EDITOR_COMMON_BROWSE" );
+        const F32         browseWidth = ImGui::CalcTextSize( browseLabel ).x + style.FramePadding.x * 2.f;
         ImGui::SetNextItemWidth( -( browseWidth + clearWidth + style.ItemSpacing.x * 2.f ) );
         DrawTextField( "##path", hint, path );
         ImGui::SameLine();
         ImGui::BeginDisabled( isDialogOpen() );
-        const bool    browse = ImGui::Button( "Browse..." );
+        const bool    browse = ImGui::Button( browseLabel );
         const ImGuiID id     = ImGui::GetItemID();
         ImGui::EndDisabled();
         ImGui::SameLine();
@@ -66,7 +68,7 @@ namespace Divide
             path.clear();
         }
         ImGui::EndDisabled();
-        ImGui::SetItemTooltip( "Clear" );
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_COMMON_CLEAR" ) );
 
         if ( browse )
         {
@@ -93,7 +95,7 @@ namespace Divide
         _dialogFailed = _dialog.takeFailure() || _dialogFailed;
         if ( _dialogFailed )
         {
-            DrawProblem( "The system's file dialog can't open. Type the path instead" );
+            DrawProblem( LOCALE_TEXT( "EDITOR_COMMON_FILE_DIALOG_FAILED" ) );
         }
     }
 }

@@ -82,6 +82,7 @@ namespace Divide
     TEST_CASE( "A new terrain folder loads and reads back as it was asked for", "[terrain][serialization]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const TemporaryFolder folder;
 
         TerrainSettings settings = PlainSettings();

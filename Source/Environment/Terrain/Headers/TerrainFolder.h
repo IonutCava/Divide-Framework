@@ -53,7 +53,7 @@ namespace Divide
     };
 
     /// Shown to the user. nullptr if a terrain can be made from the settings
-    [[nodiscard]] const char* TerrainSettingsProblem( const TerrainSettings& settings ) noexcept;
+    [[nodiscard]] const char* TerrainSettingsProblem( const TerrainSettings& settings );
     /// Shown to the user. nullptr if a new terrain folder can have this name
     [[nodiscard]] const char* TerrainNameProblem( std::string_view name );
     /// Turns any text into a folder name that works on every system, short enough to add a number. It may be taken
