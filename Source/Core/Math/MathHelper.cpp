@@ -289,10 +289,30 @@ F32 SRGBToLinear( const F32 value ) noexcept
     return value <= 0.04045f ? value / 12.92f : std::pow( ( value + 0.055f ) / 1.055f, 2.4f );
 }
 
+FColour3 SRGBToLinear( const FColour3& colour ) noexcept
+{
+    return FColour3{ SRGBToLinear( colour.r ), SRGBToLinear( colour.g ), SRGBToLinear( colour.b ) };
+}
+
+FColour4 SRGBToLinear( const FColour4& colour ) noexcept
+{
+    return FColour4{ SRGBToLinear( colour.rgb ), colour.a };
+}
+
 F32 LinearToSRGB( const F32 value ) noexcept
 {
     // sRGB encoding, IEC 61966-2-1
     return value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow( value, 1.f / 2.4f ) - 0.055f;
+}
+
+FColour3 LinearToSRGB( const FColour3& colour ) noexcept
+{
+    return FColour3{ LinearToSRGB( colour.r ), LinearToSRGB( colour.g ), LinearToSRGB( colour.b ) };
+}
+
+FColour4 LinearToSRGB( const FColour4& colour ) noexcept
+{
+    return FColour4{ LinearToSRGB( colour.rgb ), colour.a };
 }
 
 void ToByteColour(const FColour4& floatColour, UColour4& colourOut) noexcept

@@ -94,12 +94,10 @@ void GUISplash::render( GFXDevice& context,
 {
     _elapsedAppTimeUS = elapsedAppTimeUS;
 
-    FColour4 clearColour{ backgroundColour.x, backgroundColour.y, backgroundColour.z, 1.f };
+    FColour4 clearColour{ backgroundColour.rgb, 1.f };
     if ( GFXDevice::GetDeviceInformation()._screenSRGB )
     {
-        clearColour.x = Util::SRGBToLinear( clearColour.x );
-        clearColour.y = Util::SRGBToLinear( clearColour.y );
-        clearColour.z = Util::SRGBToLinear( clearColour.z );
+        clearColour = Util::SRGBToLinear( clearColour );
     }
 
     Handle<GFX::CommandBuffer> handle = GFX::AllocateCommandBuffer("Splash Screen", 16u);

@@ -279,4 +279,23 @@ TEST_CASE( "sRGB colour channels convert to linear light and back", "[math_vecto
     }
 }
 
+TEST_CASE( "Whole colours convert between sRGB and linear light like their channels", "[math_vectors_test]" )
+{
+    const FColour4 colour{ 0.02f, 0.5f, 0.9f, 0.3f };
+
+    const FColour4 linear = Util::SRGBToLinear( colour );
+    CHECK( linear.r == Catch::Approx( Util::SRGBToLinear( colour.r ) ) );
+    CHECK( linear.g == Catch::Approx( Util::SRGBToLinear( colour.g ) ) );
+    CHECK( linear.b == Catch::Approx( Util::SRGBToLinear( colour.b ) ) );
+    CHECK( linear.a == colour.a );
+    CHECK( Util::SRGBToLinear( colour.rgb ).compare( linear.rgb, 1e-6f ) );
+
+    const FColour4 encoded = Util::LinearToSRGB( colour );
+    CHECK( encoded.r == Catch::Approx( Util::LinearToSRGB( colour.r ) ) );
+    CHECK( encoded.g == Catch::Approx( Util::LinearToSRGB( colour.g ) ) );
+    CHECK( encoded.b == Catch::Approx( Util::LinearToSRGB( colour.b ) ) );
+    CHECK( encoded.a == colour.a );
+    CHECK( Util::LinearToSRGB( colour.rgb ).compare( encoded.rgb, 1e-6f ) );
+}
+
 } //namespace Divide
