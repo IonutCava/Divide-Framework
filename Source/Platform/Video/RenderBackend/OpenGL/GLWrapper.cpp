@@ -533,14 +533,12 @@ namespace Divide
         // Line smoothing should almost always be used
         gl46core::glEnable( gl46core::GL_LINE_SMOOTH );
 
-        // GL_FALSE causes a conflict here. Thanks glbinding ...
-        //gl46core::glClampColor( gl46core::GL_CLAMP_READ_COLOR, gl46core::GL_FALSE );
+        // GL_FALSE conflicts with glbinding's enum type; GL_NONE has the same value
         gl46core::glClampColor( gl46core::GL_CLAMP_READ_COLOR, gl46core::GL_NONE );
 
         // Match Vulkan's depth range
         gl46core::glClipControl( gl46core::GL_LOWER_LEFT, gl46core::GL_ZERO_TO_ONE );
 
-        // Cap max anisotropic level to what the hardware supports
         CLAMP( config.rendering.maxAnisotropicFilteringLevel,
                U8_ZERO,
                to_U8( GLUtil::getGLValue( gl46core::GL_MAX_TEXTURE_MAX_ANISOTROPY ) ) );
@@ -661,7 +659,6 @@ namespace Divide
         deviceInformation._maxVertOutputComponents = GLUtil::getGLValue( gl46core::GL_MAX_VERTEX_OUTPUT_COMPONENTS );
         Console::printfn( LOCALE_STR( "MAX_VERTEX_OUTPUT_COMPONENTS" ), deviceInformation._maxVertOutputComponents );
 
-        // Query shading language version support
         Console::printfn( LOCALE_STR( "GL_GLSL_SUPPORT" ),
                           reinterpret_cast<const char*>( gl46core::glGetString( gl46core::GL_SHADING_LANGUAGE_VERSION ) ) );
         // In order: Maximum number of uniform buffer binding points,
