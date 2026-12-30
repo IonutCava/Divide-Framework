@@ -43,6 +43,7 @@ DEFINE_3D_OBJECT_TYPE(Box3D, SceneNodeType::TYPE_BOX_3D)
    explicit Box3D( const ResourceDescriptor<Box3D>& descriptor );
 
    bool load( PlatformContext& context ) override;
+   [[nodiscard]] CollisionGeometry collisionGeometry() const override;
 
    void setHalfExtent(const float3& halfExtent);
 

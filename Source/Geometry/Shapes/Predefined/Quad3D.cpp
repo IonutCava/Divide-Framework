@@ -6,6 +6,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Geometry/Material/Headers/Material.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 namespace Divide
 {
@@ -128,6 +129,17 @@ namespace Divide
             }
         };
         _editorComponent->registerField( MOV( sizeField ) );
+    }
+
+    BoundingBox Quad3D::ColliderBounds( BoundingBox localBounds ) noexcept
+    {
+        localBounds._max.z = std::max( localBounds._min.z, localBounds._max.z - BOUNDS_DEPTH_MARGIN );
+        return localBounds;
+    }
+
+    CollisionGeometry Quad3D::collisionGeometry() const
+    {
+        return { ._bounds = ColliderBounds( getBounds() ), ._shape = CollisionShape::BOX };
     }
 
     float3 Quad3D::getCorner( const CornerLocation corner )
