@@ -1237,7 +1237,32 @@ namespace Divide
             }
 
             [[nodiscard]] U8 dirtyFlushMask() const noexcept override { return to_base( DirtyFlushType::REBUILD_WATER_BODIES ); }
-            [[nodiscard]] bool extractWaterBodyData( const SceneGraphNode*, WaterBodyData& ) const override { return true; }
+            [[nodiscard]] bool extractWaterBodyData( const SceneGraphNode*, WaterBodyData& dataOut ) const override
+            {
+                dataOut = _data;
+                return true;
+            }
+
+            WaterBodyData _data{};
+        };
+
+        class TestVegetation final : public SceneNode
+        {
+          public:
+            explicit TestVegetation( const ResourceDescriptorBase& descriptor )
+                : SceneNode( descriptor, SceneNodeType::TYPE_VEGETATION, to_base( ComponentType::TRANSFORM ) )
+            {
+                setState( ResourceState::RES_LOADED );
+            }
+
+            void flushSceneData( SceneGraphNode*, SceneState& sceneState ) override
+            {
+                ++_flushes;
+                _water = sceneState.waterBodies();
+            }
+
+            std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _water{};
+            U32 _flushes = 0u;
         };
     }
 
@@ -1306,6 +1331,67 @@ namespace Divide
             graph.unload();
             CHECK( scene._destroyed == vector<string>{ "Unit", "Weapon", "Bystander" } );
             CHECK( scene._destroyedWithoutComponents.empty() );
+        } );
+    }
+
+    TEST_CASE( "Vegetation is updated once when moved water has come to rest", "[scene_graph][vegetation][water]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "MovedWaterTest" } };
+            TestWater water{ ResourceDescriptor<TransformNode>{ "Water" } };
+            TestVegetation vegetation{ ResourceDescriptor<TransformNode>{ "Vegetation" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            const auto addNode = [&graph]( SceneNode& node, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = { ._handle  = { ._generation = 0u, ._index = 0u },
+                                              ._nodePtr = &node,
+                                              ._type    = node.type(),
+                                              ._deleter = [](){} };
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                return graph.getRoot()->addChildNode( descriptor );
+            };
+            const auto tick = [&scene]( const U32 count )
+            {
+                for ( U32 i = 0u; i < count; ++i )
+                {
+                    SceneAccess::FlushDirtyData( scene );
+                }
+            };
+
+            water._data._extents = { 1.f, 1.f, 1.f, 0.f };
+            SceneGraphNode* waterNode = addNode( water, "Water" );
+            DIVIDE_UNUSED( addNode( vegetation, "Vegetation" ) );
+            tick( TICKS_PER_SECOND );
+            CHECK( vegetation._flushes == 1u );
+
+            for ( U32 i = 0u; i < TICKS_PER_SECOND; ++i )
+            {
+                water._data._positionW.x += 1.f;
+                scene.markWaterBodiesDirty();
+                tick( 2u );
+            }
+            CHECK( vegetation._flushes == 1u );
+
+            tick( TICKS_PER_SECOND );
+            CHECK( vegetation._flushes == 2u );
+            CHECK( std::ranges::count( vegetation._water, water._data ) == 1 );
+
+            REQUIRE( graph.removeNode( waterNode ) );
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            tick( TICKS_PER_SECOND );
+            CHECK( vegetation._flushes == 3u );
+            CHECK( std::ranges::count( vegetation._water, WaterBodyData{} ) == GLOBAL_WATER_BODIES_COUNT );
         } );
     }
 
