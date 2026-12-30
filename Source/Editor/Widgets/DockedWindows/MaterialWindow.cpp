@@ -310,16 +310,6 @@ namespace Divide
             return true;
         }
 
-        /// Stays on the line unless the next item needs more room
-        void SameLineIfRoom( const F32 width )
-        {
-            ImGui::SameLine();
-            if ( ImGui::GetContentRegionAvail().x < width )
-            {
-                ImGui::NewLine();
-            }
-        }
-
         void DrawLabel( const char* label, const char* tooltip, const bool changed )
         {
             ImGui::TableNextRow();
@@ -748,7 +738,7 @@ namespace Divide
         if ( changes > 0 )
         {
             const string text = Util::StringFormat( "{} changed since the last save", changes );
-            SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
+            Util::SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
             ImGui::TextColored( Util::ThemeColours::Current()._accent, "%s", text.c_str() );
         }
         if ( _locked )
@@ -781,7 +771,7 @@ namespace Divide
         }
         Tooltip( "Copy all settings and textures of this material. Kept until the scene closes." );
 
-        SameLineIfRoom( buttonWidth( PASTE ) );
+        Util::SameLineIfRoom( buttonWidth( PASTE ) );
         ImGui::BeginDisabled( _locked || _copied == nullptr );
         if ( ImGui::Button( PASTE ) )
         {
@@ -799,7 +789,7 @@ namespace Divide
         ImGui::EndDisabled();
         Tooltip( _copied == nullptr ? "Copy a material first" : "Give the copied settings and textures to this material" );
 
-        SameLineIfRoom( buttonWidth( APPLY ) );
+        Util::SameLineIfRoom( buttonWidth( APPLY ) );
         ImGui::BeginDisabled( _locked );
         if ( ImGui::Button( APPLY ) )
         {
@@ -817,7 +807,7 @@ namespace Divide
         ImGui::EndDisabled();
         Tooltip( "Give settings of this material to the objects that started with the same one" );
 
-        SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
+        Util::SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( UNIQUE ).x );
         ImGui::BeginDisabled( _locked || !_isSaved );
         bool unique = material.unique();
         if ( ImGui::Checkbox( UNIQUE, &unique ) )
@@ -861,7 +851,7 @@ namespace Divide
                                     : ImGui::BeginChild( "##previewAbove", ImVec2( 0.f, fontSize * 16.f ), ImGuiChildFlags_ResizeY, FLAGS );
         if ( visible )
         {
-            _preview.draw( *activeScene().sceneGraph(), material, *_saved );
+            _preview.draw( *materialOwner( _targetNode )->parentSGN(), material, *_saved );
         }
         ImGui::EndChild();
         if ( beside )

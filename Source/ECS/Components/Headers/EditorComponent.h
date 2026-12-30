@@ -163,6 +163,7 @@ namespace XML
         bool _readOnly = false;
         bool _serialise = true;
         bool _hexadecimal = false;
+        bool _hidden = false; ///< From the property panel only
 
         template<typename T>
         T* getPtr() const;
