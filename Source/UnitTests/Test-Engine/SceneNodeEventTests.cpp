@@ -14,6 +14,7 @@
 #include "Editor/Headers/NodeCreator.h"
 #include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Environment/Sky/Headers/Sky.h"
+#include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -31,6 +32,7 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
@@ -1731,6 +1733,158 @@ namespace Divide
 
                 graph.restoreSimulationNodes();
                 CHECK( std::ranges::count( listed(), mirror ) == 1 );
+            }
+        } );
+    }
+
+    TEST_CASE( "A material alone makes a node a mirror, for as long as it reflects", "[renderer][reflection][scene_graph]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Attorney::GFXDeviceTestAccess::InitializeShaderQueue( context.gfx() );
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Attorney::ProjectManagerTestAccess::SetProject( manager, std::make_unique<Project>( manager, ProjectID{ ._name = "MirrorTest" } ) );
+            SCOPE_EXIT
+            {
+                Attorney::ProjectManagerTestAccess::SetProject( manager, nullptr );
+            };
+            DestroyRecordingScene scene{ context, *manager.activeProject() };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( manager, scene );
+
+            const Handle<TransformNode> pane = CreateResource( ResourceDescriptor<TransformNode>{ "Pane" } );
+            const Handle<Material> glossy = CreateResource( ResourceDescriptor<Material>{ "PaneMaterial" } );
+            Get( glossy )->setPipelineLayout( PrimitiveTopology::TRIANGLES, AttributeMap{} );
+            Get( pane )->setMaterialTemplate( glossy );
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Pane";
+            descriptor._nodeHandle    = FromHandle( pane );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+            SceneGraphNode* node = graph.getRoot()->addChildNode( descriptor );
+
+            using Access = Attorney::RenderingCompPlanarTestAccess;
+            RenderingComponent& rendering = *node->get<RenderingComponent>();
+            Material::Properties& properties = Get( rendering.getMaterialInstance() )->properties();
+            properties.metallic( 1.f );
+            properties.roughness( 0.f );
+
+            const U32 others = RenderingComponent::GetPlanarTargetDemand()._reflectors;
+            const auto isMirror = [&graph, &scene, node, others]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                const bool counted = RenderingComponent::GetPlanarTargetDemand()._reflectors == others + 1u;
+                CHECK( counted == (std::ranges::count( listed, node ) == 1) );
+                return counted;
+            };
+
+            const RenderCallback draw = []( auto&&... ) { return true; };
+            CHECK_FALSE( isMirror() );
+            properties.reflectorType( ReflectorType::PLANAR );
+            REQUIRE( isMirror() );
+
+            const Handle<Texture> texture{ ._generation = 1u, ._index = 1u }; // Only compared
+            Access::SetPlanarTextures( rendering, texture, INVALID_HANDLE<Texture> );
+
+            SECTION( "Until the surface is fully rough" )
+            {
+                properties.roughness( 1.f );
+                CHECK_FALSE( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == INVALID_HANDLE<Texture> );
+                properties.roughness( 0.f );
+                CHECK( isMirror() );
+            }
+
+            SECTION( "Until it reflects a cube instead" )
+            {
+                properties.reflectorType( ReflectorType::CUBE );
+                CHECK_FALSE( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == INVALID_HANDLE<Texture> );
+            }
+
+            SECTION( "Behind the nodes with a callback, which have no fallback without a render target" )
+            {
+                descriptor._name       = "Water";
+                descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Water" } ) );
+                SceneGraphNode* water  = graph.getRoot()->addChildNode( descriptor );
+                water->get<RenderingComponent>()->setReflectionCallback( draw );
+
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ water, node } );
+
+                rendering.setReflectionCallback( draw );
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ water, node } );
+                water->get<RenderingComponent>()->setReflectionCallback( {} );
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ node } );
+            }
+
+            SECTION( "Behind them after the cull drops one, too" )
+            {
+                const auto addWater = [&]( const char* name )
+                {
+                    descriptor._name       = name;
+                    descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                    SceneGraphNode* water  = graph.getRoot()->addChildNode( descriptor );
+                    water->get<RenderingComponent>()->setReflectionCallback( draw );
+                    return water;
+                };
+                SceneGraphNode* inactive = addWater( "InactiveWater" );
+                SceneGraphNode* water    = addWater( "Water" );
+
+                NodeCullParams params{};
+                params._stagePass._stage = RenderStage::DISPLAY;
+                const auto visible = [&]()
+                {
+                    vector<SceneGraphNode*> listed;
+                    graph.getNodesDrawingViews( listed );
+                    VisibleNodeList<> culled;
+                    RenderPassCuller::FrustumCull( context, params, to_base( CullOptions::CULL_AGAINST_CLIPPING_PLANES ), listed, culled );
+                    vector<SceneGraphNode*> ret;
+                    for ( size_t i = 0u; i < culled.size(); ++i )
+                    {
+                        ret.push_back( culled.node( i )._node );
+                    }
+                    return ret;
+                };
+                CHECK( visible() == vector<SceneGraphNode*>{ inactive, water, node } );
+                inactive->clearFlag( SceneGraphNode::Flags::ACTIVE );
+                CHECK( visible() == vector<SceneGraphNode*>{ water, node } );
+            }
+
+            SECTION( "Until it loses its rendering component" )
+            {
+                node->RemoveComponents( to_base( ComponentType::RENDERING ) );
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed.empty() );
+                CHECK( RenderingComponent::GetPlanarTargetDemand()._reflectors == others );
+            }
+
+            SECTION( "Also after a callback of its own is cleared" )
+            {
+                rendering.setReflectionCallback( draw );
+                CHECK( isMirror() );
+                rendering.setReflectionCallback( {} );
+                CHECK( isMirror() );
+                CHECK( Access::ReflectionTexture( rendering ) == texture );
             }
         } );
     }

@@ -611,6 +611,7 @@ namespace Divide
                       } );
             _nodesByGUID.erase( guid );
             erase( _nodesDrawingViews, oldNode );
+            erase( _mirrorNodes, oldNode );
         }
         if ( !isRoot )
         {
@@ -1198,23 +1199,34 @@ namespace Divide
         return _nodesByType[to_base( type )];
     }
 
-    void SceneGraph::setNodeDrawsViews( SceneGraphNode* node, const bool drawsViews )
+    void SceneGraph::setNodeDrawsViews( SceneGraphNode* node, const NodeViews views )
     {
+        if ( node->isDetached() ) [[unlikely]]
+        {
+            return;
+        }
+        const auto setListed = [node]( vector<SceneGraphNode*>& nodes, const bool listed )
+        {
+            if ( !listed )
+            {
+                erase( nodes, node );
+            }
+            else if ( std::ranges::find( nodes, node ) == nodes.end() )
+            {
+                nodes.push_back( node );
+            }
+        };
+
         LockGuard<SharedMutex> w_lock( _nodesByTypeLock );
-        if ( !drawsViews )
-        {
-            erase( _nodesDrawingViews, node );
-        }
-        else if ( std::ranges::find( _nodesDrawingViews, node ) == _nodesDrawingViews.end() )
-        {
-            _nodesDrawingViews.push_back( node );
-        }
+        setListed( _nodesDrawingViews, views == NodeViews::CUSTOM );
+        setListed( _mirrorNodes, views == NodeViews::DEFAULT );
     }
 
     void SceneGraph::getNodesDrawingViews( vector<SceneGraphNode*>& nodesOut ) const
     {
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         nodesOut = _nodesDrawingViews;
+        nodesOut.insert( nodesOut.end(), _mirrorNodes.begin(), _mirrorNodes.end() );
         erase_if( nodesOut, []( const SceneGraphNode* node ) noexcept { return node->simulationRemoved(); } );
     }
 
