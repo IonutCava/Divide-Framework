@@ -1791,11 +1791,8 @@ namespace Divide
 
                 // terrain slope should be taken into account
                 const F32 dot = Dot( vert._normal, WORLD_Y_AXIS );
-                //const F32 lengthSq1 = vert._normal.lengthSquared(); = 1.0f (normalised)
-                //const F32 lengthSq2 = WORLD_Y_AXIS.lengthSquared(); = 1.0f (normalised)
-                //const F32 length = Sqrt(lengthSq1 * lengthSq2); = 1.0f
-                constexpr F32 length = 1.0f;
-                const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F(std::acos( std::clamp( dot / length, -1.f, 1.f ) ) ));
+                // Both vectors are normalised, so the dot product is the cosine of the angle
+                const Angle::DEGREES_F angle = Angle::to_DEGREES( Angle::RADIANS_F( std::acos( std::clamp( dot, -1.f, 1.f ) ) ) );
                 if ( angle > slopeLimit )
                 {
                     continue;

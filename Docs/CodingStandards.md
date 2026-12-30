@@ -121,6 +121,7 @@ Prefer supported C++23 facilities when they improve clarity, correctness or perf
 - Declare one variable per statement. Attach `*`, `&` and `&&` to the type. Make locals, pointers, referred-to data, member functions and captures const where practical. Preserve intended moves.
 - Omit top-level `const` on by-value parameters in separate declarations. Add it to unchanged inputs in definitions. Keep pointee and reference constness consistent in both.
 - Pass cheap values by value, expensive read-only inputs by `const T&`, required mutable objects by `T&` and optional borrows by pointer. Prefer returning results. Use `std::span<const T>` and `std::string_view` or engine equivalents for borrowed ranges and strings. Keep the backing storage alive.
+- Handle colours as whole `FColour3` or `FColour4` values through their `r`, `g`, `b`, `a` and `rgb` members, not `x`, `y`, `z` and `w`. Give colour conversion functions overloads for both types.
 - Initialise members in class where practical. Initialise scalars explicitly, use `nullptr` for null pointers and braces for aggregates and default construction. Justify deliberate uninitialised storage. Match literal types, use a leading zero for fractions and avoid implicit narrowing.
 - Follow the engine numeric and conversion rules in [AGENTS.md](../AGENTS.md#engineering-rules). Use named C++ casts when helpers do not apply. Prohibit C-style casts. Justify `reinterpret_cast` and `const_cast`. Prefer `std::bit_cast` for valid representation conversions.
 
