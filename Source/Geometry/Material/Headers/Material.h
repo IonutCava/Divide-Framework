@@ -442,6 +442,8 @@ class Material final : public CachedResource {
     [[nodiscard]] bool shaderPending(RenderStagePass renderStagePass) const;
     /// False until the pass first tries to draw the material
     [[nodiscard]] bool shaderRequested( RenderStagePass renderStagePass ) const;
+    /// True until update() has dealt with the latest change
+    [[nodiscard]] bool updatePending() const noexcept;
     [[nodiscard]] const ModuleDefines& shaderDefines(ShaderType type) const;
 
     // type == ShaderType::Count = add to all stages

@@ -162,7 +162,6 @@ AnimEvaluator::FrameIndex AnimEvaluator::frameIndexAt(const D64 elapsedTimeS, co
     return ret;
 }
 
-// ------------------------------------------------------------------------------------------------
 // Evaluates the animation tracks for a given time stamp.
 void AnimEvaluator::evaluate(const D64 dt, Bone& skeleton)
 {
