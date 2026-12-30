@@ -6,6 +6,41 @@
 #include <imgui_internal.h>
 
 namespace ImGui {
+    Divide::Str<256> LocalisedLabel( const char* localisedText, const std::string_view stableID )
+    {
+        Divide::Str<256> label;
+        if ( localisedText != nullptr )
+        {
+            label.append( localisedText );
+        }
+        label.append( "###" );
+        label.append( stableID.data(), stableID.size() );
+        return label;
+    }
+
+    Divide::Str<256> LocalisedIconLabel( const char* icon, const char* localisedText )
+    {
+        Divide::Str<256> label;
+        if ( icon != nullptr )
+        {
+            label.append( icon );
+            label.append( " " );
+        }
+        if ( localisedText != nullptr )
+        {
+            label.append( localisedText );
+        }
+        return label;
+    }
+
+    Divide::Str<256> LocalisedIconLabel( const char* icon, const char* localisedText, const std::string_view stableID )
+    {
+        Divide::Str<256> label = LocalisedIconLabel( icon, localisedText );
+        label.append( "###" );
+        label.append( stableID.data(), stableID.size() );
+        return label;
+    }
+
     bool ToggleButton(const char* str_id, bool* v)
     {
         bool ret = false;

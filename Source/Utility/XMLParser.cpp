@@ -69,7 +69,7 @@ namespace detail
                 backupReturnCode != FileError::FILE_NOT_FOUND &&
                 backupReturnCode != FileError::FILE_EMPTY)
             {
-                Console::errorfn("Failed to restore XML backup for '{}': {}", loadPath, Names::fileError[to_base(backupReturnCode)]);
+                Console::errorfn(LOCALE_STR( "ERROR_XML_FAILED_RESTORE_XML_BACKUP" ), loadPath, Names::fileError[to_base(backupReturnCode)]);
             }
         }
 
@@ -109,7 +109,7 @@ namespace detail
             const FileError backupReturnCode = copyFile(path, file, path, (file + ".bak"), true);
             if ( backupReturnCode != FileError::NONE )
             {
-                Console::errorfn( "Failed to back up XML file '{}': {}", savePath, Names::fileError[to_base( backupReturnCode )] );
+                Console::errorfn( LOCALE_STR( "ERROR_XML_FAILED_BACK_UP_XML_FILE" ), savePath, Names::fileError[to_base( backupReturnCode )] );
                 if ( _defaults )
                 {
                     return false;
