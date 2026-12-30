@@ -243,6 +243,7 @@ void ToString(const CommandBase& cmd, CommandType type, I32& crtIndent, string& 
 // Return true if merge is successful
 template<typename T = CommandBase> requires std::is_base_of_v<CommandBase, T>
 [[nodiscard]] bool TryMergeCommands( CommandType type, T* prevCommand, T* crtCommand );
+/// Only gathers the draws. CommandBuffer::batch sorts and joins them once per run of neighbouring draw commands.
 [[nodiscard]] bool Merge(DrawCommand* prevCommand, DrawCommand* crtCommand);
 [[nodiscard]] bool Merge(MemoryBarrierCommand* lhs, MemoryBarrierCommand* rhs);
 [[nodiscard]] bool Merge(SendPushConstantsCommand* lhs, SendPushConstantsCommand* rhs);

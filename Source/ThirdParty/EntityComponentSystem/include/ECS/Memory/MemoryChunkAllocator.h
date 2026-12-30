@@ -94,6 +94,7 @@ namespace ECS { namespace Memory {
 					{	
 						assert((*m_CurrentChunk) != nullptr);
 						m_CurrentObject = (*m_CurrentChunk)->objects.begin();
+						SkipFinishedChunks();
 					}
 					else
 					{
@@ -107,18 +108,7 @@ namespace ECS { namespace Memory {
 					// move to next object in current chunk
 					m_CurrentObject++;
 
-					// if we reached end of list, move to next chunk
-					if (m_CurrentObject == (*m_CurrentChunk)->objects.end())
-					{
-						m_CurrentChunk++;
-
-						if (m_CurrentChunk != m_End)
-						{
-							// set object iterator to begin of next chunk list
-							assert((*m_CurrentChunk) != nullptr);
-							m_CurrentObject = (*m_CurrentChunk)->objects.begin();
-						}
-					}
+					SkipFinishedChunks();
 
 					return *this;
 				}
@@ -133,7 +123,26 @@ namespace ECS { namespace Memory {
 				}
 				inline bool operator!=(iterator& other) noexcept 
 				{ 
-					return ((this->m_CurrentChunk != other.m_CurrentChunk) && (this->m_CurrentObject != other.m_CurrentObject));
+					return !(*this == other);
+				}
+
+			private:
+
+				// if we reached end of list, move to the next chunk that has objects
+				inline void SkipFinishedChunks() noexcept
+				{
+					while (m_CurrentObject == (*m_CurrentChunk)->objects.end())
+					{
+						m_CurrentChunk++;
+						if (m_CurrentChunk == m_End)
+						{
+							break;
+						}
+
+						// set object iterator to begin of next chunk list
+						assert((*m_CurrentChunk) != nullptr);
+						m_CurrentObject = (*m_CurrentChunk)->objects.begin();
+					}
 				}
 
 		}; // ComponentContainer::iterator
