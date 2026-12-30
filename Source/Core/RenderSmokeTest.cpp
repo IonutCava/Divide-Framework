@@ -724,7 +724,7 @@ namespace Divide::RenderSmokeTest
 
         if ( options._backend == Backend::NONE )
         {
-            const std::array<std::pair<bool, const char*>, 21> needsPictures
+            const std::array<std::pair<bool, const char*>, 22> needsPictures
             {{
                 { options._windowCapture,                             "--smokeWindowCapture" },
                 { options._renderDocCapture,                          "--smokeRenderDocCapture" },
@@ -738,6 +738,7 @@ namespace Divide::RenderSmokeTest
                 { options._fixedCaptureStep,                          "--smokeFixedCaptureStep" },
                 { options._resetSimulationAtPresent != 0u,            "--smokeResetSimulationAt" },
                 { options._msaaSamples != MSAA_SAMPLES_FROM_CONFIG,   "--smokeMSAASamples" },
+                { options._parallaxQuality != PARALLAX_QUALITY_FROM_CONFIG, "--smokeParallaxQuality" },
                 { options._midFrameAllocs != MidFrameAllocMode::OFF,  "--smokeMidFrameAllocs" },
                 { hasExpectedGPU,                                     "--smokeExpectedGPU" },
                 { hasMaterialView,                                    "--smokeMaterialView" },

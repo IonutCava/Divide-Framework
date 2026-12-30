@@ -720,7 +720,7 @@ namespace Divide
         for ( const std::string_view refused : { "--smokeWindowCapture", "--smokeRenderDocCapture", "--smokePipelineTrace", "--smokePerfMode",
                                                  "--smokeGpuScopeTimings", "--smokeSerialViewRecording", "--smokeDisableBindingCache",
                                                  "--smokeEditorPaused", "--smokeFreezeSimulation", "--smokeFixedCaptureStep",
-                                                 "--smokeResetSimulationAt=5", "--smokeMSAASamples=4", "--smokeMidFrameAllocs=report",
+                                                 "--smokeResetSimulationAt=5", "--smokeMSAASamples=4", "--smokeParallaxQuality=2", "--smokeMidFrameAllocs=report",
                                                  "--smokeExpectedGPU=00000000030000000000000000000000", "--smokeMaterialView=ALBEDO",
                                                  "--smokeCameraScript=orbit", "--smokeCaptureEvery=5", "--smokeCaptureRange=1-10",
                                                  "--smokeBestPractices=on", "--smokeSyncValidation=on", "--smokeSyncDebugOutput=off" } )
