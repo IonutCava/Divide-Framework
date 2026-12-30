@@ -22,6 +22,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
 
 namespace Divide
@@ -55,6 +56,26 @@ namespace
         return ret;
     }
 
+    /// Draws the checkbox that turns a scene override on, then disables what follows while it is off. Pair with ImGui::EndDisabled.
+    template<typename T>
+    void BeginSceneOverride( const char* label, std::optional<T>& field, const T fallback )
+    {
+        bool enabled = field.has_value();
+        if ( ImGui::Checkbox( label, &enabled ) )
+        {
+            if ( enabled )
+            {
+                field = fallback;
+            }
+            else
+            {
+                field.reset();
+            }
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled( !enabled );
+    }
+
     /// Sliders that also clamp typed values, so a control never stores a value outside its limits.
     bool ClampedSlider( const char* label, F32& valueInOut, const F32 min, const F32 max )
     {
@@ -76,6 +97,30 @@ namespace
                                    ImGuiSliderFlags_AlwaysClamp );  //flags
     }
 
+    bool DrawScreenSpaceShadowOverrides( const Configuration& config, SceneScreenSpaceShadowSettings& settings )
+    {
+        const SceneScreenSpaceShadowSettings previous = settings;
+        const auto& global = config.rendering.postFX.screenSpaceShadows;
+        ImGui::TextWrapped( "Unchecked fields inherit global settings. Use Save Scene to keep changes." );
+
+        BeginSceneOverride( "Strength", settings._strength, global.strength );
+        F32 strength = settings._strength.value_or( global.strength );
+        if ( ClampedSlider( "##sceneStrength", strength, 0.f, 1.f ) )
+        {
+            settings._strength = strength;
+        }
+        ImGui::EndDisabled();
+
+        BeginSceneOverride( "Reach (m)", settings._reach, global.reach );
+        F32 reach = settings._reach.value_or( global.reach );
+        if ( ClampedSlider( "##sceneReach", reach, 0.01f, 5.f ) )
+        {
+            settings._reach = reach;
+        }
+        ImGui::EndDisabled();
+        return settings != previous;
+    }
+
     bool DrawToneMapOverrides( const Configuration& config, SceneToneMapSettings& settings )
     {
         const SceneToneMapSettings previous = settings;
@@ -83,25 +128,7 @@ namespace
         const ToneMapParams inherited = ResolveToneMap( config, {} );
         ImGui::TextWrapped( "Unchecked fields inherit global settings. Use Save Scene to keep changes." );
 
-        const auto beginOverride = []( const char* label, auto& field, const auto fallback )
-        {
-            bool enabled = field.has_value();
-            if ( ImGui::Checkbox( label, &enabled ) )
-            {
-                if ( enabled )
-                {
-                    field = fallback;
-                }
-                else
-                {
-                    field.reset();
-                }
-            }
-            ImGui::SameLine();
-            ImGui::BeginDisabled( !enabled );
-        };
-
-        beginOverride( "Function", settings._function, inherited._function );
+        BeginSceneOverride( "Function", settings._function, inherited._function );
         I32 function = to_I32( settings._function.value_or( inherited._function ) );
         if ( Util::Combo( "##sceneFunction", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) ) )
         {
@@ -109,7 +136,7 @@ namespace
         }
         ImGui::EndDisabled();
 
-        beginOverride( "Manual factor", settings._manualExposureFactor, global.manualExposureFactor );
+        BeginSceneOverride( "Manual factor", settings._manualExposureFactor, global.manualExposureFactor );
         F32 manual = settings._manualExposureFactor.value_or( global.manualExposureFactor );
         constexpr F32 MIN_FACTOR = 0.01f;
         constexpr F32 MAX_FACTOR = 100.f;
@@ -126,7 +153,7 @@ namespace
         }
         ImGui::EndDisabled();
 
-        beginOverride( "Adaptive exposure", settings._adaptive, global.adaptive );
+        BeginSceneOverride( "Adaptive exposure", settings._adaptive, global.adaptive );
         bool adaptive = settings._adaptive.value_or( global.adaptive );
         if ( ImGui::Checkbox( "Enabled##sceneAdaptive", &adaptive ) )
         {
@@ -135,10 +162,10 @@ namespace
         ImGui::EndDisabled();
 
         ImGui::SeparatorText( "Colour grading overrides" );
-        const auto overrideValue = [&beginOverride]( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
+        const auto overrideValue = []( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
         {
             ImGui::PushID( label );
-            beginOverride( label, field, fallback );
+            BeginSceneOverride( label, field, fallback );
             F32 value = field.value_or( fallback );
             if ( ClampedSlider( "##value", value, min, max ) )
             {
@@ -147,10 +174,10 @@ namespace
             ImGui::EndDisabled();
             ImGui::PopID();
         };
-        const auto overrideColour = [&beginOverride]( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
+        const auto overrideColour = []( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
         {
             ImGui::PushID( label );
-            beginOverride( label, field, fallback );
+            BeginSceneOverride( label, field, fallback );
             float3 value = field.value_or( fallback );
             if ( ClampedSlider( "##value", value, min, max ) )
             {
@@ -413,6 +440,40 @@ namespace
                 ImGui::EndDisabled();
             }
             ImGui::Text("SSAO Sample Count: %d", ssaoOp.sampleCount());
+        }
+
+        if (ImGui::CollapsingHeader("SS Sun Shadows"))
+        {
+            ImGui::PushID("SunShadows");
+            checkBox(FilterType::FILTER_SS_SHADOWS);
+
+            Scene* scene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+            ImGui::SeparatorText("Scene overrides");
+            // The global sliders below share these labels
+            ImGui::PushID("Scene");
+            if (DrawScreenSpaceShadowOverrides(context().config(), scene->state()->renderState().screenSpaceShadowSettings()))
+            {
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+            }
+            ImGui::PopID();
+
+            ImGui::SeparatorText("Global settings");
+            auto& params = context().config().rendering.postFX.screenSpaceShadows;
+            constexpr U8 minSamples = ScreenSpaceShadows::MIN_SAMPLE_COUNT;
+            constexpr U8 maxSamples = ScreenSpaceShadows::MAX_SAMPLE_COUNT;
+            constexpr U8 minRays = ScreenSpaceShadows::MIN_RAY_COUNT;
+            constexpr U8 maxRays = ScreenSpaceShadows::MAX_RAY_COUNT;
+            bool dirty = Util::SliderScalar("Rays", ImGuiDataType_U8, &params.rayCount, &minRays, &maxRays);
+            dirty |= Util::SliderScalar("Samples per ray", ImGuiDataType_U8, &params.sampleCount, &minSamples, &maxSamples);
+            dirty |= Util::SliderFloat("Strength", &params.strength, 0.f, 1.f);
+            dirty |= Util::SliderFloat("Reach (m)", &params.reach, 0.01f, 5.f);
+            dirty |= Util::SliderFloat("Thickness (m)", &params.thickness, 0.005f, 1.f, "%.3f");
+            dirty |= Util::SliderFloat("Fade distance (m)", &params.fadeDistance, 1.f, 200.f);
+            if (dirty)
+            {
+                context().config().changed(true);
+            }
+            ImGui::PopID();
         }
 
         if (ImGui::CollapsingHeader("SS Reflections"))
