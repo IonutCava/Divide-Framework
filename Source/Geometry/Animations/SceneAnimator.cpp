@@ -284,7 +284,6 @@ bool SceneAnimator::init( PlatformContext& context, Bone_uptr&& skeleton)
     return init(context);
 }
 
-// ------------------------------------------------------------------------------------------------
 // Calculates the node transformations for the scene.
 void SceneAnimator::calculate(const U32 animationIndex, const D64 ticks)
 {
