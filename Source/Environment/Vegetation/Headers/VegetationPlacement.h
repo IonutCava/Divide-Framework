@@ -166,12 +166,9 @@ inline constexpr std::array<std::array<F32, MAX_GRASS_BILLBOARDS>, 4u> GRASS_BIL
 /// What stands at a placement point
 struct GrassClump
 {
-    /// The clump's size as a multiple of its unit cards, before the terrain's slope thins it
-    F32 _scale = 1.f;
-    /// Share of the placement's lean the clump takes, in [0, 1]
-    F32 _leanShare = 1.f;
-    /// The clump's layer in the billboard texture arrays
-    U8 _layer = 0u;
+    F32 _scale = 1.f; ///< The clump's size as a multiple of its unit cards, before the terrain's slope thins it
+    F32 _leanShare = 1.f; ///< Share of the placement's lean the clump takes, in [0, 1]
+    U8 _layer = 0u; ///< The clump's layer in the billboard texture arrays
 };
 
 /// Picks what grows at a placement point: a clutter card or a grass billboard, and how large. mapChannel is the
