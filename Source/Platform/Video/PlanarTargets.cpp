@@ -25,12 +25,12 @@ namespace Divide
             return sampler;
         }
 
-        [[nodiscard]] TextureDescriptor SceneColourDescriptor( const MipMappingState mipMapping )
+        [[nodiscard]] TextureDescriptor SceneColourDescriptor()
         {
             TextureDescriptor descriptor{};
             descriptor._dataType        = GFXDataFormat::FLOAT_16; // Composited into the HDR scene, so highlights must not clamp
             descriptor._packing         = GFXImagePacking::UNNORMALIZED;
-            descriptor._mipMappingState = mipMapping;
+            descriptor._mipMappingState = MipMappingState::OFF; // Readers sample the base level only
             return descriptor;
         }
     }
@@ -157,7 +157,7 @@ namespace Divide
         {
             InternalRTAttachmentDescriptor
             {
-                SceneColourDescriptor( MipMappingState::OFF ),
+                SceneColourDescriptor(),
                 EdgeClampedSampler( TextureFilter::LINEAR, TextureMipSampling::NONE ),
                 RTAttachmentType::COLOUR,
                 RTColourAttachmentSlot::SLOT_0
@@ -172,7 +172,7 @@ namespace Divide
         const KindNames names = NamesOf( kind );
         const SamplerDescriptor sceneSampler = EdgeClampedSampler( TextureFilter::LINEAR, TextureMipSampling::NONE );
 
-        TextureDescriptor colourDescriptor = SceneColourDescriptor( MipMappingState::MANUAL );
+        TextureDescriptor colourDescriptor = SceneColourDescriptor();
         if ( kind == Kind::REFRACTION )
         {
             // Water writes its foam edge into the refraction colour's alpha channel from a compute pass
@@ -203,7 +203,7 @@ namespace Divide
 
         descriptor._attachments =
         {
-            InternalRTAttachmentDescriptor{ SceneColourDescriptor( MipMappingState::OFF ), oitSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ACCUMULATION, false },
+            InternalRTAttachmentDescriptor{ SceneColourDescriptor(), oitSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ACCUMULATION, false },
             InternalRTAttachmentDescriptor{ _oitNormals,                                   oitSampler, RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::NORMALS,      false }
         };
         descriptor._externalAttachments =
