@@ -128,6 +128,7 @@ namespace TypeUtil
 struct DebugView final : GUIDWrapper
 {
     using AttachmentSource = eastl::fixed_function<16, const RTAttachment*()>;
+    using Availability = eastl::fixed_function<16, bool()>;
 
     DebugView()
         : DebugView(-1)
@@ -148,10 +149,13 @@ struct DebugView final : GUIDWrapper
         _shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 0u );
     }
 
+    [[nodiscard]] bool available() const { return !_availability || _availability(); }
+
     UniformData _shaderData;
     string _name;
     // Render targets recreate their textures on resize and MSAA changes; a view with a source re-reads texture and sampler every frame.
     AttachmentSource _attachmentSource;
+    Availability _availability; ///< while false: neither listed nor drawn, but still registered
     Handle<ShaderProgram> _shader = INVALID_HANDLE<ShaderProgram>;
     Handle<Texture> _texture = INVALID_HANDLE<Texture>;
     SamplerDescriptor _sampler{};
@@ -418,6 +422,7 @@ public:  // GPU interface
     bool setScissor(const Rect<I32>& scissor);
     bool setScissor( I32 x, I32 y, I32 width, I32 height );
     void setDepthRange(float2 depthRange);
+    /// Updates previousFrameData. Shaders get the matrix through GFX::SetPreviousViewProjectionCommand.
     void setPreviousViewProjectionMatrix( PlayerIndex player, const mat4<F32>& prevViewMatrix, const mat4<F32> prevProjectionMatrix );
 
     void setCameraSnapshot(PlayerIndex index, const CameraSnapshot& snapshot) noexcept;
@@ -476,6 +481,10 @@ public:  // Accessors and Mutators
 
     static void FrameInterpolationFactor(const D64 interpolation) noexcept { s_interpolationFactor = interpolation; }
     [[nodiscard]] static D64 FrameInterpolationFactor() noexcept { return s_interpolationFactor; }
+    /// False on a host without pictures: the simulation runs, but nothing is drawn. Ask this instead of comparing renderAPI().
+    /// True until a backend has started
+    [[nodiscard]] bool canRender() const noexcept { return _api == nullptr || _api->canRender(); }
+
     [[nodiscard]] static U64 FrameCount() noexcept { return s_frameCount.load(std::memory_order_relaxed); }
 
     static const DeviceInformation& GetDeviceInformation() noexcept;
@@ -516,17 +525,18 @@ public:
     [[nodiscard]] Pipeline*             newPipeline(const PipelineDescriptor& descriptor);
 
     // Render the texture using a custom viewport
-    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool drawBlend, GFX::CommandBuffer& bufferInOut);
+    /// isUserInterface lays an interface over the target: sRGB colours already multiplied by alpha, as rendering into a cleared,
+    /// transparent target leaves them. The result is linear, so it needs a target that stores or later converts to sRGB.
+    void drawTextureInViewport(const ImageView& texture, SamplerDescriptor sampler, const Rect<I32>& viewport, bool convertToSrgb, bool drawToDepthOnly, bool isUserInterface, GFX::CommandBuffer& bufferInOut);
 
+    /// Separable blur of the first colour attachment, which must be 2D. Reaches 'kernelSize' texels to each side (at most
+    /// Config::Blur::MAX_KERNEL_SIZE), with Gaussian weights (sigma = kernelSize / 3) or tent weights.
     /// The destination may be the source render target.
     void blurTarget(RenderTargetHandle& blurSource,
                     RenderTargetHandle& blurBuffer,
                     const RenderTargetHandle& blurTarget,
-                    RTAttachmentType att,
-                    RTColourAttachmentSlot slot,
                     I32 kernelSize,
                     bool gaussian,
-                    U8 layerCount,
                     GFX::CommandBuffer& bufferInOut);
 
     void updateSceneDescriptorSet(GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut ) const;
@@ -542,8 +552,15 @@ public:
     /// When set together with queryPerformanceStats, pass timings are split into exclusive time per (normalised) debug scope.
     PROPERTY_RW(bool, queryGPUScopeTimings, false);
     PROPERTY_RW(bool, enableOcclusionCulling, true);
+    /// Frames that may be active at once, including the one being built. A new frame waits until the GPU is down to one fewer.
+    /// A lower limit means newer input on screen. The GPU can then run dry whenever the CPU is late.
+    PROPERTY_R(U8, framesInFlight, Config::MAX_FRAMES_IN_FLIGHT);
+    /// Clamped to [1, Config::MAX_FRAMES_IN_FLIGHT]. Applies from the next frame.
+    void framesInFlight( U8 count ) noexcept;
     /// Whether the last frameEnded() presented to the window. frameEnded()'s result reports frame success, not presentation.
     PROPERTY_R_IW(bool, lastFramePresented, false);
+    void noteIncompleteFrame() noexcept;
+    void noteBindFailed( std::atomic_bool* failure = nullptr ) noexcept;
     PROPERTY_R_IW(U32, frameDrawCalls, 0u);
     PROPERTY_R_IW(U32, frameDrawCallsPrev, 0u);
     PROPERTY_R_IW(uint4, lastCullCount, VECTOR4_ZERO);     ///< X = culled items HiZ, Y = culled items overflow, Z = baseInstance == 0 count, W = skipped cull count
@@ -617,6 +634,7 @@ protected:
     [[nodiscard]] const RenderAPIWrapper& getAPIImpl() const { return *_api; }
 
 private:
+    [[nodiscard]] bool executeQueuedCommandBuffers( DisplayWindow& window );
     /// Upload draw related data to the GPU (view & projection matrices, viewport settings, etc)
     [[nodiscard]] bool uploadGPUBlock();
     void resizeGPUBlocks(size_t targetSizeCam, size_t targetSizeCullCounter);
@@ -635,6 +653,8 @@ private:
     std::unique_ptr<UniformUploadArena> _uniformUploadArena;
     UniformUploadFailurePolicy _uniformUploadFailurePolicy{};
     bool _displayStageDrawSubmittedThisFrame = false;
+    bool _incompleteFrame = false;
+    std::atomic_bool* _passBindFailure{ nullptr };
 
     std::unique_ptr<ShaderComputeQueue> _shaderComputeQueue;
 
@@ -671,10 +691,7 @@ private:
     Handle<ShaderProgram> _instanceCountPatchProgram = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _displayShader = INVALID_HANDLE<ShaderProgram>;
     Handle<ShaderProgram> _depthShader = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurBoxShaderSingle = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurBoxShaderLayered = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurGaussianShaderSingle = INVALID_HANDLE<ShaderProgram>;
-    Handle<ShaderProgram> _blurGaussianShaderLayered = INVALID_HANDLE<ShaderProgram>;
+    Handle<ShaderProgram> _blurShader = INVALID_HANDLE<ShaderProgram>;
 
 
     Pipeline* _hIZPipeline = nullptr;
@@ -687,10 +704,7 @@ private:
     GFX::BindPipelineCommand _drawFSTexturePipelineCmd;
     GFX::BindPipelineCommand _drawFSTexturePipelineBlendCmd;
     GFX::BindPipelineCommand _drawFSDepthPipelineCmd;
-    GFX::BindPipelineCommand _blurBoxPipelineSingleCmd;
-    GFX::BindPipelineCommand _blurBoxPipelineLayeredCmd;
-    GFX::BindPipelineCommand _blurGaussianPipelineSingleCmd;
-    GFX::BindPipelineCommand _blurGaussianPipelineLayeredCmd;
+    GFX::BindPipelineCommand _blurPipelineCmd;
 
     GFXDescriptorSets _descriptorSets;
     Mutex _graphicsResourceMutex;

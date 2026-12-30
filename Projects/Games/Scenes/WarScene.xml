@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <assets>assets.xml</assets>
+<Icon>preview.jpg</Icon>
 <musicPlaylist>musicPlaylist.xml</musicPlaylist>
 <vegetation>
     <grassVisibility>150</grassVisibility>
@@ -42,9 +43,9 @@
     </Player_Cam_0>
 </camera>
 <fog>
-    <fogDensity>0.03</fogDensity>
-    <fogScatter>0.03</fogScatter>
-    <fogColour r="0.699999988" g="0.699999988" b="0.800000012" />
+    <fogDensity>0.008</fogDensity>
+    <fogScatter>0.06</fogScatter>
+    <fogColour r="0.2" g="0.27" b="0.35" />
 </fog>
 <lod>
     <lodThresholds x="15" y="45" z="85" w="165" />
