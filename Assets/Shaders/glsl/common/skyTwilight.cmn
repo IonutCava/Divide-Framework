@@ -83,4 +83,11 @@
     ( SKY_CLOUD_AFTERGLOW( SUN_HEIGHT ) * ( CLOUD_LUMINANCE ) / \
       SKY_MAX( ( CLOUD_LUMINANCE ) + 0.05f * ( CLEAR_LUMINANCE ), 0.00001f ) )
 
+// Light left in the haze near the horizon: 1 while the sun stands higher than about 9 degrees, 0 from 2 degrees down. The
+// sky low over the horizon goes dark while the sun is still up, and haze that stayed bright would glow in front of it.
+// SUN_HEIGHT is the sine of the altitude of the sun.
+#define SKY_HAZE_LIGHT_SHARE( SUN_HEIGHT ) SKY_SATURATE( ( ( SUN_HEIGHT ) - 0.035f ) / ( 0.15f - 0.035f ) )
+#define SKY_HAZE_LIGHT( SUN_HEIGHT ) \
+    ( SKY_HAZE_LIGHT_SHARE( SUN_HEIGHT ) * SKY_HAZE_LIGHT_SHARE( SUN_HEIGHT ) * SKY_HAZE_LIGHT_SHARE( SUN_HEIGHT ) )
+
 #endif //_SKY_TWILIGHT_CMN_
