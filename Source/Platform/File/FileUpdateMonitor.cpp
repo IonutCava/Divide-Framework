@@ -60,4 +60,9 @@ void UpdateListener::handleFileAction([[maybe_unused]] const FW::WatchID watchid
     }
 }
 
+void UpdateListener::handleMissedChanges([[maybe_unused]] const FW::WatchID watchid, const FW::String& dir)
+{
+    Console::warnfn("Too many files changed at once in [ {} ]. Some of them were not noticed: save them again to reload them.", dir);
+}
+
 }; //namespace Divide;

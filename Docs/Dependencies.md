@@ -37,7 +37,8 @@ below.
 When updating SimpleFileWatcher, retain the [Linux destructor fix](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherLinux.cpp)
 that closes the inotify descriptor when a directory watcher shuts down, and the changes in the
 [Windows](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherWin32.cpp) and Linux files that make removing a
-watch safe while changes are pending. The [watcher tests](../Source/UnitTests/Test-Platform/FileWatcherTests.cpp) cover them.
+watch safe while changes are pending. On Windows a watch also goes on after more changes than its buffer holds and
+reports that some were missed. The [watcher tests](../Source/UnitTests/Test-Platform/FileWatcherTests.cpp) cover them.
 
 ## Patched vcpkg ports
 
