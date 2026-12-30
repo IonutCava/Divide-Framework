@@ -86,6 +86,7 @@ For source locations, use the [component map](Architecture/index.md).
 | Tree lattice | The world grid that offers a terrain placed by rules one candidate tree per cell (`TreeCandidate`). |
 | Vegetation census | What a terrain placed, kept after its instances move to the GPU: trees by mesh and grass by layer, counted per cell of a coarse grid (`VegetationCensus`). |
 | Canopy | The share of the ground under the crowns of a terrain's placed trees: the environment field grass rules read for shade. |
+| Heat haze volume | A box or sphere of shimmering air that bends the picture behind it (`HeatHazeComponent`). |
 | Reveal | The transition from the startup splash to the scene. |
 | Diagnostic run | A targeted smoke run for investigation or a quick PR check. |
 | Acceptance run | A full smoke run for merge validation under normal rendering conditions. |

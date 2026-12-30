@@ -75,7 +75,8 @@ namespace XML
         ENVIRONMENT_PROBE = toBit(16),
         CHARACTER_CONTROLLER = toBit(17),
         DECAL = toBit(18),
-        COUNT = 18
+        HEAT_HAZE = toBit(19),
+        COUNT = 19
     };
 
     namespace Names {
@@ -99,6 +100,7 @@ namespace XML
             "ENVIRONMENT_PROBE",
             "CHARACTER_CONTROLLER",
             "DECAL",
+            "HEAT_HAZE",
             "NONE",
         };
     };
