@@ -90,12 +90,9 @@ struct GrassPlacementRules
 {
     static constexpr F32 MIN_SIZE = 0.1f;
 
-    /// Share of the grass placements that grow, where the terrain's grass maps place any
-    PlacementResponses _density;
-    /// How large a clump grows, between _sizeMin of its scale and all of it
-    PlacementResponses _size;
-    /// The share of its scale a clump keeps where its size responses answer nothing
-    F32 _sizeMin = 0.5f;
+    PlacementResponses _density; ///< Share of the grass placements that grow, where the terrain's grass maps place any
+    PlacementResponses _size; ///< How large a clump grows, between _sizeMin of its scale and all of it
+    F32 _sizeMin = 0.5f; ///< The share of its scale a clump keeps where its size responses answer nothing
 
     [[nodiscard]] bool operator==( const GrassPlacementRules& ) const = default;
 };
@@ -112,13 +109,9 @@ struct PlacementExclusion
     static constexpr F32 MAX_TRUNK_CLEARANCE = 16.f;
 
     string _file;
-    /// Share of a channel's range, in (0, 1], from which the ground counts as excluded
-    F32 _threshold = 0.5f;
-    /// Metres a tree's trunk keeps from excluded ground. Its crown may hang over that ground.
-    F32 _trunkClearance = 1.5f;
-    /// RGBA bit mask: 1 = red, 2 = green, 4 = blue, 8 = alpha. Alpha counts only when asked for: an image without
-    /// an alpha channel reads as opaque everywhere, which would exclude the whole terrain.
-    U8 _channelMask = 7u;
+    F32 _threshold = 0.5f; ///< Share of a channel's range, in (0, 1], from which the ground counts as excluded
+    F32 _trunkClearance = 1.5f; ///< Metres a tree's trunk keeps from excluded ground. Its crown may hang over that ground.
+    U8 _channelMask = 7u; ///< RGBA bit mask: 1 = red, 2 = green, 4 = blue, 8 = alpha. Alpha counts only when asked for: an image without an alpha channel reads as opaque everywhere, which would exclude the whole terrain.
     bool _trees = true;
     bool _grass = true;
 
