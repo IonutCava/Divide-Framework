@@ -603,7 +603,7 @@ bool Terrain::load( PlatformContext& context )
 
     textureExtraMaps._propertyDescriptor = SurfaceHeightDescriptor( extraMapCount );
 
-    ResourceDescriptor<Material> terrainMaterialDescriptor("terrainMaterial_" + name);
+    ResourceDescriptor<Material> terrainMaterialDescriptor( ownResourceName( "terrainMaterial" ) );
     Handle<Material> terrainMaterialHandle = CreateResource(terrainMaterialDescriptor);
     Material* terrainMaterial = Get(terrainMaterialHandle);
     if ( terrainMaterial == nullptr )
@@ -1109,7 +1109,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
     mapDescriptor._textureOptions._alphaChannelTransparency = false; //roughness
     mapDescriptor._textureOptions._outputFormat = ImageTools::ImageOutputFormat::UNCOMPRESSED;
 
-    ResourceDescriptor<Texture> groundColourMap( "Terrain Ground Colour_" + resourceName(), mapDescriptor );
+    ResourceDescriptor<Texture> groundColourMap( ownResourceName( "Terrain Ground Colour" ), mapDescriptor );
     groundColourMap.waitForReady( true );
     _groundColourMap = CreateResource( groundColourMap );
     if ( _groundColourMap == INVALID_HANDLE<Texture> ||
@@ -1118,6 +1118,11 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         DestroyResource( _groundColourMap );
         fail( "cannot create the texture", resourceName().c_str() );
     }
+}
+
+string Terrain::ownResourceName( const std::string_view use ) const
+{
+    return Util::StringFormat( "{}_{}_{}", use, resourceName(), getGUID() );
 }
 
 SamplerDescriptor TerrainFieldSampler() noexcept
@@ -1176,7 +1181,7 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
         return false;
     }
 
-    Handle<Texture> mask = CreateFieldTexture( "Terrain Coverage Tint_" + resourceName(), tint._coverage, tint._size );
+    Handle<Texture> mask = CreateFieldTexture( ownResourceName( "Terrain Coverage Tint" ), tint._coverage, tint._size );
     if ( mask == INVALID_HANDLE<Texture> )
     {
         return false;
@@ -1223,7 +1228,7 @@ Handle<Texture> Terrain::skyOpenness( const std::span<const U8> openness, const 
         return INVALID_HANDLE<Texture>;
     }
 
-    Handle<Texture> map = CreateFieldTexture( "Terrain Sky Openness_" + resourceName(), openness, size );
+    Handle<Texture> map = CreateFieldTexture( ownResourceName( "Terrain Sky Openness" ), openness, size );
     if ( map == INVALID_HANDLE<Texture> )
     {
         return map;
