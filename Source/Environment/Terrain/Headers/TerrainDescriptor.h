@@ -80,6 +80,7 @@ struct GrassClutterEntry
 {
     static constexpr F32 MIN_SCALE = 0.05f;
     static constexpr F32 MAX_SCALE = 4.f;
+    static constexpr F32 MIN_PATCH_SIZE = 0.5f; ///< Unless zero
 
     string _albedo;
     string _normal;
