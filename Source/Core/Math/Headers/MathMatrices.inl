@@ -171,6 +171,7 @@ namespace SSE
         const __m128 B = VecShuffle_0101( inM._reg[2]._reg, inM._reg[3]._reg );
         const __m128 D = VecShuffle_2323( inM._reg[2]._reg, inM._reg[3]._reg );
 
+        // Scalar on purpose: the packed version was slower when the two were compared.
         const __m128 detA = _mm_set1_ps( inM.m[0][0] * inM.m[1][1] - inM.m[0][1] * inM.m[1][0] );
         const __m128 detC = _mm_set1_ps( inM.m[0][2] * inM.m[1][3] - inM.m[0][3] * inM.m[1][2] );
         const __m128 detB = _mm_set1_ps( inM.m[2][0] * inM.m[3][1] - inM.m[2][1] * inM.m[3][0] );

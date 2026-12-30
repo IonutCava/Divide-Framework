@@ -64,6 +64,7 @@ public:
     virtual void setPositionX(F32 positionX) = 0;
     virtual void setPositionY(F32 positionY) = 0;
     virtual void setPositionZ(F32 positionZ) = 0;
+    /// Adds to the local position. The offset is not rotated by the orientation.
     virtual void translate(const float3& axisFactors) = 0;
 
     virtual void setScale(F32 amount) = 0;
@@ -72,6 +73,7 @@ public:
     virtual void setScaleX(F32 amount) = 0;
     virtual void setScaleY(F32 amount) = 0;
     virtual void setScaleZ(F32 amount) = 0;
+    /// Multiplies the existing local scale
     virtual void scale(const float3& axisFactors) = 0;
     virtual void scaleX(F32 amount) = 0;
     virtual void scaleY(F32 amount) = 0;
@@ -80,6 +82,7 @@ public:
     virtual void setRotation(const float3& axis, Angle::DEGREES_F degrees) = 0;
     virtual void setRotation(Angle::DEGREES_F pitch, Angle::DEGREES_F yaw, Angle::DEGREES_F roll) = 0;
     virtual void setRotation(const quatf& quat) = 0;
+    /// setRotationX, Y and Z replace the whole orientation, not just one axis of it
     virtual void setRotationX(Angle::DEGREES_F angle) = 0;
     virtual void setRotationY(Angle::DEGREES_F angle) = 0;
     virtual void setRotationZ(Angle::DEGREES_F angle) = 0;
