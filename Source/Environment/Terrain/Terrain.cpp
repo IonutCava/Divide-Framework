@@ -392,20 +392,31 @@ FColour4 TerrainLayerAverage( const std::span<const U8> rgba8 ) noexcept
         return FColour4{ 0.f, 0.f, 0.f, 0.f };
     }
 
-    std::array<U64, 4> sums{};
+    std::array<std::array<U32, 256>, 3> counts{};
+    U64 alpha = 0u;
     for ( size_t i = 0u; i < texelCount * 4u; i += 4u )
     {
-        sums[0] += rgba8[i + 0u];
-        sums[1] += rgba8[i + 1u];
-        sums[2] += rgba8[i + 2u];
-        sums[3] += rgba8[i + 3u];
+        ++counts[0][rgba8[i + 0u]];
+        ++counts[1][rgba8[i + 1u]];
+        ++counts[2][rgba8[i + 2u]];
+        alpha += rgba8[i + 3u];
     }
 
-    const D64 scale = 1.0 / (255.0 * to_D64( texelCount ));
-    return FColour4{ to_F32( to_D64( sums[0] ) * scale ),
-                     to_F32( to_D64( sums[1] ) * scale ),
-                     to_F32( to_D64( sums[2] ) * scale ),
-                     to_F32( to_D64( sums[3] ) * scale ) };
+    std::array<D64, 3> sums{};
+    for ( size_t value = 0u; value < 256u; ++value )
+    {
+        const D64 linear = Util::SRGBToLinear( to_F32( value ) / 255.f );
+        for ( size_t channel = 0u; channel < 3u; ++channel )
+        {
+            sums[channel] += linear * counts[channel][value];
+        }
+    }
+
+    const D64 scale = 1.0 / to_D64( texelCount );
+    return FColour4{ to_F32( sums[0] * scale ),
+                     to_F32( sums[1] * scale ),
+                     to_F32( sums[2] * scale ),
+                     to_F32( to_D64( alpha ) * scale / 255.0 ) };
 }
 
 UColour4 TerrainGroundColourTexel( const std::span<const FColour4> blendWeights, const std::span<const FColour4> layerAverages ) noexcept
@@ -430,6 +441,8 @@ UColour4 TerrainGroundColourTexel( const std::span<const FColour4> blendWeights,
     {
         colour /= totalWeight;
     }
+
+    colour = Util::LinearToSRGB( colour );
 
     UColour4 texel{};
     for ( U8 channel = 0u; channel < 4u; ++channel )
@@ -609,6 +622,7 @@ bool Terrain::load( PlatformContext& context )
 
     TextureDescriptor& albedoDescriptor = textureAlbedoMaps._propertyDescriptor;
     albedoDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+    albedoDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
     albedoDescriptor._layerCount = to_U16(textures[to_base( TextureUsageType::ALBEDO_ROUGHNESS)].size());
     albedoDescriptor._textureOptions._alphaChannelTransparency = false; //roughness
     albedoDescriptor._textureOptions._isNormalMap = false;
@@ -1128,6 +1142,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
 
     TextureDescriptor mapDescriptor{};
     mapDescriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+    mapDescriptor._packing = GFXImagePacking::NORMALIZED_SRGB;
     mapDescriptor._layerCount = sliceCount;
     mapDescriptor._mipMappingState = MipMappingState::OFF;
     mapDescriptor._textureOptions._alphaChannelTransparency = false; //roughness

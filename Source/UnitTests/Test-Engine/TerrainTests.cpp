@@ -2828,14 +2828,14 @@ namespace Divide
 
     TEST_CASE( "Ground colour texels weight each splat layer by its blend map channel", "[terrain]" )
     {
-        SECTION( "A layer average is the mean of the stored values, roughness included" )
+        SECTION( "A layer average is the mean of the decoded colours and of the roughness as it is" )
         {
             const std::array<U8, 8> texels{ 255u, 0u, 51u, 255u,
                                             0u,   0u, 51u, 0u };
             const FColour4 average = TerrainLayerAverage( texels );
             CHECK( average.r == Catch::Approx( 0.5f ) );
             CHECK( average.g == Catch::Approx( 0.f ) );
-            CHECK( average.b == Catch::Approx( 0.2f ) );
+            CHECK( average.b == Catch::Approx( Util::SRGBToLinear( 0.2f ) ) );
             CHECK( average.a == Catch::Approx( 0.5f ) );
             CHECK( TerrainLayerAverage( {} ) == FColour4{ 0.f, 0.f, 0.f, 0.f } );
         }
@@ -2856,7 +2856,7 @@ namespace Divide
         {
             weights[0].g = 30.f;
             weights[1].a = 90.f;
-            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 64u, 191u, 0u, 128u } );
+            CHECK( TerrainGroundColourTexel( weights, layers ) == UColour4{ 137u, 225u, 0u, 128u } ); // 0.25 and 0.75 as sRGB
         }
 
         SECTION( "No weight at all, or a layer without an average, counts as black" )
