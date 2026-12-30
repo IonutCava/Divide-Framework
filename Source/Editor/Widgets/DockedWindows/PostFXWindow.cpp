@@ -509,7 +509,7 @@ namespace
             {
                 dirty = true;
             }
-            if (Util::SliderFloat("Strode Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
+            if (Util::SliderFloat("Stride Z Cutoff", &strideZCutoff, 0.01f, 1000.0f))
             {
                 dirty = true;
             }

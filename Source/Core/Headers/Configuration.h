@@ -256,14 +256,14 @@ struct Configuration final : XML::IXMLSerializable {
                 bool enabled = true;
                 F32 maxDistance = 200.f;
                 F32 jitterAmount = 1.f;
-                F32 stride = 8.f;
-                F32 zThickness = 1.5f;
+                F32 stride = 8.f; ///< Extra pixels per step at the camera, none at strideZCutoff
+                F32 zThickness = 1.5f; ///< Half of it must cover a grazing floor's depth step per texel
                 F32 strideZCutoff = 100.f;
                 F32 screenEdgeFadeStart = 0.75f;
                 F32 eyeFadeStart = 0.5f;
                 F32 eyeFadeEnd = 1.f;
                 U16 maxSteps = 256u;
-                U8 binarySearchIterations = 4u;
+                U8 binarySearchIterations = 4u; ///< Enough halvings to narrow 1 + stride pixels below one
             } ssr;
             struct MotionBlur
             {
