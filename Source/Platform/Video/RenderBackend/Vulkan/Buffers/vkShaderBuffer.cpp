@@ -17,16 +17,6 @@ namespace Divide
     vkShaderBuffer::vkShaderBuffer( GFXDevice& context, const ShaderBufferDescriptor& descriptor )
         : ShaderBuffer( context, descriptor )
     {
-        const size_t targetElementSize = Util::GetAlignmentCorrected( _params._elementSize, _alignmentRequirement );
-        if ( targetElementSize > _params._elementSize )
-        {
-            DIVIDE_GPU_ASSERT( (_params._elementSize * _params._elementCount) % _alignmentRequirement == 0u, "ERROR: vkShaderBuffer - element size and count combo is less than the minimum alignment requirement for current hardware! Pad the element size and or count a bit" );
-        }
-        else
-        {
-            DIVIDE_GPU_ASSERT( _params._elementSize == targetElementSize, "ERROR: vkShaderBuffer - element size is less than the minimum alignment requirement for current hardware! Pad the element size a bit" );
-        }
-
         _alignedBufferSize = static_cast<ptrdiff_t>(realign_offset( _params._elementCount * _params._elementSize, _alignmentRequirement ));
 
         const string bufferName = _name.empty() ? Util::StringFormat( "DVD_GENERAL_SHADER_BUFFER_{}", getGUID() ) : (_name + "_SHADER_BUFFER");
