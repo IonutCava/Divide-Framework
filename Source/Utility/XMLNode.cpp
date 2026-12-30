@@ -637,7 +637,7 @@ namespace Divide::XML
     {
         if ( !_document || !_document->save_file( path.fileSystemPath().c_str(), IndentString( indent ), pugi::format_default, pugi::encoding_utf8 ) )
         {
-            Console::errorfn( "Failed to write XML file '{}'", path );
+            Console::errorfn( LOCALE_STR( "ERROR_XML_FAILED_WRITE_XML_FILE" ), path );
             return false;
         }
         return true;
