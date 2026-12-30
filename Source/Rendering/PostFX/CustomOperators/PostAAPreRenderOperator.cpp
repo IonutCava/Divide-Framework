@@ -130,7 +130,6 @@ PostAAPreRenderOperator::PostAAPreRenderOperator(GFXDevice& context, PreRenderBa
 
 PostAAPreRenderOperator::~PostAAPreRenderOperator()
 {
-    WAIT_FOR_CONDITION(ready());
     DestroyResource( _fxaa );
     DestroyResource( _smaaWeightComputation );
     DestroyResource( _smaaBlend );
@@ -140,15 +139,12 @@ PostAAPreRenderOperator::~PostAAPreRenderOperator()
 
 bool PostAAPreRenderOperator::ready() const noexcept
 {
-    if (_smaaBlendPipeline != nullptr && _smaaWeightPipeline != nullptr && _fxaaPipeline != nullptr) 
-    {
-        if (Get(_searchTexture)->getState() == ResourceState::RES_LOADED && Get(_areaTexture)->getState() == ResourceState::RES_LOADED)
-        {
-            return PreRenderOperator::ready();
-        }
-    }
-
-    return false;
+    return IsLoaded(_fxaa) &&
+           IsLoaded(_smaaWeightComputation) &&
+           IsLoaded(_smaaBlend) &&
+           IsLoaded(_searchTexture) &&
+           IsLoaded(_areaTexture) &&
+           PreRenderOperator::ready();
 }
 
 void PostAAPreRenderOperator::reshape(const U16 width, const U16 height) {

@@ -41,4 +41,23 @@ namespace Divide
     {
         return _parent.velocity();
     }
+
+    void PhysicsCharacter::restoreRequest(const float3& velocity, const PhysicsCharacterSettings& settings) const noexcept
+    {
+        _parent.velocity(velocity);
+        _parent.settings(settings);
+    }
+
+    bool PhysicsCharacter::isSteppedOnDemand() const noexcept
+    {
+        return _parent.stepMode() == CharacterStepMode::ON_DEMAND;
+    }
+
+    void PhysicsCharacter::onFrameStart()
+    {
+        if (!isSteppedOnDemand())
+        {
+            syncSettings();
+        }
+    }
 }

@@ -64,6 +64,18 @@ mixing it ([SDL_mixer#869](https://github.com/libsdl-org/SDL_mixer/issues/869)).
 3.2.4 read a track's format and spatialisation without that lock while other
 threads changed them.
 
+## Project icons
+
+The following project icons are unmodified 3D PNGs from
+[Microsoft Fluent Emoji](https://github.com/microsoft/fluentui-emoji/tree/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets)
+under the [MIT licence](../Projects/FluentEmoji-LICENSE.txt). Include the notice when redistributing them.
+
+| Project | Upstream file |
+|---|---|
+| [Feature Tests](../Projects/Feature%20Tests/icon.png) | `Test tube/3D/test_tube_3d.png` |
+| [Games](../Projects/Games/icon.png) | `Video game/3D/video_game_3d.png` |
+| [Rendering Experiments](../Projects/Rendering%20Experiments/icon.png) | `Artist palette/3D/artist_palette_3d.png` |
+
 ## Legacy character assets
 
 - [Bob](../Assets/Models/bob.source.txt) by Ken Beyer (kat), © 2009 KatsBits.
