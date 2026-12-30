@@ -37,6 +37,14 @@
 
 namespace Divide {
 
+    /// Who draws a node's own reflection and refraction views
+    enum class NodeViews : U8
+    {
+        NONE = 0,
+        DEFAULT, ///< The default pass, for a material that reflects
+        CUSTOM   ///< Its callbacks. They have no fallback without a render target, so they come first
+    };
+
     /// Usage context affects lighting, navigation, physics, etc
     enum class NodeUsageContext : U8
     {

@@ -12,6 +12,8 @@
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 
+#include "Utility/Headers/Localization.h"
+
 namespace Divide
 {
 
@@ -120,12 +122,12 @@ namespace
     {
         if ( met )
         {
-            Console::printfn( "TestPlacement: {} [ {} ]", expectation, measured.c_str() );
+            Console::printfn( LOCALE_STR( "LOG_SCENE_TESTPLACEMENT_CASE_HOLDS" ), expectation, measured.c_str() );
         }
         else
         {
             ++failuresInOut;
-            Console::errorfn( "TestPlacement: FAILED: {} [ {} ]", expectation, measured.c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_SCENE_TESTPLACEMENT_CASE_FAILED" ), expectation, measured.c_str() );
         }
     }
 
@@ -135,7 +137,7 @@ namespace
         U32 failures = 0u;
 
         const F32 open = counters.grassDensity( g_meadow );
-        Console::printfn( "TestPlacement: {} trees ({} oak, {} birch) and {} grass clumps, {:.2f} clumps per square metre of open meadow",
+        Console::printfn( LOCALE_STR( "LOG_SCENE_TESTPLACEMENT_TOTALS" ),
                           census.total( VegetationPlacementKind::TREES ),
                           census.total( VegetationPlacementKind::TREES, g_oak ),
                           census.total( VegetationPlacementKind::TREES, g_birch ),
@@ -210,7 +212,7 @@ namespace
 
         if ( failures == 0u )
         {
-            Console::printfn( "TestPlacement: every placement case holds" );
+            Console::printfn( LOCALE_STR( "LOG_SCENE_TESTPLACEMENT_EVERY_CASE_HOLDS" ) );
         }
     }
 }
@@ -262,12 +264,12 @@ void TestPlacement::updateSceneStateInternal(const U64 deltaTimeUS)
     const std::shared_ptr<const VegetationCensus> census = terrain.vegetationCensus();
     if (!filter.treeInstances || !filter.grassInstances)
     {
-        Console::warnfn("TestPlacement: trees or grass are filtered out, so the placement cases were not checked");
+        Console::warnfn(LOCALE_STR( "WARN_SCENE_TESTPLACEMENT_VEGETATION_FILTERED_OUT" ));
         return;
     }
     if (census == nullptr)
     {
-        Console::errorfn("TestPlacement: the terrain kept no vegetation census, so no placement case could be checked");
+        Console::errorfn(LOCALE_STR( "ERROR_SCENE_TESTPLACEMENT_NO_CENSUS" ));
         return;
     }
     ReportPlacement(*census, terrain.getBounds());

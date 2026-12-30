@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/OutputWindow.h"
+#include "Utility/Headers/Localization.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/Utils.h"
 
@@ -137,10 +138,10 @@ namespace Divide
             Util::DrawTextFilter( _filter, "##Filter", 180.f ); tooltip = tooltip || ImGui::IsItemHovered();
             if ( tooltip )
             {
-                ImGui::SetTooltip( "Search/Filter (\"incl,-excl\") (\"error\")" );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_OUTPUT_TOOLTIP_FILTER" ) );
             }
             ImGui::SameLine(0.f, 30.f);
-            ImGui::Text( "Max log entries: ");
+            ImGui::TextUnformatted( LOCALE_TEXT( "EDITOR_OUTPUT_MAX_LOG_ENTRIES" ) );
             ImGui::SameLine();
             ImGui::SetNextItemWidth( 100 );
             U16 logSize = _logEntries;
@@ -159,9 +160,11 @@ namespace Divide
         }
         ImGui::PopStyleVar();
         ImGuiWindow* window = ImGui::GetCurrentWindow();
+        const char* clearLabel = LOCALE_TEXT( "EDITOR_COMMON_CLEAR" );
+        const char* copyLabel = LOCALE_TEXT( "EDITOR_COMMON_COPY" );
         {
             const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 buttonsWidth = ImGui::CalcTextSize( "Clear" ).x + ImGui::CalcTextSize( "Copy" ).x + style.FramePadding.x * 4.f + style.ItemSpacing.x;
+            const F32 buttonsWidth = ImGui::CalcTextSize( clearLabel ).x + ImGui::CalcTextSize( copyLabel ).x + style.FramePadding.x * 4.f + style.ItemSpacing.x;
             const F32 rightEdge = window->ContentRegionRect.Max.x - window->Pos.x;
             const F32 prevItemRight = ImGui::GetItemRectMax().x - window->Pos.x;
             if ( rightEdge - buttonsWidth > prevItemRight + style.ItemSpacing.x )
@@ -169,12 +172,12 @@ namespace Divide
                 ImGui::SameLine();
             }
         }
-        if ( ImGui::SmallButton( "Clear" ) )
+        if ( ImGui::SmallButton( clearLabel ) )
         {
             clearLog();
         }
         ImGui::SameLine();
-        const bool copy_to_clipboard = ImGui::SmallButton( "Copy" );
+        const bool copy_to_clipboard = ImGui::SmallButton( copyLabel );
         ImGui::PushStyleVar( ImGuiStyleVar_FramePadding, ImVec2( 0, 0 ) );
         const auto startToolbarItem = [window]( const F32 width )
         {
@@ -183,10 +186,10 @@ namespace Divide
                 ImGui::SameLine();
             }
         };
-        const auto drawSeverityFilter = [this, &startToolbarItem]( const char* name, const size_t index )
+        const auto drawSeverityFilter = [this, &startToolbarItem]( const char* displayName, const char* stableID, const size_t index )
         {
-            char label[48];
-            ImFormatString( label, IM_ARRAYSIZE( label ), "%s (%zu)###%s", name, _severityCounts[index], name );
+            char label[64];
+            ImFormatString( label, IM_ARRAYSIZE( label ), "%s (%zu)###%s", displayName, _severityCounts[index], stableID );
             startToolbarItem( ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize( label ).x );
             if ( ImGui::Checkbox( label, &_severityEnabled[index] ) )
             {
@@ -194,14 +197,15 @@ namespace Divide
             }
             if ( ImGui::IsItemHovered() )
             {
-                ImGui::SetTooltip( "Retained entries before search and severity filters; commands count as Info." );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_OUTPUT_TOOLTIP_SEVERITY" ) );
             }
         };
-        drawSeverityFilter( "Info", 0u );
-        drawSeverityFilter( "Warning", 1u );
-        drawSeverityFilter( "Error", 2u );
-        startToolbarItem( ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize( "Auto-scroll" ).x );
-        if ( ImGui::Checkbox( "Auto-scroll", &_autoScroll ) )
+        drawSeverityFilter( LOCALE_TEXT( "EDITOR_OUTPUT_INFO" ), "Info", 0u );
+        drawSeverityFilter( LOCALE_TEXT( "EDITOR_OUTPUT_WARNING" ), "Warning", 1u );
+        drawSeverityFilter( LOCALE_TEXT( "EDITOR_OUTPUT_ERROR" ), "Error", 2u );
+        const char* autoScrollLabel = LOCALE_TEXT( "EDITOR_OUTPUT_AUTO_SCROLL" );
+        startToolbarItem( ImGui::GetFrameHeight() + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize( autoScrollLabel ).x );
+        if ( ImGui::Checkbox( autoScrollLabel, &_autoScroll ) )
         {
             _scrollToBottom = _autoScroll;
         }
@@ -222,7 +226,7 @@ namespace Divide
         _scrollingRegion = ImGui::GetCurrentWindow()->ID;
         if ( ImGui::BeginPopupContextWindow() )
         {
-            if ( ImGui::Selectable( "Clear" ) )
+            if ( ImGui::Selectable( clearLabel ) )
             {
                 clearLog();
             }
