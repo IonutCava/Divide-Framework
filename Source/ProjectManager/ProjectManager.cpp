@@ -30,9 +30,11 @@
 
 #include "Core/Headers/StartupLaunch.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include "Editor/Headers/EditorAppearance.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Platform/Headers/WindowChrome.h"
 
 #include <IconsForkAwesome.h>
@@ -102,12 +104,27 @@ struct ProjectEntry
 
 using ProjectDB = std::vector<ProjectEntry>;
 
+[[nodiscard]] static const char* PmText( const Divide::U64 key, const char* fallback )
+{
+    return Divide::Locale::Get( key, false, fallback );
+}
+
+template<typename... Args>
+[[nodiscard]] static std::string PmFormat( const Divide::U64 key, const char* fallback, Args&&... args )
+{
+    const Divide::string formatted = Divide::Util::StringFormat( PmText( key, fallback ), std::forward<Args>( args )... );
+    return std::string( formatted.data(), formatted.size() );
+}
+
+#define PM_TEXT( KEY, FALLBACK ) PmText( ::Divide::_ID( KEY ), FALLBACK )
+#define PM_FORMAT( KEY, FALLBACK, ... ) PmFormat( ::Divide::_ID( KEY ), FALLBACK, __VA_ARGS__ )
+
 template<typename T>
 static T* SDL_ASSERT( T* object)
 {
     if (object == nullptr)
     {
-        printf("%s", fmt::format(ERRORS[9], SDL_GetError()).c_str());
+        printf( "%s\n", PM_FORMAT( "PM_ERROR_SDL_GENERIC", "Generic SDL error: [ {} ]", SDL_GetError() ).c_str() );
         assert(false);
     }
 
@@ -118,7 +135,7 @@ static void SDL_ASSERT( const bool condition )
 {
     if ( !condition )
     {
-        printf("%s", fmt::format(ERRORS[9], SDL_GetError()).c_str());
+        printf( "%s\n", PM_FORMAT( "PM_ERROR_SDL_GENERIC", "Generic SDL error: [ {} ]", SDL_GetError() ).c_str() );
         assert(false);
     }
 }
@@ -183,12 +200,12 @@ static void SetWindowIcon( SDL_Window* window )
         if ( icon == nullptr || !SDL_SetSurfaceBlendMode( logo.get(), SDL_BLENDMODE_NONE ) ||
              !SDL_BlitSurface( logo.get(), nullptr, icon.get(), &target ) || !SDL_SetWindowIcon( window, icon.get() ) )
         {
-            std::fprintf( stderr, "Cannot set the Divide window icon: %s\n", SDL_GetError() );
+            std::fprintf( stderr, "%s\n", PM_FORMAT( "PM_ERROR_SET_WINDOW_ICON", "Cannot set the Divide window icon: {}", SDL_GetError() ).c_str() );
         }
     }
     catch ( const std::runtime_error& error )
     {
-        std::fprintf( stderr, "Cannot load the Divide window icon: %s\n", error.what() );
+        std::fprintf( stderr, "%s\n", PM_FORMAT( "PM_ERROR_LOAD_WINDOW_ICON", "Cannot load the Divide window icon: {}", error.what() ).c_str() );
     }
 }
 #endif
@@ -223,7 +240,9 @@ static Divide::XML::Document GetXmlTree( const std::filesystem::path& filePath,
     Divide::string error;
     if ( !document.load( Divide::ResourcePath{ filePath }, Divide::XML::Whitespace::KEEP, &error ) )
     {
-        g_globalMessage = fmt::format( ERRORS[7], Divide::StartupLaunch::Utf8Name( filePath ), error.c_str() );
+        g_globalMessage = PM_FORMAT( "PM_ERROR_XML_PARSE", "Failed to parse XML file: [ {} ]\n{}",
+                                       Divide::StartupLaunch::Utf8Name( filePath ),
+                                       error.c_str() );
     }
 
     return document;
@@ -251,7 +270,7 @@ static std::filesystem::path PathFromUtf8( const char* utf8 )
         }
         catch ( const std::exception& error )
         {
-            g_globalMessage = fmt::format( "Cannot load icon [ {} ] in [ {} ]: {}",
+            g_globalMessage = PM_FORMAT( "PM_ERROR_LOAD_ICON", "Cannot load icon [ {} ] in [ {} ]: {}",
                                            icon,
                                            Divide::StartupLaunch::Utf8Name( directory ),
                                            error.what() );
@@ -272,7 +291,7 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
     }
     catch ( const std::runtime_error& e )
     {
-        g_globalMessage = fmt::format( "Cannot load default project icon; using a placeholder: {}", e.what() );
+        g_globalMessage = PM_FORMAT( "PM_ERROR_LOAD_DEFAULT_ICON", "Cannot load default project icon; using a placeholder: {}", e.what() );
         std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
     }
     std::string listingError;
@@ -285,7 +304,7 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
         entry._icon      = defaultIcon;
         if ( name.size() > Divide::StartupLaunch::MAX_NAME_BYTES )
         {
-            entry._sceneError = fmt::format( "Project name exceeds {} bytes", Divide::StartupLaunch::MAX_NAME_BYTES );
+            entry._sceneError = PM_FORMAT( "PM_ERROR_PROJECT_NAME_TOO_LONG", "Project name exceeds {} bytes", Divide::StartupLaunch::MAX_NAME_BYTES );
             continue;
         }
 
@@ -305,7 +324,9 @@ static void populateProjects( ProjectDB& projects, SDL_Renderer* renderer, Image
         }
         else if ( configError != Divide::FileError::NONE )
         {
-            g_globalMessage = fmt::format( ERRORS[7], Divide::StartupLaunch::Utf8Name( configPath ), Divide::Names::fileError[Divide::to_base( configError )] );
+            g_globalMessage = PM_FORMAT( "PM_ERROR_XML_PARSE", "Failed to parse XML file: [ {} ]\n{}",
+                                           Divide::StartupLaunch::Utf8Name( configPath ),
+                                           Divide::Names::fileError[Divide::to_base( configError )] );
         }
 
         auto discovery = Divide::StartupLaunch::DiscoverScenes( root );
@@ -377,9 +398,9 @@ static std::string OpenWorkspaceFolder()
     }
     if ( !SDL_OpenURL( url.c_str() ) )
     {
-        return fmt::format( "Could not open the workspace folder: {}", SDL_GetError() );
+        return PM_FORMAT( "PM_ERROR_OPEN_WORKSPACE_FOLDER", "Could not open the workspace folder: {}", SDL_GetError() );
     }
-    return fmt::format( "Opened workspace folder [ {} ].", Divide::StartupLaunch::Utf8Name( g_projectPath ) );
+    return PM_FORMAT( "PM_OPENED_WORKSPACE_FOLDER", "Opened workspace folder [ {} ].", Divide::StartupLaunch::Utf8Name( g_projectPath ) );
 }
 
 [[nodiscard]] static std::string OpenWorkspace( const Divide::Launcher::WorkspaceEditor& editor,
@@ -401,7 +422,7 @@ static std::string OpenWorkspaceFolder()
         environment.reset( SDL_CreateEnvironment( true ) );
         if ( !environment || !SDL_UnsetEnvironmentVariable( environment.get(), NODE_MODE ) )
         {
-            return fmt::format( ERRORS[12], executableUtf8, SDL_GetError() );
+            return PM_FORMAT( "PM_ERROR_START_PROCESS", "Error: failed to start [ {} ]:\n{}", executableUtf8, SDL_GetError() );
         }
     }
 
@@ -418,14 +439,14 @@ static std::string OpenWorkspaceFolder()
     }
     if ( process == nullptr )
     {
-        const auto message = fmt::format( ERRORS[12], executableUtf8, SDL_GetError() );
+        const auto message = PM_FORMAT( "PM_ERROR_START_PROCESS", "Error: failed to start [ {} ]:\n{}", executableUtf8, SDL_GetError() );
         SDL_DestroyProperties( properties );
         return message;
     }
     SDL_DestroyProperties( properties );
     processesOut.push_back( { { process, &SDL_DestroyProcess }, editor._name, false } );
 
-    return fmt::format( "Opened {} for workspace [ {} ].", editor._name, workspaceUtf8 );
+    return PM_FORMAT( "PM_OPENED_WORKSPACE_EDITOR", "Opened {} for workspace [ {} ].", editor._name, workspaceUtf8 );
 }
 
 // Each argument reaches the engine as one argv element; no shell is involved.
@@ -437,13 +458,13 @@ static std::string OpenWorkspaceFolder()
     const char* basePath = SDL_GetBasePath();
     if ( basePath == nullptr )
     {
-        return { fmt::format( ERRORS[10], SDL_GetError() ), true };
+        return { PM_FORMAT( "PM_ERROR_LOCATE_MANAGER_DIR", "Error: cannot locate the manager directory: {}", SDL_GetError() ), true };
     }
 
     const std::filesystem::path enginePath = PathFromUtf8( basePath ) / ENGINE_EXECUTABLE_NAME;
     if ( !Divide::fileExists( Divide::ResourcePath{ enginePath } ) )
     {
-        return { fmt::format( ERRORS[11], Divide::StartupLaunch::Utf8Name( enginePath ) ), true };
+        return { PM_FORMAT( "PM_ERROR_ENGINE_EXE_NOT_FOUND", "Error: the engine executable was not found next to the manager:\n{}", Divide::StartupLaunch::Utf8Name( enginePath ) ), true };
     }
 
     const std::string engineUtf8 = Divide::StartupLaunch::Utf8Name( enginePath );
@@ -469,7 +490,7 @@ static std::string OpenWorkspaceFolder()
     }
     if ( process == nullptr )
     {
-        const auto message = fmt::format( ERRORS[12], engineUtf8, SDL_GetError() );
+        const auto message = PM_FORMAT( "PM_ERROR_START_PROCESS", "Error: failed to start [ {} ]:\n{}", engineUtf8, SDL_GetError() );
         SDL_DestroyProperties( properties );
         return { message, true };
     }
@@ -477,7 +498,11 @@ static std::string OpenWorkspaceFolder()
 
     processes.push_back( { { process, &SDL_DestroyProcess }, ENGINE_EXECUTABLE_NAME, true } );
 
-    return { fmt::format( LAUNCH_ENGINE_MSG, ENGINE_EXECUTABLE_NAME, request._project, request._scene, request._editorMode ? EDITOR_MODE_LABEL : GAME_MODE_LABEL ), false };
+    const char* modeLabel = request._editorMode
+        ? PM_TEXT( "PM_LABEL_EDITOR_MODE", "Editor Mode" )
+        : PM_TEXT( "PM_LABEL_GAME_MODE", "Game Mode" );
+    return { PM_FORMAT( "PM_LAUNCH_ENGINE_MSG", "Started {} for project [ {} ], scene [ {} ], {}.",
+                          ENGINE_EXECUTABLE_NAME, request._project, request._scene, modeLabel ), false };
 }
 
 namespace
@@ -504,7 +529,9 @@ namespace
             Divide::string error;
             if ( !document.load( Divide::ResourcePath{ file }, Divide::XML::Whitespace::TRIM, &error ) )
             {
-                g_globalMessage = fmt::format( ERRORS[7], Divide::StartupLaunch::Utf8Name( file ), error.c_str() );
+                g_globalMessage = PM_FORMAT( "PM_ERROR_XML_PARSE", "Failed to parse XML file: [ {} ]\n{}",
+                                               Divide::StartupLaunch::Utf8Name( file ),
+                                               error.c_str() );
                 std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
                 return false;
             }
@@ -559,7 +586,7 @@ namespace
             ImFont* font    = io.Fonts->AddFontFromFileTTF( path.c_str(), size, &config, ranges );
             if ( font == nullptr )
             {
-                g_globalMessage = fmt::format( "Cannot load font [ {} ]. Some glyphs may be missing.", name );
+                g_globalMessage = PM_FORMAT( "PM_ERROR_LOAD_FONT", "Cannot load font [ {} ]. Some glyphs may be missing.", name );
             }
             return font;
         };
@@ -613,7 +640,8 @@ namespace
         const F32 controls      = custom ? 3.f * ( buttonSize.x + spacing ) : 0.f;
         const F32 themeX        = ImGui::GetCursorPosX() + width - controls - Divide::EditorTheme::SelectorWidth();
         const F32 top           = ImGui::GetCursorPosY();
-        const char* label = editorsInOut.empty() ? ICON_FK_FOLDER_OPEN "  Open Folder" : editorsInOut.front()._label.c_str();
+        const Divide::Str<128> openFolderLabel = Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_FOLDER_OPEN "  {}", PM_TEXT( "PM_BUTTON_OPEN_FOLDER", "Open Folder" ) );
+        const char* label = editorsInOut.empty() ? openFolderLabel.c_str() : editorsInOut.front()._label.c_str();
         const char* codeLabel = compact ? ( editorsInOut.empty() ? ICON_FK_FOLDER_OPEN : ICON_FK_CODE ) : label;
         const F32 codeWidth = ImGui::CalcTextSize( codeLabel ).x + 2.f * style.FramePadding.x;
         const F32 arrowWidth = ImGui::GetFrameHeight();
@@ -632,7 +660,7 @@ namespace
         {
             ImGui::Image( reinterpret_cast<ImTextureID>( bar._logo->_texture.get() ),
                           ImVec2( height * bar._logo->_aspectRatio, height ) );
-            SetTooltip( COPYRIGHT_NOTICE );
+            SetTooltip( PM_TEXT( "PM_COPYRIGHT_NOTICE", "Copyright (c) 2026 DIVIDE-Studio\nCopyright (c) 2009-2026 Ionut Cava" ) );
             ImGui::SameLine();
         }
         const F32 start = ImGui::GetCursorPosX();
@@ -640,15 +668,15 @@ namespace
         {
             ImGui::PushFont( bar._heading, Divide::EditorFonts::HEADING_SIZE );
         }
-        constexpr const char* TITLE = "Project Manager";
-        if ( start + ImGui::CalcTextSize( TITLE ).x + 3.f * unit < codeX )
+        const char* title = PM_TEXT( "PM_TOOLBAR_TITLE", "Project Manager" );
+        if ( start + ImGui::CalcTextSize( title ).x + 3.f * unit < codeX )
         {
             ImGui::AlignTextToFramePadding();
             ImVec2 shadow = ImGui::GetCursorScreenPos();
             shadow.y += ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset + 1.f;
-            drawList->AddText( shadow, ImGui::GetColorU32( ImVec4( 0.f, 0.f, 0.f, 0.55f ) ), TITLE );
+            drawList->AddText( shadow, ImGui::GetColorU32( ImVec4( 0.f, 0.f, 0.f, 0.55f ) ), title );
             ImGui::PushStyleColor( ImGuiCol_Text, IM_COL32_WHITE );
-            ImGui::TextUnformatted( TITLE );
+            ImGui::TextUnformatted( title );
             ImGui::PopStyleColor();
             ImGui::SameLine();
         }
@@ -671,11 +699,12 @@ namespace
         {
             if ( editorsInOut.empty() )
             {
-                ImGui::SetTooltip( "No supported editor detected. Open the workspace folder." );
+                ImGui::SetTooltip( "%s", PM_TEXT( "PM_TOOLTIP_NO_EDITOR_OPEN_FOLDER", "No supported editor detected. Open the workspace folder." ) );
             }
             else
             {
-                ImGui::SetTooltip( "Open the workspace in %s", editorsInOut.front()._name );
+                const Divide::Str<256> tip = Divide::Util::StringFormat<Divide::Str<256>>( PM_TEXT( "PM_TOOLTIP_OPEN_WORKSPACE_IN", "Open the workspace in {}" ), editorsInOut.front()._name );
+                ImGui::SetTooltip( "%s", tip.c_str() );
             }
         }
         ImGui::SameLine( 0.f, 1.f );
@@ -684,13 +713,13 @@ namespace
             editorsInOut = Divide::Launcher::FindWorkspaceEditors();
             ImGui::OpenPopup( "##workspaceEditors" );
         }
-        SetTooltip( TOOLTIPS[11] );
+        SetTooltip( PM_TEXT( "PM_TOOLTIP_WORKSPACE_MENU", "Open the workspace in a detected editor or the file manager." ) );
         const ImVec2 menuPosition( ImGui::GetWindowPos().x + codeX,
                                    ImGui::GetWindowPos().y + top + height + style.ItemSpacing.y );
         ImGui::SetNextWindowPos( menuPosition );
         if ( ImGui::BeginPopup( "##workspaceEditors" ) )
         {
-            ImGui::TextDisabled( "Open workspace with" );
+            ImGui::TextDisabled( "%s", PM_TEXT( "PM_LABEL_OPEN_WORKSPACE_WITH", "Open workspace with" ) );
             for ( const auto& editor : editorsInOut )
             {
                 if ( ImGui::MenuItem( editor._name ) )
@@ -704,10 +733,10 @@ namespace
             }
             if ( editorsInOut.empty() )
             {
-                ImGui::TextDisabled( "No supported editor detected" );
+                ImGui::TextDisabled( "%s", PM_TEXT( "PM_LABEL_NO_SUPPORTED_EDITOR", "No supported editor detected" ) );
             }
             ImGui::Separator();
-            if ( ImGui::MenuItem( ICON_FK_FOLDER_OPEN "  Open Folder" ) )
+            if ( ImGui::MenuItem( openFolderLabel.c_str() ) )
             {
                 g_globalMessage = OpenWorkspaceFolder();
             }
@@ -729,20 +758,20 @@ namespace
             {
                 SDL_MinimizeWindow( bar._window );
             }
-            SetTooltip( "Minimise" );
+            SetTooltip( PM_TEXT( "PM_TOOLTIP_MINIMISE", "Minimise" ) );
             ImGui::SameLine();
             if ( ImGui::Button( maximised ? ICON_FK_WINDOW_RESTORE : ICON_FK_WINDOW_MAXIMIZE, buttonSize ) )
             {
                 ToggleMaximise( bar._window );
             }
-            SetTooltip( maximised ? "Restore" : "Maximise" );
+            SetTooltip( maximised ? PM_TEXT( "PM_TOOLTIP_RESTORE", "Restore" ) : PM_TEXT( "PM_TOOLTIP_MAXIMISE", "Maximise" ) );
             ImGui::SameLine();
             ImGui::PushStyleColor( ImGuiCol_ButtonHovered, Divide::Util::ThemeColours::Current()._danger );
             if ( ImGui::Button( ICON_FK_TIMES, buttonSize ) )
             {
                 openInOut = false;
             }
-            SetTooltip( "Close Project Manager" );
+            SetTooltip( PM_TEXT( "PM_TOOLTIP_CLOSE", "Close Project Manager" ) );
             ImGui::PopStyleColor( 2 );
             ImGui::PopStyleVar();
         }
@@ -832,7 +861,7 @@ namespace
         ImGui::EndDisabled();
         if ( !scene._launchable )
         {
-            draw->AddText( imageStart, ImGui::GetColorU32( palette._paused ), "Unavailable" );
+            draw->AddText( imageStart, ImGui::GetColorU32( palette._paused ), PM_TEXT( "PM_LABEL_UNAVAILABLE", "Unavailable" ) );
         }
         draw->PopClipRect();
         if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) && ImGui::BeginTooltip() )
@@ -880,10 +909,38 @@ int main( int, char** )
     }
     if ( g_projectPath.empty() )
     {
-        SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, WINDOW_TITLE, "Cannot find Projects above the working directory or manager executable.", nullptr );
+        SDL_ShowSimpleMessageBox( SDL_MESSAGEBOX_ERROR, WINDOW_TITLE_FALLBACK, "Cannot find Projects above the working directory or manager executable.", nullptr );
         return EXIT_FAILURE;
     }
     g_iconsPath = g_projectPath / ASSETS_FOLDER_NAME / ICONS_FOLDER_NAME;
+
+    Divide::Paths::g_localisationPath = Divide::ResourcePath{ g_projectPath / ASSETS_FOLDER_NAME / "Localisation" };
+    std::string configuredLanguage = Divide::Locale::DEFAULT_LANG;
+    {
+        const auto readLanguageFrom = [&configuredLanguage]( const std::filesystem::path& configFile )
+        {
+            if ( !Divide::fileExists( Divide::ResourcePath{ configFile } ) )
+            {
+                return;
+            }
+            Divide::XML::Document configDoc{ Divide::XML::KeyCase::INSENSITIVE };
+            if ( configDoc.load( Divide::ResourcePath{ configFile }, Divide::XML::Whitespace::TRIM ) )
+            {
+                const std::string_view lang = configDoc.root().child( "config" ).child( "language" ).textOr( configuredLanguage );
+                if ( !lang.empty() )
+                {
+                    configuredLanguage.assign( lang );
+                }
+            }
+        };
+        readLanguageFrom( g_projectPath / CONFIG_FOLDER_NAME / "Config.xml" );
+        readLanguageFrom( g_projectPath / "UserData" / CONFIG_FOLDER_NAME / "Config.xml" );
+    }
+    if ( Divide::Locale::Init( configuredLanguage.c_str() ) != Divide::ErrorCode::NO_ERR &&
+         configuredLanguage != Divide::Locale::DEFAULT_LANG )
+    {
+        DIVIDE_UNUSED( Divide::Locale::Init( Divide::Locale::DEFAULT_LANG ) );
+    }
 
     // Setup SDL
 #if defined(IS_WINDOWS_BUILD)
@@ -898,7 +955,7 @@ int main( int, char** )
     SDL_Rect bounds{ 0, 0, 1280, 720 };
     SDL_GetDisplayUsableBounds( SDL_GetPrimaryDisplay(), &bounds );
     constexpr SDL_WindowFlags WINDOW_FLAGS = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_HIDDEN;
-    SDL_Window* window = SDL_ASSERT( SDL_CreateWindow( WINDOW_TITLE,
+    SDL_Window* window = SDL_ASSERT( SDL_CreateWindow( PM_TEXT( "PM_WINDOW_TITLE", WINDOW_TITLE_FALLBACK ),
                                                        std::min( 1280, bounds.w ),
                                                        std::min( 720, bounds.h ),
                                                        WINDOW_FLAGS ) );
@@ -942,7 +999,7 @@ int main( int, char** )
         }
         catch ( const std::runtime_error& error )
         {
-            g_globalMessage = fmt::format( "Cannot load the Divide logo: {}", error.what() );
+            g_globalMessage = PM_FORMAT( "PM_ERROR_LOAD_LOGO", "Cannot load the Divide logo: {}", error.what() );
         }
         populateProjects( projects, renderer, imageDB );
         return getDefaultProject( projects );
@@ -1015,8 +1072,9 @@ int main( int, char** )
             }
             if ( exitCode != 0 )
             {
-                g_globalMessage = fmt::format( "{} exited with code {}.{}", process._name, exitCode,
-                                              process._engine ? " Check Output/Logs/errors.log and Output/Logs/console.log." : "" );
+                g_globalMessage = process._engine
+                    ? PM_FORMAT( "PM_ERROR_ENGINE_PROCESS_EXITED", "{} exited with code {}. Check Output/Logs/errors.log and Output/Logs/console.log.", process._name, exitCode )
+                    : PM_FORMAT( "PM_ERROR_PROCESS_EXITED", "{} exited with code {}.", process._name, exitCode );
                 std::fprintf( stderr, "%s\n", g_globalMessage.c_str() );
             }
             return true;
@@ -1106,12 +1164,14 @@ int main( int, char** )
                     }
                     else
                     {
-                        g_globalMessage = fmt::format( ERRORS[6], srcProject._name.c_str(), Divide::Names::fileError[Divide::to_base( copyError )] );
+                        g_globalMessage = PM_FORMAT( "PM_ERROR_DUPLICATE_PROJECT", "Failed to duplicate project [ {} ]\n{}",
+                                                       srcProject._name.c_str(),
+                                                       Divide::Names::fileError[Divide::to_base( copyError )] );
                     }
                 }
                 else
                 {
-                    g_globalMessage = fmt::format( DUPLICATE_ENTRY_ERROR, InputBuf );
+                    g_globalMessage = PM_FORMAT( "PM_ERROR_DUPLICATE_ENTRY", "Failed to create new project! [ {} ] already exists!", InputBuf );
                 }
 
                 memset( InputBuf, 0, sizeof( InputBuf ) );
@@ -1140,7 +1200,7 @@ int main( int, char** )
 
                     if ( showNameInput )
                     {
-                        ImGui::TextUnformatted( TARGET_PROJECT_NAME );
+                        ImGui::TextUnformatted( PM_TEXT( "PM_LABEL_TARGET_PROJECT_NAME", "Target project name:" ) );
                         ImGui::SetNextItemWidth( std::min( 22.f * unit, ImGui::GetIO().DisplaySize.x * 0.75f ) );
                         if ( ImGui::InputText( "##targetName", InputBuf, IM_ARRAYSIZE( InputBuf ) ) )
                         {
@@ -1150,7 +1210,7 @@ int main( int, char** )
 
                     ImGui::Separator();
 
-                    if ( Divide::Util::CancelButton( MODEL_NO_BUTTON_LABEL, ImVec2( 7.f * unit, 0.f ) ) )
+                    if ( Divide::Util::CancelButton( PM_TEXT( "PM_BUTTON_CANCEL", "Cancel" ), ImVec2( 7.f * unit, 0.f ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                     }
@@ -1160,7 +1220,7 @@ int main( int, char** )
                     {
                         ImGui::BeginDisabled();
                     }
-                    if ( Divide::Util::ConfirmButton( MODEL_YES_BUTTON_LABEL, ImVec2( 7.f * unit, 0.f ) ) )
+                    if ( Divide::Util::ConfirmButton( PM_TEXT( "PM_BUTTON_YES", "YES!" ), ImVec2( 7.f * unit, 0.f ) ) )
                     {
                         confirmed = true;
                         ImGui::CloseCurrentPopup();
@@ -1191,12 +1251,15 @@ int main( int, char** )
                                       ( stacked ? ImGui::GetTextLineHeightWithSpacing() : 0.f );
                 if ( narrow )
                 {
-                    if ( ImGui::Button( bar._showProjects ? ICON_FK_TH_LARGE "  Scenes" : ICON_FK_BARS "  Projects" ) )
+                    const Divide::Str<128> toggleLabel = bar._showProjects
+                        ? Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_TH_LARGE "  {}", PM_TEXT( "PM_BUTTON_SCENES", "Scenes" ) )
+                        : Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_BARS "  {}", PM_TEXT( "PM_BUTTON_PROJECTS", "Projects" ) );
+                    if ( ImGui::Button( toggleLabel.c_str() ) )
                     {
                         bar._showProjects = !bar._showProjects;
                     }
                     ImGui::SameLine();
-                    ImGui::TextUnformatted( selectedProjectName.empty() ? "Select a project" : selectedProjectName.c_str() );
+                    ImGui::TextUnformatted( selectedProjectName.empty() ? PM_TEXT( "PM_LABEL_SELECT_PROJECT", "Select a project" ) : selectedProjectName.c_str() );
                     if ( !selectedProjectName.empty() )
                     {
                         SetTooltip( selectedProjectName.c_str() );
@@ -1209,30 +1272,33 @@ int main( int, char** )
                 {
                     if ( ImGui::BeginChild( "##projectList", ImVec2( paneWidth, -footer ), ImGuiChildFlags_Borders ) )
                     {
-                        ImGui::SeparatorText( ICON_FK_FOLDER_OPEN "  Projects" );
+                        const Divide::Str<128> projectsHeader = Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_FOLDER_OPEN "  {}", PM_TEXT( "PM_LABEL_PROJECTS", "Projects" ) );
+                        const Divide::Str<128> newProjectLabel = Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_PLUS "  {}", PM_TEXT( "PM_BUTTON_NEW_PROJECT", "New Project" ) );
+                        const Divide::Str<256> createModalID = ImGui::LocalisedLabel( PM_TEXT( "PM_CREATE_MODAL_TITLE", "Create new project?" ), "CreateNewProjectModal" );
+                        ImGui::SeparatorText( projectsHeader.c_str() );
                         ImGui::BeginDisabled( defaultProject == nullptr );
-                        if ( ImGui::Button( ICON_FK_PLUS "  New Project", ImVec2( -1.f, 0.f ) ) )
+                        if ( ImGui::Button( newProjectLabel.c_str(), ImVec2( -1.f, 0.f ) ) )
                         {
                             bar._showProjects = true;
-                            ImGui::OpenPopup( CREATE_MODAL_NAME );
+                            ImGui::OpenPopup( createModalID.c_str() );
                         }
                         ImGui::EndDisabled();
                         if ( defaultProject == nullptr )
                         {
                             if ( ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) && ImGui::BeginTooltip() )
                             {
-                                ImGui::TextUnformatted( "Restore Projects/Default to create a new project." );
+                                ImGui::TextUnformatted( PM_TEXT( "PM_TOOLTIP_RESTORE_DEFAULT_PROJECT", "Restore Projects/Default to create a new project." ) );
                                 ImGui::EndTooltip();
                             }
                         }
                         else
                         {
-                            SetTooltip( TOOLTIPS[5] );
+                            SetTooltip( PM_TEXT( "PM_TOOLTIP_CREATE_PROJECT", "Create a new project.\nThis will automatically add a default empty scene to the project!" ) );
                         }
-                        if ( showYesNoModal( CREATE_MODAL_NAME, CREATE_DESCRIPTION, true ) &&
+                        if ( showYesNoModal( createModalID.c_str(), PM_TEXT( "PM_CREATE_DESCRIPTION", "Are you sure you want to create a new project?" ), true ) &&
                              defaultProject != nullptr && !duplicateProject( *defaultProject, InputBuf ) )
                         {
-                            ImGui::OpenPopup( CREATE_MODAL_NAME );
+                            ImGui::OpenPopup( createModalID.c_str() );
                         }
 
                         ImGui::Separator();
@@ -1262,14 +1328,11 @@ int main( int, char** )
                                 draw->AddText( text, ImGui::GetColorU32( ImGuiCol_Text ), project._name.c_str() );
                                 const auto count = std::ranges::count_if( project._scenes,
                                                                           &Divide::StartupLaunch::SceneCandidate::_launchable );
-                                char summary[48]{};
-                                std::snprintf( summary,
-                                               sizeof( summary ),
-                                               "%td scene%s",
-                                               count,
-                                               count == 1 ? "" : "s" );
+                                const std::string summary = count == 1
+                                    ? PM_FORMAT( "PM_LABEL_SCENE_COUNT_SINGULAR", "{} scene", count )
+                                    : PM_FORMAT( "PM_LABEL_SCENE_COUNT_PLURAL", "{} scenes", count );
                                 draw->AddText( ImVec2( text.x, text.y + ImGui::GetTextLineHeightWithSpacing() ),
-                                               ImGui::GetColorU32( ImGuiCol_TextDisabled ), summary );
+                                               ImGui::GetColorU32( ImGuiCol_TextDisabled ), summary.c_str() );
                                 if ( isSelected )
                                 {
                                     draw->AddRectFilled( min, ImVec2( min.x + 3.f, max.y ),
@@ -1288,15 +1351,19 @@ int main( int, char** )
                                 {
                                     if ( project._scenes.empty() )
                                     {
-                                        ImGui::TextUnformatted( fmt::format( TOOLTIPS[7], project._name ).c_str() );
+                                        ImGui::TextUnformatted( PM_FORMAT( "PM_TOOLTIP_INVALID_PROJECT_NO_SCENES", "This project [ {} ] is invalid as it doesn't contain any scenes!", project._name ).c_str() );
                                     }
                                     else
                                     {
-                                        ImGui::TextUnformatted( fmt::format( TOOLTIPS[6], project._name, TOOLTIPS[14] ).c_str() );
+                                        ImGui::TextUnformatted( PM_FORMAT( "PM_TOOLTIP_OPEN_PROJECT", "Open project [ {} ]\n{}",
+                                                                             project._name,
+                                                                             PM_TEXT( "PM_TOOLTIP_SCENE_LIST_HEADER", "\nScene list: \n" ) ).c_str() );
                                         for ( const Divide::StartupLaunch::SceneCandidate& scene : project._scenes )
                                         {
                                             ImGui::Bullet();
-                                            ImGui::TextUnformatted( scene._launchable ? scene._name.c_str() : fmt::format( TOOLTIPS[15], scene._name, scene._issue ).c_str() );
+                                            ImGui::TextUnformatted( scene._launchable
+                                                ? scene._name.c_str()
+                                                : PM_FORMAT( "PM_TOOLTIP_SCENE_NOT_LAUNCHABLE", "Scene [ {} ] is not launchable: {}", scene._name, scene._issue ).c_str() );
                                         }
                                     }
                                     if ( !project._sceneError.empty() )
@@ -1311,36 +1378,40 @@ int main( int, char** )
                         ImGui::EndChild();
                         ImGui::Separator();
                         const ImVec2 actionSize( ( ImGui::GetContentRegionAvail().x - gap ) * 0.5f, 0.f );
+                        const Divide::Str<128> duplicateLabel = Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_CLONE "  {}", PM_TEXT( "PM_BUTTON_DUPLICATE", "Duplicate" ) );
+                        const Divide::Str<128> deleteLabel = Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_TRASH "  {}", PM_TEXT( "PM_BUTTON_DELETE", "Delete" ) );
+                        const Divide::Str<256> duplicateModalID = ImGui::LocalisedLabel( PM_TEXT( "PM_DUPLICATE_MODAL_TITLE", "Duplicate existing project?" ), "DuplicateProjectModal" );
+                        const Divide::Str<256> deleteModalID = ImGui::LocalisedLabel( PM_TEXT( "PM_DELETE_MODAL_TITLE", "Delete selected project?" ), "DeleteProjectModal" );
                         ImGui::BeginDisabled( currentProject() == nullptr );
-                        if ( ImGui::Button( ICON_FK_CLONE "  Duplicate", actionSize ) )
+                        if ( ImGui::Button( duplicateLabel.c_str(), actionSize ) )
                         {
                             bar._showProjects = true;
-                            ImGui::OpenPopup( DUPLICATE_MODAL_NAME );
+                            ImGui::OpenPopup( duplicateModalID.c_str() );
                         }
                         ImGui::EndDisabled();
-                        SetTooltip( TOOLTIPS[10] );
+                        SetTooltip( PM_TEXT( "PM_TOOLTIP_DUPLICATE_PROJECT", "Duplicate selected project" ) );
                         ImGui::SameLine();
                         const ProjectEntry* deletionCandidate = currentProject();
                         ImGui::BeginDisabled( deletionCandidate == nullptr || deletionCandidate->_isDefault );
-                        if ( ImGui::Button( ICON_FK_TRASH "  Delete", actionSize ) )
+                        if ( ImGui::Button( deleteLabel.c_str(), actionSize ) )
                         {
                             bar._showProjects = true;
-                            ImGui::OpenPopup( DELETE_MODAL_NAME );
+                            ImGui::OpenPopup( deleteModalID.c_str() );
                         }
                         ImGui::EndDisabled();
-                        SetTooltip( TOOLTIPS[9] );
+                        SetTooltip( PM_TEXT( "PM_TOOLTIP_DELETE_PROJECT", "Delete selected project" ) );
                         if ( ProjectEntry* source = currentProject();
                              source != nullptr &&
-                             ImGui::IsPopupOpen( DUPLICATE_MODAL_NAME ) &&
-                             showYesNoModal( DUPLICATE_MODAL_NAME, fmt::format( DUPLICATE_DESCRIPTION, source->_name.c_str() ).c_str(), true ) &&
+                             ImGui::IsPopupOpen( duplicateModalID.c_str() ) &&
+                             showYesNoModal( duplicateModalID.c_str(), PM_FORMAT( "PM_DUPLICATE_DESCRIPTION", "Are you sure you want to duplicate the following project: [ {} ]?\nAll scenes and assets will be copied across!", source->_name.c_str() ).c_str(), true ) &&
                              !duplicateProject( *source, InputBuf ) )
                         {
-                            ImGui::OpenPopup( DUPLICATE_MODAL_NAME );
+                            ImGui::OpenPopup( duplicateModalID.c_str() );
                         }
                         if ( ProjectEntry* target = currentProject();
                              target != nullptr && !target->_isDefault &&
-                             ImGui::IsPopupOpen( DELETE_MODAL_NAME ) &&
-                             showYesNoModal( DELETE_MODAL_NAME, fmt::format( DELETE_DESCRIPTION, target->_name.c_str() ).c_str(), false ) )
+                             ImGui::IsPopupOpen( deleteModalID.c_str() ) &&
+                             showYesNoModal( deleteModalID.c_str(), PM_FORMAT( "PM_DELETE_DESCRIPTION", "Are you sure you want to delete the following project : [{}] ?", target->_name.c_str() ).c_str(), false ) )
                         {
                             const Divide::ResourcePath srcPath{ target->_path };
                             const Divide::ResourcePath deletedProjectPath = srcPath / Divide::Config::DELETED_FOLDER_NAME;
@@ -1354,7 +1425,9 @@ int main( int, char** )
                             }
                             if ( deleteError != Divide::FileError::NONE )
                             {
-                                g_globalMessage = fmt::format( "Failed to move project [ {} ] to [ {} ]: {}", target->_name, Divide::StartupLaunch::Utf8Name( deletedProjectPath.fileSystemPath() ),
+                                g_globalMessage = PM_FORMAT( "PM_ERROR_DELETE_PROJECT", "Failed to move project [ {} ] to [ {} ]: {}",
+                                                               target->_name,
+                                                               Divide::StartupLaunch::Utf8Name( deletedProjectPath.fileSystemPath() ),
                                                                Divide::Names::fileError[Divide::to_base( deleteError )] );
                             }
                             onProjectsUpdated();
@@ -1371,7 +1444,8 @@ int main( int, char** )
                 {
                     if ( ImGui::BeginChild( "##sceneList", ImVec2( 0.f, -footer ), ImGuiChildFlags_Borders ) )
                     {
-                        ImGui::SeparatorText( ICON_FK_TH_LARGE "  Scenes" );
+                        const Divide::Str<128> scenesHeader = Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_TH_LARGE "  {}", PM_TEXT( "PM_LABEL_SCENES", "Scenes" ) );
+                        ImGui::SeparatorText( scenesHeader.c_str() );
                         const ProjectEntry* project = currentProject();
                         if ( previews._dirty )
                         {
@@ -1380,7 +1454,7 @@ int main( int, char** )
                         if ( project == nullptr )
                         {
                             const ImVec2 space = ImGui::GetContentRegionAvail();
-                            const char* message = "Select a project to browse its scenes.";
+                            const char* message = PM_TEXT( "PM_LABEL_SELECT_PROJECT_SCENES", "Select a project to browse its scenes." );
                             const F32 offset = ( space.x - ImGui::CalcTextSize( message ).x ) * 0.5f;
                             ImGui::SetCursorPosY( ImGui::GetCursorPosY() + std::max( 0.f, ( space.y - unit ) * 0.5f ) );
                             ImGui::SetCursorPosX( ImGui::GetCursorPosX() + std::max( 0.f, offset ) );
@@ -1400,7 +1474,7 @@ int main( int, char** )
                             }
                             if ( project->_scenes.empty() )
                             {
-                                ImGui::TextDisabled( "No scenes found in this project." );
+                                ImGui::TextDisabled( "%s", PM_TEXT( "PM_LABEL_NO_SCENES_IN_PROJECT", "No scenes found in this project." ) );
                             }
                             else
                             {
@@ -1441,7 +1515,7 @@ int main( int, char** )
                     const F32 launchWidth = 8.f * unit;
                     const F32 modeWidth   = 5.5f * unit;
                     const F32 statusWidth = stacked ? available : available - launchWidth - 2.f * modeWidth - 3.f * gap;
-                    const char* status = sceneLaunchable ? selectedSceneName.c_str() : "No scene selected";
+                    const char* status = sceneLaunchable ? selectedSceneName.c_str() : PM_TEXT( "PM_LABEL_NO_SCENE_SELECTED", "No scene selected" );
                     if ( !g_globalMessage.empty() )
                     {
                         status = g_globalMessage.c_str();
@@ -1480,8 +1554,10 @@ int main( int, char** )
                         ImGui::PushStyleColor( ImGuiCol_Button, style.Colors[selected ? ImGuiCol_Header : ImGuiCol_Button] );
                         ImGui::PushStyleColor( ImGuiCol_Border, selected ? Divide::Util::ThemeColours::Current()._accent
                                                                        : style.Colors[ImGuiCol_Border] );
-                        const char* label = mode == LaunchMode::EDITOR ? ICON_FK_WRENCH "  Editor" : ICON_FK_GAMEPAD "  Game";
-                        if ( ImGui::Button( label, ImVec2( modeWidth, frame ) ) )
+                        const Divide::Str<128> label = mode == LaunchMode::EDITOR
+                            ? Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_WRENCH "  {}", PM_TEXT( "PM_BUTTON_EDITOR_MODE", "Editor" ) )
+                            : Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_GAMEPAD "  {}", PM_TEXT( "PM_BUTTON_GAME_MODE", "Game" ) );
+                        if ( ImGui::Button( label.c_str(), ImVec2( modeWidth, frame ) ) )
                         {
                             launchMode = mode;
                         }
@@ -1491,7 +1567,8 @@ int main( int, char** )
 
                     ImGui::SetCursorPosX( ImGui::GetWindowWidth() - style.WindowPadding.x - launchWidth );
                     ImGui::BeginDisabled( launchBlocked );
-                    const bool launchPressed = Divide::Util::ConfirmButton( ICON_FK_PLAY "  Launch", ImVec2( launchWidth, frame ) );
+                    const Divide::Str<128> launchLabel = Divide::Util::StringFormat<Divide::Str<128>>( ICON_FK_PLAY "  {}", PM_TEXT( "PM_BUTTON_LAUNCH", "Launch" ) );
+                    const bool launchPressed = Divide::Util::ConfirmButton( launchLabel.c_str(), ImVec2( launchWidth, frame ) );
                     ImGui::EndDisabled();
                     if ( launchPressed )
                     {
@@ -1502,7 +1579,7 @@ int main( int, char** )
                             {
                                 if ( !sceneLaunchable )
                                 {
-                                    g_globalMessage = TOOLTIPS[17];
+                                    g_globalMessage = PM_TEXT( "PM_TOOLTIP_SELECT_PROJECT_AND_SCENE", "Select a project and a launchable scene first!" );
                                     break;
                                 }
 
@@ -1524,7 +1601,7 @@ int main( int, char** )
                                 launchProject->_sceneError = std::move( discovery._error );
                                 if ( !dispatched )
                                 {
-                                    g_globalMessage = "The selected scene is no longer launchable. Reselect the project to refresh its scenes.";
+                                    g_globalMessage = PM_TEXT( "PM_ERROR_SCENE_NO_LONGER_LAUNCHABLE", "The selected scene is no longer launchable. Reselect the project to refresh its scenes." );
                                 }
                             } break;
                             default: break;
@@ -1532,16 +1609,16 @@ int main( int, char** )
                     }
                     if ( launchBlocked && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) && ImGui::BeginTooltip() )
                     {
-                        ImGui::TextUnformatted( TOOLTIPS[17] );
+                        ImGui::TextUnformatted( PM_TEXT( "PM_TOOLTIP_SELECT_PROJECT_AND_SCENE", "Select a project and a launchable scene first!" ) );
                         ImGui::EndTooltip();
                     }
                     else if ( launchMode == LaunchMode::EDITOR )
                     {
-                        SetTooltip( TOOLTIPS[12] );
+                        SetTooltip( PM_TEXT( "PM_TOOLTIP_LAUNCH_EDITOR", "Launch the selected project in the editor." ) );
                     }
                     else
                     {
-                        SetTooltip( TOOLTIPS[13] );
+                        SetTooltip( PM_TEXT( "PM_TOOLTIP_LAUNCH_GAME", "Play the selected project." ) );
                     }
                 }
 
@@ -1555,12 +1632,12 @@ int main( int, char** )
                     ImGui::TextWrapped( "%s", launchResultMessage.c_str() );
                     ImGui::PopTextWrapPos();
                     ImGui::Separator();
-                    if ( ImGui::Button( "Continue" ) )
+                    if ( ImGui::Button( PM_TEXT( "PM_BUTTON_CONTINUE", "Continue" ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                     }
                     ImGui::SameLine();
-                    if ( ImGui::Button( "Close Project Manager" ) )
+                    if ( ImGui::Button( PM_TEXT( "PM_BUTTON_CLOSE", "Close Project Manager" ) ) )
                     {
                         ImGui::CloseCurrentPopup();
                         isOpen = false;
@@ -1592,12 +1669,13 @@ int main( int, char** )
             std::string error;
             if ( !Divide::EditorTheme::SavePreference( Divide::ResourcePath{ g_projectPath / USER_DATA_FOLDER_NAME / EDITOR_FOLDER_NAME }, requestedTheme, error ) )
             {
-                g_globalMessage = fmt::format( "Theme applied for this session. Could not save UserData/Editor/Editor.xml: {}", error );
+                g_globalMessage = PM_FORMAT( "PM_ERROR_SAVE_THEME", "Theme applied for this session. Could not save UserData/Editor/Editor.xml: {}", error );
             }
         }
     }
 
     // Cleanup
+    Divide::Locale::Clear();
     processes.clear();
     previews.refresh( nullptr, renderer );
     imageDB.clear();

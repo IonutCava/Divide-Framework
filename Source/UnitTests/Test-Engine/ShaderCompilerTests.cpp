@@ -24,6 +24,7 @@
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Shaders/glsw/Headers/glsw.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 
 #include <glslang/Include/ResourceLimits.h>
@@ -291,6 +292,7 @@ namespace
         using vec2 = float2;
         using vec3 = float3;
         using vec4 = float4;
+        using std::abs;
         using std::exp2;
         using std::max;
         using std::min;
@@ -527,6 +529,17 @@ TEST_CASE( "Probe lighting conserves energy and keeps occlusion off reflected ra
         CHECK( getSSRWeight( 1.f, 1.f ) == Catch::Approx( 0.f ) );
         CHECK( getSSRWeight( 1.f, 0.5f ) < getSSRWeight( 1.f, 0.4f ) );
     }
+    SECTION( "Planar reflections cover the mirror face only and fade like screen-space hits" )
+    {
+        CHECK( getPlanarReflectionWeight( 1.f, 0.f ) == Catch::Approx( 1.f ) );
+        CHECK( getPlanarReflectionWeight( 0.f, 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( getPlanarReflectionWeight( -1.f, 0.f ) == Catch::Approx( 0.f ) );
+        CHECK( getPlanarReflectionWeight( 1.f, 0.6f ) == Catch::Approx( 0.f ) );
+        for ( const F32 roughness : { 0.f, 0.35f, 0.45f, 0.55f } )
+        {
+            CHECK( getPlanarReflectionWeight( 1.f, roughness ) == Catch::Approx( getSSRWeight( 1.f, roughness ) ) );
+        }
+    }
 }
 
 TEST_CASE( "Rough screen-space reflections need support from the depth-tested hit", "[shader][ibl][ssr]" )
@@ -571,6 +584,59 @@ TEST_CASE( "Rough screen-space reflections need support from the depth-tested hi
         CHECK( getSSRHistoryConfidence( 0.1f, 1.f, 4.f, 0.f ) == Catch::Approx( confidence ) );
         CHECK( getSSRHistoryConfidence( 1.f, 100.f, 4.f, 0.f ) * 100.f < confidence * 10.f );
         CHECK( getSSRHistoryConfidence( 0.f, 100.f, 4.f, 0.f ) == 0.f );
+    }
+}
+
+TEST_CASE( "Screen-space hits on steep surfaces keep their confidence", "[shader][ibl][ssr]" )
+{
+    using namespace IBLCompositionFixture;
+
+    SECTION( "The surface step is the smaller change on each axis" )
+    {
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 9.8f, 10.2f, 9.9f, 10.1f } ) == Catch::Approx( 0.3f ) );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 9.8f, 50.f, 9.9f, 10.1f } ) == Catch::Approx( 0.3f ) );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 10.f, 10.f, 10.f, 10.f } ) == 0.f );
+    }
+    SECTION( "A feature one texel wide is not a slope" )
+    {
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 30.f, 30.f, 10.f, 10.f } ) == 0.f );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 1000.f, 1000.f, 9.9f, 10.1f } ) == Catch::Approx( 0.1f ) );
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 9.8f, 9.8f, 9.9f, 10.1f } ) == Catch::Approx( 0.1f ) );
+    }
+    SECTION( "A ray inside the staircase of a steep surface is a full hit" )
+    {
+        CHECK( getSSRHitConfidence( 0.3f, 0.01f, 0.6f, 0.03f, 1.5f ) == 1.f );
+        CHECK( getSSRHitConfidence( 0.6f, 0.01f, 0.6f, 0.03f, 1.5f ) == 1.f );
+        CHECK( getSSRHitConfidence( 0.3f, 0.01f, 0.f, 0.03f, 1.5f ) == 0.f );
+    }
+    SECTION( "Where the bracket ends within the texel does not change the confidence" )
+    {
+        for ( const F32 behind : { 0.f, 0.01f, 0.02f, 0.03f, 0.039f } )
+        {
+            CHECK( getSSRHitConfidence( behind, 0.01f, 0.f, 0.03f, 1.5f ) == 1.f );
+        }
+    }
+    SECTION( "A ray far behind the surface still passes behind it" )
+    {
+        CHECK( getSSRHitConfidence( 1.f, 0.01f, 0.3f, 0.03f, 1.5f ) == 0.f );
+        CHECK( getSSRHitConfidence( 1.5f, 0.01f, 100.f, 0.03f, 1.5f ) == 0.f );
+        CHECK( getSSRHitConfidence( 0.7f, 0.01f, 100.f, 0.03f, 1.5f ) == 1.f );
+        const F32 partial = getSSRHitConfidence( 0.465f, 0.01f, 0.3f, 0.03f, 1.5f );
+        CHECK( partial > 0.f );
+        CHECK( partial < 1.f );
+    }
+    SECTION( "A gentle surface keeps the minimum allowance" )
+    {
+        CHECK( getSSRHitConfidence( 0.029f, 0.f, 0.f, 0.03f, 1.5f ) == 1.f );
+        CHECK( getSSRHitConfidence( 0.061f, 0.f, 0.f, 0.03f, 1.5f ) == 0.f );
+    }
+    SECTION( "Surfaces without thickness are never hit" )
+    {
+        CHECK( getSSRHitConfidence( 0.f, 0.01f, 0.3f, 0.03f, 0.f ) == 0.f );
+    }
+    SECTION( "A neighbour at the centre's distance adds no step beside a silhouette" )
+    {
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 10.f, 20.f, 10.f, 10.f } ) == 0.f );
     }
 }
 
@@ -1570,6 +1636,116 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
                         CHECK( fields.back()._name == "dvd_ScatteringSpotMask" );
                         CHECK( fields.back()._offset == fields[4]._offset + Config::Lighting::WORLD_AO_LEVEL_COUNT * (sizeof(mat4<F32>) + sizeof(float4)) );
                     }
+                }
+            }
+        }
+    }
+
+    TEST_CASE( "Heat haze shaders compile for both rendering backends", "[shader][heat_haze][render_smoke]" )
+    {
+        const NonInteractiveAssertions nonInteractive{};
+        REQUIRE( nonInteractive._ready );
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ShaderCompilerLifetime compilerLifetime{};
+        const ConsoleScope console{};
+        REQUIRE( glswGetCurrentContext() == nullptr );
+
+        string diagnostics;
+        size_t callbackID = Console::BindConsoleOutput( [&]( const Console::OutputEntry& entry )
+        {
+            if ( entry._type == Console::EntryType::ERR )
+            {
+                diagnostics.append( entry._text );
+            }
+        } );
+        SCOPE_EXIT
+        {
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            CHECK( unbound );
+        };
+
+        const auto oldBindings = Attorney::ShaderProgramTestAccess::Bindings();
+        SCOPE_EXIT
+        {
+            if ( glswGetCurrentContext() != nullptr )
+            {
+                glswShutdown();
+            }
+            Attorney::ShaderProgramTestAccess::ClearAtoms();
+            Attorney::ShaderProgramTestAccess::Bindings() = oldBindings;
+        };
+
+        Attorney::ShaderProgramTestAccess::InitAtomLocations();
+        for ( U8 set = 0u; set < to_base( DescriptorSetUsage::COUNT ); ++set )
+        {
+            for ( U8 slot = 0u; slot < MAX_BINDINGS_PER_DESCRIPTOR_SET; ++slot )
+            {
+                Attorney::ShaderProgramTestAccess::Bindings()[set][slot]._glBinding = to_U8( set * MAX_BINDINGS_PER_DESCRIPTOR_SET + slot );
+            }
+        }
+
+        struct Variant
+        {
+            const char* _sourceFile;
+            const char* _name;
+            U8 _perDrawImageCount;
+            ModuleDefines _defines;
+        };
+        const std::array variants{
+            Variant{ "heatHaze.glsl", "heatHaze.Fragment", 2u, { { Util::StringFormat( "VOLUMES_VEC4_COUNT {}", Config::HeatHaze::MAX_VISIBLE_VOLUMES * HeatHaze::VOLUME_VEC4_COUNT ) } } },
+            Variant{ "display.glsl", "display.Fragment.HighlightFill", 0u, {} },
+            Variant{ "ImmediateModeEmulation.glsl", "ImmediateModeEmulation.Fragment", 1u, { { "WORLD_PASS" }, { "NO_TEXTURE" }, { "OVERLAY_PASS" } } }
+        };
+
+        Configuration config{};
+        bool firstAPI = true;
+        for ( const RenderAPI api : { RenderAPI::Vulkan, RenderAPI::OpenGL } )
+        {
+            if ( firstAPI )
+            {
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitThread( api, config ) );
+                firstAPI = false;
+            }
+            else
+            {
+                REQUIRE( glswShutdown() == 1 );
+                REQUIRE( Attorney::ShaderProgramTestAccess::InitGLSW( api, config ) );
+            }
+            const string shaderPath = Paths::Shaders::GLSL::g_GLSLShaderLoc.string() + Paths::g_pathSeparator;
+            REQUIRE( glswSetPath( shaderPath.c_str(), ".glsl" ) == 1 );
+
+            for ( const Variant& variant : variants )
+            {
+                CAPTURE( api, variant._name );
+                ShaderProgram::LoadData data{};
+                data._type = ShaderType::FRAGMENT;
+                data._sourceFile = variant._sourceFile;
+                data._sourceName = variant._name;
+                data._shaderName = data._sourceName;
+                eastl::vector_set<U64> atoms{};
+                diagnostics.clear();
+                ModuleDefines defines = variant._defines;
+                Attorney::ShaderProgramTestAccess::Parse( api, defines, data, atoms );
+                INFO( diagnostics.c_str() );
+                REQUIRE_FALSE( data._sourceCodeGLSL.empty() );
+
+                std::vector<unsigned int> spirv;
+                diagnostics.clear();
+                const bool compiled = SpirvHelper::GLSLtoSPV( ShaderType::FRAGMENT, data._sourceCodeGLSL.c_str(), spirv, api );
+                INFO( diagnostics.c_str() );
+                REQUIRE( compiled );
+
+                if ( api == RenderAPI::Vulkan )
+                {
+                    Reflection::Data reflection{};
+                    REQUIRE( SpirvHelper::BuildReflectionData( ShaderType::FRAGMENT, spirv, api, reflection ) );
+                    CHECK( reflection._fragmentOutputs[0u] );
+                    const auto perDrawImages = std::ranges::count_if( reflection._images, []( const Reflection::ImageEntry& image )
+                    {
+                        return image._bindingSet == to_base( DescriptorSetUsage::PER_DRAW );
+                    } );
+                    CHECK( perDrawImages == variant._perDrawImageCount );
                 }
             }
         }

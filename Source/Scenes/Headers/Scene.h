@@ -44,6 +44,7 @@
 #include "Environment/Sky/Headers/CloudDrift.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include <ctime>
@@ -273,7 +274,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] SceneGraphNode* addSky(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addInfPlane(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addWater(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
-                      void            addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
+        [[nodiscard]] SceneGraphNode* addTerrain(SceneGraphNode* parentNode, const XML::Node& pt, const Str<64>& nodeName = "");
         [[nodiscard]] SceneGraphNode* addParticleEmitter(std::string_view name,
                                                          std::shared_ptr<ParticleData> data,
                                                          SceneGraphNode* parentNode,
@@ -285,10 +286,17 @@ class Scene : public Resource, public PlatformContextComponent {
                                                          SceneGraphNode* parentNode,
                                                          const SceneGraphNodeDescriptor* nodeDescriptor = nullptr,
                                                          U64 xmlLoadPath = 0u);
+        /// For the end of a frame or loading, never a scene update. xmlLoadPath must be unique in the scene: it names the node's resources
+        [[nodiscard]] SceneGraphNode* addNodeFromXML(const XML::SceneNode& sceneNode, SceneGraphNode* parent, const XML::Node& nodeTree, U64 xmlLoadPath);
 #pragma endregion
 
 #pragma region Time Of Day
         void initDayNightCycle(Sky& skyInstance, DirectionalLightComponent& sunLight) noexcept;
+        void linkSkyAndSun();
+        void unlinkSkyAndSun() noexcept;
+        [[nodiscard]] DirectionalLightComponent* findSun() const; ///< Also finds a sun without a sky
+        void setSun(DirectionalLightComponent* sun);
+        void onSunRemoved(const SceneGraphNode& node) noexcept; ///< Does nothing for other nodes
 
                       /// Negative values should work
                       void setDayNightCycleTimeFactor(F32 factor) noexcept;
@@ -306,6 +314,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] float3  getSunPosition() const;
         [[nodiscard]] float3  getSunDirection() const;
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
+        /// See Sun::HazeDarkness. Always 0 without a sky.
+        [[nodiscard]] F32        getHazeDarkness() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion
@@ -366,6 +376,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] LightingFrame lightingFrame() const noexcept;
         PROPERTY_R(LightPool_uptr, lightPool);
         PROPERTY_R(DecalPool_uptr, decalPool);
+        PROPERTY_R(vector<HeatHaze::Volume>, heatHazeVolumes);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         /// Play-mode grab, drag, poke and spawn tool (editor builds)
@@ -476,6 +487,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
+        [[nodiscard]] bool waterBodiesSettled(); ///< True once, when changed water has come to rest
+        void flushVegetation();
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
         [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;
@@ -535,6 +548,8 @@ class Scene : public Resource, public PlatformContextComponent {
         int2 _cameraLookCursorRestorePos{};
         U32 _cameraLookWindowID = 0u;
         CameraLookLock _cameraLookLock;
+        std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _lastWaterBodies{};
+        U32 _waterSettleTicks = 0u; ///< Ticks until changed water counts as resting
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
         bool                                                              _simulationResetPending  = false;

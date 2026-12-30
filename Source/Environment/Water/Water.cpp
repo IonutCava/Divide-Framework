@@ -10,18 +10,21 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
 #include "Scenes/Headers/Scene.h"
 
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/RenderPass/Headers/PlanarReflector.h"
 
 #include "Geometry/Material/Headers/Material.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/NavigationComponent.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -49,10 +52,7 @@ namespace Divide
         renderState().addToDrawExclusionMask( RenderStage::SHADOW );
     }
 
-    WaterPlane::~WaterPlane()
-    {
-        Camera::DestroyCamera( _reflectionCam );
-    }
+    WaterPlane::~WaterPlane() = default;
 
     void WaterPlane::onEditorChange( std::string_view ) noexcept
     {
@@ -71,7 +71,7 @@ namespace Divide
 
         setState( ResourceState::RES_LOADING );
 
-        _reflectionCam = Camera::CreateCamera( resourceName() + "_reflectionCam", Camera::Mode::STATIC );
+        _reflector = std::make_unique<PlanarReflector>( resourceName() + "_reflectionCam" );
 
         const auto name = resourceName();
 
@@ -164,7 +164,7 @@ namespace Divide
         }
         else
         {
-            Console::errorfn( "Water [ {} ]: the foam edge shader failed to load, so this water has no foam", resourceName().c_str() );
+            Console::errorfn( LOCALE_STR( "ERROR_WATER_FOAM_EDGE_SHADER_FAILED_LOAD" ), resourceName().c_str() );
             if ( foamEdgeProgram != nullptr )
             {
                 DestroyResource( _foamEdgeProgram );
@@ -548,6 +548,12 @@ namespace Divide
         SceneNode::prepareRender( sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData );
     }
 
+    CollisionGeometry WaterPlane::collisionGeometry() const
+    {
+        const bool loaded = getState() == ResourceState::RES_LOADED;
+        return { ._fluid = loaded ? &_fluidSettings : nullptr, ._shape = CollisionShape::FLUID_VOLUME };
+    }
+
     bool WaterPlane::PointUnderwater( const SceneGraphNode* sgn, const float3& point ) noexcept
     {
         return sgn->get<BoundsComponent>()->getBoundingBox().containsPoint( point );
@@ -710,67 +716,16 @@ namespace Divide
         }
 
         Plane<F32> reflectionPlane;
-        updatePlaneEquation( renderParams._sgn, reflectionPlane, !underwater, reflPlaneOffset() );
+        updatePlaneEquation( renderParams._sgn, reflectionPlane, true, reflPlaneOffset() );
+        reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
 
-        renderParams._camera->updateLookAt();
-        _reflectionCam->fromCamera( *renderParams._camera );
-        if ( !underwater )
+        const PlanarReflector::Settings settings
         {
-            reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
-            _reflectionCam->setReflection( reflectionPlane );
-        }
-
-        RenderPassParams params = {};
-        SetDefaultDrawDescriptor( params );
-
-        params._sourceNode = renderParams._sgn;
-        params._targetHIZ = renderParams._hizTarget;
-        params._targetOIT = renderParams._oitTarget;
-        params._minExtents.set( 1.5f );
-        params._stagePass = 
-        {
-            ._stage = RenderStage::REFLECTION,
-            ._passType = RenderPassType::COUNT,
-            ._index = renderParams._passIndex,
-            ._variant = static_cast<RenderStagePass::VariantType>(renderParams._reflectType)
+            ._clearColour    = DefaultColours::BLUE,
+            ._minExtents     = float3( 1.5f ),
+            ._blurKernelSize = _blurReflections ? _blurKernelSize : U16_ZERO
         };
-        params._target = renderParams._renderTarget;
-        params._clippingPlanes.set( 0, reflectionPlane );
-        params._passName = "Reflection";
-        params._clearDescriptorMainPass[to_base( RTColourAttachmentSlot::SLOT_0 )] = { DefaultColours::BLUE, true };
-
-        auto& passManager = renderParams._context.context().kernel().renderPassManager();
-        passManager->doCustomPass( _reflectionCam, params, bufferInOut, memCmdInOut );
-
-        if ( _blurReflections )
-        {
-            RenderTarget* reflectTarget = renderParams._context.renderTargetPool().getRenderTarget( renderParams._renderTarget );
-            RenderTargetHandle reflectionTargetHandle{
-                reflectTarget,
-                renderParams._renderTarget
-            };
-
-            RenderTarget* reflectBlurTarget = renderParams._context.renderTargetPool().getRenderTarget( RenderTargetNames::REFLECT::UTILS.BLUR );
-            RenderTargetHandle reflectionBlurBuffer{
-                reflectBlurTarget,
-                RenderTargetNames::REFLECT::UTILS.BLUR
-            };
-
-            renderParams._context.blurTarget( reflectionTargetHandle,
-                                              reflectionBlurBuffer,
-                                              reflectionTargetHandle,
-                                              _blurKernelSize,
-                                              true,
-                                              bufferInOut );
-        }
-
-        const PlatformContext& context = passManager->parent().platformContext();
-        const RenderTarget* rt = context.gfx().renderTargetPool().getRenderTarget( params._target );
-
-        GFX::ComputeMipMapsCommand computeMipMapsCommand = {};
-        computeMipMapsCommand._texture = rt->getAttachment( RTAttachmentType::COLOUR )->texture();
-        computeMipMapsCommand._usage = ImageUsage::SHADER_READ;
-        GFX::EnqueueCommand( bufferInOut, computeMipMapsCommand );
+        _reflector->render( renderParams, reflectionPlane, settings, bufferInOut, memCmdInOut );
 
         return true;
     }

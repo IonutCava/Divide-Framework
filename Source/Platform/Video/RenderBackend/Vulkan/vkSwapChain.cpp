@@ -171,11 +171,11 @@ namespace Divide {
         if ( ShouldReportPresentMode( _lastPresentModeReport, presentModeReport ) )
         {
             _lastPresentModeReport = presentModeReport;
-            Console::printfn( "Vulkan swapchain present mode: {} (VSync requested: {}, adaptiveSync requested: {})",
+            Console::printfn( LOCALE_STR( "LOG_VK_VULKAN_SWAPCHAIN_PRESENT_MODE_VSYNC_REQUESTED" ),
                               PresentModeName( _swapChain.present_mode ), vSync, adaptiveSync );
             if ( !vSync && _swapChain.present_mode == VK_PRESENT_MODE_FIFO_KHR )
             {
-                Console::warnfn( "Vulkan IMMEDIATE present mode is unavailable: presentation is synchronised to the display refresh rate" );
+                Console::warnfn( LOCALE_STR( "WARN_VK_VULKAN_IMMEDIATE_PRESENT_MODE_UNAVAILABLE_PRESENTATION" ) );
             }
             if ( vSync && adaptiveSync && _swapChain.present_mode != VK_PRESENT_MODE_FIFO_RELAXED_KHR )
             {
@@ -211,7 +211,7 @@ namespace Divide {
             {
                 ReportVulkanDeviceLost( operation, &_device );
             }
-            Console::errorfn( "Vulkan swapchain initialization failed during {}: {} ({})",
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_SWAPCHAIN_INITIALIZATION_FAILED_DURING" ),
                               operation, VKErrorString( result ).c_str(), to_I32( result ) );
             return ErrorCode::VK_SURFACE_CREATE;
         };
