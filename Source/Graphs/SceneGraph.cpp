@@ -16,6 +16,7 @@
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Physics/Headers/PXDevice.h"
+#include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -49,6 +50,16 @@ namespace Divide
             return rendering != nullptr &&
                    Divide::IsShadowCaster(node.getNode().type(), previouslyCastShadows ||
                        rendering->renderOptionEnabled(RenderingComponent::RenderOptions::CAST_SHADOWS));
+        }
+
+        // The size test of SceneGraphNode::frustumCullNode
+        [[nodiscard]] CasterSizeCull ShadowSizeCull( const SceneGraphNode& node ) noexcept
+        {
+            if ( node.hasFlag( SceneGraphNode::Flags::VISIBILITY_LOCKED ) )
+            {
+                return CasterSizeCull::NONE;
+            }
+            return node.hasFlag( SceneGraphNode::Flags::SHADOW_AT_ANY_SIZE ) ? CasterSizeCull::UNMARKED_BANDS : CasterSizeCull::ALL_BANDS;
         }
 
         // Everything that makes a node static geometry except its current usage context.
@@ -124,6 +135,19 @@ namespace Divide
         return static_cast<SceneGraphNode*>(GetEntityManager()->GetEntity( nodeID ));
     }
 
+    SceneGraphNode* SceneGraph::createDetachedNode( SceneGraphNodeDescriptor& descriptorInOut )
+    {
+        descriptorInOut._isDetached   = true;
+        descriptorInOut._serialize    = false;
+        descriptorInOut._usageContext = NodeUsageContext::NODE_DYNAMIC;
+        SceneGraphNode* const node = createSceneGraphNode( parentScene().context(), this, descriptorInOut );
+        if ( node != nullptr )
+        {
+            Attorney::SceneGraphNodeSceneGraph::PostLoadDetached( node );
+        }
+        return node;
+    }
+
     void SceneGraph::load()
     {
         DIVIDE_ASSERT( _root == nullptr );
@@ -190,13 +214,18 @@ namespace Divide
     void SceneGraph::invalidateShadowBounds( const SceneGraphNode& node, const BoundingSphere& previous,
                                              const bool previousStatic, const bool previouslyCastShadows )
     {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         invalidateWorldAO(node);
         const BoundsComponent* bounds = node.get<BoundsComponent>();
         if ( bounds != nullptr && IsShadowCaster(node, previouslyCastShadows) )
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
             pool->onVolumeChanged( previous, previousStatic, bounds->getBoundingSphere(),
-                                   node.usageContext() == NodeUsageContext::NODE_STATIC );
+                                   node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                   ShadowSizeCull( node ) );
         }
     }
 
@@ -297,6 +326,10 @@ namespace Divide
 
     void SceneGraph::onNodeUpdated( const SceneGraphNode& node )
     {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         invalidateWorldAO(node);
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
@@ -314,6 +347,10 @@ namespace Divide
 
     void SceneGraph::onNodeShaderReady( const SceneGraphNode& node )
     {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         onNodeUpdated( node );
 
         // A caster whose shadow shader just became ready starts drawing into shadow maps that were built without it
@@ -321,12 +358,18 @@ namespace Divide
         if ( bComp != nullptr && IsShadowCaster( node ) )
         {
             LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-            pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, false );
+            pool->onVolumeMoved( bComp->getBoundingSphere(),
+                                 node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                 ShadowSizeCull( node ) );
         }
     }
 
     void SceneGraph::onNodeSpatialChange( const SceneGraphNode& node, const bool poseInterpolates )
     {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         if ( _measureUpdateStats ) [[unlikely]]
         {
             _updateStats._spatialProcessed.fetch_add( 1u, std::memory_order_relaxed );
@@ -337,16 +380,26 @@ namespace Divide
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
 
+            // Taken even if nothing casts a shadow, so a node that starts to cast one later does not report an old place
+            const std::optional<BoundingSphere> previousVolume = bComp->_previousBounds.take();
             if ( IsShadowCaster(node) )
             {
-                LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
-                pool->onVolumeMoved( bComp->getBoundingSphere(), node.usageContext() == NodeUsageContext::NODE_STATIC, poseInterpolates );
+                // Only the event drain gets here, at most once per node, and it made room for every node
+                _movedShadowCasters.add(
+                {
+                    ._volume           = bComp->getBoundingSphere(),
+                    ._previousVolume   = previousVolume,
+                    ._sizeCull         = ShadowSizeCull( node ),
+                    ._isStatic         = node.usageContext() == NodeUsageContext::NODE_STATIC,
+                    ._poseInterpolates = poseInterpolates
+                } );
             }
 
-            // Intersection records only matter for pairs of rigid bodies (see HandleIntersection).
+            // HandleIntersection needs a collision callback on at least one of the two rigid bodies.
             // Static nodes never initiate queries, so simultaneous
             // static/dynamic SPATIAL_CHANGED drains do not emit duplicate onCollision callbacks.
             if ( !node.simulationRemoved() &&
+                 _collisionBroadphase.hasListeners() &&
                  node.usageContext() != NodeUsageContext::NODE_STATIC &&
                  bComp->collisionsEnabled() &&
                  node.get<RigidBodyComponent>() != nullptr )
@@ -365,13 +418,16 @@ namespace Divide
 
     U32 SceneGraph::updateCollisions( const SceneGraphNode& node, BoundsComponent& boundsA )
     {
+        const RigidBodyComponent* rigidBody = node.get<RigidBodyComponent>();
+
         fixed_vector<BoundsComponent*, 16u, true> hits;
         const U32 visited = _collisionBroadphase.query(
-            node.getGUID(),
-            boundsA.getBoundingSphere(),
-            boundsA.getBoundingBox(),
-            node.usageContext() == NodeUsageContext::NODE_STATIC,
-            hits );
+            node.getGUID(),                                       //queryGuid
+            boundsA.getBoundingSphere(),                          //querySphere
+            boundsA.getBoundingBox(),                             //queryBox
+            node.usageContext() == NodeUsageContext::NODE_STATIC, //queryIsStatic
+            rigidBody != nullptr && rigidBody->hasCollisionCbk(), //queryHasListener
+            hits );                                               //hitsOut
 
         if ( !hits.empty() )
         {
@@ -434,9 +490,13 @@ namespace Divide
     {
         const bool pathEnabled = IsCollisionPathEnabled( node );
         BoundsComponent* bComp = node.get<BoundsComponent>();
-        if ( pathEnabled && bComp != nullptr && node.get<RigidBodyComponent>() != nullptr )
+        const RigidBodyComponent* rigidBody = node.get<RigidBodyComponent>();
+        if ( pathEnabled && bComp != nullptr && rigidBody != nullptr )
         {
-            _collisionBroadphase.registerOrUpdate( node.getGUID(), bComp, node.usageContext() == NodeUsageContext::NODE_STATIC );
+            _collisionBroadphase.registerOrUpdate( node.getGUID(),
+                                                   bComp,
+                                                   node.usageContext() == NodeUsageContext::NODE_STATIC,
+                                                   rigidBody->hasCollisionCbk() );
         }
         else
         {
@@ -474,6 +534,11 @@ namespace Divide
         }
     }
 
+    void SceneGraph::updateCollisionListener( const I64 guid, const bool hasListener )
+    {
+        _collisionBroadphase.updateListener( guid, hasListener );
+    }
+
     void SceneGraph::updateCollisionUsageContext( const I64 guid, const bool isStatic )
     {
         _collisionBroadphase.updateStaticState( guid, isStatic );
@@ -481,6 +546,10 @@ namespace Divide
 
     void SceneGraph::onNodeMoved( const SceneGraphNode& node )
     {
+        if ( node.isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         invalidateStaticGeometryBounds( node );
         onNodeUpdated( node );
@@ -489,7 +558,12 @@ namespace Divide
 
     void SceneGraph::onNodeDestroy( SceneGraphNode* oldNode )
     {
+        if ( oldNode->isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         invalidateWorldAO( *oldNode );
+        Camera::ReleaseTarget( oldNode->get<TransformComponent>() );
         if ( oldNode == _root )
         {
             return;
@@ -502,7 +576,8 @@ namespace Divide
             {
                 LightPool* pool = Attorney::SceneGraph::getLightPool( &parentScene() );
                 pool->onVolumeMoved( bounds->getBoundingSphere(),
-                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC );
+                                     oldNode->usageContext() == NodeUsageContext::NODE_STATIC,
+                                     ShadowSizeCull( *oldNode ) );
             }
         }
 
@@ -511,6 +586,16 @@ namespace Divide
 
     void SceneGraph::onNodeDestroyed( SceneGraphNode* oldNode )
     {
+        if ( oldNode->isDetached() ) [[unlikely]]
+        {
+            LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
+            LockGuard<Mutex> eventLock( _nodeEventLock );
+            erase_if( _nodeEventQueue, [oldNode]( const SceneGraphNode* node ) noexcept
+            {
+                return node == oldNode;
+            } );
+            return;
+        }
         invalidateStructure();
         const I64 guid = oldNode->getGUID();
         const bool isRoot = oldNode == _root;
@@ -525,6 +610,7 @@ namespace Divide
                           return node && node->getGUID() == guid;
                       } );
             _nodesByGUID.erase( guid );
+            erase( _nodesDrawingViews, oldNode );
         }
         if ( !isRoot )
         {
@@ -557,6 +643,10 @@ namespace Divide
 
     void SceneGraph::onNodeAdd( SceneGraphNode* newNode, const bool reparented )
     {
+        if ( newNode->isDetached() ) [[unlikely]]
+        {
+            return;
+        }
         invalidateWorldAO(*newNode);
         updateCollisionRegistration( *newNode );
         if ( reparented )
@@ -962,6 +1052,7 @@ namespace Divide
             {
                 _updateStats._eventNodes.fetch_add( to_U32( _processingNodeEvents.size() ), std::memory_order_relaxed );
             }
+            _movedShadowCasters.beginFill( _processingNodeEvents.size() );
             Parallel_For
             ( 
                 threadPool,
@@ -984,6 +1075,8 @@ namespace Divide
                     }
                 }
             );
+
+            Attorney::SceneGraph::getLightPool( &parentScene() )->onVolumesMoved( _movedShadowCasters.casters() );
 
             _processingNodeEvents.clear();
             if ( measureStats ) [[unlikely]]
@@ -1061,7 +1154,7 @@ namespace Divide
         NOP();
     }
 
-    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node, const bool inPlace )
+    void SceneGraph::destroySceneGraphNode( SceneGraphNode*& node )
     {
         if ( node )
         {
@@ -1081,14 +1174,7 @@ namespace Divide
             // The components go before the node's destructor runs
             onNodeDestroy( node );
 
-            if ( inPlace )
-            {
-                GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
-            }
-            else
-            {
-                GetEntityManager()->DestroyEntity( node->GetEntityID() );
-            }
+            GetEntityManager()->DestroyAndRemoveEntity( node->GetEntityID() );
             node = nullptr;
         }
     }
@@ -1110,6 +1196,26 @@ namespace Divide
     {
         SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
         return _nodesByType[to_base( type )];
+    }
+
+    void SceneGraph::setNodeDrawsViews( SceneGraphNode* node, const bool drawsViews )
+    {
+        LockGuard<SharedMutex> w_lock( _nodesByTypeLock );
+        if ( !drawsViews )
+        {
+            erase( _nodesDrawingViews, node );
+        }
+        else if ( std::ranges::find( _nodesDrawingViews, node ) == _nodesDrawingViews.end() )
+        {
+            _nodesDrawingViews.push_back( node );
+        }
+    }
+
+    void SceneGraph::getNodesDrawingViews( vector<SceneGraphNode*>& nodesOut ) const
+    {
+        SharedLock<SharedMutex> r_lock( _nodesByTypeLock );
+        nodesOut = _nodesDrawingViews;
+        erase_if( nodesOut, []( const SceneGraphNode* node ) noexcept { return node->simulationRemoved(); } );
     }
 
     ECS::EntityManager* SceneGraph::GetEntityManager()
@@ -1396,11 +1502,9 @@ namespace Divide
         }
     };
 
-    void SceneGraph::saveToXML( const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
+    void SceneGraph::saveToXML( const ResourcePath& sceneLocation, const ResourcePath& assetsFile, XML::SaveSnapshot& snapshotOut )
     {
         finishSceneFileWrite();
-
-        const ResourcePath sceneLocation = Scene::GetSceneFullPath(parentScene());
 
         {
             XML::FileSnapshot& file = snapshotOut._files.emplace_back();
@@ -1415,7 +1519,8 @@ namespace Divide
         }
 
         Attorney::SceneGraphNodeSceneGraph::saveChildSnapshots( _root, sceneLocation, snapshotOut );
-        _writtenNodes = snapshotOut._writtenNodes;
+        const bool isOwnLocation = sceneLocation == Scene::GetSceneFullPath( parentScene() );
+        _writtenNodes = isOwnLocation ? snapshotOut._writtenNodes : std::make_shared<const vector<XML::WrittenNode>>();
     }
 
     void SceneGraph::loadFromXML( const ResourcePath& assetsFile )

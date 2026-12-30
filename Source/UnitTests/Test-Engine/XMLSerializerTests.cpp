@@ -37,10 +37,10 @@ namespace Divide
             { "GrassCameraPushSettings::saveToXML", "Grass camera push settings round-trip and reject invalid values" },
             { "Material::Properties::loadFromXML", "Alpha-tested material state survives XML round trips" },
             { "Material::Properties::saveToXML", "Alpha-tested material state survives XML round trips" },
-            { "Material::loadFromXML", "Material render states round-trip through indexed State elements" },
-            { "Material::loadRenderStatesFromXML", "Material render states round-trip through indexed State elements" },
-            { "Material::saveRenderStatesToXML", "Material render states round-trip through indexed State elements" },
-            { "Material::saveToXML", "Material render states round-trip through indexed State elements" },
+            { "Material::loadFromXML", "Only render states set by hand are saved" },
+            { "Material::loadRenderStatesFromXML", "Only render states set by hand are saved" },
+            { "Material::saveRenderStatesToXML", "Only render states set by hand are saved" },
+            { "Material::saveToXML", "Only render states set by hand are saved" },
             { "ParticleEmitter::loadFromXML", "Particle authoring accepts empty XML and round-trips versioned settings" },
             { "ParticleEmitter::saveToXML", "Particle authoring accepts empty XML and round-trips versioned settings" },
             { "ParticleEmitterSettings::LoadParticleEmitterSettings", "Particle authoring accepts empty XML and round-trips versioned settings" },
@@ -254,20 +254,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "Every tone map function survives a scene save and load", "[xml][postfx]" )
-    {
-        for ( U8 i = 0u; i < to_base( ToneMapFunction::COUNT ); ++i )
-        {
-            CAPTURE( Names::toneMapFunctions[i] );
-            SceneToneMapSettings settings{};
-            settings._function = static_cast<ToneMapFunction>( i );
-            XML::Document saved;
-            SaveSceneToneMapSettings( saved.root(), settings );
-            CHECK( LoadSceneToneMapSettings( saved.root() ) == settings );
-        }
-        CHECK( std::string_view{ Names::toneMapFunctions[to_base( ToneMapFunction::ACES_PER_CHANNEL )] } == "ACES_PER_CHANNEL" );
-    }
-
     TEST_CASE( "Scene screen-space shadow overrides round-trip and fall back to global settings", "[xml][postfx][screen_space_shadows]" )
     {
         using namespace ScreenSpaceShadows;
@@ -292,7 +278,7 @@ namespace Divide
 
         // Clearing one effect's overrides leaves the other's in place
         XML::Document shared;
-        SaveSceneToneMapSettings( shared.root(), { ._manualExposureFactor = 2.f } );
+        SaveSceneToneMapSettings( shared.root(), { {}, 2.f, std::nullopt, std::nullopt } );
         SaveSceneScreenSpaceShadowSettings( shared.root(), { 0.5f, std::nullopt } );
         SaveSceneScreenSpaceShadowSettings( shared.root(), {} );
         CHECK( LoadSceneToneMapSettings( shared.root() )._manualExposureFactor == 2.f );
@@ -327,6 +313,20 @@ namespace Divide
         global.fadeDistance = 40.f;
         global.thickness = -1.f;
         CHECK_FALSE( HasEffect( Resolve( config, {} ) ) );
+    }
+
+    TEST_CASE( "Every tone map function survives a scene save and load", "[xml][postfx]" )
+    {
+        for ( U8 i = 0u; i < to_base( ToneMapFunction::COUNT ); ++i )
+        {
+            CAPTURE( Names::toneMapFunctions[i] );
+            SceneToneMapSettings settings{};
+            settings._function = static_cast<ToneMapFunction>( i );
+            XML::Document saved;
+            SaveSceneToneMapSettings( saved.root(), settings );
+            CHECK( LoadSceneToneMapSettings( saved.root() ) == settings );
+        }
+        CHECK( std::string_view{ Names::toneMapFunctions[to_base( ToneMapFunction::ACES_PER_CHANNEL )] } == "ACES_PER_CHANNEL" );
     }
 
     TEST_CASE( "Scene tone mapping follows the active scene and live global settings", "[xml][postfx]" )
@@ -724,6 +724,45 @@ namespace Divide
             return text;
         };
         CHECK( lowered( swappedSaved ) == lowered( originalSaved ) );
+    }
+
+    TEST_CASE( "The server address survives an XML round trip", "[xml][configuration]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+
+        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
+        const ResourcePath directory = getTemporaryDirectory() / Util::StringFormat<string>( "divide-server-address-{}", suffix );
+        REQUIRE( createDirectory( directory ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            const FileError removeError = removeDirectory( directory );
+            DIVIDE_UNUSED( removeError );
+        };
+
+        constexpr std::string_view SHARED = "<config><serverAddress>192.0.2.7</serverAddress></config>";
+        REQUIRE( writeFile( directory, "Config.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
+
+        Configuration loaded{};
+        REQUIRE( XML::loadFromXML( loaded, directory, "Config.xml" ) );
+        CHECK( loaded.serverAddress == "192.0.2.7" );
+
+        loaded.serverAddress = "host.example";
+        REQUIRE( XML::saveToXML( loaded, directory, "saved.xml" ) );
+        Configuration saved{};
+        REQUIRE( XML::loadFromXML( saved, directory, "saved.xml" ) );
+        CHECK( saved.serverAddress == "host.example" );
+
+        // Joining a host is a personal setting, so it must also reach the user's own file
+        const ResourcePath personal = directory / "UserData";
+        Configuration settings{};
+        REQUIRE( settings.loadSettings( directory, personal, "Config.xml" ) );
+        settings.serverAddress = "198.51.100.3";
+        settings.changed( true );
+        settings.save();
+        Configuration next{};
+        REQUIRE( next.loadSettings( directory, personal, "Config.xml" ) );
+        CHECK( next.serverAddress == "198.51.100.3" );
     }
 
     TEST_CASE( "Every XML serializer has round-trip coverage", "[xml][coverage]" )

@@ -105,7 +105,7 @@ vec4 getPixelColour(in vec4 albedo, in NodeMaterialData materialData, in vec3 no
             return vec4( radianceOut, 173.f / 255.f );
         }
 #endif
-        return vec4(radianceOut, albedo.a);
+        return vec4(radianceOut, DebugColourAlpha(albedo.a));
     }
 #endif //MATERIAL_DEBUG_VIEWS
 #endif //MAIN_DISPLAY_PASS

@@ -127,6 +127,12 @@ class DivideRecast {
                                     const float3& centerPosition, F32 radius,
                                     const float3& extents, float3& resultPt,
                                     U8 maxIters) const;
+    /// The same searches on a snapshot the caller already holds
+    [[nodiscard]] bool getRandomNavMeshPoint(const NavMeshSnapshot& snapshot, float3& resultPt) const;
+    [[nodiscard]] bool getRandomPointAroundCircle(const NavMeshSnapshot& snapshot,
+                                                  const float3& centerPosition, F32 radius,
+                                                  const float3& extents, float3& resultPt,
+                                                  U8 maxIters) const;
     /**
     * Find a point on the navmesh closest to the specified point position, within
     *predefined
@@ -147,14 +153,14 @@ class DivideRecast {
   protected:
     /// Query helper bound to a snapshot that the caller keeps alive for the whole operation
     bool findNearestPoly(const NavMeshSnapshot& snapshot,
+                         const dtQueryFilter& filter,
                          const float3& position,
                          const float3& extents, float3& resultPt,
                          dtPolyRef& resultPoly) const;
     /// Stores all created paths
     std::array<PATHDATA, MAX_PATHSLOT> _pathStore;
-    /// The poly filter that will be used for all (random) point and nearest poly searches.
-    std::unique_ptr<dtQueryFilter> _filter;
-
+    std::unique_ptr<dtQueryFilter> _filter;            // For paths and nearest point searches
+    std::unique_ptr<dtQueryFilter> _randomPointFilter; // Everything but blocked ground
 };
 
 }  // namespace Navigation

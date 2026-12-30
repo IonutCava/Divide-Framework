@@ -45,14 +45,12 @@ struct CloudShadowRows
     bool operator==( const CloudShadowRows& ) const noexcept = default;
 };
 
-/// Spreads the redraw of the map over frames, because the clouds of most scenes never stop changing. A frame redraws more rows
-/// while the shadows in them have shifted far since they were drawn: otherwise a whole landscape would jump each time. While the
-/// light races across the sky, it redraws every row whose shadows have shifted at all noticeably.
+/// Spreads the redraw of the map over frames, because the clouds of most scenes never stop changing. The further the shadows have
+/// shifted, the more rows a frame redraws.
 class CloudShadowSchedule
 {
   public:
-    /// The rows to redraw this frame: all of them the first time, then one or more strips per frame until every row was drawn since
-    /// the key last changed, then none. sceneTimeUS is the scene's run time, by which the light moves.
+    /// The rows to redraw this frame, all of them the first time. sceneTimeUS is the scene's run time, by which the light moves.
     [[nodiscard]] CloudShadowRows next( const CloudShadowKey& key, U64 sceneTimeUS ) noexcept;
 
   private:
@@ -62,8 +60,7 @@ class CloudShadowSchedule
   private:
     static constexpr U32 STRIPS = Config::Sky::CLOUD_SHADOW_RESOLUTION / Config::Sky::CLOUD_SHADOW_ROWS_PER_FRAME;
 
-    /// What each strip was last drawn with
-    std::array<CloudShadowKey, STRIPS> _drawnWith{};
+    std::array<CloudShadowKey, STRIPS> _drawnWith{}; ///< What each strip was last drawn with
     CloudShadowKey _key{};
     U64 _lastTurnUS = 0u;
     U64 _lastCallUS = 0u;
@@ -114,6 +111,8 @@ class CloudShadowMap final
     GFXDevice& _context;
     Pipeline* _pipeline = nullptr;
     Handle<ShaderProgram> _program{ INVALID_HANDLE<ShaderProgram> };
+    std::atomic_uint _issuedDraws{ 0u };
+    bool _drawRecorded = false;
 };
 
 } //namespace Divide

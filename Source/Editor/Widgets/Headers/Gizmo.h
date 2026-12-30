@@ -45,6 +45,7 @@ namespace Divide {
     class Editor;
     class Camera;
     class DisplayWindow;
+    class KeyRouting;
     class SceneGraphNode;
     struct SizeChangeParams;
     struct GizmoUndoState;
@@ -103,6 +104,8 @@ namespace Divide {
         [[nodiscard]] const ImGuiContext& getContext() const noexcept;
 
         void enable(bool state) noexcept;
+        /// Scales the handles' line width and the area around them that reacts to the mouse
+        void thickness(F32 value) noexcept;
 
         [[nodiscard]] bool needsMouse() const;
         [[nodiscard]] bool isHovered() const noexcept;
@@ -112,8 +115,8 @@ namespace Divide {
 
         [[nodiscard]] bool onMouseButtonPressed(Input::MouseButtonEvent& argInOut) noexcept;
         [[nodiscard]] bool onMouseButtonReleased(Input::MouseButtonEvent& argInOut) noexcept;
-        [[nodiscard]] bool onKeyUp(Input::KeyEvent& argInOut);
-        [[nodiscard]] bool onKeyDown(Input::KeyEvent& argInOut);
+        void onKeyUp( const Input::KeyEvent& arg, const KeyRouting& routing );
+        void onKeyDown( const Input::KeyEvent& arg, const KeyRouting& routing );
 
     protected:
         void update(U64 deltaTimeUS);
@@ -133,11 +136,12 @@ namespace Divide {
         void onSceneFocus(bool state) noexcept;
 
         void updateSelectionsInternal();
+        void updateDisplaySize() noexcept;
 
         void onResolutionChange(const SizeChangeParams& params) noexcept;
         void onWindowSizeChange(const SizeChangeParams& params) noexcept;
 
-        void onKeyInternal(const Input::KeyEvent& arg, bool pressed);
+        void onKeyInternal( const Input::KeyEvent& arg, bool pressed, const KeyRouting& routing );
 
     private:
         struct SelectedNode {
@@ -163,6 +167,7 @@ namespace Divide {
         mat4<F32> _localToWorldMatrix;
         mat4<F32> _deltaMatrix;
         F32 _clipSpaceSize{1.f};
+        F32 _thickness{1.f};
     };
 
     FWD_DECLARE_MANAGED_CLASS(Gizmo);

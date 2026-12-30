@@ -31,7 +31,7 @@ Check `FIXED_CAPTURE_STEP`, `CAPTURE_TIMING` and `FRAME_CAPTURE` in `events.log`
 
 Check the current attempt's `events.log` for the camera and capture times. Check `frame_capture_truncated` in `result.txt`. Freezing game time cannot remove variation introduced at load. Check animated lights, wind, particles and overlays in the actual scene.
 
-After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/Smoke/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run.
+After a successful run, compare consecutive captures with [SmokeFrameDiff](../../../Tools/Smoke/SmokeFrameDiff.ps1). For a before/after comparison, save the first attempt's frames path and pass it as `-ReferenceDirectory` on the second run. The script runs on Windows under Windows PowerShell 5.1 or PowerShell 7.
 
 ```powershell
 $state = Get-Content -Raw -LiteralPath (Join-Path $run.OutputRoot 'state.json') | ConvertFrom-Json

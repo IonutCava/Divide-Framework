@@ -69,6 +69,12 @@ namespace Divide::Warmup
             return _state.load( std::memory_order_acquire ) != State::ARMED;
         }
 
+        /// Complete frames in a row since something was last missing
+        [[nodiscard]] U32 quietFrames() const noexcept
+        {
+            return _quietFrames;
+        }
+
         /// The cap ended the wait with work still pending
         [[nodiscard]] bool waived() const noexcept
         {
