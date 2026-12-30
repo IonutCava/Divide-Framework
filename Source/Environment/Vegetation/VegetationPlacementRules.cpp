@@ -565,15 +565,25 @@ namespace Divide
         return rules;
     }
 
-    void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, const size_t treeMeshCount, const size_t billboardCount, const size_t clutterCount, const std::string_view source )
+    void AssignTreeRules( VegetationPlacementRules& rulesInOut, const std::span<const U8> meshNumbers, const std::string_view source )
     {
-        for ( const TreePlacementRule& rule : rules._trees )
+        TreePlacementRules assigned{};
+        for ( const TreePlacementRule& rule : rulesInOut._trees )
         {
-            if ( rule._mesh >= treeMeshCount )
+            const auto number = std::ranges::find( meshNumbers, rule._mesh );
+            if ( number == meshNumbers.end() )
             {
-                Console::warnfn( "Vegetation placement in {} has a <treeRule> for mesh {}, but the terrain names {} tree meshes. The rule does nothing.", source, rule._mesh + 1u, treeMeshCount );
+                Console::warnfn( "Vegetation placement in {} has a <treeRule> for mesh {}, but the terrain names no <treeMesh{}>. Ignoring the rule.", source, rule._mesh + 1u, rule._mesh + 1u );
+                continue;
             }
+            assigned.push_back( rule );
+            assigned.back()._mesh = to_U8( std::distance( meshNumbers.begin(), number ) );
         }
+        rulesInOut._trees = MOV( assigned );
+    }
+
+    void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, const size_t billboardCount, const size_t clutterCount, const std::string_view source )
+    {
         for ( const GrassSlotRule& rule : rules._grass._slots )
         {
             const size_t count = rule._clutter ? clutterCount : billboardCount;
