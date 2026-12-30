@@ -96,6 +96,7 @@ namespace Divide
 
     void TerrainWidget::drawDialog()
     {
+        _needsSelection = std::exchange( _panelIsBusy, false ); // The panels are drawn first
         if ( std::exchange( _dialogRequested, false ) )
         {
             ImGui::OpenPopup( DIALOG_NAME );
@@ -218,6 +219,7 @@ namespace Divide
         const char* blockedReason = _terrainEditor.blockedReason();
         ImGui::BeginDisabled( blockedReason != nullptr );
         drawSettings( _edited, true );
+        _panelIsBusy = _edited._newMaterialFor.has_value();
 
         ImGui::Spacing();
         const bool  changed = _edited._settings != _saved;

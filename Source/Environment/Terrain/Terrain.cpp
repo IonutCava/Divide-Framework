@@ -2,6 +2,7 @@
 
 #include "Headers/Terrain.h"
 
+#include "Headers/GroundMaterial.h"
 #include "Headers/TerrainChunk.h"
 #include "Headers/TerrainDescriptor.h"
 #include "Headers/TileRing.h"
@@ -253,23 +254,6 @@ namespace
                  : Paths::g_climatesLowResLocation);
     }
 
-    [[nodiscard]] ResourcePath LayerTexture( const U8 textureQuality, const string& materialName, const std::string_view texture )
-    {
-        const ResourcePath fallback{ "std_default" };
-        for ( const ResourcePath& material : { ResourcePath{ materialName }, fallback } )
-        {
-            for ( const char* extension : { "png", "jpg" } )
-            {
-                const ResourcePath file = material / Util::StringFormat( "{}.{}", texture, extension );
-                if ( fileExists( ClimatesLocation( textureQuality ) / file ) )
-                {
-                    return file;
-                }
-            }
-        }
-        return fallback / Util::StringFormat( "{}.png", texture );
-    }
-
     vector<U16> CreateTileQuadListIB()
     {
         vector<U16> indices(TessellationParams::QUAD_LIST_INDEX_COUNT, 0u);
@@ -398,7 +382,8 @@ bool Terrain::load( PlatformContext& context )
     {
         for ( U8 k = 0u; k < to_base( TextureUsageType::COUNT ); ++k )
         {
-            textures[k].push_back( LayerTexture( textureQuality, material, textureNames[k] ) );
+            const char* const extension = k == to_base( TextureUsageType::ALBEDO_ROUGHNESS ) ? "png" : "jpg";
+            textures[k].push_back( GroundImage( ClimatesLocation( textureQuality ), material, textureNames[k], extension ) );
         }
     }
 

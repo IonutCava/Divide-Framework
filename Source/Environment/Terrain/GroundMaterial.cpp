@@ -12,7 +12,7 @@ namespace Divide
 {
     namespace
     {
-        // Terrain::load adds the extension it finds
+        // FindImage finds them with either extension
         constexpr const char* COLOUR_FILE = "Albedo_roughness.png";
         constexpr const char* NORMAL_FILE = "Normal.jpg";
         constexpr const char* HEIGHT_FILE = "Displacement.png";
@@ -168,6 +168,21 @@ namespace Divide
             }
             return true;
         }
+
+        /// Empty if the material has no such image
+        [[nodiscard]] ResourcePath FindImage( const ResourcePath& location, const std::string_view material, const std::string_view image, const std::string_view usualExtension )
+        {
+            const std::string_view otherExtension = usualExtension == "png" ? "jpg" : "png";
+            for ( const std::string_view extension : { usualExtension, otherExtension } )
+            {
+                ResourcePath file = ResourcePath{ material } / Util::StringFormat( "{}.{}", image, extension );
+                if ( fileExists( location / file ) )
+                {
+                    return file;
+                }
+            }
+            return {};
+        }
     }
 
     const char* GroundMaterialProblem( const GroundMaterialSettings& settings ) noexcept
@@ -193,7 +208,7 @@ namespace Divide
 
     vector<GroundMaterialFolder> GroundMaterialFolders( const std::string_view name )
     {
-        // GroundMaterialNames lists the last one, so an unfinished material never shows up
+        // GroundMaterialNames looks for the colour of the last one, which is written last
         return {
             { ._path = Paths::g_climatesHighResLocation / name, ._side = Config::Terrain::GROUND_IMAGE_SIDES[2] },
             { ._path = Paths::g_climatesMedResLocation / name, ._side = Config::Terrain::GROUND_IMAGE_SIDES[1] },
@@ -218,7 +233,7 @@ namespace Divide
         }
 
         FolderFiles files( folders.size() );
-        if ( !AddColour( settings, folders, files, errorOut ) || !AddNormal( settings, folders, files, errorOut ) || !AddHeight( settings, folders, files, errorOut ) )
+        if ( !AddNormal( settings, folders, files, errorOut ) || !AddHeight( settings, folders, files, errorOut ) || !AddColour( settings, folders, files, errorOut ) )
         {
             return false;
         }
@@ -256,6 +271,27 @@ namespace Divide
 
     vector<string> GroundMaterialNames()
     {
-        return SubfolderNames( Paths::g_climatesLowResLocation );
+        return GroundMaterialNames( Paths::g_climatesLowResLocation );
+    }
+
+    vector<string> GroundMaterialNames( const ResourcePath& location )
+    {
+        vector<string> names = SubfolderNames( location );
+        dvd_erase_if( names, [&location]( const string& name ) { return FindImage( location, name, "Albedo_roughness", "png" ).empty(); } );
+        return names;
+    }
+
+    ResourcePath GroundImage( const ResourcePath& location, const std::string_view material, const std::string_view image, const std::string_view usualExtension )
+    {
+        constexpr std::string_view FALLBACK = "std_default";
+
+        for ( const std::string_view folder : { material, FALLBACK } )
+        {
+            if ( ResourcePath file = FindImage( location, folder, image, usualExtension ); !file.empty() )
+            {
+                return file;
+            }
+        }
+        return ResourcePath{ FALLBACK } / Util::StringFormat( "{}.{}", image, usualExtension );
     }
 }

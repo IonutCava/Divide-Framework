@@ -24,6 +24,8 @@ namespace Divide
         void drawDialog();
         /// Call inside the property panel. folder is a name in Paths::g_heightmapLocation
         void drawProperties( const string& folder, I64 nodeGUID );
+        /// True while the property panel makes a ground material, which ends when another node is selected
+        [[nodiscard]] bool needsSelection() const noexcept { return _needsSelection; }
 
     private:
         struct Form
@@ -69,6 +71,8 @@ namespace Divide
         bool                 _isCreating      = false;
         bool                 _isApplying      = false;
         bool                 _isTall          = false; ///< The dialog has room for the settings of a new terrain
+        bool                 _panelIsBusy     = false; ///< The property panel makes a ground material in this frame
+        bool                 _needsSelection  = false;
     };
 
     FWD_DECLARE_MANAGED_CLASS( TerrainWidget );

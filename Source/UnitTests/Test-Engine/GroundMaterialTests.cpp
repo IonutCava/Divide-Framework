@@ -162,6 +162,33 @@ namespace Divide
         CHECK( resized[side / 4u] == 0u );
     }
 
+    TEST_CASE_METHOD( MaterialFixture, "A terrain layer keeps its usual image next to one with another extension", "[terrain][image]" )
+    {
+        REQUIRE( create() );
+        const auto heightImage = [this]() { return GroundImage( _path, "small", "Displacement", "jpg" ); };
+        CHECK( heightImage() == ResourcePath{ "small" } / "Displacement.png" );
+        CHECK( GroundImage( _path, "small", "Albedo_roughness", "png" ) == ResourcePath{ "small" } / "Albedo_roughness.png" );
+        CHECK( GroundImage( _path, "missing", "Normal", "jpg" ) == ResourcePath{ "std_default" } / "Normal.jpg" );
+
+        REQUIRE( copyFile( _folders[1]._path, "Normal.jpg", _folders[1]._path, "Displacement.jpg", false ) == FileError::NONE );
+        CHECK( heightImage() == ResourcePath{ "small" } / "Displacement.jpg" );
+    }
+
+    TEST_CASE_METHOD( MaterialFixture, "Only ground materials with a colour image are listed", "[terrain][image]" )
+    {
+        const ResourcePath materials  = _path / "materials";
+        const ResourcePath unfinished = materials / "unfinished";
+        const ResourcePath jpgOnly    = materials / "jpg";
+        REQUIRE( createDirectory( materials ) == FileError::NONE );
+        REQUIRE( createDirectory( unfinished ) == FileError::NONE );
+        REQUIRE( createDirectory( jpgOnly ) == FileError::NONE );
+        REQUIRE( WriteGroundMaterial( _settings, std::array<GroundMaterialFolder, 1>{ { { ._path = materials / "finished", ._side = 8u } } }, _error ) );
+        REQUIRE( copyFile( materials / "finished", "Normal.jpg", unfinished, "Normal.jpg", false ) == FileError::NONE );
+        REQUIRE( copyFile( materials / "finished", "Normal.jpg", jpgOnly, "Albedo_roughness.jpg", false ) == FileError::NONE );
+
+        CHECK( GroundMaterialNames( materials ) == vector<string>{ "finished", "jpg" } );
+    }
+
     TEST_CASE( "A ground material can't have the name of a channel without one", "[terrain]" )
     {
         platformInitRunListener::PlatformInit();

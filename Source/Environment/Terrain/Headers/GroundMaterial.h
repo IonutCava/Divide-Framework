@@ -39,6 +39,10 @@ namespace Divide
     [[nodiscard]] bool WriteGroundMaterial( const GroundMaterialSettings& settings, std::span<const GroundMaterialFolder> folders, string& errorOut );
 
     [[nodiscard]] vector<string> GroundMaterialNames();
+    /// The folders in location that have a colour image. One without it was never finished
+    [[nodiscard]] vector<string> GroundMaterialNames( const ResourcePath& location );
+    /// The image of a material, or of "std_default" if there is none. One with the other extension only counts if the usual one is missing
+    [[nodiscard]] ResourcePath GroundImage( const ResourcePath& location, std::string_view material, std::string_view image, std::string_view usualExtension );
 }
 
 #endif //DVD_GROUND_MATERIAL_H_

@@ -1512,6 +1512,11 @@ namespace Divide
         return ImGui::GetTopMostPopupModal() != nullptr;
     }
 
+    bool Editor::needsSelection() const noexcept
+    {
+        return _terrainWidget->needsSelection();
+    }
+
     SceneGraphNode* Editor::findSceneNode( const I64 guid ) const
     {
         const Scene* scene = activeSceneOrNull();

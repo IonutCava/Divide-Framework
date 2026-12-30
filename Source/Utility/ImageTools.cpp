@@ -2646,10 +2646,23 @@ bool AverageColour( const U8* fileData, const size_t fileSize, FColour3& average
     return true;
 }
 
+namespace
+{
+    /// The decoder counts bytes in 32 bits, so larger files are refused before they are read
+    [[nodiscard]] bool ReadImageFile( const ResourcePath& path, const std::string_view name, string& contentOut )
+    {
+        U64 size = 0u;
+        return fileSize( path / name, size ) == FileError::NONE &&
+               size <= to_U64( I32_MAX ) &&
+               readFile( path, name, FileType::BINARY, contentOut ) == FileError::NONE &&
+               contentOut.size() <= to_size( I32_MAX );
+    }
+}
+
 bool LoadRGBA8( const ResourcePath& path, const std::string_view name, vector<U8>& pixelsOut, U16& widthOut, U16& heightOut, U8* sourceChannelsOut )
 {
     string content;
-    if ( readFile( path, name, FileType::BINARY, content ) != FileError::NONE || content.empty() )
+    if ( !ReadImageFile( path, name, content ) )
     {
         return false;
     }
@@ -2684,7 +2697,7 @@ bool LoadGrey16( const ResourcePath& file, vector<U16>& pixelsOut, U16& widthOut
 {
     const FileNameAndPath source = splitPathToNameAndLocation( file );
     string                content;
-    if ( readFile( source._path, source._fileName, FileType::BINARY, content ) != FileError::NONE || content.empty() )
+    if ( !ReadImageFile( source._path, source._fileName, content ) )
     {
         return false;
     }
