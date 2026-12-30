@@ -1,7 +1,6 @@
 #include "Headers/Jolt.h"
 #include "Headers/JoltRayTest.h"
 #include "Environment/Terrain/Headers/Terrain.h"
-#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Water/Headers/Water.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 
@@ -726,7 +725,7 @@ namespace Divide
         }
         static void rejectGeometry(RigidBodyComponent& body) noexcept
         {
-            RigidBodyComponent::Attorney::rejectTerrainGeometry(body);
+            RigidBodyComponent::Attorney::rejectGeometry( body );
         }
     };
 
@@ -1412,14 +1411,14 @@ namespace Divide
             return TerrainSyncOrder::DetachUpdate;
         }
 
-        [[nodiscard]] JPH::ShapeSettings::ShapeResult CookStaticTrunks( const std::span<const TrunkCollider> trunks )
+        [[nodiscard]] JPH::ShapeSettings::ShapeResult CookManualColliders( const std::span<const ManualCollider> colliders )
         {
             JPH::StaticCompoundShapeSettings settings;
-            settings.mSubShapes.reserve( trunks.size() );
-            for ( const TrunkCollider& trunk : trunks )
+            settings.mSubShapes.reserve( colliders.size() );
+            for ( const ManualCollider& collider : colliders )
             {
-                settings.AddShape( toJoltVec3( trunk._centre ), JPH::Quat::sIdentity(),
-                                   new JPH::CapsuleShape( trunk._halfCylinderHeight, trunk._radius ) );
+                settings.AddShape( toJoltVec3( collider._centre ), JPH::Quat::sIdentity(),
+                                   new JPH::CapsuleShape( collider._halfCylinderHeight, collider._radius ) );
             }
             return settings.Create();
         }
@@ -1576,7 +1575,7 @@ namespace Divide
             , _cookedHeightRevision(cookedHeightRevision)
             , _bodyID(bodyID)
             , _terrainCollider(_cookedStaticShape != nullptr && _cookedStaticShape->GetSubType() == JPH::EShapeSubType::HeightField)
-            , _worldSpaceCollider( parent.parentSGN() != nullptr && parent.parentSGN()->handle()._type == SceneNodeType::TYPE_VEGETATION )
+            , _worldSpaceCollider( !parent.manualColliders().empty() )
         {
         }
 
@@ -2415,7 +2414,7 @@ namespace Divide
         bool _syncRecorded = false;
         bool _cookedShapeDirty = false;
         const bool _terrainCollider;
-        bool _worldSpaceCollider;
+        const bool _worldSpaceCollider;
         bool _terrainPoseSuspended = false;
 #if defined(ENABLE_UNIT_TESTING)
         /// Stands in for the scene node in tests: the node's local pose under a fixed parent world pose or under another test body's node
@@ -4006,35 +4005,32 @@ namespace Divide
             return false;
         }
 
+        const auto* body = node->get<RigidBodyComponent>();
+        if ( body != nullptr && !body->manualColliders().empty() )
+        {
+            return !RigidBodyComponent::Attorney::geometryRejected( *body );
+        }
+
         switch (node->handle()._type)
         {
             case SceneNodeType::TYPE_SPHERE_3D:
             case SceneNodeType::TYPE_BOX_3D:
             case SceneNodeType::TYPE_QUAD_3D:
                 return true;
-            case SceneNodeType::TYPE_VEGETATION:
-            {
-                const auto* body = node->get<RigidBodyComponent>();
-                return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
-                       !RigidBodyComponent::Attorney::terrainGeometryRejected( *body ) &&
-                       !node->getNode<Vegetation>().trunkColliders( node->dataFlag() ).empty();
-            }
             case SceneNodeType::TYPE_TERRAIN:
             {
-                const auto* body = node->get<RigidBodyComponent>();
                 const auto& terrain = node->getNode<Terrain>();
                 return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
                        terrain.getState() == ResourceState::RES_LOADED && terrain.hasCollisionHeightData() &&
-                       !RigidBodyComponent::Attorney::terrainGeometryRejected(*body);
+                       !RigidBodyComponent::Attorney::geometryRejected( *body );
             }
             case SceneNodeType::TYPE_WATER:
             {
-                return node->get<RigidBodyComponent>() != nullptr &&
+                return body != nullptr &&
                        node->getNode<WaterPlane>().getState() == ResourceState::RES_LOADED;
             }
             case SceneNodeType::TYPE_SUBMESH:
             {
-                const auto* body = node->get<RigidBodyComponent>();
                 const auto& mesh = node->getNode<SubMesh>();
                 const StaticSubmeshCollider collider = body != nullptr
                     ? body->staticSubmeshCollider()
@@ -4058,7 +4054,8 @@ namespace Divide
             return nullptr;
         }
 
-        if (node->handle()._type == SceneNodeType::TYPE_WATER)
+        const std::span<const ManualCollider> manualColliders = parentComp.manualColliders();
+        if ( manualColliders.empty() && node->handle()._type == SceneNodeType::TYPE_WATER )
         {
             return new PhysicsWaterVolumeJolt(parentComp, _waterVolumes);
         }
@@ -4077,8 +4074,7 @@ namespace Divide
 
         // Bodies are created at frame start, possibly before TransformSystem has resolved this node's
         // world transform for the first time, so compose it from the pending local values instead
-        const bool            vegetationNode = node->handle()._type == SceneNodeType::TYPE_VEGETATION;
-        const TransformValues worldTransform = vegetationNode ? TransformValues{} : PendingWorldTransform( *tComp );
+        const TransformValues worldTransform = manualColliders.empty() ? PendingWorldTransform( *tComp ) : TransformValues{};
         const BoundingBox localBounds = node->getNode().getBounds();
 
         const bool staticMesh = node->handle()._type == SceneNodeType::TYPE_SUBMESH;
@@ -4086,7 +4082,21 @@ namespace Divide
         JPH::ShapeRefC cookedStaticShape;
         JPH::ShapeRefC shape;
         U64 cookedHeightRevision = 0u;
-        if (terrainNode)
+        if ( !manualColliders.empty() )
+        {
+            const auto cooked = CookManualColliders( manualColliders );
+            if ( !cooked.IsValid() )
+            {
+                Console::warnfn( "PhysicsJolt: cannot build the manual colliders of [ {} ]: {}",
+                                 node->name().c_str(),
+                                 cooked.GetError().c_str() );
+                RigidBodyComponent::Attorney::rejectGeometry( parentComp );
+                return nullptr;
+            }
+            cookedStaticShape = cooked.Get().GetPtr();
+            shape             = cookedStaticShape;
+        }
+        else if (terrainNode)
         {
             if (_shapeCache != nullptr)
             {
@@ -4119,18 +4129,6 @@ namespace Divide
             Console::printfn("PhysicsJolt: terrain [ {} ] heightfield ready in {:.2f} ms, cooked bytes={}",
                               node->name().c_str(), duration.count(), cookedStaticShape->GetStats().mSizeBytes);
             shape = ScaleStaticShape(*cookedStaticShape.GetPtr(), worldTransform._scale);
-        }
-        else if ( vegetationNode )
-        {
-            const auto trunks = CookStaticTrunks( node->getNode<Vegetation>().trunkColliders( node->dataFlag() ) );
-            if ( !trunks.IsValid() )
-            {
-                Console::warnfn( "PhysicsJolt: cannot build the tree trunks of [ {} ]: {}", node->name().c_str(), trunks.GetError().c_str() );
-                RigidBodyComponent::Attorney::rejectTerrainGeometry( parentComp );
-                return nullptr;
-            }
-            cookedStaticShape = trunks.Get().GetPtr();
-            shape             = cookedStaticShape;
         }
         else if (staticMesh)
         {
@@ -4183,7 +4181,7 @@ namespace Divide
                                            JPH::EMotionType::Static,
                                            Layers::NON_MOVING);
         // Static bodies keep mass properties around so they can be switched to dynamic later
-        settings.mAllowDynamicOrKinematic = !staticMesh && !terrainNode && !vegetationNode;
+        settings.mAllowDynamicOrKinematic = !staticMesh && !terrainNode && manualColliders.empty();
 
         JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
         const JPH::BodyID bodyID = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
@@ -4340,43 +4338,6 @@ namespace Divide
                 hitsOut.push_back({ to_I64(it - bodyIDs.begin()), hit.dist, hit.inside, true, nullptr });
             }
         });
-        return true;
-    }
-
-    bool PhysicsJoltRayTestAccess::intersectTrunks( PhysicsJolt& backend,
-                                                    const std::span<const TrunkCollider> trunks,
-                                                    const Ray& ray,
-                                                    RayResult& resultOut )
-    {
-        const auto shape = CookStaticTrunks( trunks );
-        if ( !shape.IsValid() )
-        {
-            return false;
-        }
-
-        const JPH::BodyCreationSettings settings( shape.Get().GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
-                                                  JPH::EMotionType::Static, Layers::NON_MOVING );
-        auto&             bodies = backend._physicsSystem->GetBodyInterface();
-        const JPH::BodyID id     = bodies.CreateAndAddBody( settings, JPH::EActivation::DontActivate );
-        if ( id.IsInvalid() )
-        {
-            return false;
-        }
-        SCOPE_EXIT
-        {
-            bodies.RemoveBody( id );
-            bodies.DestroyBody( id );
-        };
-
-        resultOut = {};
-        JoltRayQueryScratch scratch;
-        CastRay( *backend._physicsSystem, ray, { 0.f, 20.f }, scratch, [id, &resultOut]( const JPH::BodyID hitID, const RayResult& hit )
-        {
-            if ( hitID == id )
-            {
-                resultOut = hit;
-            }
-        } );
         return true;
     }
 
@@ -6403,7 +6364,6 @@ namespace Divide
             asset._testNode._local  = defaultLocals[i];
             asset._testNode._parent = i == 1u ? assets[0].get() : nullptr;
             asset.physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
-            asset._worldSpaceCollider = setup._worldSpaceCollider;
         }
         backend._physicsSystem->OptimizeBroadPhase();
 

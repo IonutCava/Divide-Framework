@@ -7,6 +7,7 @@
 #include "Physics/Jolt/Headers/JoltRayTest.h"
 #include "Physics/None/Headers/None.h"
 #include "ECS/Components/Headers/CharacterControllerComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
@@ -16,6 +17,7 @@
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "UnitTests/Test-Engine/BoxTestNode.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 
 namespace Divide
@@ -2847,20 +2849,56 @@ namespace Divide
         });
     }
 
-    TEST_CASE( "A simulation reset leaves a world-space collider where it is", "[physics][jolt][simulation_reset]" )
+    TEST_CASE( "Manual colliders form one static body in world space", "[physics][jolt][simulation_reset]" )
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
         const ScopedCacheDirectory directory;
         WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
         {
-            PhysicsJoltRayTestAccess::SimulationResetSetup setup{};
-            setup._worldSpaceCollider = true;
-            const auto result = PhysicsJoltRayTestAccess::ProbeSimulationReset( jolt, setup );
-            REQUIRE( result._valid );
-            const auto& body = result._bodies[0];
-            REQUIRE( body._positionAfterFall.y < body._nodeWorld.y - 0.5f );
-            CHECK( body._positionAfterReset == body._positionAfterFall );
+            const BoxTestNode box{ jolt.context() };
+            box.node().get<TransformComponent>()->setPosition( float3{ 100.f, 0.f, 0.f } );
+            box.node().get<TransformComponent>()->setScale( float3{ 2.f } );
+            box.body().physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            box.body().manualColliders( {
+                ManualCollider{ ._centre = { 3.f, 6.f, 5.f }, ._radius = 0.5f, ._halfCylinderHeight = 1.5f },
+                ManualCollider{ ._centre = { 3.f, 5.f, 9.f }, ._radius = 0.25f, ._halfCylinderHeight = 0.75f },
+            } );
+            REQUIRE( jolt.supportsRigidActor( &box.node() ) );
+            const std::unique_ptr<PhysicsAsset> asset{ jolt.createRigidActor( &box.node(), box.body() ) };
+            REQUIRE( asset != nullptr );
+            CHECK( jolt.bodyCounts()._bodies == 1u );
+
+            PhysicsRayQueryScratch scratch;
+            vector<SGNRayResult> hits;
+            const auto distanceAlongX = [&jolt, &scratch, &hits]( const F32 y, const F32 z )
+            {
+                Ray ray{};
+                ray._origin    = float4{ 0.f, y, z, 1.f };
+                ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+                REQUIRE( jolt.intersect( ray, { 0.f, 200.f }, hits, scratch ) == PhysicsQueryStatus::EXECUTED );
+                return hits.empty() ? -1.f : hits.front().dist;
+            };
+            const auto checkShapes = [&distanceAlongX]()
+            {
+                CHECK( distanceAlongX( 5.f, 5.f ) == Catch::Approx( 2.5f ) );
+                CHECK( distanceAlongX( 5.f, 7.f ) == -1.f );
+                CHECK( distanceAlongX( 5.f, 9.f ) == Catch::Approx( 2.75f ) );
+                CHECK( distanceAlongX( 7.f, 9.f ) == -1.f );
+                CHECK( distanceAlongX( 0.f, 0.f ) == -1.f );
+            };
+            checkShapes();
+
+            asset->syncFromSceneNode();
+            asset->resetSimulationState();
+            asset->sceneActive( false );
+            asset->sceneActive( true );
+            checkShapes();
+
+            box.body().physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            CHECK( box.body().physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC );
+            asset->physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
+            CHECK( asset->dynamicBodyHandle() == U32_MAX );
         } );
     }
 

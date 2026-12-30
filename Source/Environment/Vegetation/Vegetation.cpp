@@ -34,6 +34,7 @@
 
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 
 #include <bit>
@@ -780,7 +781,11 @@ namespace Divide
             return;
         }
 
-        DropSubmergedTrunks( instance->_trunkColliders, sceneState.waterBodies() );
+        if ( RigidBodyComponent* body = sgn->get<RigidBodyComponent>(); body != nullptr )
+        {
+            DropSubmergedTrunks( instance->_trunkColliders, sceneState.waterBodies() );
+            body->manualColliders( MOV( instance->_trunkColliders ) );
+        }
 
         instance->_drawState._grassInstanceCount = to_U32( instance->_grassCandidates.size() );
         instance->_drawState._treeInstanceCount = to_U32( instance->_treeCandidates.size() );
@@ -1566,7 +1571,7 @@ namespace Divide
         }
     };
 
-    VegetationInstance* Vegetation::findInstance( const U32 chunkID ) const
+    VegetationInstance* Vegetation::findInstance( const U32 chunkID )
     {
         {
             SharedLock<SharedMutex> r_lock( _instanceLock );
@@ -1617,7 +1622,7 @@ namespace Divide
         Get( _parent )->unregisterInstance( _chunk->id() );
     }
 
-    std::optional<TrunkCollider> BuildTrunkCollider( const VegetationData& placement, const float2 dimensions ) noexcept
+    std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, const float2 dimensions ) noexcept
     {
         // Trees stand upright and only spin about Y, which leaves an upright capsule unchanged
         const float4& base       = placement._positionAndScale;
@@ -1628,12 +1633,12 @@ namespace Divide
         {
             return std::nullopt;
         }
-        return TrunkCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
+        return ManualCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
     }
 
-    void DropSubmergedTrunks( vector<TrunkCollider>& trunks, const std::span<const WaterBodyData> waterBodies )
+    void DropSubmergedTrunks( vector<ManualCollider>& trunks, const std::span<const WaterBodyData> waterBodies )
     {
-        dvd_erase_if( trunks, [waterBodies]( const TrunkCollider& trunk )
+        dvd_erase_if( trunks, [waterBodies]( const ManualCollider& trunk )
         {
             float3 treeBase = trunk._centre;
             treeBase.y -= trunk._halfCylinderHeight + trunk._radius;
@@ -1642,12 +1647,6 @@ namespace Divide
                 return PointInsideWater( water, treeBase );
             } );
         } );
-    }
-
-    std::span<const TrunkCollider> Vegetation::trunkColliders( const U32 chunkID ) const
-    {
-        const VegetationInstance* instance = findInstance( chunkID );
-        return instance != nullptr && instance->_initialized ? instance->trunkColliders() : std::span<const TrunkCollider>{};
     }
 
     void VegetationInstance::computeTransforms()

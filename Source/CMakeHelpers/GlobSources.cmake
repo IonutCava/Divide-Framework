@@ -570,7 +570,8 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/WireDelta.cpp
 )
 
-set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
+set( PHYSICS_SOURCE_HEADERS Physics/Headers/ManualCollider.h
+                            Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
@@ -1063,6 +1064,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ConsoleScope.h
                         UnitTests/Test-Engine/AnimationTestAccess.h
                         UnitTests/Test-Engine/BitPacketTests.cpp
+                        UnitTests/Test-Engine/BoxTestNode.h
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/LightPoolTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp

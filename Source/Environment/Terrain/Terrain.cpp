@@ -1101,7 +1101,7 @@ void Terrain::clearGeometryRejection(SceneGraphNode& node)
 {
     if (RigidBodyComponent* body = node.get<RigidBodyComponent>())
     {
-        RigidBodyComponent::Attorney::rejectTerrainGeometry(*body, false);
+        RigidBodyComponent::Attorney::rejectGeometry( *body, false );
     }
 }
 
@@ -1305,7 +1305,7 @@ void Terrain::postLoad(SceneGraphNode* sgn)
     {
         const VegetationInstance* instance = Attorney::TerrainChunkVegetation::getVegetation( *chunk );
         vegetationNodeDescriptor._componentMask = CHUNK_COMPONENTS;
-        if ( instance != nullptr && !instance->trunkColliders().empty() )
+        if ( instance != nullptr && instance->hasTrunkColliders() )
         {
             vegetationNodeDescriptor._componentMask |= to_base( ComponentType::RIGID_BODY );
         }

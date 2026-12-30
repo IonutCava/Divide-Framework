@@ -17,16 +17,10 @@ namespace Divide
     struct Ray;
     struct RayResult;
     struct SGNRayResult;
-    struct TrunkCollider;
 
     class PhysicsJoltRayTestAccess
     {
     public:
-        [[nodiscard]] static bool intersectTrunks( PhysicsJolt& backend,
-                                                   std::span<const TrunkCollider> trunks,
-                                                   const Ray& ray,
-                                                   RayResult& resultOut );
-
         struct ScratchStats
         {
             const void* _rayHitData = nullptr;
@@ -404,7 +398,6 @@ namespace Divide
             U32 _ticksBeforeReset = 30u;
             U32  _ticksAfterReset = 10u; ///< At most _ticksBeforeReset
             bool _withChild       = false;
-            bool _worldSpaceCollider = false;
         };
 
         struct SimulationResetBody
