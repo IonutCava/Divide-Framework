@@ -31,6 +31,7 @@ enum class FilterType : U16 {
     FILTER_SS_SHADOWS,
     // HDR operators run in enum order: volumetric scattering must precede DoF, motion blur and bloom.
     FILTER_VOLUMETRIC_SCATTERING,
+    FILTER_HEAT_HAZE,
     FILTER_DEPTH_OF_FIELD,
     FILTER_MOTION_BLUR,
     FILTER_BLOOM,

@@ -54,6 +54,7 @@ class Sky;
 class SubMesh;
 class Material;
 class GFXDevice;
+struct PlanarTargetDemand;
 class RenderBin;
 class RenderPass;
 class WaterPlane;
@@ -81,6 +82,7 @@ namespace Attorney
     class RenderingCompRenderPassExecutor;
     class RenderingComponentSGN;
     class RenderingCompOITTestAccess;
+    class RenderingCompPlanarTestAccess;
 }
 
 /// Returns the nearest ancestor for which renders() is true, or nullptr if there is none or this frame's walk already passed through here.
@@ -172,6 +174,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPassExecutor;
     friend class Attorney::RenderingComponentSGN;
     friend class Attorney::RenderingCompOITTestAccess;
+    friend class Attorney::RenderingCompPlanarTestAccess;
 
    public:
        static constexpr U8 MAX_LOD_LEVEL = 4u;
@@ -263,6 +266,11 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     /// An empty callback stops the node from drawing that view
     void setReflectionCallback(const RenderCallback& cbk);
     void setRefractionCallback(const RenderCallback& cbk);
+
+    /// Loaded components, visible or not, that can ask for a planar reflection or refraction. Any thread.
+    [[nodiscard]] static PlanarTargetDemand GetPlanarTargetDemand() noexcept;
+    /// Makes them all forget their planar textures. Main thread, while nothing prepares draws.
+    static void DropPlanarTextures();
 
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;
@@ -357,6 +365,10 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void onParentUsageChanged(NodeUsageContext context) const;
     void OnData(const ECS::CustomEvent& data) override;
 
+   private:
+    void updatePlanarUser(bool reflects, bool refracts);
+    void dropPlanarTextures(bool reflection, bool refraction);
+
    protected:
     GFXDevice& _gfxContext;
     const SceneNodeType _nodeType;
@@ -405,6 +417,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     std::atomic<U8> _displayLoDLevel{ 0u };
     U8 _lodCounterGroup{ NO_LOD_COUNTER_GROUP };
     bool _selectionGizmoDirty{ true };
+    bool _planarReflector{ false };
+    bool _planarRefractor{ false };
     std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
     std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };

@@ -251,6 +251,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Components/Headers/EditorComponent.h
                         ECS/Components/Headers/EditorComponent.inl
                         ECS/Components/Headers/EnvironmentProbeComponent.h
+                        ECS/Components/Headers/HeatHazeComponent.h
                         ECS/Components/Headers/IKComponent.h
                         ECS/Components/Headers/NavigationComponent.h
                         ECS/Components/Headers/NetworkingComponent.h
@@ -275,6 +276,7 @@ set( ECS_SOURCE_HEADERS ECS/Components/Headers/AnimationComponent.h
                         ECS/Systems/Headers/ECSSystem.h
                         ECS/Systems/Headers/ECSSystem.inl
                         ECS/Systems/Headers/EnvironmentProbeSystem.h
+                        ECS/Systems/Headers/HeatHazeSystem.h
                         ECS/Systems/Headers/NavigationSystem.h
                         ECS/Systems/Headers/PointLightSystem.h
                         ECS/Systems/Headers/RenderingSystem.h
@@ -292,6 +294,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Components/DirectionalLightComponent.cpp
                 ECS/Components/EditorComponent.cpp
                 ECS/Components/EnvironmentProbeComponent.cpp
+                ECS/Components/HeatHazeComponent.cpp
                 ECS/Components/IKComponent.cpp
                 ECS/Components/NavigationComponent.cpp
                 ECS/Components/NetworkingComponent.cpp
@@ -314,6 +317,7 @@ set( ECS_SOURCE ECS/Components/AnimationComponent.cpp
                 ECS/Systems/DirectionalLightSystem.cpp
                 ECS/Systems/ECSManager.cpp
                 ECS/Systems/EnvironmentProbeSystem.cpp
+                ECS/Systems/HeatHazeSystem.cpp
                 ECS/Systems/PointLightSystem.cpp
                 ECS/Systems/RenderingSystem.cpp
                 ECS/Systems/RigidBodySystem.cpp
@@ -330,6 +334,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/GizmoSelectionRefresh.h
                            Editor/Headers/ModelSpawnQueue.h
                            Editor/Headers/OutputLogQueue.h
+                           Editor/Headers/PreviewView.h
                            Editor/Headers/PropertyEditState.h
                            Editor/Headers/Sample.h
                            Editor/Headers/UndoManager.h
@@ -348,6 +353,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/Headers/Gizmo.h
                            Editor/Widgets/Headers/ImGuiExtensions.h
                            Editor/Widgets/Headers/MaterialImagePicker.h
+                           Editor/Widgets/Headers/MaterialPreview.h
                            Editor/Widgets/Headers/MenuBar.h
                            Editor/Widgets/Headers/StatusBar.h
 )
@@ -363,6 +369,7 @@ set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/Widgets/Gizmo.cpp
                    Editor/Widgets/ImGuiExtensions.cpp
                    Editor/Widgets/MaterialImagePicker.cpp
+                   Editor/Widgets/MaterialPreview.cpp
                    Editor/Widgets/MenuBar.cpp
                    Editor/Widgets/StatusBar.cpp
                    Editor/Widgets/DockedWindows/ContentExplorerWindow.cpp
@@ -717,6 +724,7 @@ set( PLATFORM_SOURCE_HEADERS Platform/Audio/fmod/Headers/FmodWrapper.h
                              Platform/Video/Headers/GPUCompletionGuard.h
                              Platform/Video/Headers/LockManager.h
                              Platform/Video/Headers/Pipeline.h
+                             Platform/Video/Headers/PlanarTargets.h
                              Platform/Video/Headers/PushConstants.h
                              Platform/Video/Headers/PushConstants.inl
                              Platform/Video/Headers/RenderAPIEnums.h
@@ -830,6 +838,7 @@ set( PLATFORM_SOURCE Platform/ConditionalWait.cpp
                      Platform/Video/LockManager.cpp
                      Platform/Video/NodeDrawCommands.cpp
                      Platform/Video/Pipeline.cpp
+                     Platform/Video/PlanarTargets.cpp
                      Platform/Video/PushConstants.cpp
                      Platform/Video/RenderPackage.cpp
                      Platform/Video/RenderPackageTable.cpp
@@ -902,6 +911,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/Decals/Headers/DecalPool.h
                               Rendering/Decals/Headers/DecalStore.h
                               Rendering/Decals/Headers/DecalTypes.h
+                              Rendering/HeatHaze/Headers/HeatHaze.h
                               Rendering/Lighting/Headers/Light.h
                               Rendering/Lighting/Headers/Light.inl
                               Rendering/Lighting/Headers/LightingFrame.h
@@ -921,6 +931,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/CustomOperators/Headers/BokehBlur.h
                               Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/HeatHazePreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/ScreenSpaceShadowPreRenderOperator.h
@@ -953,6 +964,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/Decals/DecalDefinitionAsset.cpp
                       Rendering/Decals/DecalPool.cpp
                       Rendering/Decals/DecalStore.cpp
+                      Rendering/HeatHaze/HeatHaze.cpp
                       Rendering/Lighting/Light.cpp
                       Rendering/Lighting/LightPool.cpp
                       Rendering/Lighting/ShadowMapping/CascadedShadowMapsGenerator.cpp
@@ -971,6 +983,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/BokehBlur.cpp
                       Rendering/PostFX/CustomOperators/DoFPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/HeatHazePreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/MotionBlurPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/PostAAPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/ScreenSpaceShadowPreRenderOperator.cpp
@@ -1122,6 +1135,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/GeometryUploadStateTests.cpp
                         UnitTests/Test-Engine/GizmoTests.cpp
                         UnitTests/Test-Engine/GUIButtonTests.cpp
+                        UnitTests/Test-Engine/HeatHazeTests.cpp
                         UnitTests/Test-Engine/ImageToolsTests.cpp
                         UnitTests/Test-Engine/InputBindingCacheTests.cpp
                         UnitTests/Test-Engine/InputConsumerLockTests.cpp
@@ -1151,6 +1165,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ParticleTests.cpp
                         UnitTests/Test-Engine/ParticleAuthoringTests.cpp
                         UnitTests/Test-Engine/PhysicsTests.cpp
+                        UnitTests/Test-Engine/PlanarTargetsTests.cpp
                         UnitTests/Test-Engine/SelectionPickingTests.cpp
                         UnitTests/Test-Engine/RenderSmokeTests.cpp
                         UnitTests/Test-Engine/GPUSelectionTests.cpp
