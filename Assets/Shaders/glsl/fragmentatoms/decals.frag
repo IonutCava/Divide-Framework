@@ -53,6 +53,7 @@ DESCRIPTOR_SET_RESOURCE(PER_FRAME, DECAL_SURFACE_ARRAY) uniform sampler2DArray d
 
 #define DECAL_HAS_HEIGHT (1u << 24u)
 #define DECAL_SELF_SHADOW (1u << 25u)
+#define DECAL_PROJECTED_NORMAL (1u << 26u)
 #define DECAL_NO_LAYER 255u
 #define DECAL_CHANNEL_ALBEDO 0u
 #define DECAL_CHANNEL_NORMAL 1u
@@ -183,7 +184,7 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
 #endif
 
 #if defined( DECAL_RELIEF_SHADOW )
-        if ( normalLayer != DECAL_NO_LAYER && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )
+        if ( ( normalLayer != DECAL_NO_LAYER || ( definition._layers & DECAL_PROJECTED_NORMAL ) != 0u ) && dvd_ParallaxSelfShadow && dvd_ReceivesShadows( materialData ) )
         {
             vec2 visibility = vec2( 1.f );
             if ( hit._t > 0.f && ( definition._layers & DECAL_SELF_SHADOW ) != 0u )
@@ -205,20 +206,30 @@ DecalResult evaluateDecals(in NodeMaterialData materialData, in vec3 positionW, 
                                         DecalChannelBlendMode(definition, DECAL_CHANNEL_ALBEDO));
         }
 
+        const float normalWeight = opacity * DecalChannelStrength(definition, DECAL_CHANNEL_NORMAL);
+        vec3 tangentNormal = vec3(0.f, 0.f, 1.f);
         if (normalLayer != DECAL_NO_LAYER)
         {
             const vec4 normalTexel = textureGrad(decalNormalArray, vec3(uv, float(normalLayer)), dUVdx, dUVdy);
             const vec2 normalXY = normalTexel.rg * 2.f - 1.f;
-            const vec3 tangentNormal = vec3(normalXY, sqrt(Saturate(1.f - dot(normalXY, normalXY))));
-            const float normalWeight = opacity * DecalChannelStrength(definition, DECAL_CHANNEL_NORMAL);
-            if (normalWeight > 0.f)
+            tangentNormal = vec3(normalXY, sqrt(Saturate(1.f - dot(normalXY, normalXY))));
+            result._roughness = DecalFold1(result._roughness, normalTexel.b, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ROUGHNESS),
+                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_ROUGHNESS));
+        }
+        if (normalWeight > 0.f)
+        {
+            // A projected sheet flattens the receiver even without a normal texture
+            if ((definition._layers & DECAL_PROJECTED_NORMAL) != 0u)
+            {
+                normalW = DecalProjectedNormal(receiverNormalW, normalW, DecalAxis(row0), DecalAxis(row1), DecalAxis(row2), tangentNormal, normalWeight);
+                normalChanged = true;
+            }
+            else if (normalLayer != DECAL_NO_LAYER)
             {
                 const DecalTangentFrame frame = DecalBuildTangentFrame(normalW, DecalAxis(row0), DecalAxis(row1));
                 normalW = DecalBlendNormal(frame, tangentNormal, normalWeight);
                 normalChanged = true;
             }
-            result._roughness = DecalFold1(result._roughness, normalTexel.b, opacity * DecalChannelStrength(definition, DECAL_CHANNEL_ROUGHNESS),
-                                           DecalChannelBlendMode(definition, DECAL_CHANNEL_ROUGHNESS));
         }
 
         if (surfaceLayer != DECAL_NO_LAYER)

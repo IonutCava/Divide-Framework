@@ -8,15 +8,29 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/BufferLocks.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glBufferImpl.h"
+#include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glGenericVertexData.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/GLWrapper.h"
 #include "Platform/Video/RenderBackend/OpenGL/Headers/glLockManager.h"
+#include "Platform/Video/RenderBackend/OpenGL/Headers/glStateTracker.h"
 
 #include <SDL3/SDL.h>
 #include <glbinding/Binding.h>
 
 namespace Divide
 {
+    namespace Attorney
+    {
+        class GLAPITestAccess
+        {
+        public:
+            [[nodiscard]] static bool Draw( const GenericDrawCommand& cmd )
+            {
+                return GL_API::Draw( cmd );
+            }
+        };
+    }
+
     TEST_CASE( "OpenGL sync objects safely reset an absent fence", "[gl_lock_manager]" )
     {
         glSyncObject sync{ LockManager::DEFAULT_SYNC_FLAG_BUFFER, 1u };
@@ -24,6 +38,37 @@ namespace Divide
         sync.reset();
         CHECK( sync._frameNumber == SyncObject::INVALID_FRAME_NUMBER );
         CHECK( sync._syncObject == nullptr );
+    }
+
+    // Every request matches the caller's own state, so none may reach the driver.
+    // Without a context such a call crashes.
+    TEST_CASE( "Every thread tracks the pixel store state of its own OpenGL context", "[gl_state_tracker]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const PixelAlignment mainAlignment{ ._alignment = 1u, ._rowLength = 512u, ._skipPixels = 3u, ._skipRows = 5u };
+
+        GLStateTracker tracker{};
+        tracker.unpackAlignment() = mainAlignment;
+        tracker.packAlignment()   = mainAlignment;
+
+        bool workerStartsWithDefaults = false;
+        bool workerKeepsItsOwnState   = false;
+        std::thread worker( [&tracker, &workerStartsWithDefaults, &workerKeepsItsOwnState]
+        {
+            workerStartsWithDefaults = tracker.unpackAlignment()._rowLength == 0u && tracker.packAlignment()._rowLength == 0u &&
+                                       !tracker.setPixelUnpackAlignment( {} ) && !tracker.setPixelPackAlignment( {} );
+
+            const PixelAlignment workerAlignment{ ._alignment = 1u, ._rowLength = 64u };
+            tracker.unpackAlignment() = workerAlignment;
+            tracker.packAlignment()   = workerAlignment;
+            workerKeepsItsOwnState    = !tracker.setPixelUnpackAlignment( workerAlignment ) && !tracker.setPixelPackAlignment( workerAlignment );
+        } );
+        worker.join();
+
+        CHECK( workerStartsWithDefaults );
+        CHECK( workerKeepsItsOwnState );
+        CHECK_FALSE( tracker.setPixelUnpackAlignment( mainAlignment ) );
+        CHECK_FALSE( tracker.setPixelPackAlignment( mainAlignment ) );
     }
 
     namespace
@@ -386,5 +431,217 @@ namespace Divide
         }
 
         CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
+    }
+
+    TEST_CASE( "A worker upload leaves the pixel store state of the main OpenGL context alone", "[.window_context][gl_state_tracker]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const GLTestContext context;
+        if ( !context.error().empty() )
+        {
+            SKIP( "No OpenGL context on this machine. " << context.error() );
+        }
+
+        const auto unpackRowLength = []
+        {
+            gl46core::GLint rowLength = -1;
+            gl46core::glGetIntegerv( gl46core::GL_UNPACK_ROW_LENGTH, &rowLength );
+            return rowLength;
+        };
+
+        GLStateTracker tracker{};
+        CHECK( tracker.setPixelUnpackAlignment( { ._alignment = 1u, ._rowLength = 512u } ) );
+
+        // A loader thread uploads a texture before the main thread resets its own state.
+        gl46core::GLint workerRowLength = -1;
+        std::thread worker( [&context, &tracker, &unpackRowLength, &workerRowLength]
+        {
+            if ( context.bindWorker() )
+            {
+                tracker.setPixelUnpackAlignment( { ._alignment = 1u, ._rowLength = 64u } );
+                workerRowLength = unpackRowLength();
+                tracker.setPixelUnpackAlignment( {} );
+                context.releaseWorker();
+            }
+        } );
+        worker.join();
+
+        CHECK( workerRowLength == 64 );
+        CHECK( unpackRowLength() == 512 );
+        tracker.setPixelUnpackAlignment( {} );
+        CHECK( unpackRowLength() == 0 );
+        CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
+    }
+
+    TEST_CASE( "OpenGL reads back buffers that the CPU never writes to", "[.window_context][gl_buffer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const GLTestContext context;
+        if ( !context.error().empty() )
+        {
+            SKIP( "No OpenGL context on this machine. " << context.error() );
+        }
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& platformContext = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            platformContext.terminate();
+        };
+
+        constexpr size_t BUFFER_BYTES = 4096u;
+        vector<Byte> written( BUFFER_BYTES );
+        for ( size_t i = 0u; i < written.size(); ++i )
+        {
+            written[i] = static_cast<Byte>( i % 251u );
+        }
+
+        BufferImplParams params{};
+        params._updateFrequency = BufferUpdateFrequency::ONCE;
+        params._hostVisible = true;
+        params._target = gl46core::GL_SHADER_STORAGE_BUFFER;
+        params._elementCount = 1u;
+        params._elementSize = BUFFER_BYTES;
+        params._dataSize = BUFFER_BYTES;
+        GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( params._target ) );
+        allocator.init( COPY_BYTES );
+        SCOPE_EXIT
+        {
+            allocator.deallocate();
+        };
+        {
+            // Takes the start of the shared memory, so the tested buffer has an offset in it
+            const glBufferImpl first{ platformContext.gfx(), params, { nullptr, 0u }, "OpenGL read-back test, first" };
+            glBufferImpl buffer{ platformContext.gfx(), params, { written.data(), written.size() }, "OpenGL read-back test" };
+            REQUIRE( buffer.hasPersistentMapping() );
+            REQUIRE( buffer.getBufferHandle() == first.getBufferHandle() );
+            REQUIRE( buffer.getDataOffset() > first.getDataOffset() );
+
+            // The second read needs a larger copy buffer than the first
+            for ( const BufferRange<>& range : { BufferRange<>{ 256u, 64u }, BufferRange<>{ 0u, BUFFER_BYTES }, BufferRange<>{ 1024u, 512u } } )
+            {
+                CAPTURE( range._startOffset, range._length );
+                vector<Byte> read( range._length );
+                buffer.readBytes( range._startOffset, range._length, { read.data(), read.size() } );
+                CHECK( std::equal( read.cbegin(), read.cend(), written.cbegin() + range._startOffset ) );
+                CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
+            }
+        }
+    }
+
+    TEST_CASE( "OpenGL geometry that is written once can be rebuilt with new data", "[.window_context][gl_buffer]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const GLTestContext context;
+        if ( !context.error().empty() )
+        {
+            SKIP( "No OpenGL context on this machine. " << context.error() );
+        }
+
+        Application app;
+        Kernel kernel{ EngineCommandLine{}, app };
+        PlatformContext& platformContext = kernel.platformContext();
+        SCOPE_EXIT
+        {
+            Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+            platformContext.terminate();
+        };
+
+        constexpr size_t RING_LENGTH = 2u;
+        constexpr size_t COPY_SIZE   = 4096u;
+        GLUtil::GLMemory::DeviceAllocator& allocator = GL_API::GetMemoryAllocator( GL_API::GetMemoryTypeForUsage( gl46core::GL_ARRAY_BUFFER ) );
+        allocator.init( RING_LENGTH * COPY_SIZE ); // One build fills a chunk, so the next one gets offset 0 of another
+        SCOPE_EXIT
+        {
+            allocator.deallocate();
+        };
+        {
+            const auto contents = []( glBufferImpl& source )
+            {
+                vector<Byte> ret( RING_LENGTH * COPY_SIZE );
+                source.readBytes( 0u, ret.size(), { ret.data(), ret.size() } );
+                return ret;
+            };
+            const auto filled = []( const U8 value )
+            {
+                return vector<Byte>( RING_LENGTH * COPY_SIZE, Byte{ value } );
+            };
+
+            glGPUBuffer geometry{ platformContext.gfx(), to_U16( RING_LENGTH ), "OpenGL rebuild test" };
+            const auto build = [&geometry]( const U8 value )
+            {
+                vector<Byte> data( COPY_SIZE, Byte{ value } );
+                GPUBuffer::SetBufferParams params{};
+                params._usageType       = BufferUsageType::VERTEX_BUFFER;
+                params._updateFrequency = BufferUpdateFrequency::ONCE;
+                params._hostVisible     = true;
+                params._elementCount    = 1u;
+                params._elementSize     = COPY_SIZE;
+                params._elementStride   = sizeof( U32 );
+                params._initialData     = { data.data(), data.size() };
+                const BufferLock lock = geometry.setBuffer( params );
+                return static_cast<glBufferImpl*>( lock._buffer );
+            };
+
+            gl46core::GLuint vertexArray = 0u;
+            gl46core::glCreateVertexArrays( 1, &vertexArray );
+            gl46core::glBindVertexArray( vertexArray );
+            GL_API::GetStateTracker().setDefaultState();
+            GL_API::GetStateTracker().setPrimitiveTopology( PrimitiveTopology::POINTS );
+            SCOPE_EXIT
+            {
+                GL_API::GetStateTracker().setDefaultState();
+                gl46core::glDeleteVertexArrays( 1, &vertexArray );
+            };
+            const auto drawnBuffer = [&geometry]()
+            {
+                GenericDrawCommand cmd{};
+                cmd._sourceBuffers      = &geometry._handle;
+                cmd._sourceBuffersCount = 1u;
+                CHECK( Attorney::GLAPITestAccess::Draw( cmd ) );
+
+                gl46core::GLint bound = 0;
+                gl46core::glGetIntegeri_v( gl46core::GL_VERTEX_BINDING_BUFFER, 0u, &bound );
+                return to_U32( bound );
+            };
+
+            glBufferImpl* original = build( 1u );
+            REQUIRE( original != nullptr );
+            CHECK( contents( *original ) == filled( 1u ) );
+            CHECK( drawnBuffer() == original->getBufferHandle() );
+            const gl46core::GLuint originalHandle = original->getBufferHandle();
+            const size_t originalOffset = original->getDataOffset();
+
+            // Stands for a draw that was issued before the rebuild
+            const MappedBuffer drawn;
+            const MappedBuffer scratch;
+            CopyRepeatedly( original->getBufferHandle(), original->getDataOffset(), RING_LENGTH * COPY_SIZE, scratch, drawn );
+
+            // Geometry is rebuilt on worker threads, and nothing flushes their contexts before the main one draws
+            glBufferImpl* rebuilt = nullptr;
+            std::thread worker( [&context, &build, &rebuilt]
+            {
+                if ( context.bindWorker() )
+                {
+                    rebuilt = build( 2u );
+                    context.releaseWorker();
+                }
+            } );
+            worker.join();
+            REQUIRE( rebuilt != nullptr );
+            CHECK( contents( *rebuilt ) == filled( 2u ) );
+            REQUIRE( rebuilt->getBufferHandle() != originalHandle );
+            REQUIRE( rebuilt->getDataOffset() == originalOffset );
+            CHECK( drawnBuffer() == rebuilt->getBufferHandle() );
+
+            gl46core::glFinish();
+            CHECK( std::all_of( drawn._ptr, drawn._ptr + RING_LENGTH * COPY_SIZE, []( const Byte byte ) { return byte == Byte{ 1u }; } ) );
+            CHECK( gl46core::glGetError() == gl46core::GL_NO_ERROR );
+        }
     }
 }
