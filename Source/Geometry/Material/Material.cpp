@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/Material.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/LegacyMaterialConversion.h"
 #include "Headers/ShaderComputeQueue.h"
 
@@ -258,6 +259,8 @@ namespace Divide
 
     std::atomic<U32> Material::s_shaderEpoch{ 0u };
     std::atomic_bool Material::s_debugViewActive{ false };
+    std::atomic_bool Material::s_hasDebugViews{ false };
+    std::atomic<U32> Material::s_debugViewEpoch{ 0u };
     bool Material::s_debugViewRequired = false;
     MaterialExtensionPool Material::s_extensionPool;
 
@@ -294,6 +297,37 @@ namespace Divide
         return true;
     }
 
+    bool Material::ShownOnOneMaterial( const MaterialDebugFlag flag ) noexcept
+    {
+        return DrawnByMaterialShaders( flag ) && flag != MaterialDebugFlag::VOLUMETRIC_SCATTERING;
+    }
+
+    void Material::ClearDebugViews() noexcept
+    {
+        s_debugViewEpoch.fetch_add( 1u, std::memory_order_relaxed );
+        s_hasDebugViews.store( false, std::memory_order_relaxed );
+    }
+
+    bool Material::HasDebugViews() noexcept
+    {
+        return s_hasDebugViews.load( std::memory_order_relaxed );
+    }
+
+    void Material::debugView( const MaterialDebugFlag flag ) noexcept
+    {
+        _debugView = ShownOnOneMaterial( flag ) ? flag : MaterialDebugFlag::COUNT;
+        _debugViewEpoch = s_debugViewEpoch.load( std::memory_order_relaxed );
+        if ( _debugView != MaterialDebugFlag::COUNT )
+        {
+            s_hasDebugViews.store( true, std::memory_order_relaxed );
+        }
+    }
+
+    MaterialDebugFlag Material::debugView() const noexcept
+    {
+        return _debugViewEpoch == s_debugViewEpoch.load( std::memory_order_relaxed ) ? _debugView : MaterialDebugFlag::COUNT;
+    }
+
     void Material::SelectDebugView( const MaterialDebugFlag flag ) noexcept
     {
         s_debugViewActive.store( DrawnByMaterialShaders( flag ), std::memory_order_relaxed );
@@ -302,9 +336,20 @@ namespace Divide
     bool Material::usesDebugProgram( const RenderStagePass stagePass ) const noexcept
     {
         return _debugViewPrograms &&
-               s_debugViewActive.load( std::memory_order_relaxed ) &&
+               (s_debugViewActive.load( std::memory_order_relaxed ) || debugView() != MaterialDebugFlag::COUNT) &&
                stagePass._stage == RenderStage::DISPLAY &&
                !IsDepthPass( stagePass );
+    }
+
+    void Material::computeShaderCBK( ComputeShaderCBK callback )
+    {
+        _computeShaderCBK = MOV( callback );
+        _hasOwnShaders = true;
+    }
+
+    bool Material::usesStandardShaders() const noexcept
+    {
+        return !_hasOwnShaders && _baseShaderData == ShaderData{};
     }
 
     void Material::RecomputeShaders()
@@ -386,7 +431,6 @@ namespace Divide
     bool Material::load( PlatformContext& context )
     {
         _context = &context.gfx();
-        properties().receivesShadows( context.config().rendering.shadowMapping.enabled );
 
         return CachedResource::load( context );
     }
@@ -413,9 +457,11 @@ namespace Divide
         cloneMat->_baseShaderData = srcMat->_baseShaderData;
         cloneMat->_extraShaderDefines = srcMat->_extraShaderDefines;
         cloneMat->_computeShaderCBK = srcMat->_computeShaderCBK;
+        cloneMat->_hasOwnShaders = srcMat->_hasOwnShaders;
         cloneMat->_debugViewPrograms = srcMat->_debugViewPrograms;
         cloneMat->_computeRenderStateCBK = srcMat->_computeRenderStateCBK;
         cloneMat->_defaultRenderStates = srcMat->_defaultRenderStates;
+        cloneMat->_renderStateEdits = srcMat->_renderStateEdits;
         cloneMat->_topology = srcMat->_topology;
         cloneMat->_shaderAttributes = srcMat->_shaderAttributes;
         cloneMat->_shaderAttributesHash = srcMat->_shaderAttributesHash;
@@ -496,6 +542,11 @@ namespace Divide
         {
             ret |= to_base( MaterialUpdateResult::NEW_CULL );
             properties()._cullUpdated = false;
+        }
+        if ( _renderStatesUpdated )
+        {
+            ret |= to_base( MaterialUpdateResult::NEW_RENDER_STATE );
+            _renderStatesUpdated = false;
         }
         if ( properties()._extensionsUpdated )
         {
@@ -622,11 +673,16 @@ namespace Divide
 
         setTextureOperationLocked( textureUsageSlot, hasTexture ? op : TextureOperation::NONE );
 
+        texInfo._revision += texInfo._ptr != texture ? 1u : 0u;
         DestroyResource( texInfo._ptr );
         texInfo._srgb = hasTexture && resource->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB;
         texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
         texInfo._ptr = texture;
         _extensionsDirty.store( true, std::memory_order_release );
+        if ( textureUsageSlot == TextureSlot::UNIT0 )
+        {
+            _albedoSortKey.store( hasTexture ? resource->getGUID() : I64_LOWEST, std::memory_order_relaxed );
+        }
 
         if ( textureUsageSlot == TextureSlot::METALNESS ||
              textureUsageSlot == TextureSlot::ROUGHNESS )
@@ -658,7 +714,13 @@ namespace Divide
                                bool useInGeometryPasses)
     {
         LockGuard<SharedMutex> w_lock( _textureLock );
-        return setTextureLocked(textureUsageSlot, texture, sampler, op, useInGeometryPasses);
+        if ( !setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses ) )
+        {
+            return false;
+        }
+
+        _textures[to_base( textureUsageSlot )]._setByContent = true;
+        return true;
     }
 
     bool Material::setTexture( const TextureSlot textureUsageSlot,
@@ -666,6 +728,22 @@ namespace Divide
                                const SamplerDescriptor sampler,
                                const TextureOperation op,
                                const bool useInGeometryPasses )
+    {
+        LockGuard<SharedMutex> w_lock( _textureLock );
+        if ( !setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses ) )
+        {
+            return false;
+        }
+
+        _textures[to_base( textureUsageSlot )]._setByContent = texture != INVALID_HANDLE<Texture>;
+        return true;
+    }
+
+    bool Material::overrideTexture( const TextureSlot textureUsageSlot,
+                                    const Handle<Texture> texture,
+                                    const SamplerDescriptor sampler,
+                                    const TextureOperation op,
+                                    const bool useInGeometryPasses )
     {
         LockGuard<SharedMutex> w_lock( _textureLock );
         return setTextureLocked( textureUsageSlot, texture, sampler, op, useInGeometryPasses );
@@ -731,6 +809,20 @@ namespace Divide
             texInfo._importedUvSet = texInfo._uvSet;
             texInfo._importedUvTransform = texInfo._uvTransform;
         }
+    }
+
+    TextureDescriptor Material::textureDescriptor( const TextureSlot textureUsageSlot, const bool srgb ) const
+    {
+        const bool alphaIsOpacity = textureUsageSlot == TextureSlot::UNIT0 ||
+                                    textureUsageSlot == TextureSlot::UNIT1 ||
+                                    textureUsageSlot == TextureSlot::OPACITY;
+        TextureDescriptor descriptor{};
+        descriptor._texType = TextureType::TEXTURE_2D_ARRAY;
+        descriptor._packing = srgb ? GFXImagePacking::NORMALIZED_SRGB : GFXImagePacking::NORMALIZED;
+        descriptor._textureOptions._isNormalMap = textureUsageSlot == TextureSlot::NORMALMAP;
+        descriptor._textureOptions._alphaChannelTransparency = alphaIsOpacity;
+        descriptor._textureOptions._alphaCutoff = alphaIsOpacity ? properties().alphaCutoff() : Config::ALPHA_DISCARD_THRESHOLD;
+        return descriptor;
     }
 
     bool Material::usesTextureTransforms() const noexcept
@@ -1128,6 +1220,11 @@ namespace Divide
                (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
     }
 
+    bool Material::shaderRequested( const RenderStagePass renderStagePass ) const
+    {
+        return shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::COUNT;
+    }
+
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
     {
         ModuleDefines& defines = _extraShaderDefines[to_base(type)];
@@ -1241,6 +1338,11 @@ namespace Divide
                 shaderDescriptor._globalDefines.emplace_back( "HAS_VELOCITY", true );
             }
         }
+        for ( const char* define : FeaturesForStage( renderStagePass._stage )._materialDefines )
+        {
+            shaderDescriptor._globalDefines.emplace_back( define,
+                                                          true );
+        }
         if ( renderStagePass._passType == RenderPassType::OIT_PASS )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "OIT_PASS", true );
@@ -1249,9 +1351,10 @@ namespace Divide
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "TRANSPARENCY_PASS", true );
         }
+        const bool isBlendedPass = renderStagePass._passType == RenderPassType::OIT_PASS ||
+                                   renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS;
         // Only the blended colour passes see the background a transmissive material lets through
-        if ( properties().transmission() > 0.f &&
-             (renderStagePass._passType == RenderPassType::OIT_PASS || renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS) )
+        if ( properties().transmission() > 0.f && isBlendedPass )
         {
             moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_TRANSMISSION", true );
         }
@@ -1341,13 +1444,22 @@ namespace Divide
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "OPAQUE_ALPHA", true );
             }
 
+            const bool alphaTestedDepthPass = hasAlphaTestedDepthPass( renderStagePass._stage );
             if ( isAlphaTested() && !isDepthPass && renderStagePass._passType == RenderPassType::MAIN_PASS )
             {
-                // The alpha-tested colour pass applies its own cutoff, so it can feed alpha-to-coverage.
+                // The alpha-tested colour pass applies its own cutoff, unless its depth pass already cut the geometry out.
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_PASS", true );
+                if ( alphaTestedDepthPass )
+                {
+                    moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_DEPTH_READY", true );
+                }
             }
-            else if ( ( properties().overrides().useAlphaDiscard() || isAlphaTested() ) &&
-                      renderStagePass._passType != RenderPassType::OIT_PASS )
+            else if ( isPrePass && alphaTestedDepthPass )
+            {
+                // Depth only: the pre-pass normals and velocity describe opaque surfaces
+                moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "ALPHA_TEST_DEPTH_PASS", true );
+            }
+            else if ( ( properties().overrides().useAlphaDiscard() || isAlphaTested() ) && !isBlendedPass )
             {
                 moduleDefines[to_base( ShaderType::FRAGMENT )].emplace_back( "USE_ALPHA_DISCARD", true );
             }
@@ -1620,6 +1732,7 @@ namespace Divide
         {
             DestroyResource(tex._ptr);
         }
+        _albedoSortKey.store( I64_LOWEST, std::memory_order_relaxed );
         s_extensionPool.release( _extensionOffset.exchange( 0u, std::memory_order_acq_rel ) );
 
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
@@ -1682,25 +1795,97 @@ namespace Divide
         return true;
     }
 
+    U32 Material::editedRenderStateFields( const RenderStagePass& renderStagePass ) const noexcept
+    {
+        U32 ret = 0u;
+        for ( const RenderStateEdit& edit : _renderStateEdits )
+        {
+            if ( edit._stagePass._stage == renderStagePass._stage &&
+                 edit._stagePass._passType == renderStagePass._passType &&
+                 edit._stagePass._variant == renderStagePass._variant )
+            {
+                ret |= edit._fields;
+            }
+        }
+        return ret;
+    }
+
+    void Material::applyRenderStateEdits( const RenderStagePass& renderStagePass, RenderStateBlock& blockInOut ) const noexcept
+    {
+        for ( const RenderStateEdit& edit : _renderStateEdits )
+        {
+            if ( edit._stagePass._stage == renderStagePass._stage &&
+                 edit._stagePass._passType == renderStagePass._passType &&
+                 edit._stagePass._variant == renderStagePass._variant )
+            {
+                CopyFields( edit._block, edit._fields, blockInOut );
+            }
+        }
+    }
+
+    void Material::restoreRenderStateField( const RenderStagePass& renderStagePass, const RenderStateBlock& source, const U32 field, const bool setByHand )
+    {
+        const RenderStagePass stagePass{ ._stage = renderStagePass._stage, ._passType = renderStagePass._passType, ._variant = renderStagePass._variant };
+        auto edit = std::find_if( begin( _renderStateEdits ), end( _renderStateEdits ), [&stagePass]( const RenderStateEdit& candidate ) noexcept
+        {
+            return candidate._stagePass == stagePass;
+        } );
+        if ( edit == end( _renderStateEdits ) )
+        {
+            edit = _renderStateEdits.insert( edit, RenderStateEdit{ ._stagePass = stagePass } );
+        }
+        CopyFields( source, field, edit->_block );
+        edit->_fields = setByHand ? edit->_fields | field : edit->_fields & ~field;
+        if ( edit->_fields == 0u )
+        {
+            _renderStateEdits.erase( edit );
+        }
+
+        _defaultRenderStates[to_base( stagePass._stage )][to_base( stagePass._passType )][to_base( stagePass._variant )] = {};
+        _coverageRevision.fetch_add( 1u, std::memory_order_relaxed );
+        _renderStatesUpdated = true;
+    }
+
     void Material::setRenderStateBlock( const RenderStateBlock& renderStateBlock, const RenderStage stage, const RenderPassType pass, const RenderStagePass::VariantType variant )
     {
         _coverageRevision.fetch_add(1u, std::memory_order_relaxed);
+        _renderStatesUpdated = true;
         for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
         {
             for ( U8 p = 0u; p < to_U8( RenderPassType::COUNT ); ++p )
             {
                 const RenderStage crtStage = static_cast<RenderStage>(s);
                 const RenderPassType crtPass = static_cast<RenderPassType>(p);
-                if ( (stage == RenderStage::COUNT || stage == crtStage) && (pass == RenderPassType::COUNT || pass == crtPass) )
+                if ( (stage != RenderStage::COUNT && stage != crtStage) || (pass != RenderPassType::COUNT && pass != crtPass) )
                 {
-                    if ( variant == RenderStagePass::VariantType::COUNT )
+                    continue;
+                }
+                for ( U8 v = 0u; v < to_U8( RenderStagePass::VariantType::COUNT ); ++v )
+                {
+                    const RenderStagePass::VariantType crtVariant = static_cast<RenderStagePass::VariantType>(v);
+                    if ( variant != RenderStagePass::VariantType::COUNT && variant != crtVariant )
                     {
-                        _defaultRenderStates[s][p].fill( { renderStateBlock, true} );
+                        continue;
                     }
-                    else
+
+                    const RenderStagePass stagePass{ ._stage = crtStage, ._passType = crtPass, ._variant = crtVariant };
+                    const U32 changed = ChangedFields( renderStateBlock, getOrCreateRenderStateBlock( stagePass ) );
+                    U32 fields        = changed & ChangedFields( renderStateBlock, computeRenderState( stagePass ) );
+                    RenderStateBlock editedBlock = renderStateBlock;
+                    erase_if( _renderStateEdits, [stagePass, changed, &fields, &editedBlock]( const RenderStateEdit& edit ) noexcept
                     {
-                        _defaultRenderStates[s][p][to_base( variant )] = { renderStateBlock, true};
+                        const bool samePass = edit._stagePass == stagePass;
+                        // An earlier edit stays even while the computed state happens to have the same value
+                        const U32 keptFields = samePass ? edit._fields & ~changed : 0u;
+                        CopyFields( edit._block, keptFields, editedBlock );
+                        fields |= keptFields;
+                        return samePass;
+                    } );
+                    if ( fields != 0u )
+                    {
+                        _renderStateEdits.push_back( { editedBlock, fields, stagePass } );
                     }
+                    _defaultRenderStates[s][p][v] = { renderStateBlock, true };
                 }
             }
         }
@@ -1795,11 +1980,77 @@ namespace Divide
     void Material::invalidateDescriptorSets() noexcept
     {
         _coverageRevision.fetch_add(1u, std::memory_order_relaxed);
-        _resourceBindings = {};
+        for ( auto& passBindings : _resourceBindings )
+        {
+            for ( auto& fallbackBindings : passBindings )
+            {
+                for ( CachedResourceBindings& cached : fallbackBindings )
+                {
+                    cached._currentRecord.store( nullptr, std::memory_order_relaxed );
+                    cached._bindings.reset();
+                }
+            }
+        }
         _descriptorSetMainPass._bindingCount = 0u;
         _descriptorSetSecondaryPass._bindingCount = 0u;
         _descriptorSetPrePass._bindingCount = 0u;
         _descriptorSetShadow._bindingCount = 0u;
+    }
+
+    RenderStateBlock Material::computeRenderState( const RenderStagePass renderStagePass )
+    {
+        RenderStateBlock ret{};
+        ret._cullMode = properties().doubleSided() ? CullMode::NONE : CullMode::BACK;
+        ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = true;
+
+        if ( IsDepthPass( renderStagePass ) ) // DEPTH, Z-PREPASS, SHADOW
+        {
+            ret._zFunc = ComparisonFunction::LEQUAL;
+            ret._depthWriteEnabled = true;
+
+            if ( IsShadowPass( renderStagePass ) ) //SHADOW
+            {
+                ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
+            }
+            else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
+            {
+                NOP();
+            }
+            else //DEPTH
+            {
+                ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
+            }
+        }
+        else if( renderStagePass._passType == RenderPassType::MAIN_PASS )
+        {
+            if ( isAlphaTested() )
+            {
+                // Alpha-tested geometry skips the depth pre-pass. It writes its own depth, here or in its depth pass.
+                // Like blended transparency, it is drawn without back-face culling.
+                const bool depthReady = hasAlphaTestedDepthPass( renderStagePass._stage );
+                ret._zFunc = depthReady ? ComparisonFunction::EQUAL : ComparisonFunction::LEQUAL;
+                ret._depthWriteEnabled = !depthReady;
+                ret._cullMode = CullMode::NONE;
+            }
+            else
+            {
+                ret._zFunc = ComparisonFunction::EQUAL;
+                ret._depthWriteEnabled = false;
+            }
+        }
+        else //OIT/TRANSPARENT
+        {
+            DIVIDE_ASSERT( renderStagePass._passType == RenderPassType::OIT_PASS ||
+                           renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS );
+            ret._zFunc = ComparisonFunction::LEQUAL;
+            ret._depthWriteEnabled = false;
+            ret._cullMode = CullMode::NONE;
+        }
+        if ( _computeRenderStateCBK )
+        {
+            _computeRenderStateCBK( this, renderStagePass, ret );
+        }
+        return ret;
     }
 
     const RenderStateBlock& Material::getOrCreateRenderStateBlock( const RenderStagePass renderStagePass )
@@ -1808,66 +2059,48 @@ namespace Divide
         // If we haven't defined a state for this variant, use the default one
         if ( !isSet )
         {
-            // Defaults
-            ret._cullMode = properties().doubleSided() ? CullMode::NONE : CullMode::BACK;
-            ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = true;
-
-            if ( IsDepthPass( renderStagePass ) ) // DEPTH, Z-PREPASS, SHADOW
-            {
-                ret._zFunc = ComparisonFunction::LEQUAL;
-                ret._depthWriteEnabled = true;
-
-                if ( IsShadowPass( renderStagePass ) ) //SHADOW
-                {
-                    ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
-                }
-                else if ( IsZPrePass( renderStagePass ) ) //Z-PRE_PASS
-                {
-                    NOP();
-                }
-                else //DEPTH
-                {
-                    ret._colourWrite.b[0] = ret._colourWrite.b[1] = ret._colourWrite.b[2] = ret._colourWrite.b[3] = false;
-                }
-            }
-            else if( renderStagePass._passType == RenderPassType::MAIN_PASS )
-            {
-                if ( isAlphaTested() )
-                {
-                    // Alpha-tested geometry skips the depth pre-pass, so it writes its own depth.
-                    // Like blended transparency, it is drawn without back-face culling.
-                    ret._zFunc = ComparisonFunction::LEQUAL;
-                    ret._depthWriteEnabled = true;
-                    ret._cullMode = CullMode::NONE;
-                }
-                else
-                {
-                    ret._zFunc = ComparisonFunction::EQUAL;
-                    ret._depthWriteEnabled = false;
-                }
-            }
-            else //OIT/TRANSPARENT
-            {
-                DIVIDE_ASSERT( renderStagePass._passType == RenderPassType::OIT_PASS ||
-                               renderStagePass._passType == RenderPassType::TRANSPARENCY_PASS );
-                ret._zFunc = ComparisonFunction::LEQUAL;
-                ret._depthWriteEnabled = false;
-                ret._cullMode = CullMode::NONE;
-            }
-            if ( _computeRenderStateCBK )
-            {
-                _computeRenderStateCBK( this, renderStagePass, ret );
-            }
-
+            ret = computeRenderState( renderStagePass );
+            applyRenderStateEdits( renderStagePass, ret );
             isSet = true;
+        }
+
+        if ( hasAlphaTestedDepthPass( renderStagePass._stage ) )
+        {
+            matchAlphaTestedDepthPass( renderStagePass, ret );
         }
 
         return ret;
     }
 
+    void Material::matchAlphaTestedDepthPass( const RenderStagePass renderStagePass, RenderStateBlock& blockInOut )
+    {
+        RenderStateBlock matched = blockInOut;
+        if ( renderStagePass._passType == RenderPassType::MAIN_PASS )
+        {
+            matched._zFunc = ComparisonFunction::EQUAL;
+            matched._depthTestEnabled = true;
+            matched._depthWriteEnabled = false;
+        }
+        else if ( renderStagePass._passType == RenderPassType::PRE_PASS )
+        {
+            RenderStagePass colourPass = renderStagePass;
+            colourPass._passType = RenderPassType::MAIN_PASS;
+
+            matched = getOrCreateRenderStateBlock( colourPass );
+            matched._zFunc = ComparisonFunction::LEQUAL;
+            matched._depthWriteEnabled = true;
+            matched._stencilWriteMask = 0u; // Only the colour pass may change what its stencil test reads
+        }
+
+        if ( blockInOut != matched )
+        {
+            blockInOut = matched;
+        }
+    }
+
     bool Material::usesAlphaToCoverage( const RenderStagePass renderStagePass ) const noexcept
     {
-        return isAlphaTested() && AlphaToCoverageTarget( renderStagePass, _context->context().config() );
+        return isAlphaTested() && AlphaToCoverageTarget( renderStagePass, hasAlphaTestedDepthPass( renderStagePass._stage ), _context->context().config() );
     }
 
     bool Material::ComputesRoughness( const RenderStagePass renderStagePass, const bool alphaTested ) noexcept
@@ -1877,14 +2110,14 @@ namespace Divide
             return IsZPrePass( renderStagePass );
         }
 
-        // Alpha-tested geometry is not in the pre-pass, so its colour pass has no G-buffer roughness to read.
+        // Alpha-tested geometry writes no normals or roughness before its colour pass, so that pass has none to read.
         const bool readsGBuffer = renderStagePass._stage == RenderStage::DISPLAY &&
                                   renderStagePass._passType == RenderPassType::MAIN_PASS &&
                                   !alphaTested;
         return !readsGBuffer;
     }
 
-    bool Material::AlphaToCoverageTarget( const RenderStagePass renderStagePass, const Configuration& config ) noexcept
+    bool Material::AlphaToCoverageTarget( const RenderStagePass renderStagePass, const bool depthFirst, const Configuration& config ) noexcept
     {
         if ( IsShadowPass( renderStagePass ) )
         {
@@ -1905,23 +2138,16 @@ namespace Divide
         }
 
         // The display stage is the only colour stage that renders into a multisampled target.
+        // Whichever pass writes the depth picks the samples.
         return renderStagePass._stage == RenderStage::DISPLAY &&
-               renderStagePass._passType == RenderPassType::MAIN_PASS &&
+               renderStagePass._passType == ( depthFirst ? RenderPassType::PRE_PASS : RenderPassType::MAIN_PASS ) &&
                config.rendering.MSAASamples > 0u;
     }
 
     void Material::getSortKeys( const RenderStagePass renderStagePass, I64& shaderKey, I64& textureKey, bool& transparencyFlag ) const
     {
-        shaderKey = shaderInfo( renderStagePass )._shaderKeyCache;
-        SharedLock<SharedMutex> r_lock( _textureLock );
-        if ( _textures[to_base( TextureSlot::UNIT0 )]._ptr != INVALID_HANDLE<Texture> )
-        {
-            textureKey = Get(_textures[to_base( TextureSlot::UNIT0 )]._ptr)->getGUID();
-        }
-        else
-        {
-            textureKey = I64_LOWEST;
-        }
+        shaderKey        = shaderInfo( renderStagePass )._shaderKeyCache;
+        textureKey       = _albedoSortKey.load( std::memory_order_relaxed );
         transparencyFlag = hasTransparency();
     }
 
@@ -2050,7 +2276,7 @@ namespace Divide
         dataOut._data.z = Util::PACK_UNORM4x8( to_U8( bumpMethod ),
                                                to_U8( properties().shadingMode() ),
                                                0u,
-                                               0u );
+                                               to_U8( debugView() ) );
         dataOut._data.w = bestProbeID;
         dataOut._factors.set( properties().normalScale(), properties().occlusionStrength(), properties().alphaCutoff(),
                               std::bit_cast<F32>( _extensionOffset.load( std::memory_order_acquire ) ) );
@@ -2129,10 +2355,18 @@ namespace Divide
                                      : renderStagePass._stage == RenderStage::DISPLAY ? 2u : 3u;
         const size_t visibilityIndex = properties().texturesInFragmentStageOnly() ? 0u : 1u;
 
+        CachedResourceBindings& cachedBindings = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
+        // The package's own reference keeps its record alive, so the same address always means the same bindings
+        if ( bindingsInOut != nullptr &&
+             bindingsInOut.get() == cachedBindings._currentRecord.load( std::memory_order_relaxed ) ) [[likely]]
+        {
+            return true;
+        }
+
         ResourceBindingHandle released;
+        ResourceBindingHandle& cached = cachedBindings._bindings;
         {
             SharedLock<SharedMutex> lock( _textureLock );
-            const ResourceBindingHandle& cached = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
             if ( cached != nullptr )
             {
                 if ( bindingsInOut != cached )
@@ -2144,7 +2378,6 @@ namespace Divide
             }
         }
         LockGuard<SharedMutex> lock( _textureLock );
-        ResourceBindingHandle& cached = _resourceBindings[passIndex][fallbackIndex][visibilityIndex];
         if ( cached == nullptr )
         {
             DescriptorSet bindings{};
@@ -2175,6 +2408,7 @@ namespace Divide
                 textures.push_back( Texture::DefaultTexture2DArray() );
             }
             cached = CreateResourceBindings( bindings, { textures.data(), textures.size() } );
+            cachedBindings._currentRecord.store( cached.get(), std::memory_order_relaxed );
         }
         if ( bindingsInOut != cached )
         {
@@ -2283,6 +2517,10 @@ namespace Divide
         properties().saveToXML( node );
         saveRenderStatesToXML( node );
         saveTextureDataToXML( node );
+        if ( unique() )
+        {
+            node.ensureChild( "unique" ).setValue( true );
+        }
     }
 
     bool Material::acceptsXML( const XML::Node& node ) const
@@ -2314,6 +2552,16 @@ namespace Divide
         {
             properties().inheritDecalLayerMask();
         }
+
+        for ( U8 i = 0u; i < to_U8( TextureSlot::COUNT ); ++i )
+        {
+            const TextureSlot slot = static_cast<TextureSlot>( i );
+            const bool isChosen = getTexture( slot ) != INVALID_HANDLE<Texture> && !getTextureInfo( slot )._setByContent;
+            if ( isChosen && !node.child( "texture" ).child( TypeUtil::TextureSlotToString( slot ) ) )
+            {
+                setTexture( slot, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+            }
+        }
     }
 
     void Material::loadFromXML( const XML::Node& node )
@@ -2330,75 +2578,44 @@ namespace Divide
         properties().loadFromXML( node );
         loadRenderStatesFromXML( node );
         loadTextureDataFromXML( node );
+        unique( node.child( "unique" ).value<bool>( false ) );
     }
 
     void Material::saveRenderStatesToXML( const XML::Node& node ) const
     {
-        hashMap<size_t, U32> previousHashValues;
-
-        U32 blockIndex = 0u;
-
-        const XML::Node stateNode = node.ensureChild( "RenderStates" );
-        const XML::Node blockNode = node.ensureChild( "RenderStateIndex" );
-
-        for ( U8 s = 0u; s < to_U8( RenderStage::COUNT ); ++s )
+        for ( const RenderStateEdit& edit : _renderStateEdits )
         {
-            for ( U8 p = 0u; p < to_U8( RenderPassType::COUNT ); ++p )
-            {
-                for ( U8 v = 0u; v < to_U8( RenderStagePass::VariantType::COUNT ); ++v )
-                {
-                    auto& entry = _defaultRenderStates[s][p][v];
-                    if ( !entry._isSet )
-                    {
-                        continue;
-                    }
-
-                    auto& block = entry._block;
-                    const size_t stateHash = GetHash(block);
-                    if ( previousHashValues.find( stateHash ) == std::cend( previousHashValues ) )
-                    {
-                        const XML::Node state = stateNode.appendChild( "State" );
-                        state.setAttribute( "index", blockIndex );
-                        SaveToXML( block, state );
-                        previousHashValues[stateHash] = blockIndex++;
-                    }
-
-                    const XML::Node stagePass = blockNode.appendChild( "PerStagePass" );
-                    stagePass.setAttribute( "index", previousHashValues[stateHash] );
-                    stagePass.setAttribute( "stage", s );
-                    stagePass.setAttribute( "pass", p );
-                    stagePass.setAttribute( "variant", v );
-                }
-            }
+            const XML::Node editNode = node.ensureChild( "RenderStateEdits" ).appendChild( "Edit" );
+            editNode.setAttribute( "stage",   TypeUtil::RenderStageToString( edit._stagePass._stage ) );
+            editNode.setAttribute( "pass",    TypeUtil::RenderPassTypeToString( edit._stagePass._passType ) );
+            editNode.setAttribute( "variant", to_U8( edit._stagePass._variant ) );
+            SaveToXML( edit._block, editNode, edit._fields );
         }
     }
 
     void Material::loadRenderStatesFromXML( const XML::Node& node )
     {
-        hashMap<U32, RenderStateBlock> previousBlocks;
-
-        const XML::Node stateNode = node.child( "RenderStates" );
-        for ( const XML::Node data : node.child( "RenderStateIndex" ).children( "PerStagePass" ) )
+        _renderStateEdits.clear();
+        // Older files hold every state the material had computed instead, under "RenderStates". Those are not edits.
+        for ( const XML::Node editNode : node.child( "RenderStateEdits" ).children( "Edit" ) )
         {
-            const U32 b = data.attribute<U32>( "index", U32_MAX );                                    DIVIDE_ASSERT( b != U32_MAX );
-            const U8  s = data.attribute<U8>( "stage", to_U8( RenderStage::COUNT ) );                  DIVIDE_ASSERT( s != to_U8( RenderStage::COUNT ) );
-            const U8  p = data.attribute<U8>( "pass", to_U8( RenderPassType::COUNT ) );               DIVIDE_ASSERT( p != to_U8( RenderPassType::COUNT ) );
-            const U8  v = data.attribute<U8>( "variant", to_U8( RenderStagePass::VariantType::COUNT ) ); DIVIDE_ASSERT( v != to_U8( RenderStagePass::VariantType::COUNT ) );
+            const U8 variant = editNode.attribute<U8>( "variant", to_U8( RenderStagePass::VariantType::COUNT ) );
 
-            const auto& it = previousBlocks.find( b );
-            if ( it != cend( previousBlocks ) )
+            RenderStateEdit edit{};
+            edit._stagePass._stage    = TypeUtil::StringToRenderStage( string{ editNode.attribute( "stage" ).value_or( "" ) }.c_str() );
+            edit._stagePass._passType = TypeUtil::StringToRenderPassType( string{ editNode.attribute( "pass" ).value_or( "" ) }.c_str() );
+            edit._stagePass._variant  = static_cast<RenderStagePass::VariantType>( variant );
+            edit._fields              = LoadFromXML( editNode, edit._block );
+            if ( edit._stagePass._stage != RenderStage::COUNT &&
+                 edit._stagePass._passType != RenderPassType::COUNT &&
+                 variant < to_U8( RenderStagePass::VariantType::COUNT ) &&
+                 edit._fields != 0u )
             {
-                _defaultRenderStates[s][p][v] = { it->second, true };
-            }
-            else
-            {
-                RenderStateBlock block{};
-                LoadFromXML( FindIndexed( stateNode, "State", b ), block );
-
-                _defaultRenderStates[s][p][v] = { block, true };
-                previousBlocks[b] = block;
+                _renderStateEdits.push_back( edit );
             }
         }
+        clearRenderStates();
+        _renderStatesUpdated = true;
     }
 
     void Material::saveTextureDataToXML( const XML::Node& node ) const
@@ -2411,7 +2628,11 @@ namespace Divide
             const TextureSlot usage = static_cast<TextureSlot>(i);
 
             Handle<Texture> tex = getTexture( usage );
-            if ( tex != INVALID_HANDLE<Texture> )
+            if ( tex == INVALID_HANDLE<Texture> && _textures[i]._setByContent )
+            {
+                node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) ).ensureChild( "emptied" ).setValue( true );
+            }
+            else if ( tex != INVALID_HANDLE<Texture> )
             {
                 const Texture* texture = Get(tex);
 
@@ -2419,7 +2640,7 @@ namespace Divide
                 const XML::Node textureNode = node.ensureChild( "texture" ).ensureChild( TypeUtil::TextureSlotToString( usage ) );
 
                 textureNode.ensureChild("name").setText(texture->assetName().c_str());
-                textureNode.ensureChild("path").setText(texture->assetLocation().string());
+                textureNode.ensureChild("path").setText(texture->assetLocation().fileSystemPath().generic_string()); // Scenes may be opened on another platform
                 textureNode.ensureChild("usage").setText(TypeUtil::TextureOperationToString( _textures[to_base( usage )]._operation ));
                 textureNode.ensureChild("srgb").setValue(_textures[to_base( usage )]._srgb);
 
@@ -2476,7 +2697,12 @@ namespace Divide
                 continue;
             }
 
-            if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "name" ).valid() )
+            if ( const XML::Node textureNode = node.child( "texture" ).child( TypeUtil::TextureSlotToString( usage ) ); textureNode.child( "emptied" ).value<bool>( false ) )
+            {
+                setTexture( usage, INVALID_HANDLE<Texture>, {}, TextureOperation::NONE );
+                _textures[i]._setByContent = true;
+            }
+            else if ( textureNode.child( "name" ).valid() )
             {
 
                 const std::string texName{ textureNode.child("name").text() };
@@ -2506,7 +2732,7 @@ namespace Divide
                     if ( const std::optional<F32> rotationDegrees = transformNode.child( "rotationDegrees" ).tryValue<F32>();
                          rotationDegrees && *rotationDegrees != RotationDegrees( uvTransform ) )
                     {
-                        uvTransform._rotation = to_F32( to_D64( *rotationDegrees ) * M_PI / 180.0 );
+                        uvTransform._rotation = RotationFromDegrees( *rotationDegrees );
                     }
                     // Absent space keeps the current space so AssimpBake imports stay AssimpBake when only numbers change
                     if ( const std::string_view space = transformNode.child( "space" ).textOr( {} ); !space.empty() )
@@ -2534,29 +2760,37 @@ namespace Divide
 
                     TextureOperation& op = _textures[to_base( usage )]._operation;
                     bool& srgb = _textures[to_base(usage)]._srgb;
+                    const bool wasSRGB = srgb;
 
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
-                    if ( crtTex != INVALID_HANDLE<Texture> && (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) )
+                    const TextureDescriptor wanted = textureDescriptor( usage, srgb );
+                    // The mips of a texture with transparency are built for one cutoff
+                    const auto fitsCutoff = [&wantedOptions = wanted._textureOptions]( const auto& options )
                     {
+                        return !options._alphaChannelTransparency || !wantedOptions._alphaChannelTransparency || options._alphaCutoff == wantedOptions._alphaCutoff;
+                    };
+                    // Saved entries load as 2D arrays, so they cannot replace a cube or volume that code has set
+                    if ( crtTex != INVALID_HANDLE<Texture> &&
+                         ( Get(crtTex)->descriptor()._texType != TextureType::TEXTURE_2D_ARRAY ||
+                           ( srgb == wasSRGB &&
+                             (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) &&
+                             fitsCutoff( Get(crtTex)->descriptor()._textureOptions ) ) ) )
+                    {
+                        if ( useInGeometryPasses != _textures[to_base( usage )]._useInGeometryPasses )
+                        {
+                            const bool reused = setTextureLocked( usage, GetResourceRef( crtTex ), sampler, op, useInGeometryPasses );
+                            DIVIDE_ASSERT( reused );
+                        }
                         continue;
                     }
 
-                    _textures[to_base( usage )]._useInGeometryPasses = useInGeometryPasses;
-
-                    ResourceDescriptor<Texture> texture( texName );
+                    ResourceDescriptor<Texture> texture( texName, wanted );
                     texture.assetName( texName.c_str() );
                     texture.assetLocation( texPath );
                     texture.waitForReady( true );
-
-                    TextureDescriptor& texDesc = texture._propertyDescriptor;
-                    texDesc._texType = TextureType::TEXTURE_2D_ARRAY;
-                    if ( srgb )
-                    {
-                        texDesc._packing = GFXImagePacking::NORMALIZED_SRGB;
-                    }
 
                     if ( !setTextureLocked( usage, texture, sampler, op, useInGeometryPasses ) && crtTex == INVALID_HANDLE<Texture> )
                     {
