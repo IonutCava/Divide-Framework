@@ -274,7 +274,7 @@ namespace Divide
 
         // Clearing one effect's overrides leaves the other's in place
         XML::Document shared;
-        SaveSceneToneMapSettings( shared.root(), { std::nullopt, 2.f, std::nullopt } );
+        SaveSceneToneMapSettings( shared.root(), { {}, 2.f, std::nullopt, std::nullopt } );
         SaveSceneScreenSpaceShadowSettings( shared.root(), { 0.5f, std::nullopt } );
         SaveSceneScreenSpaceShadowSettings( shared.root(), {} );
         CHECK( LoadSceneToneMapSettings( shared.root() )._manualExposureFactor == 2.f );
