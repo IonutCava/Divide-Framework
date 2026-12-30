@@ -42,6 +42,7 @@ namespace Divide
         mat4<F32> _projectionMatrix;
         mat4<F32> _invProjectionMatrix;
         quatf _orientation;
+        float4 _projectionCrop{ -1.f, -1.f, 1.f, 1.f }; ///< Min xy, max xy in the uncropped view's NDC
         std::array<Plane<F32>, 6> _frustumPlanes;
         float3 _eye;
         float2 _zPlanes;
