@@ -10,6 +10,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
@@ -547,6 +548,12 @@ namespace Divide
         SceneNode::prepareRender( sgn, rComp, pkg, postDrawMemCmd, renderStagePass, cameraSnapshot, refreshData );
     }
 
+    CollisionGeometry WaterPlane::collisionGeometry() const
+    {
+        const bool loaded = getState() == ResourceState::RES_LOADED;
+        return { ._fluid = loaded ? &_fluidSettings : nullptr, ._shape = CollisionShape::FLUID_VOLUME };
+    }
+
     bool WaterPlane::PointUnderwater( const SceneGraphNode* sgn, const float3& point ) noexcept
     {
         return sgn->get<BoundsComponent>()->getBoundingBox().containsPoint( point );
@@ -708,25 +715,25 @@ namespace Divide
             return false;
         }
 
-        Plane<F32> reflectionPlane;
-        updatePlaneEquation( renderParams._sgn, reflectionPlane, true, reflPlaneOffset() );
+        // The pose drawn this frame
+        const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
+        const TransformValues pose = renderParams._sgn->get<TransformComponent>()->getInterpolatedWorldValues( blend );
+
+        Plane<F32> reflectionPlane = SurfacePlane( pose._translation, pose._orientation, true, reflPlaneOffset() );
         reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
 
         const PlanarReflector::Settings settings
         {
             ._clearColour    = DefaultColours::BLUE,
             ._minExtents     = float3( 1.5f ),
+            ._sampleMargin   = std::max( _noiseFactor.x, _noiseFactor.y ), // WATER_WAVE_OFFSET, normals up to one apart
             ._blurKernelSize = _blurReflections ? _blurKernelSize : U16_ZERO
         };
-        _reflector->render( renderParams, reflectionPlane, settings, bufferInOut, memCmdInOut );
-
-        return true;
-    }
-
-    void WaterPlane::updatePlaneEquation( const SceneGraphNode* sgn, Plane<F32>& plane, const bool reflection, const F32 offset ) const
-    {
-        const TransformComponent* transform = sgn->get<TransformComponent>();
-        plane = SurfacePlane( transform->getWorldPosition(), transform->getWorldOrientation(), reflection, offset );
+        const std::array<float3, 4> surfaceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                   pose._orientation,
+                                                                                   pose._scale,
+                                                                                   getBounds() );
+        return _reflector->render( renderParams, reflectionPlane, surfaceCorners, settings, bufferInOut, memCmdInOut );
     }
 
     Plane<F32> WaterPlane::SurfacePlane( const float3& surfacePositionW, const quatf& orientationW, const bool facingUp, const F32 offset ) noexcept
