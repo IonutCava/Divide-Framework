@@ -383,7 +383,7 @@ namespace Divide
                                        cbegin( descriptor._propertyDescriptor.treeMeshes ), 
                                        cend( descriptor._propertyDescriptor.treeMeshes ) );
 
-        DIVIDE_ASSERT( !_descriptor.grassMaps.empty() && !_descriptor.treeMap->imageLayers().empty() );
+        DIVIDE_ASSERT( !_descriptor.treeMap->imageLayers().empty() );
         for ( const GrassMapLayer& layer : _descriptor.grassMaps )
         {
             DIVIDE_ASSERT( layer._image != nullptr && !layer._image->imageLayers().empty() );
