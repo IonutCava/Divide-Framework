@@ -454,6 +454,19 @@ F32 ReadGrassHeightScale( const XML::Node& layerNode, const std::string_view sou
                                   source );
 }
 
+vector<U8> TreeMeshNumbers( const TerrainDescriptor& descriptor )
+{
+    vector<U8> numbers;
+    for ( U8 i = 0u; i < MAX_VEGETATION_TREE_MESHES; ++i )
+    {
+        if ( !GetVariable( descriptor, Util::StringFormat( "treeMesh{}", i + 1u ) ).empty() )
+        {
+            numbers.push_back( i );
+        }
+    }
+    return numbers;
+}
+
 GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor )
 {
     GrassBillboardLists lists{};

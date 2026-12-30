@@ -214,8 +214,7 @@ struct TreePlacementRule
     F32 _clump = 0.f;
     /// Metres from one stand of the mesh to the next
     F32 _clumpSize = 60.f;
-    /// The tree mesh, counted from zero in the order the descriptor's slots name them
-    U8 _mesh = 0u;
+    U8 _mesh = 0u; ///< The number of its `<treeMeshN>`, counted from zero, until AssignTreeRules turns it into an index among the terrain's meshes
 
     [[nodiscard]] bool operator==( const TreePlacementRule& ) const = default;
 };
@@ -311,9 +310,13 @@ struct VegetationPlacementRules
 /// the rules silently.
 [[nodiscard]] VegetationPlacementRules ReadVegetationPlacementRules( const XML::Node& vegetationNode, std::string_view source );
 
-/// Warns about every rule that names a tree mesh, grass billboard or clutter card past the counts the terrain has.
-/// Such a rule does nothing.
-void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, size_t treeMeshCount, size_t billboardCount, size_t clutterCount, std::string_view source );
+/// Points each `<treeRule>`, read with the number of its `<treeMeshN>`, at that mesh's place among the meshes the terrain
+/// has. meshNumbers holds their numbers, counted from zero. A rule for a mesh that is not there is logged and dropped.
+void AssignTreeRules( VegetationPlacementRules& rulesInOut, std::span<const U8> meshNumbers, std::string_view source );
+
+/// Warns about every rule that names a grass billboard or clutter card past the counts the terrain has. Such a rule does
+/// nothing.
+void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, size_t billboardCount, size_t clutterCount, std::string_view source );
 
 /// Mixes into hash everything in the rules that decides where grass grows, how large and as what. Call only for
 /// enabled rules. Where grassFollowsTrees(), they mix in the tree rules as well: the caller adds the trees' own identity.

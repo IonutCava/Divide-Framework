@@ -1402,7 +1402,8 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     vegDetails.name = resourceName() + "_vegetation";
     if ( vegDetails.placementRules._enabled )
     {
-        WarnAboutUnusedPlacementRules( vegDetails.placementRules, vegDetails.treeMeshes.size(), billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
+        AssignTreeRules( vegDetails.placementRules, TreeMeshNumbers( _descriptor ), resourceName().c_str() );
+        WarnAboutUnusedPlacementRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
     }
 
     const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
