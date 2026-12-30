@@ -1,16 +1,19 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #pragma once
+#ifndef DIVIDE_PHYSICS_JOLT_RAY_TEST_H_
+#define DIVIDE_PHYSICS_JOLT_RAY_TEST_H_
 
 #if defined(ENABLE_UNIT_TESTING)
 #include "Physics/Headers/PhysicsRayQueryScratch.h"
 #include "Physics/Headers/PhysicsSceneSettings.h"
 #include "Physics/Headers/PhysicsFluidSettings.h"
-#include "Physics/Headers/PhysicsCharacterSettings.h"
+#include "Physics/Headers/PhysicsCharacterState.h"
 
 namespace Divide
 {
     class PhysicsJolt;
     class BoundingBox;
+    class CharacterControllerComponent;
     struct Ray;
     struct RayResult;
     struct SGNRayResult;
@@ -262,9 +265,12 @@ namespace Divide
             bool _recreateAfterChange = false;
             /// With _recreateAfterChange, removes the last box first
             bool _removeLastBoxBeforeRecreate = false;
+            /// After the settings change, removes the last box and syncs the unchanged settings before every later tick
+            bool _removeLastBoxAfterChange = false;
             /// With _sceneNode, the parent is shifted by this between a step's start and its write-back on tick _parentShiftTick
             float3 _parentShift{};
             U32 _parentShiftTick = U32_MAX;
+            bool _resetToStart = false; ///< Needs _sceneNode; runs after _ticks
         };
 
         struct CharacterProbe
@@ -296,6 +302,18 @@ namespace Divide
             U32 _nodeTeleports = 0u;
             I64 _queryNodeGUID = -1;
             I64 _queryHitGUID = -1;
+            float3               _positionBeforeReset{};
+            float3               _velocityBeforeReset{};
+            float3               _positionAfterReset{};
+            float3               _velocityAfterReset{};
+            float3               _groundNormalAfterReset{};
+            float3               _groundVelocityAfterReset{};
+            float3               _nodeAfterReset{};
+            F32                  _submergedFractionAfterReset = 0.f;
+            CharacterGroundState _groundStateBeforeReset      = CharacterGroundState::COUNT;
+            CharacterGroundState _groundStateAfterReset       = CharacterGroundState::COUNT;
+            U32 _teleportsAfterReset = 0u;
+            bool                 _writeBackMovedNodeAfterReset = false;
             CharacterGroundState _groundState = CharacterGroundState::COUNT;
             /// The downward ray's first hit resolved to the character
             bool _rayHitsCharacter = false;
@@ -322,6 +340,96 @@ namespace Divide
         /// updated first. The parent walks along +X and the child stands still under it.
         [[nodiscard]] static CharacterHierarchyProbe probeCharacterHierarchy(PhysicsJolt& backend, U32 ticks);
 
+        struct CharacterRigSetup
+        {
+            PhysicsCharacterSettings _settings{};
+            float3 _start{};
+            CharacterStepMode _stepMode = CharacterStepMode::ON_DEMAND;
+            bool _innerBody = true;
+        };
+
+        /// Live characters among boxes, for tests that drive the components themselves. Each has a scene node for its GUID and
+        /// a stand-in pose. Kinematic boxes are not supported.
+        class CharacterRig
+        {
+        public:
+            CharacterRig(PhysicsJolt& backend, const vector<CharacterProbeBox>& boxes, const vector<CharacterRigSetup>& characters);
+            ~CharacterRig();
+            CharacterRig(const CharacterRig&) = delete;
+            CharacterRig& operator=(const CharacterRig&) = delete;
+
+            [[nodiscard]] CharacterControllerComponent& controller(size_t index = 0u);
+            [[nodiscard]] I64 nodeGUID(size_t index = 0u) const;
+            [[nodiscard]] float3 nodePosition(size_t index = 0u) const;
+            void nodePosition(size_t index, const float3& position);
+            void removeBox(size_t index);
+            [[nodiscard]] U32 bodyCount() const;
+            /// Saved contacts the backend refused to restore, and states whose contacts did not fit, since it started
+            [[nodiscard]] U32 contactRejects() const;
+            [[nodiscard]] U32 contactOverflows() const;
+            /// What CharacterControllerSystem does with existing characters at a frame start
+            void frameStart();
+            /// What the scene graph does for one physics tick
+            void physicsTick(U64 simulatedStepUS);
+
+        private:
+            struct Impl;
+            std::unique_ptr<Impl> _impl;
+        };
+
+        /// Counts Jolt's own allocations on every thread while alive. One at a time, with no physics step running elsewhere.
+        class JoltAllocationCounter
+        {
+        public:
+            JoltAllocationCounter();
+            ~JoltAllocationCounter();
+            JoltAllocationCounter(const JoltAllocationCounter&) = delete;
+            JoltAllocationCounter& operator=(const JoltAllocationCounter&) = delete;
+
+            [[nodiscard]] U64 count() const noexcept;
+        };
+
+        struct SimulationResetSetup
+        {
+            float3 _start{ 0.f, 10.f, 0.f };
+            float3 _childOffset{ 0.f, 3.f, 0.f }; ///< Relative to the first body
+            float3 _angularVelocity{};
+            U64    _tickUS = 16'666u;
+            U32 _ticksBeforeReset = 30u;
+            U32  _ticksAfterReset = 10u; ///< At most _ticksBeforeReset
+            bool _withChild       = false;
+        };
+
+        struct SimulationResetBody
+        {
+            float3 _nodeWorld{};
+            float3 _positionAfterFall{};
+            float3 _positionAfterReset{};
+            float3 _linearVelocityAfterFall{};
+            float3 _angularVelocityAfterFall{};
+            float3 _linearVelocityAfterReset{};
+            float3 _angularVelocityAfterReset{};
+            float3 _positionAfterSync{};
+            float3 _nodeLocalAfterSync{};
+            float3 _positionAfterRun{};
+            float3 _referenceAfterRun{}; ///< First run, after the same number of ticks
+            bool   _activeAfterReset = false;
+        };
+
+        struct SimulationResetProbe
+        {
+            std::array<SimulationResetBody, 2> _bodies{};
+            U32 _syncRebased    = 0u;
+            U32 _syncTeleported = 0u;
+            U32  _writeBackDuringSync = 0u;
+            U32  _bodyCount           = 0u;
+            bool _valid               = false;
+        };
+
+        /// Drops the boxes, resets them, then checks the next pose sync and steps
+        [[nodiscard]] static SimulationResetProbe ProbeSimulationReset( PhysicsJolt&                backend,
+                                                                        const SimulationResetSetup& setup );
+
     private:
         [[nodiscard]] static bool driveTerrainTickPose(PhysicsJolt& backend,
                                                        const float3& appliedScale,
@@ -332,3 +440,5 @@ namespace Divide
     };
 }
 #endif
+
+#endif // DIVIDE_PHYSICS_JOLT_RAY_TEST_H_

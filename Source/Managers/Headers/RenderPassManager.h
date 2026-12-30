@@ -72,8 +72,10 @@ namespace Divide
         float3 _minExtents{ 0.f, 0.f, 0.f };
         ShadowCasterBounds* _shadowBoundsFeedback{ nullptr };
         bool* _pendingShaderOut{ nullptr };
+        bool* _dynamicNodesOut{ nullptr }; ///< Set when the pass sees a node that is not static, left untouched otherwise
         const SceneGraphNode* _sourceNode{ nullptr }; // Node that triggered the pass (a light for shadows, a reflector for reflection or refraction); may be null
         Str<64> _passName{};
+        SceneGraphNode* _singleNodeRoot{ nullptr }; // Optional detached root borrowed for this pass.
         I64 _singleNodeRenderGUID{ -1 };  //-1 = none;
         /// Single node passes only: also draw the scene's sky behind the node
         bool _singleNodeIncludeSky{ false };
@@ -95,6 +97,7 @@ namespace Divide
                        1 << to_base( Flags::DRAW_STATIC_NODES ) |
                        1 << to_base( Flags::DRAW_TRANSLUCENT_NODES );
 
+        PlayerIndex _eyePlayer{ViewAttachment::NO_PLAYER}; // Set by RenderPassManager when the view uses this player's own camera
         bool _refreshLightData{true};
         U16 _cullFlags{to_base(CullOptions::DEFAULT_CULL_OPTIONS)};
         bool _useMSAA{false};
@@ -114,17 +117,19 @@ namespace Divide
             SceneRenderState* _sceneRenderState = nullptr;
             Rect<I32> _targetViewport = {};
             Time::ProfileTimer* _parentTimer = nullptr;
-            PlayerIndex _playerPass = 0u;
+            PlayerIndex _playerPass = 0u; ///< Number of the view, not the slot of its player
         };
 
         explicit RenderPassManager( Kernel& parent, GFXDevice& context );
         ~RenderPassManager();
 
         void render( const RenderParams& params );
+        /// The view was not drawn last frame, so its next one starts like a camera cut
+        void onViewReturned( const PlayerIndex view ) noexcept { _previousCameraGUID[view] = -1; }
 
         /// Add a new pass that will run once for each of the RenderStages specified
         /// dependencies: stages submitted to the GPU before this one.
-        /// recordingDependencies: stages whose CPU recording must complete first (subset of dependencies).
+        /// recordingDependencies: stages that must finish recording, or call releaseDependentStages, before this one records (subset of dependencies).
         RenderPass& setRenderPass( RenderStage renderStage, const vector<RenderStage>& dependencies = {}, const vector<RenderStage>& recordingDependencies = {} );
 
         [[nodiscard]] U32 getLastTotalBinSize( RenderStage renderStage ) const noexcept;
@@ -136,6 +141,9 @@ namespace Divide
         void doCustomPass( Camera* const camera, RenderPassParams params, GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut );
         void beginViewBatch( RenderStage stage, PlayerIndex player, GFX::CommandBuffer& destination );
         void finishViewBatch( RenderStage stage, GFX::MemoryBarrierCommand& memCmdInOut );
+        /// Lets the stages that depend on this one's recording start now instead of when it ends. Call it from the stage's own
+        /// recording, once everything those stages read is in place.
+        void releaseDependentStages( RenderStage stage );
         void postInit();
 
         private:
@@ -155,6 +163,7 @@ namespace Divide
         RenderPassExecutor::OITCompositionShaders _oitCompositionShaders =
             create_array<to_base( RenderPassExecutor::OITCompositionVariant::COUNT )>( INVALID_HANDLE<ShaderProgram> );
         Handle<ShaderProgram> _gbufferResolveShader = INVALID_HANDLE<ShaderProgram>;
+        Handle<ShaderProgram> _highlightFillShader = INVALID_HANDLE<ShaderProgram>;
 
         struct RenderPassData
         {
@@ -180,6 +189,7 @@ namespace Divide
         std::array<RenderPassData, to_base(RenderStage::COUNT)> _renderPassData{};
         RenderStageSchedule _stageSchedule;
         std::array<U8, to_base( RenderStage::COUNT )> _submissionOrder{};
+        PlayerIndex _currentView = 0u;
         std::array<I64, Config::MAX_LOCAL_PLAYER_COUNT> _previousCameraGUID = create_array<Config::MAX_LOCAL_PLAYER_COUNT, I64>( -1 );
 
         std::array<RenderPassExecutor_uptr, to_base( RenderStage::COUNT )> _executors;
