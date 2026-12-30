@@ -30,6 +30,7 @@
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/RenderPass/Headers/RenderPassCuller.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
@@ -1747,6 +1748,39 @@ namespace Divide
                 water->get<RenderingComponent>()->setReflectionCallback( {} );
                 graph.getNodesDrawingViews( listed );
                 CHECK( listed == vector<SceneGraphNode*>{ node } );
+            }
+
+            SECTION( "Behind them after the cull drops one, too" )
+            {
+                const auto addWater = [&]( const char* name )
+                {
+                    descriptor._name       = name;
+                    descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                    SceneGraphNode* water  = graph.getRoot()->addChildNode( descriptor );
+                    water->get<RenderingComponent>()->setReflectionCallback( draw );
+                    return water;
+                };
+                SceneGraphNode* inactive = addWater( "InactiveWater" );
+                SceneGraphNode* water    = addWater( "Water" );
+
+                NodeCullParams params{};
+                params._stagePass._stage = RenderStage::DISPLAY;
+                const auto visible = [&]()
+                {
+                    vector<SceneGraphNode*> listed;
+                    graph.getNodesDrawingViews( listed );
+                    VisibleNodeList<> culled;
+                    RenderPassCuller::FrustumCull( context, params, to_base( CullOptions::CULL_AGAINST_CLIPPING_PLANES ), listed, culled );
+                    vector<SceneGraphNode*> ret;
+                    for ( size_t i = 0u; i < culled.size(); ++i )
+                    {
+                        ret.push_back( culled.node( i )._node );
+                    }
+                    return ret;
+                };
+                CHECK( visible() == vector<SceneGraphNode*>{ inactive, water, node } );
+                inactive->clearFlag( SceneGraphNode::Flags::ACTIVE );
+                CHECK( visible() == vector<SceneGraphNode*>{ water, node } );
             }
 
             SECTION( "Until it loses its rendering component" )
