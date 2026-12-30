@@ -104,12 +104,9 @@ struct GroundVariationSettings
     LayerShares _layerDryness = create_array<MAX_TERRAIN_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } );
     /// Per blend map, the share of the brightness changes each of its four channels' layers takes, in [0, 1]
     LayerShares _layerBrightness = create_array<MAX_TERRAIN_BLEND_MAPS>( float4{ 1.f, 1.f, 1.f, 1.f } );
-    /// Size in metres of the largest patches
-    F32 _patchSize{ 60.f };
-    /// How far patches turn towards dry or lush colours, in [0, 1]
-    F32 _dryness{ 0.f };
-    /// How much lighter or darker patches get, as a share of the ground's brightness, in [0, 1]
-    F32 _brightness{ 0.f };
+    F32 _patchSize{ 60.f }; ///< Size in metres of the largest patches
+    F32 _dryness{ 0.f }; ///< How far patches turn towards dry or lush colours, in [0, 1]
+    F32 _brightness{ 0.f }; ///< How much lighter or darker patches get, as a share of the ground's brightness, in [0, 1]
 
     /// The value of dvd_groundVariation (groundVariation.cmn)
     [[nodiscard]] float4 shaderValue() const noexcept { return float4{ 1.f / _patchSize, _dryness, _brightness, 0.f }; }
