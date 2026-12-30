@@ -63,8 +63,7 @@ namespace Divide
                                            const vec2<U16> targetSize,
                                            const vec2<I32> marginTexels ) noexcept
     {
-        // Behind the eye, the projection would mirror points through it, so clip the face to clip-space w >= MIN_W first
-        constexpr F32 MIN_W = 1e-4f;
+        constexpr F32 MIN_W = 1e-4f; // The face is clipped here: points behind the eye would project mirrored
 
         float2 ndcMin{ std::numeric_limits<F32>::max() };
         float2 ndcMax{ std::numeric_limits<F32>::lowest() };
@@ -88,8 +87,7 @@ namespace Divide
             }
             if ( (a.w >= MIN_W) != (b.w >= MIN_W) )
             {
-                // Interpolate in double precision and pin w to MIN_W: next to the w of a face thousands of units across, such as
-                // water, MIN_W vanishes in single precision and the crossing would land on w = 0
+                // In double precision: next to the w of a very large face MIN_W vanishes, and the crossing would land on w = 0
                 const D64 t = (to_D64( MIN_W ) - a.w) / (to_D64( b.w ) - a.w);
                 include( to_F32( a.x + (to_D64( b.x ) - a.x) * t ), to_F32( a.y + (to_D64( b.y ) - a.y) * t ), MIN_W );
             }
@@ -124,7 +122,6 @@ namespace Divide
         RenderTarget* reflectTarget = rtPool.getRenderTarget( params._renderTarget );
         const vec2<U16> targetSize{ reflectTarget->getWidth(), reflectTarget->getHeight() };
 
-        // Render as far beyond the face as the surface samples away from it, plus what the blur and texture filtering read
         const I32 filterReach = to_I32( settings._blurKernelSize ) + Config::PLANAR_REFLECTION_FILTER_MARGIN;
         const vec2<I32> marginTexels
         {
@@ -132,7 +129,7 @@ namespace Divide
             to_I32( std::ceil( settings._sampleMargin * to_F32( targetSize.height ) ) ) + filterReach
         };
 
-        // A point on the mirror plane keeps its screen position in the reflected view, so the face covers the same texels in both
+        // Points on the mirror plane keep their screen position in the reflected view
         params._camera->updateLookAt();
         const Rect<I32> renderArea = ScreenRect( faceCorners, Camera::FullViewProjection( params._camera->snapshot() ), targetSize, marginTexels );
         if ( renderArea.z <= 0 || renderArea.w <= 0 )
@@ -175,16 +172,18 @@ namespace Divide
         if ( settings._blurKernelSize > 0u )
         {
             RenderTargetHandle reflectionTargetHandle{ reflectTarget, params._renderTarget };
-            RenderTargetHandle reflectionBlurBuffer{ rtPool.getRenderTarget( RenderTargetNames::REFLECT::UTILS.BLUR ), RenderTargetNames::REFLECT::UTILS.BLUR };
+            RenderTargetHandle reflectionBlurBuffer
+            {
+                rtPool.getRenderTarget( RenderTargetNames::REFLECT::UTILS.BLUR ),
+                RenderTargetNames::REFLECT::UTILS.BLUR
+            };
 
-            params._context.blurTarget( reflectionTargetHandle,          //blurSource
-                                        reflectionBlurBuffer,            //blurBuffer
-                                        reflectionTargetHandle,          //blurTarget
-                                        RTAttachmentType::COLOUR,        //att
-                                        RTColourAttachmentSlot::SLOT_0,  //slot
-                                        settings._blurKernelSize,        //kernelSize
-                                        settings._gaussianBlur,          //gaussian
-                                        bufferInOut );                   //bufferInOut
+            params._context.blurTarget( reflectionTargetHandle,   //blurSource
+                                        reflectionBlurBuffer,     //blurBuffer
+                                        reflectionTargetHandle,   //blurTarget
+                                        settings._blurKernelSize, //kernelSize
+                                        settings._gaussianBlur,   //gaussian
+                                        bufferInOut );            //bufferInOut
         }
 
         return true;
