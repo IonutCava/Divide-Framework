@@ -1137,6 +1137,15 @@ namespace Divide
             return file;
         }
 
+        void SameLineIfRoom( const F32 width )
+        {
+            ImGui::SameLine();
+            if ( ImGui::GetContentRegionAvail().x < width )
+            {
+                ImGui::NewLine();
+            }
+        }
+
         void CenterNextWindow( const ImGuiCond condition )
         {
             const ImGuiViewport* main_viewport = ImGui::GetMainViewport();

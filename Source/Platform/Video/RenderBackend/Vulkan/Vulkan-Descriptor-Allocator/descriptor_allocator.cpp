@@ -3,6 +3,7 @@
 
     #include "descriptor_allocator.h"
     #include "Platform/Video/RenderBackend/Vulkan/Headers/vkResources.h"
+    #include "Utility/Headers/Localization.h"
 
     namespace vke {
 
@@ -21,7 +22,7 @@
             {
                 Divide::ReportVulkanDeviceLost(operation);
             }
-            Divide::Console::errorfn("{} failed: {} ({})", operation, Divide::VKErrorString(result), Divide::to_I32(result));
+            Divide::Console::errorfn( LOCALE_STR( "ERROR_VK_FAILED" ), operation, Divide::VKErrorString(result), Divide::to_I32(result) );
         }
     }
 
