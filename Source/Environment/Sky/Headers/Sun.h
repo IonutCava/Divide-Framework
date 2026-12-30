@@ -71,8 +71,8 @@ namespace Divide {
     {
     public:
         void set( SimpleDate date, SimpleTime time ) noexcept;
-        /// Runs on by this many seconds, or back if negative. True if the sun has to move to the new time. That is the case before it
-        /// falls behind by more than Config::DayNight::SUN_STEP_DEGREES, or on every call if the clock runs even faster.
+        /// Runs on by this many seconds, or back if negative. True if the sun has to move, which it does before it falls behind by more
+        /// than Config::DayNight::SUN_STEP_DEGREES. One move is never longer than that, unless this call alone is.
         [[nodiscard]] bool advance( D64 seconds ) noexcept;
 
         /// As of the last move of the sun
@@ -83,8 +83,7 @@ namespace Divide {
     private:
         std::tm _dateTime{};
         D64 _secondFraction = 0.0;
-        /// Seconds since the last move of the sun
-        D64 _pending = 0.0;
+        D64 _pending = 0.0; // Seconds the sun is behind the clock
     };
 
     struct SunPosition
@@ -150,8 +149,7 @@ namespace Divide {
         F32 _cloudWindSpeed = Config::Sky::DEFAULT_CLOUD_WIND_SPEED;
         /// Metres per second the cloud noise rises through the clouds. 0 keeps their shape.
         F32 _cloudShapeSpeed = Config::Sky::DEFAULT_CLOUD_SHAPE_SPEED;
-        /// 0 - the clouds cast no shadows, 1 - no sun gets through thick clouds
-        F32 _cloudShadowStrength = Config::Sky::DEFAULT_CLOUD_SHADOW_STRENGTH;
+        F32 _cloudShadowStrength = Config::Sky::DEFAULT_CLOUD_SHADOW_STRENGTH; ///< 0 - no shadows, 1 - no sun gets through thick clouds
     };
 }  // namespace Divide
 

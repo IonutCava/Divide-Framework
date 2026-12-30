@@ -166,6 +166,32 @@ namespace Divide
             }
         }
 
+        [[nodiscard]] const char* CopyTooltip( const bool play,
+                                               const SceneViewCamera::PoseAccess access,
+                                               const bool toEditor ) noexcept
+        {
+            if ( play )
+            {
+                return "Camera copies are available while paused or stopped.";
+            }
+
+            switch ( access )
+            {
+                case SceneViewCamera::PoseAccess::WRITABLE:
+                    return toEditor ? "Copy the player's camera position and orientation to the editor camera once. The editor camera keeps its lens.\nUse Link to keep them in sync."
+                                    : "Copy the editor camera's position and orientation to the player's own camera once. The player keeps its lens.\nUse Link to keep them in sync.";
+                case SceneViewCamera::PoseAccess::NO_CAMERA:
+                    return "There is no player camera.";
+                case SceneViewCamera::PoseAccess::OVERRIDDEN:
+                    return "The scene's gameplay camera override controls the player's camera, so it is not overwritten.";
+                case SceneViewCamera::PoseAccess::DRIVEN:
+                    return toEditor ? "The editor camera is scripted or driven by a camera track."
+                                    : "The player's camera is scripted, target-driven or driven by a camera track, so it is not overwritten.";
+                default: break;
+            }
+            return "";
+        }
+
         // Buttons joined into one rounded pill; the selected segment is filled with the accent colour. Returns the clicked segment or -1.
         I32 SegmentedButtons( const char* id, const std::span<const char* const> labels, const std::span<const char* const> tooltips, const I32 selected )
         {
@@ -371,6 +397,7 @@ namespace Divide
         const F32 transformToolbarHeight = _transformToolbarHeight > 0.f ? _transformToolbarHeight : ImGui::GetFontSize() * 3.f;
         NodePreviewWindow::drawInternal(gameView, transformToolbarHeight + style.ItemSpacing.y + style.WindowPadding.y + 2.f);
         drawViewportStateBorder( simulationState );
+        drawCameraSpeed();
 
         const F32 toolbarStart = ImGui::GetCursorPosY();
         ToolbarRow(
@@ -395,6 +422,39 @@ namespace Divide
                                              ImGui::GetColorU32( StateColour( simulationState ) ),
                                              0.f,
                                              thickness );
+    }
+
+    void SceneViewWindow::drawCameraSpeed() const
+    {
+        if ( _imageMax.x <= _imageMin.x || !Attorney::EditorSceneViewWindow::cameraControl( _parent ).showSpeed() )
+        {
+            return;
+        }
+
+        std::array<char, 32> text{};
+        ImFormatString( text.data(), text.size(), "Camera speed %.3g m/s", _parent.editorCamera()->speedFactor().move );
+
+        const F32 padding = ImGui::GetFontSize() * 0.6f;
+        const ImVec2 size = ImGui::CalcTextSize( text.data() ) + ImVec2( padding, padding ) * 2.f;
+        const ImVec2 min( ( _imageMin.x + _imageMax.x - size.x ) * 0.5f, _imageMax.y - size.y - padding * 2.f );
+        ImDrawList* drawList = ImGui::GetWindowDrawList();
+        drawList->AddRectFilled( min, min + size, ImGui::GetColorU32( ImGuiCol_PopupBg ), size.y * 0.5f );
+        drawList->AddText( min + ImVec2( padding, padding ), ImGui::GetColorU32( ImGuiCol_Text ), text.data() );
+    }
+
+    void SceneViewWindow::selectTool( const I32 tool )
+    {
+        TransformSettings settings = _parent.getTransformSettings();
+        if ( tool < 0 )
+        {
+            settings.currentAxisSelected = 0u;
+        }
+        else
+        {
+            SelectTool( settings, tool );
+        }
+        _parent.setTransformSettings( settings );
+        Attorney::EditorSceneViewWindow::editorEnableGizmo( _parent, tool >= 0 );
     }
 
     void SceneViewWindow::drawSimulationToolbar( const SimulationState simulationState )
@@ -525,8 +585,6 @@ namespace Divide
         ImGui::EndGroup();
         const ImVec2 playbackMax = ImGui::GetItemRectMax() - window->Pos + window->Scroll;
 
-        // The camera the scene view is actually rendering through right now: the player's camera, or the editor
-        // camera while it overrides it. Read from the live player state rather than inferred from the play flag.
         const Camera* effectiveCamera = Attorney::EditorSceneViewWindow::effectiveSceneViewCamera(_parent);
         const bool hasCamera = effectiveCamera != nullptr && effectiveCamera->resourceName().length() > 0u;
         const char* fullName = hasCamera ? effectiveCamera->resourceName().c_str() : "No camera";
@@ -557,7 +615,19 @@ namespace Divide
         }
         StateChip(shownName.data(), hasCamera ? Util::ThemeColours::Current()._accent : ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled), rowHeight, cameraChipWidth);
         ImGui::EndGroup();
-        ItemTooltip(fullName);
+        if ( effectiveCamera == _parent.editorCamera() )
+        {
+            ItemTooltip( "Right mouse button: look around. Hold it and use W A S D to fly, Q and E for down and up,\n"
+                         "Shift to fly faster and the wheel to change the speed\n"
+                         "Alt + left mouse button: orbit\n"
+                         "Middle mouse button: pan\n"
+                         "Wheel: move closer or further away\n"
+                         "F: show the selected nodes, or the whole scene if there are none" );
+        }
+        else
+        {
+            ItemTooltip(fullName);
+        }
 
         ImGui::SetCursorPos( ImVec2( regionMin, cameraRowTop + rowHeight + style.ItemSpacing.y ) );
     }
@@ -579,17 +649,12 @@ namespace Divide
             ImGui::BeginDisabled();
         }
         constexpr std::array<const char*, 4> toolLabels{ ICON_FK_MOUSE_POINTER, ICON_FK_ARROWS, ICON_FK_REPEAT, ICON_FK_EXPAND };
-        constexpr std::array<const char*, 4> toolTooltips{ "Select", "Translate", "Rotate", "Scale" };
+        constexpr std::array<const char*, 4> toolTooltips{ "Select (Q)", "Translate (W)", "Rotate (E)", "Scale (R)" };
         const I32 clickedTool = SegmentedButtons("##Tools", toolLabels, toolTooltips, activeTool + 1);
-        if (clickedTool == 0)
+        if ( clickedTool >= 0 )
         {
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, false);
-            settings.currentAxisSelected = 0u;
-        }
-        else if (clickedTool > 0)
-        {
-            SelectTool(settings, clickedTool - 1);
-            Attorney::EditorSceneViewWindow::editorEnableGizmo(_parent, true);
+            selectTool(clickedTool - 1);
+            settings = _parent.getTransformSettings();
         }
         if (play)
         {
@@ -706,15 +771,45 @@ namespace Divide
 
         const F32 viewRowTop = AlignSection(_sectionWidths[to_base(Section::TRANSFORM_RIGHT)], 1.f);
         ImGui::BeginGroup();
-        GroupLabel("VIEW", rowHeight);
-        if (button(!play, ICON_FK_CAMERA_RETRO, "Copy the player's camera snapshot to the editor camera"))
+        GroupLabel( "VIEW", rowHeight );
+        const SceneViewCamera::CameraPair cameras        = Attorney::EditorSceneViewWindow::SceneViewCameras( _parent );
+        const SceneViewCamera::PoseAccess playerToEditor = cameras.access( true );
+        const SceneViewCamera::PoseAccess editorToPlayer = cameras.access( false );
+        if ( button( !play && playerToEditor == SceneViewCamera::PoseAccess::WRITABLE,
+                     ICON_FK_GAMEPAD " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_CAMERA_RETRO,
+                     CopyTooltip( play, playerToEditor, true ) ) )
         {
-            Attorney::EditorSceneViewWindow::copyPlayerCamToEditorCam(_parent);
+            Attorney::EditorSceneViewWindow::CopySceneViewCamera( _parent, true );
         }
         ImGui::SameLine();
-        if (button(!play, ICON_FK_HOME, "Set the editor's camera's position to (0, 0, 0) and view direction to (0, -1, 0)"))
+        if ( button( !play && editorToPlayer == SceneViewCamera::PoseAccess::WRITABLE,
+                     ICON_FK_CAMERA_RETRO " " ICON_FK_LONG_ARROW_RIGHT " " ICON_FK_GAMEPAD,
+                     CopyTooltip( play, editorToPlayer, false ) ) )
         {
-            Attorney::EditorSceneViewWindow::setEditorCamLookAt(_parent, VECTOR3_ZERO, WORLD_Z_NEG_AXIS, WORLD_Y_AXIS);
+            Attorney::EditorSceneViewWindow::CopySceneViewCamera( _parent, false );
+        }
+        ImGui::SameLine();
+
+        const SceneViewCamera::PoseAccess linkAccess = play ? playerToEditor : editorToPlayer;
+        const bool                        canLink    = linkAccess == SceneViewCamera::PoseAccess::WRITABLE;
+        const bool                        isLinked   = Attorney::EditorSceneViewWindow::IsCameraLinkEnabled( _parent );
+
+        const char* linkTooltip = canLink
+            ? "Link position and orientation. The first player follows the editor while editing.\n"
+              "During Play the editor follows gameplay. Reset turns Link off."
+            : CopyTooltip( false, linkAccess, play );
+        PushSelectedStyle( isLinked );
+        if ( button( isLinked || canLink,
+                     isLinked ? ICON_FK_LINK " Link###CameraLink" : ICON_FK_CHAIN_BROKEN " Link###CameraLink",
+                     linkTooltip ) )
+        {
+            Attorney::EditorSceneViewWindow::SetCameraLinkEnabled( _parent, !isLinked );
+        }
+        PopSelectedStyle();
+        ImGui::SameLine();
+        if ( button( !play, ICON_FK_HOME, "Show the whole scene (F with nothing selected)" ) )
+        {
+            Attorney::EditorSceneViewWindow::frameScene( _parent );
         }
 
         SectionDivider(viewRowTop, rowHeight);
@@ -741,7 +836,7 @@ namespace Divide
         if ( ImGui::BeginPopupModal( g_resetPopupName, nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
         {
             ImGui::TextUnformatted( "Restores the supported scene state in place." );
-            ImGui::TextDisabled( "Deleted nodes are not recreated. Editor changes are kept." );
+            ImGui::TextDisabled( "Deleted nodes are not recreated. Editor changes are kept. The player camera returns to the pose captured at Play." );
             ImGui::Spacing();
             ImGui::Separator();
             ImGui::Spacing();

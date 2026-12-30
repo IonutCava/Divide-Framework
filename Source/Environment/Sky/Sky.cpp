@@ -346,6 +346,7 @@ bool Sky::load( PlatformContext& context )
     }
 
     std::atomic_uint loadTasks = 0u;
+    bool skyboxWasInCache = false;
 
     _skyboxSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
     _skyboxSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
@@ -406,7 +407,7 @@ bool Sky::load( PlatformContext& context )
         skyboxTexture._packing = GFXImagePacking::NORMALIZED_SRGB;
         skyboxTexture._textureOptions._alphaChannelTransparency = false;
 
-        _skybox = CreateResource( skyboxTextures, loadTasks );
+        _skybox = CreateResource( skyboxTextures, skyboxWasInCache, loadTasks );
     }
 
     const F32 radius = _diameter * 0.5f;
@@ -422,6 +423,18 @@ bool Sky::load( PlatformContext& context )
 
     WAIT_FOR_CONDITION( loadTasks.load() == 0u );
 
+    const ResourceState skyboxState = ResourceCache::Inspect( _skybox )._state;
+    if ( skyboxState == ResourceState::RES_UNKNOWN || skyboxState == ResourceState::RES_THREAD_LOAD_FAILED || skyboxState == ResourceState::RES_LOAD_FAILED )
+    {
+        if ( skyboxWasInCache )
+        {
+            // A failed load releases only the reference of the sky that started it
+            DestroyResource( _skybox );
+        }
+        // The shader needs a cube even if a picture is missing. The load has already reported that
+        _skybox = GetResourceRef( Texture::DefaultTexture( TextureType::TEXTURE_CUBE_ARRAY, GFXDataFormat::UNSIGNED_BYTE, false ) );
+    }
+
     ResourceDescriptor<Material> skyMaterial( "skyMaterial_" + resourceName() );
     Handle<Material> skyMat = CreateResource( skyMaterial );
     ResourcePtr<Material> skyMatPtr = Get(skyMat);
@@ -432,10 +445,10 @@ bool Sky::load( PlatformContext& context )
     skyMatPtr->properties().shadingMode( ShadingMode::PBR_MR );
     skyMatPtr->properties().roughness( 0.01f );
     skyMatPtr->setPipelineLayout( PrimitiveTopology::TRIANGLE_STRIP, attributes);
-    skyMatPtr->computeRenderStateCBK( []( [[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut)
+    skyMatPtr->computeRenderStateCBK( []( [[maybe_unused]] Material* material, [[maybe_unused]] const RenderStagePass stagePass, RenderStateBlock& blockInOut)
     {
-        const bool planarReflection = stagePass._stage == RenderStage::REFLECTION && stagePass._variant == static_cast<RenderStagePass::VariantType>(ReflectorType::PLANAR);
-        blockInOut._cullMode = planarReflection ? CullMode::BACK : CullMode::FRONT;
+        // The camera sits inside the sky dome
+        blockInOut._cullMode = CullMode::FRONT;
         // The sky sits just in front of the far plane and writes depth only in its pre-pass, so its colour pass only needs
         // nothing nearer at the pixel. With EQUAL, part of the sky in Vulkan probe captures failed the test against its own
         // pre-pass depth and showed the probe clear colour. Why the depths differ there is not known.
@@ -576,6 +589,7 @@ void Sky::postLoad( SceneGraphNode* sgn )
 
     SceneGraphNodeDescriptor skyNodeDescriptor;
     skyNodeDescriptor._serialize = false;
+    skyNodeDescriptor._persistOnReset = true;
     skyNodeDescriptor._nodeHandle = FromSharedHandle( _sky );
     skyNodeDescriptor._name = sgn->name() + "_geometry";
     skyNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
