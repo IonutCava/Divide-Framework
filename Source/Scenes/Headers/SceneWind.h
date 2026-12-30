@@ -21,7 +21,7 @@ constexpr F32 DEFAULT_WIND_SPEED = 1.f;
 /// (windGust.cmn), so everything the wind moves meets the same gust at the same place and time.
 /// The length of the scene's wind direction is the wind's strength: it scales how far vegetation bends, and a zero
 /// direction is still air. The scene's wind speed is a rate: it sets how fast gusts cross the scene and how fast
-/// water drifts, and does not change how far vegetation bends. At zero the gusts stand where they are while
+/// water and clouds drift, and does not change how far vegetation bends. At zero the gusts stand where they are while
 /// vegetation still sways in them.
 struct WindGustSettings
 {

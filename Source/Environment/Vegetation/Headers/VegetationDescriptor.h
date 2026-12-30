@@ -266,18 +266,12 @@ struct GrassGroundBlendSettings
 /// pattern point, at the scale of its billboard and upright on the ground. Config::Vegetation holds the bounds.
 struct GrassPlacementSettings
 {
-    /// Furthest a clump moves from its pattern point along each ground axis, in metres
-    F32 _jitter = 0.f;
-    /// Size in metres of the patches of taller grass
-    F32 _patchSize = 8.f;
-    /// How much taller than its billboard's scale a patch grows, as a share of that scale
-    F32 _patchVariation = 0.f;
-    /// How much a clump differs from its patch, as a share of its scale
-    F32 _clumpVariation = 0.f;
-    /// Furthest a clump leans off the ground's normal, in degrees, each in a direction of its own
-    F32 _leanDegrees = 0.f;
-    /// How many pattern points the grass gets for each one of the default pattern, over the same ground
-    F32 _density = 1.f;
+    F32 _jitter = 0.f; ///< Furthest a clump moves from its pattern point along each ground axis, in metres
+    F32 _patchSize = 8.f; ///< Size in metres of the patches of taller grass
+    F32 _patchVariation = 0.f; ///< How much taller than its billboard's scale a patch grows, as a share of that scale
+    F32 _clumpVariation = 0.f; ///< How much a clump differs from its patch, as a share of its scale
+    F32 _leanDegrees = 0.f; ///< Furthest a clump leans off the ground's normal, in degrees, each in a direction of its own
+    F32 _density = 1.f; ///< How many pattern points the grass gets for each one of the default pattern, over the same ground
 };
 
 /// Reads the `<grassPlacement>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults
@@ -310,17 +304,12 @@ struct PropertyDescriptor<Vegetation>
     vector<Str<256>> treeMeshes;
     Str<256> name = "";
     string billboardTextureArray = "";
-    /// Per-layer tangent-space normal maps for the billboard cards, or empty
-    string billboardNormalArray = "";
-    /// Per-layer packed occlusion (R), roughness (G) and metalness (B) maps for the billboard cards, or empty
-    string billboardORMArray = "";
+    string billboardNormalArray = ""; ///< Per-layer tangent-space normal maps for the billboard cards, or empty
+    string billboardORMArray = ""; ///< Per-layer occlusion (R), roughness (G) and metalness (B) maps, or empty
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
-    /// Scale of the grass billboard each of the first billboard layers draws, by layer
-    float4 grassScales = VECTOR4_UNIT;
-    /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
-    float4 grassLeans = VECTOR4_UNIT;
-    /// Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
-    float4 grassHeightScales = VECTOR4_UNIT;
+    float4 grassScales = VECTOR4_UNIT; ///< Scale of the grass billboard each of the first billboard layers draws, by layer
+    float4 grassLeans = VECTOR4_UNIT; ///< Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
+    float4 grassHeightScales = VECTOR4_UNIT; ///< Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
     GrassLayerSheens grassSheen{};
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
@@ -332,8 +321,7 @@ struct PropertyDescriptor<Vegetation>
     float4 treeDensities = VECTOR4_UNIT;
     Terrain* parentTerrain = nullptr;
     U32 chunkSize = 0u;
-    /// Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
-    U32 placementSeed = 0u;
+    U32 placementSeed = 0u; ///< Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
 };
 
 using VegetationDescriptor = PropertyDescriptor<Vegetation>;
