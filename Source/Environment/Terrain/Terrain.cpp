@@ -1599,10 +1599,14 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         layer._channelMask = grassMap._channelMask;
     }
     // Placement only reads its maps, so a tree map that is also a grass, exclusion or forest map is one image
-    vegDetails.treeMap = maps.load( context, terrainLocation, GetVariable( _descriptor, "treeMap" ) );
-    if ( vegDetails.treeMap == nullptr )
+    const string treeMap = GetVariable( _descriptor, "treeMap" );
+    if ( !treeMap.empty() )
     {
-        Console::errorfn( "Terrain [ {} ] cannot read its tree map [ {} ]. It grows no trees.", resourceName().c_str(), GetVariable( _descriptor, "treeMap" ).c_str() );
+        vegDetails.treeMap = maps.load( context, terrainLocation, treeMap );
+    }
+    if ( vegDetails.treeMap == nullptr && ( !treeMap.empty() || !vegDetails.treeMeshes.empty() ) )
+    {
+        Console::errorfn( "Terrain [ {} ] cannot read its tree map [ {} ]. It grows no trees.", resourceName().c_str(), treeMap );
         vegDetails.treeMeshes.clear();
     }
 
