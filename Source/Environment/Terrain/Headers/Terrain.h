@@ -304,6 +304,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
      void onEditorChange(std::string_view field);
 
+     [[nodiscard]] string ownResourceName( std::string_view use ) const; ///< Differs between terrains that share a name, as two loaded scenes can have
+
      void createVegetation( PlatformContext& context, TerrainMapImages& maps );
      /// Bakes the ground colour map from the blend maps and the average of each layer's albedo. Logs and leaves the map
      /// invalid on failure.
