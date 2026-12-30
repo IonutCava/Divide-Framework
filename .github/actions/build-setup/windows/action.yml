@@ -28,7 +28,7 @@ runs:
         path: ci-source
         persist-credentials: false
         submodules: true
-        fetch-depth: 0
+        fetch-depth: 1
 
     - uses: lukka/get-cmake@latest
       with:
