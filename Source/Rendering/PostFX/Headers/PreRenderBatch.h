@@ -110,8 +110,10 @@ class PreRenderBatch {
     [[nodiscard]] F32 adaptiveExposureValue(PlayerIndex idx) const noexcept;
     /// The scene depth, in metres, of the last view that wrote it
     [[nodiscard]] RenderTargetHandle getLinearDepthRT() const noexcept;
-    /// Whether the last executed view wrote its linear depth. Only depth of field and the depth debug view need it.
+    /// Whether the last executed view wrote its linear depth. Only depth of field, heat haze and the depth debug view need it.
     [[nodiscard]] bool hasLinearDepth() const noexcept;
+    /// Writes the current scene depth, in metres, to the linear depth target
+    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
 
     PROPERTY_RW(F32, edgeDetectionThreshold, 0.1f);
     PROPERTY_RW(EdgeDetectionMethod, edgeDetectionMethod, EdgeDetectionMethod::Luma);
@@ -132,6 +134,7 @@ class PreRenderBatch {
             case FilterType::FILTER_SS_SHADOWS:
                 return FilterSpace::FILTER_SPACE_LIGHTING;
 
+            case FilterType::FILTER_HEAT_HAZE:
             case FilterType::FILTER_VOLUMETRIC_SCATTERING:
             case FilterType::FILTER_BLOOM:
             case FilterType::FILTER_GOD_RAYS:
@@ -158,9 +161,6 @@ class PreRenderBatch {
         return FilterSpace::COUNT;
     }
 
-
-    /// Writes the current scene depth, in metres, to the linear depth target
-    void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
 
     /// Runs the active operators of a space that writes its own targets instead of the screen
     void executeOffscreen(FilterSpace space, PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
