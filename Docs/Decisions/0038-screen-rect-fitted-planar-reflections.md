@@ -16,11 +16,13 @@ Each reflector renders only the rectangle of the target that its face covers on 
 
 A cropped camera records its crop in its snapshot. Code that maps clip space to target texels without drawing, such as Hi-Z occlusion culling, maps through the full view. Clears still cover the whole target, so texels outside the rectangle hold the clear colour rather than an older view. Reflecting surfaces keep sampling at their own screen position.
 
+The targets hold a single mip level. Water and mirrors sample the base level only, so a capture builds no mip chain. A reader that needs lower levels must add the chain and mip sampling together.
+
 Planned: where the slot holds fewer texels than the screen, give small reflectors more texels than the slot's screen density, up to one per screen pixel. Reflecting surfaces would then need a per-reflector texture-coordinate transform.
 
 ## Consequences
 
-Cost follows coverage. The pass culls against the cropped frustum and shades only covered texels. The blur and the mip chain still process the whole target. Water that reaches the horizon still covers most of the screen.
+Cost follows coverage. The pass culls against the cropped frustum and shades only covered texels. The blur still processes the whole target. Water that reaches the horizon still covers most of the screen.
 
 Slot memory does not change: every slot still holds a whole screen at the configured resolution.
 
