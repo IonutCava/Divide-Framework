@@ -38,6 +38,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 
 #include <bit>
+#include <ranges>
 
 namespace Divide
 {
@@ -776,15 +777,18 @@ namespace Divide
     {
         applyWindAnimation();
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
-        if ( instance == nullptr || instance->_initialized )
+        if ( instance == nullptr )
         {
             return;
         }
 
         if ( RigidBodyComponent* body = sgn->get<RigidBodyComponent>(); body != nullptr )
         {
-            DropSubmergedTrunks( instance->_trunkColliders, sceneState.waterBodies() );
-            body->manualColliders( MOV( instance->_trunkColliders ) );
+            UpdateTrunkColliders( *body, instance->_trunkColliders, sceneState.waterBodies() );
+        }
+        if ( instance->_initialized )
+        {
+            return;
         }
 
         instance->_drawState._grassInstanceCount = to_U32( instance->_grassCandidates.size() );
@@ -1636,17 +1640,30 @@ namespace Divide
         return ManualCollider{ float3{ base.x, base.y + halfHeight, base.z }, radius, halfHeight - radius };
     }
 
-    void DropSubmergedTrunks( vector<ManualCollider>& trunks, const std::span<const WaterBodyData> waterBodies )
+    void UpdateTrunkColliders( RigidBodyComponent& body, const std::span<const ManualCollider> trunks,
+                               const std::span<const WaterBodyData> waterBodies )
     {
-        dvd_erase_if( trunks, [waterBodies]( const ManualCollider& trunk )
+        auto dryTrunks = trunks | std::views::filter( [waterBodies]( const ManualCollider& trunk )
         {
             float3 treeBase = trunk._centre;
             treeBase.y -= trunk._halfCylinderHeight + trunk._radius;
-            return std::ranges::any_of( waterBodies, [&treeBase]( const WaterBodyData& water )
+            return std::ranges::none_of( waterBodies, [&treeBase]( const WaterBodyData& water )
             {
                 return PointInsideWater( water, treeBase );
             } );
         } );
+        if ( std::ranges::equal( dryTrunks, body.manualColliders() ) )
+        {
+            return;
+        }
+
+        vector<ManualCollider> colliders;
+        colliders.reserve( trunks.size() );
+        for ( const ManualCollider& trunk : dryTrunks )
+        {
+            colliders.push_back( trunk );
+        }
+        body.manualColliders( MOV( colliders ) );
     }
 
     void VegetationInstance::computeTransforms()

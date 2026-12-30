@@ -478,6 +478,8 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
+        [[nodiscard]] bool waterBodiesSettled(); ///< True once, when changed water has come to rest
+        void flushVegetation();
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
         [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;
@@ -537,6 +539,8 @@ class Scene : public Resource, public PlatformContextComponent {
         int2 _cameraLookCursorRestorePos{};
         U32 _cameraLookWindowID = 0u;
         CameraLookLock _cameraLookLock;
+        std::array<WaterBodyData, GLOBAL_WATER_BODIES_COUNT> _lastWaterBodies{};
+        U32 _waterSettleTicks = 0u; ///< Ticks until changed water counts as resting
         bool _waterBodiesDirty = true;
         bool _vegetationFinalizeDirty = true;
         bool                                                              _simulationResetPending  = false;

@@ -3,7 +3,6 @@
 #include "Environment/Terrain/Headers/Terrain.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
-#include "Scenes/Headers/SceneState.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/vegetationWind.cmn"
@@ -46,37 +45,6 @@ namespace Divide
         CHECK( trunk->_centre == float3{ 3.f, 6.f, 5.f } );
         CHECK( trunk->_radius == Catch::Approx( 0.5f ) );
         CHECK( trunk->_halfCylinderHeight == Catch::Approx( 1.5f ) );
-    }
-
-    TEST_CASE( "Trees that stand in water lose their trunk collider", "[vegetation][water]" )
-    {
-        const auto trunkAt = []( const float3& base )
-        {
-            VegetationData tree{};
-            tree._positionAndScale = float4{ base, 1.f };
-            return BuildTrunkCollider( tree, { 0.5f, 10.f } ).value();
-        };
-        const ManualCollider inWater    = trunkAt( { 0.f, -1.f, 0.f } );
-        const ManualCollider aboveWater = trunkAt( { 0.f, 1.f, 0.f } );
-        const ManualCollider besideLake = trunkAt( { 20.f, -1.f, 0.f } );
-        const ManualCollider inDryLake  = trunkAt( { 100.f, -1.f, 0.f } );
-
-        WaterBodyData lake{};
-        lake._extents = { 10.f, 4.f, 10.f, 0.f };
-        WaterBodyData inactive{};
-        inactive._positionW = { 100.f, 0.f, 0.f, 0.f };
-        const std::array waterBodies{ inactive, lake };
-
-        vector<ManualCollider> trunks{ inWater, aboveWater, besideLake, inDryLake };
-        DropSubmergedTrunks( trunks, waterBodies );
-        REQUIRE( trunks.size() == 3u );
-        CHECK( trunks[0]._centre == aboveWater._centre );
-        CHECK( trunks[1]._centre == besideLake._centre );
-        CHECK( trunks[2]._centre == inDryLake._centre );
-
-        trunks = { inWater };
-        DropSubmergedTrunks( trunks, waterBodies );
-        CHECK( trunks.empty() );
     }
 
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")

@@ -88,9 +88,12 @@ struct VegetationData
 };
 
 struct WaterBodyData;
+class RigidBodyComponent;
 
 [[nodiscard]] std::optional<ManualCollider> BuildTrunkCollider( const VegetationData& placement, float2 dimensions ) noexcept;
-void DropSubmergedTrunks( vector<ManualCollider>& trunks, std::span<const WaterBodyData> waterBodies );
+/// Gives the body every trunk that does not stand in water. The body only changes when that set of trunks does.
+void UpdateTrunkColliders( RigidBodyComponent& body, std::span<const ManualCollider> trunks,
+                           std::span<const WaterBodyData> waterBodies );
 
 [[nodiscard]] inline BufferRange<> VegetationBufferRange( const U32 chunkIndex, const U32 chunkCapacity, const U32 instanceCount ) noexcept
 {
@@ -523,7 +526,7 @@ protected:
     std::array<VegetationTreeRange, MAX_VEGETATION_TREE_MESHES> _treeRanges{};
     vector<VegetationData> _grassCandidates;
     vector<VegetationData> _treeCandidates;
-    vector<ManualCollider> _trunkColliders; ///< Until the chunk's rigid body component takes them
+    vector<ManualCollider> _trunkColliders; ///< Every trunk, also those under water
     VegetationInstanceBounds _grassBounds{};
     VegetationChunkDrawState _drawState;
     /// Largest absolute wind components the chunk's node bounds are padded for. Negative until they are first set.

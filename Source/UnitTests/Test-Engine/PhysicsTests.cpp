@@ -8,6 +8,7 @@
 #include "Physics/None/Headers/None.h"
 #include "ECS/Components/Headers/CharacterControllerComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
 #include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Core/Math/BoundingVolumes/Headers/BoundingBox.h"
@@ -16,6 +17,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Core/Headers/LoopTimingData.h"
 #include "Core/Headers/PlatformContext.h"
+#include "Scenes/Headers/SceneState.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
 #include "UnitTests/Test-Engine/BoxTestNode.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
@@ -2906,6 +2908,67 @@ namespace Divide
             REQUIRE( asset != nullptr );
             CHECK( distanceAlongX( 5.f, 5.f ) == -1.f );
             CHECK( distanceAlongX( 0.f, 0.f ) == Catch::Approx( 99.f ) );
+        } );
+    }
+
+    TEST_CASE( "Trunk colliders follow the water that is moved over their trees", "[physics][jolt][vegetation][water]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const ScopedCacheDirectory directory;
+        WithJolt( directory.path(), false, []( PhysicsJolt& jolt )
+        {
+            const auto trunkAt = []( const float3& base )
+            {
+                VegetationData tree{};
+                tree._positionAndScale = float4{ base, 1.f };
+                return BuildTrunkCollider( tree, { 0.5f, 10.f } ).value();
+            };
+            const std::array trunks{ trunkAt( { 3.f, -1.f, 0.f } ),    // In the lake
+                                     trunkAt( { 3.f, 1.f, 3.f } ),     // Above its surface
+                                     trunkAt( { 3.f, -1.f, 20.f } ),   // Beside it
+                                     trunkAt( { 3.f, -1.f, 100.f } ) };// In water without a size
+            std::array<WaterBodyData, 2u> water{};
+            water[0]._positionW = { 3.f, 0.f, 100.f, 0.f };
+            water[1]._positionW = { 3.f, 0.f, 0.f, 0.f };
+            water[1]._extents   = { 10.f, 4.f, 10.f, 0.f };
+
+            const BoxTestNode chunk{ jolt.context() };
+            std::unique_ptr<PhysicsAsset> asset;
+            PhysicsRayQueryScratch scratch;
+            vector<SGNRayResult> hits;
+            const auto solidTrunks = [&jolt, &trunks, &chunk, &asset, &scratch, &hits]()
+            {
+                asset.reset();
+                asset.reset( jolt.createRigidActor( &chunk.node(), chunk.body() ) );
+                REQUIRE( asset != nullptr );
+                std::array<bool, 4u> solid{};
+                for ( size_t i = 0u; i < trunks.size(); ++i )
+                {
+                    Ray ray{};
+                    ray._origin    = float4{ -5.f, 5.f, trunks[i]._centre.z, 1.f };
+                    ray._direction = float4{ 1.f, 0.f, 0.f, 0.f };
+                    REQUIRE( jolt.intersect( ray, { 0.f, 20.f }, hits, scratch ) == PhysicsQueryStatus::EXECUTED );
+                    solid[i] = !hits.empty();
+                }
+                return solid;
+            };
+
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ false, true, true, true } );
+
+            const ManualCollider* colliders = chunk.body().manualColliders().data();
+            water[1]._positionW.x = 4.f;
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( chunk.body().manualColliders().data() == colliders );
+
+            water[1]._positionW.z = 20.f;
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ true, true, false, true } );
+
+            water[1] = {};
+            UpdateTrunkColliders( chunk.body(), trunks, water );
+            CHECK( solidTrunks() == std::array{ true, true, true, true } );
         } );
     }
 
