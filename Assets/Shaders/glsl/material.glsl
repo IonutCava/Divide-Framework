@@ -78,7 +78,7 @@ void main (void) {
     const IBLGradients gradients = IBL_GRADIENTS(iblNormalW, iblBRDFCoords);
 
 // Each displaced slot needs the original quad derivatives, including cutout edges.
-#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS )
+#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && !defined( ALPHA_TEST_DEPTH_READY )
     if ( coverage <= 0.f )
     {
         discard;
