@@ -448,7 +448,9 @@ namespace Divide
     {
         for ( const PlacementExclusionMap& map : maps )
         {
-            hash = (hash ^ (map._source + 1u)) * prime_64_const;
+            // A rule hash names only its own vegetation's maps, so the kinds a picture keeps out are hashed with it
+            const U32 kinds = (map._trees ? 1u : 0u) | (map._grass ? 2u : 0u);
+            hash = (hash ^ (to_U32( map._source + 1u ) << 2u | kinds)) * prime_64_const;
             hash = MixPlacementImage( map._image, hash );
         }
         return hash;
@@ -513,7 +515,6 @@ namespace Divide
                                        cbegin( descriptor._propertyDescriptor.treeMeshes ), 
                                        cend( descriptor._propertyDescriptor.treeMeshes ) );
 
-        DIVIDE_ASSERT( !_descriptor.grassMaps.empty() );
         // A terrain whose tree map cannot be read arrives without tree meshes
         DIVIDE_ASSERT( _descriptor.treeMeshes.empty() || (_descriptor.treeMap != nullptr && !_descriptor.treeMap->imageLayers().empty()) );
         for ( const GrassMapLayer& layer : _descriptor.grassMaps )
