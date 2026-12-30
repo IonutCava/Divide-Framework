@@ -26,6 +26,8 @@ namespace Divide
         /// An inactive (retained) scene destroys its characters; they are created again once it is active
         void sceneActive(bool state);
 
+        void onSimulationReset();
+
     private:
         bool _sceneActive = true;
     };
