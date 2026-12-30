@@ -45,8 +45,10 @@ namespace Divide {
     class Editor;
     class Camera;
     class DisplayWindow;
+    class KeyRouting;
     class SceneGraphNode;
     struct SizeChangeParams;
+    struct GizmoUndoState;
 
     namespace GFX
     {
@@ -102,6 +104,8 @@ namespace Divide {
         [[nodiscard]] const ImGuiContext& getContext() const noexcept;
 
         void enable(bool state) noexcept;
+        /// Scales the handles' line width and the area around them that reacts to the mouse
+        void thickness(F32 value) noexcept;
 
         [[nodiscard]] bool needsMouse() const;
         [[nodiscard]] bool isHovered() const noexcept;
@@ -111,8 +115,8 @@ namespace Divide {
 
         [[nodiscard]] bool onMouseButtonPressed(Input::MouseButtonEvent& argInOut) noexcept;
         [[nodiscard]] bool onMouseButtonReleased(Input::MouseButtonEvent& argInOut) noexcept;
-        [[nodiscard]] bool onKeyUp(Input::KeyEvent& argInOut);
-        [[nodiscard]] bool onKeyDown(Input::KeyEvent& argInOut);
+        void onKeyUp( const Input::KeyEvent& arg, const KeyRouting& routing );
+        void onKeyDown( const Input::KeyEvent& arg, const KeyRouting& routing );
 
     protected:
         void update(U64 deltaTimeUS);
@@ -126,17 +130,18 @@ namespace Divide {
         void renderSingleSelection();
         void renderMultipleSelections();
         void updateSelections();
-        void updateSelections(const vector<SceneGraphNode*>& nodes);
+        void                                   updateSelections( std::span<SceneGraphNode* const> nodes );
         void setTransformSettings(const TransformSettings& settings) noexcept;
         [[nodiscard]] const TransformSettings& getTransformSettings() const noexcept;
         void onSceneFocus(bool state) noexcept;
 
         void updateSelectionsInternal();
+        void updateDisplaySize() noexcept;
 
         void onResolutionChange(const SizeChangeParams& params) noexcept;
         void onWindowSizeChange(const SizeChangeParams& params) noexcept;
 
-        void onKeyInternal(const Input::KeyEvent& arg, bool pressed);
+        void onKeyInternal( const Input::KeyEvent& arg, bool pressed, const KeyRouting& routing );
 
     private:
         struct SelectedNode {
@@ -144,21 +149,25 @@ namespace Divide {
             TransformValues _initialValues;
         };
         void applyTransforms(const SelectedNode& node, const float3& position, const vec3<Angle::DEGREES_F>& euler, const float3& scale);
+        void applyUndoState( const GizmoUndoState& data, U32 changedParts ) const;
 
     private:
+        static constexpr U8 MAX_SELECTED_NODES = 12u;
         Editor& _parent;
         bool _enabled = false;
         bool _wasUsed = false;
         bool _shouldRegisterUndo = false;
-        vector<SelectedNode> _selectedNodes;
+        fixed_vector<SelectedNode, MAX_SELECTED_NODES, false> _selectedNodes;
         ImGuiContext* _imguiContext = nullptr;
         TransformSettings _transformSettings;
+        DELEGATE_STD<SceneGraphNode*, I64> _findNode; ///< Undo entries hold GUIDs because their nodes may be gone
 
         mat4<F32> _workMatrix;
         mat4<F32> _gridMatrix;
         mat4<F32> _localToWorldMatrix;
         mat4<F32> _deltaMatrix;
         F32 _clipSpaceSize{1.f};
+        F32 _thickness{1.f};
     };
 
     FWD_DECLARE_MANAGED_CLASS(Gizmo);
@@ -172,7 +181,7 @@ namespace Divide {
                 gizmo->render(camera, targetViewport, bufferInOut, memCmdInOut);
             }
 
-            static void updateSelections(Gizmo* gizmo, const vector<SceneGraphNode*>& nodes)
+            static void updateSelections( Gizmo* gizmo, const std::span<SceneGraphNode* const> nodes )
             {
                 gizmo->updateSelections(nodes);
             }
