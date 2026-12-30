@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "paramecij (para), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "paramecij (para)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://opengameart.org/content/paramecijs-vegetation-base-texture-pack",
+   "changes": "Strawberry leaf photographs narrowed and arranged as three- and five-part bramble leaves on canes, lighting evened, colour set in linear light, normals and roughness made for them; the cane texture and the mesh are made by script."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "bramble_mound_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "bramble_mound_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "bramble_mound",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.05
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "bramble_mound_baseColor.png"
+  },
+  {
+   "uri": "bramble_mound_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "bramble_mound_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1252,
+   "type": "VEC3",
+   "min": [
+    -1.8757920265197754,
+    -0.04821469634771347,
+    -1.7140885591506958
+   ],
+   "max": [
+    1.5601189136505127,
+    1.0682015419006348,
+    2.0927746295928955
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1252,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1252,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1252,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 3576,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 15024,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 15024,
+   "byteLength": 15024,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 30048,
+   "byteLength": 20032,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 50080,
+   "byteLength": 10016,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 60096,
+   "byteLength": 7152,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 67248,
+   "uri": "bramble_mound_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

@@ -10,10 +10,8 @@
 
 // Height of the core on the trunk axis, as a fraction of the tree height.
 #define TREE_CANOPY_CORE_HEIGHT 0.5f
-// Share of the sky light that still reaches the core. The sky light holds dark ground below the horizon, so whatever faces
-// down is dim before this share applies: a low one darkens it twice. The share also leaves room for the light that leaves
-// and trunks pass on to each other, which nothing else supplies.
-#define TREE_CANOPY_CORE_VISIBILITY 0.75f
+// Share of the sky light that still reaches the core, with the light that leaves and trunks pass on to each other.
+#define TREE_CANOPY_CORE_VISIBILITY 0.45f
 // How much standing one canopy radius off the trunk opens the sky, next to rising from the core to the crown. The far
 // side of the canopy and the trees around it still hide the low sky from the outer leaves.
 #define TREE_CANOPY_SIDE_OPENING 0.5f
@@ -27,6 +25,11 @@
 // corner of the bounds and the height is its vertical part, which leaves the horizontal half diagonal: sqrt(2) radii.
 #define TREE_CANOPY_RADIUS(CULL_RADIUS, HEIGHT) \
     max(sqrt(max((CULL_RADIUS) * (CULL_RADIUS) - (HEIGHT) * (HEIGHT), 0.f) * 0.5f), (HEIGHT) * TREE_CANOPY_MIN_RADIUS)
+
+// 1 for a plant so much wider than tall that it lies on the ground, like ivy. It has no underside: all of it is crown.
+#define TREE_CANOPY_FLATNESS(RADIUS, HEIGHT) smoothstep(1.5f, 2.5f, (RADIUS) / (HEIGHT))
+#define TREE_CANOPY_HEIGHT_RATIO(VERTEX_HEIGHT, RADIUS, HEIGHT) \
+    mix((VERTEX_HEIGHT) / (HEIGHT), 1.f, TREE_CANOPY_FLATNESS((RADIUS), (HEIGHT)))
 
 // Height above the core as a fraction of the dome's height. Everything under the core counts as level with it, so the
 // trunk stays covered down to the root and only the distance from the axis opens the sky there.
@@ -86,7 +89,7 @@
 
 // Share of the sunlight on a leaf that passes through it and leaves in every direction. The leaf gives it off whichever
 // way it faces, on top of the light it reflects.
-#define TREE_LEAF_TRANSMISSION_SHARE 0.25f
+#define TREE_LEAF_TRANSMISSION_SHARE 0.9f
 // The share at CORE_DISTANCE, which comes from TREE_CANOPY_CORE_DISTANCE. Trunk geometry that shares the leaf material
 // lies next to the trunk and passes nothing, so the share opens over the distances at which a leaf takes the canopy's
 // direction.
@@ -94,8 +97,14 @@
     (TREE_LEAF_TRANSMISSION_SHARE * smoothstep(TREE_CANOPY_NORMAL_START, TREE_CANOPY_NORMAL_END, (CORE_DISTANCE)))
 
 // Share of the sky light that reaches the ground under a closed canopy
-#define CANOPY_SHADE_VISIBILITY 0.45f
+#define CANOPY_SHADE_VISIBILITY 0.32f
 #define CANOPY_SHADE_OPENNESS(SHADE) (1.f - (1.f - CANOPY_SHADE_VISIBILITY) * (SHADE))
+// Metres above the ground at which a tree has climbed out of the shade of its neighbours
+#define CANOPY_SHADE_TOP 8.f
+#define CANOPY_SHADE_AT_HEIGHT(METRES) (1.f - smoothstep(0.f, CANOPY_SHADE_TOP, (METRES)))
+// Share of the indirect light that comes straight from the sky under a closed canopy. The rest has met other crowns.
+#define CANOPY_LEAF_SKY_SHARE 0.5f
+#define CANOPY_WOOD_SKY_SHARE 0.2f
 
 // Rocks and fallen wood: share of the sky light left where they meet the ground, and the height in metres that sees it all
 #define GROUND_CONTACT_VISIBILITY 0.25f

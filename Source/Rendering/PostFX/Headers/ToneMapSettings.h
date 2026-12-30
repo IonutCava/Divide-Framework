@@ -93,6 +93,7 @@ namespace Divide
         /// Replaces single grading fields once the sky is dark. Dusk and dawn blend between the two.
         SceneColourGrading _nightGrading;
         std::optional<F32> _manualExposureFactor;
+        std::optional<F32> _minLogLuminance; ///< By day only: by night the global limit keeps the dark dark
         std::optional<ToneMapFunction> _function;
         std::optional<bool> _adaptive;
 
@@ -103,6 +104,7 @@ namespace Divide
     {
         ColourGrading _grading;
         F32 _manualExposureFactor;
+        F32 _minLogLuminance; ///< The darkest light adaptive exposure tells apart, as a power of two
         ToneMapFunction _function;
         bool _adaptive;
 

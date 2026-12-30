@@ -224,12 +224,12 @@ namespace Divide
         CHECK_FALSE( root.child( "postFX" ).valid() );
 
         const SceneToneMapSettings cases[] = {
-            { {}, {}, 1.85f, ToneMapFunction::GT, true },
-            { {}, {}, std::nullopt, ToneMapFunction::NONE, false },
-            { {}, {}, 2.f, std::nullopt, std::nullopt },
-            { { ._gain = float3{ 1.1f, 1.f, 0.9f }, ._contrast = 1.2f }, {}, std::nullopt, ToneMapFunction::ACES_PER_CHANNEL, std::nullopt },
-            { { ._temperature = -0.25f }, {}, std::nullopt, std::nullopt, std::nullopt },
-            { {}, { ._exposureOffset = -1.f, ._saturation = 0.7f }, std::nullopt, std::nullopt, std::nullopt }
+            { {}, {}, 1.85f, -6.f, ToneMapFunction::GT, true },
+            { {}, {}, std::nullopt, std::nullopt, ToneMapFunction::NONE, false },
+            { {}, {}, 2.f, std::nullopt, std::nullopt, std::nullopt },
+            { { ._gain = float3{ 1.1f, 1.f, 0.9f }, ._contrast = 1.2f }, {}, std::nullopt, std::nullopt, ToneMapFunction::ACES_PER_CHANNEL, std::nullopt },
+            { { ._temperature = -0.25f }, {}, std::nullopt, std::nullopt, std::nullopt, std::nullopt },
+            { {}, { ._exposureOffset = -1.f, ._saturation = 0.7f }, std::nullopt, std::nullopt, std::nullopt, std::nullopt }
         };
         for ( const SceneToneMapSettings& settings : cases )
         {
@@ -239,6 +239,7 @@ namespace Divide
             REQUIRE( toneMap.valid() );
             CHECK( toneMap.child( "mappingFunction" ).valid() == settings._function.has_value() );
             CHECK( toneMap.child( "manualExposureFactor" ).valid() == settings._manualExposureFactor.has_value() );
+            CHECK( toneMap.child( "minLogLuminance" ).valid() == settings._minLogLuminance.has_value() );
             CHECK( toneMap.child( "adaptive" ).valid() == settings._adaptive.has_value() );
             CHECK( toneMap.child( "grading" ).valid() == ( settings._grading != SceneColourGrading{} ) );
             CHECK( toneMap.child( "nightGrading" ).valid() == ( settings._nightGrading != SceneColourGrading{} ) );
@@ -246,7 +247,7 @@ namespace Divide
             XML::Document reloaded;
             REQUIRE( reloaded.parse( snapshot.toString( XML::Indent::TAB ), XML::Whitespace::KEEP, "scene tone mapping" ) );
             CHECK( LoadSceneToneMapSettings( reloaded.root() ) == settings );
-            const SceneToneMapSettings replacement{ {}, {}, std::nullopt, std::nullopt, true };
+            const SceneToneMapSettings replacement{ {}, {}, std::nullopt, std::nullopt, std::nullopt, true };
             SaveSceneToneMapSettings( reloaded.root(), replacement );
             CHECK( LoadSceneToneMapSettings( reloaded.root() ) == replacement );
             SaveSceneToneMapSettings( reloaded.root(), {} );
@@ -343,13 +344,13 @@ namespace Divide
                               "<manualExposureFactor>1.85</manualExposureFactor><adaptive>true</adaptive>"
                               "</toneMap></postFX>", XML::Whitespace::KEEP, "authored scene" ) );
         SceneToneMapSettings authored = LoadSceneToneMapSettings( scene.root() );
-        const ToneMapParams expected{ look, 1.85f, ToneMapFunction::GT, true };
+        const ToneMapParams expected{ look, 1.85f, global.minLogLuminance, ToneMapFunction::GT, true };
         CHECK( ResolveToneMap( config, authored ) == expected );
 
         XML::Document legacy;
         REQUIRE( legacy.parse( "<assets>assets.xml</assets>", XML::Whitespace::KEEP, "legacy scene" ) );
         const SceneToneMapSettings inherited = LoadSceneToneMapSettings( legacy.root() );
-        CHECK( ResolveToneMap( config, inherited ) == ToneMapParams{ look, 3.f, ToneMapFunction::ACES, false } );
+        CHECK( ResolveToneMap( config, inherited ) == ToneMapParams{ look, 3.f, global.minLogLuminance, ToneMapFunction::ACES, false } );
         CHECK( ResolveToneMap( config, authored ) == expected );
         CHECK_FALSE( config.changed() );
 
@@ -359,10 +360,10 @@ namespace Divide
         global.mappingFunction = "REINHARD";
         global.manualExposureFactor = 2.f;
         global.adaptive = true;
-        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, false } );
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, global.minLogLuminance, ToneMapFunction::REINHARD, false } );
         authored._adaptive.reset();
-        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, ToneMapFunction::REINHARD, true } );
-        CHECK( ResolveToneMap( config, { {}, {}, 1.f, ToneMapFunction::NONE, true } ) == ToneMapParams{ look, 1.f, ToneMapFunction::NONE, false } );
+        CHECK( ResolveToneMap( config, authored ) == ToneMapParams{ look, 2.f, global.minLogLuminance, ToneMapFunction::REINHARD, true } );
+        CHECK( ResolveToneMap( config, { {}, {}, 1.f, std::nullopt, ToneMapFunction::NONE, true } ) == ToneMapParams{ look, 1.f, global.minLogLuminance, ToneMapFunction::NONE, false } );
     }
 
     TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
@@ -452,6 +453,28 @@ namespace Divide
         const ColourGrading dusk = ResolveToneMap( config, settings, 0.25f )._grading;
         CHECK( dusk._exposureOffset == Catch::Approx( 0.f ).margin( 1e-6f ) );
         CHECK( ResolveToneMap( config, settings, 7.f )._grading == night );
+    }
+
+    TEST_CASE( "A scene meters its own deep shade by day and the global limit by night", "[xml][postfx]" )
+    {
+        Configuration config{};
+        config.rendering.postFX.toneMap.minLogLuminance = -4.f;
+        SceneToneMapSettings settings{};
+        CHECK( ResolveToneMap( config, settings )._minLogLuminance == -4.f );
+
+        settings._minLogLuminance = -7.f;
+        CHECK( ResolveToneMap( config, settings )._minLogLuminance == -7.f );
+        CHECK( ResolveToneMap( config, settings, 1.f )._minLogLuminance == -4.f );
+        CHECK( ResolveToneMap( config, settings, 0.5f )._minLogLuminance == Catch::Approx( -5.5f ) );
+        CHECK( ResolveToneMap( config, settings, 7.f )._minLogLuminance == -4.f );
+
+        settings._minLogLuminance = -100.f;
+        CHECK( ResolveToneMap( config, settings )._minLogLuminance == Config::ColourGrading::LOWEST_MIN_LOG_LUMINANCE );
+
+        // The meter always has a range to divide by
+        settings._minLogLuminance = 0.f;
+        config.rendering.postFX.toneMap.maxLogLuminance = 0.f;
+        CHECK( ResolveToneMap( config, settings )._minLogLuminance == -Config::ColourGrading::LEAST_LOG_LUMINANCE_RANGE );
     }
 
     TEST_CASE( "Malformed and out-of-range grading values never reach the shader", "[xml][postfx]" )

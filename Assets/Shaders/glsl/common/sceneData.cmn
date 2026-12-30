@@ -55,6 +55,8 @@ DESCRIPTOR_SET_RESOURCE_LAYOUT(PER_FRAME, SCENE_DATA, std140) uniform dvd_SceneD
 #define dvd_sunIntensity dvd_sunDetails.x
 // 1 at the horizon, where neither the sun nor the moon gives light
 #define dvd_dusk dvd_sunDetails.z
+// 1 at night
+#define dvd_darkness dvd_sunDetails.w
 #define dvd_HazeGlowStart dvd_hazeGlow.x
 #define dvd_HazeGlowAnisotropy dvd_hazeGlow.y
 // -1 to 1. -1 = night, 1 = noon

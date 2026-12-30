@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "paramecij (para); ambientCG, CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "paramecij (para); ambientCG",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://opengameart.org/content/paramecijs-vegetation-base-texture-pack, https://ambientcg.com/a/LeafSet014, https://ambientcg.com/a/LeafSet005",
+   "changes": "Twig photographs and single leaf scans layered into four sprays, lighting evened, colour set in linear light, normals and roughness made for the photographs; the bark strip and the mesh are made by script."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "hazel_shrub_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "hazel_shrub_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "hazel",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.05
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "hazel_baseColor.png"
+  },
+  {
+   "uri": "hazel_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "hazel_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1587,
+   "type": "VEC3",
+   "min": [
+    -1.694596529006958,
+    -0.04947448894381523,
+    -1.7819807529449463
+   ],
+   "max": [
+    1.8294477462768555,
+    2.3538920879364014,
+    1.7319841384887695
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1587,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1587,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1587,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 4392,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 19044,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19044,
+   "byteLength": 19044,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 38088,
+   "byteLength": 25392,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 63480,
+   "byteLength": 12696,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 76176,
+   "byteLength": 8784,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 84960,
+   "uri": "hazel_shrub_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}
