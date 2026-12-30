@@ -53,7 +53,7 @@ Rock, pebbles and sand get lighter and darker but keep their hue, and paving sta
 <!--
 groundDecals lays decals (Assets/Decals) on the ground. <plants> gives them to the treeMesh numbers it lists, and their sizes and
 offsets grow with the plant. <edge> follows the outline of what channelMask paints in a map, and a positive offset lies off the paint.
-brightness scales the decal's colour, and lies well above one because the terrain's own colour textures are lit without sRGB decoding.
+brightness scales the decal's colour.
 share is the part of the plants or edge sites that get the decal. Sizes, offsets, spacing and depth are in metres.
 -->
 <groundDecals>
@@ -112,7 +112,7 @@ share is the part of the plants or edge sites that get the decal. Sizes, offsets
     How the grass meets the ground. The lowest rootHeight of every card (a share of its height) fades into the ground's colour
     by rootStrength, shaded by rootOcclusion. Small clumps sink a little, and footLift moves their picture up by that share of
     the buried part, so the blades' uneven feet meet the ground. Where grass grows but thins out with distance the ground takes
-    the tint colour (as the terrain's albedo maps store colour) by tintStrength, fading in between tintStart and tintEnd as
+    the tint colour (linear) by tintStrength, fading in between tintStart and tintEnd as
     fractions of the grass draw distance.
     -->
     <groundBlend rootHeight="0.22" rootStrength="0.9" rootOcclusion="0.3" footLift="1" tintRed="0.13" tintGreen="0.21" tintBlue="0.04" tintStrength="0.8" tintStart="0.35" tintEnd="0.95"/>

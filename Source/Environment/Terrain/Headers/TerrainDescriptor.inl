@@ -63,6 +63,11 @@ namespace Divide
             }
         }
 
+        for ( const GroundMaterialColour& colour : descriptor._materialColours )
+        {
+            Util::Hash_combine( hash, colour._material, colour._average.r, colour._average.g, colour._average.b );
+        }
+
         const TerrainCoverLayer& cover = descriptor._coverLayer;
         if ( !cover._material.empty() )
         {
