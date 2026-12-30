@@ -35,7 +35,7 @@ namespace Divide
             constexpr std::array<const char*, 3u> lines
             {
                 "Select a scene node",
-                "or a mesh in",
+                "or a mesh or image in",
                 "Content Explorer."
             };
 
@@ -48,6 +48,20 @@ namespace Divide
                 const ImVec2 size = ImGui::CalcTextSize( line );
                 drawList->AddText( ImVec2( centreX - size.x * 0.5f, y ), ImGui::GetColorU32( ImGuiCol_Text ), line );
                 y += lineHeight;
+            }
+        }
+
+        void DrawPreviewTexture( const Handle<Texture> image )
+        {
+            const ImVec2 cursor    = ImGui::GetCursorPos();
+            const ImVec2 available = ImGui::GetContentRegionAvail();
+            const ImVec2 imageSize( to_F32( Get( image )->width() ), to_F32( Get( image )->height() ) );
+            const F32    scale     = std::min( available.x / imageSize.x, available.y / imageSize.y );
+            if ( scale > 0.f )
+            {
+                const bool flipImages = !ImageTools::UseUpperLeftOrigin();
+                ImGui::SetCursorPos( cursor + ( available - imageSize * scale ) * 0.5f );
+                ImGui::Image( to_TexID( image ), imageSize * scale, { 0.f, flipImages ? 1.f : 0.f }, { 1.f, flipImages ? 0.f : 1.f } );
             }
         }
     }
@@ -126,6 +140,11 @@ namespace Divide
         {
             _imageMin     = _imageMax = ImVec2( 0.f, 0.f );
             _sceneRect[0] = _sceneRect[1] = {};
+            if ( _parent.previewTexture() != INVALID_HANDLE<Texture> )
+            {
+                DrawPreviewTexture( _parent.previewTexture() );
+                return;
+            }
             const ImRect& contentRect = ImGui::GetCurrentWindow()->ContentRegionRect;
             DrawEmptyPreviewMessage( { to_I32( contentRect.Min.x ), to_I32( contentRect.Min.y ),
                                        to_I32( contentRect.GetWidth() ), to_I32( contentRect.GetHeight() ) } );
@@ -152,14 +171,8 @@ namespace Divide
         return ret;
     }
 
-    void NodePreviewWindow::drawInternal( const Handle<Texture> tex, const F32 bottomReserve )
+    void NodePreviewWindow::DrawImage( ImDrawList& drawList, const Handle<Texture> image, const ImVec2 min, const ImVec2 max )
     {
-        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
-
-        // Stays empty unless the image is added this frame, so nothing is drawn or clicked around last frame's bounds
-        _imageMin = _imageMax = ImVec2( 0.f, 0.f );
-        _sceneRect[0] = _sceneRect[1] = Rect<I32>( 0, 0, 0, 0 );
-
         static IMGUICallbackData defaultData{ ._flip = false };
         static IMGUICallbackData previewData{ ._flip = false, ._opaquePreview = true };
 
@@ -170,6 +183,22 @@ namespace Divide
 
             GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( *data->_cmdBuffer )->_fastData = IMGUICallbackToPushConstants( *data, false );
         };
+
+        const bool flipImages = !ImageTools::UseUpperLeftOrigin();
+        const ImVec2 uv0{ 0.f, flipImages ? 1.f : 0.f };
+        const ImVec2 uv1{ 1.f, flipImages ? 0.f : 1.f };
+        drawList.AddCallback( setPreviewState, &previewData );
+        drawList.AddImage( to_TexID( image ), min, max, uv0, uv1 );
+        drawList.AddCallback( setPreviewState, &defaultData );
+    }
+
+    void NodePreviewWindow::drawInternal( const Handle<Texture> tex, const F32 bottomReserve )
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::GUI );
+
+        // Stays empty unless the image is added this frame, so nothing is drawn or clicked around last frame's bounds
+        _imageMin = _imageMax = ImVec2( 0.f, 0.f );
+        _sceneRect[0] = _sceneRect[1] = Rect<I32>( 0, 0, 0, 0 );
 
         DIVIDE_ASSERT( tex != INVALID_HANDLE<Texture> );
 
@@ -239,13 +268,7 @@ namespace Divide
             endPos.x = startPos.x + imageSz.x;
             endPos.y = startPos.y + imageSz.y;
 
-            const bool flipImages = !ImageTools::UseUpperLeftOrigin();
-            const ImVec2 uv0{ 0.f, flipImages ? 1.f : 0.f };
-            const ImVec2 uv1{ 1.f, flipImages ? 0.f : 1.f };
-
-            window->DrawList->AddCallback( setPreviewState, &previewData );
-            window->DrawList->AddImage( to_TexID(tex), startPos, endPos, uv0, uv1);
-            window->DrawList->AddCallback( setPreviewState, &defaultData );
+            DrawImage( *window->DrawList, tex, startPos, endPos );
 
             _imageMin = startPos;
             _imageMax = endPos;
