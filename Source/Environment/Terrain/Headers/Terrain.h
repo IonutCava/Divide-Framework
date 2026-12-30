@@ -163,8 +163,7 @@ struct TerrainCoverageTint
     std::span<const U8> _coverage;
     /// As the terrain's albedo maps store colour
     FColour3 _colour{ 0.f, 0.f, 0.f };
-    /// What the editor calls the mask. Static storage duration.
-    const char* _label = "Coverage tint";
+    const char* _label = nullptr; ///< What the editor calls the mask, from the language file
     /// How much of the colour the ground takes at full coverage, 0 to 1
     F32 _strength = 0.f;
     U16 _size = 0u;
@@ -341,7 +340,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     Handle<Texture> _groundColourMap = INVALID_HANDLE<Texture>;
     /// rgb: the coverage tint's colour. a: its strength, 0 while no tint is set.
-    float4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
+    FColour4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
     std::atomic<F32> _coverageTintStart{ F32_MAX };
     std::atomic<F32> _coverageTintEnd{ F32_MAX };
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().

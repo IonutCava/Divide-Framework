@@ -719,7 +719,7 @@ namespace Divide
             if ( !_descriptor.billboardNormalArray.empty() &&
                  !bindSurfaceMaps( TextureSlot::NORMALMAP, "Vegetation Billboard Normals", _descriptor.billboardNormalArray, true ) )
             {
-                Console::warnfn( "Vegetation {} could not bind its billboard normal maps. The grass keeps its geometric normals.", _descriptor.name.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_BIND_BILLBOARD_NORMAL_MAPS" ), _descriptor.name.c_str() );
             }
             if ( !_descriptor.billboardORMArray.empty() )
             {
@@ -730,7 +730,7 @@ namespace Divide
                 }
                 else
                 {
-                    Console::warnfn( "Vegetation {} could not bind its billboard occlusion, roughness and metalness maps.", _descriptor.name.c_str() );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_BIND_BILLBOARD_ORM_MAPS" ), _descriptor.name.c_str() );
                 }
             }
 
@@ -748,7 +748,7 @@ namespace Divide
                 if ( !matPtr->setTexture( TextureSlot::UNIT1, groundColourMap, groundSampler, TextureOperation::NONE, true ) )
                 {
                     DestroyResource( groundColourMap );
-                    Console::warnfn( "Vegetation {} could not bind the terrain's ground colour map.", _descriptor.name.c_str() );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_BIND_GROUND_COLOUR_MAP" ), _descriptor.name.c_str() );
                 }
             }
         }
@@ -760,13 +760,13 @@ namespace Divide
             const vector<U8> coverage = BakeGrassCoverage( _descriptor.grassMaps, Config::Terrain::COVERAGE_TINT_MAP_SIZE );
             TerrainCoverageTint tint{};
             tint._coverage = coverage;
-            tint._label    = "Grass coverage";
+            tint._label    = LOCALE_TEXT( "VEGETATION_GRASS_COVERAGE" );
             tint._colour   = groundBlend._tintColour;
             tint._strength = groundBlend._tintStrength;
             tint._size     = Config::Terrain::COVERAGE_TINT_MAP_SIZE;
             if ( !_descriptor.parentTerrain->coverageTint( tint ) )
             {
-                Console::warnfn( "Vegetation {} could not tint its terrain where distant grass grows.", _descriptor.name.c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_CANNOT_TINT_TERRAIN" ), _descriptor.name.c_str() );
             }
         }
 
