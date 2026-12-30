@@ -4,18 +4,25 @@
 
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/AnimationComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
+#include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/Utils.h"
 #include "Editor/Widgets/DockedWindows/Headers/NodePreviewWindow.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Geometry/Material/Headers/MaterialAppearance.h"
+#include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
+#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
+#include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
 
@@ -23,8 +30,25 @@ namespace Divide
 {
     namespace
     {
-        constexpr const char* SHAPE_NAMES[] = { "Sphere", "Cube", "Plane" };
-        static_assert( std::size( SHAPE_NAMES ) == to_base( MaterialPreview::Shape::COUNT ) );
+        constexpr U64 SHAPE_KEYS[] =
+        {
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_SPHERE" ),
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_CUBE" ),
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_PLANE" ),
+            _ID( "EDITOR_MAT_PREVIEW_SHAPE_OWN_MESH" )
+        };
+        static_assert( std::size( SHAPE_KEYS ) == to_base( MaterialPreview::Shape::COUNT ) );
+
+        constexpr U64 BACKGROUND_KEYS[] =
+        {
+            _ID( "EDITOR_MAT_PREVIEW_BG_GREY" ),
+            _ID( "EDITOR_MAT_PREVIEW_BG_BLACK" ),
+            _ID( "EDITOR_MAT_PREVIEW_BG_WHITE" ),
+            _ID( "EDITOR_MAT_PREVIEW_BG_CHECKER" )
+        };
+        static_assert( std::size( BACKGROUND_KEYS ) == to_base( MaterialPreview::Background::COUNT ) );
+
+        constexpr U32 NODE_COMPONENTS = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
 
         /// All but what only matters in a scene
         constexpr U64 PREVIEWED_SETTINGS = ~( MaterialSettingBit( MaterialSetting::RECEIVES_SHADOWS ) |
@@ -47,6 +71,59 @@ namespace Divide
             ResourceDescriptor<Box3D> box( isCube ? "MaterialPreviewCube" : "MaterialPreviewPlane" );
             box.data( { Util::FLOAT_TO_UINT( size.x ), Util::FLOAT_TO_UINT( size.y ), Util::FLOAT_TO_UINT( size.z ) } );
             return FromHandle( CreateResource( box ) );
+        }
+
+        /// The node of the mesh that the submesh belongs to
+        [[nodiscard]] const SceneGraphNode* MeshNode( const SceneGraphNode& subMeshNode )
+        {
+            const SceneNode* mesh = subMeshNode.getNode<SubMesh>().parentMesh();
+            const SceneGraphNode* node = subMeshNode.parent();
+            while ( node != nullptr && &node->getNode() != mesh )
+            {
+                node = node->parent();
+            }
+            return node;
+        }
+
+        /// Stays the same while the object turns
+        [[nodiscard]] F32 OwnMeshRadius( const SceneGraphNode& node )
+        {
+            return ( node.getNode().getBounds().getHalfExtent() * node.get<TransformComponent>()->getWorldScale() ).length();
+        }
+
+        [[nodiscard]] bool HasOwnMesh( const SceneGraphNode& node )
+        {
+            const SceneNodeType type = node.getNode().type();
+            if ( !IsPrimitive( type ) && ( type != SceneNodeType::TYPE_SUBMESH || MeshNode( node ) == nullptr ) )
+            {
+                return false;
+            }
+            const F32 radius = OwnMeshRadius( node );
+            return std::isfinite( radius ) && radius > EPSILON_F32;
+        }
+
+        /// Turned and scaled like the object, with its centre at the origin
+        [[nodiscard]] TransformValues OwnMeshPose( const SceneGraphNode& node )
+        {
+            const TransformComponent& transform = *node.get<TransformComponent>();
+            TransformValues pose{ ._orientation = transform.getWorldOrientation(), ._scale = transform.getWorldScale() };
+            BoundingBox bounds{};
+            bounds.transform( node.getNode().getBounds(), mat4<F32>{ pose._translation, pose._scale, pose._orientation.getConjugate() } );
+            pose._translation = -bounds.getCenter();
+            return pose;
+        }
+
+        [[nodiscard]] bool IsSamePose( const TransformValues& a, const TransformValues& b )
+        {
+            // Quaternions count as equal up to 0.1 degrees apart, which shows when an object turns slowly
+            return a._orientation._elements == b._orientation._elements && a._translation == b._translation && a._scale == b._scale;
+        }
+
+        template<typename T>
+        [[nodiscard]] SceneNodeHandle Share( const SceneGraphNode& node )
+        {
+            const Handle<SceneNode> handle = node.handle()._handle;
+            return FromSharedHandle( Handle<T>{ ._generation = handle._generation, ._index = handle._index } );
         }
 
         [[nodiscard]] bool WaitsForImages( const Material& material )
@@ -87,12 +164,15 @@ namespace Divide
                 DIVIDE_EXPECTED_CALL( _editor.context().gfx().renderTargetPool().deallocateRT( target ) );
             }
         }
+        DestroyResource( _checkerShader );
         Camera::DestroyCamera( _camera );
     }
 
-    void MaterialPreview::draw( SceneGraph& sceneGraph, const Material& material, const MaterialAppearance& saved )
+    void MaterialPreview::draw( SceneGraphNode& owner, const Material& material, const MaterialAppearance& saved )
     {
-        _sceneGraph = &sceneGraph;
+        _sceneGraph = owner.sceneGraph();
+        _ownerGUID = owner.getGUID();
+        _hasOwnMesh = HasOwnMesh( owner );
         _resizable = !ImGui::IsMouseDown( ImGuiMouseButton_Left ); // A new target for every step of a splitter drag is slow
         if ( std::exchange( _nextRendered, false ) && !_shaderPending )
         {
@@ -115,24 +195,59 @@ namespace Divide
 
     bool MaterialPreview::drawToolbar()
     {
-        I32 shape = to_I32( _shape );
-        ImGui::SetNextItemWidth( ImGui::GetFontSize() * 6.f );
-        if ( Util::Combo( "##shape", &shape, SHAPE_NAMES, to_I32( std::size( SHAPE_NAMES ) ) ) )
+        const F32 comboWidth = ImGui::GetFontSize() * 6.5f;
+        const Shape shown = shownShape();
+        ImGui::SetNextItemWidth( comboWidth );
+        if ( Util::BeginCombo( "##shape", Locale::Get( SHAPE_KEYS[to_base( shown )], false ) ) )
         {
-            _shape = static_cast<Shape>( shape );
+            for ( U8 i = 0u; i < to_base( Shape::COUNT ); ++i )
+            {
+                const Shape shape = static_cast<Shape>( i );
+                ImGui::BeginDisabled( shape == Shape::OWN_MESH && !_hasOwnMesh );
+                if ( ImGui::Selectable( Locale::Get( SHAPE_KEYS[i], false ), shape == shown ) )
+                {
+                    _shape = shape;
+                }
+                ImGui::EndDisabled();
+                if ( shape == Shape::OWN_MESH )
+                {
+                    ImGui::SetItemTooltip( "%s", _hasOwnMesh ? LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_OWN_MESH" )
+                                                             : LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_OWN_MESH_UNAVAILABLE" ) );
+                }
+            }
+            ImGui::EndCombo();
         }
 
-        ImGui::SameLine();
-        ImGui::Button( "Compare" );
+        Util::SameLineIfRoom( comboWidth );
+        const char* backgroundNames[] =
+        {
+            Locale::Get( BACKGROUND_KEYS[0], false ),
+            Locale::Get( BACKGROUND_KEYS[1], false ),
+            Locale::Get( BACKGROUND_KEYS[2], false ),
+            Locale::Get( BACKGROUND_KEYS[3], false )
+        };
+        static_assert( std::size( backgroundNames ) == to_base( Background::COUNT ) );
+        I32 background = to_I32( _background );
+        ImGui::SetNextItemWidth( comboWidth );
+        if ( Util::Combo( "##background", &background, backgroundNames, to_I32( std::size( backgroundNames ) ) ) )
+        {
+            _background = static_cast<Background>( background );
+            redraw();
+        }
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_BACKGROUND" ) );
+
+        const char* compareText = LOCALE_TEXT( "EDITOR_MAT_PREVIEW_COMPARE" );
+        Util::SameLineIfRoom( ImGui::CalcTextSize( compareText ).x + ImGui::GetStyle().FramePadding.x * 2.f );
+        ImGui::Button( ImGui::LocalisedLabel( compareText, "Compare" ).c_str() );
         const bool comparing = ImGui::IsItemActive();
         if ( !comparing )
         {
-            ImGui::SetItemTooltip( "Hold to see the material of the last save. Space does the same over the picture." );
+            ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_COMPARE" ) );
         }
 
-        ImGui::SameLine();
+        Util::SameLineIfRoom( ImGui::CalcTextSize( ICON_FK_QUESTION_CIRCLE ).x );
         ImGui::TextDisabled( ICON_FK_QUESTION_CIRCLE );
-        ImGui::SetItemTooltip( "Drag the picture to turn it, scroll to zoom, double-click to start over" );
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_CONTROLS" ) );
         return comparing;
     }
 
@@ -148,6 +263,7 @@ namespace Divide
         _drawn = true;
         const F32 scale = std::min( 1.f, std::sqrt( Config::EditorPreview::MAX_MATERIAL_PIXELS / ( size.x * size.y ) ) );
         _size.set( to_U16( std::max( size.x * scale, 1.f ) ), to_U16( std::max( size.y * scale, 1.f ) ) );
+        _checkerCell = ImGui::GetFontSize() * scale;
         const ImVec2 min = ImGui::GetCursorScreenPos();
         ImGui::InvisibleButton( "##picture", size );
         const bool hovered = ImGui::IsItemHovered();
@@ -163,7 +279,7 @@ namespace Divide
         }
         if ( hovered && io.MouseWheel != 0.f )
         {
-            NodePreviewWindow::ZoomCamera( *_camera, io.MouseWheel > 0.f ? 1 : -1 );
+            NodePreviewWindow::ZoomCamera( *_camera, to_I32( io.MouseWheel ) );
             redraw();
         }
         if ( hovered && ImGui::IsMouseDoubleClicked( ImGuiMouseButton_Left ) )
@@ -211,12 +327,139 @@ namespace Divide
         redraw();
     }
 
+    MaterialPreview::Shape MaterialPreview::shownShape() const noexcept
+    {
+        return _shape == Shape::OWN_MESH && !_hasOwnMesh ? Shape::SPHERE : _shape;
+    }
+
+    void MaterialPreview::updateNode()
+    {
+        const Shape shape = shownShape();
+        const SceneGraphNode* owner = shape == Shape::OWN_MESH ? _sceneGraph->findNodeByGUID( _ownerGUID ) : nullptr;
+        if ( shape == Shape::OWN_MESH && owner == nullptr )
+        {
+            return;
+        }
+
+        const F32 previousRadius = _radius;
+        const bool sameMesh = owner == nullptr || ( _shownOwnerGUID == _ownerGUID && _meshBounds == owner->getNode().getBounds() );
+        if ( _node == nullptr || _nodeShape != shape || !sameMesh )
+        {
+            if ( owner != nullptr )
+            {
+                showOwnMesh( *owner );
+            }
+            else
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._nodeHandle = CreateShape( shape );
+                createNode( descriptor );
+                _radius = Config::EditorPreview::MATERIAL_SHAPE_RADIUS;
+            }
+            _nodeShape = shape;
+            redraw();
+        }
+        if ( owner != nullptr )
+        {
+            followOwner( *owner );
+        }
+        _frameShape = _frameShape || _radius != previousRadius;
+    }
+
+    void MaterialPreview::createNode( SceneGraphNodeDescriptor& descriptor )
+    {
+        destroyNode();
+        descriptor._name = "MaterialPreview";
+        descriptor._componentMask |= NODE_COMPONENTS;
+        _node = _sceneGraph->createDetachedNode( descriptor );
+    }
+
+    void MaterialPreview::showOwnMesh( const SceneGraphNode& owner )
+    {
+        SceneNodeHandle heldMesh{};
+        SceneGraphNodeDescriptor descriptor{};
+        const SceneNodeType type = owner.getNode().type();
+        if ( type == SceneNodeType::TYPE_SUBMESH )
+        {
+            heldMesh = Share<Mesh>( *MeshNode( owner ) );
+            descriptor._nodeHandle = Share<SubMesh>( owner );
+            descriptor._componentMask = owner.getNode<SubMesh>().boneCount() > 0u ? to_base( ComponentType::ANIMATION ) : 0u;
+        }
+        else
+        {
+            descriptor._nodeHandle = type == SceneNodeType::TYPE_BOX_3D    ? Share<Box3D>( owner )
+                                     : type == SceneNodeType::TYPE_QUAD_3D ? Share<Quad3D>( owner )
+                                                                           : Share<Sphere3D>( owner );
+        }
+        createNode( descriptor );
+        _heldMesh = MOV( heldMesh );
+        _shownOwnerGUID = _ownerGUID;
+        _meshBounds = owner.getNode().getBounds();
+        if ( AnimationComponent* animation = _node->get<AnimationComponent>(); animation != nullptr )
+        {
+            animation->holdAnimationAt( 0.f );
+        }
+    }
+
+    void MaterialPreview::followOwner( const SceneGraphNode& owner )
+    {
+        _radius = OwnMeshRadius( owner );
+
+        const TransformValues pose = OwnMeshPose( owner );
+        TransformComponent& transform = *_node->get<TransformComponent>();
+        const bool arrived = IsSamePose( transform.world()._values, pose );
+        if ( !arrived )
+        {
+            transform.setTransform( pose );
+        }
+        if ( !arrived || !IsSamePose( transform.world()._previousValues, pose ) ) // Drawing blends between the two
+        {
+            redraw();
+        }
+
+        const AnimationComponent* played = owner.get<AnimationComponent>();
+        AnimationComponent* animation = _node->get<AnimationComponent>();
+        if ( played != nullptr && animation != nullptr && played->animationIndex() != animation->animationIndex() )
+        {
+            auto ret = animation->playAnimation( played->animationIndex() );
+            DIVIDE_UNUSED( ret );
+            redraw();
+        }
+    }
+
     void MaterialPreview::destroyNode()
     {
         if ( _node != nullptr )
         {
             _sceneGraph->destroySceneGraphNode( _node );
         }
+        if ( _heldMesh._deleter )
+        {
+            _heldMesh._deleter();
+            _heldMesh = {};
+        }
+    }
+
+    const Pipeline* MaterialPreview::checkerPipeline()
+    {
+        if ( _checkerShader == INVALID_HANDLE<ShaderProgram> )
+        {
+            ShaderProgramDescriptor shader{};
+            shader._modules.emplace_back( ShaderModuleDescriptor{ ShaderType::VERTEX, "baseVertexShaders.glsl", "FullScreenQuad" } );
+            shader._modules.emplace_back( ShaderModuleDescriptor{ ShaderType::FRAGMENT, "previewChecker.glsl" } );
+            shader._globalDefines.emplace_back( "cellSize PushData0[0].x" );
+            _checkerShader = CreateResource( ResourceDescriptor<ShaderProgram>( "PreviewChecker", shader ) );
+
+            if ( ResourceCache::Inspect( _checkerShader )._state == ResourceState::RES_LOADED )
+            {
+                PipelineDescriptor pipeline{};
+                pipeline._stateBlock = _editor.context().gfx().get2DStateBlock();
+                pipeline._shaderProgramHandle = _checkerShader;
+                pipeline._primitiveTopology = PrimitiveTopology::TRIANGLES;
+                _checkerPipeline = _editor.context().gfx().newPipeline( pipeline );
+            }
+        }
+        return _checkerPipeline;
     }
 
     void MaterialPreview::release()
@@ -266,22 +509,16 @@ namespace Divide
             redraw();
         }
 
-        if ( _node == nullptr || _nodeShape != _shape )
-        {
-            destroyNode();
-            _nodeShape = _shape;
-            SceneGraphNodeDescriptor descriptor{};
-            descriptor._name = "MaterialPreview";
-            descriptor._nodeHandle = CreateShape( _shape );
-            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
-            _node = _sceneGraph->createDetachedNode( descriptor );
-            redraw();
-        }
+        updateNode();
     }
 
     bool MaterialPreview::needsRender() const noexcept
     {
-        return _node != nullptr && _rendersLeft > 0u && _framesHidden == 0u;
+        if ( _node == nullptr || _rendersLeft == 0u || _framesHidden > 0u )
+        {
+            return false;
+        }
+        return _node->get<TransformComponent>()->world()._historyInitialized; // A new node has no place before its first update
     }
 
     PreviewView MaterialPreview::nextView()
@@ -289,13 +526,19 @@ namespace Divide
         --_rendersLeft;
         _nextRendered = true;
         _shaderPending = false;
-        NodePreviewWindow::UpdateCamera( *_camera, VECTOR3_ZERO, Config::EditorPreview::MATERIAL_SHAPE_RADIUS, std::exchange( _frameShape, false ) );
+        NodePreviewWindow::UpdateCamera( *_camera, VECTOR3_ZERO, _radius, std::exchange( _frameShape, false ) );
+        const FColour3 colour = _background == Background::BLACK   ? FColour3{ 0.f, 0.f, 0.f }
+                                : _background == Background::WHITE ? FColour3{ 1.f, 1.f, 1.f }
+                                                                   : _editor.nodePreviewBGColour();
         return PreviewView
         {
             ._camera = _camera,
             ._detachedRoot = _node,
             ._nodeGUID = _node->getGUID(),
             ._target = _targets[1u - _shown]._targetID,
+            ._background = colour,
+            ._checker = _background == Background::CHECKER ? checkerPipeline() : nullptr,
+            ._checkerCell = _checkerCell,
             ._pendingShaderOut = &_shaderPending
         };
     }

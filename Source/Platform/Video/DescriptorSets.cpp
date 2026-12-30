@@ -5,6 +5,7 @@
 #include "Platform/Video/Buffers/ShaderBuffer/Headers/ShaderBuffer.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -170,14 +171,14 @@ namespace Divide
         PROFILE_SCOPE( "Publish immutable resource bindings", Profiler::Category::Graphics );
         if ( textures.size() > MAX_BINDINGS_PER_DESCRIPTOR_SET || bindings._bindingCount > MAX_BINDINGS_PER_DESCRIPTOR_SET )
         {
-            Console::errorfn( "Resource binding publication failed: too many retained textures." );
+            Console::errorfn( LOCALE_STR( "ERROR_GFX_RESOURCE_BINDING_PUBLICATION_FAILED_TOO_MANY" ) );
             return {};
         }
         for ( const Handle<Texture> texture : textures )
         {
             if ( ResourceCache::Inspect( texture )._state != ResourceState::RES_LOADED || Get( texture ) == nullptr )
             {
-                Console::errorfn( "Resource binding publication failed: stale texture handle." );
+                Console::errorfn( LOCALE_STR( "ERROR_GFX_RESOURCE_BINDING_PUBLICATION_FAILED_STALE_TEXTURE" ) );
                 return {};
             }
         }
@@ -192,7 +193,7 @@ namespace Divide
                       return Get( texture ) == binding._data._sampledImage._image._srcTexture;
                   } )) )
             {
-                Console::errorfn( "Resource binding publication failed: slot {} is not a retained sampled image.", binding._slot );
+                Console::errorfn( LOCALE_STR( "ERROR_GFX_RESOURCE_BINDING_PUBLICATION_FAILED_SLOT_NOT" ), binding._slot );
                 return {};
             }
         }

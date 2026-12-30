@@ -263,7 +263,7 @@ namespace Divide
                 BoundingBox worldBounds = localBounds;
                 if ( !ValidBounds( worldBounds ) ) [[unlikely]]
                 {
-                    Console::errorfn( "Invalid static geometry bounds for scene node {}", node->name().c_str() );
+                    Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_INVALID_STATIC_GEOMETRY_BOUNDS_SCENE_NODE" ), node->name().c_str() );
                     continue;
                 }
                 if ( !source.boundsInWorldSpace() )
@@ -271,14 +271,14 @@ namespace Divide
                     const TransformComponent* transform = node->get<TransformComponent>();
                     if ( transform == nullptr ) [[unlikely]]
                     {
-                        Console::errorfn( "Static scene node {} has no transform for its bounds", node->name().c_str() );
+                        Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_STATIC_SCENE_NODE_HAS_NO_TRANSFORM" ), node->name().c_str() );
                         continue;
                     }
                     worldBounds.transform( localBounds, transform->getWorldMatrix() );
                 }
                 if ( !ValidBounds( worldBounds ) ) [[unlikely]]
                 {
-                    Console::errorfn( "Invalid transformed static geometry bounds for scene node {}", node->name().c_str() );
+                    Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_INVALID_TRANSFORMED_STATIC_GEOMETRY_BOUNDS_SCEN" ), node->name().c_str() );
                     continue;
                 }
 
@@ -299,12 +299,12 @@ namespace Divide
         _computedStaticGeometryRevision = revision;
         if ( hasBounds )
         {
-            Console::d_printfn( "Scene {} static geometry height range: [{}, {}]",
+            Console::d_printfn( LOCALE_STR( "LOG_SCENEGRAPH_SCENE_STATIC_GEOMETRY_HEIGHT_RANGE" ),
                                 parentScene().resourceName().c_str(), bounds._min.y, bounds._max.y );
         }
         else
         {
-            Console::warnfn( "Scene {} has no loaded static geometry bounds; world AO will use the world origin",
+            Console::warnfn( LOCALE_STR( "WARN_SCENEGRAPH_SCENE_HAS_NO_LOADED_STATIC_GEOMETRY" ),
                              parentScene().resourceName().c_str() );
         }
     }
@@ -1161,14 +1161,14 @@ namespace Divide
         {
             if ( g_processingEventGraph == this )
             {
-                Console::errorfn( "Scene graph nodes cannot be destroyed from an event callback; queue removal instead." );
+                Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_SCENE_GRAPH_NODES_CANNOT_BE_DESTROYED" ) );
                 return;
             }
 
             LockGuard<RecursiveMutex> lifetimeLock( _nodeEventLifetimeLock );
             if ( _processingNodeEventsActive )
             {
-                Console::errorfn( "Scene graph nodes cannot be destroyed during event dispatch; queue removal instead." );
+                Console::errorfn( LOCALE_STR( "ERROR_SCENEGRAPH_SCENE_GRAPH_NODES_CANNOT_BE_DESTROYED_2" ) );
                 return;
             }
 
@@ -1455,7 +1455,7 @@ namespace Divide
         if ( missingCount > 0u || changedCount > 0u )
         {
             // Not always an edited scene: trees, submeshes and spawned nodes can join the graph after its state is restored
-            Console::printfn( "Restored the saved state of scene '{}'. Skipped {} of {} nodes: {} are not in the scene now and {} no longer fit their state.",
+            Console::printfn( LOCALE_STR( "LOG_SCENEGRAPH_RESTORED_SAVED_STATE_SCENE_SKIPPED_NODES" ),
                               parentScene().resourceName().c_str(), missingCount + changedCount, nodeCount, missingCount, changedCount );
         }
 

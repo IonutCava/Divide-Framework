@@ -8,15 +8,12 @@
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Threading/Headers/Task.h"
 #include "Utility/Headers/ImageTools.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
     namespace
     {
-        constexpr std::array IMAGE_FILTERS = { FileDialogFilter{ "Textures", Util::IMAGE_FILE_EXTENSIONS } };
-        constexpr const char* READ_PROBLEM = "The image couldn't be read, or copied to the project";
-        constexpr const char* LOAD_PROBLEM = "The texture couldn't be loaded";
-
         [[nodiscard]] bool HoldsColour( const TextureSlot slot ) noexcept
         {
             return slot == TextureSlot::UNIT0 || slot == TextureSlot::UNIT1 || slot == TextureSlot::SPECULAR || slot == TextureSlot::EMISSIVE;
@@ -99,14 +96,15 @@ namespace Divide
         ResourcePath startFolder = Paths::g_texturesLocation;
         const FileError error = getAbsolutePath( Paths::g_texturesLocation, startFolder );
         DIVIDE_UNUSED( error );
-        _dialog.open( parent, "Choose texture", startFolder, IMAGE_FILTERS );
+        const std::array imageFilters = { FileDialogFilter{ LOCALE_TEXT( "EDITOR_MAT_DIALOG_FILTER_TEXTURES" ), Util::IMAGE_FILE_EXTENSIONS } };
+        _dialog.open( parent, LOCALE_TEXT( "EDITOR_MAT_DIALOG_CHOOSE_TEXTURE" ), startFolder, imageFilters );
     }
 
     void MaterialImagePicker::load( const ResourcePath& file, const Image& target )
     {
         if ( !Util::IsImageFile( file ) )
         {
-            _problem = "Choose a PNG, JPEG, TGA, BMP or DDS image";
+            _problem = LOCALE_TEXT( "EDITOR_MAT_PICKER_INVALID_FORMAT" );
             return;
         }
 
@@ -153,7 +151,7 @@ namespace Divide
         image._texture = CreateResource( descriptor, image._wasInCache, _openLoads );
         if ( image._texture == INVALID_HANDLE<Texture> )
         {
-            _problem = LOAD_PROBLEM;
+            _problem = LOCALE_TEXT( "EDITOR_MAT_PICKER_LOAD_PROBLEM" );
             return;
         }
         _loading.push_back( image );
@@ -176,7 +174,7 @@ namespace Divide
             }
             else if ( isWanted )
             {
-                _problem = READ_PROBLEM;
+                _problem = LOCALE_TEXT( "EDITOR_MAT_PICKER_READ_PROBLEM" );
             }
             return true;
         } );
@@ -186,7 +184,7 @@ namespace Divide
     {
         if ( _dialog.takeFailure() )
         {
-            _problem = "The system's file dialog can't open. Drag a texture from the Content Explorer instead";
+            _problem = LOCALE_TEXT( "EDITOR_MAT_PICKER_DIALOG_FAILED" );
         }
         if ( const ResourcePath file = _dialog.takeSelection(); !file.empty() )
         {
@@ -211,7 +209,7 @@ namespace Divide
         Release( image );
         if ( image._nodeGUID != -1 )
         {
-            _problem = LOAD_PROBLEM;
+            _problem = LOCALE_TEXT( "EDITOR_MAT_PICKER_LOAD_PROBLEM" );
         }
         return std::nullopt;
     }
