@@ -142,6 +142,8 @@ vec2 grassViewLeanTurn(in vec3 rootW, in float cameraDistance) {
 // How far a flat card lifts off the ground along its normal, in metres. It grows with the camera distance, where the
 // terrain's tessellation coarsens and could otherwise rise through the card, up to a lift that never shows as floating.
 #define GRASS_FLAT_LIFT(CAMERA_DISTANCE) min(0.02f + 0.002f * (CAMERA_DISTANCE), 0.1f)
+// Half a texel of a picture 512 texels high. It keeps a flat card's picture off the sampler's transparent border.
+#define GRASS_FLAT_PICTURE_INSET (0.5f / 512.f)
 
 // Lays a flat layer's clump on the ground (decision 0054). Only the mesh's first card draws: as wide as it stands, as
 // long as it stands tall, centred on the root and still. The other cards collapse outside the clip volume. cardSide runs
@@ -159,6 +161,7 @@ void grassFlatCard(in VegetationData data, in float scale, in float cardSide) {
     const float halfLength = 0.5f * dvd_grassLayerHeight[_layer >> 2u][_layer & 3u];
     const vec3 offset = vec3(cardSide, 0.f, (2.f * VAR._texCoord.t - 1.f) * halfLength) * scale + vec3(0.f, GRASS_FLAT_LIFT(data.data.w), 0.f);
     VAR._vertexW = vec4(QuaternionRotate(data.orientationQuad, offset) + data.positionAndScale.xyz, 1.f);
+    VAR._texCoord.t = mix(GRASS_FLAT_PICTURE_INSET, 1.f - GRASS_FLAT_PICTURE_INSET, VAR._texCoord.t);
 
     setClipPlanes();
     VAR._vertexWV = dvd_ViewMatrix * VAR._vertexW;
