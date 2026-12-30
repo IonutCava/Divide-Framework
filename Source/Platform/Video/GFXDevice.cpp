@@ -26,6 +26,7 @@
 
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Headers/Renderer.h"
+#include "Rendering/RenderPass/Headers/PlanarReflectionFilter.h"
 #include "Rendering/Lighting/Headers/ClusteredLighting.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
 
