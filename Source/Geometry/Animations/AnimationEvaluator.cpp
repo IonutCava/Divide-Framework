@@ -166,12 +166,15 @@ AnimEvaluator::FrameIndex AnimEvaluator::frameIndexAt(const D64 elapsedTimeS, co
 // Evaluates the animation tracks for a given time stamp.
 void AnimEvaluator::evaluate(const D64 dt, Bone& skeleton)
 {
-    const D64 pTime = dt * ticksPerSecond();
+    evaluateTicks(dt * ticksPerSecond(), skeleton);
+}
 
+void AnimEvaluator::evaluateTicks(const D64 ticks, Bone& skeleton)
+{
     D64 time = 0.0f;
     if (duration() > 0.0)
     {
-        time = std::fmod(pTime, duration());
+        time = std::fmod(ticks, duration());
     }
 
     const aiQuaternion presentRotationDefault(1, 0, 0, 0);
