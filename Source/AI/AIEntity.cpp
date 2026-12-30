@@ -91,7 +91,7 @@ void AIEntity::unload() {
 }
 
 void AIEntity::sendMessage(AIEntity& receiver,
-                           const AIMsg msg,
+                           const AIMessageID msg,
                            const std::any& msg_content) {
     
     if (getGUID() != receiver.getGUID()) {
@@ -100,7 +100,7 @@ void AIEntity::sendMessage(AIEntity& receiver,
 }
 
 void AIEntity::receiveMessage(AIEntity& sender,
-                              const AIMsg msg,
+                              const AIMessageID msg,
                               const std::any& msg_content) {
     _inbox.push(AIMessage{ ._content = msg_content, ._senderGUID = sender.getGUID(), ._type = msg });
 }

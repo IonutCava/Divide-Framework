@@ -174,22 +174,27 @@ ShaderResult glShaderProgram::validatePreBind(const Configuration& config, const
             {
                 DIVIDE_ASSERT(_glHandle != GL_NULL_HANDLE);
 
-                for ( glShaderEntry& shader : _shaderStage)
+                _complete = true;
+                for ( const glShaderEntry& shader : _shaderStage )
                 {
-                    ret = shader._shader->uploadToGPU(config);
-                    if (ret != ShaderResult::OK) {
-                        _stagesBound = true;
-                        break;
+                    ret = shader._shader->uploadToGPU( config );
+                    if ( ret != ShaderResult::OK )
+                    {
+                        // A transient failure must retry attachment on the next bind.
+                        return ret;
                     }
-
-                    gl46core::glUseProgramStages(_glHandle, shader._shader->stageMask(), shader._shader->handle());
+                    const glShader::StageCoverage& coverage = shader._shader->_coverage;
+                    if ( !coverage.complete() )
+                    {
+                        // A reload must detach any previous executable for the missing stages.
+                        gl46core::glUseProgramStages( _glHandle, coverage._missing, 0u );
+                        _complete = false;
+                    }
+                    gl46core::glUseProgramStages( _glHandle, coverage._linked, shader._shader->handle() );
                 }
 
-                if (ret == ShaderResult::OK)
-                {
-                    _validationQueued = true;
-                    _stagesBound = true;
-                }
+                _validationQueued = true;
+                _stagesBound      = true;
             }
         }
     }
@@ -204,26 +209,30 @@ bool glShaderProgram::loadInternal(hashMap<U64, PerFileShaderData>& fileData, co
     if (ShaderProgram::loadInternal(fileData, overwrite))
     {
         _stagesBound = false;
+        _complete    = false;
 
         for (auto& [fileHash, loadDataPerFile] : fileData)
         {
             DIVIDE_ASSERT(!loadDataPerFile._modules.empty());
 
             bool found = false;
-            U32 targetGeneration = 0u;
             for ( glShaderEntry& stage : _shaderStage )
             {
                 if ( stage._fileHash == _ID ( loadDataPerFile._programName.c_str()) )
                 {
-                    targetGeneration = overwrite ? stage._generation + 1u : stage._generation;
-                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData );
+                    glShader* const previousShader = stage._shader;
+                    stage = glShader::LoadShader( _context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData );
+                    if ( stage._shader != previousShader )
+                    {
+                        previousShader->deregisterParent( this );
+                    }
                     found = true;
                     break;
                 }
             }
             if (!found )
             {
-                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), targetGeneration, loadDataPerFile._loadData) );
+                _shaderStage.push_back( glShader::LoadShader(_context, this, loadDataPerFile._programName.c_str(), overwrite, loadDataPerFile._loadData) );
             }
         }
 
