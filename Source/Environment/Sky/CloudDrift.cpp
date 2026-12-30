@@ -2,6 +2,7 @@
 
 #include "Headers/CloudDrift.h"
 #include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -19,7 +20,7 @@ namespace Divide
         const F32 max = clouds.attribute( "maxCoverage", drift._maxCoverage );
         if ( !std::isfinite( rate ) || !std::isfinite( min ) || !std::isfinite( max ) || rate < 0.f || min < 0.f || max > 1.f || min > max )
         {
-            Console::warnfn( "Invalid scene dayNight.clouds drift settings: using the defaults." );
+            Console::warnfn( LOCALE_STR( "WARN_SKY_INVALID_SCENE_DAYNIGHT_CLOUDS_DRIFT_SETTINGS" ) );
             return drift;
         }
 

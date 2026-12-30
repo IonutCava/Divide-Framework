@@ -454,6 +454,12 @@ namespace Editor
     constexpr F32 GIZMO_THICKNESS = 2.f; ///< 1 is ImGuizmo's own size
     constexpr F32 GIZMO_MIN_THICKNESS = 1.f;
     constexpr F32 GIZMO_MAX_THICKNESS = 4.f;
+    /// A new node goes to the surface in view if it is within this distance, in metres
+    constexpr F32 NEW_NODE_MAX_DISTANCE = 100.f;
+    /// Distance from the camera, in metres, without such a surface
+    constexpr F32 NEW_NODE_FREE_DISTANCE = 5.f;
+    /// Height above the surface, in metres, for lights and other nodes without a shape
+    constexpr F32 NEW_NODE_RAISED_HEIGHT = 2.f;
 } // namespace Editor
 
 namespace Camera
@@ -741,6 +747,8 @@ constexpr U8 MAX_CULL_DISTANCES = 1u;
 /// SSR and Environment mapping do not count towards this limit. Should probably be removed in the future.
 constexpr U8 MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
 constexpr U8 MAX_REFLECTIVE_CUBE_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 3u : 5u;
+
+constexpr U16 PLANAR_MIRROR_BLUR_KERNEL_SIZE = 1u; ///< Texels. Softens the reflection's aliased edges
 
 /// Similar to MAX_REFLECTIVE_*_NODES_IN_VIEW but for custom refraction passes (e.g. Water, special glass, etc). Also a candidate for removal
 constexpr U8 MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW = Build::IS_DEBUG_BUILD ? 2u : 4u;

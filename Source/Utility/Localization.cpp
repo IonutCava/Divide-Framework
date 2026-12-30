@@ -1,7 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "Headers/Localization.h"
 
-
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
 
@@ -12,133 +11,715 @@ namespace Divide::Locale
 
 namespace detail
 {
-    /// Default language can be set at compile time
-    static Str<64> g_localeFile = {};
+    static const ResourcePath g_emptyPath{};
 
-    static bool g_init = false;
+    static std::atomic_bool g_init{ false };
     static bool g_fileWatcher = false;
 
+    static SharedMutex g_stateMutex{};
     static LanguageData_uptr g_data = nullptr;
+
+    static Mutex g_loggedIssuesMutex{};
+    static std::unordered_set<U64> g_loggedIssues{};
 
     /// External modification monitoring system
     static std::unique_ptr<FW::FileWatcher> g_LanguageFileWatcher = nullptr;
+    static std::optional<FW::WatchID> g_projectWatchID = std::nullopt;
 
-    /// Callback for external file changes. 
-    static UpdateListener g_fileWatcherListener([]([[maybe_unused]] const std::string_view dir, const std::string_view languageFile, const FileUpdateEvent evt)
+    struct FormatTokens
     {
-        if (evt == FileUpdateEvent::DELETED)
+        vector<string> _fmt{};
+        vector<string> _printf{};
+        bool _hasMalformedPercent{ false };
+    };
+
+    [[nodiscard]] bool RecordIssueOnce( const U64 issueHash )
+    {
+        LockGuard<Mutex> lock( g_loggedIssuesMutex );
+        return g_loggedIssues.insert( issueHash ).second;
+    }
+
+    void ClearLoggedIssues()
+    {
+        LockGuard<Mutex> lock( g_loggedIssuesMutex );
+        g_loggedIssues.clear();
+    }
+
+    [[nodiscard]] std::string_view TrimAsciiWhitespace( std::string_view view ) noexcept
+    {
+        while ( !view.empty() && ( view.front() == ' ' || view.front() == '\t' || view.front() == '\r' ) )
+        {
+            view.remove_prefix( 1u );
+        }
+        while ( !view.empty() && ( view.back() == ' ' || view.back() == '\t' || view.back() == '\r' ) )
+        {
+            view.remove_suffix( 1u );
+        }
+        return view;
+    }
+
+    /// Doubles '{' and '}' so section prefixes format literally through fmt.
+    [[nodiscard]] string EscapeBraces( const std::string_view input )
+    {
+        string escaped;
+        escaped.reserve( input.size() );
+        for ( const char ch : input )
+        {
+            escaped.push_back( ch );
+            if ( ch == '{' || ch == '}' )
+            {
+                escaped.push_back( ch );
+            }
+        }
+        return escaped;
+    }
+
+    /// Rejects corrupt or half-written INI files (NUL bytes, unterminated <<<TAG blocks,
+    /// unclosed [Section] headers, or truncated lines missing '=').
+    [[nodiscard]] bool ValidateRawIniStructure( const std::string_view rawData ) noexcept
+    {
+        if ( rawData.find( '\0' ) != std::string_view::npos )
+        {
+            return false;
+        }
+
+        // Skip optional UTF-8 BOM
+        size_t pos = 0u;
+        if ( rawData.size() >= 3u &&
+             static_cast<unsigned char>( rawData[0] ) == 0xEFu &&
+             static_cast<unsigned char>( rawData[1] ) == 0xBBu &&
+             static_cast<unsigned char>( rawData[2] ) == 0xBFu )
+        {
+            pos = 3u;
+        }
+
+        bool inMultiline = false;
+        std::string_view multilineTag{};
+
+        while ( pos < rawData.size() )
+        {
+            size_t lineEnd = rawData.find( '\n', pos );
+            if ( lineEnd == std::string_view::npos )
+            {
+                lineEnd = rawData.size();
+            }
+
+            std::string_view rawLine = rawData.substr( pos, lineEnd - pos );
+            if ( !rawLine.empty() && rawLine.back() == '\r' )
+            {
+                rawLine.remove_suffix( 1u );
+            }
+            pos = lineEnd < rawData.size() ? lineEnd + 1u : rawData.size();
+
+            if ( inMultiline )
+            {
+                if ( rawLine == multilineTag )
+                {
+                    inMultiline = false;
+                    multilineTag = {};
+                }
+                continue;
+            }
+
+            const std::string_view trimmed = TrimAsciiWhitespace( rawLine );
+            if ( trimmed.empty() || trimmed.front() == ';' || trimmed.front() == '#' )
+            {
+                continue;
+            }
+
+            if ( trimmed.front() == '[' )
+            {
+                if ( trimmed.size() <= 2u || trimmed.back() != ']' )
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            const size_t eqPos = trimmed.find( '=' );
+            if ( eqPos == std::string_view::npos || eqPos == 0u )
+            {
+                return false;
+            }
+
+            const std::string_view value = TrimAsciiWhitespace( trimmed.substr( eqPos + 1u ) );
+            if ( value.starts_with( "<<<" ) )
+            {
+                const std::string_view tag = TrimAsciiWhitespace( value.substr( 3u ) );
+                if ( tag.empty() )
+                {
+                    return false;
+                }
+                inMultiline = true;
+                multilineTag = tag;
+            }
+        }
+
+        return !inMultiline;
+    }
+
+    /// Collects exact {...} and %...conversion tokens in order. Escaped {{ }}, %% are ignored.
+    /// Returns false on unmatched braces or %n.
+    [[nodiscard]] bool ExtractFormatTokens( const std::string_view text, FormatTokens& out )
+    {
+        out = {};
+
+        for ( size_t i = 0u; i < text.size(); )
+        {
+            if ( text[i] == '{' )
+            {
+                if ( i + 1u < text.size() && text[i + 1u] == '{' )
+                {
+                    i += 2u;
+                    continue;
+                }
+                size_t closePos = std::string_view::npos;
+                for ( size_t j = i + 1u; j < text.size(); ++j )
+                {
+                    if ( text[j] == '{' )
+                    {
+                        return false;
+                    }
+                    if ( text[j] == '}' )
+                    {
+                        closePos = j;
+                        break;
+                    }
+                }
+                if ( closePos == std::string_view::npos )
+                {
+                    return false;
+                }
+                out._fmt.emplace_back( text.substr( i, closePos - i + 1u ) );
+                i = closePos + 1u;
+            }
+            else if ( text[i] == '}' )
+            {
+                if ( i + 1u < text.size() && text[i + 1u] == '}' )
+                {
+                    i += 2u;
+                    continue;
+                }
+                return false;
+            }
+            else
+            {
+                ++i;
+            }
+        }
+
+        for ( size_t i = 0u; i < text.size(); )
+        {
+            if ( text[i] != '%' )
+            {
+                ++i;
+                continue;
+            }
+            if ( i + 1u < text.size() && text[i + 1u] == '%' )
+            {
+                i += 2u;
+                continue;
+            }
+
+            size_t p = i + 1u;
+            while ( p < text.size() && ( text[p] == '-' || text[p] == '+' || text[p] == ' ' || text[p] == '#' || text[p] == '0' ) )
+            {
+                ++p;
+            }
+            if ( p < text.size() && text[p] == '*' )
+            {
+                ++p;
+            }
+            else
+            {
+                while ( p < text.size() && text[p] >= '0' && text[p] <= '9' )
+                {
+                    ++p;
+                }
+            }
+            if ( p < text.size() && text[p] == '.' )
+            {
+                ++p;
+                if ( p < text.size() && text[p] == '*' )
+                {
+                    ++p;
+                }
+                else
+                {
+                    while ( p < text.size() && text[p] >= '0' && text[p] <= '9' )
+                    {
+                        ++p;
+                    }
+                }
+            }
+            if ( p < text.size() )
+            {
+                if ( text[p] == 'h' || text[p] == 'l' )
+                {
+                    const char mod = text[p++];
+                    if ( p < text.size() && text[p] == mod )
+                    {
+                        ++p;
+                    }
+                }
+                else if ( text[p] == 'j' || text[p] == 'z' || text[p] == 't' || text[p] == 'L' )
+                {
+                    ++p;
+                }
+            }
+
+            if ( p >= text.size() )
+            {
+                out._hasMalformedPercent = true;
+                ++i;
+                continue;
+            }
+
+            const char spec = text[p];
+            if ( spec == 'n' )
+            {
+                return false;
+            }
+
+            const bool isConversion =
+                spec == 'd' || spec == 'i' || spec == 'u' || spec == 'o' || spec == 'x' || spec == 'X' ||
+                spec == 'f' || spec == 'F' || spec == 'e' || spec == 'E' || spec == 'g' || spec == 'G' ||
+                spec == 'a' || spec == 'A' || spec == 'c' || spec == 's' || spec == 'p';
+            if ( !isConversion )
+            {
+                out._hasMalformedPercent = true;
+                ++i;
+                continue;
+            }
+
+            out._printf.emplace_back( text.substr( i, p - i + 1u ) );
+            i = p + 1u;
+        }
+
+        return true;
+    }
+
+    /// Accepts an override only when its {...} tokens match exactly, and—when the lower layer has % tokens—
+    /// its %...conversion tokens also match exactly with no malformed %. Plain text (no % tokens in lower layer)
+    /// allows literal % such as "50% fewer".
+    [[nodiscard]] bool TokensMatch( const FormatTokens& expected, const FormatTokens& candidate ) noexcept
+    {
+        if ( expected._fmt != candidate._fmt )
+        {
+            return false;
+        }
+        if ( !expected._printf.empty() )
+        {
+            if ( candidate._hasMalformedPercent || expected._printf != candidate._printf )
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool LoadIniIntoTable( const ResourcePath& file,
+                                         hashMap<U64, LanguageEntry>& tableInOut,
+                                         hashMap<U64, FormatTokens>& tokensInOut,
+                                         const bool isOverrideLayer )
+    {
+        std::string rawData;
+        if ( readFile( file, FileType::BINARY, rawData ) != FileError::NONE )
+        {
+            return false;
+        }
+
+        const string filePathStr = file.string();
+        if ( !ValidateRawIniStructure( rawData ) )
+        {
+            const U64 issueHash = _ID( Util::StringFormat( "ini_invalid:{}", filePathStr ) );
+            if ( RecordIssueOnce( issueHash ) )
+            {
+                Console::warnfn( "[ Locale ] Ignoring incomplete or malformed localisation file [ {} ].", filePathStr );
+            }
+            return false;
+        }
+
+        // Use SimpleIni library for cross-platform INI parsing
+        CSimpleIni languageFile( true, false, true );
+        if ( languageFile.LoadData( rawData.data(), rawData.size() ) != SI_OK )
+        {
+            const U64 issueHash = _ID( Util::StringFormat( "ini_parse:{}", filePathStr ) );
+            if ( RecordIssueOnce( issueHash ) )
+            {
+                Console::warnfn( "[ Locale ] Failed to parse localisation file [ {} ].", filePathStr );
+            }
+            return false;
+        }
+
+        CSimpleIni::TNamesDepend sections{};
+        languageFile.GetAllSections( sections );
+
+        for ( const auto& section : sections )
+        {
+            const CSimpleIni::TKeyVal* keyValue = languageFile.GetSection( section.pItem );
+            if ( keyValue == nullptr )
+            {
+                continue;
+            }
+
+            const string escapedSection = EscapeBraces( section.pItem );
+
+            for ( auto keyValuePairIt = keyValue->begin(); keyValuePairIt != keyValue->end(); ++keyValuePairIt )
+            {
+                const std::string_view keyName{ keyValuePairIt->first.pItem };
+                if ( keyName.empty() || keyName.size() > MAX_KEY_LENGTH )
+                {
+                    const std::string_view prefix = keyName.substr( 0u, std::min<size_t>( keyName.size(), 64u ) );
+                    const U64 issueHash = _ID( Util::StringFormat( "key_len:{}:{}:{}", filePathStr, prefix, keyName.size() ) );
+                    if ( RecordIssueOnce( issueHash ) )
+                    {
+                        Console::warnfn( "[ Locale ] Ignoring oversized localisation key ({} chars) in [ {} ].", keyName.size(), filePathStr );
+                    }
+                    continue;
+                }
+
+                const std::string_view value{ keyValuePairIt->second };
+                const U64 keyHash = _ID( keyValuePairIt->first.pItem );
+
+                FormatTokens candidateTokens{};
+                if ( !ExtractFormatTokens( value, candidateTokens ) )
+                {
+                    const U64 issueHash = _ID( Util::StringFormat( "fmt_syntax:{}:{}", filePathStr, keyName ) );
+                    if ( RecordIssueOnce( issueHash ) )
+                    {
+                        Console::warnfn( "[ Locale ] Ignoring key [ {} ] in [ {} ]: invalid format placeholder syntax.", keyName, filePathStr );
+                    }
+                    continue;
+                }
+
+                const auto existingIt = tokensInOut.find( keyHash );
+                if ( isOverrideLayer && existingIt != std::cend( tokensInOut ) )
+                {
+                    if ( !TokensMatch( existingIt->second, candidateTokens ) )
+                    {
+                        const U64 issueHash = _ID( Util::StringFormat( "fmt_mismatch:{}:{}", filePathStr, keyName ) );
+                        if ( RecordIssueOnce( issueHash ) )
+                        {
+                            Console::warnfn( "[ Locale ] Ignoring key [ {} ] in [ {} ]: format placeholders do not match base entry.", keyName, filePathStr );
+                        }
+                        continue;
+                    }
+                }
+                else
+                {
+                    tokensInOut[keyHash] = MOV( candidateTokens );
+                }
+
+                tableInOut[keyHash] = LanguageEntry
+                {
+                    ._value = keyValuePairIt->second,
+                    ._sectionAndValue = Util::StringFormat( "[ {} ] {}", escapedSection, keyValuePairIt->second )
+                };
+            }
+        }
+
+        return true;
+    }
+
+    /// Callback for external file changes.
+    static UpdateListener g_fileWatcherListener( []( [[maybe_unused]] const std::string_view dir, const std::string_view languageFile, const FileUpdateEvent evt )
+    {
+        if ( !g_init.load( std::memory_order_acquire ) )
         {
             return;
         }
 
-        // If we modify our currently active language, re-init the Locale system
-        if ((g_localeFile + g_languageFileExtension).c_str() == languageFile)
+        const Str<64> activeLanguage = CurrentLanguage();
+        if ( activeLanguage.empty() )
         {
-            ChangeLanguage(g_localeFile.c_str());
+            return;
         }
-    });
+
+        const bool isActiveLanguageFile = ( activeLanguage + g_languageFileExtension ).c_str() == languageFile;
+        const bool isDefaultLanguageFile = ( Str<64>{ DEFAULT_LANG } + g_languageFileExtension ).c_str() == languageFile;
+        if ( !isActiveLanguageFile && !isDefaultLanguageFile )
+        {
+            return;
+        }
+
+        if ( evt == FileUpdateEvent::DELETED && ProjectOverridePath().empty() )
+        {
+            return;
+        }
+
+        DIVIDE_UNUSED( ChangeLanguage( activeLanguage.c_str() ) );
+    } );
+
+    void UpdateProjectWatch( const ResourcePath& projectLocalisationPath )
+    {
+        if ( !g_fileWatcher || g_LanguageFileWatcher == nullptr )
+        {
+            return;
+        }
+
+        if ( g_projectWatchID.has_value() )
+        {
+            g_LanguageFileWatcher->removeWatch( *g_projectWatchID );
+            g_projectWatchID.reset();
+        }
+
+        if ( !projectLocalisationPath.empty() && pathExists( projectLocalisationPath ) )
+        {
+            try
+            {
+                g_projectWatchID = g_LanguageFileWatcher->addWatch( FW::String( projectLocalisationPath.string() ), &g_fileWatcherListener );
+            }
+            catch ( const std::exception& )
+            {
+                g_projectWatchID.reset();
+            }
+        }
+    }
 
     constexpr U32 g_fileWatcherUpdateFrameInterval = 120u;
 
 } //detail
 
-void LanguageData::setChangeLanguageCallback(const DELEGATE<void, std::string_view /*new language*/>& cbk)
+void LanguageData::setChangeLanguageCallback( const DELEGATE<void, std::string_view /*new language*/>& cbk )
 {
+    LockGuard<SharedMutex> w_lock( _languageTableMutex );
     _languageChangeCallback = cbk;
 }
 
-ErrorCode LanguageData::changeLanguage(const std::string_view newLanguage)
+ResourcePath LanguageData::projectOverridePath() const
 {
-    // Use SimpleIni library for cross-platform INI parsing
-    CSimpleIni languageFile(true, false, true);
+    SharedLock<SharedMutex> r_lock( _languageTableMutex );
+    return _projectOverridePath;
+}
 
-    detail::g_localeFile = newLanguage.data();
-    DIVIDE_ASSERT(!detail::g_localeFile.empty());
+Str<64> LanguageData::currentLanguage() const
+{
+    SharedLock<SharedMutex> r_lock( _languageTableMutex );
+    return _currentLanguage;
+}
 
-    const ResourcePath file = Paths::g_localisationPath / ( detail::g_localeFile + g_languageFileExtension );
+void LanguageData::clearProjectOverridePathWithoutReload()
+{
+    LockGuard<SharedMutex> w_lock( _languageTableMutex );
+    _projectOverridePath = detail::g_emptyPath;
+}
 
-    if (languageFile.LoadFile(file.string().c_str() ) != SI_OK)
+ErrorCode LanguageData::setProjectOverridePath( const ResourcePath& projectLocalisationPath )
+{
+    Str<64> activeLanguage{};
+    {
+        LockGuard<SharedMutex> w_lock( _languageTableMutex );
+        if ( _currentLanguage.empty() )
+        {
+            _projectOverridePath = projectLocalisationPath;
+            return ErrorCode::NO_ERR;
+        }
+        activeLanguage = _currentLanguage;
+    }
+
+    return loadLanguage( activeLanguage.c_str(), projectLocalisationPath, true );
+}
+
+ErrorCode LanguageData::changeLanguage( const std::string_view newLanguage )
+{
+    const ResourcePath overridePath = projectOverridePath();
+    return loadLanguage( newLanguage, overridePath, false );
+}
+
+ErrorCode LanguageData::loadLanguage( const std::string_view newLanguage, const ResourcePath& overridePath, const bool commitOverridePath )
+{
+    const Str<64> requestedLanguage{ newLanguage.data(), newLanguage.size() };
+    if ( requestedLanguage.empty() )
     {
         return ErrorCode::NO_LANGUAGE_INI;
     }
 
+    const ResourcePath baseFile = Paths::g_localisationPath / ( requestedLanguage + g_languageFileExtension );
+    if ( !fileExists( baseFile ) )
     {
-        LockGuard<SharedMutex> w_lock(_languageTableMutex);
-        _languageTable.clear();
+        return ErrorCode::NO_LANGUAGE_INI;
+    }
 
-        CSimpleIni::TNamesDepend sections{};
-        languageFile.GetAllSections(sections);
+    hashMap<U64, LanguageEntry> newTable{};
+    hashMap<U64, detail::FormatTokens> tokens{};
 
-        for (const auto& section: sections)
+    // Layer default language beneath non-default languages so untranslated keys fall back cleanly
+    // and override entries are checked against the engine's enGB placeholder tokens.
+    const bool isDefaultLanguage = requestedLanguage == DEFAULT_LANG;
+    bool hasDefaultBase = false;
+    if ( !isDefaultLanguage )
+    {
+        const ResourcePath defaultBaseFile = Paths::g_localisationPath / ( Str<64>{ DEFAULT_LANG } + g_languageFileExtension );
+        if ( fileExists( defaultBaseFile ) )
         {
-            const CSimpleIni::TKeyVal* keyValue = languageFile.GetSection(section.pItem);
-    
-            CSimpleIni::TKeyVal::const_iterator keyValuePairIt = keyValue->begin();
-            for (; keyValuePairIt != keyValue->end(); ++keyValuePairIt)
-            {
-                emplace(_languageTable,
-                        _ID(keyValuePairIt->first.pItem),
-                        LanguageEntry
-                        {
-                            ._value = keyValuePairIt->second, 
-                            ._sectionAndValue = Util::StringFormat( "[ {} ] {}", section.pItem, keyValuePairIt->second )
-                        }
-                     );
-            }
+            hasDefaultBase = detail::LoadIniIntoTable( defaultBaseFile, newTable, tokens, false );
         }
     }
-    if (_languageChangeCallback)
+
+    if ( !detail::LoadIniIntoTable( baseFile, newTable, tokens, !isDefaultLanguage && hasDefaultBase ) )
     {
-        _languageChangeCallback(newLanguage);
+        return ErrorCode::NO_LANGUAGE_INI;
+    }
+
+    // Layer optional per-project localisation overrides on top of engine strings.
+    if ( !overridePath.empty() )
+    {
+        if ( !isDefaultLanguage )
+        {
+            const ResourcePath defaultProjectFile = overridePath / ( Str<64>{ DEFAULT_LANG } + g_languageFileExtension );
+            if ( fileExists( defaultProjectFile ) )
+            {
+                DIVIDE_UNUSED( detail::LoadIniIntoTable( defaultProjectFile, newTable, tokens, true ) );
+            }
+        }
+
+        const ResourcePath projectFile = overridePath / ( requestedLanguage + g_languageFileExtension );
+        if ( fileExists( projectFile ) )
+        {
+            DIVIDE_UNUSED( detail::LoadIniIntoTable( projectFile, newTable, tokens, true ) );
+        }
+    }
+
+    LangCallback callbackCopy{};
+    {
+        LockGuard<SharedMutex> w_lock( _languageTableMutex );
+        if ( !_languageTable.empty() )
+        {
+            // Keep retired tables alive until Locale::Clear() so raw const char* pointers
+            // already returned by Locale::Get remain valid across reloads and project switches.
+            _retiredTables.emplace_back( MOV( _languageTable ) );
+        }
+        _languageTable = MOV( newTable );
+        _currentLanguage = requestedLanguage;
+        if ( commitOverridePath )
+        {
+            _projectOverridePath = overridePath;
+        }
+        callbackCopy = _languageChangeCallback;
+    }
+
+    if ( callbackCopy )
+    {
+        callbackCopy( requestedLanguage.c_str() );
     }
 
     return ErrorCode::NO_ERR;
 }
 
-const char* LanguageData::get(const U64 key, const bool appendSection, const char* defaultValue )
+const char* LanguageData::get( const U64 key, const std::string_view keyName, const bool appendSection, const char* defaultValue ) const
 {
-    // When we ask for a string for the given key, we check our language cache first
-    SharedLock<SharedMutex> r_lock(_languageTableMutex);
-    const auto& entry = _languageTable.find(key);
-    if (entry != std::cend(_languageTable))
+    SharedLock<SharedMutex> r_lock( _languageTableMutex );
+    const auto entry = _languageTable.find( key );
+    if ( entry != std::cend( _languageTable ) )
     {
-        // Usually, the entire language table is loaded.
         return appendSection ? entry->second._sectionAndValue.c_str() : entry->second._value.c_str();
     }
 
-    DIVIDE_ASSERT(false, "Locale error: INVALID STRING KEY!");
+    if ( defaultValue != nullptr )
+    {
+        return defaultValue;
+    }
 
-    return defaultValue == nullptr ? "MISSING_ENTRY_NO_DEFAULT" : defaultValue;
+    bool shouldLog = false;
+    {
+        LockGuard<Mutex> logLock( _loggedMissingKeysMutex );
+        shouldLog = _loggedMissingKeys.insert( key ).second;
+    }
+    if ( shouldLog )
+    {
+        if ( !keyName.empty() )
+        {
+            Console::warnfn( "[ Locale ] Missing localisation key [ {} ].", keyName );
+        }
+        else
+        {
+            Console::warnfn( "[ Locale ] Missing localisation key hash [ {} ].", key );
+        }
+    }
+
+    return MISSING_KEY_PLACEHOLDER;
 }
 
-ErrorCode Init(const char* newLanguage)
+bool LanguageData::tryGet( const U64 key, string& valueOut, const bool appendSection ) const
 {
-    if constexpr (!Config::Build::IS_SHIPPING_BUILD && Config::ENABLE_LOCALE_FILE_WATCHER)
+    SharedLock<SharedMutex> r_lock( _languageTableMutex );
+    const auto entry = _languageTable.find( key );
+    if ( entry == std::cend( _languageTable ) )
     {
-        detail::g_fileWatcherListener.addIgnoredEndCharacter('~');
-        detail::g_fileWatcherListener.addIgnoredExtension("tmp");
+        return false;
+    }
 
-        detail::g_LanguageFileWatcher.reset(new FW::FileWatcher());
-        detail::g_LanguageFileWatcher->addWatch(FW::String(Paths::g_localisationPath.string()), &detail::g_fileWatcherListener);
-        detail::g_fileWatcher = true;
+    valueOut = appendSection ? entry->second._sectionAndValue : entry->second._value;
+    return true;
+}
+
+ErrorCode Init( const char* newLanguage )
+{
+    Clear();
+
+    if constexpr ( !Config::Build::IS_SHIPPING_BUILD && Config::ENABLE_LOCALE_FILE_WATCHER )
+    {
+        static bool s_ignoredConfigured = false;
+        if ( !s_ignoredConfigured )
+        {
+            detail::g_fileWatcherListener.addIgnoredEndCharacter( '~' );
+            detail::g_fileWatcherListener.addIgnoredExtension( "tmp" );
+            s_ignoredConfigured = true;
+        }
+
+        if ( pathExists( Paths::g_localisationPath ) )
+        {
+            try
+            {
+                detail::g_LanguageFileWatcher = std::make_unique<FW::FileWatcher>();
+                detail::g_LanguageFileWatcher->addWatch( FW::String( Paths::g_localisationPath.string() ), &detail::g_fileWatcherListener );
+                detail::g_fileWatcher = true;
+            }
+            catch ( const std::exception& )
+            {
+                detail::g_LanguageFileWatcher.reset();
+                detail::g_fileWatcher = false;
+            }
+        }
     }
     else
     {
         detail::g_fileWatcher = false;
     }
 
+    LanguageData_uptr data = std::make_unique<LanguageData>();
+    const ErrorCode err = data->changeLanguage( newLanguage );
+    if ( err != ErrorCode::NO_ERR )
+    {
+        Clear();
+        return err;
+    }
 
-    detail::g_data = std::make_unique<LanguageData>();
-    detail::g_init = true;
+    {
+        LockGuard<SharedMutex> stateLock( detail::g_stateMutex );
+        detail::g_projectWatchID.reset();
+        detail::g_data = MOV( data );
+        detail::g_init.store( true, std::memory_order_release );
+    }
+    return ErrorCode::NO_ERR;
+}
 
-    return ChangeLanguage(newLanguage);
+bool IsInitialized() noexcept
+{
+    return detail::g_init.load( std::memory_order_acquire );
 }
 
 void Clear() noexcept
 {
-    detail::g_data.reset();
-    detail::g_init = false;
+    {
+        LockGuard<SharedMutex> stateLock( detail::g_stateMutex );
+        detail::g_init.store( false, std::memory_order_release );
+        detail::g_projectWatchID.reset();
+        detail::g_data.reset();
+    }
 
+    detail::ClearLoggedIssues();
     detail::g_LanguageFileWatcher.reset();
     detail::g_fileWatcher = false;
 }
@@ -146,37 +727,136 @@ void Clear() noexcept
 void Idle()
 {
     static U32 updateCounter = detail::g_fileWatcherUpdateFrameInterval;
-    if (detail::g_fileWatcher && --updateCounter == 0u)
+    if ( detail::g_fileWatcher && --updateCounter == 0u )
     {
         detail::g_LanguageFileWatcher->update();
         updateCounter = detail::g_fileWatcherUpdateFrameInterval;
     }
 }
 
-ErrorCode ChangeLanguage(const char* newLanguage)
+ErrorCode ChangeLanguage( const char* newLanguage )
 {
-    DIVIDE_ASSERT(detail::g_data != nullptr);
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    if ( detail::g_data == nullptr || newLanguage == nullptr )
+    {
+        return ErrorCode::NO_LANGUAGE_INI;
+    }
 
-    return detail::g_data->changeLanguage(newLanguage);
+    return detail::g_data->changeLanguage( newLanguage );
 }
 
-const char* Get(const U64 key, bool appendSection, const char* defaultValue )
+ErrorCode SetProjectOverridePath( const ResourcePath& projectLocalisationPath )
 {
-    DIVIDE_ASSERT( detail::g_data != nullptr );
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    if ( detail::g_data == nullptr )
+    {
+        return ErrorCode::NO_LANGUAGE_INI;
+    }
 
-    return detail::g_data->get(key, appendSection, defaultValue);
+    const ErrorCode err = detail::g_data->setProjectOverridePath( projectLocalisationPath );
+    if ( err == ErrorCode::NO_ERR )
+    {
+        detail::UpdateProjectWatch( projectLocalisationPath );
+    }
+    return err;
 }
 
-void SetChangeLanguageCallback(const DELEGATE<void, std::string_view /*new language*/>& cbk)
+void ClearProjectOverridePath( const bool reload )
 {
-    DIVIDE_ASSERT(detail::g_data != nullptr);
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    if ( detail::g_data == nullptr )
+    {
+        return;
+    }
 
-    detail::g_data->setChangeLanguageCallback(cbk);
+    if ( !reload )
+    {
+        detail::g_data->clearProjectOverridePathWithoutReload();
+        detail::UpdateProjectWatch( detail::g_emptyPath );
+        return;
+    }
+
+    if ( detail::g_data->setProjectOverridePath( detail::g_emptyPath ) == ErrorCode::NO_ERR )
+    {
+        detail::UpdateProjectWatch( detail::g_emptyPath );
+    }
 }
 
-const Str<64>& CurrentLanguage() noexcept
+ResourcePath ProjectOverridePath()
 {
-    return detail::g_localeFile;
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    return detail::g_data != nullptr ? detail::g_data->projectOverridePath() : detail::g_emptyPath;
+}
+
+const char* Get( const U64 key, const bool appendSection, const char* defaultValue )
+{
+    return GetNamed( key, {}, appendSection, defaultValue );
+}
+
+const char* GetNamed( const U64 key, const std::string_view keyName, const bool appendSection, const char* defaultValue )
+{
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    if ( detail::g_data == nullptr )
+    {
+        if ( defaultValue != nullptr )
+        {
+            return defaultValue;
+        }
+
+        const U64 issueHash = key ^ 0x9E3779B97F4A7C15ull;
+        if ( detail::RecordIssueOnce( issueHash ) )
+        {
+            if ( !keyName.empty() )
+            {
+                Console::warnfn( "[ Locale ] Requested localisation key [ {} ] while Locale is not initialized.", keyName );
+            }
+            else
+            {
+                Console::warnfn( "[ Locale ] Requested localisation key hash [ {} ] while Locale is not initialized.", key );
+            }
+        }
+        return MISSING_KEY_PLACEHOLDER;
+    }
+
+    return detail::g_data->get( key, keyName, appendSection, defaultValue );
+}
+
+bool TryGet( const U64 key, string& valueOut, const bool appendSection )
+{
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    if ( detail::g_data == nullptr )
+    {
+        return false;
+    }
+
+    return detail::g_data->tryGet( key, valueOut, appendSection );
+}
+
+bool TryGet( const std::string_view key, string& valueOut, const bool appendSection )
+{
+    if ( key.empty() || key.size() > MAX_KEY_LENGTH )
+    {
+        return false;
+    }
+
+    return TryGet( _ID( key ), valueOut, appendSection );
+}
+
+void SetChangeLanguageCallback( const DELEGATE<void, std::string_view /*new language*/>& cbk )
+{
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    if ( detail::g_data == nullptr )
+    {
+        return;
+    }
+
+    detail::g_data->setChangeLanguageCallback( cbk );
+}
+
+Str<64> CurrentLanguage()
+{
+    SharedLock<SharedMutex> stateLock( detail::g_stateMutex );
+    return detail::g_data != nullptr ? detail::g_data->currentLanguage() : Str<64>{};
 }
 
 }  // namespace Divide::Locale
