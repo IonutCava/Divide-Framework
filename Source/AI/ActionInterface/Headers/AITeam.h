@@ -52,30 +52,13 @@ namespace Attorney {
     class AITeamTestAccess;
 }
 
-class Order {
-   public:
-    virtual ~Order() = default;
-    Order(const U32 id) : _id(id), _locked(false) {}
-    [[nodiscard]] U32 getID() const { return _id; }
-    [[nodiscard]] bool locked() const { return _locked; }
-    virtual void lock() { _locked = true; }
-    virtual void unlock() { _locked = false; }
-
-   protected:
-    U32 _id;
-    bool _locked;
-};
-
 class AITeam final : public GUIDWrapper {
     friend class Attorney::AITeamTestAccess;
 
    public:
     using CrowdPtr = std::unique_ptr<Navigation::DivideDtCrowd>;
     using AITeamCrowd = hashMap<AIEntity::PresetAgentRadius, CrowdPtr>;
-    using MemberVariable = hashMap<AIEntity*, F32>;
     using TeamMap = hashMap<I64, AIEntity*>;
-    using OrderPtr = std::shared_ptr<Order>;
-    using OrderList = vector<OrderPtr>;
 
    public:
     AITeam(U32 id, AIManager& parentManager);
@@ -92,43 +75,8 @@ class AITeam final : public GUIDWrapper {
 
     bool addTeamMember(AIEntity* entity);
     bool removeTeamMember(AIEntity* entity);
-    bool addEnemyTeam(U32 enemyTeamID);
-    bool removeEnemyTeam(U32 enemyTeamID);
-
-    inline U32  getEnemyTeamID(const U32 index) const
-    {
-        if (_enemyTeams.size() <= index)
-        {
-            return U32_MAX;
-        }
-
-        return _enemyTeams[index];
-    }
 
     const TeamMap& getTeamMembers() const { return _team; }
-    MemberVariable& getMemberVariable() { return _memberVariable; }
-
-    void clearOrders() {
-        LockGuard<SharedMutex> w_lock(_orderMutex);
-        _orders.clear();
-    }
-
-    void addOrder(const OrderPtr& order) {
-        LockGuard<SharedMutex> w_lock(_orderMutex);
-        if (findOrder(order->getID()) == std::end(_orders)) {
-            _orders.push_back(order);
-        }
-    }
-
-    void removeOrder(const Order& order) {
-        LockGuard<SharedMutex> w_lock(_orderMutex);
-        const OrderList::iterator it = findOrder(order);
-        if (it != std::end(_orders)) {
-            _orders.erase(it);
-        }
-    }
-
-    const OrderList& requestOrders() const { return _orders; }
 
     PROPERTY_RW(U32, teamID, U32_MAX);
 
@@ -149,38 +97,12 @@ class AITeam final : public GUIDWrapper {
     /// Per-tick snapshot of the members in the calling thread's frame arena. Valid until that thread's next frame reset
     [[nodiscard]] frame_vector<AIEntity*> getFrameEntityList() const;
 
-    [[nodiscard]] OrderList::iterator findOrder(const Order& order) {
-        return findOrder(order.getID());
-    }
-
-    [[nodiscard]] OrderList::iterator findOrder(U32 orderID) {
-        return eastl::find_if(
-            eastl::begin(_orders), 
-            eastl::end(_orders),
-            [&orderID](const OrderPtr& order) -> bool {
-                return orderID == order->getID();
-            });
-    }
-
-    [[nodiscard]] vector<U32>::iterator findEnemyTeamEntry(U32 enemyTeamID) {
-        return eastl::find_if(
-            begin(_enemyTeams), end(_enemyTeams),
-            [&enemyTeamID](const U32 id) -> bool { return id == enemyTeamID; });
-    }
-
-   protected:
-    mutable SharedMutex _orderMutex;
-
    private:
     TeamMap _team;
     AIManager& _parentManager;
-    /// Container with data per team member. For example a map of distances
-    MemberVariable _memberVariable;
     AITeamCrowd _aiTeamCrowd;
     mutable SharedMutex _updateMutex;
     mutable SharedMutex _crowdMutex;
-    vector<U32> _enemyTeams;
-    OrderList _orders;
 };
 
 }  // namespace AI

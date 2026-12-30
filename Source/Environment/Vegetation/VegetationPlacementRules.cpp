@@ -682,15 +682,25 @@ namespace Divide
         return rules;
     }
 
-    void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, const size_t treeMeshCount, const size_t billboardCount, const size_t clutterCount, const std::string_view source )
+    void AssignTreeRules( VegetationPlacementRules& rulesInOut, const std::span<const U8> meshNumbers, const std::string_view source )
     {
-        for ( const TreePlacementRule& rule : rules._trees )
+        TreePlacementRules assigned{};
+        for ( const TreePlacementRule& rule : rulesInOut._trees )
         {
-            if ( rule._mesh >= treeMeshCount )
+            const auto number = std::ranges::find( meshNumbers, rule._mesh );
+            if ( number == meshNumbers.end() )
             {
-                Console::warnfn( "Vegetation placement in {} has a <treeRule> for mesh {}, but the terrain names {} tree meshes. The rule does nothing.", source, rule._mesh + 1u, treeMeshCount );
+                Console::warnfn( "Vegetation placement in {} has a <treeRule> for mesh {}, but the terrain names no <treeMesh{}>. Ignoring the rule.", source, rule._mesh + 1u, rule._mesh + 1u );
+                continue;
             }
+            assigned.push_back( rule );
+            assigned.back()._mesh = to_U8( std::distance( meshNumbers.begin(), number ) );
         }
+        rulesInOut._trees = MOV( assigned );
+    }
+
+    void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, const size_t billboardCount, const size_t clutterCount, const std::string_view source )
+    {
         for ( const GrassSlotRule& rule : rules._grass._slots )
         {
             const size_t count = rule._clutter ? clutterCount : billboardCount;
@@ -698,6 +708,25 @@ namespace Divide
             {
                 Console::warnfn( "Vegetation placement in {} has a <grassRule> for {} {}, but the terrain names {} of them. The rule does nothing.", source, rule._clutter ? "clutter card" : "billboard", rule._slot + 1u, count );
             }
+        }
+    }
+
+    void ResolveGrassSlotRules( VegetationPlacementRules& rulesInOut, const size_t billboardCount, const size_t clutterCount )
+    {
+        GrassSlotRules& rules = rulesInOut._grass._slots;
+        erase_if( rules, [billboardCount, clutterCount]( const GrassSlotRule& rule ) { return rule._slot >= (rule._clutter ? clutterCount : billboardCount); } );
+
+        const auto isLastBillboard = [billboardCount]( const GrassSlotRule& rule ) { return !rule._clutter && rule._slot + 1u == billboardCount; };
+        const auto last = std::ranges::find_if( rules, isLastBillboard );
+        if ( last == rules.end() )
+        {
+            return;
+        }
+        GrassSlotRule repeated = *last;
+        for ( size_t slot = billboardCount; slot < MAX_GRASS_BILLBOARDS; ++slot )
+        {
+            repeated._slot = to_U8( slot );
+            rules.push_back( repeated );
         }
     }
 

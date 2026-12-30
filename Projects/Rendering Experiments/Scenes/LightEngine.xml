@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Copyright (c) 2026 DIVIDE-Studio -->
 <assets>assets.xml</assets>
+<Icon>preview.jpg</Icon>
 <musicPlaylist>musicPlaylist.xml</musicPlaylist>
 <vegetation>
     <grassVisibility>1000</grassVisibility>
@@ -43,4 +44,5 @@
 <dayNight enabled="false">
     <timeOfDay hour="19" minute="0" timeFactor="1" />
     <location latitude="51.4544983" longitude="-2.58789992" />
+    <clouds driftPerSecond="0.01" minCoverage="0.1" maxCoverage="0.9" />
 </dayNight>

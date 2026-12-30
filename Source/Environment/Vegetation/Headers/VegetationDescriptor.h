@@ -61,6 +61,7 @@ struct PlacementExclusionMap
     F32 _threshold = 0.5f;
     F32 _trunkClearance = 0.f;
     U8 _channelMask = 7u;
+    U8 _source = 0u; ///< Which of the descriptor's exclusions it is. One whose image cannot be read leaves a gap.
     bool _trees = true;
     bool _grass = true;
 };
@@ -70,6 +71,7 @@ struct PlacementRockImage
 {
     std::shared_ptr<ImageTools::ImageData> _image;
     U8 _channelMask = 7u;
+    U8 _source = 0u; ///< Which of the descriptor's rock maps it is. One whose image cannot be read leaves a gap.
 };
 
 /// The images a terrain's placement rules name, read for the vegetation to place by
@@ -102,8 +104,7 @@ struct GrassClutterCard
     F32 _patchSize = 0.f;
     /// The card's layer in the billboard texture arrays
     U8 _layer = 0u;
-    /// The card lies on the ground, takes none of the placement's lean and does not move (decision 0054)
-    bool _liesFlat = false;
+    bool _liesFlat = false; ///< The card lies on the ground, takes none of the placement's lean and does not move (decision 0054)
 };
 
 /// Cell hashes in [0, 1], smoothly interpolated, with one feature per unit of p. The hashes are integers, so the noise
@@ -325,9 +326,7 @@ struct GrassGroundBlendSettings
     F32 _rootStrength = 0.9f;
     /// How much the blades around a root shade it, 0 to 1
     F32 _rootOcclusion = 0.3f;
-    /// Small clumps sink a little into the ground. How far their picture moves up the card in return, as a share of the
-    /// buried part, 0 to 1. At 1 the blades' uneven feet show at the ground instead of under it.
-    F32 _footLift = 0.f;
+    F32 _footLift = 0.f; ///< How far a small clump's picture moves up its card, as a share of the depth it is buried, 0 to 1. At 1 the blades' uneven feet show.
     /// How much of the tint colour the ground takes at full coverage, 0 to 1
     F32 _tintStrength = 0.8f;
     /// The tint fades in between these fractions of the grass draw distance, and the roots' fade lets go over the same band
@@ -339,24 +338,14 @@ struct GrassGroundBlendSettings
 /// pattern point, at the scale of its billboard and upright on the ground. Config::Vegetation holds the bounds.
 struct GrassPlacementSettings
 {
-    /// Furthest a clump moves from its pattern point along each ground axis, in metres
-    F32 _jitter = 0.f;
-    /// Size in metres of the patches of taller grass
-    F32 _patchSize = 8.f;
-    /// How much taller than its billboard's scale a patch grows, as a share of that scale
-    F32 _patchVariation = 0.f;
-    /// How much a clump differs from its patch, as a share of its scale
-    F32 _clumpVariation = 0.f;
-    /// Furthest a clump leans off the ground's normal, in degrees, each in a direction of its own
-    F32 _leanDegrees = 0.f;
-    /// How many pattern points the grass gets for each one of the default pattern, over the same ground
-    F32 _density = 1.f;
-    /// How far blades on steep ground turn from the ground's normal towards straight up, in [0, 1]. Their feet stay on
-    /// the ground. Only drawing reads it, so it moves no clump and names no placement cache.
-    F32 _upright = 0.f;
-    /// How far clumps on steep ground draw together into narrow tufts that fan out from their feet, in [0, 1]. Wide
-    /// cards bridge the bends of a slope and show their edges there. Only drawing reads it.
-    F32 _tuft = 0.f;
+    F32 _jitter = 0.f; ///< Furthest a clump moves from its pattern point along each ground axis, in metres
+    F32 _patchSize = 8.f; ///< Size in metres of the patches of taller grass
+    F32 _patchVariation = 0.f; ///< How much taller than its billboard's scale a patch grows, as a share of that scale
+    F32 _clumpVariation = 0.f; ///< How much a clump differs from its patch, as a share of its scale
+    F32 _leanDegrees = 0.f; ///< Furthest a clump leans off the ground's normal, in degrees, each in a direction of its own
+    F32 _density = 1.f; ///< How many pattern points the grass gets for each one of the default pattern, over the same ground
+    F32 _upright = 0.f; ///< How far blades on steep ground turn from the ground's normal towards straight up, in [0, 1]. Only drawing reads it, so it names no placement cache.
+    F32 _tuft = 0.f; ///< How far clumps on steep ground draw together into narrow tufts that fan out from their feet, in [0, 1]. Only drawing reads it.
 };
 
 /// Reads the `<grassPlacement>` child of a terrain descriptor's `<vegetation>` node. Absent values keep their defaults
@@ -391,23 +380,16 @@ struct PropertyDescriptor<Vegetation>
     vector<Str<256>> treeMeshes;
     Str<256> name = "";
     string billboardTextureArray = "";
-    /// Per-layer tangent-space normal maps for the billboard cards, or empty
-    string billboardNormalArray = "";
-    /// Per-layer packed occlusion (R), roughness (G) and metalness (B) maps for the billboard cards, or empty
-    string billboardORMArray = "";
+    string billboardNormalArray = ""; ///< Per-layer tangent-space normal maps for the billboard cards, or empty
+    string billboardORMArray = ""; ///< Per-layer occlusion (R), roughness (G) and metalness (B) maps, or empty
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeScales = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
     std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDensities = create_array<MAX_VEGETATION_TREE_MESHES>( 1.f );
-    /// Metres from the viewer past which a mesh is not drawn. Zero draws it as far as the scene draws trees.
-    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDrawDistances{};
-    /// False for a mesh the wind does not move
-    std::array<bool, MAX_VEGETATION_TREE_MESHES> treeSways = create_array<MAX_VEGETATION_TREE_MESHES>( true );
-    /// Scale of the grass billboard each of the first billboard layers draws, by layer
-    float4 grassScales = VECTOR4_UNIT;
-    /// Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
-    float4 grassLeans = VECTOR4_UNIT;
-    /// Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
-    float4 grassHeightScales = VECTOR4_UNIT;
+    std::array<F32, MAX_VEGETATION_TREE_MESHES> treeDrawDistances{}; ///< Metres from the viewer past which a mesh is not drawn. Zero draws it as far as the scene draws trees.
+    std::array<bool, MAX_VEGETATION_TREE_MESHES> treeSways = create_array<MAX_VEGETATION_TREE_MESHES>( true ); ///< False for a mesh the wind does not move
+    float4 grassScales = VECTOR4_UNIT; ///< Scale of the grass billboard each of the first billboard layers draws, by layer
+    float4 grassLeans = VECTOR4_UNIT; ///< Share of the placement's lean each layer's grass billboard takes, in [0, 1], by layer
+    float4 grassHeightScales = VECTOR4_UNIT; ///< Height of each layer's grass billboard cards as a multiple of what its scale gives them, by layer
     GrassLayerSheens grassSheen{};
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;
     GrassCameraPushSettings grassCameraPush{};
@@ -417,8 +399,7 @@ struct PropertyDescriptor<Vegetation>
     TreeWindSettings treeWind{};
     Terrain* parentTerrain = nullptr;
     U32 chunkSize = 0u;
-    /// Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
-    U32 placementSeed = 0u;
+    U32 placementSeed = 0u; ///< Picks the layout of grass and trees. The same seed lays a terrain out the same way on every run.
 };
 
 using VegetationDescriptor = PropertyDescriptor<Vegetation>;
