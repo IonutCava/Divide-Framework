@@ -912,6 +912,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h
+                              Rendering/PostFX/CustomOperators/Headers/ScreenSpaceShadowPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/SSRPreRenderOperator.h
                               Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h
@@ -919,6 +920,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/PreRenderBatch.h
                               Rendering/PostFX/Headers/PreRenderBatch.inl
                               Rendering/PostFX/Headers/PreRenderOperator.h
+                              Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h
                               Rendering/PostFX/Headers/ToneMapSettings.h
                               Rendering/PostFX/Headers/DepthOfFieldBlur.h
                               Rendering/PostFX/Headers/ViewEffects.h
@@ -950,6 +952,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/PostFX.cpp
                       Rendering/PostFX/PreRenderBatch.cpp
                       Rendering/PostFX/PreRenderOperator.cpp
+                      Rendering/PostFX/ScreenSpaceShadowSettings.cpp
                       Rendering/PostFX/ToneMapSettings.cpp
                       Rendering/PostFX/DepthOfFieldBlur.cpp
                       Rendering/PostFX/ViewEffects.cpp
@@ -959,6 +962,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/GodRaysPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/MotionBlurPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/PostAAPreRenderOperator.cpp
+                      Rendering/PostFX/CustomOperators/ScreenSpaceShadowPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSAOPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
