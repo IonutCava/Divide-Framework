@@ -34,10 +34,7 @@ void main (void) {
 #if defined(ALPHA_TEST_DEPTH_READY)
     // Its depth pass already cut this geometry out
     vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, 1.f);
-#elif defined(ALPHA_TEST_PASS)
-    #if !defined( HAS_TRANSPARENCY )
-    vec4 albedo = getAlbedo( data, texCoord );
-    #else
+#elif defined( ALPHA_TEST_PASS ) && defined( HAS_TRANSPARENCY )
     // Cut out before fetching colour: most of a foliage card is discarded
     const float coverage = alphaTestCoverage(getAlpha(data, texCoord), dvd_AlphaCutoff(data));
     #if !defined( MESH_POM )
@@ -47,7 +44,6 @@ void main (void) {
     }
     #endif
     vec4 albedo = vec4(getTextureColour(data, texCoord).rgb, coverage);
-    #endif
 #else //ALPHA_TEST_PASS
     vec4 albedo = getAlbedo(data, texCoord);
 #endif //ALPHA_TEST_PASS
@@ -94,13 +90,14 @@ void main (void) {
 #endif
 #if defined( POM_DEPTH_OFFSET )
     gl_FragDepth = gl_FragCoord.z;
-    if ( g_meshDepthOffset > 0.f )
+    // Held items write a reserved depth range (decision 0055)
+    if ( g_meshDepthOffset > 0.f && VAR._viewAttached == 0u )
     {
         const vec3 hitWV = VAR._vertexWV.xyz - viewVec * g_meshDepthOffset;
         gl_FragDepth = DEPTH_FARTHEST( gl_FragCoord.z, computeDepth( vec4( hitWV, 1.f ), dvd_ProjectionMatrix, DEPTH_RANGE ) );
     }
 #endif
-#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && defined( HAS_TRANSPARENCY )
+#if defined( MESH_POM ) && defined( ALPHA_TEST_PASS ) && defined( HAS_TRANSPARENCY ) && !defined( ALPHA_TEST_DEPTH_READY )
     if ( coverage <= 0.f )
     {
         discard;

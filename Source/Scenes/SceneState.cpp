@@ -71,6 +71,16 @@ namespace Divide
         return night.has_value() ? Lerp( day, *night, darkness ) : day;
     }
 
+    bool LoadSavedStateEnabled( const XML::Node& sceneTree )
+    {
+        return sceneTree.child( "savedState" ).attribute( "enabled", true );
+    }
+
+    void SaveSavedStateEnabled( const XML::Node& sceneTree, const bool enabled )
+    {
+        sceneTree.ensureChild( "savedState" ).setAttribute( "enabled", enabled );
+    }
+
     void SceneStatePerPlayer::resetMoveDirections() noexcept
     {
         _moveFB.reset();
@@ -86,6 +96,7 @@ namespace Divide
     {
         resetMoveDirections();
 
+        _viewEffects = {};
         _cameraUnderwater = false;
         _cameraUpdated = false;
         _overrideCamera = nullptr;

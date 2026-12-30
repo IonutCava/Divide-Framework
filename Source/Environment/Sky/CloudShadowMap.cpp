@@ -195,6 +195,13 @@ void CloudShadowMap::update( const CloudShadowKey& key, const U64 sceneTimeUS, c
     }
     _lastFrame = frame;
 
+    // A skipped frame discards its commands, so the rows recorded in it were never drawn
+    const bool issued = _issuedDraws.exchange( 0u, std::memory_order_relaxed ) > 0u;
+    if ( std::exchange( _drawRecorded, false ) && !issued )
+    {
+        _schedule = {};
+    }
+
     if ( !ready() )
     {
         allocateTarget();
@@ -222,7 +229,7 @@ void CloudShadowMap::update( const CloudShadowKey& key, const U64 sceneTimeUS, c
     } );
 
     auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-    const auto bindTexture = [&]( const PerDrawSlot slot, const Handle<Texture> texture )
+    const auto bindTexture = [&cmd, &textures]( const PerDrawSlot slot, const Handle<Texture> texture )
     {
         DescriptorSetBinding& binding = AddBinding( *cmd, slot, ShaderStageVisibility::COMPUTE );
         Set( binding._data, texture, textures._sampler );
@@ -242,12 +249,15 @@ void CloudShadowMap::update( const CloudShadowKey& key, const U64 sceneTimeUS, c
     pushConstants.data[0]._vec[1].set( key._layerHeights.x, key._layerHeights.y, key._planetRadius, key._density );
     pushConstants.data[0]._vec[2].set( to_F32( rows._first ), key._shapeOffset, 0.f, 0.f );
 
-    GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut )->_workGroupSize =
+    GFX::DispatchShaderTaskCommand* const dispatch = GFX::EnqueueCommand<GFX::DispatchShaderTaskCommand>( bufferInOut );
+    dispatch->_issuedCount = &_issuedDraws;
+    dispatch->_workGroupSize =
     {
         Config::Sky::CLOUD_SHADOW_RESOLUTION / Config::Sky::CLOUD_SHADOW_GROUP_SIZE,
         rows._count / Config::Sky::CLOUD_SHADOW_GROUP_SIZE,
         1u
     };
+    _drawRecorded = true;
 
     GFX::EnqueueCommand<GFX::MemoryBarrierCommand>( bufferInOut )->_textureLayoutChanges.emplace_back( TextureLayoutChange
     {

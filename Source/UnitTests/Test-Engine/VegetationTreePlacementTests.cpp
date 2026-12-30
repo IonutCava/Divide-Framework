@@ -699,6 +699,30 @@ namespace Divide
         CHECK( VegetationTreeMeshDistance( ShadowMap::WorldAOStagePass(), 500.f, 120.f ) == 500.f );
     }
 
+    TEST_CASE( "Tree rules find their meshes past a gap in the mesh numbers", "[terrain][vegetation][placement][trees]" )
+    {
+        TerrainDescriptor descriptor;
+        Init( descriptor, "TreeRuleMeshNumbers" );
+        AddVariable( descriptor, "treeMesh1", "oak.glb" );
+        AddVariable( descriptor, "treeMesh3", "birch.glb" );
+        const vector<U8> numbers = TreeMeshNumbers( descriptor );
+        REQUIRE( numbers.size() == 2u );
+        CHECK( numbers[0] == 0u );
+        CHECK( numbers[1] == 2u );
+
+        VegetationPlacementRules rules{};
+        for ( const U8 number : { U8{ 2u }, U8{ 1u }, U8{ 0u } } )
+        {
+            rules._trees.push_back( TreePlacementRule{ ._crownRadius = to_F32( number ) + 1.f, ._mesh = number } );
+        }
+        AssignTreeRules( rules, numbers, "Tests" );
+        CHECK( rules._trees.size() == 2u );
+        const TreePlacementRules byMesh = TreeRulesByMesh( rules, numbers.size() );
+        REQUIRE( byMesh.size() == 2u );
+        CHECK( byMesh[0]._crownRadius == 1.f );
+        CHECK( byMesh[1]._crownRadius == 3.f );
+    }
+
     TEST_CASE( "Tree rules read their settings and drop what they cannot use", "[terrain][vegetation][placement][trees][serialization]" )
     {
         const auto readRules = []( const char* placement )

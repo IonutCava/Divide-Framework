@@ -108,7 +108,19 @@ namespace Divide
 
     void glLockManager::PlaceFence( SyncObject& sync )
     {
-        static_cast<glSyncObject&>(sync)._syncObject = GL_API::CreateFenceSync();
+        gl46core::GLsync& fence = static_cast<glSyncObject&>(sync)._syncObject;
+        fence = GL_API::CreateFenceSync();
+        if ( fence == nullptr )
+        {
+            static std::atomic_flag s_isReported = ATOMIC_FLAG_INIT;
+            if ( !s_isReported.test_and_set( std::memory_order_relaxed ) )
+            {
+                Console::errorfn( LOCALE_STR( "ERROR_GL_FENCE_CREATION" ) );
+            }
+            // Waits treat a missing fence as signaled, so make that true
+            gl46core::glFinish();
+            return;
+        }
         // Another thread that waits for the fence cannot flush this context, and it can start to wait at any time.
         gl46core::glFlush();
     }

@@ -8,8 +8,8 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/EditorComponent.h"
-#include "Environment/Sky/Headers/CloudShadowMap.h"
 #include "Environment/Sky/Headers/CloudDrift.h"
+#include "Environment/Sky/Headers/CloudShadowMap.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Shapes/Predefined/Headers/Sphere3D.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -159,12 +159,12 @@ namespace Divide
         U64 timeUS = 0u;
         CloudShadowKey key{ ._coverage = 0.5f };
         // One tick of the simulation per frame
-        const auto next = [&]() { return schedule.next( key, timeUS += FIXED_UPDATE_RATE_US ); };
+        const auto next = [&schedule, &key, &timeUS]() { return schedule.next( key, timeUS += FIXED_UPDATE_RATE_US ); };
         REQUIRE( next() == CloudShadowRows{ ._first = 0u, ._count = ROWS } );
         CHECK( next()._count == 0u );
 
         vector<U32> draws( ROWS, 0u );
-        const auto run = [&]( const U32 frames )
+        const auto run = [&next, &draws]( const U32 frames )
         {
             for ( U32 frame = 0u; frame < frames; ++frame )
             {
@@ -292,7 +292,8 @@ namespace Divide
             U32 frame = 0u;
             U32 tick = 0u;
             vector<F32> drawnAt( ROWS, std::tan( turned ) );
-            const auto play = [&]( const F32 timeFactor, const F32 seconds )
+            const auto play = [&schedule, &key, &timeUS, &turned, &waiting, &frame, &tick, &drawnAt, &direction, &framesPerSecond, &steps]
+                              ( const F32 timeFactor, const F32 seconds )
             {
                 Seen seen{};
                 const U32 last = frame + to_U32( seconds * to_F32( framesPerSecond ) );
@@ -337,7 +338,7 @@ namespace Divide
         SECTION( "A jump after a rest is no race" )
         {
             // The clouds change shape fast at the same time
-            const auto mostRows = [&]()
+            const auto mostRows = [&schedule, &key, &timeUS]()
             {
                 U32 most = 0u;
                 for ( U32 frame = 0u; frame < 240u; ++frame )
@@ -367,7 +368,7 @@ namespace Divide
         SECTION( "A race ends with an edit while the scene is paused, or with a scene time that starts again, and can go on afterwards" )
         {
             F32 turned = -0.35f;
-            const auto mostRowsOfRace = [&]()
+            const auto mostRowsOfRace = [&schedule, &key, &timeUS, &turned, &direction]()
             {
                 U32 most = 0u;
                 for ( U32 frame = 0u; frame < 10u; ++frame )
@@ -563,6 +564,95 @@ namespace Divide
         XML::Document resaved;
         reloaded.saveToXML( resaved.root() );
         CHECK( resaved.toString( XML::Indent::TAB ) == saved.toString( XML::Indent::TAB ) );
+    }
+
+    TEST_CASE( "Cloud drift sweeps coverage between the scene's bounds", "[sky]" )
+    {
+        CloudDrift drift{};
+        drift._coveragePerSecond = 0.1f;
+        drift._minCoverage = 0.2f;
+        drift._maxCoverage = 0.4f;
+
+        SECTION( "Coverage turns around at each bound and stays within the range" )
+        {
+            F32 coverage = 0.3f;
+            bool increasing = true;
+            F32 lowest = coverage;
+            F32 highest = coverage;
+            U32 turns = 0u;
+            for ( U32 step = 0u; step < 200u; ++step )
+            {
+                const bool before = increasing;
+                coverage = DriftCloudCoverage( coverage, drift, increasing, 0.1f );
+                turns += before != increasing ? 1u : 0u;
+                lowest = std::min( lowest, coverage );
+                highest = std::max( highest, coverage );
+            }
+            CHECK( turns >= 8u );
+            CHECK( lowest >= drift._minCoverage );
+            CHECK( highest <= drift._maxCoverage );
+        }
+        SECTION( "Coverage outside the range moves back without a jump" )
+        {
+            bool increasing = true;
+            const F32 next = DriftCloudCoverage( 0.9f, drift, increasing, 0.1f );
+            CHECK_FALSE( increasing );
+            CHECK( next == Catch::Approx( 0.89f ) );
+        }
+        SECTION( "A step longer than the range stops at its bounds" )
+        {
+            bool increasing = true;
+            CHECK( DriftCloudCoverage( 0.3f, drift, increasing, 10.f ) == drift._maxCoverage );
+            CHECK( DriftCloudCoverage( drift._maxCoverage, drift, increasing, 10.f ) == drift._minCoverage );
+            CHECK( DriftCloudCoverage( drift._minCoverage, drift, increasing, 10.f ) == drift._maxCoverage );
+        }
+        SECTION( "Equal bounds hold the coverage still" )
+        {
+            drift._minCoverage = drift._maxCoverage = 0.f;
+            F32 coverage = 0.f;
+            bool increasing = true;
+            for ( U32 step = 0u; step < 4u; ++step )
+            {
+                coverage = DriftCloudCoverage( coverage, drift, increasing, 0.1f );
+                CHECK( coverage == 0.f );
+            }
+        }
+        SECTION( "A zero rate keeps the sky's coverage" )
+        {
+            drift._coveragePerSecond = 0.f;
+            bool increasing = true;
+            CHECK( DriftCloudCoverage( 0.115f, drift, increasing, 10.f ) == 0.115f );
+        }
+    }
+
+    TEST_CASE( "Cloud drift settings load from scene XML and save back", "[sky][scene_loading]" )
+    {
+        SECTION( "A scene without the node keeps the default weather" )
+        {
+            XML::Document tree;
+            CHECK( LoadCloudDrift( tree.root() ) == CloudDrift{} );
+        }
+        SECTION( "Saved settings load back unchanged" )
+        {
+            CloudDrift drift{};
+            drift._coveragePerSecond = 0.002f;
+            drift._minCoverage = 0.05f;
+            drift._maxCoverage = 0.25f;
+            XML::Document tree;
+            SaveCloudDrift( tree.root(), drift );
+            CHECK( LoadCloudDrift( tree.root() ) == drift );
+        }
+        SECTION( "Invalid settings fall back to the defaults" )
+        {
+            for ( const auto& [min, max, rate] : { std::tuple{ 0.6f, 0.4f, 0.01f }, std::tuple{ 0.1f, 1.5f, 0.01f }, std::tuple{ 0.1f, 0.4f, -1.f } } )
+            {
+                XML::Document tree;
+                UnitTests::PutXML( tree.root(), "dayNight.clouds@minCoverage", min );
+                UnitTests::PutXML( tree.root(), "dayNight.clouds@maxCoverage", max );
+                UnitTests::PutXML( tree.root(), "dayNight.clouds@driftPerSecond", rate );
+                CHECK( LoadCloudDrift( tree.root() ) == CloudDrift{} );
+            }
+        }
     }
 
     TEST_CASE( "The sky's pictures and stars fade with the sun and never switch", "[sky]" )
@@ -806,77 +896,6 @@ namespace Divide
                 return skyHorizonLight( std::sin( Angle::to_RADIANS( Angle::DEGREES_F{ sample._altitude } ).value ) );
             };
             CHECK( lightAt( current ) / lightAt( captured ) == Catch::Approx( current._luminance / captured._luminance ).epsilon( 0.03 ) );
-        }
-    }
-
-    TEST_CASE( "Cloud drift sweeps coverage between the scene's bounds", "[sky]" )
-    {
-        CloudDrift drift{};
-        drift._coveragePerSecond = 0.1f;
-        drift._minCoverage = 0.2f;
-        drift._maxCoverage = 0.4f;
-
-        SECTION( "Coverage turns around at each bound and stays near the range" )
-        {
-            F32 coverage = 0.3f;
-            bool increasing = true;
-            F32 lowest = coverage;
-            F32 highest = coverage;
-            U32 turns = 0u;
-            for ( U32 step = 0u; step < 200u; ++step )
-            {
-                const bool before = increasing;
-                coverage = DriftCloudCoverage( coverage, drift, increasing, 0.1f );
-                turns += before != increasing ? 1u : 0u;
-                lowest = std::min( lowest, coverage );
-                highest = std::max( highest, coverage );
-            }
-            CHECK( turns >= 8u );
-            CHECK( lowest >= drift._minCoverage - 0.011f );
-            CHECK( highest <= drift._maxCoverage + 0.011f );
-        }
-        SECTION( "Coverage outside the range moves back without a jump" )
-        {
-            bool increasing = true;
-            const F32 next = DriftCloudCoverage( 0.9f, drift, increasing, 0.1f );
-            CHECK_FALSE( increasing );
-            CHECK( next == Catch::Approx( 0.89f ) );
-        }
-        SECTION( "A zero rate keeps the sky's coverage" )
-        {
-            drift._coveragePerSecond = 0.f;
-            bool increasing = true;
-            CHECK( DriftCloudCoverage( 0.115f, drift, increasing, 10.f ) == 0.115f );
-        }
-    }
-
-    TEST_CASE( "Cloud drift settings load from scene XML and save back", "[sky][scene_loading]" )
-    {
-        SECTION( "A scene without the node keeps the default weather" )
-        {
-            XML::Document tree;
-            CHECK( LoadCloudDrift( tree.root() ) == CloudDrift{} );
-        }
-        SECTION( "Saved settings load back unchanged" )
-        {
-            CloudDrift drift{};
-            drift._coveragePerSecond = 0.002f;
-            drift._minCoverage = 0.05f;
-            drift._maxCoverage = 0.25f;
-            XML::Document tree;
-            SaveCloudDrift( tree.root(), drift );
-            CHECK( LoadCloudDrift( tree.root() ) == drift );
-        }
-        SECTION( "Invalid settings fall back to the defaults" )
-        {
-            for ( const auto& [min, max, rate] : { std::tuple{ 0.6f, 0.4f, 0.01f }, std::tuple{ 0.1f, 1.5f, 0.01f }, std::tuple{ 0.1f, 0.4f, -1.f } } )
-            {
-                XML::Document tree;
-                UnitTests::PutXML( tree.root(), "dayNight.clouds@minCoverage", min );
-                UnitTests::PutXML( tree.root(), "dayNight.clouds@maxCoverage", max );
-                UnitTests::PutXML( tree.root(), "dayNight.clouds@driftPerSecond", rate );
-                CHECK( LoadCloudDrift( tree.root() ) == CloudDrift{} );
-            }
         }
     }
 

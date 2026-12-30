@@ -43,10 +43,13 @@ namespace Divide {
         string _name = "";
         I64 _ownerGUID = -1;
         DELEGATE<void, std::string_view> _onChangedCbk;
+        DELEGATE_STD<bool> _canApply; ///< Unset if it always can. An entry that can't be applied keeps its place
         bool _editsScene = true; ///< False for the editor's own settings
 
         virtual void swapValues() = 0;
         virtual void apply() = 0;
+        /// Returns true if nothing is left to undo
+        [[nodiscard]] virtual bool removeOwner(const I64 ownerGUID) { return _ownerGUID == ownerGUID; }
     };
 
     template<typename T>
@@ -66,6 +69,15 @@ namespace Divide {
                 _onChangedCbk(_name.c_str());
             }
         }
+    };
+
+    /// Undone and redone as one. Each entry has its own owner and none depends on another
+    struct UndoGroup final : IUndoEntry {
+        vector<std::shared_ptr<IUndoEntry>> _entries;
+
+        void swapValues() override;
+        void apply() override;
+        [[nodiscard]] bool removeOwner(I64 ownerGUID) override;
     };
 
     class UndoManager {
@@ -89,15 +101,13 @@ namespace Divide {
         template<typename T>
         void registerUndoEntry(const UndoEntry<T>& entry)
         {
-            _redoStack.clear();
-            _undoStack.emplace_back( std::make_shared<UndoEntry<T>>( entry ) );
-            if (to_U32(_undoStack.size()) > _maxSize)
-            {
-                _undoStack.pop_front();
-            }
+            registerEntry( std::make_shared<UndoEntry<T>>( entry ) );
         }
+        void registerUndoGroup(const UndoGroup& group);
 
     private:
+        void registerEntry(std::shared_ptr<IUndoEntry> entry);
+        [[nodiscard]] static bool CanApplyLast( const UndoStack& stack );
         [[nodiscard]] bool apply(const std::shared_ptr<IUndoEntry>& entry);
 
     private:
