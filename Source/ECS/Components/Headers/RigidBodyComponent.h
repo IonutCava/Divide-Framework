@@ -161,8 +161,8 @@ class SceneGraph;
 
       private:
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
-        PhysicsAsset_uptr _rigidBody;
         vector<ManualCollider> _manualColliders;
+        PhysicsAsset_uptr _rigidBody;
         /// Set only while a terrain collider is rejected for its transform, so other bodies pay one pointer
         std::unique_ptr<TerrainPoseRejection> _terrainPoseRejection;
         StaticSubmeshCollider _appliedSubmeshCollider = StaticSubmeshCollider::COUNT;

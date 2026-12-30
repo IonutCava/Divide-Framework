@@ -24,6 +24,7 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/Headers/PlatformDefines.h"
@@ -1095,6 +1096,17 @@ void Terrain::createVegetation( PlatformContext& context )
     {
         vegetationPtr->loadSettingsFromXML( _savedVegetationSettings.root() );
     }
+}
+
+CollisionGeometry Terrain::collisionGeometry() const
+{
+    const bool usable = _collisionHeightDataValid && getState() == ResourceState::RES_LOADED;
+    return {
+        ._vertices = usable ? &getVerts() : nullptr,
+        ._revision = _collisionHeightRevision,
+        ._gridSize = getDimensions(),
+        ._shape    = CollisionShape::HEIGHTFIELD,
+    };
 }
 
 void Terrain::clearGeometryRejection(SceneGraphNode& node)

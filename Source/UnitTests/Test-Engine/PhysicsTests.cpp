@@ -627,7 +627,7 @@ namespace Divide
         SECTION( "A flat quad's collider is the thin clamp around its plane" )
         {
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.f }, float3{ 0.5f, 0.5f, margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             const float3 half = ScaledBoxHalfExtents( collider.getHalfExtent(), groundScale, minHalfExtent );
             const F32 top = collider.getCenter().z * groundScale.z + half.z;
             CHECK( top == Catch::Approx( minHalfExtent ) );
@@ -637,7 +637,7 @@ namespace Divide
         SECTION( "A quad with depth between its corners keeps that depth" )
         {
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, -0.25f }, float3{ 0.5f, 0.5f, 0.25f + margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             CHECK( collider._min.z == Catch::Approx( -0.25f ) );
             CHECK( collider._max.z == Catch::Approx( 0.25f ) );
         }
@@ -646,7 +646,7 @@ namespace Divide
         {
             // A flat quad at local z = 0.0005 under a 400x scale renders at z = 0.2
             const BoundingBox renderBounds{ float3{ -0.5f, -0.5f, 0.0005f }, float3{ 0.5f, 0.5f, 0.0005f + margin } };
-            const BoundingBox collider = QuadColliderBounds( renderBounds, margin );
+            const BoundingBox collider = Quad3D::ColliderBounds( renderBounds );
             float3 offset;
             REQUIRE( ScaledShapeOffset( collider.getCenter(), groundScale, 0.001f, offset ) );
             CHECK( offset.z == Catch::Approx( 0.2f ).margin( 1e-4f ) );
@@ -879,9 +879,9 @@ namespace Divide
             // The contacts alone take 15 MiB. Check the size here because the heap fallback would hide a smaller block.
             CHECK( jolt.bodyCounts()._tempAllocatorMiB > 15u );
 
-            PhysicsJoltRayTestAccess::WaterProbeSetup setup{};
+            PhysicsJoltRayTestAccess::FluidProbeSetup setup{};
             setup._ticks = 2u;
-            CHECK( PhysicsJoltRayTestAccess::probeWaterVolume( jolt, setup )._valid );
+            CHECK( PhysicsJoltRayTestAccess::probeFluidVolume( jolt, setup )._valid );
         }
     }
     namespace
@@ -1309,7 +1309,7 @@ namespace Divide
 
     TEST_CASE( "Water volume slots are reused and only usable boxes count as active", "[physics][jolt][water]" )
     {
-        JoltWaterVolumes volumes;
+        JoltFluidVolumes volumes;
         const U32 first = volumes.acquire();
         const U32 second = volumes.acquire();
         CHECK(first != second);
@@ -1340,14 +1340,14 @@ namespace Divide
         const ScopedCacheDirectory directory;
         WithJolt(directory.path(), false, [&](PhysicsJolt& jolt)
         {
-            using Setup = PhysicsJoltRayTestAccess::WaterProbeSetup;
+            using Setup = PhysicsJoltRayTestAccess::FluidProbeSetup;
 
             SECTION("A body lighter than the fluid rises and settles at its floating depth")
             {
                 Setup setup{};
                 setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
                 setup._ticks = 1200u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 1u);
                 CHECK(result._buoyantImpulses > 0u);
@@ -1363,7 +1363,7 @@ namespace Divide
                 setup._ticks = 1200u;
                 setup._raiseSurfaceBy = 1.f;
                 setup._ticksAfterRaise = 1200u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 REQUIRE(result._asleepBeforeRaise);
                 CHECK(result._finalPosition.y == Catch::Approx(1.5f - 1.f / 1.1f).margin(0.05f));
@@ -1373,7 +1373,7 @@ namespace Divide
                 Setup setup{};
                 setup._fluid._buoyancy = 0.5f;
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._finalPosition.y < setup._bodyStart.y - 0.5f);
                 CHECK(result._finalVelocity.y < 0.f);
@@ -1388,9 +1388,9 @@ namespace Divide
                 setup._volumeMax.x = 100.f;
                 setup._ticks = 60u;
                 setup._fluid._linearDrag = 0.f;
-                const auto free = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto free = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 setup._fluid._linearDrag = 2.f;
-                const auto dragged = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto dragged = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(free._valid);
                 REQUIRE(dragged._valid);
                 CHECK(free._finalVelocity.x == Catch::Approx(4.f).margin(0.05f));
@@ -1406,7 +1406,7 @@ namespace Divide
                 setup._volumeMin.x = -100.f;
                 setup._volumeMax.x = 100.f;
                 setup._ticks = 300u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._finalVelocity.x > 1.f);
                 CHECK(result._finalVelocity.x < 2.05f);
@@ -1417,7 +1417,7 @@ namespace Divide
                 Setup setup{};
                 setup._volumeActive = false;
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 0u);
                 CHECK(result._buoyantImpulses == 0u);
@@ -1428,12 +1428,12 @@ namespace Divide
                 Setup setup{};
                 setup._ticks = 10u;
                 setup._volumeMax.y = setup._volumeMin.y;
-                const auto flat = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto flat = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(flat._valid);
                 CHECK(flat._activeVolumes == 0u);
                 CHECK(flat._buoyantImpulses == 0u);
                 setup._volumeMax = { 5.f, std::numeric_limits<F32>::quiet_NaN(), 5.f };
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._activeVolumes == 0u);
                 CHECK(result._buoyantImpulses == 0u);
@@ -1443,7 +1443,7 @@ namespace Divide
                 Setup setup{};
                 setup._bodyStart = { 20.f, -2.f, 0.f };
                 setup._ticks = 60u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalVelocity.y == Catch::Approx(-9.81f).margin(0.2f));
@@ -1454,7 +1454,7 @@ namespace Divide
                 setup._kinematic = true;
                 setup._bodyVelocity = { 1.f, 0.f, 0.f };
                 setup._ticks = 30u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalVelocity == float3{ 1.f, 0.f, 0.f });
@@ -1464,7 +1464,7 @@ namespace Divide
                 Setup setup{};
                 setup._tickUS = 0u;
                 setup._ticks = 10u;
-                const auto result = PhysicsJoltRayTestAccess::probeWaterVolume(jolt, setup);
+                const auto result = PhysicsJoltRayTestAccess::probeFluidVolume(jolt, setup);
                 REQUIRE(result._valid);
                 CHECK(result._buoyantImpulses == 0u);
                 CHECK(result._finalPosition == setup._bodyStart);
@@ -2423,9 +2423,9 @@ namespace Divide
                     CharacterSetup setup{};
                     // A 1000 kg raft floating at buoyancy 1.1 can carry about 100 kg before it sinks
                     setup._boxes = { CharacterGround(), CharacterBox{ ._center = { 0.f, 2.f, 0.f }, ._halfExtents = { 1.f, 0.25f, 1.f }, ._dynamic = true } };
-                    setup._water = true;
-                    setup._waterMin = { -5.f, 0.f, -5.f };
-                    setup._waterMax = { 5.f, 3.f, 5.f };
+                    setup._hasFluid = true;
+                    setup._fluidMin = { -5.f, 0.f, -5.f };
+                    setup._fluidMax = { 5.f, 3.f, 5.f };
                     setup._fluid._linearDrag = Config::Physics::MAX_FLUID_DRAG;
                     setup._settings._mass = mass;
                     setup._start = { 0.f, 2.3f, 0.f };
@@ -2442,15 +2442,15 @@ namespace Divide
             {
                 CharacterSetup setup{};
                 setup._boxes = { CharacterGround() };
-                setup._water = true;
-                setup._waterMin = { -5.f, -1.f, -5.f };
-                setup._waterMax = { 5.f, 0.9f, 5.f };
+                setup._hasFluid = true;
+                setup._fluidMin = { -5.f, -1.f, -5.f };
+                setup._fluidMax = { 5.f, 0.9f, 5.f };
                 setup._ticks = 10u;
                 const auto wading = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(wading._valid);
                 CHECK(wading._submergedFraction == Catch::Approx(0.5f).margin(0.02f));
 
-                setup._waterMax.y = 5.f;
+                setup._fluidMax.y = 5.f;
                 const auto under = PhysicsJoltRayTestAccess::probeCharacter(jolt, setup);
                 REQUIRE(under._valid);
                 CHECK(under._submergedFraction == 1.f);
@@ -2865,7 +2865,7 @@ namespace Divide
                 ManualCollider{ ._centre = { 3.f, 5.f, 9.f }, ._radius = 0.25f, ._halfCylinderHeight = 0.75f },
             } );
             REQUIRE( jolt.supportsRigidActor( &box.node() ) );
-            const std::unique_ptr<PhysicsAsset> asset{ jolt.createRigidActor( &box.node(), box.body() ) };
+            std::unique_ptr<PhysicsAsset> asset{ jolt.createRigidActor( &box.node(), box.body() ) };
             REQUIRE( asset != nullptr );
             CHECK( jolt.bodyCounts()._bodies == 1u );
 
@@ -2899,6 +2899,13 @@ namespace Divide
             CHECK( box.body().physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC );
             asset->physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
             CHECK( asset->dynamicBodyHandle() == U32_MAX );
+
+            asset.reset();
+            box.body().manualColliders( {} );
+            asset.reset( jolt.createRigidActor( &box.node(), box.body() ) );
+            REQUIRE( asset != nullptr );
+            CHECK( distanceAlongX( 5.f, 5.f ) == -1.f );
+            CHECK( distanceAlongX( 0.f, 0.f ) == Catch::Approx( 99.f ) );
         } );
     }
 

@@ -8,6 +8,7 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include <ECS/Engine.h>
 #include <ECS/EntityManager.h>
@@ -26,7 +27,7 @@ namespace Divide
             descriptor._usageContext        = NodeUsageContext::NODE_DYNAMIC;
             descriptor._nodeHandle._handle  = Handle<SceneNode>{ ._generation = 0u, ._index = 0u };
             descriptor._nodeHandle._nodePtr = &_sceneNode;
-            descriptor._nodeHandle._type    = SceneNodeType::TYPE_BOX_3D;
+            descriptor._nodeHandle._type    = SceneNodeType::TYPE_TRANSFORM;
             descriptor._nodeHandle._deleter = [] {};
             _entity = _engine.GetEntityManager()->CreateEntity<SceneGraphNode>( context, nullptr, descriptor );
             _node   = static_cast<SceneGraphNode*>( _engine.GetEntityManager()->GetEntity( _entity ) );
@@ -48,9 +49,14 @@ namespace Divide
         {
         public:
             BoxSceneNode()
-                : SceneNode( ResourceDescriptorBase{ "BoxTestSceneNode" }, SceneNodeType::TYPE_BOX_3D, 0u )
+                : SceneNode( ResourceDescriptorBase{ "BoxTestSceneNode" }, SceneNodeType::TYPE_TRANSFORM, 0u )
             {
                 setBounds( BoundingBox{ float3{ -0.5f }, float3{ 0.5f } } );
+            }
+
+            [[nodiscard]] CollisionGeometry collisionGeometry() const override
+            {
+                return { ._bounds = getBounds(), ._shape = CollisionShape::BOX };
             }
         };
 

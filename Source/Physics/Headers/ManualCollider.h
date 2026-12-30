@@ -3,6 +3,8 @@
 #ifndef DVD_PHYSICS_MANUAL_COLLIDER_H_
 #define DVD_PHYSICS_MANUAL_COLLIDER_H_
 
+#include "Core/Math/Headers/MathVectors.h"
+
 namespace Divide
 {
 

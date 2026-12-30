@@ -570,13 +570,13 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/WireDelta.cpp
 )
 
-set( PHYSICS_SOURCE_HEADERS Physics/Headers/ManualCollider.h
+set( PHYSICS_SOURCE_HEADERS Physics/Headers/CollisionGeometry.h
+                            Physics/Headers/ManualCollider.h
                             Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
                             Physics/Headers/PhysicsCharacterState.h
-                            Physics/Headers/PhysicsSceneInterface.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
@@ -599,11 +599,11 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 )
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
-                  Physics/Jolt/JoltWaterVolumes.cpp
+                  Physics/Jolt/JoltFluidVolumes.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
-                          Physics/Jolt/Headers/JoltWaterVolumes.h
+                          Physics/Jolt/Headers/JoltFluidVolumes.h
 )
 
 set( PHYSICS_SOURCE ${PHYSICS_SOURCE}
