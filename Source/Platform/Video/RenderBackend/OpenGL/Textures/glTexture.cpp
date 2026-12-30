@@ -287,51 +287,13 @@ void glTexture::clearData( const UColour4& clearColour, SubRange layerRange, con
         DIVIDE_ASSERT(mipLevel < mipCount());
         DIVIDE_ASSERT(layerRange._offset + layerRange._count <= _layerCount);
 
-        FColour4 floatData;
-        vec4<U16> shortData;
-        uint4 intData;
-
-        const auto GetClearData = [&clearColour, &floatData, &shortData, &intData](const GFXDataFormat format)
-        {
-            switch (format)
-            {
-                case GFXDataFormat::UNSIGNED_BYTE:
-                case GFXDataFormat::SIGNED_BYTE:
-                {
-                    return (bufferPtr)clearColour._v;
-                }
-                case GFXDataFormat::UNSIGNED_SHORT:
-                case GFXDataFormat::SIGNED_SHORT:
-                {
-                    shortData = { clearColour.r, clearColour.g, clearColour.b, clearColour.a };
-                    return (bufferPtr)shortData._v;
-                }
-
-                case GFXDataFormat::UNSIGNED_INT:
-                case GFXDataFormat::SIGNED_INT:
-                {
-                    intData = { clearColour.r, clearColour.g, clearColour.b, clearColour.a };
-                    return (bufferPtr)intData._v;
-                }
-
-                case GFXDataFormat::FLOAT_16:
-                case GFXDataFormat::FLOAT_32:
-                {
-                    floatData = Util::ToFloatColour(clearColour);
-                    return (bufferPtr)floatData._v;
-                }
-
-                default:
-                case GFXDataFormat::COUNT:
-                    DIVIDE_UNEXPECTED_CALL();
-            }
-        };
-
-        const GLUtil::FormatAndDataType formatAndType = GLUtil::InternalFormatAndDataType( _descriptor._baseFormat, _descriptor._dataType, _descriptor._packing );
+        // OpenGL converts the bytes to the texture's own format
+        const gl46core::GLenum format = IsDepthTexture( _descriptor._packing ) ? gl46core::GL_DEPTH_COMPONENT
+                                                                               : ( HasIntegerTexels( _descriptor ) ? gl46core::GL_RGBA_INTEGER : gl46core::GL_RGBA );
 
         if ( layerRange._offset == 0u && (layerRange._count == ALL_LAYERS || layerRange._count == _layerCount ))
         {
-            gl46core::glClearTexImage( _textureHandle, mipLevel, formatAndType._internalFormat, formatAndType._dataType, GetClearData( _descriptor._dataType ) );
+            gl46core::glClearTexImage( _textureHandle, mipLevel, format, gl46core::GL_UNSIGNED_BYTE, clearColour._v );
         }
         else
         {
@@ -348,9 +310,9 @@ void glTexture::clearData( const UColour4& clearColour, SubRange layerRange, con
                                           mipWidth,
                                           _descriptor._texType == TextureType::TEXTURE_1D_ARRAY ? layerRange._count : mipHeight,
                                           isCubeMap ? layerRange._count * 6 : layerRange._count,
-                                          formatAndType._internalFormat,
-                                          formatAndType._dataType,
-                                          GetClearData( _descriptor._dataType) );
+                                          format,
+                                          gl46core::GL_UNSIGNED_BYTE,
+                                          clearColour._v );
  
         }
     };
