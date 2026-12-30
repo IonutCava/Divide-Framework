@@ -111,17 +111,22 @@ float PixelWorldSize(in float viewDistance)
     return projectionMatrix[3][3] == 0.f ? viewDistance * unitsPerPixel : unitsPerPixel;
 }
 
+float NeighbourDistance(in ivec2 texel, in ivec2 size, in float centreDistance)
+{
+    const float depth = texelFetch(texDepth, clamp(texel, ivec2(0), size - 1), 0).r;
+    // An attached node is no part of the surface, so it adds no step
+    return IsViewAttached(depth, projectionMatrix) ? centreDistance : ViewDistanceFromDepth(depth, projectionMatrix);
+}
+
 // The change in view distance across the depth texel at an unpermuted pixel position
 float SurfaceStep(in vec2 pixel, in float centreDistance)
 {
     const ivec2 size = textureSize(texDepth, 0);
     const ivec2 texel = clamp(ivec2(pixel / screenDimensions * vec2(size)), ivec2(0), size - 1);
-    const vec4 neighbourDepths = vec4(
-        texelFetch(texDepth, clamp(texel + ivec2(-1, 0), ivec2(0), size - 1), 0).r,
-        texelFetch(texDepth, clamp(texel + ivec2( 1, 0), ivec2(0), size - 1), 0).r,
-        texelFetch(texDepth, clamp(texel + ivec2(0, -1), ivec2(0), size - 1), 0).r,
-        texelFetch(texDepth, clamp(texel + ivec2(0,  1), ivec2(0), size - 1), 0).r);
-    return getSSRSurfaceStep(centreDistance, ViewDistanceFromDepth(neighbourDepths, projectionMatrix));
+    return getSSRSurfaceStep(centreDistance, vec4(NeighbourDistance(texel + ivec2(-1,  0), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 1,  0), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 0, -1), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 0,  1), size, centreDistance)));
 }
 
 float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd, in vec2 pixelAtEnd)

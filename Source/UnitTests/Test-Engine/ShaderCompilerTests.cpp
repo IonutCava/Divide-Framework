@@ -618,6 +618,14 @@ TEST_CASE( "Screen-space hits on steep surfaces keep their confidence", "[shader
         CHECK( getSSRHitConfidence( 0.029f, 0.f, 0.f, 0.03f, 1.5f ) == 1.f );
         CHECK( getSSRHitConfidence( 0.061f, 0.f, 0.f, 0.03f, 1.5f ) == 0.f );
     }
+    SECTION( "Surfaces without thickness are never hit" )
+    {
+        CHECK( getSSRHitConfidence( 0.f, 0.01f, 0.3f, 0.03f, 0.f ) == 0.f );
+    }
+    SECTION( "A neighbour at the centre's distance adds no step beside a silhouette" )
+    {
+        CHECK( getSSRSurfaceStep( 10.f, float4{ 10.f, 20.f, 10.f, 10.f } ) == 0.f );
+    }
 }
 
 TEST_CASE( "Shader recompile requests queue each program once and replace its pending retry", "[shader]" )

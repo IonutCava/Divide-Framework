@@ -44,6 +44,11 @@ float getSSRHitConfidence(in float behind,
                           in float minSurfaceTerm,
                           in float maxThickness)
 {
+    if (maxThickness <= 0.f)
+    {
+        return 0.f; // smoothstep needs two different edges
+    }
+
     const float tolerance = min(0.5f * maxThickness, bracketDepth + max(minSurfaceTerm, surfaceStep));
     return 1.f - smoothstep(tolerance, 2.f * tolerance, behind);
 }
