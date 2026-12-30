@@ -2,6 +2,7 @@
 
 #include "WorkspaceEditors.h"
 #include "Core/Headers/StartupLaunch.h"
+#include "Core/Headers/StringHelper.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/Localization.h"
 
@@ -214,16 +215,8 @@ namespace Divide::Launcher
             }
             if ( !executable.empty() )
             {
-                std::string formattedLabel;
-                try
-                {
-                    formattedLabel = fmt::format( fmt::runtime( Locale::Get( _ID( "PM_BUTTON_OPEN_EDITOR" ), false, "Open {}" ) ), editor._name );
-                }
-                catch ( const fmt::format_error& )
-                {
-                    formattedLabel = fmt::format( "Open {}", editor._name );
-                }
-                const std::string buttonLabel = fmt::format( ICON_FK_CODE "  {}", formattedLabel );
+                const string formattedLabel = Util::StringFormat( Locale::Get( _ID( "PM_BUTTON_OPEN_EDITOR" ), false, "Open {}" ), editor._name );
+                const std::string buttonLabel = fmt::format( ICON_FK_CODE "  {}", formattedLabel.c_str() );
                 found.push_back( { editor._name,
                                    buttonLabel,
                                    std::move( executable ),

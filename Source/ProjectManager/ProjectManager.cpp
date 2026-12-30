@@ -112,15 +112,8 @@ using ProjectDB = std::vector<ProjectEntry>;
 template<typename... Args>
 [[nodiscard]] static std::string PmFormat( const Divide::U64 key, const char* fallback, Args&&... args )
 {
-    const char* const fmtStr = PmText( key, fallback );
-    try
-    {
-        return fmt::format( fmt::runtime( fmtStr ), std::forward<Args>( args )... );
-    }
-    catch ( const fmt::format_error& )
-    {
-        return fmt::format( fmt::runtime( fallback ), std::forward<Args>( args )... );
-    }
+    const Divide::string formatted = Divide::Util::StringFormat( PmText( key, fallback ), std::forward<Args>( args )... );
+    return std::string( formatted.data(), formatted.size() );
 }
 
 #define PM_TEXT( KEY, FALLBACK ) PmText( ::Divide::_ID( KEY ), FALLBACK )

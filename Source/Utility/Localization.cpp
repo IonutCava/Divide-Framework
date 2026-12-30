@@ -26,46 +26,10 @@ namespace detail
     static std::unique_ptr<FW::FileWatcher> g_LanguageFileWatcher = nullptr;
     static std::optional<FW::WatchID> g_projectWatchID = std::nullopt;
 
-    enum class FmtPlaceholderKind : U8
+    struct FormatTokens
     {
-        ANY = 0u,
-        STRING,
-        CHAR,
-        INT,
-        FLOAT,
-        POINTER
-    };
-
-    struct FmtPlaceholder
-    {
-        I32 _explicitIndex{ -1 };
-        FmtPlaceholderKind _kind{ FmtPlaceholderKind::ANY };
-
-        [[nodiscard]] bool operator==( const FmtPlaceholder& ) const noexcept = default;
-    };
-
-    enum class PrintfPlaceholderKind : U8
-    {
-        SIGNED_INT = 0u,
-        SIGNED_LONG,
-        SIGNED_LLONG,
-        SIGNED_SIZE,
-        UNSIGNED_INT,
-        UNSIGNED_LONG,
-        UNSIGNED_LLONG,
-        UNSIGNED_SIZE,
-        DOUBLE,
-        LONG_DOUBLE,
-        CHAR,
-        STRING,
-        WSTRING,
-        POINTER
-    };
-
-    struct FormatSignature
-    {
-        vector<FmtPlaceholder> _fmt{};
-        vector<PrintfPlaceholderKind> _printf{};
+        vector<string> _fmt{};
+        vector<string> _printf{};
         bool _hasMalformedPercent{ false };
     };
 
@@ -92,6 +56,22 @@ namespace detail
             view.remove_suffix( 1u );
         }
         return view;
+    }
+
+    /// Doubles '{' and '}' so section prefixes format literally through fmt.
+    [[nodiscard]] string EscapeBraces( const std::string_view input )
+    {
+        string escaped;
+        escaped.reserve( input.size() );
+        for ( const char ch : input )
+        {
+            escaped.push_back( ch );
+            if ( ch == '{' || ch == '}' )
+            {
+                escaped.push_back( ch );
+            }
+        }
+        return escaped;
     }
 
     /// Rejects corrupt or half-written INI files (NUL bytes, unterminated <<<TAG blocks,
@@ -178,103 +158,12 @@ namespace detail
         return !inMultiline;
     }
 
-    [[nodiscard]] bool ParseFmtFormatSpec( const std::string_view spec, FmtPlaceholderKind& kindOut ) noexcept
-    {
-        kindOut = FmtPlaceholderKind::ANY;
-        if ( spec.empty() )
-        {
-            return true;
-        }
-
-        const auto isAlign = []( const char ch ) noexcept
-        {
-            return ch == '<' || ch == '>' || ch == '^';
-        };
-        const auto isDigit = []( const char ch ) noexcept
-        {
-            return ch >= '0' && ch <= '9';
-        };
-
-        size_t p = 0u;
-        if ( p + 1u < spec.size() && isAlign( spec[p + 1u] ) )
-        {
-            p += 2u;
-        }
-        else if ( isAlign( spec[p] ) )
-        {
-            ++p;
-        }
-
-        if ( p < spec.size() && ( spec[p] == '+' || spec[p] == '-' || spec[p] == ' ' ) )
-        {
-            ++p;
-        }
-        if ( p < spec.size() && spec[p] == '#' )
-        {
-            ++p;
-        }
-        if ( p < spec.size() && spec[p] == '0' )
-        {
-            ++p;
-        }
-        while ( p < spec.size() && isDigit( spec[p] ) )
-        {
-            ++p;
-        }
-        if ( p < spec.size() && spec[p] == '.' )
-        {
-            ++p;
-            const size_t digitsStart = p;
-            while ( p < spec.size() && isDigit( spec[p] ) )
-            {
-                ++p;
-            }
-            if ( p == digitsStart )
-            {
-                return false;
-            }
-        }
-        if ( p < spec.size() && spec[p] == 'L' )
-        {
-            ++p;
-        }
-        if ( p < spec.size() )
-        {
-            switch ( spec[p] )
-            {
-                case 's': kindOut = FmtPlaceholderKind::STRING; break;
-                case 'c': kindOut = FmtPlaceholderKind::CHAR; break;
-                case 'd':
-                case 'b':
-                case 'B':
-                case 'o':
-                case 'x':
-                case 'X': kindOut = FmtPlaceholderKind::INT; break;
-                case 'f':
-                case 'F':
-                case 'e':
-                case 'E':
-                case 'g':
-                case 'G':
-                case 'a':
-                case 'A': kindOut = FmtPlaceholderKind::FLOAT; break;
-                case 'p': kindOut = FmtPlaceholderKind::POINTER; break;
-                default: return false;
-            }
-            ++p;
-        }
-
-        return p == spec.size();
-    }
-
-    /// Parses both fmt ({...}) and printf (%...) placeholders and rejects malformed fmt syntax or %n.
-    [[nodiscard]] bool ExtractFormatSignature( const std::string_view text, FormatSignature& out )
+    /// Collects exact {...} and %...conversion tokens in order. Escaped {{ }}, %% are ignored.
+    /// Returns false on unmatched braces or %n.
+    [[nodiscard]] bool ExtractFormatTokens( const std::string_view text, FormatTokens& out )
     {
         out = {};
 
-        // 1. Validate and extract fmt {} placeholders
-        bool sawAutoIndex = false;
-        bool sawManualIndex = false;
         for ( size_t i = 0u; i < text.size(); )
         {
             if ( text[i] == '{' )
@@ -284,7 +173,6 @@ namespace detail
                     i += 2u;
                     continue;
                 }
-
                 size_t closePos = std::string_view::npos;
                 for ( size_t j = i + 1u; j < text.size(); ++j )
                 {
@@ -302,48 +190,7 @@ namespace detail
                 {
                     return false;
                 }
-
-                const std::string_view inside = text.substr( i + 1u, closePos - ( i + 1u ) );
-                const size_t colonPos = inside.find( ':' );
-                const std::string_view argId = colonPos == std::string_view::npos ? inside : inside.substr( 0u, colonPos );
-                const std::string_view spec  = colonPos == std::string_view::npos ? std::string_view{} : inside.substr( colonPos + 1u );
-
-                I32 explicitIndex = -1;
-                if ( argId.empty() )
-                {
-                    sawAutoIndex = true;
-                }
-                else
-                {
-                    I32 parsed = 0;
-                    for ( const char ch : argId )
-                    {
-                        if ( ch < '0' || ch > '9' )
-                        {
-                            return false;
-                        }
-                        parsed = parsed * 10 + ( ch - '0' );
-                        if ( parsed > 64 )
-                        {
-                            return false;
-                        }
-                    }
-                    explicitIndex = parsed;
-                    sawManualIndex = true;
-                }
-
-                if ( sawAutoIndex && sawManualIndex )
-                {
-                    return false;
-                }
-
-                FmtPlaceholderKind kind = FmtPlaceholderKind::ANY;
-                if ( !ParseFmtFormatSpec( spec, kind ) )
-                {
-                    return false;
-                }
-
-                out._fmt.push_back( FmtPlaceholder{ ._explicitIndex = explicitIndex, ._kind = kind } );
+                out._fmt.emplace_back( text.substr( i, closePos - i + 1u ) );
                 i = closePos + 1u;
             }
             else if ( text[i] == '}' )
@@ -360,20 +207,6 @@ namespace detail
                 ++i;
             }
         }
-
-        // 2. Validate and extract printf % placeholders (including escaped %%)
-        enum class LengthMod : U8
-        {
-            NONE = 0u,
-            HH,
-            H,
-            L,
-            LL,
-            J,
-            Z,
-            T,
-            CAP_L
-        };
 
         for ( size_t i = 0u; i < text.size(); )
         {
@@ -393,11 +226,8 @@ namespace detail
             {
                 ++p;
             }
-
-            bool starWidth = false;
             if ( p < text.size() && text[p] == '*' )
             {
-                starWidth = true;
                 ++p;
             }
             else
@@ -407,14 +237,11 @@ namespace detail
                     ++p;
                 }
             }
-
-            bool starPrecision = false;
             if ( p < text.size() && text[p] == '.' )
             {
                 ++p;
                 if ( p < text.size() && text[p] == '*' )
                 {
-                    starPrecision = true;
                     ++p;
                 }
                 else
@@ -425,40 +252,20 @@ namespace detail
                     }
                 }
             }
-
-            LengthMod length = LengthMod::NONE;
             if ( p < text.size() )
             {
-                if ( text[p] == 'h' )
+                if ( text[p] == 'h' || text[p] == 'l' )
                 {
-                    if ( p + 1u < text.size() && text[p + 1u] == 'h' )
+                    const char mod = text[p++];
+                    if ( p < text.size() && text[p] == mod )
                     {
-                        length = LengthMod::HH;
-                        p += 2u;
-                    }
-                    else
-                    {
-                        length = LengthMod::H;
                         ++p;
                     }
                 }
-                else if ( text[p] == 'l' )
+                else if ( text[p] == 'j' || text[p] == 'z' || text[p] == 't' || text[p] == 'L' )
                 {
-                    if ( p + 1u < text.size() && text[p + 1u] == 'l' )
-                    {
-                        length = LengthMod::LL;
-                        p += 2u;
-                    }
-                    else
-                    {
-                        length = LengthMod::L;
-                        ++p;
-                    }
+                    ++p;
                 }
-                else if ( text[p] == 'j' ) { length = LengthMod::J; ++p; }
-                else if ( text[p] == 'z' ) { length = LengthMod::Z; ++p; }
-                else if ( text[p] == 't' ) { length = LengthMod::T; ++p; }
-                else if ( text[p] == 'L' ) { length = LengthMod::CAP_L; ++p; }
             }
 
             if ( p >= text.size() )
@@ -474,79 +281,46 @@ namespace detail
                 return false;
             }
 
-            std::optional<PrintfPlaceholderKind> kind{};
-            switch ( spec )
-            {
-                case 'd':
-                case 'i':
-                    if ( length == LengthMod::LL || length == LengthMod::J ) { kind = PrintfPlaceholderKind::SIGNED_LLONG; }
-                    else if ( length == LengthMod::Z || length == LengthMod::T ) { kind = PrintfPlaceholderKind::SIGNED_SIZE; }
-                    else if ( length == LengthMod::L ) { kind = PrintfPlaceholderKind::SIGNED_LONG; }
-                    else { kind = PrintfPlaceholderKind::SIGNED_INT; }
-                    break;
-                case 'u':
-                case 'o':
-                case 'x':
-                case 'X':
-                    if ( length == LengthMod::LL || length == LengthMod::J ) { kind = PrintfPlaceholderKind::UNSIGNED_LLONG; }
-                    else if ( length == LengthMod::Z || length == LengthMod::T ) { kind = PrintfPlaceholderKind::UNSIGNED_SIZE; }
-                    else if ( length == LengthMod::L ) { kind = PrintfPlaceholderKind::UNSIGNED_LONG; }
-                    else { kind = PrintfPlaceholderKind::UNSIGNED_INT; }
-                    break;
-                case 'f':
-                case 'F':
-                case 'e':
-                case 'E':
-                case 'g':
-                case 'G':
-                case 'a':
-                case 'A':
-                    kind = length == LengthMod::CAP_L ? PrintfPlaceholderKind::LONG_DOUBLE : PrintfPlaceholderKind::DOUBLE;
-                    break;
-                case 'c': kind = PrintfPlaceholderKind::CHAR; break;
-                case 's': kind = length == LengthMod::L ? PrintfPlaceholderKind::WSTRING : PrintfPlaceholderKind::STRING; break;
-                case 'p': kind = PrintfPlaceholderKind::POINTER; break;
-                default: break;
-            }
-
-            if ( !kind.has_value() )
+            const bool isConversion =
+                spec == 'd' || spec == 'i' || spec == 'u' || spec == 'o' || spec == 'x' || spec == 'X' ||
+                spec == 'f' || spec == 'F' || spec == 'e' || spec == 'E' || spec == 'g' || spec == 'G' ||
+                spec == 'a' || spec == 'A' || spec == 'c' || spec == 's' || spec == 'p';
+            if ( !isConversion )
             {
                 out._hasMalformedPercent = true;
                 ++i;
                 continue;
             }
 
-            if ( starWidth )
-            {
-                out._printf.push_back( PrintfPlaceholderKind::SIGNED_INT );
-            }
-            if ( starPrecision )
-            {
-                out._printf.push_back( PrintfPlaceholderKind::SIGNED_INT );
-            }
-            out._printf.push_back( *kind );
+            out._printf.emplace_back( text.substr( i, p - i + 1u ) );
             i = p + 1u;
         }
 
         return true;
     }
 
-    [[nodiscard]] bool SignaturesMatch( const FormatSignature& expected, const FormatSignature& candidate ) noexcept
+    /// Accepts an override only when its {...} tokens match exactly, and—when the lower layer has % tokens—
+    /// its %...conversion tokens also match exactly with no malformed %. Plain text (no % tokens in lower layer)
+    /// allows literal % such as "50% fewer".
+    [[nodiscard]] bool TokensMatch( const FormatTokens& expected, const FormatTokens& candidate ) noexcept
     {
-        if ( expected._fmt != candidate._fmt || expected._printf != candidate._printf )
+        if ( expected._fmt != candidate._fmt )
         {
             return false;
         }
-        if ( !expected._printf.empty() && candidate._hasMalformedPercent )
+        if ( !expected._printf.empty() )
         {
-            return false;
+            if ( candidate._hasMalformedPercent || expected._printf != candidate._printf )
+            {
+                return false;
+            }
         }
         return true;
     }
 
     [[nodiscard]] bool LoadIniIntoTable( const ResourcePath& file,
                                          hashMap<U64, LanguageEntry>& tableInOut,
-                                         hashMap<U64, FormatSignature>& signaturesInOut,
+                                         hashMap<U64, FormatTokens>& tokensInOut,
                                          const bool isOverrideLayer )
     {
         std::string rawData;
@@ -589,14 +363,27 @@ namespace detail
                 continue;
             }
 
+            const string escapedSection = EscapeBraces( section.pItem );
+
             for ( auto keyValuePairIt = keyValue->begin(); keyValuePairIt != keyValue->end(); ++keyValuePairIt )
             {
                 const std::string_view keyName{ keyValuePairIt->first.pItem };
+                if ( keyName.empty() || keyName.size() > MAX_KEY_LENGTH )
+                {
+                    const std::string_view prefix = keyName.substr( 0u, std::min<size_t>( keyName.size(), 64u ) );
+                    const U64 issueHash = _ID( Util::StringFormat( "key_len:{}:{}:{}", filePathStr, prefix, keyName.size() ) );
+                    if ( RecordIssueOnce( issueHash ) )
+                    {
+                        Console::warnfn( "[ Locale ] Ignoring oversized localisation key ({} chars) in [ {} ].", keyName.size(), filePathStr );
+                    }
+                    continue;
+                }
+
                 const std::string_view value{ keyValuePairIt->second };
                 const U64 keyHash = _ID( keyValuePairIt->first.pItem );
 
-                FormatSignature candidateSig{};
-                if ( !ExtractFormatSignature( value, candidateSig ) )
+                FormatTokens candidateTokens{};
+                if ( !ExtractFormatTokens( value, candidateTokens ) )
                 {
                     const U64 issueHash = _ID( Util::StringFormat( "fmt_syntax:{}:{}", filePathStr, keyName ) );
                     if ( RecordIssueOnce( issueHash ) )
@@ -606,10 +393,10 @@ namespace detail
                     continue;
                 }
 
-                const auto existingSigIt = signaturesInOut.find( keyHash );
-                if ( isOverrideLayer && existingSigIt != std::cend( signaturesInOut ) )
+                const auto existingIt = tokensInOut.find( keyHash );
+                if ( isOverrideLayer && existingIt != std::cend( tokensInOut ) )
                 {
-                    if ( !SignaturesMatch( existingSigIt->second, candidateSig ) )
+                    if ( !TokensMatch( existingIt->second, candidateTokens ) )
                     {
                         const U64 issueHash = _ID( Util::StringFormat( "fmt_mismatch:{}:{}", filePathStr, keyName ) );
                         if ( RecordIssueOnce( issueHash ) )
@@ -621,13 +408,13 @@ namespace detail
                 }
                 else
                 {
-                    signaturesInOut[keyHash] = MOV( candidateSig );
+                    tokensInOut[keyHash] = MOV( candidateTokens );
                 }
 
                 tableInOut[keyHash] = LanguageEntry
                 {
                     ._value = keyValuePairIt->second,
-                    ._sectionAndValue = Util::StringFormat( "[ {} ] {}", section.pItem, keyValuePairIt->second )
+                    ._sectionAndValue = Util::StringFormat( "[ {} ] {}", escapedSection, keyValuePairIt->second )
                 };
             }
         }
@@ -755,10 +542,10 @@ ErrorCode LanguageData::loadLanguage( const std::string_view newLanguage, const 
     }
 
     hashMap<U64, LanguageEntry> newTable{};
-    hashMap<U64, detail::FormatSignature> signatures{};
+    hashMap<U64, detail::FormatTokens> tokens{};
 
     // Layer default language beneath non-default languages so untranslated keys fall back cleanly
-    // and override entries are validated against the engine's enGB placeholders.
+    // and override entries are checked against the engine's enGB placeholder tokens.
     const bool isDefaultLanguage = requestedLanguage == DEFAULT_LANG;
     bool hasDefaultBase = false;
     if ( !isDefaultLanguage )
@@ -766,11 +553,11 @@ ErrorCode LanguageData::loadLanguage( const std::string_view newLanguage, const 
         const ResourcePath defaultBaseFile = Paths::g_localisationPath / ( Str<64>{ DEFAULT_LANG } + g_languageFileExtension );
         if ( fileExists( defaultBaseFile ) )
         {
-            hasDefaultBase = detail::LoadIniIntoTable( defaultBaseFile, newTable, signatures, false );
+            hasDefaultBase = detail::LoadIniIntoTable( defaultBaseFile, newTable, tokens, false );
         }
     }
 
-    if ( !detail::LoadIniIntoTable( baseFile, newTable, signatures, !isDefaultLanguage && hasDefaultBase ) )
+    if ( !detail::LoadIniIntoTable( baseFile, newTable, tokens, !isDefaultLanguage && hasDefaultBase ) )
     {
         return ErrorCode::NO_LANGUAGE_INI;
     }
@@ -783,14 +570,14 @@ ErrorCode LanguageData::loadLanguage( const std::string_view newLanguage, const 
             const ResourcePath defaultProjectFile = overridePath / ( Str<64>{ DEFAULT_LANG } + g_languageFileExtension );
             if ( fileExists( defaultProjectFile ) )
             {
-                DIVIDE_UNUSED( detail::LoadIniIntoTable( defaultProjectFile, newTable, signatures, true ) );
+                DIVIDE_UNUSED( detail::LoadIniIntoTable( defaultProjectFile, newTable, tokens, true ) );
             }
         }
 
         const ResourcePath projectFile = overridePath / ( requestedLanguage + g_languageFileExtension );
         if ( fileExists( projectFile ) )
         {
-            DIVIDE_UNUSED( detail::LoadIniIntoTable( projectFile, newTable, signatures, true ) );
+            DIVIDE_UNUSED( detail::LoadIniIntoTable( projectFile, newTable, tokens, true ) );
         }
     }
 
@@ -822,7 +609,6 @@ ErrorCode LanguageData::loadLanguage( const std::string_view newLanguage, const 
 
 const char* LanguageData::get( const U64 key, const std::string_view keyName, const bool appendSection, const char* defaultValue ) const
 {
-    // When we ask for a string for the given key, we check our language cache first
     SharedLock<SharedMutex> r_lock( _languageTableMutex );
     const auto entry = _languageTable.find( key );
     if ( entry != std::cend( _languageTable ) )

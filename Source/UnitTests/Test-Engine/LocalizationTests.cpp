@@ -3,6 +3,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Platform/TemporaryDirectory.h"
 
+#include "Core/Memory/Headers/FrameFormat.h"
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Editor/Widgets/Headers/ImGuiExtensions.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -11,6 +12,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <iostream>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -371,65 +373,133 @@ TEST_CASE( "Locale::Get never asserts before Init, after Clear, or on missing ke
     CHECK( std::string_view{ LOCALE_TEXT( "PRESENT_KEY" ) } == Locale::MISSING_KEY_PLACEHOLDER );
 }
 
-TEST_CASE( "Locale validates format placeholders and rejects malformed overrides and half-written files", "[localization]" )
+TEST_CASE( "StringFormat and FrameFormat catch fmt::format_error and return the unformatted string", "[localization]" )
+{
+    // Proves fmt::format_error arrives in both Util::detail::vformat and FrameVFormat (never aborts).
+    CHECK( Util::StringFormat( "{:+}", "text" ) == "{:+}" );
+    CHECK( Util::StringFormat( "{:.3}", 42 ) == "{:.3}" );
+    CHECK( Util::StringFormat( "Items: {} of {}", 1 ) == "Items: {} of {}" );
+    CHECK( Util::StringFormat( "Lone {", 1 ) == "Lone {" );
+
+    string formatted;
+    Util::StringFormatTo( formatted, "Bad {:+}", "text" );
+    CHECK( formatted == "Bad {:+}" );
+
+    CHECK( Util::FrameFormat( "{:+}", "text" ) == "{:+}" );
+    CHECK( Util::FrameFormat( "{:.3}", 42 ) == "{:.3}" );
+    CHECK( Util::FrameFormat( "Items: {} of {}", 1 ) == "Items: {} of {}" );
+    CHECK( Util::FrameFormat( "Lone {", 1 ) == "Lone {" );
+}
+
+TEST_CASE( "Locale checks exact placeholder tokens, allows plain percent text, escapes section braces, and rejects oversized keys and half-written files", "[localization]" )
 {
     LocalizationFixture fixture;
     fixture.writeIni( fixture._basePath, "enGB.ini",
                       "[Engine]\n"
                       "FMT_ONE = Hello {}\n"
                       "FMT_FLOAT = Frame {:.2f} ms\n"
-                      "PRINTF_INT = Count: %d\n"
+                      "PRINTF_INT = Count: %u\n"
+                      "PRINTF_STR = Name: %s\n"
                       "PRINTF_PAIR = Item %d: %s\n"
-                      "PLAIN_TEXT = Sure\n"
+                      "PLAIN_TEXT = Half as many\n"
                       "ESCAPED_FMT = Prefix {{literal}} {}\n"
-                      "ESCAPED_PCT = Progress 100%% done: %u\n" );
+                      "ESCAPED_PCT = Progress 100%% done: %u\n"
+                      "[UI {}]\n"
+                      "BRACE_SECTION_KEY = Value {}\n" );
 
     // Translation with valid overrides + every invalid case
     fixture.writeIni( fixture._basePath, "frFR.ini",
                       "[Engine]\n"
-                      "FMT_ONE = Bonjour {} {}\n"         // one entry too many
-                      "FMT_FLOAT = Image {:s} ms\n"       // wrong fmt kind
-                      "PRINTF_INT = Nombre: %s\n"         // wrong printf kind
-                      "PRINTF_PAIR = Objet %s: %d\n"      // swapped order/kind
-                      "PLAIN_TEXT = 100% sure\n"          // unescaped % s parsed as printf %s
+                      "FMT_ONE = Bonjour {:2000000000}\n"  // mismatched fmt token
+                      "FMT_FLOAT = Image {:s} ms\n"       // mismatched fmt token
+                      "PRINTF_INT = Nombre: %hhu\n"       // mismatched printf length modifier
+                      "PRINTF_STR = Nom: %Ls\n"           // mismatched printf length modifier
+                      "PRINTF_PAIR = Objet %s: %d\n"      // swapped printf token order
+                      "PLAIN_TEXT = 50% fewer\n"          // plain text (0 % in base): literal % allowed
                       "ESCAPED_FMT = {{ok}} {}\n"         // valid escaped {{ }} + matching {}
                       "ESCAPED_PCT = 100%% fini: %u\n"    // valid escaped %% + matching %u
                       "LONE_BRACE = Broken {\n" );        // lone "{"
 
     REQUIRE( Locale::Init() == ErrorCode::NO_ERR );
+
+    // Section containing braces formats cleanly through a real prefixed Console::printfn call
+    {
+        std::streambuf* const prevOut = std::cout.rdbuf();
+        std::streambuf* const prevErr = std::cerr.rdbuf();
+#if defined(IS_WINDOWS_BUILD)
+        constexpr std::string_view nullDevice = "NUL";
+#else
+        constexpr std::string_view nullDevice = "/dev/null";
+#endif
+        const bool prevPrintStd = Console::IsFlagSet( Console::Flags::PRINT_TO_STD_CONSOLE );
+        const bool prevOutput   = Console::IsFlagSet( Console::Flags::ENABLE_OUTPUT );
+        Console::Start( ResourcePath{}, nullDevice, nullDevice, false );
+        std::cout.rdbuf( prevOut );
+        std::cerr.rdbuf( prevErr );
+        Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, false );
+        Console::ToggleFlag( Console::Flags::ENABLE_OUTPUT, true );
+
+        string capturedLog;
+        size_t callbackID = Console::BindConsoleOutput( [&capturedLog]( const Console::OutputEntry& entry )
+        {
+            if ( entry._text.find( "Value 42" ) != string::npos )
+            {
+                capturedLog = entry._text;
+            }
+        } );
+        SCOPE_EXIT
+        {
+            Console::Flush();
+            [[maybe_unused]] const bool unbound = Console::UnbindConsoleOutput( callbackID );
+            Console::Stop();
+            std::cout.rdbuf( prevOut );
+            std::cerr.rdbuf( prevErr );
+            Console::ToggleFlag( Console::Flags::PRINT_TO_STD_CONSOLE, prevPrintStd );
+            Console::ToggleFlag( Console::Flags::ENABLE_OUTPUT, prevOutput );
+        };
+        Console::printfn( LOCALE_STR( "BRACE_SECTION_KEY" ), 42 );
+        Console::Flush();
+        CHECK( capturedLog.find( "[ UI {} ] Value 42" ) != string::npos );
+    }
+
     REQUIRE( Locale::ChangeLanguage( "frFR" ) == ErrorCode::NO_ERR );
 
     // Mismatched entries keep the lower (enGB) layer's text
     CHECK( std::string_view{ LOCALE_TEXT( "FMT_ONE" ) } == "Hello {}" );
     CHECK( std::string_view{ LOCALE_TEXT( "FMT_FLOAT" ) } == "Frame {:.2f} ms" );
-    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_INT" ) } == "Count: %d" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_INT" ) } == "Count: %u" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_STR" ) } == "Name: %s" );
     CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_PAIR" ) } == "Item %d: %s" );
-    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "Sure" );
-    // Valid escaped entries succeed
+    // Plain text override with "50% fewer" and valid escaped entries succeed
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "50% fewer" );
     CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_FMT" ) } == "{{ok}} {}" );
     CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_PCT" ) } == "100%% fini: %u" );
     // New entry with lone "{" is rejected
     string value;
     CHECK_FALSE( Locale::TryGet( "LONE_BRACE", value, false ) );
 
-    // Project overrides undergo the same validation
-    fixture.writeIni( fixture._projectAPath, "enGB.ini",
-                      "[Game]\n"
-                      "FMT_ONE = Too many {} {}\n"        // rejected override
-                      "PRINTF_INT = Wrong %zu\n"          // rejected length/kind mismatch
-                      "PLAIN_TEXT = 100% sure\n"          // rejected % s
-                      "ESCAPED_PCT = 100%% ok: %u\n"      // accepted
-                      "NEW_BAD_BRACE = Unclosed {\n"      // rejected new key
-                      "NEW_GOOD_KEY = Wave {}\n" );       // accepted new key
+    // Project overrides undergo the same validation, and oversized keys are skipped without blocking later keys
+    const std::string oversizedKey( Locale::MAX_KEY_LENGTH + 32u, 'X' );
+    const std::string projectAIni =
+        "[Game]\n"
+        "FMT_ONE = Too many {} {}\n"
+        "PRINTF_INT = Wrong %zu\n"
+        "PLAIN_TEXT = 50% fewer\n"
+        "ESCAPED_PCT = 100%% ok: %u\n"
+        "NEW_BAD_BRACE = Unclosed {\n"
+        + oversizedKey + " = Should be skipped\n"
+        "AFTER_OVERSIZED_KEY = Loaded after skip\n";
+    fixture.writeIni( fixture._projectAPath, "enGB.ini", projectAIni );
 
     REQUIRE( Locale::ChangeLanguage( "enGB" ) == ErrorCode::NO_ERR );
     REQUIRE( Locale::SetProjectOverridePath( fixture._projectAPath ) == ErrorCode::NO_ERR );
     CHECK( std::string_view{ LOCALE_TEXT( "FMT_ONE" ) } == "Hello {}" );
-    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_INT" ) } == "Count: %d" );
-    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "Sure" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_INT" ) } == "Count: %u" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "50% fewer" );
     CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_PCT" ) } == "100%% ok: %u" );
-    CHECK( std::string_view{ LOCALE_TEXT( "NEW_GOOD_KEY" ) } == "Wave {}" );
+    CHECK( std::string_view{ LOCALE_TEXT( "AFTER_OVERSIZED_KEY" ) } == "Loaded after skip" );
     CHECK_FALSE( Locale::TryGet( "NEW_BAD_BRACE", value, false ) );
+    CHECK_FALSE( Locale::TryGet( oversizedKey, value, false ) );
 
     // Half-written project file (unterminated multiline block) keeps lower engine layer intact
     fixture.writeIni( fixture._projectBPath, "enGB.ini",
@@ -438,7 +508,7 @@ TEST_CASE( "Locale validates format placeholders and rejects malformed overrides
                       "HALF_MULTILINE = <<<MULTILINE_TAG\n"
                       "This block never closes" );
     REQUIRE( Locale::SetProjectOverridePath( fixture._projectBPath ) == ErrorCode::NO_ERR );
-    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "Sure" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "Half as many" );
     CHECK_FALSE( Locale::TryGet( "HALF_MULTILINE", value, false ) );
 
     // Half-written base file during reload preserves the previously loaded working table

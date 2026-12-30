@@ -689,10 +689,22 @@ namespace Divide::Util::detail
         Memory::LinearArena& arena = Memory::ThreadFrameArena();
         const fmt::string_view fmtString( format.data(), format.size() );
 
+        const auto copyUnformatted = [&arena, format]() -> std::string_view
+        {
+            char* const fallback = static_cast<char*>( arena.allocate( format.size() + 1u, 1u ) );
+            if ( !format.empty() )
+            {
+                std::memcpy( fallback, format.data(), format.size() );
+            }
+            fallback[format.size()] = '\0';
+            return std::string_view( fallback, format.size() );
+        };
+
         const Internal::TailReservation res = Internal::ReserveTail( arena, FA::FORMAT_MIN_TAIL_BYTES, FA::FORMAT_TAIL_WINDOW_BYTES );
         const size_t capacity = to_size( res._end - res._begin );
 
         size_t wanted = 0u;
+        try
         {
             TailCommitGuard guard( arena, res );
             char* const out = reinterpret_cast<char*>( res._begin );
@@ -707,18 +719,29 @@ namespace Divide::Util::detail
             wanted = size;
             guard.commit( 0u );
         }
+        catch ( const fmt::format_error& )
+        {
+            return copyUnformatted();
+        }
 
         for ( U8 pass = 0u; pass < FA::FORMAT_MAX_PASSES; ++pass )
         {
             char* buffer = static_cast<char*>( arena.allocate( wanted + 1u, 1u ) );
-            const auto result = fmt::vformat_to_n( buffer, wanted, fmtString, args );
-            const size_t size = to_size( result.size );
-            if ( size <= wanted )
+            try
             {
-                buffer[size] = '\0';
-                return std::string_view( buffer, size );
+                const auto result = fmt::vformat_to_n( buffer, wanted, fmtString, args );
+                const size_t size = to_size( result.size );
+                if ( size <= wanted )
+                {
+                    buffer[size] = '\0';
+                    return std::string_view( buffer, size );
+                }
+                wanted = size;
             }
-            wanted = size;
+            catch ( const fmt::format_error& )
+            {
+                return copyUnformatted();
+            }
         }
 
         DIVIDE_UNEXPECTED_CALL_MSG( "FrameFormat: unstable formatter output" );
