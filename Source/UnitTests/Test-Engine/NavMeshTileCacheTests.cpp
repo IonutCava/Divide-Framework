@@ -111,6 +111,14 @@ namespace Divide::AI::Navigation
         CHECK( (maxPolys & (maxPolys - 1)) == 0 );
         CHECK( maxTiles * maxPolys == (1 << DETOUR_TILE_PLUS_POLY_BITS) );
 
+        TileGridInfo outdoors = MakeGrid();
+        outdoors._tilesX = 80;
+        outdoors._tilesY = 80;
+        REQUIRE( CalcNavMeshTileBudget( outdoors, maxTiles, maxPolys ) );
+        CHECK( maxTiles > outdoors.tileCount() );
+        CHECK( maxPolys >= (1 << MIN_POLY_BITS) );
+        CHECK( maxTiles * maxPolys == (1 << DETOUR_TILE_PLUS_POLY_BITS) );
+
         TileGridInfo huge = MakeGrid();
         huge._tilesX = 4096;
         huge._tilesY = 4096;
@@ -302,13 +310,31 @@ namespace Divide::AI::Navigation
         rcContextDivide context( false );
         StagedTiles staged;
         REQUIRE( tileCache->stageTiles( data, fullRange, context, nullptr, staged ) );
+        for ( const StagedTile& tile : staged )
+        {
+            for ( const StagedTileLayer& layer : tile._layers )
+            {
+                // Layers are stored compressed: well under the header plus the height, area and connection grids.
+                const dtTileCacheLayerHeader* layerHeader = reinterpret_cast<const dtTileCacheLayerHeader*>( layer._data.get() );
+                const I32 uncompressedSize = to_I32( sizeof( dtTileCacheLayerHeader ) ) + to_I32( layerHeader->width ) * to_I32( layerHeader->height ) * 3;
+                CHECK( layer._size < uncompressedSize / 2 );
+            }
+        }
 
         NavMeshPtr navMesh = tileCache->createNavMesh();
         REQUIRE( navMesh != nullptr );
-        REQUIRE( tileCache->commitTiles( staged, *navMesh, nullptr ) );
+        REQUIRE( tileCache->commitTiles( staged, *navMesh, nullptr ) == TileCommitResult::COMMITTED );
         REQUIRE( tileCache->compressedTileCount() == 4 );
 
         const dtTileRef untouchedTile = navMesh->getTileRefAt( 0, 0, 0 );
+        // The final layer count would fit, but the first replacement alone would exceed capacity.
+        StagedTiles overCapacity( 2u );
+        overCapacity[0]._layers.resize( to_size( navMesh->getMaxTiles() - 2 ) );
+        overCapacity[1]._tx = 1;
+        CHECK( tileCache->commitTiles( overCapacity, *navMesh, nullptr ) == TileCommitResult::REJECTED );
+        CHECK( tileCache->compressedTileCount() == 4 );
+        CHECK( navMesh->getTileRefAt( 0, 0, 0 ) == untouchedTile );
+
         TileRange changedRange;
         const F32 changedMin[3] = { 40.f, 0.f, 10.f };
         const F32 changedMax[3] = { 42.f, 4.f, 12.f };
@@ -318,7 +344,7 @@ namespace Divide::AI::Navigation
 
         StagedTiles changedTiles;
         REQUIRE( tileCache->stageTiles( data, changedRange, context, nullptr, changedTiles ) );
-        REQUIRE( tileCache->commitTiles( changedTiles, *navMesh, nullptr ) );
+        REQUIRE( tileCache->commitTiles( changedTiles, *navMesh, nullptr ) == TileCommitResult::COMMITTED );
         CHECK( navMesh->getTileRefAt( 0, 0, 0 ) == untouchedTile );
         CHECK( navMesh->getTileRefAt( 1, 0, 0 ) != 0u );
         CHECK( tileCache->compressedTileCount() == 4 );
@@ -342,6 +368,32 @@ namespace Divide::AI::Navigation
         REQUIRE( loadedCache->buildAllNavMeshTiles( *loadedMesh, nullptr ) );
 
         CHECK( loadedMesh->getTileRefAt( 0, 0, 0 ) != 0u );
+        for ( I32 ty = 0; ty < grid._tilesY; ++ty )
+        {
+            for ( I32 tx = 0; tx < grid._tilesX; ++tx )
+            {
+                // Tiles rebuilt from the decompressed layers match the ones built before saving.
+                const dtMeshTile* original = navMesh->getTileAt( tx, ty, 0 );
+                const dtMeshTile* reloaded = loadedMesh->getTileAt( tx, ty, 0 );
+                REQUIRE( original != nullptr );
+                REQUIRE( reloaded != nullptr );
+                CHECK( original->header->polyCount > 0 );
+                CHECK( original->header->polyCount == reloaded->header->polyCount );
+                CHECK( original->header->vertCount == reloaded->header->vertCount );
+                CHECK( std::equal( original->verts, original->verts + to_size( original->header->vertCount ) * 3u, reloaded->verts ) );
+            }
+        }
+
+        // A layer the cache refuses after the old ones were removed: the edit is partly applied, not rejected
+        const I32 tilesBefore = tileCache->compressedTileCount();
+        StagedTiles corrupt( 1u );
+        StagedTileLayer& badLayer = corrupt[0]._layers.emplace_back();
+        badLayer._size = to_I32( sizeof( dtTileCacheLayerHeader ) );
+        badLayer._data.reset( static_cast<U8*>( dtAlloc( sizeof( dtTileCacheLayerHeader ), DT_ALLOC_PERM ) ) );
+        REQUIRE( badLayer._data != nullptr );
+        std::memset( badLayer._data.get(), 0, sizeof( dtTileCacheLayerHeader ) );
+        CHECK( tileCache->commitTiles( corrupt, *navMesh, nullptr ) == TileCommitResult::PARTIAL );
+        CHECK( tileCache->compressedTileCount() < tilesBefore );
     }
 
     TEST_CASE( "Polygon flags follow the area id, with null areas disabled", "[navmesh][tilecache]" )
