@@ -196,7 +196,7 @@ vec2 waveSurfaceUV(in vec2 uv, in vec2 uvDx, in vec2 uvDy, in vec3 positionW)
     ray._uv = uv - 0.5f * ray._shift;
     ray._dUVdx = uvDx;
     ray._dUVdy = uvDy;
-    ray._curvature = vec2(0.f);
+    ray._curvature = vec3(0.f);
     ray._steps = int(ceil(maxSteps * Saturate(length(ray._shift) / WATER_WAVE_MAX_SHIFT)));
     ray._flags = 0u;
     return WaveMarch(ray)._uv;
