@@ -281,6 +281,9 @@ NOINITVTABLE_CLASS(RenderAPIWrapper) : NonCopyable
 public:
     virtual ~RenderAPIWrapper() = default;
 
+    /// False if nothing this backend is given can ever be seen, so work that only feeds pictures should be skipped
+    [[nodiscard]] virtual bool canRender() const noexcept { return true; }
+
 protected:
     friend class GFXDevice;
 
@@ -311,9 +314,14 @@ protected:
     /// Copies the most recent resolved set of pass timestamps, in milliseconds relative to the first one, and the frame number they were written in.
     /// Call before any writePassTimestamp() in the frame. Returns the number of timestamps copied (0 if unavailable).
     [[nodiscard]] virtual U32 readPassTimestamps( [[maybe_unused]] std::span<F32> outMS, [[maybe_unused]] U64& frameNumberOut ) { return 0u; }
+    /// Returns when the GPU finished the main window's most recently resolved frame, on the SDL_GetTicksNS() clock, and that frame's number.
+    /// Call after readPassTimestamps(). Returns zero if unavailable or if the frame is too old to place its timestamp.
+    [[nodiscard]] virtual U64 readFrameFinishedNS( [[maybe_unused]] U64& frameNumberOut ) { return 0u; }
 
     virtual bool setViewportInternal(const Rect<I32>& newViewport) = 0;
     virtual bool setScissorInternal(const Rect<I32>& newScissor) = 0;
+    /// A mirrored view (see Camera::IsMirroredView) reverses on-screen winding, so front faces swap with back faces until this is set
+    virtual void setFrontFaceFlipped( bool flipped ) = 0;
 
     virtual void onThreadCreated( const size_t threadIndex, const std::thread::id& threadID ) = 0;
 

@@ -37,6 +37,7 @@
 #include "glHardwareQuery.h"
 
 #include "Platform/Video/Headers/Commands.h"
+#include "Platform/Video/Headers/GPUClock.h"
 #include "Platform/Video/Headers/RenderAPIWrapper.h"
 #include "Platform/Video/Headers/ResolvedBindingCache.h"
 #include "Platform/Video/RenderBackend/OpenGL/Buffers/Headers/glMemoryManager.h"
@@ -63,6 +64,11 @@ struct GLTextureBindQueue;
 
 FWD_DECLARE_MANAGED_STRUCT(SyncObject);
 
+namespace Attorney
+{
+    class GLAPITestAccess;
+}
+
 /// OpenGL implementation of the RenderAPIWrapper
 class GL_API final : public RenderAPIWrapper
 {
@@ -75,6 +81,7 @@ class GL_API final : public RenderAPIWrapper
     friend class glSamplerObject;
 
     friend struct GLStateTracker;
+    friend class Attorney::GLAPITestAccess;
 
 public:
     // Auto-delete locks older than this number of frames
@@ -82,6 +89,7 @@ public:
 
 public:
     GL_API(GFXDevice& context);
+    ~GL_API() override;
 
 private:
     /// Try and create a valid OpenGL context taking in account the specified command line arguments
@@ -112,6 +120,7 @@ private:
 
     void writePassTimestamp( U32 index ) override;
     [[nodiscard]] U32 readPassTimestamps( std::span<F32> outMS, U64& frameNumberOut ) override;
+    [[nodiscard]] U64 readFrameFinishedNS( U64& frameNumberOut ) override;
 
     void onThreadCreated( const size_t threadIndex, const std::thread::id& threadID ) override;
 
@@ -124,6 +133,7 @@ private:
 
     bool setViewportInternal(const Rect<I32>& viewport) override;
     bool setScissorInternal( const Rect<I32>& scissor ) override;
+    void setFrontFaceFlipped( bool flipped ) override;
 
 
     void flushTextureBindQueue();
@@ -140,6 +150,9 @@ public:
     [[nodiscard]] static GLStateTracker& GetStateTracker() noexcept;
     [[nodiscard]] static GLUtil::GLMemory::GLMemoryType GetMemoryTypeForUsage( gl46core::GLenum usage) noexcept;
     [[nodiscard]] static GLUtil::GLMemory::DeviceAllocator& GetMemoryAllocator(GLUtil::GLMemory::GLMemoryType memoryType) noexcept;
+
+    /// Stalls until the GPU catches up, to release retired memory. Returns false if no fence completed or on worker threads.
+    [[nodiscard]] static bool WaitForEndFrameFences();
 
     static void AddDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
     static void PushDebugMessage( const Configuration& config, const char* message, U32 id = U32_MAX );
@@ -164,6 +177,11 @@ public:
 
     [[nodiscard]] static gl46core::GLsync CreateFenceSync();
     static void DestroyFenceSync( gl46core::GLsync& sync);
+    /// Waits until every command of the calling context is complete, so other contexts can use the objects it created
+    /// or changed. Expensive: a worker calls it once per new buffer chunk and once per texture upload. Never call it
+    /// while holding a lock that the main thread takes. Returns false if the fence could not be created or the wait
+    /// failed.
+    [[nodiscard]] static bool CompleteForOtherContexts();
 
 protected:
     static ShaderResult BindPipeline(GFXDevice& context, const Pipeline& pipeline);
@@ -254,22 +272,30 @@ private:
     bool _performanceQueriesEnded{false};
     /// Per-command-buffer GL_TIMESTAMP queries, ring-buffered over frames so results are read several frames after issue.
     static constexpr U8 GL_PASS_TIMESTAMP_FRAMES = 6u;
+    static_assert( Config::Profile::INPUT_AGE_TRACKED_FRAMES > GL_PASS_TIMESTAMP_FRAMES );
     std::array<std::array<gl46core::GLuint, GPU_PASS_TIMESTAMP_CAPACITY>, GL_PASS_TIMESTAMP_FRAMES> _passTimestampQueries{};
     std::array<U32, GL_PASS_TIMESTAMP_FRAMES> _passTimestampCounts{};
     std::array<U64, GL_PASS_TIMESTAMP_FRAMES> _passTimestampFrames{};
+    std::array<U64, GL_PASS_TIMESTAMP_FRAMES> _recordingStartsNS{};
+    GPUClock _gpuClock{};
+    U64 _lastFrameEndTicks{0u};    ///< Last pass timestamp of _lastFrameEndNumber. Valid while _lastFrameEndResolved is set.
+    U64 _lastFrameEndNumber{0u};
+    U64 _lastRecordingStartNS{0u}; ///< CPU time before that frame wrote its first timestamp
+    bool _lastFrameEndResolved{false};
     bool _passTimestampQueriesCreated{false};
     bool _screenPassRecorded{false};
     bool _deviceInitialized{false};
     bool _uniformContextFenceFailed{false};
     std::array<vector<gl46core::GLsync>, Config::MAX_FRAMES_IN_FLIGHT> _uniformContextFences;
 
-    void (*_setShaderCompilerThreads)(gl46core::GLuint) = nullptr;
     bool _meshShadersSupported{false};
     PushConstantsStruct _lastPushConstants{};
     gl46core::GLuint _dummyVAO{ GL_NULL_HANDLE };
     vector<PendingBufferReadback> _pendingBufferReadbacks;
 
 private:
+
+    static void CompleteEndFrameFence();
 
     static SharedMutex s_samplerMapLock;
     static SamplerObjectMap s_samplerMap;
