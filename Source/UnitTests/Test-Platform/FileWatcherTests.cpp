@@ -210,6 +210,7 @@ namespace Divide
         CHECK( ( counter[a] == 0u ) != ( counter[b] == 0u ) );
     }
 
+#if defined(IS_WINDOWS_BUILD)
     TEST_CASE( "A file listener can use another watcher that is being destroyed", "[file_watcher]" )
     {
         const TemporaryDirectory root{ "file-watcher" };
@@ -220,16 +221,21 @@ namespace Divide
         FW::FileWatcher watcher;
         watcher.addWatch( a, &counter._listener );
 
-        auto destroyed = std::make_unique<FW::FileWatcher>();
-        destroyed->addWatch( b, &counter._listener );
-        counter._onChange = [&b, other = destroyed.get()]( [[maybe_unused]] const std::string_view name ) { other->removeWatch( b ); };
+        // Only the destructor of the other watcher waits here, so only it can pass the change on
+        for ( U32 i = 0u; i < MAX_UPDATES && counter[a] == 0u; ++i )
+        {
+            auto destroyed = std::make_unique<FW::FileWatcher>();
+            destroyed->addWatch( b, &counter._listener );
+            counter._onChange = [&b, other = destroyed.get()]( [[maybe_unused]] const std::string_view name ) { other->removeWatch( b ); };
 
-        // On Windows the change is passed on while the other watcher waits for its own watch
-        AddFile( a, "file" );
-        destroyed.reset();
-        counter._onChange = {};
+            AddFile( a, std::to_string( i ) );
+            destroyed.reset();
+            counter._onChange = {};
+        }
+        CHECK( counter[a] > 0u );
         CHECK( counter[b] == 0u );
     }
+#endif //IS_WINDOWS_BUILD
 } // namespace Divide
 
 #endif //!IS_MACOS_BUILD
