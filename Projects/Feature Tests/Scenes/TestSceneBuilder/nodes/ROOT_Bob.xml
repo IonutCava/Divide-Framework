@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<static>false</static>
+<model>Bob.md5mesh</model>
+<MESH />
+<TRANSFORM>
+    <Transform>
+        <position x="0" y="0.0100007057" z="-3.88960648" />
+        <orientation x="0" y="-0" z="0" />
+        <scale x="1" y="1" z="1" />
+    </Transform>
+</TRANSFORM>
+<NAVIGATION>
+    <Navigation__Context>1</Navigation__Context>
+    <Detail__Override>false</Detail__Override>
+</NAVIGATION>
+<BOUNDS />
+<RENDERING>
+    <Visible>true</Visible>
+</RENDERING>
+<NETWORKING />
+<SELECTION />

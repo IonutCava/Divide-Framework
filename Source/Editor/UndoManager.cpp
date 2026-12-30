@@ -43,8 +43,13 @@ bool UndoManager::CanApplyLast( const UndoStack& stack )
     return entry == nullptr || !entry->_canApply || entry->_canApply();
 }
 
+string UndoManager::undoBlockedReason() const
+{
+    return !_undoStack.empty() && _undoStack.back()->_undoBlockedReason ? _undoStack.back()->_undoBlockedReason() : string{};
+}
+
 bool UndoManager::Undo() {
-    if (CanApplyLast(_undoStack)) {
+    if (CanApplyLast(_undoStack) && undoBlockedReason().empty()) {
         auto entry = _undoStack.back();
         const bool ret = apply(entry);
         _undoStack.pop_back();

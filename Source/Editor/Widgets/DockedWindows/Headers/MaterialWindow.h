@@ -7,6 +7,7 @@
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Editor/Widgets/Headers/DockedWindow.h"
 #include "Editor/Widgets/Headers/MaterialImagePicker.h"
+#include "Editor/Widgets/Headers/MaterialPreview.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Material/Headers/MaterialAppearance.h"
 
@@ -32,13 +33,15 @@ namespace Divide
         MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor );
 
         /// The shading mode as the window shows it
-        [[nodiscard]] static const char* ShadingName( const Material& material ) noexcept;
+        [[nodiscard]] static const char* ShadingName( const Material& material );
 
         /// Gives the chosen images that finished loading to their materials
         void update();
         void onRemoveComponent( const EditorComponent& comp ) override;
         /// Lets go of the copied material, whose images may only live as long as the scene
         void onUnloadScene();
+
+        [[nodiscard]] MaterialPreview& preview() noexcept { return _preview; }
 
         /// Shows the material of the node and brings the window to the front
         void editMaterial( I64 nodeGUID );
@@ -88,6 +91,8 @@ namespace Divide
         void drawHeader( Material& material );
         void drawSharing( Material& material );
         void drawPastePopup( const Material& material );
+        /// Beside the fields if there is room, or else above them
+        void drawPreview( const Material& material );
         void drawApplyPopup( const Material& material );
         void drawSurface( const Material& material );
         void drawImages( Material& material );
@@ -121,6 +126,7 @@ namespace Divide
         void useImage( const MaterialImagePicker::Image& image );
 
     private:
+        MaterialPreview _preview;
         vector<SavedLook> _savedLooks;
         vector<I64> _selection;
         vector<I64> _targets; ///< The nodes with materials in the selection

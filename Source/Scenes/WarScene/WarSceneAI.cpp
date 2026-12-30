@@ -16,6 +16,7 @@
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "Core/Headers/Application.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -53,23 +54,23 @@ namespace {
 }
 
 void WarScene::printMessage(const U8 eventId, const string& unitName) const {
-    string eventName;
+    const char* eventName = nullptr;
     switch (eventId) {
         case 0:
-          eventName = "Captured flag";
+          eventName = LOCALE_TEXT("WAR_EVENT_CAPTURED_FLAG");
           break;
         case 1:
-          eventName = "Recovered flag";
+          eventName = LOCALE_TEXT("WAR_EVENT_RECOVERED_FLAG");
           break;
         default: 
-          eventName = "Unknown!";
+          eventName = LOCALE_TEXT("WAR_EVENT_UNKNOWN");
           break;
     }
 
     U32 elapsedTimeMinutes = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) / 60 % 60;
     U32 elapsedTimeSeconds = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) % 60;
 
-    Console::d_printfn("[GAME TIME: {}:{}][{}]: {}", elapsedTimeMinutes, elapsedTimeSeconds, eventName.c_str(), unitName.c_str());
+    Console::d_printfn(LOCALE_STR("WAR_LOG_GAME_EVENT"), elapsedTimeMinutes, elapsedTimeSeconds, eventName, unitName.c_str());
 }
 
 void WarScene::checkGameCompletion() {
@@ -123,7 +124,7 @@ void WarScene::checkGameCompletion() {
 
     if (restartGame) {
         _elapsedGameTime = 0;
-        Console::d_printfn("\n\nRESTARTING GAME!. Reason: {} \n\n", timeReason ? "TIME" : "SCORE");
+        Console::d_printfn(LOCALE_STR("WAR_LOG_RESTARTING_GAME"), timeReason ? LOCALE_TEXT("WAR_RESTART_REASON_TIME") : LOCALE_TEXT("WAR_RESTART_REASON_SCORE"));
         AI::WarSceneAIProcessor::resetScore(0);
         AI::WarSceneAIProcessor::resetScore(1);
         if (timeReason) {
@@ -160,7 +161,7 @@ void WarScene::registerPoint(const U16 teamID, const string& unitName) {
 
         U32 elapsedTimeMinutes = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) / 60 % 60;
         U32 elapsedTimeSeconds = Time::MicrosecondsToSeconds<U32>(_elapsedGameTime) % 60;
-        Console::d_printfn("[GAME TIME: {}:{}][TEAM {} REGISTER POINT]: {}", elapsedTimeMinutes, elapsedTimeSeconds, teamID == 0 ? "A" : "B", unitName.c_str());
+        Console::d_printfn(LOCALE_STR("WAR_LOG_TEAM_REGISTER_POINT"), elapsedTimeMinutes, elapsedTimeSeconds, teamID == 0 ? "A" : "B", unitName.c_str());
         checkGameCompletion();
     }
 }
@@ -508,7 +509,7 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
     }
 
     _aiManager->pauseUpdate(true);
-    _infoBox->setTitle("NavMesh state");
+    _infoBox->setTitle(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_TITLE"));
     _infoBox->setMessageType(GUIMessageBox::MessageType::MESSAGE_INFO);
     bool previousMesh = false;
     // Only a successfully started asynchronous build keeps the AI paused past this function
@@ -545,12 +546,10 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
         });
 
         if (previousMesh) {
-            _infoBox->setMessage(
-                "Re-building the navigation mesh in a background thread!");
+            _infoBox->setMessage(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_REBUILDING"));
         }
         else {
-            _infoBox->setMessage(
-                "Navigation mesh building in a background thread!");
+            _infoBox->setMessage(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_BUILDING"));
         }
         _lastNavMeshBuildTime = currentTime;
         for ( vector<AI::WarSceneOrder>& orders : _orders )
@@ -563,11 +562,8 @@ void WarScene::startSimulation(I64 /*btnGUID*/)
                        AI::WarSceneOrder::RECOVER_FLAG };
         }
     } else {
-        string info(
-            "Can't reload the navigation mesh this soon.\n Please wait \\[ ");
-        info.append(
-            Util::to_string(Time::MicrosecondsToSeconds<I32>(diffTime)));
-        info.append(" ] seconds more!");
+        const string info = Util::StringFormat(LOCALE_TEXT("WAR_INFOBOX_NAVMESH_COOLDOWN"),
+                                               Time::MicrosecondsToSeconds<I32>(diffTime));
 
         _infoBox->setMessage(info);
         _infoBox->setMessageType(GUIMessageBox::MessageType::MESSAGE_WARNING);
