@@ -2,6 +2,7 @@
 #include "UnitTests/unitTestCommon.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "UnitTests/Test-Engine/AllocationTrackerTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 
 #include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
@@ -816,15 +817,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-asset-workers-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-asset-workers" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
         {
             std::ofstream missing{ directory / "missing.xml" };

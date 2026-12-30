@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Platform/File/Headers/FileManagement.h"
 
@@ -6514,15 +6515,8 @@ namespace Divide
     {
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                                ( "divide-vma-config-" + std::to_string( suffix ) );
-        REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( ResourcePath{ directory } );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-vma-config" };
+        const std::filesystem::path directory = temporary._path.fileSystemPath();
         const ResourcePath path{ directory.string() };
         {
             std::ofstream missing{ directory / "missing.xml" };

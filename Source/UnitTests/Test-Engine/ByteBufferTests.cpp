@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 
 #include "Core/Headers/ByteBuffer.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -9,15 +10,8 @@ namespace Divide{
 
 TEST_CASE( "ByteBuffer file loading handles empty and incomplete versioned files", "[byte_buffer][render_smoke]" )
 {
-    const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-    const std::filesystem::path directory = getTemporaryDirectory().fileSystemPath() /
-                                            ( "divide-byte-buffer-" + std::to_string( suffix ) );
-    REQUIRE( createDirectory( ResourcePath{ directory } ) == FileError::NONE );
-    SCOPE_EXIT
-    {
-        const FileError removeError = removeDirectory( ResourcePath{ directory } );
-        DIVIDE_UNUSED( removeError );
-    };
+    const TemporaryDirectory temporary{ "divide-byte-buffer" };
+    const std::filesystem::path directory = temporary._path.fileSystemPath();
     const ResourcePath path{ directory.string() };
     {
         std::ofstream empty{ directory / "empty.bin", std::ios::binary };
