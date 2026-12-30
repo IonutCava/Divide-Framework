@@ -1883,7 +1883,8 @@ namespace Divide
     void Vegetation::buildDrawCommands( SceneGraphNode* sgn, GenericDrawCommandContainer& cmdsOut )
     {
         VegetationInstance* instance = findInstance( sgn->dataFlag() );
-        if ( instance == nullptr || !instance->_drawState.hasInstances() )
+        // Trees draw through their own nodes. A terrain without grass has no grass buffer to bind.
+        if ( instance == nullptr || instance->_drawState._grassInstanceCount == 0u )
         {
             return;
         }
