@@ -7,6 +7,9 @@
 #include "alphaTestDepth.frag"
 
 void main() {
+#if defined( MESH_POM )
+    prepareMeshParallax();
+#endif
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
     writeAlphaTestedDepth(alphaTestCoverage(getAlpha(data, vec3(VAR._texCoord, 0)), dvd_AlphaCutoff(data)));
 }
