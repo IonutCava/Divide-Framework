@@ -173,6 +173,29 @@ namespace Divide
             CHECK( staged.empty() );
         }
 
+        SECTION( "A file left from a failed change is never overwritten or deleted" )
+        {
+            loaded._heightSource    = TerrainHeightSource::FLAT;
+            loaded._altitudeRange.y = 20.f;
+            REQUIRE( BuildTerrainFiles( folder._path, loaded, files, error ) );
+            REQUIRE( files.front()._name != "descriptor.xml" );
+
+            Write( folder._path, "descriptor.xml.staged", vector<Byte>( 4u, Byte{ 7u } ) );
+            REQUIRE( createDirectory( folder._path / ( files.front()._name + ".staged" ) ) == FileError::NONE );
+            CHECK_FALSE( SwapTerrainFiles( folder._path, files, error ) );
+            CHECK( error.find( "descriptor.xml.staged" ) != string::npos );
+            string content;
+            REQUIRE( readFile( folder._path, "descriptor.xml.staged", FileType::BINARY, content ) == FileError::NONE );
+            CHECK( content == string( 4u, char{ 7 } ) );
+
+            REQUIRE( removeDirectory( folder._path / ( files.front()._name + ".staged" ) ) == FileError::NONE );
+            REQUIRE( deleteFile( folder._path, "descriptor.xml.staged" ) == FileError::NONE );
+            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            TerrainSettings changed;
+            REQUIRE( LoadTerrainSettings( folder._path, changed ) );
+            CHECK( changed._altitudeRange.y == 20.f );
+        }
+
         SECTION( "An empty file comes back when its change is undone" )
         {
             REQUIRE( createFile( folder._path / "heightfield.raw", true ) );
@@ -195,24 +218,50 @@ namespace Divide
             REQUIRE( loaded._blendMaps.size() == 2u );
             REQUIRE( loaded._blendMaps[0]._file == loaded._blendMaps[1]._file );
 
-            const TemporaryFolder images;
-            for ( const U8 value : { to_U8( 50u ), to_U8( 100u ) } )
-            {
-                const string name = Util::StringFormat( "{}.png", value );
-                Write( images._path, name, ImageTools::EncodeRGBA8PNG( vector<U8>( 8u * 8u * 4u, value ), 8u, 8u ) );
-                loaded._blendMaps[value == 50u ? 0u : 1u]._source = ( images._path / name ).string();
-            }
-            REQUIRE( BuildTerrainFiles( folder._path, loaded, files, error ) );
-            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            string otherName = GENERATE( "", "./" );
+            otherName += loaded._blendMaps[1]._file;
+            string alphaMaps;
+            REQUIRE( readFile( folder._path, "alpha_maps.xml", FileType::TEXT, alphaMaps ) == FileError::NONE );
+            alphaMaps.replace( alphaMaps.rfind( loaded._blendMaps[1]._file ), loaded._blendMaps[1]._file.size(), otherName );
+            REQUIRE( writeFile( folder._path, "alpha_maps.xml", alphaMaps.c_str(), alphaMaps.size(), FileType::TEXT ) == FileError::NONE );
             REQUIRE( LoadTerrainSettings( folder._path, loaded ) );
-            for ( const U8 value : { to_U8( 50u ), to_U8( 100u ) } )
+            REQUIRE( loaded._blendMaps[1]._file == otherName );
+
+            const auto hasPixels = [&folder]( const TerrainBlendMap& blendMap, const vector<U8>& expected )
             {
                 vector<U8> pixels;
                 U16        width  = 0u;
                 U16        height = 0u;
-                REQUIRE( ImageTools::LoadRGBA8( folder._path, loaded._blendMaps[value == 50u ? 0u : 1u]._file, pixels, width, height ) );
-                CHECK( std::ranges::all_of( pixels, [value]( const U8 pixel ) { return pixel == value; } ) );
+                return ImageTools::LoadRGBA8( folder._path, blendMap._file, pixels, width, height ) && pixels == expected;
+            };
+
+            constexpr U16 SIDE = 4u;
+            vector<U8>    oldPixels;
+            U16           width  = 0u;
+            U16           height = 0u;
+            REQUIRE( ImageTools::LoadRGBA8( folder._path, loaded._blendMaps[0]._file, oldPixels, width, height ) );
+            REQUIRE( width == SIDE );
+
+            const TemporaryFolder images;
+            vector<vector<U8>>    expected{ oldPixels, oldPixels };
+            const size_t          changedCount = GENERATE( 1u, 2u );
+            for ( size_t i = 0u; i < changedCount; ++i )
+            {
+                const string name = Util::StringFormat( "{}.png", i );
+                expected[i] = vector<U8>( oldPixels.size(), to_U8( 50u + i ) );
+                Write( images._path, name, ImageTools::EncodeRGBA8PNG( expected[i], SIDE, SIDE ) );
+                loaded._blendMaps[i]._source = ( images._path / name ).string();
             }
+            REQUIRE( BuildTerrainFiles( folder._path, loaded, files, error ) );
+            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            REQUIRE( LoadTerrainSettings( folder._path, loaded ) );
+            CHECK( hasPixels( loaded._blendMaps[0], expected[0] ) );
+            CHECK( hasPixels( loaded._blendMaps[1], expected[1] ) );
+
+            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            REQUIRE( LoadTerrainSettings( folder._path, loaded ) );
+            CHECK( hasPixels( loaded._blendMaps[0], oldPixels ) );
+            CHECK( hasPixels( loaded._blendMaps[1], oldPixels ) );
         }
 
         SECTION( "A terrain that isn't square is refused" )
@@ -381,7 +430,7 @@ namespace Divide
         }
         CHECK( wrong == 0u );
 
-        // The engine shows an image without alpha as opaque, so resizing it for a larger one keeps it opaque
+        // The engine shows a grey image as opaque red, so resizing it for a larger one keeps it that way
         Write( terrain, loaded._blendMaps[1]._file, ImageTools::EncodeGrey16PNG( vector<U16>( 16u * 16u, U16_MAX ), 16u, 16u ) );
         Write( folder._path, "large.png", ImageTools::EncodeRGBA8PNG( vector<U8>( 32u * 32u * 4u, 100u ), 32u, 32u ) );
         loaded._blendMaps[0]._source = ( folder._path / "large.png" ).string();
@@ -389,7 +438,12 @@ namespace Divide
         REQUIRE( SwapTerrainFiles( terrain, files, error ) );
         REQUIRE( ImageTools::LoadRGBA8( terrain, loaded._blendMaps[1]._file, pixels, width, height ) );
         CHECK( width == 32u );
-        CHECK( std::ranges::all_of( pixels, []( const U8 value ) { return value == U8_MAX; } ) );
+        wrong = 0u;
+        for ( size_t i = 0u; i < pixels.size(); i += 4u )
+        {
+            wrong += ( pixels[i] & pixels[i + 3u] ) != U8_MAX || ( pixels[i + 1u] | pixels[i + 2u] ) != 0u ? 1u : 0u;
+        }
+        CHECK( wrong == 0u );
     }
 
     TEST_CASE( "The engine loads a terrain folder the editor wrote", "[terrain][serialization]" )

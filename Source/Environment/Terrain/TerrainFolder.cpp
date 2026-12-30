@@ -31,7 +31,7 @@ namespace Divide
             return vector<Byte>( bytes.data(), bytes.data() + bytes.size() );
         }
 
-        [[nodiscard]] vector<Byte> ToBytes( const string& text )
+        [[nodiscard]] vector<Byte> ToBytes( const std::string_view text )
         {
             return ToBytes( std::as_bytes( std::span{ text.data(), text.size() } ) );
         }
@@ -222,30 +222,33 @@ namespace Divide
                 return false;
             }
 
-            if ( !imported )
-            {
-                return true;
-            }
-
-            // The decoder repeats grey in every colour and makes images without alpha opaque, which would paint those layers everywhere
-            const bool grey     = channelCount < 3u;
-            const bool hasAlpha = channelCount == 2u || channelCount == 4u;
-            if ( grey || !hasAlpha )
+            // The decoder repeats grey in every colour and makes images without alpha opaque, which would paint those layers everywhere.
+            // A terrain's own image keeps what the engine shows of it
+            const bool clearsColour = channelCount == 1u || ( imported && channelCount == 2u );
+            const bool clearsAlpha  = imported && ( channelCount == 1u || channelCount == 3u );
+            if ( clearsColour || clearsAlpha )
             {
                 for ( size_t i = 0u; i < imageOut._pixels.size(); i += 4u )
                 {
-                    if ( grey )
+                    if ( clearsColour )
                     {
                         imageOut._pixels[i + 1u] = 0u;
                         imageOut._pixels[i + 2u] = 0u;
                     }
-                    if ( !hasAlpha )
+                    if ( clearsAlpha )
                     {
                         imageOut._pixels[i + 3u] = 0u;
                     }
                 }
             }
             return true;
+        }
+
+        /// "mask.png" and "./Mask.png" can be the same file
+        [[nodiscard]] bool SameFile( const string& name, const string& other )
+        {
+            const auto normal = []( const string& file ) { return ResourcePath{ file }.fileSystemPath().lexically_normal().generic_string(); };
+            return Util::CompareIgnoreCase( std::string_view{ normal( name ) }, std::string_view{ normal( other ) } );
         }
 
         [[nodiscard]] string NewBlendMapName( const vector<TerrainBlendMap>& blendMaps, const ResourcePath& folder )
@@ -318,7 +321,7 @@ namespace Divide
                 }
 
                 TerrainBlendMap& blendMap = settings._blendMaps[i];
-                const auto usesFile = [&blendMap]( const TerrainBlendMap& other ) { return Util::CompareIgnoreCase( other._file, blendMap._file ); };
+                const auto usesFile = [&blendMap]( const TerrainBlendMap& other ) { return SameFile( other._file, blendMap._file ); };
                 const bool isShared = std::ranges::count_if( settings._blendMaps, usesFile ) > 1;
                 if ( isShared || !hasExtension( blendMap._file, "png" ) )
                 {
@@ -364,7 +367,7 @@ namespace Divide
                 current._exists = fileExists( folder / file._name );
                 if ( current._exists )
                 {
-                    string          content;
+                    std::string     content;
                     const FileError read = readFile( folder, file._name, FileType::BINARY, content );
                     if ( read != FileError::NONE && read != FileError::FILE_EMPTY )
                     {
@@ -741,6 +744,13 @@ namespace Divide
 
     bool SwapTerrainFiles( const ResourcePath& folder, vector<TerrainFile>& files, string& errorOut )
     {
+        const auto leftOver = std::ranges::find_if( files, [&folder]( const TerrainFile& file ) { return fileExists( folder / StagedName( file ) ); } );
+        if ( leftOver != files.end() )
+        {
+            errorOut = Util::StringFormat( "The terrain's folder has a [ {} ] from a change that failed. Rename it to [ {} ] or delete it, then try again", StagedName( *leftOver ), leftOver->_name );
+            return false;
+        }
+
         const bool          isNew = !pathExists( folder );
         vector<TerrainFile> previous;
         if ( !ReadFiles( folder, files, previous ) )

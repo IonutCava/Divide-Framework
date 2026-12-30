@@ -1007,11 +1007,14 @@ bool Terrain::loadResources( PlatformContext& context )
             // Always store the footer the reader checks. dumpToFile skips its own append when the
             // payload already ends in BUFFER_FORMAT_VERSION, which would drop the byte the size check requires.
             terrainCache << ByteBuffer::BUFFER_FORMAT_VERSION;
-            if ( !terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) )
+            if ( terrainCache.dumpToFile( Paths::g_terrainCacheLocation, heightCacheName ) )
+            {
+                DeleteOldHeightCaches( heightCacheName );
+            }
+            else
             {
                 Console::warnfn( "Terrain [ {} ] could not write its height cache", resourceName().c_str() );
             }
-            DeleteOldHeightCaches( heightCacheName );
         }
     }
 
