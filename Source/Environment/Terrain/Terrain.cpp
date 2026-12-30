@@ -351,7 +351,7 @@ namespace
                 std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, rock._file );
                 if ( image == nullptr )
                 {
-                    Console::errorfn( "Terrain [ {} ] cannot read its rock map [ {} ]. Vegetation grows as if the map painted no rock.", terrainName, rock._file );
+                    Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_ROCK_MAP" ), terrainName, rock._file );
                     continue;
                 }
                 placementMaps._rocks.push_back( PlacementRockImage{ ._image = MOV( image ), ._channelMask = rock._channelMask, ._source = to_U8( i ) } );

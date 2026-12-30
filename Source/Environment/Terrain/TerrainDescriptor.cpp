@@ -349,7 +349,7 @@ U8 ReadBlendMapCount( const XML::Node& alphaData, const std::string_view source 
     const U32 count = alphaData.child( "nImages" ).value<U32>( 0u );
     if ( count > MAX_TERRAIN_BLEND_MAPS )
     {
-        Console::errorfn( "Terrain descriptor {} lists {} blend maps, more than the {} a terrain can use. Ignoring the rest.", source, count, MAX_TERRAIN_BLEND_MAPS );
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_TOO_MANY_BLEND_MAPS" ), source, count, MAX_TERRAIN_BLEND_MAPS );
         return MAX_TERRAIN_BLEND_MAPS;
     }
     return to_U8( count );

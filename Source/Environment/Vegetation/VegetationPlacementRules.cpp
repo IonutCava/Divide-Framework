@@ -91,7 +91,7 @@ namespace Divide
             }
             if ( (available & PlacementFieldBit( response._field )) == 0u )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, rock needs a <rock> with an image, canopy needs a <treeRule> with a crownRadius, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_RESPONSE_FIELD_MISSING" ), source, node.name(), fieldName );
                 return std::nullopt;
             }
 
@@ -366,7 +366,7 @@ namespace Divide
             {
                 if ( rocksOut.size() == MAX_PLACEMENT_ROCK_MAPS )
                 {
-                    Console::warnfn( "Vegetation placement in {} lists more than {} <rock> maps. Ignoring the rest.", source, MAX_PLACEMENT_ROCK_MAPS );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TOO_MANY_ROCK_MAPS" ), source, MAX_PLACEMENT_ROCK_MAPS );
                     return;
                 }
                 WarnAboutUnknownNames( node, ROCK_ATTRIBUTES, {}, source );
@@ -375,7 +375,7 @@ namespace Divide
                 rock._file = string{ node.text() };
                 if ( rock._file.empty() )
                 {
-                    Console::warnfn( "Vegetation placement in {} has a <rock> that names no image. Ignoring it.", source );
+                    Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_ROCK_WITHOUT_IMAGE" ), source );
                     continue;
                 }
                 const std::optional<U8> channelMask = ReadChannelMask( node, rock._channelMask, rock._file, source );
