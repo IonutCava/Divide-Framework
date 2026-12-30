@@ -440,13 +440,13 @@ void main (void){
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
     // The blades of a tuft turn every way, so the one normal of a standing card would mirror a light in all of them at
     // once and wash the card out at grazing angles. Standing cards drop that highlight. A layer with a sheen returns
-    // softer sunlight in its place. The foot keeps the highlight, as the ground it fades into does.
+    // softer sunlight in its place.
 #if defined(GRASS_FLAT_LAYERS)
     if (!GRASS_LAYER_FLAT(_layer))
 #endif //GRASS_FLAT_LAYERS
     {
-        material._F0 *= grassRootFade();
-        material._F90 *= grassRootFade();
+        material._F0  = vec3( 0.f );
+        material._F90 = 0.f;
     }
     const IBLGradients gradients = IBL_GRADIENTS(vec3(0.f), vec2(0.f));
 
