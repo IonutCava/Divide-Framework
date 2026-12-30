@@ -2,6 +2,7 @@
 
 #include "Headers/FileUpdateMonitor.h"
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -62,7 +63,7 @@ void UpdateListener::handleFileAction([[maybe_unused]] const FW::WatchID watchid
 
 void UpdateListener::handleMissedChanges([[maybe_unused]] const FW::WatchID watchid, const FW::String& dir)
 {
-    Console::warnfn("Too many files changed at once in [ {} ]. Some of them were not noticed: save them again to reload them.", dir);
+    Console::warnfn( LOCALE_STR( "WARN_FILE_WATCHER_TOO_MANY_CHANGES" ), dir );
 }
 
 }; //namespace Divide;
