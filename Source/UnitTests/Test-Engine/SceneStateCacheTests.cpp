@@ -8,11 +8,13 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
+#include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
@@ -1956,6 +1958,46 @@ namespace Divide
             // The spot light puts the angles of a file in order
             CHECK( light.coneCutoffAngle().value == 20.f );
             CHECK( light.outerConeCutoffAngle().value == 40.f );
+        } );
+    }
+
+    TEST_CASE( "The day and night cycle lets go of a sun that is removed", "[scene][sky]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "SunRemovalTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Sun";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sun" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT );
+            SceneGraphNode* const sun = graph.getRoot()->addChildNode( descriptor );
+            sun->get<TransformComponent>()->setPosition( float3( 1.f, 2.f, 3.f ) );
+
+            Sky sky{ ResourceDescriptor<Sky>{ "sun_removal_test" } };
+            const float3 withoutSun = scene.getSunPosition();
+            scene.initDayNightCycle( sky, *sun->get<DirectionalLightComponent>() );
+            CHECK( scene.getSunPosition() != withoutSun );
+
+            const bool wholeNode = GENERATE( false, true );
+            CAPTURE( wholeNode );
+            if ( wholeNode )
+            {
+                REQUIRE( sun->parent()->removeChildNode( sun, false, false ) );
+                SceneGraphNode* removed = sun;
+                graph.destroySceneGraphNode( removed );
+            }
+            else
+            {
+                sun->RemoveComponents( to_base( ComponentType::DIRECTIONAL_LIGHT ) );
+            }
+            CHECK( scene.getSunPosition() == withoutSun );
         } );
     }
 

@@ -1,0 +1,101 @@
+<?xml version="1.0"?>
+<version>2</version>
+<entities>
+    <node name="ROOT" type="TRANSFORM">
+        <node name="Directional Light" type="TRANSFORM" />
+        <node name="Sky" type="SKY" />
+        <node name="Plane" type="QUAD_3D" />
+        <node name="Infinite Plane" type="INFINITE_PLANE" />
+        <node name="Box" type="BOX_3D">
+            <node name="Sphere 2" type="SPHERE_3D" />
+        </node>
+        <node name="Sphere" type="SPHERE_3D" />
+        <node name="Point Light" type="TRANSFORM" />
+        <node name="Spot Light" type="TRANSFORM" />
+        <node name="Area Light" type="TRANSFORM" />
+        <node name="Particles" type="PARTICLE_EMITTER" />
+        <node name="Fire" type="PARTICLE_EMITTER" />
+        <node name="Smoke" type="PARTICLE_EMITTER" />
+        <node name="Sparks" type="PARTICLE_EMITTER" />
+        <node name="Mist" type="PARTICLE_EMITTER" />
+        <node name="Decal" type="TRANSFORM" />
+        <node name="Collision Box" type="BOX_3D" />
+        <node name="Character Controller" type="TRANSFORM" />
+        <node name="Reflection Probe" type="TRANSFORM" />
+        <node name="Water" type="WATER" />
+        <node name="Node" type="TRANSFORM">
+            <node name="barrel_03_2k" type="MESH">
+                <node name="barrel_03_2k_0" type="SUBMESH" />
+            </node>
+        </node>
+        <node name="Bob" type="MESH">
+            <node name="&lt;MD5_Mesh>" type="TRANSFORM" generated="true">
+                <node name="Bob_0" type="SUBMESH" />
+                <node name="Bob_1" type="SUBMESH" />
+                <node name="Bob_2" type="SUBMESH" />
+                <node name="Bob_3" type="SUBMESH" />
+                <node name="Bob_4" type="SUBMESH" />
+                <node name="Bob_5" type="SUBMESH" />
+            </node>
+            <node name="&lt;MD5_Hierarchy>" type="TRANSFORM" generated="true">
+                <node name="origin" type="TRANSFORM" generated="true">
+                    <node name="sheath" type="TRANSFORM" generated="true">
+                        <node name="sword" type="TRANSFORM" generated="true" />
+                    </node>
+                    <node name="pubis" type="TRANSFORM" generated="true">
+                        <node name="pelvis" type="TRANSFORM" generated="true">
+                            <node name="spine" type="TRANSFORM" generated="true">
+                                <node name="neck" type="TRANSFORM" generated="true">
+                                    <node name="head" type="TRANSFORM" generated="true" />
+                                </node>
+                                <node name="upperarm.L" type="TRANSFORM" generated="true">
+                                    <node name="forearm.L" type="TRANSFORM" generated="true">
+                                        <node name="wrist.L" type="TRANSFORM" generated="true">
+                                            <node name="thumb.L" type="TRANSFORM" generated="true">
+                                                <node name="thm_end.L" type="TRANSFORM" generated="true" />
+                                            </node>
+                                            <node name="fingers.L" type="TRANSFORM" generated="true">
+                                                <node name="fingerstip.L" type="TRANSFORM" generated="true" />
+                                                <node name="lamp" type="TRANSFORM" generated="true" />
+                                            </node>
+                                        </node>
+                                    </node>
+                                </node>
+                                <node name="upperarm.R" type="TRANSFORM" generated="true">
+                                    <node name="forearm.R" type="TRANSFORM" generated="true">
+                                        <node name="wrist.R" type="TRANSFORM" generated="true">
+                                            <node name="thumb.R" type="TRANSFORM" generated="true">
+                                                <node name="thm_end.R" type="TRANSFORM" generated="true" />
+                                            </node>
+                                            <node name="fingers.R" type="TRANSFORM" generated="true">
+                                                <node name="fingerstip.R" type="TRANSFORM" generated="true" />
+                                            </node>
+                                        </node>
+                                    </node>
+                                </node>
+                            </node>
+                        </node>
+                        <node name="thigh.R" type="TRANSFORM" generated="true">
+                            <node name="shin.R" type="TRANSFORM" generated="true">
+                                <node name="ankle.R" type="TRANSFORM" generated="true">
+                                    <node name="toe.R" type="TRANSFORM" generated="true">
+                                        <node name="tiptoe.R" type="TRANSFORM" generated="true" />
+                                    </node>
+                                </node>
+                            </node>
+                        </node>
+                        <node name="thigh.L" type="TRANSFORM" generated="true">
+                            <node name="shin.L" type="TRANSFORM" generated="true">
+                                <node name="ankle.L" type="TRANSFORM" generated="true">
+                                    <node name="toe.L" type="TRANSFORM" generated="true">
+                                        <node name="tiptoe.L" type="TRANSFORM" generated="true" />
+                                    </node>
+                                </node>
+                            </node>
+                        </node>
+                    </node>
+                </node>
+            </node>
+        </node>
+    </node>
+</entities>
