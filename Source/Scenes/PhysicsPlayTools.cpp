@@ -163,11 +163,9 @@ namespace Divide
 
     const char* PhysicsPlayTools::ModeName(const PhysicsDragMode mode)
     {
-        if ( Locale::IsInitialized() )
-        {
-            return mode == PhysicsDragMode::CARRY ? LOCALE_TEXT( "PHYSICS_TOOLS_DRAG_CARRY" ) : LOCALE_TEXT( "PHYSICS_TOOLS_DRAG_SPRING" );
-        }
-        return mode == PhysicsDragMode::CARRY ? "Carry" : "Spring";
+        return mode == PhysicsDragMode::CARRY
+            ? Locale::Get( _ID( "PHYSICS_TOOLS_DRAG_CARRY" ), false, "Carry" )
+            : Locale::Get( _ID( "PHYSICS_TOOLS_DRAG_SPRING" ), false, "Spring" );
     }
 
     PhysicsPlayTools::PhysicsPlayTools(Scene& parentScene) noexcept

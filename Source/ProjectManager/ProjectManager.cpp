@@ -106,7 +106,7 @@ using ProjectDB = std::vector<ProjectEntry>;
 
 [[nodiscard]] static const char* PmText( const Divide::U64 key, const char* fallback )
 {
-    return Divide::Locale::IsInitialized() ? Divide::Locale::Get( key, false, fallback ) : fallback;
+    return Divide::Locale::Get( key, false, fallback );
 }
 
 template<typename... Args>
@@ -1335,10 +1335,9 @@ int main( int, char** )
                                 draw->AddText( text, ImGui::GetColorU32( ImGuiCol_Text ), project._name.c_str() );
                                 const auto count = std::ranges::count_if( project._scenes,
                                                                           &Divide::StartupLaunch::SceneCandidate::_launchable );
-                                const char* countFmt = count == 1
-                                    ? PM_TEXT( "PM_LABEL_SCENE_COUNT_SINGULAR", "{} scene" )
-                                    : PM_TEXT( "PM_LABEL_SCENE_COUNT_PLURAL", "{} scenes" );
-                                const Divide::Str<64> summary = Divide::Util::StringFormat<Divide::Str<64>>( countFmt, count );
+                                const std::string summary = count == 1
+                                    ? PM_FORMAT( "PM_LABEL_SCENE_COUNT_SINGULAR", "{} scene", count )
+                                    : PM_FORMAT( "PM_LABEL_SCENE_COUNT_PLURAL", "{} scenes", count );
                                 draw->AddText( ImVec2( text.x, text.y + ImGui::GetTextLineHeightWithSpacing() ),
                                                ImGui::GetColorU32( ImGuiCol_TextDisabled ), summary.c_str() );
                                 if ( isSelected )

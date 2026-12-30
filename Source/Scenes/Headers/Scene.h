@@ -44,6 +44,7 @@
 #include "Environment/Sky/Headers/CloudDrift.h"
 #include "Environment/Sky/Headers/Sun.h"
 #include "Graphs/Headers/SceneNodeFwd.h"
+#include "Rendering/HeatHaze/Headers/HeatHaze.h"
 #include "Utility/Headers/XMLParser.h"
 
 #include <ctime>
@@ -306,6 +307,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] float3  getSunPosition() const;
         [[nodiscard]] float3  getSunDirection() const;
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
+        /// See Sun::HazeDarkness. Always 0 without a sky.
+        [[nodiscard]] F32        getHazeDarkness() const noexcept;
         [[nodiscard]] Atmosphere getCurrentAtmosphere() const noexcept;
                       void       setCurrentAtmosphere(const Atmosphere& atmosphere) const noexcept;
 #pragma endregion
@@ -366,6 +369,7 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] LightingFrame lightingFrame() const noexcept;
         PROPERTY_R(LightPool_uptr, lightPool);
         PROPERTY_R(DecalPool_uptr, decalPool);
+        PROPERTY_R(vector<HeatHaze::Volume>, heatHazeVolumes);
         PROPERTY_R(SceneInput_uptr, input);
         PROPERTY_R(SceneEnvironmentProbePool_uptr, envProbePool);
         /// Play-mode grab, drag, poke and spawn tool (editor builds)

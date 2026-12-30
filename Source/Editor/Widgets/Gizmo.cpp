@@ -76,7 +76,7 @@ namespace Divide
         , _findNode( [this]( const I64 guid ) { return Attorney::EditorGizmo::FindSceneNode( _parent, guid ); } )
         , _clipSpaceSize(clipSpaceSize)
     {
-        g_undoEntry._name = Locale::IsInitialized() ? LOCALE_TEXT( "EDITOR_UNDO_GIZMO_MANIPULATION" ) : "Gizmo Manipulation";
+        g_undoEntry._name = Locale::Get( _ID( "EDITOR_UNDO_GIZMO_MANIPULATION" ), false, "Gizmo Manipulation" );
         _selectedNodes.reserve( g_maxSelectedNodes );
 
         ScopedImGuiContext ctx(_imguiContext);

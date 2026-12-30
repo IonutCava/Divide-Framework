@@ -719,12 +719,10 @@ namespace Divide
     {
         if ( _init )
         {
-            // Destroy the active project (and its scenes) before clearing per-project localisation overrides.
+            // Destroy the active project (and its scenes) before clearing the project override path.
+            // Do not reload and notify during teardown.
             _activeProject.reset();
-            if ( Locale::IsInitialized() )
-            {
-                Locale::ClearProjectOverridePath();
-            }
+            Locale::ClearProjectOverridePath( false );
             LightPool::DestroyStaticData();
             Console::printfn( LOCALE_STR( "STOP_SCENE_MANAGER" ) );
             _recast.reset();
@@ -1063,8 +1061,10 @@ namespace Divide
         sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
         sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
 
-        FogDetails fog = activeScene->state()->renderState().fogDetails();
+        const SceneRenderState& renderState = activeScene->state()->renderState();
+        FogDetails fog = renderState.fogDetails();
         fog._colourSunScatter.rgb = sunColour;
+        fog._colourAndDensity.rgb = FogColourInDarkness( fog._colourAndDensity.rgb, renderState.nightFogColour(), activeScene->getHazeDarkness() );
 
         if ( !platformContext().config().rendering.enableFog )
         {
@@ -1081,6 +1081,9 @@ namespace Divide
         Attorney::GFXDeviceProjectManager::shadowingSettings( _parent.platformContext().gfx(), activeSceneState->lightBleedBias(), activeSceneState->minShadowVariance() );
 
         activeScene->updateSceneState( deltaGameTimeUS );
+
+        // After the update, which moves the clouds and the light
+        sceneData->cloudShadow( dayNightData._skyInstance != nullptr ? dayNightData._skyInstance->cloudShadowDetails( dayNightData._sunLight ) : float4{ VECTOR4_ZERO } );
 
         U8 index = 0u;
 

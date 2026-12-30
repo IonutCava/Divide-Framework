@@ -329,6 +329,21 @@ namespace Decals
     static_assert(MAX_DECAL_DEFINITIONS <= 65536u, "Records store the definition index in 16 bits");
 } // namespace Decals
 
+namespace HeatHaze
+{
+    constexpr U32 MAX_VISIBLE_VOLUMES = 16u; ///< per view, the nearest first; each costs a ray test on every pixel
+    constexpr F32 MIN_VISIBLE_SHIFT_PIXELS = 0.25f; ///< volumes that shift the picture by less are not drawn
+    constexpr F32 MIN_SHIFT_DISTANCE = 1.f; ///< metres; closer volumes shift as if this far away. Matches heatHaze.glsl
+    /// Bounds of the authored values: metres, metres per second and a fraction
+    constexpr F32 MIN_SIZE = 0.01f;
+    constexpr F32 MAX_SIZE = 1000.f;
+    constexpr F32 MAX_STRENGTH = 0.5f;
+    constexpr F32 MAX_SPEED = 20.f;
+    constexpr F32 MIN_RIPPLE_SIZE = 0.01f;
+    constexpr F32 MAX_RIPPLE_SIZE = 10.f;
+    constexpr F32 MIN_EDGE_SOFTNESS = 0.05f;
+} // namespace HeatHaze
+
 namespace Navigation
 {
     /// Geometry capture with more vertices than this is spread over the high-priority task pool
@@ -479,6 +494,10 @@ namespace EditorPreview
 {
     constexpr F32 ORBIT_DEGREES_PER_PIXEL = 0.25f;
     constexpr F32 ZOOM_STEP_PER_TICK      = 0.9f;
+    constexpr F32 MATERIAL_SHAPE_RADIUS   = 1.1f;
+    constexpr U8  RENDERS_PER_CHANGE      = 3u; ///< A changed material needs a frame to ask for its shader
+    constexpr U8  FRAMES_KEPT_HIDDEN      = 120u; ///< A preview out of sight lets go of its GPU memory after these
+    constexpr F32 MAX_MATERIAL_PIXELS     = 2'000'000.f; ///< Two targets with colour and depth then take about 32 MB
 } // namespace EditorPreview
 
 /// Speeds are in metres per second and distances in metres
@@ -821,6 +840,10 @@ namespace Lighting {
     constexpr F32 SOFT_SHADOW_MAX_FILTER_TEXELS = 64.f;
     /// Largest directional light source angle, in degrees, that the editor accepts
     constexpr F32 MAX_SHADOW_SOURCE_ANGLE_DEGREES = 10.f;
+    /// A screen-space shadow ray starts in front of its surface if the cosine between the ray and the surface's normal is above
+    /// this. The same limit decides whether a surface is turned towards the sun. More than zero, so that the error in a normal
+    /// rebuilt from depth does not shade grazing surfaces
+    constexpr F32 SCREEN_SPACE_SHADOW_MIN_FACING_COSINE = 0.05f;
 
     /// World AO keeps one top-down depth map per level, each centred on the camera. Finer levels come first
     constexpr U8 WORLD_AO_LEVEL_COUNT = 2u;
@@ -948,6 +971,36 @@ namespace Sky {
     constexpr F32 DEFAULT_CLOUD_WIND_SPEED = 30.f;
     /// Metres per second the cloud noise rises through the clouds, which changes their shape
     constexpr F32 DEFAULT_CLOUD_SHAPE_SPEED = 15.f;
+    /// Share of the sun's light thick clouds take from the ground below them
+    constexpr F32 DEFAULT_CLOUD_SHADOW_STRENGTH = 0.85f;
+    /// Height of a direction (y of its unit vector) below which the sky fades its clouds out towards the horizon
+    constexpr F32 CLOUD_HORIZON_FADE_HEIGHT = 0.4f;
+    /// Metres above the underside of the clouds over which their shadows fade out: a peak that rises through them stands in the sun
+    constexpr F32 CLOUD_SHADOW_FADE_METRES = 1000.f;
+    /// Metres above the underside of the clouds at which the map's texels lie, roughly the middle of the clouds' mass in a layer
+    /// 2500 m thick. A light that turns between two redraws then shifts the upper and the lower parts of a shadow in opposite ways,
+    /// not the whole shadow.
+    constexpr F32 CLOUD_SHADOW_REFERENCE_METRES = 750.f;
+    /// The cloud shadow map covers one repeat of the cloud pattern: 2048 texels of about 24 m, one byte each
+    constexpr U32 CLOUD_SHADOW_RESOLUTION = 2048u;
+    /// Rows redrawn per frame while the clouds or the sun change, so a full redraw takes 64 frames
+    constexpr U32 CLOUD_SHADOW_ROWS_PER_FRAME = 32u;
+    /// Most rows redrawn per frame, unless the light races across the sky: a full redraw in 8 frames
+    constexpr U32 CLOUD_SHADOW_MAX_ROWS_PER_FRAME = 256u;
+    /// Metres the shadows in a row may shift after it was drawn before more rows are redrawn per frame
+    constexpr F32 CLOUD_SHADOW_MAX_SHIFT = 100.f;
+    /// The same while the light races, when any number of rows may be redrawn: rows that lag behind in turns look like steps
+    /// that run across the landscape
+    constexpr F32 CLOUD_SHADOW_RACE_MAX_SHIFT = 10.f;
+    /// A light races if it turns faster than this: a day that lasts less than 8 minutes. The sun of a day of 20 minutes turns 0.3 degrees per second.
+    constexpr F32 CLOUD_SHADOW_RACE_DEGREES_PER_SECOND = 0.75f;
+    /// Seconds without a move after which a light no longer races. A sun may move in steps of half a minute, but one fast enough to
+    /// race takes less time than this between two of them. So a jump after a rest is no race, however far it goes.
+    constexpr F32 CLOUD_SHADOW_RACE_PAUSE_SECONDS = 0.25f;
+    /// Samples along each ray through the cloud layer
+    constexpr U32 CLOUD_SHADOW_STEPS = 32u;
+    /// Workgroup width and height of cloudShadow.glsl
+    constexpr U32 CLOUD_SHADOW_GROUP_SIZE = 8u;
 } // namespace Sky
 
 namespace DayNight {

@@ -38,7 +38,7 @@ namespace Divide {
         };
 
         constexpr const char* g_imageExtensions[] = {
-            "png", "jpg", "jpeg", "tga", "raw", "dds"
+            "png", "jpg", "jpeg", "tga", "bmp", "raw", "dds"
         };
 
         constexpr const char* g_soundExtensions[] = {
@@ -111,7 +111,7 @@ namespace Divide {
 
     ContentExplorerWindow::~ContentExplorerWindow()
     {
-        clearMeshPreview();
+        clearPreview();
         // Wait for any in-flight preview loader task and its completion callback (including failure paths) before destroying the handle.
         while ( _pendingPreviewLoadTasks.load( std::memory_order_acquire ) != 0u )
         {
@@ -179,10 +179,10 @@ namespace Divide {
 
         _selectedDir = nullptr;
         _dirToExpand = nullptr;
-        _clickedModel = nullptr;
+        _clickedFile = nullptr;
         if ( _selectedMesh != nullptr )
         {
-            clearMeshPreview();
+            clearPreview();
         }
         _currentDirectories.clear();
         _currentDirectories.resize(2);
@@ -256,11 +256,12 @@ namespace Divide {
         _textureLoadQueueLocked = false;
     }
 
-    void ContentExplorerWindow::clearMeshPreview() noexcept
+    void ContentExplorerWindow::clearPreview() noexcept
     {
         _selectedMesh        = nullptr;
         _clearPreviewQueued  = true;
         _requestedPreviewDir = nullptr;
+        _previewTexture      = INVALID_HANDLE<Texture>;
         _discardPendingMesh  = _pendingPreviewMesh != INVALID_HANDLE<Mesh>;
         Attorney::EditorGeneralWidget::setPreviewNode( _parent, nullptr );
     }
@@ -429,8 +430,6 @@ namespace Divide {
     void ContentExplorerWindow::drawInternal() {
         PROFILE_SCOPE_AUTO(Profiler::Category::GUI);
 
-        static bool previewTexture = false;
-
         const ImGuiContext& imguiContext = Attorney::EditorGeneralWidget::getImGuiContext(_parent, Editor::ImGuiContextType::Editor);
 
         const auto isSoundFile = [](const char* extension) {
@@ -508,8 +507,17 @@ namespace Divide {
 
             if ( imguiContext.IO.MouseClickedCount[ImGuiMouseButton_Left] == 1u )
             {
-                _clickedModel = nullptr;
+                _clickedFile = nullptr;
             }
+
+            const auto isDoubleClick = [this, &imguiContext]( const bool clicked, const File& file )
+            {
+                // The first click may have been on a folder that was in this place
+                const bool sameFile = _clickedFile == &file;
+                _clickedFile = clicked ? &file : _clickedFile;
+                return clicked && sameFile && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) &&
+                       imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u;
+            };
 
             if (_selectedDir != nullptr)
             {
@@ -552,11 +560,13 @@ namespace Divide {
                     const Directory& dir = searching ? *_searchResults[i]._directory : *_selectedDir;
                     const File& file = searching ? *_searchResults[i]._file : _selectedDir->_files[i];
                     Handle<Texture> tex = INVALID_HANDLE<Texture>;
+                    bool isImage = false;
                     { // Textures
                         for (const char* extension : g_imageExtensions)
                         {
                             if (Util::CompareIgnoreCase(file._extension.c_str(), extension))
                             {
+                                isImage = true;
                                 const string path = (dir._path / file._path).string();
 
                                 const auto it = _loadedTextures.find(_ID(path));
@@ -579,6 +589,9 @@ namespace Divide {
 
                     ImGui::PushID( dir._path.fileSystemPath().c_str() );
 
+                    static string s_pathString = "";
+                    s_pathString = file._path.string();
+
                     const GeometryFormat format = tex != INVALID_HANDLE<Texture> ? GeometryFormat::COUNT : GetGeometryFormatForExtension(file._extension.c_str());
 
                     bool hasTooltip = false;
@@ -588,10 +601,30 @@ namespace Divide {
                         const U16 h = Get(tex)->height();
                         const F32 aspect = w / to_F32(h);
                     
-                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(tex)->resourceName(), imageButtonIndex++).c_str(), to_TexID(tex), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
+                        ImGui::PushStyleColor( ImGuiCol_Button, ImGui::GetStyleColorVec4( _previewTexture == tex ? ImGuiCol_HeaderActive : ImGuiCol_Button ) );
+                        const bool clicked = ImGui::ImageButton( Util::StringFormat( "{}_{}", Get( tex )->resourceName(), imageButtonIndex++ ).c_str(),
+                                                                 to_TexID( tex ),
+                                                                 ImVec2( buttonSize, buttonSize / aspect ),
+                                                                 uv0,
+                                                                 uv1 );
+                        ImGui::PopStyleColor();
+                        if ( isDoubleClick( clicked, file ) )
                         {
+                            _popupTexture = tex;
+                        }
+                        else if ( clicked )
+                        {
+                            clearPreview();
                             _previewTexture = tex;
-                            previewTexture = true;
+                        }
+                        if ( ImGui::IsItemActive() && Util::IsImageFile( file._path ) )
+                        {
+                            Util::DragImageFile( dir._path / file._path );
+                        }
+                        hasTooltip = true;
+                        if ( ImGui::IsItemHovered() )
+                        {
+                            ImGui::SetTooltip( LOCALE_TEXT( "EDITOR_CONTENT_TOOLTIP_IMAGE" ), s_pathString.c_str() );
                         }
                     }
                     else if (format != GeometryFormat::COUNT)
@@ -612,10 +645,7 @@ namespace Divide {
                             bgColour = ImGui::GetStyleColorVec4( ImGuiCol_HeaderActive );
                         }
                         const bool clicked = ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1));
-                        // The first click may have been on a folder that was in this place
-                        const bool doubleClicked = clicked && _clickedModel == &file && ImGui::IsMouseReleased( ImGuiMouseButton_Left ) &&
-                                                   imguiContext.IO.MouseClickedLastCount[ImGuiMouseButton_Left] == 2u;
-                        _clickedModel = clicked ? &file : _clickedModel;
+                        const bool doubleClicked = isDoubleClick( clicked, file );
                         if ( clicked )
                         {
                             if ( doubleClicked && _parent.simulationState() == SimulationState::PLAYING )
@@ -632,7 +662,7 @@ namespace Divide {
                             else if ( _selectedMesh != &file ||
                                       ( previewMeshNode() == nullptr && _requestedPreviewDir == nullptr && _pendingPreviewMesh == INVALID_HANDLE<Mesh> ) )
                             {
-                                clearMeshPreview();
+                                clearPreview();
                                 _selectedMesh        = &file;
                                 _requestedPreviewDir = &dir;
                             }
@@ -669,26 +699,24 @@ namespace Divide {
                         const U16 h = Get(_fileIcon)->height();
                         const F32 aspect = w / to_F32(h);
 
-                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(_fileIcon)->resourceName(), imageButtonIndex++).c_str(), to_TexID(_fileIcon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1))
+                        if (ImGui::ImageButton(Util::StringFormat("{}_{}", Get(_fileIcon)->resourceName(), imageButtonIndex++).c_str(), to_TexID(_fileIcon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1) && !isImage)
                         {
                             openFileInEditor( dir._path, file);
                         }
                     }
 
-                    if ( _selectedMesh != nullptr && format == GeometryFormat::COUNT && ImGui::IsItemClicked() )
+                    if ( ( _selectedMesh != nullptr || _previewTexture != INVALID_HANDLE<Texture> ) &&
+                         !isImage && format == GeometryFormat::COUNT && ImGui::IsItemClicked() )
                     {
-                        clearMeshPreview();
+                        clearPreview();
                     }
 
-                    static string pathString = "";
-
-                    pathString = file._path.string();
                     if (!hasTooltip && ImGui::IsItemHovered())
                     {
-                        ImGui::SetTooltip( "%s", pathString.c_str() );
+                        ImGui::SetTooltip( "%s", s_pathString.c_str() );
                     }
 
-                    ImGui::TextUnformatted( pathString.c_str() );
+                    ImGui::TextUnformatted( s_pathString.c_str() );
                     if ( searching && ImGui::IsItemHovered() )
                     {
                         ImGui::SetTooltip( "%s", dir._path.string().c_str() );
@@ -704,7 +732,7 @@ namespace Divide {
 
                 if ( clickedFolder != nullptr )
                 {
-                    _clickedModel = nullptr;
+                    _clickedFile = nullptr;
                     _dirToExpand = _selectedDir;
                     _selectedDir = clickedFolder;
                 }
@@ -712,9 +740,15 @@ namespace Divide {
             ImGui::EndChild();
         }
 
-        if ( previewTexture && Attorney::EditorGeneralWidget::modalTextureView(_parent, LOCALE_TEXT("EDITOR_CONTENT_IMAGE_PREVIEW"), _previewTexture, float2(512, 512), true, true))
+        const bool closed = Attorney::EditorGeneralWidget::modalTextureView( _parent,                                        //editor
+                                                                             LOCALE_TEXT( "EDITOR_CONTENT_IMAGE_PREVIEW" ), //modalName
+                                                                             _popupTexture,                                  //tex
+                                                                             float2( 512, 512 ),                             //dimensions
+                                                                             true,                                           //preserveAspect
+                                                                             true );                                         //useModal
+        if ( closed )
         {
-            previewTexture = false;
+            _popupTexture = INVALID_HANDLE<Texture>;
         }
 
         ImGui::PopStyleVar();

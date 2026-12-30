@@ -23,6 +23,7 @@
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
 #include "Rendering/PostFX/Headers/PostFX.h"
+#include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
 
 namespace Divide
@@ -56,6 +57,26 @@ namespace
         return ret;
     }
 
+    /// Draws the checkbox that turns a scene override on, then disables what follows while it is off. Pair with ImGui::EndDisabled.
+    template<typename T>
+    void BeginSceneOverride( const char* label, std::optional<T>& field, const T fallback )
+    {
+        bool enabled = field.has_value();
+        if ( ImGui::Checkbox( label, &enabled ) )
+        {
+            if ( enabled )
+            {
+                field = fallback;
+            }
+            else
+            {
+                field.reset();
+            }
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled( !enabled );
+    }
+
     /// Sliders that also clamp typed values, so a control never stores a value outside its limits.
     bool ClampedSlider( const char* label, F32& valueInOut, const F32 min, const F32 max )
     {
@@ -77,6 +98,30 @@ namespace
                                    ImGuiSliderFlags_AlwaysClamp );  //flags
     }
 
+    bool DrawScreenSpaceShadowOverrides( const Configuration& config, SceneScreenSpaceShadowSettings& settings )
+    {
+        const SceneScreenSpaceShadowSettings previous = settings;
+        const auto& global = config.rendering.postFX.screenSpaceShadows;
+        ImGui::TextWrapped( "%s", LOCALE_TEXT( "EDITOR_POSTFX_INHERIT_HINT" ) );
+
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_STRENGTH" ), "Strength" ).c_str(), settings._strength, global.strength );
+        F32 strength = settings._strength.value_or( global.strength );
+        if ( ClampedSlider( "##sceneStrength", strength, 0.f, 1.f ) )
+        {
+            settings._strength = strength;
+        }
+        ImGui::EndDisabled();
+
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_REACH" ), "Reach (m)" ).c_str(), settings._reach, global.reach );
+        F32 reach = settings._reach.value_or( global.reach );
+        if ( ClampedSlider( "##sceneReach", reach, 0.01f, 5.f ) )
+        {
+            settings._reach = reach;
+        }
+        ImGui::EndDisabled();
+        return settings != previous;
+    }
+
     bool DrawToneMapOverrides( const Configuration& config, SceneToneMapSettings& settings )
     {
         const SceneToneMapSettings previous = settings;
@@ -84,25 +129,7 @@ namespace
         const ToneMapParams inherited = ResolveToneMap( config, {} );
         ImGui::TextWrapped( "%s", LOCALE_TEXT( "EDITOR_POSTFX_INHERIT_HINT" ) );
 
-        const auto beginOverride = []( const char* label, auto& field, const auto fallback )
-        {
-            bool enabled = field.has_value();
-            if ( ImGui::Checkbox( label, &enabled ) )
-            {
-                if ( enabled )
-                {
-                    field = fallback;
-                }
-                else
-                {
-                    field.reset();
-                }
-            }
-            ImGui::SameLine();
-            ImGui::BeginDisabled( !enabled );
-        };
-
-        beginOverride( LOCALE_TEXT( "EDITOR_POSTFX_FUNCTION" ), settings._function, inherited._function );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_FUNCTION" ), "Function" ).c_str(), settings._function, inherited._function );
         I32 function = to_I32( settings._function.value_or( inherited._function ) );
         if ( Util::Combo( "##sceneFunction", &function, Names::toneMapFunctions, to_I32( ToneMapFunction::COUNT ) ) )
         {
@@ -110,7 +137,7 @@ namespace
         }
         ImGui::EndDisabled();
 
-        beginOverride( LOCALE_TEXT( "EDITOR_POSTFX_MANUAL_FACTOR" ), settings._manualExposureFactor, global.manualExposureFactor );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_MANUAL_FACTOR" ), "Manual factor" ).c_str(), settings._manualExposureFactor, global.manualExposureFactor );
         F32 manual = settings._manualExposureFactor.value_or( global.manualExposureFactor );
         constexpr F32 MIN_FACTOR = 0.01f;
         constexpr F32 MAX_FACTOR = 100.f;
@@ -127,7 +154,7 @@ namespace
         }
         ImGui::EndDisabled();
 
-        beginOverride( LOCALE_TEXT( "EDITOR_POSTFX_ADAPTIVE_EXPOSURE" ), settings._adaptive, global.adaptive );
+        BeginSceneOverride( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_ADAPTIVE_EXPOSURE" ), "Adaptive exposure" ).c_str(), settings._adaptive, global.adaptive );
         bool adaptive = settings._adaptive.value_or( global.adaptive );
         if ( ImGui::Checkbox( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_COMMON_ENABLED" ), "sceneAdaptive" ).c_str(), &adaptive ) )
         {
@@ -136,10 +163,10 @@ namespace
         ImGui::EndDisabled();
 
         ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_COLOUR_GRADING_OVERRIDES" ) );
-        const auto overrideValue = [&beginOverride]( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
+        const auto overrideValue = []( const char* label, std::optional<F32>& field, const F32 fallback, const F32 min, const F32 max )
         {
             ImGui::PushID( label );
-            beginOverride( label, field, fallback );
+            BeginSceneOverride( label, field, fallback );
             F32 value = field.value_or( fallback );
             if ( ClampedSlider( "##value", value, min, max ) )
             {
@@ -148,10 +175,10 @@ namespace
             ImGui::EndDisabled();
             ImGui::PopID();
         };
-        const auto overrideColour = [&beginOverride]( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
+        const auto overrideColour = []( const char* label, std::optional<float3>& field, const float3& fallback, const F32 min, const F32 max )
         {
             ImGui::PushID( label );
-            beginOverride( label, field, fallback );
+            BeginSceneOverride( label, field, fallback );
             float3 value = field.value_or( fallback );
             if ( ClampedSlider( "##value", value, min, max ) )
             {
@@ -292,6 +319,46 @@ namespace
                 sceneChanged = Util::colourInput3(_parent, tempField) || sceneChanged;
                 Util::PopNarrowLabelWidth();
             }
+            {
+                SceneRenderState& renderState = activeSceneState->renderState();
+                bool hasNightColour = renderState.nightFogColour().has_value();
+                if ( ImGui::Checkbox( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_FOG_OWN_COLOUR" ), "Own colour at night" ).c_str(), &hasNightColour ) )
+                {
+                    const FColour3 dayColour = renderState.fogDetails()._colourAndDensity.rgb;
+                    renderState.nightFogColour( hasNightColour ? std::optional<FColour3>{ dayColour } : std::nullopt );
+                    sceneChanged = true;
+                }
+                if ( hasNightColour )
+                {
+                    FColour3 nightColour = *renderState.nightFogColour();
+                    EditorComponentField tempField = {};
+                    tempField._name = LOCALE_TEXT( "EDITOR_POSTFX_NIGHT_FOG_COLOUR" );
+                    tempField._basicType = PushConstantType::FCOLOUR3;
+                    tempField._type = EditorComponentFieldType::PUSH_TYPE;
+                    tempField._readOnly = false;
+                    tempField._data = &nightColour;
+                    tempField._format = "%.6f";
+                    tempField._range = { 0.0f, 1.0f };
+                    tempField._undoOwnerGUID = activeScene->getGUID();
+                    // Undo outlives this stack frame here too
+                    tempField._dataGetter = [sceneState = activeSceneState.get()]( void* out, [[maybe_unused]] void* user_data ) noexcept
+                    {
+                        const SceneRenderState& state = sceneState->renderState();
+                        *static_cast<FColour3*>( out ) = state.nightFogColour().value_or( state.fogDetails()._colourAndDensity.rgb );
+                    };
+                    tempField._dataSetter = [sceneState = activeSceneState.get()]( const void* colour, [[maybe_unused]] void* user_data ) noexcept
+                    {
+                        // Undoing an older edit must not bring back a colour that has been turned off since
+                        if ( sceneState->renderState().nightFogColour().has_value() )
+                        {
+                            sceneState->renderState().nightFogColour( *static_cast<const FColour3*>( colour ) );
+                        }
+                    };
+                    Util::PushNarrowLabelWidth();
+                    sceneChanged = Util::colourInput3( _parent, tempField ) || sceneChanged;
+                    Util::PopNarrowLabelWidth();
+                }
+            }
 
             if (sceneChanged)
             {
@@ -416,6 +483,40 @@ namespace
             ImGui::Text( LOCALE_TEXT( "EDITOR_POSTFX_SSAO_SAMPLE_COUNT" ), ssaoOp.sampleCount() );
         }
 
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS" ), "SS Sun Shadows" ).c_str() ))
+        {
+            ImGui::PushID("SunShadows");
+            checkBox(FilterType::FILTER_SS_SHADOWS);
+
+            Scene* scene = _context.kernel().projectManager()->activeProject()->getActiveScene();
+            ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_SCENE_OVERRIDES" ) );
+            // The global sliders below share these labels
+            ImGui::PushID("Scene");
+            if (DrawScreenSpaceShadowOverrides(context().config(), scene->state()->renderState().screenSpaceShadowSettings()))
+            {
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+            }
+            ImGui::PopID();
+
+            ImGui::SeparatorText( LOCALE_TEXT( "EDITOR_POSTFX_GLOBAL_SETTINGS" ) );
+            auto& params = context().config().rendering.postFX.screenSpaceShadows;
+            constexpr U8 minSamples = ScreenSpaceShadows::MIN_SAMPLE_COUNT;
+            constexpr U8 maxSamples = ScreenSpaceShadows::MAX_SAMPLE_COUNT;
+            constexpr U8 minRays = ScreenSpaceShadows::MIN_RAY_COUNT;
+            constexpr U8 maxRays = ScreenSpaceShadows::MAX_RAY_COUNT;
+            bool dirty = Util::SliderScalar( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_RAYS" ), "Rays" ).c_str(), ImGuiDataType_U8, &params.rayCount, &minRays, &maxRays );
+            dirty |= Util::SliderScalar( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_SAMPLES" ), "Samples per ray" ).c_str(), ImGuiDataType_U8, &params.sampleCount, &minSamples, &maxSamples );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_STRENGTH" ), "Strength" ).c_str(), &params.strength, 0.f, 1.f );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_REACH" ), "Reach (m)" ).c_str(), &params.reach, 0.01f, 5.f );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_THICKNESS" ), "Thickness (m)" ).c_str(), &params.thickness, 0.005f, 1.f, "%.3f" );
+            dirty |= Util::SliderFloat( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SS_SHADOWS_FADE_DISTANCE" ), "Fade distance (m)" ).c_str(), &params.fadeDistance, 1.f, 200.f );
+            if (dirty)
+            {
+                context().config().changed(true);
+            }
+            ImGui::PopID();
+        }
+
         if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_SSR" ), "SS Reflections" ).c_str() ))
         {
             checkBox(FilterType::FILTER_SS_REFLECTIONS);
@@ -486,6 +587,12 @@ namespace
                 static_cast<SSRPreRenderOperator&>(*op).parametersChanged();
                 context().config().changed(true);
             }
+        }
+
+        if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_HEAT_HAZE" ), "Heat Haze" ).c_str() ))
+        {
+            checkBox(FilterType::FILTER_HEAT_HAZE);
+            ImGui::TextDisabled( "%s", LOCALE_TEXT( "EDITOR_POSTFX_HEAT_HAZE_HINT" ) );
         }
 
         if (ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_POSTFX_VOLUMETRIC" ), "Volumetric Scattering" ).c_str() ))

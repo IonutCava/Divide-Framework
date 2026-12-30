@@ -215,18 +215,11 @@ namespace Divide::Launcher
             if ( !executable.empty() )
             {
                 std::string formattedLabel;
-                if ( Locale::IsInitialized() )
+                try
                 {
-                    try
-                    {
-                        formattedLabel = fmt::format( fmt::runtime( Locale::Get( _ID( "PM_BUTTON_OPEN_EDITOR" ), false, "Open {}" ) ), editor._name );
-                    }
-                    catch ( const fmt::format_error& )
-                    {
-                        formattedLabel = fmt::format( "Open {}", editor._name );
-                    }
+                    formattedLabel = fmt::format( fmt::runtime( Locale::Get( _ID( "PM_BUTTON_OPEN_EDITOR" ), false, "Open {}" ) ), editor._name );
                 }
-                else
+                catch ( const fmt::format_error& )
                 {
                     formattedLabel = fmt::format( "Open {}", editor._name );
                 }

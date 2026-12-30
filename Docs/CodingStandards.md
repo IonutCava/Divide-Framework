@@ -187,6 +187,14 @@ Avoid exceptions in shipped game and engine code. Follow subsystem contracts. Re
 
 Follow [engine assertion and content recovery policy](../AGENTS.md#engineering-rules). When continuing is unsafe, log the fatal failure and perform controlled teardown where possible. Use engine logging for diagnostics with operation and resource context. Avoid repeated frame messages, unnecessary formatting and direct console or standard stream output.
 
+## Localisation
+
+- **Files and ownership**: Engine, editor, Project Manager and engine-log text under `Source/` must use keys in [Assets/Localisation/enGB.ini](../Assets/Localisation/enGB.ini). Game- and scene-specific text goes in `Projects/<Project>/Localisation/enGB.ini`, which layers over the engine table when that project loads so projects can be translated without exposing engine internals. Only game/scene code and project scripts may reference project-only keys.
+- **Lookups**: Use `LOCALE_STR( "KEY" )` for console logs (prepends `[ Section ] `) and `LOCALE_TEXT( "KEY" )` for UI, HUD, tooltips and dialogs (value only). In the Project Manager launcher use `PM_TEXT` / `PM_FORMAT`. In Luau scripts call `getLocaleString( "KEY" )`.
+- **Naming and placeholders**: Group entries under a subsystem `[Section]` (e.g. `[EditorMaterial]`, `[Rendering]`, `[WarScene]`) and use uppercase `SNAKE_CASE` keys (`LOG_`, `WARN_`, `ERROR_`, `EDITOR_<AREA>_`, `PM_`, or a scene/feature prefix). Use `{}` (`fmt`) placeholders for `Console::*fn`, `Util::StringFormat`, `PM_FORMAT` and `fmt::format`, and `%` (`printf`) specifiers only for `ImGui::Text*` / `ImGui::SetTooltip` varargs (escape literal `%` as `%%` there, and pass plain translated strings as `"%s"` or `TextUnformatted`). Translations and project overrides must preserve the base entry's placeholder count, order and kinds.
+- **ImGui IDs**: Keep ImGui `###` / `##` suffixes out of `.ini` files. Use `ImGui::LocalisedLabel` or `ImGui::LocalisedIconLabel` ([ImGuiExtensions.h](../Source/Editor/Widgets/Headers/ImGuiExtensions.h)) for widgets whose text can repeat in one window or whose open/docking state must survive a translation.
+- **What stays a literal**: Developer assertions, pre-`Locale` startup errors, lower-level `FileManagement` diagnostics, machine-parsed telemetry and smoke output, XML/config/ECS serialisation names, internal GPU/debug scope labels, and unit-test strings. Every key referenced in code must exist in `enGB.ini` (verified by [LocalizationTests.cpp](../Source/UnitTests/Test-Engine/LocalizationTests.cpp)).
+
 ## Shaders and scripts
 
 Apply shared layout and naming conventions where the language permits. Preserve bindings, entry points and interface names. Respect language syntax, including `--` for Luau argument labels.

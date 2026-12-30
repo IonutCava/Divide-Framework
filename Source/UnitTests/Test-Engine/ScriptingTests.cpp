@@ -740,6 +740,9 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
             setRectangleRadiance(handle, -1)
+            setHeatHazeStrength(handle, 0.1)
+            setHeatHazeEnabled(handle, false)
+            assert(getHeatHazeStrength(handle) == 0)
             assert(getRectangleRadiance(handle) == 0)
             assert(emitParticleBurst(handle, 3) == false)
             assert(emitParticleBurst(handle, 1.5) == false)
@@ -1384,6 +1387,8 @@ TEST_CASE( "Scene scripts can read engine and project-override locale strings", 
         assert(getLocaleString("SCRIPT_TEST_KEY") == "Hello from project")
         assert(getLocaleString("ERROR_UNKNOWN") == "Overridden by project")
         assert(getLocaleString("NON_EXISTENT_SCRIPT_LOCALE_KEY") == nil)
+        assert(getLocaleString("") == nil)
+        assert(getLocaleString(string.rep("A", 4096)) == nil)
         return 1
     )" );
     REQUIRE( bindings.registerWith( input ) );

@@ -43,6 +43,8 @@ enum class FileUpdateEvent : U8;
 namespace Locale {
 constexpr const char* DEFAULT_LANG = "enGB";
 constexpr const char* const g_languageFileExtension = ".ini";
+constexpr const char* MISSING_KEY_PLACEHOLDER = "[MISSING_LOCALE]";
+constexpr size_t MAX_KEY_LENGTH = 256u;
 
 struct LanguageEntry
 {
@@ -56,10 +58,11 @@ public:
 
     [[nodiscard]] ErrorCode changeLanguage( std::string_view newLanguage );
     [[nodiscard]] ErrorCode setProjectOverridePath( const ResourcePath& projectLocalisationPath );
+    void clearProjectOverridePathWithoutReload();
     [[nodiscard]] ResourcePath projectOverridePath() const;
     [[nodiscard]] Str<64> currentLanguage() const;
 
-    [[nodiscard]] const char* get( U64 key, bool appendSection, const char* defaultValue ) const;
+    [[nodiscard]] const char* get( U64 key, std::string_view keyName, bool appendSection, const char* defaultValue ) const;
     [[nodiscard]] bool tryGet( U64 key, string& valueOut, bool appendSection ) const;
     void setChangeLanguageCallback( const DELEGATE<void, std::string_view /*new language*/>& cbk );
 
@@ -73,6 +76,8 @@ private:
     /// Previous tables kept alive until Locale::Clear() so raw const char* returned by Locale::Get
     /// never dangles across language reloads, project switches or concurrent worker-thread logging.
     vector<hashMap<U64, LanguageEntry>> _retiredTables{};
+    mutable std::unordered_set<U64> _loggedMissingKeys{};
+    mutable Mutex _loggedMissingKeysMutex{};
     mutable SharedMutex _languageTableMutex{};
     LangCallback _languageChangeCallback{};
     ResourcePath _projectOverridePath{};
@@ -93,25 +98,27 @@ void Idle();
 /// Keys in the project file add game-specific entries or override engine keys without modifying engine files.
 /// Passing an empty path clears any active project override.
 [[nodiscard]] ErrorCode SetProjectOverridePath( const ResourcePath& projectLocalisationPath );
-void ClearProjectOverridePath();
+void ClearProjectOverridePath( bool reload = true );
 [[nodiscard]] ResourcePath ProjectOverridePath();
 void SetChangeLanguageCallback( const DELEGATE<void, std::string_view /*new language*/>& cbk );
 /// Query the current language code to detect changes
 [[nodiscard]] Str<64> CurrentLanguage();
-/// usage: Locale::Get("A_B_C")) or Locale::Get("A_B_C"), true/false, "X") where "A_B_C" is the language key we want
-/// and "X" is a default string in case the key does not exist in the INI file
+/// usage: Locale::Get(_ID("A_B_C")) or Locale::Get(_ID("A_B_C"), true/false, "X") where "A_B_C" is the language key we want
+/// and "X" is a default string in case the key does not exist in the INI file.
+/// If the key is missing or Locale is not initialized and no default is provided, logs once and returns MISSING_KEY_PLACEHOLDER.
 /// appendSection will add [ sectionName ] in front of the returned string.
 [[nodiscard]] const char* Get( U64 key, bool appendSection = true, const char* defaultValue = nullptr );
+[[nodiscard]] const char* GetNamed( U64 key, std::string_view keyName, bool appendSection = true, const char* defaultValue = nullptr );
 /// Non-asserting lookup that copies the value out under the table lock. Safe for scripts and dynamic keys.
 [[nodiscard]] bool TryGet( U64 key, string& valueOut, bool appendSection = false );
 [[nodiscard]] bool TryGet( std::string_view key, string& valueOut, bool appendSection = false );
 
 #ifndef LOCALE_STR
-#define LOCALE_STR(X) ::Divide::Locale::Get( ::Divide::_ID( X ) )
+#define LOCALE_STR(X) ::Divide::Locale::GetNamed( ::Divide::_ID( X ), X, true )
 #endif //LOCALE_STR
 
 #ifndef LOCALE_TEXT
-#define LOCALE_TEXT(X) ::Divide::Locale::Get( ::Divide::_ID( X ), false )
+#define LOCALE_TEXT(X) ::Divide::Locale::GetNamed( ::Divide::_ID( X ), X, false )
 #endif //LOCALE_TEXT
 
 }  // namespace Locale

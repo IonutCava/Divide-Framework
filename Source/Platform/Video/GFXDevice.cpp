@@ -5,6 +5,7 @@
 #include "Headers/GFXDevice.h"
 #include "Headers/CubeFaces.h"
 #include "Headers/GFXRTPool.h"
+#include "Headers/PlanarTargets.h"
 #include "Headers/BlurPass.h"
 #include "Editor/Headers/Editor.h"
 
@@ -118,7 +119,7 @@ namespace Divide
         };
 
         /// Every fixed compute workgroup shape the engine dispatches. Literal shapes mirror the layout declared in the named shader/source.
-        constexpr std::array<RequiredComputeWorkgroup, 11> REQUIRED_COMPUTE_WORKGROUPS
+        constexpr std::array<RequiredComputeWorkgroup, 12> REQUIRED_COMPUTE_WORKGROUPS
         { {
             { "lightCull.glsl", Config::Lighting::ClusteredForward::CLUSTERS_X_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Y_THREADS, Config::Lighting::ClusteredForward::CLUSTERS_Z_THREADS },
             { "HiZConstruct.glsl", DEPTH_REDUCE_LOCAL_SIZE, DEPTH_REDUCE_LOCAL_SIZE, 1u },
@@ -131,6 +132,7 @@ namespace Divide
             { "irradianceCalc.glsl (BRDF LUT)", 16u, 16u, 1u },
             { "irradianceCalc.glsl (prefilter)", 8u, 8u, 1u },
             { "waterFoamEdge.glsl", Config::Water::FOAM_EDGE_GROUP_SIZE, Config::Water::FOAM_EDGE_GROUP_SIZE, 1u },
+            { "cloudShadow.glsl", Config::Sky::CLOUD_SHADOW_GROUP_SIZE, Config::Sky::CLOUD_SHADOW_GROUP_SIZE, 1u },
         } };
 
         FORCE_INLINE U32 getGroupCount( const U32 threadCount, U32 const localSize )
@@ -223,6 +225,13 @@ namespace Divide
             immediateModeShader.waitForReady( false );
             _imWorldShaderNoTexture = CreateResource( immediateModeShader, loadTasks );
         }
+        {
+            ShaderProgramDescriptor overlayDescriptor = shaderDescriptor;
+            overlayDescriptor._modules.back()._defines.emplace_back( "OVERLAY_PASS" );
+            ResourceDescriptor<ShaderProgram> immediateModeShader( "ImmediateModeEmulation-Overlay-NoTexture", overlayDescriptor );
+            immediateModeShader.waitForReady( false );
+            _imOverlayShaderNoTexture = CreateResource( immediateModeShader, loadTasks );
+        }
 
 
         {
@@ -246,6 +255,7 @@ namespace Divide
         DestroyResource( _imShaderNoTexture );
         DestroyResource( _imWorldShader );
         DestroyResource( _imWorldShaderNoTexture );
+        DestroyResource( _imOverlayShaderNoTexture );
         DestroyResource( _imWorldOITShader );
         DestroyResource( _imWorldOITShaderNoTexture );
     }
@@ -313,6 +323,7 @@ namespace Divide
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_COLOUR_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_NORMAL_ARRAY,     DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
         ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::DECAL_SURFACE_ARRAY,    DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
+        ShaderProgram::RegisterSetLayoutBinding( PerFrameSlot::CLOUD_SHADOW,            DescriptorSetBindingType::COMBINED_IMAGE_SAMPLER,        ShaderStageVisibility::FRAGMENT );
     }
 
     ErrorCode GFXDevice::initDescriptorSets()
@@ -935,7 +946,8 @@ namespace Divide
         {
             TextureDescriptor ssaoDescriptor{};
             ssaoDescriptor._dataType = GFXDataFormat::FLOAT_16;
-            ssaoDescriptor._baseFormat = GFXImageFormat::RED;
+            // Green holds the sun's screen-space visibility
+            ssaoDescriptor._baseFormat = GFXImageFormat::RG;
             ssaoDescriptor._packing = GFXImagePacking::UNNORMALIZED;
             ssaoDescriptor._mipMappingState = MipMappingState::OFF;
 
@@ -968,8 +980,8 @@ namespace Divide
             RenderTargetNames::SSR_RESULT = _rtPool->allocateRT( ssrResultDesc )._targetID;
 
         }
-        const U32 reflectRes = nextPOW2( CLAMPED( to_U32( config.rendering.reflectionPlaneResolution ), 16u, 4096u ) - 1u );
-        const U32 refractRes = nextPOW2( CLAMPED( to_U32( config.rendering.reflectionPlaneResolution ), 16u, 4096u ) - 1u );
+        // Cube reflectors capture like environment probes
+        const vec2<U16> cubeRes( config.rendering.reflectionProbeResolution );
 
         TextureDescriptor hiZDescriptor{};
         hiZDescriptor._dataType = GFXDataFormat::FLOAT_32;
@@ -1013,17 +1025,9 @@ namespace Divide
                 previousDepthRTDesc._name = Util::StringFormat( "Previous Depth {}", player );
                 RenderTargetNames::PREVIOUS_DEPTH[player] = _rtPool->allocateRT( previousDepthRTDesc )._targetID;
             }
-
-            hizRTDesc._resolution.set( reflectRes, reflectRes );
-            hizRTDesc._name = "HiZ_Reflect";
-            RenderTargetNames::REFLECT::UTILS.HI_Z = _rtPool->allocateRT( hizRTDesc )._targetID;
-
-            hizRTDesc._resolution.set(refractRes, refractRes);
-            hizRTDesc._name = "HiZ_Refract";
-            RenderTargetNames::REFRACT::UTILS.HI_Z = _rtPool->allocateRT(hizRTDesc)._targetID;
         }
 
-        // Reflection Targets
+        // Cube reflection and refraction targets. Planar ones are held on demand (updatePlanarTargets).
         SamplerDescriptor reflectionSampler = {};
         reflectionSampler._wrapU = TextureWrap::CLAMP_TO_EDGE;
         reflectionSampler._wrapV = TextureWrap::CLAMP_TO_EDGE;
@@ -1031,68 +1035,6 @@ namespace Divide
         reflectionSampler._minFilter = TextureFilter::LINEAR;
         reflectionSampler._magFilter = TextureFilter::LINEAR;
         reflectionSampler._mipSampling = TextureMipSampling::NONE;
-        {
-            // Reflections/refractions hold lit (HDR, linear) scene colour that gets composited back into the HDR scene, so use a float format
-            // to avoid clamping highlights to 1.0 and banding in dark areas.
-            TextureDescriptor environmentDescriptorPlanar{};
-            environmentDescriptorPlanar._dataType = GFXDataFormat::FLOAT_16;
-            environmentDescriptorPlanar._packing = GFXImagePacking::UNNORMALIZED;
-            environmentDescriptorPlanar._mipMappingState = MipMappingState::MANUAL;
-
-            TextureDescriptor depthDescriptorPlanar{};
-            depthDescriptorPlanar._dataType = GFXDataFormat::FLOAT_32;
-            depthDescriptorPlanar._baseFormat = GFXImageFormat::RED;
-            depthDescriptorPlanar._packing = GFXImagePacking::DEPTH;
-            depthDescriptorPlanar._mipMappingState = MipMappingState::OFF;
-
-            {
-                RenderTargetDescriptor refDesc = {};
-                refDesc._attachments = 
-                {
-                    InternalRTAttachmentDescriptor{ environmentDescriptorPlanar, reflectionSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
-                    InternalRTAttachmentDescriptor{ depthDescriptorPlanar,       reflectionSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 },
-                };
-
-                refDesc._resolution = vec2<U16>( reflectRes );
-                for ( U32 i = 0; i < Config::MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW; ++i )
-                {
-                    Util::StringFormatTo( refDesc._name, "Reflection_Planar_{}", i );
-                    RenderTargetNames::REFLECT::PLANAR[i] = _rtPool->allocateRT( refDesc )._targetID;
-                    _rtPool->getRenderTarget( RenderTargetNames::REFLECT::PLANAR[i] )->allowSkippedDraws( true );
-                }
-
-                // Water writes its foam edge into the refraction colour's alpha channel from a compute pass
-                TextureDescriptor refractionDescriptorPlanar = environmentDescriptorPlanar;
-                AddImageUsageFlag( refractionDescriptorPlanar, ImageUsage::SHADER_WRITE );
-                refDesc._attachments =
-                {
-                    InternalRTAttachmentDescriptor{ refractionDescriptorPlanar, reflectionSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 },
-                    InternalRTAttachmentDescriptor{ depthDescriptorPlanar,      reflectionSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 },
-                };
-
-                refDesc._resolution = vec2<U16>(refractRes);
-                for ( U32 i = 0; i < Config::MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW; ++i )
-                {
-                    Util::StringFormatTo( refDesc._name, "Refraction_Planar_{}", i );
-                    RenderTargetNames::REFRACT::PLANAR[i] = _rtPool->allocateRT( refDesc )._targetID;
-                    _rtPool->getRenderTarget( RenderTargetNames::REFRACT::PLANAR[i] )->allowSkippedDraws( true );
-                }
-
-                environmentDescriptorPlanar._mipMappingState = MipMappingState::OFF;
-                refDesc._attachments =
-                {//skip depth
-                    InternalRTAttachmentDescriptor{ environmentDescriptorPlanar, reflectionSampler, RTAttachmentType::COLOUR, RTColourAttachmentSlot::SLOT_0 }
-                };
-
-                refDesc._name = "Reflection_blur";
-                refDesc._resolution = vec2<U16>(reflectRes);
-                RenderTargetNames::REFLECT::UTILS.BLUR = _rtPool->allocateRT(refDesc)._targetID;
-
-                refDesc._resolution = vec2<U16>(refractRes);
-                refDesc._name = "Refraction_blur";
-                RenderTargetNames::REFRACT::UTILS.BLUR = _rtPool->allocateRT(refDesc)._targetID;
-            }
-        }
         {
             TextureDescriptor environmentDescriptorCube{};
             environmentDescriptorCube._texType = TextureType::TEXTURE_CUBE_ARRAY;
@@ -1115,7 +1057,7 @@ namespace Divide
                 InternalRTAttachmentDescriptor{ depthDescriptorCube,       reflectionSampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 },
             };
 
-            refDesc._resolution = vec2<U16>(reflectRes);
+            refDesc._resolution = cubeRes;
             for (U32 i = 0; i < Config::MAX_REFLECTIVE_CUBE_NODES_IN_VIEW; ++i)
             {
                 Util::StringFormatTo(refDesc._name, "Reflection_Cube_{}", i);
@@ -1123,7 +1065,6 @@ namespace Divide
                 _rtPool->getRenderTarget( RenderTargetNames::REFLECT::CUBE[i] )->allowSkippedDraws( true );
             }
 
-            refDesc._resolution = vec2<U16>(refractRes);
             for (U32 i = 0; i < Config::MAX_REFRACTIVE_CUBE_NODES_IN_VIEW; ++i)
             {
                 Util::StringFormatTo(refDesc._name, "Refraction_Cube_{}", i);
@@ -1172,48 +1113,9 @@ namespace Divide
                 RenderTargetNames::OIT = _rtPool->allocateRT( oitDesc )._targetID;
                 _rtPool->getRenderTarget( RenderTargetNames::OIT )->allowSkippedDraws( true );
             }
-            {
-
-                oitDesc._msaaSamples = 0;
-                oitDesc._resolution = vec2<U16>(reflectRes);
-                for ( U16 i = 0u; i < Config::MAX_REFLECTIVE_PLANAR_NODES_IN_VIEW; ++i )
-                {
-                    const RenderTarget* reflectTarget = _rtPool->getRenderTarget( RenderTargetNames::REFLECT::PLANAR[i] );
-                    RTAttachment* screenAttachment = reflectTarget->getAttachment( RTAttachmentType::COLOUR );
-                    RTAttachment* depthAttachment = reflectTarget->getAttachment( RTAttachmentType::DEPTH );
-
-                    ExternalRTAttachmentDescriptors externalAttachments
-                    {
-                        ExternalRTAttachmentDescriptor{ screenAttachment, screenAttachment->_descriptor._sampler, RTAttachmentType::COLOUR, ScreenTargets::MODULATE },
-                        ExternalRTAttachmentDescriptor{ depthAttachment,  depthAttachment->_descriptor._sampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 }
-                    };
-
-                    Util::StringFormatTo( oitDesc._name, "OIT_REFLECT_PLANAR_{}", i );
-                    oitDesc._externalAttachments = externalAttachments;
-                    RenderTargetNames::REFLECT::PLANAR_OIT[i] = _rtPool->allocateRT( oitDesc )._targetID;
-                    _rtPool->getRenderTarget( RenderTargetNames::REFLECT::PLANAR_OIT[i] )->allowSkippedDraws( true );
-                }
-
-                oitDesc._resolution = vec2<U16>(refractRes);
-                for (U16 i = 0u; i < Config::MAX_REFRACTIVE_PLANAR_NODES_IN_VIEW; ++i)
-                {
-                    const RenderTarget* refractTarget = _rtPool->getRenderTarget(RenderTargetNames::REFRACT::PLANAR[i]);
-                    RTAttachment* screenAttachment = refractTarget->getAttachment(RTAttachmentType::COLOUR);
-                    RTAttachment* depthAttachment  = refractTarget->getAttachment(RTAttachmentType::DEPTH);
-
-                    ExternalRTAttachmentDescriptors externalAttachments
-                    {
-                        ExternalRTAttachmentDescriptor{ screenAttachment, screenAttachment->_descriptor._sampler, RTAttachmentType::COLOUR, ScreenTargets::MODULATE },
-                        ExternalRTAttachmentDescriptor{ depthAttachment,  depthAttachment->_descriptor._sampler, RTAttachmentType::DEPTH, RTColourAttachmentSlot::SLOT_0 }
-                    };
-
-                    Util::StringFormatTo(oitDesc._name, "OIT_REFRACT_PLANAR_{}", i);
-                    oitDesc._externalAttachments = externalAttachments;
-                    RenderTargetNames::REFRACT::PLANAR_OIT[i] = _rtPool->allocateRT(oitDesc)._targetID;
-                    _rtPool->getRenderTarget( RenderTargetNames::REFRACT::PLANAR_OIT[i] )->allowSkippedDraws( true );
-                }
-            }
         }
+        _planarTargets = std::make_unique<PlanarTargets>( *_rtPool, normalsDescriptor );
+
         const D64 startupShadersBeginUS = Time::App::ElapsedMicroseconds();
         {
             ShaderModuleDescriptor compModule = {};
@@ -1405,7 +1307,7 @@ namespace Divide
 
             PipelineDescriptor pipelineDesc;
             pipelineDesc._primitiveTopology = PrimitiveTopology::TRIANGLES;
-            pipelineDesc._shaderProgramHandle = _imShaders->imWorldShaderNoTexture();
+            pipelineDesc._shaderProgramHandle = _imShaders->imOverlayShaderNoTexture();
             pipelineDesc._stateBlock = primitiveStateBlock;
 
             _debugGizmoPipeline = pipelineDesc;
@@ -1498,6 +1400,7 @@ namespace Divide
         Console::printfn( LOCALE_STR( "CLOSING_RENDERER" ) );
         _renderer.reset( nullptr );
 
+        _planarTargets.reset();
         _rtPool.reset();
 
         DestroyResource(_previewDepthMapShader );
@@ -2148,6 +2051,30 @@ namespace Divide
             config.runtime.preferredGPUName = name;
             config.changed( true );
         }
+    }
+
+    vec2<U16> GFXDevice::PlanarTargetResolution( const vec2<U16> renderResolution, const U16 planeResolution ) noexcept
+    {
+        const U32 width = std::max( to_U32( renderResolution.width ), 1u );
+        const U32 height = std::max( to_U32( renderResolution.height ), 1u );
+        const U32 renderShortSide = std::min( width, height );
+        const U32 shortSide = std::min( CLAMPED( to_U32( planeResolution ), 16u, 4096u ), renderShortSide );
+
+        // Round to the nearest pixel; neither side can exceed its render size because shortSide <= renderShortSide
+        return vec2<U16>
+        {
+            to_U16( ( width * shortSide + renderShortSide / 2u ) / renderShortSide ),
+            to_U16( ( height * shortSide + renderShortSide / 2u ) / renderShortSide )
+        };
+    }
+
+    bool GFXDevice::updatePlanarTargets( const PlanarTargetDemand& demand )
+    {
+        DIVIDE_ASSERT( Runtime::isMainThread() );
+
+        const vec2<U16> renderResolution = _rtPool->getRenderTarget( RenderTargetNames::SCREEN )->getResolution();
+        return _planarTargets->update( demand,
+                                       PlanarTargetResolution( renderResolution, context().config().rendering.reflectionPlaneResolution ) );
     }
 
     void GFXDevice::setScreenMSAASampleCount( const U8 sampleCount )
@@ -3272,7 +3199,19 @@ namespace Divide
             SSAOPreview->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
             SSAOPreview->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );  
             SSAOPreview->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
-            
+
+            // SSAO shares its target with the sun's screen-space visibility
+            DebugView_ptr SunShadowPreview = std::make_shared<DebugView>();
+            SunShadowPreview->_shader = _renderTargetDraw;
+            SunShadowPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::SSAO_RESULT )->getAttachment( RTAttachmentType::COLOUR ) );
+            SunShadowPreview->_name = "SS Sun Shadows";
+            SunShadowPreview->_shaderData.set( _ID( "lodLevel" ), PushConstantType::FLOAT, 0.0f );
+            SunShadowPreview->_shaderData.set( _ID( "channelsArePacked" ), PushConstantType::UINT, 0u );
+            SunShadowPreview->_shaderData.set( _ID( "startChannel" ), PushConstantType::UINT, 1u );
+            SunShadowPreview->_shaderData.set( _ID( "channelCount" ), PushConstantType::UINT, 1u );
+            SunShadowPreview->_shaderData.set( _ID( "multiplier" ), PushConstantType::FLOAT, 1.0f );
+            SunShadowPreview->_shaderData.set( _ID( "skipLinearisation" ), PushConstantType::UINT, 1u );
+
             DebugView_ptr BloomPreview = std::make_shared<DebugView>();
             BloomPreview->_shader = _renderTargetDraw;
             BloomPreview->_attachmentSource = attachmentSource( renderTargetPool().getRenderTarget( RenderTargetNames::BLOOM_RESULT )->getAttachment( RTAttachmentType::COLOUR ) );
@@ -3334,6 +3273,7 @@ namespace Divide
             addDebugView( NormalPreview );
             addDebugView( VelocityPreview );
             addDebugView( SSAOPreview );
+            addDebugView( SunShadowPreview );
             addDebugView( BloomPreview );
             addDebugView( AlphaAccumulationHigh );
             addDebugView( AlphaRevealageHigh );

@@ -105,7 +105,7 @@ namespace Divide
                 {
                     requested = theme._selection;
                 }
-                const char* tooltip = Locale::IsInitialized() ? Locale::Get( theme._tooltipKey, false, theme._fallbackTooltip ) : theme._fallbackTooltip;
+                const char* tooltip = Locale::Get( theme._tooltipKey, false, theme._fallbackTooltip );
                 ImGui::SetItemTooltip( "%s", tooltip );
                 buttonX += size.x + buttonSpacing;
             }
@@ -117,7 +117,7 @@ namespace Divide
             errorOut.clear();
             if ( theme < 0 || theme >= COUNT )
             {
-                errorOut = Locale::IsInitialized() ? LOCALE_TEXT( "EDITOR_ERROR_UNKNOWN_THEME" ) : "Unknown editor theme.";
+                errorOut = Locale::Get( _ID( "EDITOR_ERROR_UNKNOWN_THEME" ), false, "Unknown editor theme." );
                 return false;
             }
             constexpr std::string_view FILE_NAME = SETTINGS_FILE_NAME;
@@ -136,7 +136,7 @@ namespace Divide
                 if ( fileExists( file ) || fileExists( backup ) )
                 {
                     errorOut = error.empty()
-                        ? ( Locale::IsInitialized() ? LOCALE_TEXT( "EDITOR_ERROR_MISSING_SETTINGS_XML" ) : "Missing editor settings in XML." )
+                        ? Locale::Get( _ID( "EDITOR_ERROR_MISSING_SETTINGS_XML" ), false, "Missing editor settings in XML." )
                         : error.c_str();
                     return false;
                 }

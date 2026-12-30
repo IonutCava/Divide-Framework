@@ -2284,8 +2284,11 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
         DECODE_RGBA8
     };
 
+    // There is no sRGB format with fewer than three channels: such a colour image becomes RGBA
+    const bool addsChannels = srgb && (kind == DDSSourceKind::cBC4 || kind == DDSSourceKind::cBC5);
+
     Route route = Route::DECODE_RGBA8;
-    if ( !resize && kind != DDSSourceKind::cUncompressed )
+    if ( !resize && !addsChannels && kind != DDSSourceKind::cUncompressed )
     {
         if ( !flip || blockFlipValid )
         {
@@ -2345,6 +2348,15 @@ bool ImageData::loadDDS( const bool srgb, const bool alphaIsOpacity, const bool 
             if ( !DecodeDDSLevel( dds, level, arrayLayer, face, slice.m_width, slice.m_height, decoded ) )
             {
                 return failLayers( "level decode failed" );
+            }
+            if ( srgb && kind == DDSSourceKind::cBC4 )
+            {
+                // Only red is decoded, but a single-channel colour image is grey
+                for ( size_t i = 0u; i < decoded.size(); i += 4u )
+                {
+                    decoded[i + 1u] = decoded[i];
+                    decoded[i + 2u] = decoded[i];
+                }
             }
             if ( flip )
             {

@@ -11,6 +11,9 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <unordered_map>
+#include <unordered_set>
+
 namespace Divide
 {
 
@@ -20,9 +23,9 @@ namespace
     {
         LocalizationFixture()
             : _root( "divide-locale" )
-            , _previousBasePath( Paths::g_localisationPath )
         {
             platformInitRunListener::PlatformInit();
+            _previousBasePath = Paths::g_localisationPath;
             _basePath = _root._path / "BaseLocalisation";
             _projectAPath = _root._path / "ProjectA" / "Localisation";
             _projectBPath = _root._path / "ProjectB" / "Localisation";
@@ -49,6 +52,141 @@ namespace
         ResourcePath _projectAPath;
         ResourcePath _projectBPath;
     };
+
+    [[nodiscard]] std::string_view TrimLine( std::string_view view ) noexcept
+    {
+        while ( !view.empty() && ( view.front() == ' ' || view.front() == '\t' || view.front() == '\r' ) )
+        {
+            view.remove_prefix( 1u );
+        }
+        while ( !view.empty() && ( view.back() == ' ' || view.back() == '\t' || view.back() == '\r' ) )
+        {
+            view.remove_suffix( 1u );
+        }
+        return view;
+    }
+
+    void ParseIniKeys( const ResourcePath& iniFile,
+                       std::unordered_set<std::string>& keysOut,
+                       std::vector<std::string>& duplicateErrorsOut )
+    {
+        std::string contents;
+        REQUIRE( readFile( iniFile, FileType::TEXT, contents ) == FileError::NONE );
+
+        bool inMultiline = false;
+        std::string multilineTag;
+        size_t pos = 0u;
+        size_t lineNumber = 0u;
+        while ( pos < contents.size() )
+        {
+            size_t end = contents.find( '\n', pos );
+            if ( end == std::string::npos )
+            {
+                end = contents.size();
+            }
+            ++lineNumber;
+            std::string_view rawLine = std::string_view{ contents }.substr( pos, end - pos );
+            if ( !rawLine.empty() && rawLine.back() == '\r' )
+            {
+                rawLine.remove_suffix( 1u );
+            }
+            pos = end < contents.size() ? end + 1u : contents.size();
+
+            if ( inMultiline )
+            {
+                if ( rawLine == multilineTag )
+                {
+                    inMultiline = false;
+                    multilineTag.clear();
+                }
+                continue;
+            }
+
+            const std::string_view line = TrimLine( rawLine );
+            if ( line.empty() || line.front() == ';' || line.front() == '#' || line.front() == '[' )
+            {
+                continue;
+            }
+
+            const size_t eq = line.find( '=' );
+            REQUIRE( eq != std::string_view::npos );
+            const std::string key{ TrimLine( line.substr( 0u, eq ) ) };
+            if ( !keysOut.insert( key ).second )
+            {
+                duplicateErrorsOut.push_back( std::string{ iniFile.string().c_str() } + ":" + std::to_string( lineNumber ) + ": duplicate key " + key );
+            }
+
+            const std::string_view value = TrimLine( line.substr( eq + 1u ) );
+            if ( value.starts_with( "<<<" ) )
+            {
+                multilineTag = std::string{ TrimLine( value.substr( 3u ) ) };
+                inMultiline = true;
+            }
+        }
+        CHECK_FALSE( inMultiline );
+    }
+
+    [[nodiscard]] bool IsIdentifierChar( const char ch ) noexcept
+    {
+        return ( ch >= 'a' && ch <= 'z' ) || ( ch >= 'A' && ch <= 'Z' ) || ( ch >= '0' && ch <= '9' ) || ch == '_';
+    }
+
+    /// Extracts the first quoted string literal starting at or after pos (skipping whitespace), returning empty if not a literal.
+    [[nodiscard]] std::string ExtractQuotedLiteralAfter( const std::string_view text, const size_t startPos, const bool allowSingleQuotes )
+    {
+        size_t p = startPos;
+        while ( p < text.size() && ( text[p] == ' ' || text[p] == '\t' || text[p] == '\r' || text[p] == '\n' ) )
+        {
+            ++p;
+        }
+        if ( p >= text.size() )
+        {
+            return {};
+        }
+        const char quote = text[p];
+        if ( quote != '"' && !( allowSingleQuotes && quote == '\'' ) )
+        {
+            return {};
+        }
+        ++p;
+        const size_t contentStart = p;
+        while ( p < text.size() && text[p] != quote )
+        {
+            if ( text[p] == '\\' && p + 1u < text.size() )
+            {
+                p += 2u;
+                continue;
+            }
+            ++p;
+        }
+        if ( p >= text.size() )
+        {
+            return {};
+        }
+        return std::string{ text.substr( contentStart, p - contentStart ) };
+    }
+
+    void CollectCallLiteralKeys( const std::string_view line,
+                                 const std::string_view token,
+                                 const bool allowSingleQuotes,
+                                 std::vector<std::string>& keysOut )
+    {
+        size_t searchPos = 0u;
+        while ( ( searchPos = line.find( token, searchPos ) ) != std::string_view::npos )
+        {
+            if ( searchPos > 0u && IsIdentifierChar( line[searchPos - 1u] ) )
+            {
+                searchPos += token.size();
+                continue;
+            }
+            const std::string key = ExtractQuotedLiteralAfter( line, searchPos + token.size(), allowSingleQuotes );
+            if ( !key.empty() )
+            {
+                keysOut.push_back( key );
+            }
+            searchPos += token.size();
+        }
+    }
 }
 
 TEST_CASE( "Locale loads base strings with and without section prefixes", "[localization]" )
@@ -188,6 +326,373 @@ TEST_CASE( "Locale handles missing directory or INI cleanly, keeps retired point
     CHECK_FALSE( Locale::IsInitialized() );
     REQUIRE( Locale::Init() == ErrorCode::NO_ERR );
     CHECK( Locale::IsInitialized() );
+}
+
+TEST_CASE( "Locale::Get never asserts before Init, after Clear, or on missing keys, and teardown skips reload", "[localization]" )
+{
+    LocalizationFixture fixture;
+
+    // Before Init(): returns defaultValue when given, otherwise placeholder without asserting
+    CHECK( std::string_view{ Locale::Get( _ID( "ANY_KEY" ), false, "fallback text" ) } == "fallback text" );
+    CHECK( std::string_view{ LOCALE_TEXT( "UNINITIALIZED_KEY" ) } == Locale::MISSING_KEY_PLACEHOLDER );
+    CHECK( std::string_view{ LOCALE_STR( "UNINITIALIZED_KEY" ) } == Locale::MISSING_KEY_PLACEHOLDER );
+
+    fixture.writeIni( fixture._basePath, "enGB.ini",
+                      "[Engine]\n"
+                      "PRESENT_KEY = Present value\n" );
+    fixture.writeIni( fixture._projectAPath, "enGB.ini",
+                      "[Game]\n"
+                      "PROJECT_ONLY_KEY = Project value\n" );
+
+    REQUIRE( Locale::Init() == ErrorCode::NO_ERR );
+
+    // Missing key (e.g. a scene key without its project override loaded) logs once and returns placeholder
+    CHECK( std::string_view{ LOCALE_TEXT( "PROJECT_ONLY_KEY" ) } == Locale::MISSING_KEY_PLACEHOLDER );
+    CHECK( std::string_view{ LOCALE_STR( "PROJECT_ONLY_KEY" ) } == Locale::MISSING_KEY_PLACEHOLDER );
+
+    // ClearProjectOverridePath(false) clears path without reloading or firing language callbacks
+    REQUIRE( Locale::SetProjectOverridePath( fixture._projectAPath ) == ErrorCode::NO_ERR );
+    CHECK( std::string_view{ LOCALE_TEXT( "PROJECT_ONLY_KEY" ) } == "Project value" );
+
+    U32 callbackCount = 0u;
+    Locale::SetChangeLanguageCallback( [&callbackCount]( std::string_view ) { ++callbackCount; } );
+    Locale::ClearProjectOverridePath( false );
+    CHECK( Locale::ProjectOverridePath().empty() );
+    CHECK( callbackCount == 0u );
+
+    // Oversized key is rejected before hashing
+    string out;
+    const std::string hugeKey( Locale::MAX_KEY_LENGTH + 64u, 'K' );
+    CHECK_FALSE( Locale::TryGet( hugeKey, out, false ) );
+
+    // After Clear(): safe fallback and placeholder
+    Locale::Clear();
+    CHECK( std::string_view{ Locale::Get( _ID( "PRESENT_KEY" ), false, "after clear" ) } == "after clear" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRESENT_KEY" ) } == Locale::MISSING_KEY_PLACEHOLDER );
+}
+
+TEST_CASE( "Locale validates format placeholders and rejects malformed overrides and half-written files", "[localization]" )
+{
+    LocalizationFixture fixture;
+    fixture.writeIni( fixture._basePath, "enGB.ini",
+                      "[Engine]\n"
+                      "FMT_ONE = Hello {}\n"
+                      "FMT_FLOAT = Frame {:.2f} ms\n"
+                      "PRINTF_INT = Count: %d\n"
+                      "PRINTF_PAIR = Item %d: %s\n"
+                      "PLAIN_TEXT = Sure\n"
+                      "ESCAPED_FMT = Prefix {{literal}} {}\n"
+                      "ESCAPED_PCT = Progress 100%% done: %u\n" );
+
+    // Translation with valid overrides + every invalid case
+    fixture.writeIni( fixture._basePath, "frFR.ini",
+                      "[Engine]\n"
+                      "FMT_ONE = Bonjour {} {}\n"         // one entry too many
+                      "FMT_FLOAT = Image {:s} ms\n"       // wrong fmt kind
+                      "PRINTF_INT = Nombre: %s\n"         // wrong printf kind
+                      "PRINTF_PAIR = Objet %s: %d\n"      // swapped order/kind
+                      "PLAIN_TEXT = 100% sure\n"          // unescaped % s parsed as printf %s
+                      "ESCAPED_FMT = {{ok}} {}\n"         // valid escaped {{ }} + matching {}
+                      "ESCAPED_PCT = 100%% fini: %u\n"    // valid escaped %% + matching %u
+                      "LONE_BRACE = Broken {\n" );        // lone "{"
+
+    REQUIRE( Locale::Init() == ErrorCode::NO_ERR );
+    REQUIRE( Locale::ChangeLanguage( "frFR" ) == ErrorCode::NO_ERR );
+
+    // Mismatched entries keep the lower (enGB) layer's text
+    CHECK( std::string_view{ LOCALE_TEXT( "FMT_ONE" ) } == "Hello {}" );
+    CHECK( std::string_view{ LOCALE_TEXT( "FMT_FLOAT" ) } == "Frame {:.2f} ms" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_INT" ) } == "Count: %d" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_PAIR" ) } == "Item %d: %s" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "Sure" );
+    // Valid escaped entries succeed
+    CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_FMT" ) } == "{{ok}} {}" );
+    CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_PCT" ) } == "100%% fini: %u" );
+    // New entry with lone "{" is rejected
+    string value;
+    CHECK_FALSE( Locale::TryGet( "LONE_BRACE", value, false ) );
+
+    // Project overrides undergo the same validation
+    fixture.writeIni( fixture._projectAPath, "enGB.ini",
+                      "[Game]\n"
+                      "FMT_ONE = Too many {} {}\n"        // rejected override
+                      "PRINTF_INT = Wrong %zu\n"          // rejected length/kind mismatch
+                      "PLAIN_TEXT = 100% sure\n"          // rejected % s
+                      "ESCAPED_PCT = 100%% ok: %u\n"      // accepted
+                      "NEW_BAD_BRACE = Unclosed {\n"      // rejected new key
+                      "NEW_GOOD_KEY = Wave {}\n" );       // accepted new key
+
+    REQUIRE( Locale::ChangeLanguage( "enGB" ) == ErrorCode::NO_ERR );
+    REQUIRE( Locale::SetProjectOverridePath( fixture._projectAPath ) == ErrorCode::NO_ERR );
+    CHECK( std::string_view{ LOCALE_TEXT( "FMT_ONE" ) } == "Hello {}" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PRINTF_INT" ) } == "Count: %d" );
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "Sure" );
+    CHECK( std::string_view{ LOCALE_TEXT( "ESCAPED_PCT" ) } == "100%% ok: %u" );
+    CHECK( std::string_view{ LOCALE_TEXT( "NEW_GOOD_KEY" ) } == "Wave {}" );
+    CHECK_FALSE( Locale::TryGet( "NEW_BAD_BRACE", value, false ) );
+
+    // Half-written project file (unterminated multiline block) keeps lower engine layer intact
+    fixture.writeIni( fixture._projectBPath, "enGB.ini",
+                      "[Game]\n"
+                      "PLAIN_TEXT = Valid before crash\n"
+                      "HALF_MULTILINE = <<<MULTILINE_TAG\n"
+                      "This block never closes" );
+    REQUIRE( Locale::SetProjectOverridePath( fixture._projectBPath ) == ErrorCode::NO_ERR );
+    CHECK( std::string_view{ LOCALE_TEXT( "PLAIN_TEXT" ) } == "Sure" );
+    CHECK_FALSE( Locale::TryGet( "HALF_MULTILINE", value, false ) );
+
+    // Half-written base file during reload preserves the previously loaded working table
+    fixture.writeIni( fixture._basePath, "enGB.ini",
+                      "[Engine]\n"
+                      "FMT_ONE = Hello {}\n"
+                      "TRUNCATED_KEY_WITHOUT_EQUALS" );
+    CHECK( Locale::ChangeLanguage( "enGB" ) == ErrorCode::NO_LANGUAGE_INI );
+    CHECK( std::string_view{ LOCALE_TEXT( "FMT_ONE" ) } == "Hello {}" );
+}
+
+TEST_CASE( "All localisation keys referenced in source and scripts exist in enGB.ini", "[localization]" )
+{
+    platformInitRunListener::PlatformInit();
+
+    const ResourcePath engineIni = Paths::g_localisationPath / "enGB.ini";
+    std::unordered_set<std::string> engineKeys;
+    std::vector<std::string> duplicateErrors;
+    ParseIniKeys( engineIni, engineKeys, duplicateErrors );
+    REQUIRE( engineKeys.size() > 500u );
+
+    // Load project override INI key sets (e.g. Projects/Games/Localisation/enGB.ini)
+    std::unordered_map<std::string, std::unordered_set<std::string>> projectKeysByName;
+    vector<DirectoryEntry> projectEntries;
+    REQUIRE( listDirectory( Paths::g_projectsLocation, false, projectEntries ) == FileError::NONE );
+    for ( const DirectoryEntry& entry : projectEntries )
+    {
+        if ( entry._type != FileSystemEntryType::DIRECTORY )
+        {
+            continue;
+        }
+        const std::string projectName{ entry._path.string().c_str() };
+        const ResourcePath projectIni = Paths::g_projectsLocation / entry._path / Paths::g_projectLocalisationLocation / "enGB.ini";
+        if ( fileExists( projectIni ) )
+        {
+            ParseIniKeys( projectIni, projectKeysByName[projectName], duplicateErrors );
+        }
+    }
+
+    for ( const std::string& dup : duplicateErrors )
+    {
+        FAIL_CHECK( dup );
+    }
+
+    // Verify all shipped enGB.ini files pass runtime Locale format/structure validation with zero dropped keys
+    {
+        const platformInitRunListener::LocalizationScope scope{};
+        string loadedValue;
+        for ( const std::string& key : engineKeys )
+        {
+            INFO( "Engine key rejected by Locale loader: " << key );
+            CHECK( Locale::TryGet( key, loadedValue, false ) );
+        }
+        for ( const auto& [projectName, projectKeys] : projectKeysByName )
+        {
+            const ResourcePath overrideDir = Paths::g_projectsLocation / projectName / Paths::g_projectLocalisationLocation;
+            REQUIRE( Locale::SetProjectOverridePath( overrideDir ) == ErrorCode::NO_ERR );
+            for ( const std::string& key : projectKeys )
+            {
+                INFO( "Project [" << projectName << "] key rejected by Locale loader: " << key );
+                CHECK( Locale::TryGet( key, loadedValue, false ) );
+            }
+        }
+        Locale::ClearProjectOverridePath( false );
+    }
+
+    // Scan first-party C++ sources under Source/ (excluding UnitTests/ and ThirdParty/)
+    const ResourcePath sourceRoot{ "Source" };
+    vector<DirectoryEntry> sourceFiles;
+    REQUIRE( listDirectory( sourceRoot, true, sourceFiles ) == FileError::NONE );
+
+    size_t filesScanned = 0u;
+    size_t keysChecked = 0u;
+    std::vector<std::string> missingKeys;
+
+    for ( const DirectoryEntry& entry : sourceFiles )
+    {
+        if ( entry._type != FileSystemEntryType::FILE )
+        {
+            continue;
+        }
+        std::string relativePath{ entry._path.string().c_str() };
+        std::replace( relativePath.begin(), relativePath.end(), '\\', '/' );
+        if ( relativePath.starts_with( "UnitTests/" ) || relativePath.starts_with( "ThirdParty/" ) )
+        {
+            continue;
+        }
+        if ( !relativePath.ends_with( ".cpp" ) && !relativePath.ends_with( ".h" ) && !relativePath.ends_with( ".inl" ) )
+        {
+            continue;
+        }
+
+        const FileNameAndPath location = splitPathToNameAndLocation( sourceRoot / entry._path );
+        std::string contents;
+        const FileError readErr = readFile( location._path, location._fileName.c_str(), FileType::TEXT, contents );
+        if ( readErr == FileError::FILE_EMPTY )
+        {
+            ++filesScanned;
+            continue;
+        }
+        REQUIRE( readErr == FileError::NONE );
+        ++filesScanned;
+
+        const bool isWarScene = relativePath.starts_with( "Scenes/WarScene/" );
+        const bool usesLocaleGet = contents.find( "Locale::Get" ) != std::string::npos;
+
+        bool inLocaleKeyTable = false;
+        size_t pos = 0u;
+        size_t lineNumber = 0u;
+        while ( pos < contents.size() )
+        {
+            size_t end = contents.find( '\n', pos );
+            if ( end == std::string::npos )
+            {
+                end = contents.size();
+            }
+            ++lineNumber;
+            std::string_view line = std::string_view{ contents }.substr( pos, end - pos );
+            pos = end < contents.size() ? end + 1u : contents.size();
+
+            // Strip single-line comments outside string literals
+            bool inStr = false;
+            for ( size_t c = 0u; c + 1u < line.size(); ++c )
+            {
+                if ( line[c] == '"' && ( c == 0u || line[c - 1u] != '\\' ) )
+                {
+                    inStr = !inStr;
+                }
+                else if ( !inStr && line[c] == '/' && line[c + 1u] == '/' )
+                {
+                    line = line.substr( 0u, c );
+                    break;
+                }
+            }
+
+            const std::string_view trimmed = TrimLine( line );
+            if ( trimmed.starts_with( "#define LOCALE_STR" ) ||
+                 trimmed.starts_with( "#define LOCALE_TEXT" ) ||
+                 trimmed.starts_with( "#define PM_TEXT" ) ||
+                 trimmed.starts_with( "#define PM_FORMAT" ) )
+            {
+                continue;
+            }
+
+            std::vector<std::string> lineKeys;
+            CollectCallLiteralKeys( line, "LOCALE_STR(", false, lineKeys );
+            CollectCallLiteralKeys( line, "LOCALE_TEXT(", false, lineKeys );
+            CollectCallLiteralKeys( line, "PM_TEXT(", false, lineKeys );
+            CollectCallLiteralKeys( line, "PM_FORMAT(", false, lineKeys );
+            CollectCallLiteralKeys( line, "Locale::TryGet(", false, lineKeys );
+
+            if ( usesLocaleGet )
+            {
+                if ( line.find( "_KEYS[]" ) != std::string_view::npos )
+                {
+                    inLocaleKeyTable = true;
+                }
+                if ( inLocaleKeyTable ||
+                     line.find( "Locale::Get(" ) != std::string_view::npos ||
+                     line.find( "localeKey" ) != std::string_view::npos ||
+                     line.find( "_tooltipKey" ) != std::string_view::npos )
+                {
+                    CollectCallLiteralKeys( line, "_ID(", false, lineKeys );
+                }
+                if ( inLocaleKeyTable && line.find( "};" ) != std::string_view::npos )
+                {
+                    inLocaleKeyTable = false;
+                }
+            }
+
+            for ( const std::string& key : lineKeys )
+            {
+                ++keysChecked;
+                bool found = engineKeys.contains( key );
+                if ( !found && isWarScene )
+                {
+                    const auto gamesIt = projectKeysByName.find( "Games" );
+                    found = gamesIt != projectKeysByName.end() && gamesIt->second.contains( key );
+                }
+                if ( !found )
+                {
+                    missingKeys.push_back( "Source/" + relativePath + ":" + std::to_string( lineNumber ) + ": " + key );
+                }
+            }
+        }
+    }
+
+    // Scan Luau/Lua scripts under Projects/ for getLocaleString("KEY")
+    vector<DirectoryEntry> projectFiles;
+    REQUIRE( listDirectory( Paths::g_projectsLocation, true, projectFiles ) == FileError::NONE );
+    for ( const DirectoryEntry& entry : projectFiles )
+    {
+        if ( entry._type != FileSystemEntryType::FILE )
+        {
+            continue;
+        }
+        std::string relativePath{ entry._path.string().c_str() };
+        std::replace( relativePath.begin(), relativePath.end(), '\\', '/' );
+        if ( !relativePath.ends_with( ".luau" ) && !relativePath.ends_with( ".lua" ) )
+        {
+            continue;
+        }
+
+        const size_t slashPos = relativePath.find( '/' );
+        const std::string projectName = slashPos == std::string::npos ? std::string{} : relativePath.substr( 0u, slashPos );
+        const FileNameAndPath location = splitPathToNameAndLocation( Paths::g_projectsLocation / entry._path );
+        std::string contents;
+        const FileError readErr = readFile( location._path, location._fileName.c_str(), FileType::TEXT, contents );
+        if ( readErr == FileError::FILE_EMPTY )
+        {
+            ++filesScanned;
+            continue;
+        }
+        REQUIRE( readErr == FileError::NONE );
+        ++filesScanned;
+
+        size_t pos = 0u;
+        size_t lineNumber = 0u;
+        while ( pos < contents.size() )
+        {
+            size_t end = contents.find( '\n', pos );
+            if ( end == std::string::npos )
+            {
+                end = contents.size();
+            }
+            ++lineNumber;
+            const std::string_view line = std::string_view{ contents }.substr( pos, end - pos );
+            pos = end < contents.size() ? end + 1u : contents.size();
+
+            std::vector<std::string> lineKeys;
+            CollectCallLiteralKeys( line, "getLocaleString(", true, lineKeys );
+            for ( const std::string& key : lineKeys )
+            {
+                ++keysChecked;
+                bool found = engineKeys.contains( key );
+                if ( !found && !projectName.empty() )
+                {
+                    const auto projIt = projectKeysByName.find( projectName );
+                    found = projIt != projectKeysByName.end() && projIt->second.contains( key );
+                }
+                if ( !found )
+                {
+                    missingKeys.push_back( "Projects/" + relativePath + ":" + std::to_string( lineNumber ) + ": " + key );
+                }
+            }
+        }
+    }
+
+    CHECK( filesScanned > 50u );
+    CHECK( keysChecked > 500u );
+    for ( const std::string& missing : missingKeys )
+    {
+        FAIL_CHECK( "Missing localisation key: " << missing );
+    }
 }
 
 TEST_CASE( "DockedWindow::UpdateLayout migrates legacy pre-localisation ImGui.ini settings to stable ### IDs", "[localization][editor]" )
