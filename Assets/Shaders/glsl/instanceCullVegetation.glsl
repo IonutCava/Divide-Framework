@@ -18,7 +18,7 @@ uniform float dvd_treeWindPadding;
 uniform vec4 dvd_grassExtents;
 uniform float dvd_grassVisibilityDistance;
 uniform uint dvd_grassInstanceCount;
-// The chunk's first entry in the grass buffers. Chunks are packed end to end, each as long as the clumps it placed.
+// The chunk's first entry in the grass buffers (PackGrassChunks)
 uniform uint dvd_grassChunkBase;
 // Largest turn the wind gives a blade's surface, in radians per unit of wind strength
 uniform float dvd_grassWindMaxTurn;

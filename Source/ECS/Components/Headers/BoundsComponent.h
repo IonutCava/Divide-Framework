@@ -87,6 +87,8 @@ BEGIN_COMPONENT_EXT1(Bounds, ComponentType::BOUNDS, GUIDWrapper)
         BoundingBox _boundingBox{};
         BoundingBox _refBoundingBox{};
         BoundingSphere _boundingSphere{};
+        /// The BoundsUpdated event that follows every change reports it to the light pool, on a worker
+        PreviousBounds _previousBounds;
         U64 _sourceBoundsRevision = U64_MAX;
         bool _containsWorldSpaceBounds = false;
         bool _rebuildChildBounds = false;

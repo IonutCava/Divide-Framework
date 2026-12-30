@@ -94,10 +94,12 @@ struct VegetationData
              to_size( instanceCount ) * sizeof( VegetationData ) };
 }
 
-/// Every chunk's grass shares one pair of buffers, with the chunks packed end to end: each starts where the clumps
-/// placed in the chunks before it end. Returns each chunk's first element, in the order of placedCounts, then the
-/// total.
-[[nodiscard]] vector<U32> PackGrassChunks( std::span<const U32> placedCounts );
+/// Every chunk's grass shares one pair of buffers, with the chunks packed end to end: each starts at the first multiple
+/// of elementAlignment past the clumps placed in the chunks before it. Returns each chunk's first element, in the order
+/// of placedCounts, then the elements the buffers need, a multiple of elementAlignment too.
+[[nodiscard]] vector<U32> PackGrassChunks( std::span<const U32> placedCounts, U32 elementAlignment );
+/// The fewest instances that start a chunk at a multiple of offsetAlignment bytes
+[[nodiscard]] U32 VegetationChunkAlignment( size_t offsetAlignment ) noexcept;
 
 [[nodiscard]] inline BufferRange<> GrassBufferRange( const U32 chunkBase, const U32 instanceCount ) noexcept
 {
@@ -125,6 +127,16 @@ struct VegetationData
         height = std::max( height, (modelRotation * corner).y );
     }
     return height;
+}
+
+/// Smallest tree height the shaders are given, as a fraction of the cull radius.
+constexpr F32 MIN_VEGETATION_TREE_HEIGHT_RATIO = 1e-3f;
+
+/// Height tree.glsl is given for a tree mesh. The shader divides by it, so a mesh with nothing above its root, which is
+/// broken content, gets a sliver of its cull radius instead and still draws.
+[[nodiscard]] inline F32 VegetationTreeShaderHeight( const F32 height, const F32 cullRadius ) noexcept
+{
+    return std::max( height, cullRadius * MIN_VEGETATION_TREE_HEIGHT_RATIO );
 }
 
 /// Orientation of a placed tree: the mesh's authored rotation, then a spin about world up. Trees stand upright whatever
@@ -205,6 +217,10 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// terrain's placement rules among them while they are on, and with nothing else. Settings that only change how a placed clump is drawn (its sheen, bend or height scale) keep it,
 /// so tuning them regenerates no cache.
 [[nodiscard]] U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor );
+
+/// Mixes the exclusion maps that were read into the key of a terrain's cached placements: their pixels and which of the
+/// descriptor's exclusions each one is. Without any map the hash stays as it is.
+[[nodiscard]] U64 HashPlacementExclusionMaps( std::span<const PlacementExclusionMap> maps, U64 hash );
 
 /// Whether grass placed by these rules may read and write its placement caches. Grass that answers to the canopy is
 /// what its cache says only when the trees it grew under were placed, so a run without them keeps what it places to
@@ -419,6 +435,8 @@ struct VegetationWindState
 
 class VegetationInstance;
 
+[[nodiscard]] U8 VegetationDecalLayerMask( bool isTransparent, std::optional<U8> authoredMask ) noexcept;
+
 /// Generates grass and trees on the terrain.
 DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 {
@@ -529,20 +547,20 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     std::shared_ptr<const VegetationPlacementFields> _placementFields;
     /// Empty until prepareGrassPlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const GrassSuitability> _grassSuitability;
-    /// Null until takeCensus
-    std::shared_ptr<const VegetationCensus> _census;
+    std::shared_ptr<const VegetationCensus> _census; ///< Null until takeCensus
 
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.
     bool _windAnimation = true;
     /// Whether any grass layer has sheen. Decides both the shader define and the uniform that goes with it.
     bool _grassSheenEnabled = false;
-    /// The billboard layers whose clutter cards lie flat, one bit per layer. Decides the GRASS_FLAT_LAYERS shader define.
-    U32 _grassFlatLayers = 0u;
+    U32 _grassFlatLayers = 0u; ///< The billboard layers whose clutter cards lie flat, one bit per layer. Decides the GRASS_FLAT_LAYERS shader define.
     /// Editor-controlled. Disabling it sends a zero bend angle to the grass shader.
     GrassCameraPushSettings _cameraPush{};
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.
     std::atomic_bool _appliedWindAnimation{ true };
+    /// One bit per tree species whose mesh has already been reported as having no height above its root.
+    std::atomic<U8> _flatTreeMeshesReported{ 0u };
     F32 _windBoundsPadding = 0.f;
     float4 _grassExtents = VECTOR4_UNIT;
     GrassLayerBends _grassLayerBend{};

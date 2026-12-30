@@ -168,7 +168,6 @@ void main() {
     }
 
     const NodeTransformData nodeData = fetchInputData();
-    VAR._SelectionFlag = dvd_SelectionFlag(nodeData);
     // World-space patches, so the colour does not repeat with the placement pattern of each chunk
     const vec2 rootXZ = data.positionAndScale.xz;
     const float patches = 0.65f * valueNoise(rootXZ / GRASS_PATCH_SIZE_LARGE) + 0.35f * valueNoise(rootXZ / GRASS_PATCH_SIZE_SMALL);
@@ -198,6 +197,7 @@ void main() {
     VAR._LoDLevel = uint(data.data.y);
     _groundBlend = vec3((rootXZ - dvd_grassGroundUV.xy) * dvd_grassGroundUV.zw,
                         dvd_grassRootBlend.y * (1.f - smoothstep(dvd_grassRootFade.x, dvd_grassRootFade.y, data.data.w)));
+    VAR._viewAttached = 0u;
 #if defined(GRASS_FLAT_LAYERS)
     if ((GRASS_FLAT_LAYERS & (1u << _layer)) != 0u) {
         grassFlatCard(data, scale, cardSide);
@@ -287,10 +287,10 @@ void main() {
 
 -- Fragment.Colour
 
-#if !defined(PRE_PASS) && !defined(ALPHA_TEST_PASS)
+#if !defined(PRE_PASS) && (!defined(ALPHA_TEST_PASS) || defined(ALPHA_TEST_DEPTH_READY))
 // Forced early tests would write depth before an alpha test could discard the fragment
 layout(early_fragment_tests) in;
-#endif //!PRE_PASS && !ALPHA_TEST_PASS
+#endif //!PRE_PASS && (!ALPHA_TEST_PASS || ALPHA_TEST_DEPTH_READY)
 
 #define NO_REFLECTIONS
 //#define DEBUG_LODS
@@ -339,8 +339,10 @@ vec3 grassTransmission(in vec3 diffuseColour, in vec3 viewVec, in bool receivesS
         const Light light = dvd_LightSource[lightIdx];
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const int shadowIndex = light._options.y;
-        // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal
-        const float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), positionDx, positionDy) : 1.f;
+        // A blade is lit from either side, so the bias uses a fixed mid angle instead of the card normal.
+        // Without a shading normal the shadow lookup always moves towards the light, as it should for a two-sided card.
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(0.5f), vec3(0.f), positionDx, positionDy) : 1.f;
+        shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
         const float forward = pow(Saturate(dot(-viewVec, lightVec)), GRASS_TRANSMISSION_FORWARD_POWER);
         const float transmission = GRASS_TRANSMISSION_DIFFUSE + GRASS_TRANSMISSION_FORWARD * forward;
         transmitted += light._colour.rgb * (transmission * shadowMultiplier);
@@ -364,7 +366,10 @@ void main (void){
     NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 
     vec4 albedo = texture(texDiffuse0, vec3(VAR._texCoord, _layer));
-#if defined(ALPHA_TEST_PASS)
+#if defined(ALPHA_TEST_DEPTH_READY)
+    // Its depth pass already cut the blades out
+    albedo.a = 1.f;
+#elif defined(ALPHA_TEST_PASS)
     // The distance fade thins coverage instead of moving the cutoff, which would shrink the blades.
     albedo.a = alphaTestFade(alphaTestCoverage(albedo.a), _alphaFactor);
     if (albedo.a <= 0.f)
@@ -447,8 +452,12 @@ void main (void){
 
 --Fragment.PrePass
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+#include "alphaTestDepth.frag"
+#else //ALPHA_TEST_DEPTH_PASS
 #define USE_CUSTOM_TEXTURE_OMR
 #include "prePass.frag"
+#endif //ALPHA_TEST_DEPTH_PASS
 #include "texturing.frag"
 
 layout(location = ATTRIB_FREE_START + 0) flat in uint  _layer;
@@ -456,8 +465,16 @@ layout(location = ATTRIB_FREE_START + 1) flat in vec3  _variation;
 layout(location = ATTRIB_FREE_START + 2)      in float _alphaFactor;
 layout(location = ATTRIB_FREE_START + 3) flat in vec3  _groundBlend;
 
+#if !defined(ALPHA_TEST_DEPTH_PASS)
 #include "grassSurface.frag"
+#endif //!ALPHA_TEST_DEPTH_PASS
 
+#if defined(ALPHA_TEST_DEPTH_PASS)
+void main() {
+    // The distance fade thins coverage instead of moving the cutoff, which would shrink the blades.
+    writeAlphaTestedDepth(alphaTestFade(alphaTestCoverage(texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a), _alphaFactor));
+}
+#else //ALPHA_TEST_DEPTH_PASS
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
     if (texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a * _alphaFactor < ALPHA_DISCARD_THRESHOLD) {
@@ -467,6 +484,7 @@ void main() {
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
     writeGBuffer(grassNormalWV(VAR._texCoord), getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq));
 }
+#endif //ALPHA_TEST_DEPTH_PASS
 
 --Fragment.Shadow.VSM
 
