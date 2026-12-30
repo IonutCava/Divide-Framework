@@ -51,7 +51,7 @@ namespace Divide
                                                    vec2<U16> targetSize,
                                                    vec2<I32> marginTexels ) noexcept;
 
-        /// Draws only where 'faceCorners' show on screen, clips everything behind the plane and builds the target's mip chain.
+        /// Draws only where 'faceCorners' show on screen and clips everything behind the plane.
         /// False, with nothing drawn, when the face is off screen
         bool render( const RenderCbkParams& params,
                      const Plane<F32>& mirrorPlane,
