@@ -25,6 +25,9 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Managers/Headers/ProjectManager.h"
 #include "Managers/Headers/RenderPassManager.h"
+#include "Platform/Video/Headers/PlanarTargets.h"
+#include "Platform/Video/Headers/RenderPackage.h"
+#include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Scenes/Headers/Scene.h"
 #include "Scenes/Headers/SceneEnvironmentProbePool.h"
@@ -55,6 +58,22 @@ namespace Divide
                 graph._intersectionsCache.resize( 0 );
                 graph.onNodeSpatialChange( node );
                 return std::exchange( graph._intersectionsCache, {} ).size();
+            }
+        };
+
+        class RenderingCompPlanarTestAccess
+        {
+          public:
+            static void SetPlanarTextures( RenderingComponent& comp, const Handle<Texture> reflection, const Handle<Texture> refraction )
+            {
+                comp._reflectionPlanar.first = reflection;
+                comp._refractionPlanar.first = refraction;
+            }
+            [[nodiscard]] static Handle<Texture> ReflectionTexture( const RenderingComponent& comp ) { return comp._reflectionPlanar.first; }
+            [[nodiscard]] static Handle<Texture> RefractionTexture( const RenderingComponent& comp ) { return comp._refractionPlanar.first; }
+            [[nodiscard]] static RenderPackage& DisplayPackage( RenderingComponent& comp )
+            {
+                return comp.getDrawPackage( RenderStagePass{ RenderStage::DISPLAY, RenderPassType::MAIN_PASS } );
             }
         };
 
@@ -1462,6 +1481,34 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A part shown without its model leaves the bounds it shares alone", "[scene_graph][animation]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "LonePartTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Part";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Part" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+            SceneGraphNode* part = graph.createDetachedNode( descriptor );
+            REQUIRE( part != nullptr );
+
+            // This part has no animations, so looking up the bounds of one would fail
+            const BoundingBox bounds = part->getNode().getBounds();
+            part->SendEvent( ECS::CustomEvent{ ._type = ECS::CustomEvent::Type::AnimationChanged, ._flag = 0u } );
+            CHECK( part->getNode().getBounds() == bounds );
+            graph.destroySceneGraphNode( part );
+        } );
+    }
+
     TEST_CASE( "Scenes that are loaded together each get their own sky", "[scene_graph][sky][scene_loading]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )
@@ -1627,6 +1674,65 @@ namespace Divide
                 graph.restoreSimulationNodes();
                 CHECK( std::ranges::count( listed(), mirror ) == 1 );
             }
+        } );
+    }
+
+    TEST_CASE( "A surface that stops one planar view lets go of its slot and keeps the other", "[renderer][reflection]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "PlanarHandoverTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = [&graph]( const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
+                return graph.getRoot()->addChildNode( descriptor )->get<RenderingComponent>();
+            };
+            using Access = Attorney::RenderingCompPlanarTestAccess;
+            const RenderCallback draw = []( RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) { return true; };
+            constexpr U32 PREPARED = 7u;
+
+            RenderingComponent* first  = addNode( "First" );
+            RenderingComponent* second = addNode( "Second" );
+            first->setReflectionCallback( draw );
+            first->setRefractionCallback( draw );
+
+            const Handle<Texture> texture{ ._generation = 1u, ._index = 1u }; // Only compared
+            Access::SetPlanarTextures( *first, texture, texture );
+            Access::DisplayPackage( *first ).drawCmdOffset( PREPARED );
+            const PlanarTargetDemand before = RenderingComponent::GetPlanarTargetDemand();
+
+            SECTION( "Reflection" )
+            {
+                first->setReflectionCallback( {} );
+                second->setReflectionCallback( draw );
+                CHECK( Access::ReflectionTexture( *first ) == INVALID_HANDLE<Texture> );
+                CHECK( Access::RefractionTexture( *first ) == texture );
+            }
+
+            SECTION( "Refraction" )
+            {
+                first->setRefractionCallback( {} );
+                second->setRefractionCallback( draw );
+                CHECK( Access::ReflectionTexture( *first ) == texture );
+                CHECK( Access::RefractionTexture( *first ) == INVALID_HANDLE<Texture> );
+            }
+
+            // The same demand replaces no target, so only the surface itself can let go of the slot
+            const PlanarTargetDemand after = RenderingComponent::GetPlanarTargetDemand();
+            CHECK( after._reflectors == before._reflectors );
+            CHECK( after._refractors == before._refractors );
+            CHECK( Access::DisplayPackage( *first ).drawCmdOffset() == RenderPackage::INVALID_CMD_OFFSET );
         } );
     }
 }

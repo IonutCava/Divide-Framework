@@ -1194,6 +1194,16 @@ namespace Divide
         CHECK( RenderingComponent::DrawnLoDLevel( {}, 2u ) == 0u );
     }
 
+    TEST_CASE( "Planar targets keep the render aspect ratio with the configured short side", "[renderer][reflection]" )
+    {
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1920u, 1080u ), 1024u ) == vec2<U16>( 1820u, 1024u ) );
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1080u, 1920u ), 1024u ) == vec2<U16>( 1024u, 1820u ) );
+        // Never sharper than the screen they are sampled from
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 1280u, 720u ), 1024u ) == vec2<U16>( 1280u, 720u ) );
+        // A minimised window still gets a valid target
+        CHECK( GFXDevice::PlanarTargetResolution( vec2<U16>( 0u, 0u ), 1024u ) == vec2<U16>( 1u, 1u ) );
+    }
+
     TEST_CASE( "Render settings reach submeshes below transform-only nodes", "[renderer][scene_graph]" )
     {
         struct Node
@@ -3255,6 +3265,10 @@ namespace Divide
             const Pipeline changed{ bakedStates[i] };
             CHECK( VKPipelineCacheKey::From( changed, rendering ) != baseKey );
         }
+        PipelineDescriptor movedAttribute = descriptor;
+        movedAttribute._vertexFormat._attributes[1] = bakedStates[6]._vertexFormat._attributes[0];
+        CHECK( GetHash( movedAttribute ) != GetHash( bakedStates[6] ) );
+        CHECK( Pipeline{ movedAttribute }.vertexFormatHash() != Pipeline{ bakedStates[6] }.vertexFormatHash() );
         CHECK( descriptor != bakedStates[4] );
         CHECK_FALSE( descriptor == bakedStates[4] );
 
@@ -3396,6 +3410,38 @@ namespace Divide
         const Pipeline positivePipeline{ positiveDescriptor };
         const Pipeline negativePipeline{ negativeDescriptor };
         CHECK( negativePipeline.stateHash() != positivePipeline.stateHash() );
+    }
+
+    TEST_CASE( "Pipelines of different shader programs never share a key", "[render_smoke][pipeline]" )
+    {
+        // A reloaded program often takes a slot near a released one, whose pipelines stay in the cache
+        std::unordered_set<size_t> descriptorKeys;
+        std::unordered_set<size_t> compiledKeys;
+        std::unordered_set<size_t> stateKeys;
+        size_t pipelineCount = 0u;
+
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        for ( const U8 sampleCount : { to_U8( 0u ), to_U8( 4u ) } )
+        {
+            descriptor._multiSampleCount = sampleCount;
+            for ( U32 generation = 0u; generation < 4u; ++generation )
+            {
+                for ( U32 index = 0u; index < 512u; ++index )
+                {
+                    descriptor._shaderProgramHandle = Handle<ShaderProgram>{ ._generation = generation, ._index = index };
+                    const Pipeline pipeline{ descriptor };
+                    descriptorKeys.insert( GetHash( descriptor ) );
+                    compiledKeys.insert( pipeline.compiledPipelineHash() );
+                    stateKeys.insert( pipeline.stateHash() );
+                    ++pipelineCount;
+                }
+            }
+        }
+
+        CHECK( descriptorKeys.size() == pipelineCount );
+        CHECK( compiledKeys.size() == pipelineCount );
+        CHECK( stateKeys.size() == pipelineCount );
     }
 
     TEST_CASE( "Vulkan rebinds retained graphics pipelines when pass compatibility changes", "[render_smoke][pipeline]" )
@@ -4410,6 +4456,67 @@ namespace Divide
         CHECK( std::get<0>( commands.validate() ) == GFX::ErrorType::NONE );
         commands.clear();
         CHECK( commands.commands().empty() );
+    }
+
+    TEST_CASE( "Batching keeps viewport and scissor commands that the previous state does not cover", "[renderer][command_buffer]" )
+    {
+        const Rect<I32> area{ 10, 20, 30, 40 };
+        const auto countOf = []( const GFX::CommandBuffer& buffer, const GFX::CommandType type )
+        {
+            return std::ranges::count_if( buffer.commands(), [type]( const GFX::CommandBase* cmd )
+            {
+                return cmd->type() == type;
+            } );
+        };
+
+        // Batching validates the buffer, and a draw needs a pipeline
+        PipelineDescriptor descriptor{};
+        descriptor._primitiveTopology = PrimitiveTopology::TRIANGLES;
+        const Pipeline pipeline{ descriptor };
+        GFX::CommandBuffer commands;
+        const auto draw = [&pipeline, &commands]
+        {
+            commands.add<GFX::BindPipelineCommand>()->_pipeline = &pipeline;
+            commands.add<GFX::DrawCommand>()->_drawCommands.emplace_back()._cmd.indexCount = 3u;
+        };
+
+        SECTION( "Each render pass resets them, so every pass keeps its own" )
+        {
+            for ( U8 pass = 0u; pass < 2u; ++pass )
+            {
+                commands.add<GFX::BeginRenderPassCommand>();
+                commands.add<GFX::SetViewportCommand>()->_viewport = area;
+                commands.add<GFX::SetScissorCommand>()->_rect = area;
+                draw();
+                commands.add<GFX::EndRenderPassCommand>();
+            }
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+            CHECK( countOf( commands, GFX::CommandType::SET_SCISSOR ) == 2 );
+        }
+        SECTION( "A pushed viewport is not the one set before it" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            commands.add<GFX::PushViewportCommand>()->_viewport = Rect<I32>{ 0, 0, 5, 5 };
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::PopViewportCommand>();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 2 );
+        }
+        SECTION( "Repeats within one pass are still dropped" )
+        {
+            commands.add<GFX::BeginRenderPassCommand>();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::SetViewportCommand>()->_viewport = area;
+            draw();
+            commands.add<GFX::EndRenderPassCommand>();
+            commands.batch();
+            CHECK( countOf( commands, GFX::CommandType::SET_VIEWPORT ) == 1 );
+        }
     }
 
     namespace
