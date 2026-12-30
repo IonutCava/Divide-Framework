@@ -39,9 +39,11 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include "Core/Headers/PoolHandle.h"
 #include "Geometry/Material/Headers/MaterialEnums.h"
+#include "Platform/Video/Headers/NodeDrawCommands.h"
 #include "Platform/Video/Headers/RenderPackageTable.h"
 #include "Platform/Video/Headers/RenderStagePass.h"
 #include "Rendering/RenderPass/Headers/NodeBufferedData.h"
+#include "Rendering/RenderPass/Headers/ViewAttachment.h"
 #include "Platform/Video/Headers/Pipeline.h"
 #include "Platform/Video/Headers/IMPrimitiveDescriptors.h"
 
@@ -59,11 +61,11 @@ class RenderQueue;
 class SceneGraphNode;
 class ParticleEmitter;
 class RenderPassExecutor;
+class UniformDataSnapshots;
 class SceneEnvironmentProbePool;
 class EnvironmentProbeComponent;
 
 struct RenderBinItem;
-struct Configuration;
 
 enum class NodeUsageContext : U8;
 
@@ -79,6 +81,28 @@ namespace Attorney
     class RenderingCompRenderPassExecutor;
     class RenderingComponentSGN;
     class RenderingCompOITTestAccess;
+}
+
+/// Returns the nearest ancestor for which renders() is true, or nullptr if there is none or this frame's walk already passed through here.
+/// Every node on the way is stamped with the frame, so siblings share one walk however many frames pass between simulation ticks.
+template<typename Node, typename GetParent, typename GetFrameStamp, typename Renders>
+[[nodiscard]] Node* ClaimPostRenderAncestor( Node* ancestor, const U64 frame, const GetParent& getParent, const GetFrameStamp& getFrameStamp, const Renders& renders )
+{
+    for ( ; ancestor != nullptr; ancestor = getParent( *ancestor ) )
+    {
+        U64& stamp = getFrameStamp( *ancestor );
+        if ( stamp == frame )
+        {
+            return nullptr;
+        }
+        stamp = frame;
+        if ( renders( *ancestor ) )
+        {
+            return ancestor;
+        }
+    }
+
+    return nullptr;
 }
 
 struct RenderParams
@@ -127,6 +151,20 @@ using RenderCallback = DELEGATE<bool, RenderCbkParams&, GFX::CommandBuffer&, GFX
 
 using DrawCommandContainer = vector<IndirectIndexedDrawCommand>;
 
+/// Visits the nearest matching node on every branch below the given one. tryVisit returns false for nodes to look below,
+/// such as the transform nodes an imported model has between its root and its submeshes.
+template<typename Node, typename ForEachChild, typename TryVisit>
+void VisitNearestDescendants(const Node& node, const ForEachChild& forEachChild, const TryVisit& tryVisit)
+{
+    forEachChild(node, [&](Node& child)
+    {
+        if (!tryVisit(child))
+        {
+            VisitNearestDescendants(child, forEachChild, tryVisit);
+        }
+    });
+}
+
 BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     friend class Attorney::RenderingCompRenderPass;
     friend class Attorney::RenderingCompGFXDevice;
@@ -162,18 +200,14 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
            IS_VISIBLE = toBit(8)
        };
 
-       struct DrawCommands
-       {
-           GenericDrawCommandContainer _data;
-           mutable SharedMutex _dataLock;
-       };
-
    public:
     explicit RenderingComponent(SceneGraphNode* parentSGN, PlatformContext& context);
     ~RenderingComponent() override;
 
     [[nodiscard]] bool renderOptionEnabled(RenderOptions option) const noexcept;
                   void toggleRenderOption(RenderOptions option, bool state, bool recursive = true);
+    /// For a new node that is not saved, so no file can give it its own values
+                  void copyParentRenderOptions();
 
                          void             setMinRenderRange(F32 minRange)                        noexcept;
                          void             setMaxRenderRange(F32 maxRange)                        noexcept;
@@ -224,10 +258,11 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     /// Optional GPU-written instance count (one U32 at 'element' in 'buffer'). Indirect draws clamp their instance count to it after preparation.
     void setInstanceCountSource(ShaderBuffer* buffer, U32 element) noexcept { _instanceCountSource = buffer; _instanceCountElement = element; }
 
-    [[nodiscard]] inline DrawCommands& drawCommands() noexcept { return _drawCommands; }
+    [[nodiscard]] inline const NodeDrawCommands& drawCommands() const noexcept { return _drawCommands; }
 
-    inline void setReflectionCallback(const RenderCallback& cbk) { _reflectionCallback = cbk; }
-    inline void setRefractionCallback(const RenderCallback& cbk) { _refractionCallback = cbk; }
+    /// An empty callback stops the node from drawing that view
+    void setReflectionCallback(const RenderCallback& cbk);
+    void setRefractionCallback(const RenderCallback& cbk);
 
     [[nodiscard]] bool canDraw(const RenderStagePass& renderStagePass);
     [[nodiscard]] bool shaderPending(const RenderStagePass& renderStagePass) const;
@@ -239,14 +274,22 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     [[nodiscard]] bool worldAOContributor() const;
     [[nodiscard]] bool hasTransparency() const;
 
+    /// Applies to this node and, with recursive, to every renderable node that is below it now. Call it again once a model has
+    /// loaded or gained children. Parents of the topmost attached node must be the scene root or attached themselves.
+    void setViewAttachment( const ViewAttachment& attachment, bool recursive = true );
+    [[nodiscard]] const ViewAttachment& viewAttachment() const noexcept { return _viewAttachment; }
+
+    /// Leaves the node out of this player's own view, or out of none with ViewAttachment::NO_PLAYER. Other players, shadows and
+    /// reflections still show it. Recursive like setViewAttachment.
+    void setHiddenFromPlayer( PlayerIndex player, bool recursive = true );
+    [[nodiscard]] PlayerIndex hiddenFromPlayer() const noexcept { return _hiddenFromPlayer; }
+
     void drawDebugAxis();
     void drawSelectionGizmo();
     void drawSkeleton();
     
     PROPERTY_R(bool, showAxis, false);
-    PROPERTY_R(bool, receiveShadows, false);
     PROPERTY_RW(bool, primitiveRestartRequired, false);
-    PROPERTY_R(bool, castsShadows, false);
     PROPERTY_RW(bool, occlusionCull, true);
     PROPERTY_RW(F32, dataFlag, 1.0f);
     PROPERTY_R_IW(bool, isInstanced, false);
@@ -255,7 +298,16 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
   protected:
     static void ConfigureOITBlendStates(RTBlendStates& states);
 
-                  void           getCommandBuffer(RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut);
+    /// Calls back with the nearest renderable node on every branch below the given one
+    static void ForEachChildRenderable(const SceneGraphNode& node, const DELEGATE<void, RenderingComponent&>& callback);
+
+    /// Call this before the edit: undo and redo only touch the nodes that a recursive change to newState would change
+    [[nodiscard]] EditorComponentField::UndoSetter makeRenderOptionUndoSetter(RenderOptions option, bool newState);
+
+    /// Child nodes that are saved load their own value, the others follow this node
+    void loadRenderOption(RenderOptions option, bool state);
+
+                  void           getCommandBuffer(RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr);
     [[nodiscard]] RenderPackage& getDrawPackage(const RenderStagePass& renderStagePass);
     [[nodiscard]] U8             getLoDLevelInternal(const F32 distSQtoCenter, RenderStage renderStage, vec4<U16> lodThresholds);
 
@@ -264,7 +316,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void clearDrawPackages();
     void updateReflectRefractDescriptors(bool reflectState, bool refractState);
 
-    [[nodiscard]] bool hasDrawCommands() noexcept;
+    [[nodiscard]] bool hasDrawCommands() const noexcept;
                   void retrieveDrawCommands(const RenderStagePass& stagePass, const U32 cmdOffset, DrawCommandContainer& cmdsInOut);
 
     /// Called after the parent node was rendered
@@ -299,13 +351,14 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                         GFX::MemoryBarrierCommand& memCmdInOut);
 
     void updateNearestProbes(const float3& position);
+    /// Redraws cached shadows and world ambient occlusion around this node
+    void invalidateSceneLighting() const;
  
     void onParentUsageChanged(NodeUsageContext context) const;
     void OnData(const ECS::CustomEvent& data) override;
 
    protected:
     GFXDevice& _gfxContext;
-    const Configuration& _config;
     const SceneNodeType _nodeType;
 
     Handle<Material> _materialInstance{ INVALID_HANDLE<Material> };
@@ -315,6 +368,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     RenderingComponent* _preparationOwner{ nullptr };
     ShaderBuffer* _instanceCountSource{ nullptr };
     U32 _instanceCountElement{ 0u };
+    ViewAttachment _viewAttachment{};
+    PlayerIndex _hiddenFromPlayer = ViewAttachment::NO_PLAYER;
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
 
@@ -324,7 +379,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     SharedMutex _renderPackagesLock;
 
-    DrawCommands _drawCommands;
+    NodeDrawCommands _drawCommands;
     std::pair<Handle<Texture>, SamplerDescriptor> _reflectionPlanar{INVALID_HANDLE<Texture>, {}};
     std::pair<Handle<Texture>, SamplerDescriptor> _refractionPlanar{INVALID_HANDLE<Texture>, {}};
     std::pair<Handle<Texture>, SamplerDescriptor> _reflectionCube{ INVALID_HANDLE<Texture>, {} };
@@ -342,7 +397,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     float2 _renderRange;
 
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
-    U32 _renderMask{ 0u };
+    std::atomic<U32> _renderMask{ 0u };
     std::atomic<U32> _lodCountedView{ 0u };
     float3 _reflectionProbePosition{ VECTOR3_ZERO };
 
@@ -350,8 +405,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     std::atomic<U8> _displayLoDLevel{ 0u };
     U8 _lodCounterGroup{ NO_LOD_COUNTER_GROUP };
     bool _selectionGizmoDirty{ true };
-    bool _updateReflection{ false };
-    bool _updateRefraction{ false };
+    std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
+    std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };
     U64 _materialCoverageRevision{0u};
     U64 _nodeCoverageRevision{0u};
@@ -456,16 +511,9 @@ class RenderingCompRenderBin
         return renderable->getDrawPackage(renderStagePass);
     }
 
-    [[nodiscard]] static size_t getStateHash( RenderingComponent* renderable, const RenderStagePass renderStagePass )
-    {
-        const RenderPackage& pkg = getDrawPackage( renderable, renderStagePass );
-        return pkg.pipelineCmd()._pipeline->stateHash();
-    }
-
     [[nodiscard]] static std::array<PoolHandle, 2u> getGeometrySortKey(RenderingComponent* renderable)
     {
-        SharedLock<SharedMutex> r_lock(renderable->_drawCommands._dataLock);
-        const auto& commands = renderable->_drawCommands._data;
+        const std::span<const GenericDrawCommand> commands = renderable->_drawCommands.commands();
         if (!commands.empty())
         {
             const GenericDrawCommand& command = commands.front();
@@ -515,9 +563,19 @@ class RenderingCompRenderPassExecutor
         renderable->_indirectionData._materialIDX = materialIDX;
     }
 
-    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, GFX::CommandBuffer& bufferInOut)
+    static void setReflectionProbePosition(RenderingComponent* const renderable, const float3& position) noexcept
     {
-        renderable->getCommandBuffer(pkg, bufferInOut);
+        renderable->_reflectionProbePosition = position;
+    }
+
+    static void getCommandBuffer(RenderingComponent* renderable, RenderPackage* const pkg, UniformDataSnapshots& uniformSnapshots, GFX::CommandBuffer& bufferInOut, const Pipeline* pipelineOverride = nullptr)
+    {
+        renderable->getCommandBuffer(pkg, uniformSnapshots, bufferInOut, pipelineOverride);
+    }
+
+    [[nodiscard]] static RenderPackage& getDrawPackage(RenderingComponent* renderable, const RenderStagePass& stagePass)
+    {
+        return renderable->getDrawPackage(stagePass);
     }
 
     friend class Divide::RenderPassExecutor;

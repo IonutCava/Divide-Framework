@@ -91,12 +91,7 @@ BloomPreRenderOperator::~BloomPreRenderOperator()
 
 bool BloomPreRenderOperator::ready() const noexcept
 {
-    if (_bloomUpscalePipeline != nullptr && _bloomDownscalePipeline != nullptr)
-    {
-        return PreRenderOperator::ready();
-    }
-
-    return false;
+    return IsLoaded(_bloomDownscale) && IsLoaded(_bloomUpscale) && PreRenderOperator::ready();
 }
 
 void BloomPreRenderOperator::reshape(const U16 width, const U16 height)

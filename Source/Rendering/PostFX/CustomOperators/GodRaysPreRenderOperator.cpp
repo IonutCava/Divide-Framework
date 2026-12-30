@@ -167,12 +167,7 @@ GodRaysPreRenderOperator::~GodRaysPreRenderOperator()
 
 bool GodRaysPreRenderOperator::ready() const noexcept
 {
-    if ( _occlusionPipeline != nullptr && _radialBlurPipeline != nullptr )
-    {
-        return PreRenderOperator::ready();
-    }
-
-    return false;
+    return IsLoaded( _occlusionShader ) && IsLoaded( _radialBlurShader ) && PreRenderOperator::ready();
 }
 
 void GodRaysPreRenderOperator::reshape( const U16 width, const U16 height )

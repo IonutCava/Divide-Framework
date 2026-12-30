@@ -11,9 +11,11 @@ namespace Divide::Networking
     Connection::Connection(Owner parent, boost::asio::io_context& asioContext, boost::asio::ip::tcp::socket socket, OwnedPacketQueue& qIn)
         : _socket(MOV(socket))
         , _asioContext(asioContext)
+        , _closeTimer(asioContext)
         , _messagesIn(qIn)
         , _msgTemporaryIn(OPCodes::MSG_NOP)
         , _ownerType( parent )
+        , _isSocketOpen(_socket.is_open())
     {
     }
 
@@ -35,6 +37,7 @@ namespace Divide::Networking
         // Only clients can connect to servers
         if (_ownerType == Owner::CLIENT)
         {
+            _isSocketOpen = true;
             boost::asio::async_connect
             (
                 _socket,
@@ -70,7 +73,7 @@ namespace Divide::Networking
     bool Connection::waitUntilClosed(const std::chrono::steady_clock::time_point deadline)
     {
         UniqueLock<Mutex> lock(_closeMutex);
-        return _closeCv.wait_until(lock, deadline, [this]() { return _closed; });
+        return _closeCv.wait_until(lock, deadline, [this]() { return !_isSocketOpen; });
     }
 
     void Connection::closeNow()
@@ -82,9 +85,10 @@ namespace Divide::Networking
     {
         boost::system::error_code ignored;
         _socket.close(ignored);
+        _closeTimer.cancel();
         {
             LockGuard<Mutex> lock(_closeMutex);
-            _closed = true;
+            _isSocketOpen = false;
         }
         _closeCv.notify_all();
     }
@@ -101,6 +105,16 @@ namespace Divide::Networking
             closeSocket();
             return;
         }
+
+        _closeTimer.expires_after(closeTimeout());
+        _closeTimer.async_wait([this, lifetime = weak_from_this().lock()](const boost::system::error_code ec)
+        {
+            if (!ec && _socket.is_open())
+            {
+                Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), "Timed out waiting for peer to close connection");
+                closeSocket();
+            }
+        });
 
         // Keep reading so unread peer data is drained and we observe the peer's FIN.
         // Closing a socket with unread data makes the OS send RST (WSAECONNRESET on the peer).
@@ -120,6 +134,40 @@ namespace Divide::Networking
         if (_closeRequested)
         {
             shutdownSend();
+        }
+    }
+
+    void Connection::onPacketSent()
+    {
+        if (_messagesOut.front().header()._opCode == OPCodes::SMSG_SEND_FILE)
+        {
+            _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+        }
+        _messagesOut.pop_front();
+
+        if (!_messagesOut.empty())
+        {
+            writeHeader();
+        }
+        else
+        {
+            onWriteQueueDrained();
+        }
+    }
+
+    void Connection::onWriteFailed(const std::error_code& ec)
+    {
+        Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
+        closeSocket();
+
+        // The owner may keep a dead connection for a while, so its files must not stay in memory with it.
+        // Closing the socket from elsewhere ends the pending write here too.
+        while (!_messagesOut.empty())
+        {
+            if (_messagesOut.pop_front().header()._opCode == OPCodes::SMSG_SEND_FILE)
+            {
+                _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+            }
         }
     }
 
@@ -180,18 +228,45 @@ namespace Divide::Networking
 
     bool Connection::isConnected() const
     {
-        return _socket.is_open() && !_closeRequested;
+        return _isSocketOpen && !_closeRequested;
     }
 
-    void Connection::send(const NetworkPacket& p)
+    bool Connection::isSocketOpen() const noexcept
     {
+        return _isSocketOpen;
+    }
+
+    bool Connection::hasUnsentFile() const noexcept
+    {
+        return _unsentFiles.load(std::memory_order_relaxed) > 0u;
+    }
+
+    void Connection::send(NetworkPacket p)
+    {
+        const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( p.header()._opCode, _ownerType == Owner::SERVER ? PacketSender::SERVER : PacketSender::CLIENT );
+        if ( !maxBodyBytes.has_value() || p.header()._byteLength > *maxBodyBytes )
+        {
+            // The peer would close the connection
+            Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_SEND" ), to_base( p.header()._opCode ), p.header()._byteLength );
+            return;
+        }
+
+        if (p.header()._opCode == OPCodes::SMSG_SEND_FILE)
+        {
+            _unsentFiles.fetch_add(1u, std::memory_order_relaxed);
+        }
+
         boost::asio::post
         (
             _asioContext,
-            [this, lifetime = weak_from_this().lock(), p]()
+            [this, lifetime = weak_from_this().lock(), p = MOV(p)]() mutable
             {
                 if (_closeRequested || !_socket.is_open())
                 {
+                    if (p.header()._opCode == OPCodes::SMSG_SEND_FILE)
+                    {
+                        _unsentFiles.fetch_sub(1u, std::memory_order_relaxed);
+                    }
                     return;
                 }
 
@@ -201,7 +276,7 @@ namespace Divide::Networking
                 // were available to be written, then start the process of writing the
                 // message at the front of the queue.
                 const bool writingMessage = !_messagesOut.empty();
-                _messagesOut.push_back(p);
+                _messagesOut.push_back(MOV(p));
 
                 if (!writingMessage)
                 {
@@ -234,18 +309,8 @@ namespace Divide::Networking
                     }
                     else
                     {
-                        // ...it didn't, so we are done with this message. Remove it from the outgoing message queue
-                        _messagesOut.pop_front();
-
-                        // If the queue is not empty, there are more messages to send, so make this happen by issuing the task to send the next header.
-                        if (!_messagesOut.empty())
-                        {
-                            writeHeader();
-                        }
-                        else
-                        {
-                            onWriteQueueDrained();
-                        }
+                        // ...it didn't, so we are done with this message
+                        onPacketSent();
                     }
                 }
                 else
@@ -254,8 +319,7 @@ namespace Divide::Networking
                     // for now simply assume the connection has died by closing the
                     // socket. When a future attempt to write to this client fails due
                     // to the closed socket, it will be tidied up.
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    closeSocket();
+                    onWriteFailed(ec);
                 }
             }
         );
@@ -276,28 +340,60 @@ namespace Divide::Networking
                 if (!ec)
                 {
                     // Sending was successful, so we are done with the message
-                    // and remove it from the queue
-                    _messagesOut.pop_front();
-
-                    // If the queue still has messages in it, then issue the task to 
-                    // send the next messages' header.
-                    if (!_messagesOut.empty())
-                    {
-                        writeHeader();
-                    }
-                    else
-                    {
-                        onWriteQueueDrained();
-                    }
+                    onPacketSent();
                 }
                 else
                 {
                     // Sending failed, see WriteHeader() equivalent for description
-                    Console::errorfn(LOCALE_STR("NETWORK_ERROR_CODE_ERROR"), ec.message());
-                    closeSocket();
+                    onWriteFailed(ec);
                 }
             }
         );
+    }
+
+    void Connection::expectFile()
+    {
+        _expectedFiles.fetch_add( 1u );
+    }
+
+    void Connection::onPacketTaken()
+    {
+        _waitingPackets.fetch_sub( 1u );
+    }
+
+    bool Connection::hasWaitingPackets() const
+    {
+        return _waitingPackets.load() > 0u;
+    }
+
+    void Connection::onPacketHandled( const NetworkPacket& packet )
+    {
+        if ( packet.isMalformed() && !_isMalformedPacketLogged )
+        {
+            _isMalformedPacketLogged = true;
+            Console::errorfn( LOCALE_STR( "NETWORK_MALFORMED_PACKET" ), to_base( packet.header()._opCode ), id() );
+        }
+    }
+
+    bool Connection::acceptsHeader( const NetworkPacket::Header& header )
+    {
+        const std::optional<size_t> maxBodyBytes = MaxPacketBodyBytes( header._opCode, _ownerType == Owner::SERVER ? PacketSender::CLIENT : PacketSender::SERVER );
+        if ( !maxBodyBytes.has_value() )
+        {
+            return false;
+        }
+
+        if ( header._opCode == OPCodes::SMSG_SEND_FILE )
+        {
+            // Every reply uses up a request, refusals too. Nothing else lowers the count, so it cannot drop below zero here
+            if ( _expectedFiles.load() == 0u )
+            {
+                return header._byteLength <= Config::Networking::MAX_PACKET_BODY_BYTES;
+            }
+            _expectedFiles.fetch_sub( 1u );
+        }
+
+        return header._byteLength <= *maxBodyBytes;
     }
 
     // ASYNC - Prime context ready to read a message header
@@ -317,6 +413,18 @@ namespace Divide::Networking
             {
                 if (!ec)
                 {
+                    // Checked before the header's length sizes anything
+                    if ( !acceptsHeader( _msgTemporaryIn._header ) )
+                    {
+                        Console::errorfn( LOCALE_STR( "NETWORK_INVALID_PACKET_RECEIVE" ),
+                                          to_base( _msgTemporaryIn._header._opCode ),
+                                          _msgTemporaryIn._header._byteLength );
+                        // The stream has no marker to continue from after a header that cannot be trusted
+                        _reading = false;
+                        closeSocket();
+                        return;
+                    }
+
                     // A complete message header has been read, check if this message has a body to follow...
                     if (_msgTemporaryIn._header._byteLength > 0u)
                     {
@@ -327,7 +435,9 @@ namespace Divide::Networking
                     }
                     else
                     {
-                        // it doesn't, so add this bodyless message to the connections incoming message queue
+                        // it doesn't, so add this bodyless message to the connections incoming message queue.
+                        // The previous message's body must not stand in for the missing one
+                        _msgTemporaryIn._body.clear();
                         addToIncomingMessageQueue();
                     }
                 }
@@ -373,15 +483,33 @@ namespace Divide::Networking
     // Once a full message is received, add it to the incoming queue
     void Connection::addToIncomingMessageQueue()
     {
+        if ( !_isSocketOpen )
+        {
+            // A failed write closed the socket while this packet was on its way here. The owner may have dropped the connection since
+            _reading = false;
+            return;
+        }
+
+        // Counted before the packet is visible to the thread that takes it
+        if ( _waitingPackets.fetch_add( 1u ) >= Config::Networking::MAX_WAITING_PACKETS )
+        {
+            // This one never enters the queue, so nothing takes it out again
+            _waitingPackets.fetch_sub( 1u );
+            Console::errorfn( LOCALE_STR( "NETWORK_TOO_MANY_PACKETS" ), Config::Networking::MAX_WAITING_PACKETS );
+            _reading = false;
+            closeSocket();
+            return;
+        }
+
         // Shove it in queue, converting it to an "owned message", by initialising
         // with a shared pointer from this connection object
         if (_ownerType == Owner::SERVER)
         {
-            _messagesIn.push_back({ shared_from_this(), _msgTemporaryIn });
+            _messagesIn.push_back({ shared_from_this(), MOV(_msgTemporaryIn) });
         }
         else
         {
-            _messagesIn.push_back({ nullptr, _msgTemporaryIn });
+            _messagesIn.push_back({ nullptr, MOV(_msgTemporaryIn) });
         }
 
         // We must now prime the asio context to receive the next message. It 
