@@ -20,6 +20,7 @@ namespace Divide
         FColour3 _background{};
         const Pipeline* _checker{ nullptr }; ///< Covers the background if there is one
         F32 _checkerCell{ 1.f }; ///< In pixels
+        float4 _light{ VECTOR4_ZERO }; ///< See SceneShaderData::previewLight
         bool* _pendingShaderOut{ nullptr }; ///< Set to true while a shader of the view is building
     };
 } //namespace Divide
