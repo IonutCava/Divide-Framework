@@ -56,6 +56,10 @@ DEFINE_3D_OBJECT_TYPE(Quad3D, SceneNodeType::TYPE_QUAD_3D)
 
     bool load( PlatformContext& context ) override;
 
+    /// The bounds without their +Z margin, which would lift the top of a large quad well above its rendered surface
+    [[nodiscard]] static BoundingBox ColliderBounds( BoundingBox localBounds ) noexcept;
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
+
     float3 getCorner(CornerLocation corner);
 
     void setNormal(CornerLocation corner, const float3& normal);

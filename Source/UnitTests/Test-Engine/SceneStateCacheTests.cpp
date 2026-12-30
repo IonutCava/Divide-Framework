@@ -8,10 +8,13 @@
 #include "Core/Headers/Kernel.h"
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
+#include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
+#include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Shapes/Predefined/Headers/Box3D.h"
@@ -27,6 +30,8 @@
 #include "Rendering/Camera/Headers/Camera.h"
 #include "Rendering/Lighting/ShadowMapping/Headers/ShadowMap.h"
 #include "Scenes/Headers/Scene.h"
+#include "Scripting/Headers/Script.h"
+#include "Scripting/Headers/SceneScriptBindings.h"
 #include "UnitTests/Test-Engine/GFXDeviceTestAccess.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
@@ -1956,6 +1961,46 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "The day and night cycle lets go of a sun that is removed", "[scene][sky]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "SunRemovalTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Sun";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sun" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT );
+            SceneGraphNode* const sun = graph.getRoot()->addChildNode( descriptor );
+            sun->get<TransformComponent>()->setPosition( float3( 1.f, 2.f, 3.f ) );
+
+            Sky sky{ ResourceDescriptor<Sky>{ "sun_removal_test" } };
+            const float3 withoutSun = scene.getSunPosition();
+            scene.initDayNightCycle( sky, *sun->get<DirectionalLightComponent>() );
+            CHECK( scene.getSunPosition() != withoutSun );
+
+            const bool wholeNode = GENERATE( false, true );
+            CAPTURE( wholeNode );
+            if ( wholeNode )
+            {
+                REQUIRE( sun->parent()->removeChildNode( sun, false, false ) );
+                SceneGraphNode* removed = sun;
+                graph.destroySceneGraphNode( removed );
+            }
+            else
+            {
+                sun->RemoveComponents( to_base( ComponentType::DIRECTIONAL_LIGHT ) );
+            }
+            CHECK( scene.getSunPosition() == withoutSun );
+        } );
+    }
+
     TEST_CASE( "A copy of a scene opens unless the scene was edited after the copy began", "[editor][scene_save]" )
     {
         if constexpr ( !Config::Build::ENABLE_EDITOR )
@@ -2035,6 +2080,46 @@ namespace Divide
             files.open( lastScene );
             CHECK_FALSE( editor.unsavedSceneChanges() );
             CHECK( lastScene.state( lamp ) == 6 );
+        } );
+    }
+
+    TEST_CASE( "A scene script reads back the heat haze strength it will use", "[scripting][heat_haze]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            Scene scene{ context, project, SceneEntry{ ._name = "HeatHazeScriptTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Haze";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Haze" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::HEAT_HAZE );
+            const HeatHazeComponent& haze = *graph.getRoot()->addChildNode( descriptor )->get<HeatHazeComponent>();
+
+            std::vector<F32> read;
+            SceneScriptBindings bindings( &graph );
+            Script script( R"(
+                local haze = findNode("Haze")
+                setHeatHazeStrength(haze, 1000)
+                report(getHeatHazeStrength(haze))
+                setHeatHazeStrength(haze, 0 / 0)
+                report(getHeatHazeStrength(haze))
+            )" );
+            REQUIRE( bindings.registerWith( script ) );
+            const auto report = [&read, &haze, initial = haze.settings().strength()]( const F32 value )
+            {
+                read.push_back( value );
+                CHECK( haze.settings().strength() == initial ); // Staged until the body succeeds
+            };
+            REQUIRE( script.registerFunction( "report", report ) );
+            REQUIRE( bindings.evaluateBody( script ) );
+            CHECK( read == std::vector<F32>{ Config::HeatHaze::MAX_STRENGTH, Config::HeatHaze::MAX_STRENGTH } );
+            CHECK( haze.settings().strength() == Config::HeatHaze::MAX_STRENGTH );
         } );
     }
 
