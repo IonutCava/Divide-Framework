@@ -31,7 +31,7 @@
         <useAlphaDiscard>false</useAlphaDiscard>
         <texture>
             <UNIT0>
-                <name>Albedo.jpg</name>
+                <name>Albedo_roughness.png</name>
                 <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
                 <usage>REPLACE</usage>
                 <srgb>true</srgb>
@@ -48,12 +48,6 @@
                 <usage>REPLACE</usage>
                 <srgb>false</srgb>
             </HEIGHTMAP>
-            <ROUGHNESS>
-                <name>Roughness.jpg</name>
-                <path>Assets/Terrain/climates_1k/std_cliffs_grey/</path>
-                <usage>REPLACE</usage>
-                <srgb>false</srgb>
-            </ROUGHNESS>
         </texture>
     </Material>
 </RENDERING>

@@ -44,7 +44,7 @@ namespace Divide
 {
 
     NO_DESTROY GLStateTracker GL_API::s_stateTracker;
-    std::atomic_bool GL_API::s_glFlushQueued{false};
+    SyncObjectHandle GL_API::s_pendingWriteFence{};
     NO_DESTROY GLUtil::glTextureViewCache GL_API::s_textureViewCache{};
     std::atomic_uint GL_API::s_fenceSyncCounter[GL_API::s_LockFrameLifetime]{};
     SharedMutex GL_API::s_samplerMapLock;
@@ -102,6 +102,10 @@ namespace Divide
                 {
                     Console::errorfn( "OpenGL: uniform upload completion fence failed (status {})", to_U32( result ) );
                     return false;
+                }
+                if ( attempt + 1u == g_LockWaitWarnRetries )
+                {
+                    Console::warnfn( "OpenGL: still waiting for uniform upload completion after {} s", g_LockWaitWarnRetries );
                 }
             }
 
@@ -164,16 +168,7 @@ namespace Divide
             GPUBuffer::Handle _handle{ GPUBuffer::INVALID_HANDLE };
             glGPUBuffer* _buffer{ nullptr };
             size_t _offset{ 0u };
-
-            bool operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept;
         };
-
-        FORCE_INLINE bool GLBufferActiveBindConfiguration::operator==(const GLBufferActiveBindConfiguration& rhs) const noexcept
-        {
-            return BufferBindConfig::operator==(rhs) &&
-                   _handle == rhs._handle &&
-                   _offset == rhs._offset;
-        }
 
         void CheckSmokeGLError( const char* operation )
         {
@@ -248,7 +243,7 @@ namespace Divide
             gl46core::GLint previousPackBuffer = 0;
             gl46core::glGetIntegerv( gl46core::GL_PIXEL_PACK_BUFFER_BINDING, &previousPackBuffer );
             GLStateTracker& stateTracker = GL_API::GetStateTracker();
-            const PixelAlignment previousPackAlignment = stateTracker._packAlignment;
+            const PixelAlignment previousPackAlignment = stateTracker.packAlignment();
             gl46core::glBindBuffer( gl46core::GL_PIXEL_PACK_BUFFER, 0u );
             const ImageReadbackData data = texture->readData( 0u, {} );
             stateTracker.setPixelPackAlignment( previousPackAlignment );
@@ -311,6 +306,11 @@ namespace Divide
         _context( context ),
         _swapBufferTimer( Time::ADD_TIMER( "Swap Buffer Timer" ) )
     {
+    }
+
+    GL_API::~GL_API()
+    {
+        Time::ProfileTimer::removeTimer( _swapBufferTimer );
     }
 
     ErrorCode GL_API::initRenderingAPI( [[maybe_unused]] I32 argc, [[maybe_unused]] char** argv, Configuration& config )
@@ -509,21 +509,24 @@ namespace Divide
         // Maximum number of colour attachments per framebuffer
         GLUtil::getGLValue( gl46core::GL_MAX_COLOR_ATTACHMENTS, deviceInformation._maxRTColourAttachments );
 
-        _setShaderCompilerThreads = nullptr;
+        void (*setShaderCompilerThreads)( gl46core::GLuint ) = nullptr;
         if ( SDL_GL_ExtensionSupported( "GL_KHR_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsKHR;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_KHR );
         }
         else if ( SDL_GL_ExtensionSupported( "GL_ARB_parallel_shader_compile" ) )
         {
-            _setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
+            setShaderCompilerThreads = gl::glMaxShaderCompilerThreadsARB;
             deviceInformation._shaderCompilerThreads = GLUtil::getGLValue( gl::GL_MAX_SHADER_COMPILER_THREADS_ARB );
         }
-        if ( _setShaderCompilerThreads != nullptr )
+        if ( setShaderCompilerThreads != nullptr )
         {
-            _setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
+            setShaderCompilerThreads( deviceInformation._shaderCompilerThreads );
         }
+        // Compiling ahead of the first bind only pays when the driver compiles on its own threads
+        glShader::EnableEarlyCompiles( setShaderCompilerThreads != nullptr &&
+                                       deviceInformation._shaderCompilerThreads > 1u );
         Console::printfn( LOCALE_STR( "GL_SHADER_THREADS" ), deviceInformation._shaderCompilerThreads );
 
         gl46core::glEnable( gl46core::GL_MULTISAMPLE );
@@ -796,9 +799,11 @@ namespace Divide
     void GL_API::closeRenderingAPI()
     {
         discardBufferReadbacks();
+        glShader::EnableEarlyCompiles( false );
         glShaderProgram::DestroyStaticData();
         _stableSampledBindingCache.Clear();
         glLockManager::Clear();
+        s_pendingWriteFence = {};
 
         if ( _dummyVAO != GL_NULL_HANDLE )
         {
@@ -875,7 +880,6 @@ namespace Divide
 
     bool GL_API::prepareFlushWindow( DisplayWindow& window )
     {
-        _screenPassRecorded = false;
         GLUtil::ValidateSDL( SDL_GL_MakeCurrent( window.getRawWindow(), window.userData()._glContext ));
         return true;
     }
@@ -887,7 +891,9 @@ namespace Divide
         const bool mainWindow = window.getGUID() == _context.context().mainWindow().getGUID();
         const bool smokeEnabled = RenderSmokeTest::Enabled();
         const U32 presentsBeforeCapture = smokeEnabled ? RenderSmokeTest::PresentCount() : 0u;
-        const bool capture = smokeEnabled && mainWindow && _screenPassRecorded && RenderSmokeTest::TryBeginCapture();
+        // A handoff can prepare multiple command batches for a single swap.
+        const bool recordedScreen = std::exchange( _screenPassRecorded, false );
+        const bool capture        = smokeEnabled && mainWindow && recordedScreen && RenderSmokeTest::TryBeginCapture();
         ImageReadbackData sceneData{};
         vector<Byte> editorPixels{};
         if ( capture )
@@ -911,7 +917,7 @@ namespace Divide
 
         if ( smokeEnabled ) [[unlikely]]
         {
-            RenderSmokeTest::RecordPresent( mainWindow && _screenPassRecorded, swapSucceeded, false );
+            RenderSmokeTest::RecordPresent( mainWindow && recordedScreen, swapSucceeded, false );
             if ( !swapSucceeded )
             {
                 RenderSmokeTest::Fail( "present", SDL_GetError(), RenderSmokeTest::CAPTURE_FAILURE_EXIT );
@@ -983,8 +989,41 @@ namespace Divide
         }
 
         const auto& sync = s_stateTracker._endFrameFences.front();
-        const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), Config::MAX_FRAMES_IN_FLIGHT );
+        const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), _context.framesInFlight() );
         return mustWait && gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u ) == gl46core::GL_TIMEOUT_EXPIRED;
+    }
+
+    void GL_API::CompleteEndFrameFence()
+    {
+        auto& sync = s_stateTracker._endFrameFences.front();
+        s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
+        ++s_stateTracker._endFrameFencesCompleted;
+        for ( GLUtil::GLMemory::DeviceAllocator& allocator : s_memoryAllocators )
+        {
+            allocator.releaseRetired( s_stateTracker._endFrameFencesCompleted );
+        }
+        DestroyFenceSync( sync.first );
+        s_stateTracker._endFrameFences.pop();
+    }
+
+    bool GL_API::WaitForEndFrameFences()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        // The wait can only flush the fences from the context that created them
+        if ( !Runtime::isMainThread() ||
+             SDL_GL_GetCurrentContext() != GLUtil::s_glMainRenderWindow->userData()._glContext )
+        {
+            return false;
+        }
+
+        bool completed = false;
+        while ( !s_stateTracker._endFrameFences.empty() && WaitForUniformFence( s_stateTracker._endFrameFences.front().first ) )
+        {
+            CompleteEndFrameFence();
+            completed = true;
+        }
+        return completed;
     }
 
     bool GL_API::frameStarted()
@@ -1035,14 +1074,12 @@ namespace Divide
         while ( !s_stateTracker._endFrameFences.empty() )
         {
             auto& sync = s_stateTracker._endFrameFences.front();
-            const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), Config::MAX_FRAMES_IN_FLIGHT );
+            const bool mustWait = GLUtil::EndFrameFenceMustWait( sync.second, GFXDevice::FrameCount(), _context.framesInFlight() );
             const gl46core::GLenum waitRet = gl46core::glClientWaitSync( sync.first, gl46core::SyncObjectMask::GL_NONE_BIT, 0u );
             if ( waitRet == gl46core::GL_ALREADY_SIGNALED || waitRet == gl46core::GL_CONDITION_SATISFIED ||
                  ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && mustWait && WaitForUniformFence( sync.first ) ) )
             {
-                s_stateTracker._lastSyncedFrameNumber.store( sync.second, std::memory_order_relaxed );
-                DestroyFenceSync( sync.first );
-                s_stateTracker._endFrameFences.pop();
+                CompleteEndFrameFence();
             }
             else if ( waitRet == gl46core::GL_TIMEOUT_EXPIRED && !mustWait )
             {
@@ -1056,6 +1093,12 @@ namespace Divide
         }
 
         LockManager::CleanExpiredSyncObjects( RenderAPI::OpenGL, s_stateTracker._lastSyncedFrameNumber.load( std::memory_order_relaxed ) );
+
+        {
+            // Shader compilation is CPU work, not a wait for the GPU
+            const Time::ScopedMainThreadPhase compilePhase{ _context.context().kernel().mainThreadTimings(), Time::MainThreadPhase::OTHER };
+            glShader::SubmitEarlyCompiles( _context.context().config(), Config::OpenGL::EARLY_COMPILE_BUDGET_US );
+        }
 
         return true;
     }
@@ -1074,8 +1117,6 @@ namespace Divide
             return false;
         }
 
-        GLUtil::GLMemory::OnFrameEnd( GFXDevice::FrameCount() );
-
         for ( U32 i = 0u; i < GL_API::s_LockFrameLifetime - 1; ++i )
         {
             s_fenceSyncCounter[i].store(s_fenceSyncCounter[i + 1].load(std::memory_order_relaxed), std::memory_order_relaxed);
@@ -1084,7 +1125,6 @@ namespace Divide
         PROFILE_SCOPE( "GL_API: Post-Swap cleanup", Profiler::Category::Graphics );
         ProcessPendingTextureDeletions();
         s_textureViewCache.onFrameEnd();
-        s_glFlushQueued.store( false );
         s_stateTracker.onFrameEnd();
 
         if ( _performanceQueriesEnded )
@@ -1131,6 +1171,7 @@ namespace Divide
             return false;
         }
         s_stateTracker._endFrameFences.push( std::make_pair( frameFence, GFXDevice::FrameCount() ) );
+        s_stateTracker._endFrameFencesCreated.fetch_add( 1u, std::memory_order_relaxed );
         _context.getPerformanceMetrics()._queuedGPUFrames = s_stateTracker._endFrameFences.size();
 
         const gl46core::GLenum resetStatus = gl46core::glGetGraphicsResetStatus();
@@ -1204,6 +1245,7 @@ namespace Divide
         {
             DestroyFenceSync( s_stateTracker._endFrameFences.front().first );
             s_stateTracker._endFrameFences.pop();
+            ++s_stateTracker._endFrameFencesCompleted;
         }
         return success;
     }
@@ -1296,6 +1338,10 @@ namespace Divide
         {
             return false;
         }
+        if ( isEnabledOption( cmd, CmdRenderOptions::RENDER_INDIRECT ) && !s_stateTracker._hasDrawIndirectBuffer ) [[unlikely]]
+        {
+            return false;
+        }
 
         if ( cmd._sourceBuffersCount == 0u )
         {
@@ -1337,10 +1383,6 @@ namespace Divide
         gl46core::GLenum indexFormat = gl46core::GL_NONE;
         U32 firstIndex = cmd._cmd.firstIndex;
 
-        // Because this can only happen on the main thread, try and avoid costly lookups for hot-loop drawing
-        thread_local GLBufferActiveBindConfiguration s_lastVB = {};
-        thread_local GLBufferActiveBindConfiguration s_lastIB = {};
-
         for ( size_t i = 0u; i < cmd._sourceBuffersCount; ++i )
         {
             GLBufferActiveBindConfiguration activeConfig{};
@@ -1351,6 +1393,10 @@ namespace Divide
             activeConfig._buffer = static_cast<glGPUBuffer*>(buffer);
             glBufferImpl* impl = activeConfig._buffer->_internalBuffer.get();
             DIVIDE_GPU_ASSERT(impl != nullptr, "GL_API::Draw - GPU buffer has no internal implementation!");
+            if ( !impl->hasPersistentMapping() ) [[unlikely]]
+            {
+                return false;
+            }
 
             const size_t elementSizeInBytes = impl->_params._elementSize;
             activeConfig._bindIdx = activeConfig._buffer->_bindConfig._bindIdx;
@@ -1365,26 +1411,17 @@ namespace Divide
             
             if ( impl->_params._usageType == BufferUsageType::VERTEX_BUFFER )
             {
-                if ( s_lastVB != activeConfig )
-                {
-                    s_lastVB = activeConfig;
-                    DIVIDE_EXPECTED_CALL
-                    (
-                        GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
-                                                           impl->getBufferHandle(),
-                                                           activeConfig._offset,
-                                                           activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
-                    );
-                }
+                DIVIDE_EXPECTED_CALL
+                (
+                    GetStateTracker().bindActiveBuffer(activeConfig._bindIdx,
+                                                       impl->getBufferHandle(),
+                                                       activeConfig._offset,
+                                                       activeConfig._elementStride) != GLStateTracker::BindResult::FAILED
+                );
             }
             else if ( impl->_params._usageType == BufferUsageType::INDEX_BUFFER )
             {
                 DIVIDE_GPU_ASSERT(activeConfig._buffer->firstIndexOffsetCount() != GPUBuffer::INVALID_INDEX_OFFSET);
-
-                if (s_lastIB != activeConfig)
-                {
-                    s_lastIB = activeConfig;
-                }
 
                 DIVIDE_GPU_ASSERT(!hasIndexBuffer, "GL_API::Draw - Multiple index buffers bound!");
                 hasIndexBuffer = true;
@@ -1437,19 +1474,22 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        auto [handle, cacheHit] = s_textureViewCache.allocate( srcViewHash );
+        const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
+        const gl46core::GLuint srcHandle = srcTexture->textureHandle();
+        if ( srcHandle == GL_NULL_HANDLE )
+        {
+            // No storage yet. Taking a cache slot now would leave it without a view.
+            return srcHandle;
+        }
+
+        // A view keeps deleted storage alive, so one in use every frame would show the old image forever after a resize.
+        size_t viewHash = srcViewHash;
+        Util::Hash_combine( viewHash, srcTexture->storageRevision() );
+
+        auto [handle, cacheHit] = s_textureViewCache.allocate( viewHash );
 
         if ( !cacheHit )
         {
-            const glTexture* srcTexture = static_cast<const glTexture*>(srcView._srcTexture);
-
-            const gl46core::GLuint srcHandle = srcTexture->textureHandle();
-            
-            if ( srcHandle == GL_NULL_HANDLE )
-            {
-                return srcHandle;
-            }
-
             const gl46core::GLenum glInternalFormat = GLUtil::InternalFormatAndDataType( srcView._descriptor._baseFormat,
                                                                                          srcView._descriptor._dataType,
                                                                                          srcView._descriptor._packing )._format;
@@ -1532,6 +1572,8 @@ namespace Divide
 
                         s_stateTracker.setClearColour( crtCmd->_clearDescriptor[to_base( RTColourAttachmentSlot::SLOT_0 )]._colour );
                         const bool previousDepthWrite = s_stateTracker.getActiveState()._depthWriteEnabled;
+                        const P32 previousColourWrite = s_stateTracker.getActiveState()._colourWrite;
+                        s_stateTracker.setColourWrite( P32_FLAGS_TRUE );
                         if ( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._enabled )
                         {
                             s_stateTracker.setClearDepth( ToDeviceDepth( crtCmd->_clearDescriptor[RT_DEPTH_ATTACHMENT_IDX]._colour.r ) );
@@ -1540,6 +1582,7 @@ namespace Divide
                         }
                         gl46core::glClear( mask );
                         s_stateTracker.setDepthWrite( previousDepthWrite );
+                        s_stateTracker.setColourWrite( previousColourWrite );
                     }
                     PushDebugMessage( _context.context().config(), crtCmd->_name.c_str(), SCREEN_TARGET_ID );
                 }
@@ -1680,12 +1723,22 @@ namespace Divide
                 DIVIDE_ASSERT( pipeline != nullptr );
                 if ( BindPipeline(_context, *pipeline ) == ShaderResult::Failed )
                 {
-                    const auto handle = pipeline->descriptor()._shaderProgramHandle;
-                    Console::errorfn( LOCALE_STR( "ERROR_GLSL_INVALID_BIND" ), handle._index, handle._generation );
+                    // Shader upload reports the failure once for this generation.
+                    // A failed bind clears the active pipeline, so the following draws are skipped.
+                    _context.noteBindFailed( cmd->As<GFX::BindPipelineCommand>()->_bindFailure );
                 }
-                else if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
+                else
                 {
-                    Attorney::GLAPIShaderProgram::uploadPushConstants( *s_stateTracker._activeShaderProgram, _lastPushConstants );
+                    // A partial separable program can still draw. Report it even on a cached pipeline bind.
+                    glShaderProgram& program = *s_stateTracker._activeShaderProgram;
+                    if ( !program.complete() )
+                    {
+                        _context.noteIncompleteFrame();
+                    }
+                    if ( _lastPushConstants.dataFlags() != PushConstantsStruct::DataFlags::NONE )
+                    {
+                        Attorney::GLAPIShaderProgram::uploadPushConstants( program, _lastPushConstants );
+                    }
                 }
             } break;
             case GFX::CommandType::SEND_PUSH_CONSTANTS:
@@ -1755,10 +1808,8 @@ namespace Divide
                 const GFX::ComputeMipMapsCommand* crtCmd = cmd->As<GFX::ComputeMipMapsCommand>();
 
                 ResourcePtr<Texture> tex = Get(crtCmd->_texture);
-                const U16 texLayers = IsCubeTexture( tex->descriptor()._texType ) ? tex->depth() * 6u : tex->depth();
-                const U16 layerCount = crtCmd->_layerRange._count == ALL_LAYERS ? texLayers : crtCmd->_layerRange._count;
 
-                if ( crtCmd->_layerRange._offset == 0 && layerCount >= texLayers )
+                if ( Texture::CoversAllLayers( tex->layerCount(), crtCmd->_layerRange ) )
                 {
                     PROFILE_SCOPE( "GL: In-place computation - Full", Profiler::Category::Graphics );
                     gl46core::glGenerateTextureMipmap( static_cast<glTexture*>(tex)->textureHandle() );
@@ -1846,6 +1897,7 @@ namespace Divide
                         case PrimitiveTopology::COMPUTE:
                         {
                             gl46core::glDispatchCompute( crtCmd->_workGroupSize.x, crtCmd->_workGroupSize.y, crtCmd->_workGroupSize.z );
+                            crtCmd->noteIssued();
                         } break;
 
                         case PrimitiveTopology::MESHLET:
@@ -1866,7 +1918,6 @@ namespace Divide
 
                 gl46core::MemoryBarrierMask mask = gl46core::MemoryBarrierMask::GL_NONE_BIT;
 
-                SyncObjectHandle handle{};
                 for ( const BufferLock& lock : crtCmd->_bufferLocks )
                 {
                     if ( lock._buffer == nullptr || lock._range._length == 0u)
@@ -1879,12 +1930,8 @@ namespace Divide
                     {
                         case BufferSyncUsage::CPU_WRITE_TO_GPU_READ:
                         {
-                            if ( handle._id == SyncObjectHandle::INVALID_SYNC_ID )
-                            {
-                                handle = LockManager::CreateSyncObject( RenderAPI::OpenGL );
-                            }
-
-                            DIVIDE_EXPECTED_CALL( buffer->lockRange( lock._range, handle ) );
+                            SyncObjectHandle fence = PendingWriteFence();
+                            DIVIDE_EXPECTED_CALL( buffer->lockRange( lock._range, fence ) );
                         } break;
                         case BufferSyncUsage::GPU_WRITE_TO_CPU_READ:
                         {
@@ -2002,6 +2049,7 @@ namespace Divide
             case GFX::CommandType::SET_CAMERA:
             case GFX::CommandType::PUSH_CAMERA:
             case GFX::CommandType::POP_CAMERA:
+            case GFX::CommandType::SET_PREVIOUS_VIEW_PROJECTION:
             case GFX::CommandType::SET_CLIP_PLANES:
             case GFX::CommandType::BIND_SHADER_RESOURCES:
             case GFX::CommandType::READ_BUFFER_DATA:
@@ -2019,12 +2067,8 @@ namespace Divide
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        bool expected = true;
-        if ( s_glFlushQueued.compare_exchange_strong( expected, false ) )
-        {
-            PROFILE_SCOPE( "GL_FLUSH", Profiler::Category::Graphics );
-            gl46core::glFlush();
-        }
+        PlacePendingWriteFence();
+
         GetStateTracker()._activeRenderTargetID = INVALID_RENDER_TARGET_ID;
         GetStateTracker()._activeRenderTargetDimensions = _context.context().mainWindow().getDrawableSize();
     }
@@ -2042,6 +2086,9 @@ namespace Divide
             {
                 gl46core::glGenQueries( to_I32( queries.size() ), queries.data() );
             }
+            gl46core::GLint timestampBits = 0;
+            gl46core::glGetQueryiv( gl46core::GL_TIMESTAMP, gl46core::GL_QUERY_COUNTER_BITS, &timestampBits );
+            _gpuClock.setup( to_U32( timestampBits ), 1.f );
             _passTimestampQueriesCreated = true;
         }
 
@@ -2059,6 +2106,8 @@ namespace Divide
         _passTimestampCounts[slot] = 0u;
         frameNumberOut = _passTimestampFrames[slot];
         _passTimestampFrames[slot] = frameNumber;
+        _lastRecordingStartNS = std::exchange( _recordingStartsNS[slot], SDL_GetTicksNS() );
+        _lastFrameEndResolved = false;
         if ( count == 0u )
         {
             return 0u;
@@ -2076,13 +2125,34 @@ namespace Divide
         gl46core::GLuint64 first = 0u;
         gl46core::glGetQueryObjectui64v( queries[0], gl46core::GL_QUERY_RESULT, &first );
         outMS[0] = 0.f;
+        gl46core::GLuint64 value = first;
         for ( U32 i = 1u; i < count; ++i )
         {
-            gl46core::GLuint64 value = 0u;
             gl46core::glGetQueryObjectui64v( queries[i], gl46core::GL_QUERY_RESULT, &value );
             outMS[i] = value >= first ? to_F32( to_D64( value - first ) * 1e-6 ) : 0.f;
         }
+        _lastFrameEndTicks    = value;
+        _lastFrameEndNumber   = frameNumberOut;
+        _lastFrameEndResolved = true;
         return count;
+    }
+
+    U64 GL_API::readFrameFinishedNS( U64& frameNumberOut )
+    {
+        if ( !_lastFrameEndResolved )
+        {
+            return 0u;
+        }
+
+        _gpuClock.refresh( GFXDevice::FrameCount(), []( U64& ticksOut )
+        {
+            gl46core::GLint64 ticks = 0;
+            gl46core::glGetInteger64v( gl46core::GL_TIMESTAMP, &ticks );
+            ticksOut = to_U64( ticks );
+            return ticks > 0;
+        } );
+        frameNumberOut = _lastFrameEndNumber;
+        return _gpuClock.toCPUTimeNS( _lastFrameEndTicks, _lastRecordingStartNS );
     }
 
     void GL_API::initDescriptorSets()
@@ -2132,10 +2202,9 @@ namespace Divide
             }
         }
 
-        if ( _setShaderCompilerThreads != nullptr )
-        {
-            _setShaderCompilerThreads( 0xFFFFFFFF );
-        }
+        // Do not set the shader compiler thread count here. Only the main thread compiles and new contexts already ask for the maximum.
+        // NVIDIA rebuilds one process-wide thread list for each call, without a lock. With threaded optimization these calls run later on driver
+        // threads, where our mutex no longer covers them, and one frees the list while another still reads it.
     }
 
     /// Reset as much of the GL default state as possible within the limitations given
@@ -2497,11 +2566,18 @@ namespace Divide
         return s_stateTracker.setScissor( scissor );
     }
 
+    void GL_API::setFrontFaceFlipped( const bool flipped )
+    {
+        auto ret = s_stateTracker.setFrontFaceFlipped( flipped );
+        DIVIDE_UNUSED( ret );
+    }
+
     ShaderResult GL_API::BindPipeline(GFXDevice& context, const Pipeline& pipeline )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
-        if ( s_stateTracker._activePipeline && *s_stateTracker._activePipeline == pipeline )
+        if ( s_stateTracker._activeShaderProgram != nullptr && s_stateTracker._activePipeline != nullptr &&
+             *s_stateTracker._activePipeline == pipeline )
         {
             return ShaderResult::OK;
         }
@@ -2596,18 +2672,6 @@ namespace Divide
     GLUtil::GLMemory::DeviceAllocator& GL_API::GetMemoryAllocator( const GLUtil::GLMemory::GLMemoryType memoryType ) noexcept
     {
         return s_memoryAllocators[to_base( memoryType )];
-    }
-
-    void GL_API::QueueFlush() noexcept
-    {
-        if ( Runtime::isMainThread() )
-        {
-            gl46core::glFlush();
-        }
-        else
-        {
-            s_glFlushQueued.store( true );
-        }
     }
 
     void GL_API::AddDebugMessage( const Configuration& config, const char* message, const U32 id )
@@ -2860,6 +2924,26 @@ namespace Divide
         return s_hardwareQueryPool.get();
     }
 
+    SyncObjectHandle GL_API::PendingWriteFence()
+    {
+        if ( s_pendingWriteFence._id == SyncObjectHandle::INVALID_SYNC_ID )
+        {
+            s_pendingWriteFence = LockManager::ReserveSyncObject( RenderAPI::OpenGL );
+        }
+        return s_pendingWriteFence;
+    }
+
+    void GL_API::PlacePendingWriteFence()
+    {
+        if ( s_pendingWriteFence._id == SyncObjectHandle::INVALID_SYNC_ID )
+        {
+            return;
+        }
+
+        LockManager::PlaceReservedSyncObject( RenderAPI::OpenGL, s_pendingWriteFence );
+        s_pendingWriteFence = {};
+    }
+
     gl46core::GLsync GL_API::CreateFenceSync()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -2885,6 +2969,37 @@ namespace Divide
         s_fenceSyncCounter[s_LockFrameLifetime - 1u].fetch_sub(1u, std::memory_order_relaxed);
         gl46core::glDeleteSync( sync );
         sync = nullptr;
+    }
+
+    bool GL_API::CompleteForOtherContexts()
+    {
+        PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+        gl46core::GLsync fence = CreateFenceSync();
+        if ( fence == nullptr )
+        {
+            Console::errorfn( "OpenGL: failed to create the fence that hands objects to other contexts" );
+            return false;
+        }
+
+        gl46core::glFlush();
+        constexpr gl46core::GLuint64 WAIT_TIMEOUT_NS = 30'000'000'000ull;
+        const gl46core::GLenum result = gl46core::glClientWaitSync( fence,
+                                                                    gl46core::SyncObjectMask::GL_NONE_BIT,
+                                                                    WAIT_TIMEOUT_NS );
+        const bool isComplete = result == gl46core::GL_ALREADY_SIGNALED || result == gl46core::GL_CONDITION_SATISFIED;
+        if ( isComplete )
+        {
+            // The fence bounds the wait. Finish is what establishes completion for objects shared with other contexts.
+            gl46core::glFinish();
+        }
+        else
+        {
+            Console::errorfn( "OpenGL: the wait before handing objects to other contexts failed (status {})",
+                              to_U32( result ) );
+        }
+        DestroyFenceSync( fence );
+        return isComplete;
     }
 
     RenderTarget_uptr GL_API::newRenderTarget( const RenderTargetDescriptor& descriptor ) const
