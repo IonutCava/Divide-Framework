@@ -707,8 +707,11 @@ namespace Divide
             return false;
         }
 
-        Plane<F32> reflectionPlane;
-        updatePlaneEquation( renderParams._sgn, reflectionPlane, true, reflPlaneOffset() );
+        // The pose drawn this frame
+        const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
+        const TransformValues pose = renderParams._sgn->get<TransformComponent>()->getInterpolatedWorldValues( blend );
+
+        Plane<F32> reflectionPlane = SurfacePlane( pose._translation, pose._orientation, true, reflPlaneOffset() );
         reflectionPlane._distance += g_reflectionPlaneCorrectionHeight;
 
         const PlanarReflector::Settings settings
@@ -718,18 +721,11 @@ namespace Divide
             ._sampleMargin   = std::max( _noiseFactor.x, _noiseFactor.y ), // WATER_WAVE_OFFSET, normals up to one apart
             ._blurKernelSize = _blurReflections ? _blurKernelSize : U16_ZERO
         };
-        const TransformComponent* transform = renderParams._sgn->get<TransformComponent>();
-        const std::array<float3, 4> surfaceCorners = PlanarReflector::FaceCorners( transform->getWorldPosition(),
-                                                                                   transform->getWorldOrientation(),
-                                                                                   transform->getWorldScale(),
+        const std::array<float3, 4> surfaceCorners = PlanarReflector::FaceCorners( pose._translation,
+                                                                                   pose._orientation,
+                                                                                   pose._scale,
                                                                                    getBounds() );
         return _reflector->render( renderParams, reflectionPlane, surfaceCorners, settings, bufferInOut, memCmdInOut );
-    }
-
-    void WaterPlane::updatePlaneEquation( const SceneGraphNode* sgn, Plane<F32>& plane, const bool reflection, const F32 offset ) const
-    {
-        const TransformComponent* transform = sgn->get<TransformComponent>();
-        plane = SurfacePlane( transform->getWorldPosition(), transform->getWorldOrientation(), reflection, offset );
     }
 
     Plane<F32> WaterPlane::SurfacePlane( const float3& surfacePositionW, const quatf& orientationW, const bool facingUp, const F32 offset ) noexcept
