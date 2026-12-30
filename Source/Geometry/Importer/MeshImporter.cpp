@@ -724,12 +724,12 @@ namespace Import
             const std::optional<U32> version = settings.tryAttribute<U32>( "version" );
             if ( !version.has_value() )
             {
-                Console::errorfn( "Failed to read mesh import settings '{}': missing or invalid version", settingsPath );
+                Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_FAILED_READ_MESH_IMPORT_SETTINGS_MISSING" ), settingsPath );
                 return false;
             }
             if ( *version != 1u )
             {
-                Console::errorfn( "Unsupported mesh import settings version: {}", settingsPath );
+                Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_UNSUPPORTED_MESH_IMPORT_SETTINGS_VERSION" ), settingsPath );
                 return false;
             }
 
@@ -748,7 +748,7 @@ namespace Import
 
             if ( const U32 namelessEntries = Animation::ReadHitVolumeTable( settings, dataOut._hitVolumes ); namelessEntries > 0u )
             {
-                Console::warnfn( "Mesh import settings '{}': {} hitVolumes bone entries have no name and are ignored", settingsPath, namelessEntries );
+                Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_HITVOLUMES_BONE_ENTRIES" ), settingsPath, namelessEntries );
             }
         }
         const string cacheFileName = FlatGeometryCacheFileName( dataOut );
@@ -770,7 +770,7 @@ namespace Import
                 // _sourceHash is the Assimp snapshot hash from Load; do not rehash the files (they may have changed)
                 if ( dataOut._sourceHash == 0u || dataOut._sourceFiles.empty() )
                 {
-                    Console::errorfn( "Source files of mesh '{}' cannot be hashed. The geometry cache will not be written", dataOut.modelName() );
+                    Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_SOURCE_FILES_MESH_CANNOT_BE_HASHED" ), dataOut.modelName() );
                     dataOut._sourceHash = 0u;
                 }
                 else if (dataOut.saveToFile(context, Paths::g_geometryCacheLocation, cacheName))
@@ -825,7 +825,7 @@ namespace Import
 
         if ( data.fromFile() )
         {
-            Console::errorfn( "Cached mesh '{}' has animations but no validated animation cache bytes.",
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_CACHED_MESH_HAS_ANIMATIONS_BUT_NO" ),
                               data.modelName() );
             return false;
         }
@@ -838,7 +838,7 @@ namespace Import
 
         if ( !data._publishAnimationCache )
         {
-            Console::errorfn( "Skipping animation cache publish for '{}' because the geometry cache write failed.",
+            Console::errorfn( LOCALE_STR( "ERROR_IMPORTER_SKIPPING_ANIMATION_CACHE_PUBLISH_BECAUSE_GEOMETRY" ),
                               data.modelName() );
             return true;
         }
@@ -888,16 +888,16 @@ namespace Import
         {
             if ( animator.boneByNameHash( _ID( bone.c_str() ) ) != nullptr )
             {
-                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is neither skinned nor animated, so it has no hit volume", importData.modelName(), bone );
+                Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_TAG_BONE_WHICH" ), importData.modelName(), bone );
             }
             else
             {
-                Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is not in the model", importData.modelName(), bone );
+                Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_TAG_BONE_WHICH_2" ), importData.modelName(), bone );
             }
         }
         for ( const string& bone : report._bonesWithoutHitVolume )
         {
-            Console::warnfn( "Mesh import settings for '{}' tag bone '{}', which is no vertex's largest influence, so it has no hit volume", importData.modelName(), bone );
+            Console::warnfn( LOCALE_STR( "WARN_IMPORTER_MESH_IMPORT_SETTINGS_TAG_BONE_WHICH_3" ), importData.modelName(), bone );
         }
 
         size_t sampleCount = 0u, clipBytes = 0u;
@@ -907,7 +907,7 @@ namespace Import
             clipBytes += clip.byteSize();
         }
 
-        Console::printfn( "Skeletal animation '{}': {} joints ({} before pruning), palette {}, {} clips, {} samples, {} clip bytes, {} hit volumes, {} unweighted vertices",
+        Console::printfn( LOCALE_STR( "LOG_IMPORTER_SKELETAL_ANIMATION_JOINTS_BEFORE_PRUNING_PALETTE" ),
                           importData.modelName(), skeleton.jointCount(), animator.skeletonSourceNodeCount(), skeleton.paletteSize(),
                           animator.clips().size(), sampleCount, clipBytes, bounds.hitVolumeCount(), bounds._unweightedVertexCount );
 
