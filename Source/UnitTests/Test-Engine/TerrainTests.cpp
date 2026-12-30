@@ -2056,7 +2056,7 @@ namespace Divide
     TEST_CASE( "Grass chunks pack end to end in the buffers they share", "[vegetation][render_smoke]" )
     {
         constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
-        const vector<U32> bases = PackGrassChunks( placed );
+        const vector<U32> bases = PackGrassChunks( placed, 1u );
 
         // One entry per chunk, then the total the buffers are sized by
         REQUIRE( bases.size() == placed.size() + 1u );
@@ -2073,8 +2073,26 @@ namespace Divide
         CHECK_FALSE( Overlaps( GrassBufferRange( bases[0], placed[0] ), GrassBufferRange( bases[2], placed[2] ) ) );
 
         // A terrain that placed no grass asks for no buffer
-        CHECK( PackGrassChunks( {} ) == vector<U32>{ 0u } );
-        CHECK( PackGrassChunks( std::array<U32, 2u>{ 0u, 0u } ).back() == 0u );
+        CHECK( PackGrassChunks( {}, 4u ) == vector<U32>{ 0u } );
+        CHECK( PackGrassChunks( std::array<U32, 2u>{ 0u, 0u }, 4u ).back() == 0u );
+    }
+
+    TEST_CASE( "Grass chunks start where the device can bind and write", "[vegetation][render_smoke]" )
+    {
+        constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
+        for ( const size_t offsetAlignment : { 0u, 4u, 16u, 32u, 64u, 256u } )
+        {
+            const vector<U32> bases = PackGrassChunks( placed, VegetationChunkAlignment( offsetAlignment ) );
+            for ( size_t i = 0u; i < placed.size(); ++i )
+            {
+                CHECK( bases[i] * sizeof( VegetationData ) % std::max( offsetAlignment, size_t{ 1u } ) == 0u );
+                CHECK( bases[i] + placed[i] <= bases[i + 1u] );
+            }
+            CHECK( bases.back() * sizeof( VegetationData ) % std::max( offsetAlignment, size_t{ 1u } ) == 0u );
+        }
+        // Devices whose alignment an instance already meets lose nothing to it
+        CHECK( VegetationChunkAlignment( 16u ) == 1u );
+        CHECK( VegetationChunkAlignment( 64u ) == 4u );
     }
 
     TEST_CASE( "Tree culling bounds enclose vertices around the instance origin", "[vegetation][render_smoke]" )

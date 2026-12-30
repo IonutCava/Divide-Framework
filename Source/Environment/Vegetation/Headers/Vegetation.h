@@ -93,10 +93,12 @@ struct VegetationData
              to_size( instanceCount ) * sizeof( VegetationData ) };
 }
 
-/// Every chunk's grass shares one pair of buffers, with the chunks packed end to end: each starts where the clumps
-/// placed in the chunks before it end. Returns each chunk's first element, in the order of placedCounts, then the
-/// total.
-[[nodiscard]] vector<U32> PackGrassChunks( std::span<const U32> placedCounts );
+/// Every chunk's grass shares one pair of buffers, with the chunks packed end to end: each starts at the first multiple
+/// of elementAlignment past the clumps placed in the chunks before it. Returns each chunk's first element, in the order
+/// of placedCounts, then the elements the buffers need, a multiple of elementAlignment too.
+[[nodiscard]] vector<U32> PackGrassChunks( std::span<const U32> placedCounts, U32 elementAlignment );
+/// The fewest instances that start a chunk at a multiple of offsetAlignment bytes
+[[nodiscard]] U32 VegetationChunkAlignment( size_t offsetAlignment ) noexcept;
 
 [[nodiscard]] inline BufferRange<> GrassBufferRange( const U32 chunkBase, const U32 instanceCount ) noexcept
 {
