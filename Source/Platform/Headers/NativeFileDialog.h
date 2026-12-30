@@ -49,7 +49,7 @@ namespace Divide
     class NativeFileDialog final : NonCopyable, NonMovable
     {
       public:
-        /// The title and the filter strings must outlive the dialog.
+        /// Copies the title and filter strings into internal state, so callers do not need to keep them alive.
         void open( SDL_Window* parent, const char* title, const ResourcePath& startLocation, std::span<const FileDialogFilter> filters = {} );
 
         [[nodiscard]] bool isOpen() const noexcept;

@@ -57,7 +57,6 @@ Sizef FormattedListboxTextItem::getPixelSize() const {
                  d_formattedRenderedString->getVerticalExtent(d_owner));
 }
 
-//----------------------------------------------------------------------------//
 void FormattedListboxTextItem::draw(GeometryBuffer& buffer,
                                     const Rectf& targetRect,
                                     const float alpha,
@@ -87,7 +86,6 @@ void FormattedListboxTextItem::draw(GeometryBuffer& buffer,
                                     &final_colours, clipper);
 }
 
-//----------------------------------------------------------------------------//
 void FormattedListboxTextItem::setupStringFormatter() const {
     CEGUI_DELETE_AO d_formattedRenderedString;
     d_formattedRenderedString = nullptr;
@@ -141,5 +139,4 @@ void FormattedListboxTextItem::setupStringFormatter() const {
     }
 }
 
-//----------------------------------------------------------------------------//
 } //namespace CEGUI

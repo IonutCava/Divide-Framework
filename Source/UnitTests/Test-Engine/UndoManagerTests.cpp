@@ -61,6 +61,34 @@ namespace Divide
         CHECK(changes.size() == 4u);
     }
 
+    TEST_CASE("A blocked undo entry stays on the stack until it can run", "[editor][undo]")
+    {
+        UndoManager history(4u);
+        I32 value = 2;
+        string reason = "busy";
+        UndoEntry<I32> entry = {};
+        entry._oldVal = 1;
+        entry._newVal = 2;
+        entry._dataSetter = [&value](const I32& newValue) { value = newValue; };
+        entry._undoBlockedReason = [&reason]() { return reason; };
+        history.registerUndoEntry(entry);
+
+        CHECK(history.undoBlockedReason() == "busy");
+        CHECK_FALSE(history.Undo());
+        CHECK(value == 2);
+        CHECK(history.UndoStackSize() == 1u);
+        CHECK(history.RedoStackSize() == 0u);
+
+        reason.clear();
+        CHECK(history.undoBlockedReason().empty());
+        REQUIRE(history.Undo());
+        CHECK(value == 1);
+
+        reason = "busy";
+        REQUIRE(history.Redo());
+        CHECK(value == 2);
+    }
+
     TEST_CASE("Compound property edits restore their original value as one action", "[editor][undo]")
     {
         using Value = std::array<float, 3>;

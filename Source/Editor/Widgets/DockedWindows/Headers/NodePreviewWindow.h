@@ -50,6 +50,8 @@ namespace Divide
         static void ResizeCamera( Camera& camera, F32 aspectRatio );
         static void OrbitCamera( Camera& camera, F32 xRel, F32 yRel ) noexcept;
         static void ZoomCamera( Camera& camera, I32 ticks ) noexcept;
+        /// Ignores the alpha of the image
+        static void DrawImage( ImDrawList& drawList, Handle<Texture> image, ImVec2 min, ImVec2 max );
 
         [[nodiscard]] const Rect<I32>& sceneRect( bool globalCoords ) const noexcept;
         PROPERTY_R( vec2<U16>, previewSize, {} );
