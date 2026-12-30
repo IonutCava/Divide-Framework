@@ -1236,6 +1236,16 @@ namespace Divide
         return shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::COUNT;
     }
 
+    bool Material::updatePending() const noexcept
+    {
+        return properties()._transparencyUpdated ||
+               properties()._cullUpdated ||
+               properties()._extensionsUpdated ||
+               _extensionsDirty.load( std::memory_order_acquire ) ||
+               _renderStatesUpdated ||
+               shadersOutdated();
+    }
+
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
     {
         ModuleDefines& defines = _extraShaderDefines[to_base(type)];

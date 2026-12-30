@@ -164,8 +164,7 @@ struct TerrainCoverageTint
     std::span<const U8> _coverage;
     /// As the terrain's albedo maps store colour
     FColour3 _colour{ 0.f, 0.f, 0.f };
-    /// What the editor calls the mask. Static storage duration.
-    const char* _label = "Coverage tint";
+    const char* _label = nullptr; ///< What the editor calls the mask, from the language file
     /// How much of the colour the ground takes at full coverage, 0 to 1
     F32 _strength = 0.f;
     U16 _size = 0u;
@@ -237,10 +236,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     void toggleBoundingBoxes();
 
     [[nodiscard]] const vector<VertexBuffer::Vertex>& getVerts() const noexcept;
-    [[nodiscard]] bool hasCollisionHeightData() const noexcept { return _collisionHeightDataValid; }
-    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
-    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
-    [[nodiscard]] U64 collisionHeightRevision() const noexcept { return _collisionHeightRevision; }
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
     [[nodiscard]] Vert      getVert(F32 x_clampf, F32 z_clampf, bool smooth) const;
     [[nodiscard]] Vert      getVertFromGlobal(F32 x, F32 z, bool smooth) const;
     /// The terrain's environment fields: its ground height at the centre of every texel of a grid
@@ -319,6 +315,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
    public:
     bool _collisionHeightDataValid = false;
+    /// Advances whenever loadResources finishes. Physics checks it to recook on an in-place height reload, which
+    /// nothing triggers yet: loadResources only runs from load(), before any terrain body exists.
     U64 _collisionHeightRevision = 0u;
     /// Content hash of the heightfield bytes loaded into `_physicsVerts` (placement caches bind to this snapshot)
     U64 _heightfieldContentHash = 0u;
@@ -348,7 +346,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     Handle<Texture> _groundColourMap = INVALID_HANDLE<Texture>;
     /// rgb: the coverage tint's colour. a: its strength, 0 while no tint is set.
-    float4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
+    FColour4 _coverageTint{ 0.f, 0.f, 0.f, 0.f };
     std::atomic<F32> _coverageTintStart{ F32_MAX };
     std::atomic<F32> _coverageTintEnd{ F32_MAX };
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().

@@ -6,6 +6,7 @@
 #include "Scripting/Headers/SceneScriptBindings.h"
 #include "Scenes/Headers/SceneState.h"
 #include "Platform/File/Headers/FileUpdateMonitor.h"
+#include "Utility/Headers/Localization.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -739,6 +740,9 @@ TEST_CASE( "Scene script bindings ignore invalid handles without allocating", "[
             setLightIntensity(handle, 3)
             setLightRange(handle, 25)
             setRectangleRadiance(handle, -1)
+            setHeatHazeStrength(handle, 0.1)
+            setHeatHazeEnabled(handle, false)
+            assert(getHeatHazeStrength(handle) == 0)
             assert(getRectangleRadiance(handle) == 0)
             assert(emitParticleBurst(handle, 3) == false)
             assert(emitParticleBurst(handle, 1.5) == false)
@@ -1359,6 +1363,38 @@ TEST_CASE( "Script hot reload picks up writes made before its directory was watc
 
     CHECK_EQUAL( changedReloads, 1 );
     CHECK_EQUAL( unchangedReloads, 0 );
+}
+
+TEST_CASE( "Scene scripts can read engine and project-override locale strings", "[scripting][localization]" )
+{
+    const ScriptTestScope scope{};
+    const ResourcePath overrideDir{ MakeFixtureDirectory( "locale-override" ) };
+    SCOPE_EXIT
+    {
+        Locale::ClearProjectOverridePath();
+        DIVIDE_UNUSED( removeDirectory( overrideDir ) );
+    };
+
+    const std::string_view projectIni =
+        "[GameScript]\n"
+        "SCRIPT_TEST_KEY = Hello from project\n"
+        "ERROR_UNKNOWN = Overridden by project\n";
+    REQUIRE( writeFile( overrideDir, "enGB.ini", projectIni.data(), projectIni.size(), FileType::TEXT ) == FileError::NONE );
+    REQUIRE( Locale::SetProjectOverridePath( overrideDir ) == ErrorCode::NO_ERR );
+
+    SceneScriptBindings bindings( nullptr );
+    Script input( R"(
+        assert(getLocaleString("SCRIPT_TEST_KEY") == "Hello from project")
+        assert(getLocaleString("ERROR_UNKNOWN") == "Overridden by project")
+        assert(getLocaleString("NON_EXISTENT_SCRIPT_LOCALE_KEY") == nil)
+        assert(getLocaleString("") == nil)
+        assert(getLocaleString(string.rep("A", 4096)) == nil)
+        return 1
+    )" );
+    REQUIRE( bindings.registerWith( input ) );
+    D64 result = 0.0;
+    CHECK_TRUE( input.eval( result ) );
+    CHECK_COMPARE( result, 1.0 );
 }
 
 TEST_CASE( "An empty script VM stays within its memory budget", "[scripting]" )
