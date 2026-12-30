@@ -32,16 +32,11 @@ struct WindGustSettings
     static constexpr F32 MAX_SPEED    = 50.f;
     static constexpr F32 MIN_SOFTNESS = 0.02f;
 
-    /// Length of a gust along the wind, in metres
-    F32 _size = 8.f;
-    /// Width of a gust across the wind, as a multiple of its length
-    F32 _stretch = 2.5f;
-    /// Metres per second the gusts travel at a wind speed of one
-    F32 _speed = 3.f;
-    /// Share of the scene inside a gust at any moment, 0 to 1
-    F32 _coverage = 0.5f;
-    /// How gradually a gust builds up and dies away at its edges, from abrupt to 1
-    F32 _softness = 0.5f;
+    F32 _size = 8.f; ///< Length of a gust along the wind, in metres
+    F32 _stretch = 2.5f; ///< Width of a gust across the wind, as a multiple of its length
+    F32 _speed = 3.f; ///< Metres per second the gusts travel at a wind speed of one
+    F32 _coverage = 0.5f; ///< Share of the scene inside a gust at any moment, 0 to 1
+    F32 _softness = 0.5f; ///< How gradually a gust builds up and dies away at its edges, from abrupt to 1
 
     bool operator==( const WindGustSettings& ) const = default;
 };
@@ -49,10 +44,8 @@ struct WindGustSettings
 /// The gusts as dvd_windGust and dvd_windGustRange carry them (sceneData.cmn)
 struct WindGustShaderData
 {
-    /// x: 1 / gust length, y: 1 / gust width, z: gust lengths travelled per second at unit wind speed
-    float4 _gust = VECTOR4_ZERO;
-    /// x, y: noise values at which a gust starts and reaches full strength
-    float4 _range = VECTOR4_ZERO;
+    float4 _gust = VECTOR4_ZERO; ///< x: 1 / gust length, y: 1 / gust width, z: gust lengths travelled per second at unit wind speed
+    float4 _range = VECTOR4_ZERO; ///< x, y: noise values at which a gust starts and reaches full strength
 };
 
 /// The scene's wind speed is a rate and cannot run backwards: negative values become zero and non-finite ones the
