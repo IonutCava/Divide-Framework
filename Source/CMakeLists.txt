@@ -178,7 +178,9 @@ target_link_libraries(${APP_LIB_DIVIDE} PUBLIC NRI
                                         PRIVATE ${EXTERNAL_LIBS})
 
 if( WINDOWS_OS_BUILD )
-    target_link_libraries(${APP_LIB_DIVIDE} PUBLIC Shcore.lib Winmm.lib Dbghelp.lib)
+    target_link_libraries(${APP_LIB_DIVIDE} PUBLIC Shcore.lib Shlwapi.lib Winmm.lib Dbghelp.lib)
+elseif( MAC_OS_BUILD )
+    target_link_libraries(${APP_LIB_DIVIDE} PUBLIC "-framework CoreFoundation" "-framework CoreServices")
 endif()
 
 target_compile_options(${APP_LIB_DIVIDE} PUBLIC ${DIVIDE_COMPILE_OPTIONS}
@@ -302,8 +304,18 @@ endif() #BUILD_TESTING_INTERNAL
 
 add_executable (${APP_EXE_PROJECT_MANAGER} "ProjectManager/ProjectManager.cpp"
                                            "ProjectManager/ProjectManager.h"
+                                           "ProjectManager/WorkspaceEditors.cpp"
+                                           "ProjectManager/WorkspaceEditors.h"
                                            "Platform/PlatformDataTypes.cpp"
 )
+
+if(WIN32)
+    target_sources(${APP_EXE_PROJECT_MANAGER} PRIVATE "ProjectManager/ProjectManager.rc")
+    set_source_files_properties("ProjectManager/ProjectManager.rc" PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ProjectManager/Divide.ico")
+    # clang-cl resource builds fail under the ccache launcher CEGUI sets globally.
+    set_target_properties(${APP_EXE_PROJECT_MANAGER} PROPERTIES RULE_LAUNCH_COMPILE "")
+endif()
 
 target_link_libraries(${APP_EXE_PROJECT_MANAGER} PRIVATE ${COMMON_LIBS}
                                                          imgui::imgui
