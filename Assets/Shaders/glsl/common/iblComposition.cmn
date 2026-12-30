@@ -15,12 +15,23 @@ float getSpecularOcclusion(in float NdotV, in float occlusion, in float roughnes
     return Saturate(pow(NdotV + occlusion, exp2(-16.f * alpha - 1.f)) - 1.f + occlusion);
 }
 
+// Screen-space hits and planar reflections cannot widen into a GGX lobe, so they fade out as the surface gets rough.
+float getTracedReflectionFade(in float roughness)
+{
+    return 1.f - smoothstep(0.3f, 0.6f, roughness);
+}
+
 // How much of the reflected radiance a screen-space hit replaces.
-// Screen mips cannot widen into a GGX lobe, so the hit fades out as the surface gets rough.
 // The SSR pass skips its ray march wherever this is zero for a full-confidence hit.
 float getSSRWeight(in float hitConfidence, in float roughness)
 {
-    return Saturate(hitConfidence) * (1.f - smoothstep(0.3f, 0.6f, roughness));
+    return Saturate(hitConfidence) * getTracedReflectionFade(roughness);
+}
+
+// How much of the reflected radiance a planar reflection replaces. faceAlignment = dot(face normal, mirror normal).
+float getPlanarReflectionWeight(in float faceAlignment, in float roughness)
+{
+    return smoothstep(0.9f, 0.99f, faceAlignment) * getTracedReflectionFade(roughness);
 }
 
 // The change in view distance across one depth texel along one axis. Neighbours both nearer or both further mark a thin

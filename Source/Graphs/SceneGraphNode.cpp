@@ -130,6 +130,10 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
     if (comp->type() == ComponentType::RENDERING)
     {
         Hacks._renderingComponent = nullptr;
+        if (_sceneGraph != nullptr)
+        {
+            _sceneGraph->setNodeDrawsViews(this, NodeViews::NONE);
+        }
     }
     if (comp->type() == ComponentType::BOUNDS)
     {
