@@ -772,7 +772,7 @@ namespace Divide
             hash = (hash ^ salt) * prime_64_const;
         }
         for ( const F32 value : { Config::Vegetation::TREE_SLOPE_LIMIT_DEGREES,
-                                  Config::Vegetation::TREE_MIN_TRUNK_SPACING,
+                                  rules._treeLayout._leastDistance,
                                   Config::Vegetation::TREE_JITTER_SHARE,
                                   Config::Vegetation::TREE_SIZE_VARIATION,
                                   // The largest size of a mesh without a rule, which the loop over the rules below never sees
@@ -814,6 +814,7 @@ namespace Divide
         {
             HashValue( hash, rules._undergrowthLayout._cellSize );
             HashValue( hash, rules._undergrowthLayout._spacing );
+            HashValue( hash, rules._undergrowthLayout._leastDistance );
             HashValue( hash, Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE );
             hash = (hash ^ Config::Vegetation::UNDERGROWTH_RULE_SALT) * prime_64_const;
             hash = (hash ^ Config::Vegetation::UNDERGROWTH_LATTICE_SALT) * prime_64_const;

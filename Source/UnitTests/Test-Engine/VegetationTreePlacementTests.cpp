@@ -486,7 +486,7 @@ namespace Divide
             const auto growAt = [&]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
             {
                 const std::optional<TreeGrowth> growth = GrowUndergrowth( rules, suitability, densities, candidate, GroundUV( candidate._position ) );
-                return growth && !UndergrowthMeetsTrunk( trunks, candidate._position, growth->_crownRadius ) ? growth : std::nullopt;
+                return growth && !UndergrowthMeetsTrunk( trunks, Forest{}._layout._cellSize, candidate._position, UndergrowthTrunkDistance( layout, growth->_crownRadius ) ) ? growth : std::nullopt;
             };
             return PlaceTrees( layout,   //layout
                                SEED,     //terrainSeed
@@ -576,6 +576,17 @@ namespace Divide
             CHECK( largest > 1.1f );
         }
 
+        SECTION( "Plants of a tight layout stand closer than trunks may, and lean on the trunks beside them" )
+        {
+            const TreeLayoutSettings thicket{ ._cellSize = 1.f, ._spacing = 0.3f, ._leastDistance = Config::Vegetation::UNDERGROWTH_MIN_SPACING };
+            CHECK( TreeSpacing( thicket, 1.f, 1.f ) == Catch::Approx( 0.6f ) );
+            CHECK( TreeSpacing( thicket, 0.f, 0.f ) == Config::Vegetation::UNDERGROWTH_MIN_SPACING );
+            CHECK( TreeSpacing( TreeLayoutSettings{ ._spacing = 0.3f }, 1.f, 1.f ) == Config::Vegetation::TREE_MIN_TRUNK_SPACING );
+            CHECK( UndergrowthTrunkDistance( thicket, 2.f ) == Catch::Approx( 0.6f + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE ) );
+            CHECK( UndergrowthTrunkDistance( layout, 2.f ) == Catch::Approx( 2.f + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE ) );
+            CHECK( UndergrowthTrunkDistance( TreeLayoutSettings{ ._spacing = 2.f }, 2.f ) == Catch::Approx( 4.f + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE ) );
+        }
+
         SECTION( "It keeps clear of the trunks" )
         {
             const Forest forest{};
@@ -645,7 +656,7 @@ namespace Divide
         size_t touching = 0u;
         for ( const PlacedTree& stone : between )
         {
-            touching += UndergrowthMeetsTrunk( trees, stone._candidate._position, stone._growth._crownRadius ) ? 1u : 0u;
+            touching += UndergrowthMeetsTrunk( trees, forest._layout._cellSize, stone._candidate._position, UndergrowthTrunkDistance( undergrowthLayout, stone._growth._crownRadius ) ) ? 1u : 0u;
         }
         CHECK( touching == 0u );
 
@@ -749,7 +760,7 @@ namespace Divide
     <treeRule mesh="3" layer="rocks"/>
     <grass><density field="canopy" zeroAbove="0.5"/></grass>
 </placement></vegetation>)" );
-            CHECK( rules._undergrowthLayout == TreeLayoutSettings{ ._cellSize = 5.f, ._spacing = 0.8f } );
+            CHECK( rules._undergrowthLayout == TreeLayoutSettings{ ._cellSize = 5.f, ._spacing = 0.8f, ._leastDistance = Config::Vegetation::UNDERGROWTH_MIN_SPACING } );
             CHECK( rules._treeLayout == TreeLayoutSettings{} );
             CHECK( rules.growsUndergrowth() );
             REQUIRE( rules._trees.size() == 3u );
