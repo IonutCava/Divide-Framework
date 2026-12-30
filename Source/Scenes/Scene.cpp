@@ -88,6 +88,7 @@ namespace Divide
         // The stream stores an index, three position components and four quaternion components without padding.
         constexpr size_t PLAYER_BYTES = sizeof( U8 ) + 7u * sizeof( F32 );
         constexpr const char* const g_defaultPlayerName = "Player_{}";
+        constexpr U32 WATER_SETTLE_TICKS = TICKS_PER_SECOND / 4u;
 
         template <typename Func> void ForEachSimulationNode( SceneGraphNode& node, const Func& func )
         {
@@ -506,6 +507,7 @@ namespace Divide
         _sceneGraph->updateStaticGeometryBounds();
         // Water slots otherwise follow node notifications in the next scene update, after the underwater checks below
         rebuildWaterBodySlots();
+        flushVegetation();
 
         for ( const SimulationBaseline::PlayerCameraDefault& cameraDefault : _simulationBaseline.playerCameras() )
         {
@@ -2438,6 +2440,28 @@ namespace Divide
         _state->waterBodies()[slot] = waterData;
     }
 
+    bool Scene::waterBodiesSettled()
+    {
+        if ( _state->waterBodies() != _lastWaterBodies )
+        {
+            _lastWaterBodies  = _state->waterBodies();
+            _waterSettleTicks = WATER_SETTLE_TICKS;
+            return false;
+        }
+        return _waterSettleTicks > 0u && --_waterSettleTicks == 0u;
+    }
+
+    void Scene::flushVegetation()
+    {
+        for ( SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_VEGETATION ) )
+        {
+            node->getNode().flushSceneData( node, *_state );
+        }
+        _vegetationFinalizeDirty = false;
+        _lastWaterBodies         = _state->waterBodies();
+        _waterSettleTicks        = 0u;
+    }
+
     void Scene::flushDirtySceneData()
     {
         _dirtyNodeEventsPending.clear();
@@ -2450,7 +2474,6 @@ namespace Divide
             _dirtyNodeEvents.clear();
         }
 
-        bool finalizeAllVegetation = _vegetationFinalizeDirty;
         fixed_vector<I64, 256u, true> dirtyFinalizeNodes;
 
         if ( _waterBodiesDirty )
@@ -2481,13 +2504,9 @@ namespace Divide
             }
         }
 
-        if ( finalizeAllVegetation )
+        if ( _vegetationFinalizeDirty || waterBodiesSettled() )
         {
-            for ( SceneGraphNode* node : _sceneGraph->getNodesByType( SceneNodeType::TYPE_VEGETATION ) )
-            {
-                node->getNode().flushSceneData( node, *_state );
-            }
-            _vegetationFinalizeDirty = false;
+            flushVegetation();
         }
         else
         {
