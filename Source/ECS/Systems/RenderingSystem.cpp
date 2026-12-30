@@ -79,10 +79,7 @@ namespace Divide
             if ( comp->rebuildDrawCommands() || nodeChanged )
             {
                 comp->rebuildDrawCommands( false );
-                {
-                    LockGuard<SharedMutex> w_lock( comp->_drawCommands._dataLock );
-                    comp->_drawCommands._data.clear();
-                }
+                comp->_drawCommands.reset();
                 comp->_materialUpdateMask |= to_base( MaterialUpdateResult::NEW_SHADER |
                                                       MaterialUpdateResult::NEW_CULL );
             }
@@ -114,7 +111,8 @@ namespace Divide
             DIVIDE_ASSERT( comp->_materialInstance != INVALID_HANDLE<Material> );
 
             if ( comp->_materialUpdateMask & to_base(MaterialUpdateResult::NEW_SHADER |
-                                                     MaterialUpdateResult::NEW_CULL ) )
+                                                     MaterialUpdateResult::NEW_CULL |
+                                                     MaterialUpdateResult::NEW_RENDER_STATE ) )
             {
                 comp->clearDrawPackages();
                 Get(comp->_materialInstance)->clearRenderStates();

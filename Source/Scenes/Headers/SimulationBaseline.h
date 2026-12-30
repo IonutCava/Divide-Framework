@@ -72,6 +72,16 @@ enum class SceneDefaultsField : U8
 
 [[nodiscard]] SimulationResetPolicy ResetPolicyFor( ComponentType type ) noexcept;
 
+/// Local values of a node without what the simulation did to it.
+/// The two differ if a game save restored an edit that the scene file does not have
+struct AuthoredTransform
+{
+    TransformValues _default; ///< What a reset restores
+    TransformValues _edit;    ///< What the saved scene state keeps, or the default without an edit
+
+    bool operator==( const AuthoredTransform& other ) const = default;
+};
+
 class SimulationBaseline
 {
   public:
@@ -120,6 +130,7 @@ class SimulationBaseline
     using PlayerCameraList = fixed_vector<PlayerCameraDefault, Config::MAX_LOCAL_PLAYER_COUNT, false>;
     [[nodiscard]] PlayerCameraList& playerCameras() noexcept;
     [[nodiscard]] const PlayerCameraList& playerCameras() const noexcept;
+    void rebasePlayerCamera( U8 playerIndex, const float3& eye, const quatf& orientation ) noexcept;
 
     [[nodiscard]] Stats& stats() noexcept;
     [[nodiscard]] const Stats& stats() const noexcept;

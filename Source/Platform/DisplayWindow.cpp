@@ -23,64 +23,6 @@ vec2<U16> DisplayModePixelSize(const SDL_DisplayMode& mode) noexcept
     };
 }
 
-namespace
-{
-    SDL_HitTestResult CustomChromeHitTest( SDL_Window* window, const SDL_Point* point, void* data )
-    {
-        const WindowChromeState& chrome = *static_cast<const WindowChromeState*>( data );
-        if ( !chrome._enabled.load( std::memory_order_relaxed ) )
-        {
-            return SDL_HITTEST_NORMAL;
-        }
-
-        const SDL_WindowFlags flags = SDL_GetWindowFlags( window );
-        if ( (flags & SDL_WINDOW_FULLSCREEN) != 0u || (flags & SDL_WINDOW_BORDERLESS) == 0u )
-        {
-            return SDL_HITTEST_NORMAL;
-        }
-
-        if ( (flags & SDL_WINDOW_RESIZABLE) != 0u && (flags & SDL_WINDOW_MAXIMIZED) == 0u )
-        {
-            int width = 0, height = 0;
-            if ( SDL_GetWindowSize( window, &width, &height ) )
-            {
-                constexpr I32 border = Config::Window::CUSTOM_CHROME_RESIZE_BORDER;
-                const bool left = point->x < border;
-                const bool right = point->x >= width - border;
-                const bool top = point->y < border;
-                const bool bottom = point->y >= height - border;
-                if ( top )
-                {
-                    return left ? SDL_HITTEST_RESIZE_TOPLEFT : right ? SDL_HITTEST_RESIZE_TOPRIGHT : SDL_HITTEST_RESIZE_TOP;
-                }
-                if ( bottom )
-                {
-                    return left ? SDL_HITTEST_RESIZE_BOTTOMLEFT : right ? SDL_HITTEST_RESIZE_BOTTOMRIGHT : SDL_HITTEST_RESIZE_BOTTOM;
-                }
-                if ( left )
-                {
-                    return SDL_HITTEST_RESIZE_LEFT;
-                }
-                if ( right )
-                {
-                    return SDL_HITTEST_RESIZE_RIGHT;
-                }
-            }
-        }
-
-        const I32 x = point->x - chrome._dragAreaX.load( std::memory_order_relaxed );
-        const I32 y = point->y - chrome._dragAreaY.load( std::memory_order_relaxed );
-        if ( x >= 0 && y >= 0 &&
-             x < chrome._dragAreaWidth.load( std::memory_order_relaxed ) &&
-             y < chrome._dragAreaHeight.load( std::memory_order_relaxed ) )
-        {
-            return SDL_HITTEST_DRAGGABLE;
-        }
-
-        return SDL_HITTEST_NORMAL;
-    }
-} // namespace
-
 DisplayWindow::DisplayWindow(WindowManager& parent, PlatformContext& context)
     : PlatformContextComponent(context)
     , SDLEventListener("DisplayWindow")
@@ -195,7 +137,17 @@ ErrorCode DisplayWindow::init(const WindowDescriptor& descriptor)
     _hitTestInstalled = SDL_SetWindowHitTest( _sdlWindow, CustomChromeHitTest, &_chrome );
     if ( !_hitTestInstalled )
     {
-        Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        // SDL's drivers without a desktop have no hit tests, and no user who could need them
+        const char* videoDriver = SDL_GetCurrentVideoDriver();
+        const std::string_view driverName = videoDriver != nullptr ? videoDriver : "";
+        if ( driverName == "offscreen" || driverName == "dummy" )
+        {
+            Console::warnfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        }
+        else
+        {
+            Console::errorfn( LOCALE_STR( "SDL_ERROR" ), SDL_GetError() );
+        }
     }
 
     if (winType == WindowType::FULLSCREEN)

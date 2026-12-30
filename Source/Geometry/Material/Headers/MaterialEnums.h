@@ -216,7 +216,8 @@ namespace Divide {
         NEW_TRANSPARENCY = toBit(4),
         NEW_REFLECTION = toBit(5),
         NEW_REFRACTION = toBit(6),
-        COUNT = 6
+        NEW_RENDER_STATE = toBit(7),
+        COUNT = 7
     };
     DIVIDE_ENUM_FLAGS(MaterialUpdateResult);
 

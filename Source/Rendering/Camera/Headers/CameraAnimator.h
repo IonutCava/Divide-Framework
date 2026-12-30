@@ -105,7 +105,7 @@ namespace Divide
         /// The pose the camera had before the playbacks driving it started. Saves use it so they don't store a mid-flight pose.
         [[nodiscard]] static bool GetPrePlaybackPose( const Camera& camera, CameraPose& poseOut ) noexcept;
         /// Focal depth (x, metres) and aperture (y, f-number) for a camera driven by a track with a depth-of-field channel
-        [[nodiscard]] static bool GetDepthOfField( const Camera& camera, float2& focalDepthAndApertureOut ) noexcept;
+        [[nodiscard]] static bool GetDepthOfField( const Camera& camera, float2& focalDepthAndApertureOut, std::optional<DepthOfFieldBlur>& blurOut ) noexcept;
         [[nodiscard]] static CameraAnimatorStats Stats() noexcept;
 
       private:
