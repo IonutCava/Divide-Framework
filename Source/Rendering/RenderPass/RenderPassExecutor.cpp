@@ -810,6 +810,12 @@ namespace Divide
             transformOut._boundingSphere.xyz      = _viewCamera->_eye;
         }
 
+        const U32 snapCount = node->get<TransformComponent>()->world()._snapCount;
+        if ( !Attorney::RenderingCompRenderPassExecutor::continuesDrawnPose( rComp, snapCount ) )
+        {
+            transformOut._prevTransform = transformOut._transform;
+        }
+
         transformOut._data = VECTOR4_ZERO;
 
         if ( node->HasComponents( ComponentType::ANIMATION ) )

@@ -62,6 +62,7 @@ namespace
         "setPosition",
         "setRotation",
         "setScale",
+        "snapTransform",
         "getEmissive",
         "setEmissive",
         "setLightColour",
@@ -108,6 +109,7 @@ bool SceneScriptBindings::registerWith( Script& script )
     ret = script.registerFunction( "setPosition", [this]( const I32 handle, const vec3<F32> position ) { setPosition( handle, position ); } ) && ret;
     ret = script.registerFunction( "setRotation", [this]( const I32 handle, const F32 yaw, const F32 pitch, const F32 roll ) { setRotation( handle, yaw, pitch, roll ); } ) && ret;
     ret = script.registerFunction( "setScale", [this]( const I32 handle, const vec3<F32> scale ) { setScale( handle, scale ); } ) && ret;
+    ret = script.registerFunction( "snapTransform", [this]( const I32 handle ) { snapTransform( handle ); } ) && ret;
     ret = script.registerFunction( "getEmissive", [this]( const I32 handle ) { return getEmissive( handle ); } ) && ret;
     ret = script.registerFunction( "setEmissive", [this]( const I32 handle, const vec3<F32> colour ) { setEmissive( handle, colour ); } ) && ret;
     ret = script.registerFunction( "setLightColour", [this]( const I32 handle, const vec3<F32> colour ) { setLightColour( handle, colour ); } ) && ret;
@@ -395,6 +397,10 @@ bool SceneScriptBindings::evaluateBody( Script& script )
         {
             setScale( values._handle, *values._scale );
         }
+        if ( values._snapsTransform )
+        {
+            snapTransform( values._handle );
+        }
         if ( values._emissive )
         {
             setEmissive( values._handle, *values._emissive );
@@ -529,6 +535,20 @@ void SceneScriptBindings::setScale( const I32 handle, const vec3<F32> scale )
             return;
         }
         node->_transform->setScale( scale );
+    }
+}
+
+void SceneScriptBindings::snapTransform( const I32 handle )
+{
+    const NodeEntry* node = entry( handle );
+    if ( node != nullptr && node->_transform != nullptr )
+    {
+        if ( _initialWrites != nullptr )
+        {
+            initialValues( handle )._snapsTransform = true;
+            return;
+        }
+        node->_transform->snap();
     }
 }
 

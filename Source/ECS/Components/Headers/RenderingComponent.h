@@ -418,6 +418,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     float2 _renderRange;
 
     U32 _indirectionBufferEntry{ NodeIndirectionData::INVALID_IDX };
+    U32 _drawnSnapCount{ 0u }; //< TransformComponent::Values::_snapCount of the pose that was drawn last
     std::atomic<U32> _renderMask{ 0u };
     std::atomic<U32> _lodCountedView{ 0u };
     float3 _reflectionProbePosition{ VECTOR3_ZERO };
@@ -560,6 +561,12 @@ class RenderingCompRenderPassExecutor
     [[nodiscard]] static bool claimNodePreparation( RenderingComponent* const renderable, const U8 dataType, const U64 epoch ) noexcept
     {
         return renderable->_preparationState.claim( dataType, epoch );
+    }
+
+    /// False if the node jumped since it was last drawn, or was never drawn. Only for the worker that claimed the node
+    [[nodiscard]] static bool continuesDrawnPose( RenderingComponent* const renderable, const U32 snapCount ) noexcept
+    {
+        return std::exchange( renderable->_drawnSnapCount, snapCount ) == snapCount;
     }
 
     static void setIndirectionBufferEntry(RenderingComponent* renderable, const U32 indirectionBufferEntry) noexcept

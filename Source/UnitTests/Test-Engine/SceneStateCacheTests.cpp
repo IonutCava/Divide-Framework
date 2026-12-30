@@ -12,6 +12,7 @@
 #include "ECS/Components/Headers/HeatHazeComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/SpotLightComponent.h"
+#include "ECS/Systems/Headers/ECSManager.h"
 #include "Dynamics/Entities/Units/Headers/Player.h"
 #include "Editor/Headers/Editor.h"
 #include "Environment/Sky/Headers/Sky.h"
@@ -608,6 +609,133 @@ namespace Divide
 
             CHECK( manager.resetSelection( 0u, true ) );
             CHECK( selection.empty() );
+        } );
+    }
+
+    TEST_CASE( "A snapped node and its children take the new pose while others blend", "[transform][scene_graph]" )
+    {
+        WithProject( []( PlatformContext& context, Project& project )
+        {
+            TaskPool& updatePool = context.taskPool( TaskPoolType::HIGH_PRIORITY );
+            REQUIRE( updatePool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                updatePool.shutdown();
+            };
+
+            Scene scene{ context, project, SceneEntry{ ._name = "TransformSnapTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            Attorney::ProjectManagerTestAccess::SetActiveScene( project.parent(), scene );
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name ) -> SceneGraphNode&
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._usageContext  = NodeUsageContext::NODE_DYNAMIC;
+                return *parent.addChildNode( descriptor );
+            };
+            SceneGraphNode&     parentNode = addNode( *graph.getRoot(), "SnapParent" );
+            TransformComponent& parent     = *parentNode.get<TransformComponent>();
+            TransformComponent& child      = *addNode( parentNode, "SnapChild" ).get<TransformComponent>();
+            TransformComponent& other      = *addNode( *graph.getRoot(), "SnapOther" ).get<TransformComponent>();
+            child.setPosition( 2.f, 0.f, 0.f );
+
+            const auto update = [&graph, &scene]()
+            {
+                graph.GetECSEngine().OnFrameStart();
+                graph.sceneUpdate( Time::MillisecondsToMicroseconds( 16u ), *scene.state() );
+            };
+            const auto drawnX = []( const TransformComponent& transform, const F32 factor )
+            {
+                return transform.getInterpolatedWorldValues( factor )._translation.x;
+            };
+            update();
+            update();
+            const U32 parentSnaps = parent.world()._snapCount;
+            const U32 childSnaps  = child.world()._snapCount;
+            const U32 otherSnaps  = other.world()._snapCount;
+
+            SECTION( "The snap covers the node and its children until the next update" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                parent.snap();
+                other.setPosition( 10.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.f ) == Catch::Approx( 10.f ) );
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                CHECK( drawnX( other, 0.5f ) == Catch::Approx( 5.f ) );
+                CHECK( parent.world()._snapCount != parentSnaps );
+                CHECK( child.world()._snapCount != childSnaps );
+                CHECK( other.world()._snapCount == otherSnaps );
+
+                parent.setPosition( 20.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 15.f ) );
+                CHECK( drawnX( child, 0.5f ) == Catch::Approx( 17.f ) );
+            }
+
+            SECTION( "A snapped child leaves its parent blending" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                child.setPosition( 5.f, 0.f, 0.f );
+                child.snap();
+                update();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 5.f ) );
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 15.f ) );
+            }
+
+            SECTION( "A snap after the update takes effect in the next one" )
+            {
+                parent.setPosition( 10.f, 0.f, 0.f );
+                update();
+                parent.snap();
+                CHECK( drawnX( parent, 0.5f ) == Catch::Approx( 5.f ) );
+                parent.setPosition( 20.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( parent, 0.f ) == Catch::Approx( 20.f ) );
+            }
+
+            SECTION( "A reset or a snap of the whole scene counts as a jump" )
+            {
+                other.reset();
+                other.setPosition( 10.f, 0.f, 0.f );
+                update();
+                CHECK( drawnX( other, 0.f ) == Catch::Approx( 10.f ) );
+                CHECK( other.world()._snapCount != otherSnaps );
+
+                parent.setPosition( 10.f, 0.f, 0.f );
+                graph.GetECSManager().resolveTransformsNow();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                CHECK( child.world()._snapCount != childSnaps );
+            }
+
+            SECTION( "Scripts snap nodes" )
+            {
+                SceneScriptBindings bindings( &graph );
+                Script script( R"(
+                    local parent = findNode("SnapParent")
+                    setPosition(parent, vector.create(10, 0, 0))
+                    snapTransform(parent)
+                    function move()
+                        setPosition(parent, vector.create(20, 0, 0))
+                        snapTransform(parent)
+                    end
+                )" );
+                REQUIRE( bindings.registerWith( script ) );
+                REQUIRE( bindings.evaluateBody( script ) );
+                update();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 12.f ) );
+                REQUIRE( script.call( script.findFunction( "move" ) ) );
+                update();
+                CHECK( drawnX( child, 0.f ) == Catch::Approx( 22.f ) );
+            }
         } );
     }
 
