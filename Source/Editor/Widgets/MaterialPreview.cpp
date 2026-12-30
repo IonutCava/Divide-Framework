@@ -5,6 +5,7 @@
 #include "Core/Headers/PlatformContext.h"
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/Editor.h"
@@ -22,6 +23,10 @@
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/Lighting/Headers/LightPool.h"
+#include "Scenes/Headers/Scene.h"
+#include "Scenes/Headers/SceneEnvironmentProbePool.h"
+#include "Scenes/Headers/SceneShaderData.h"
 #include "Utility/Headers/Localization.h"
 
 #include <IconsForkAwesome.h>
@@ -47,6 +52,13 @@ namespace Divide
             _ID( "EDITOR_MAT_PREVIEW_BG_CHECKER" )
         };
         static_assert( std::size( BACKGROUND_KEYS ) == to_base( MaterialPreview::Background::COUNT ) );
+
+        constexpr U64 LIGHTING_KEYS[] =
+        {
+            _ID( "EDITOR_MAT_PREVIEW_LIGHT_STUDIO" ),
+            _ID( "EDITOR_MAT_PREVIEW_LIGHT_SCENE" )
+        };
+        static_assert( std::size( LIGHTING_KEYS ) == to_base( MaterialPreview::Lighting::COUNT ) );
 
         constexpr U32 NODE_COMPONENTS = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS ) | to_base( ComponentType::RENDERING );
 
@@ -117,6 +129,17 @@ namespace Divide
         {
             // Quaternions count as equal up to 0.1 degrees apart, which shows when an object turns slowly
             return a._orientation._elements == b._orientation._elements && a._translation == b._translation && a._scale == b._scale;
+        }
+
+        [[nodiscard]] float4 SunLight( const Scene& scene )
+        {
+            const Light* sun = scene.dayNightData()._sunLight;
+            if ( sun == nullptr || !scene.lightPool()->isLit( *sun ) )
+            {
+                return { 0.f, 0.f, 0.f, 1.f };
+            }
+            // The pool still has the light of the last frame
+            return { sun->getDiffuseColour() * scene.lightingFrame().resolve( sun->getGUID(), sun->intensity() )._intensity, 1.f };
         }
 
         template<typename T>
@@ -235,6 +258,22 @@ namespace Divide
             redraw();
         }
         ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_BACKGROUND" ) );
+
+        Util::SameLineIfRoom( comboWidth );
+        const char* lightingNames[] =
+        {
+            Locale::Get( LIGHTING_KEYS[0], false ),
+            Locale::Get( LIGHTING_KEYS[1], false )
+        };
+        static_assert( std::size( lightingNames ) == to_base( Lighting::COUNT ) );
+        I32 lighting = to_I32( _lighting );
+        ImGui::SetNextItemWidth( comboWidth );
+        if ( Util::Combo( "##lighting", &lighting, lightingNames, to_I32( std::size( lightingNames ) ) ) )
+        {
+            _lighting = static_cast<Lighting>( lighting );
+            redraw();
+        }
+        ImGui::SetItemTooltip( "%s", LOCALE_TEXT( "EDITOR_MAT_PREVIEW_TIP_LIGHTING" ) );
 
         const char* compareText = LOCALE_TEXT( "EDITOR_MAT_PREVIEW_COMPARE" );
         Util::SameLineIfRoom( ImGui::CalcTextSize( compareText ).x + ImGui::GetStyle().FramePadding.x * 2.f );
@@ -427,6 +466,20 @@ namespace Divide
         }
     }
 
+    void MaterialPreview::followSceneLight()
+    {
+        const float4 light = SunLight( _sceneGraph->parentScene() );
+        const float3& direction = _editor.context().gfx().sceneData()->sunDirection(); // The shaders get it a tick after the scene
+        const U32 skyRevision = SceneEnvironmentProbePool::SkyLightRevision();
+        if ( light != _sceneLight || direction != _sunDirection || skyRevision != _skyLightRevision )
+        {
+            _sceneLight = light;
+            _sunDirection = direction;
+            _skyLightRevision = skyRevision;
+            redraw();
+        }
+    }
+
     void MaterialPreview::destroyNode()
     {
         if ( _node != nullptr )
@@ -510,6 +563,10 @@ namespace Divide
         }
 
         updateNode();
+        if ( _lighting == Lighting::SCENE )
+        {
+            followSceneLight();
+        }
     }
 
     bool MaterialPreview::needsRender() const noexcept
@@ -539,6 +596,7 @@ namespace Divide
             ._background = colour,
             ._checker = _background == Background::CHECKER ? checkerPipeline() : nullptr,
             ._checkerCell = _checkerCell,
+            ._light = _lighting == Lighting::SCENE ? SunLight( _sceneGraph->parentScene() ) : float4{ VECTOR4_ZERO },
             ._pendingShaderOut = &_shaderPending
         };
     }
