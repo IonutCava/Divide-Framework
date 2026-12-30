@@ -1747,6 +1747,80 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A scene drives its sun and clouds by an exact time without a reset", "[scene_graph][sky]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            using SceneAccess = Attorney::SceneTestAccess;
+
+            Project project{ manager, ProjectID{ ._name = "ExactTimeTest" } };
+            Sky sky{ ResourceDescriptor<Sky>{ "ExactTimeSky" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Sun";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Sun" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::DIRECTIONAL_LIGHT );
+            SceneGraphNode* sun       = graph.getRoot()->addChildNode( descriptor );
+            SceneAccess::SetSun( scene, sky, *sun->get<DirectionalLightComponent>() );
+
+            constexpr D64 HOUR = 3600.0;
+            const Scene::DayNightData& dayNight = scene.dayNightData();
+            const auto updateTo = [&scene]( const D64 seconds )
+            {
+                scene.setSecondsOfDay( seconds );
+                SceneAccess::UpdateDayNight( scene );
+            };
+
+            updateTo( 10.0 * HOUR );
+            const float3 atTen = sky.getSunPosition();
+            CHECK( scene.getTimeOfDay()._hour == 10u );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+
+            // Too short for a step of the sun
+            updateTo( 10.0 * HOUR + 1.0 );
+            CHECK( dayNight._sunClock.secondsOfDay() == 10.0 * HOUR );
+            CHECK( sky.getSunPosition() == atTen );
+            updateTo( 11.0 * HOUR );
+            CHECK( sky.getSunPosition() != atTen );
+
+            // An hour past midnight, first as a longer day and then as a new one, which is no jump
+            const U8 day   = scene.getSunDate()._day;
+            const U8 month = scene.getSunDate()._month;
+            updateTo( 25.0 * HOUR );
+            CHECK( scene.getTimeOfDay()._hour == 1u );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK( scene.getSunDate()._month == month );
+            SceneEnvironmentProbePool::SkyLightNeedsRefresh( false );
+            updateTo( HOUR + 60.0 );
+            CHECK( scene.getSunDate()._day == day );
+            CHECK_FALSE( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
+
+            // The last call wins
+            scene.setSecondsOfDay( 5.0 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( dayNight._sunClock.secondsOfDay() == 9.5 * HOUR );
+            scene.setTimeOfDay( SimpleTime{ 9u, 30u } );
+            updateTo( 5.0 * HOUR );
+            CHECK( dayNight._sunClock.secondsOfDay() == 5.0 * HOUR );
+
+            const F32 atStart = dayNight._cloudDrift._minCoverage;
+            scene.setCloudClock( 0.0 );
+            SceneAccess::UpdateDayNight( scene );
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( atStart ) );
+            scene.setCloudClock( 20.0 );
+            SceneAccess::UpdateDayNight( scene );
+            const F32 later = atStart + 20.f * dayNight._cloudDrift._coveragePerSecond;
+            CHECK( scene.getCurrentAtmosphere()._cloudCoverage == Catch::Approx( later ) );
+        } );
+    }
+
     TEST_CASE( "The graph lists the nodes that draw a reflection or refraction view", "[scene_graph][simulation_reset]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )

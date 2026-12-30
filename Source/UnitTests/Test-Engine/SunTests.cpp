@@ -380,6 +380,75 @@ namespace Divide
         CHECK_FALSE( clock.advance( 0.0 ) );
     }
 
+    TEST_CASE( "A sun set to an exact time moves in the steps of the cycle and depends on that time only", "[sun]" )
+    {
+        constexpr SimpleDate DATE{ 21u, 6u };
+        constexpr D64 HALF_STEP_SECONDS = Config::DayNight::SUN_STEP_DEGREES * 240.0 * 0.5;
+
+        SECTION( "Setting it on every tick rarely moves the sun" )
+        {
+            const D64 speed = GENERATE( 1.0, 72.0, -72.0 );
+            CAPTURE( speed );
+            constexpr U32 TICKS = 36'000u;
+            constexpr D64 START = 18.0 * 3600.0;
+
+            SunClock clock;
+            CHECK( clock.follow( DATE, START ) );
+            U32 moves    = 0u;
+            D64 farthest = 0.0;
+            for ( U32 tick = 1u; tick <= TICKS; ++tick )
+            {
+                const D64 seconds = START + tick * speed * TICK_SECONDS;
+                moves += clock.follow( DATE, seconds ) ? 1u : 0u;
+                farthest = std::max( farthest, std::abs( std::remainder( clock.secondsOfDay() - seconds, 86400.0 ) ) );
+            }
+            CHECK( farthest <= HALF_STEP_SECONDS * 1.001 );
+            CHECK( moves > 0u );
+            CHECK( moves <= to_U32( TICKS * std::abs( speed ) * TICK_SECONDS / ( 2.0 * HALF_STEP_SECONDS ) ) + 1u );
+
+            // A clock with another past that jumps to the same time
+            const D64 seconds = START + TICKS * speed * TICK_SECONDS;
+            SunClock other;
+            other.set( SimpleDate{ 3u, 11u }, SimpleTime{ 7u, 11u } );
+            DIVIDE_UNUSED( other.advance( 1234.5 ) );
+            CHECK( other.follow( DATE, seconds ) );
+            CHECK( other.dateTime().tm_mday == clock.dateTime().tm_mday );
+            CHECK( other.secondsOfDay() == clock.secondsOfDay() );
+            CHECK_FALSE( other.follow( DATE, seconds ) );
+        }
+        SECTION( "The time can lie on another day" )
+        {
+            SunClock clock;
+            CHECK( clock.follow( SimpleDate{ 31u, 12u }, 25.0 * 3600.0 ) );
+            CHECK( clock.dateTime().tm_year == Config::DayNight::SUN_YEAR - 1900 );
+            CHECK( clock.dateTime().tm_mon == 0 );
+            CHECK( clock.dateTime().tm_mday == 1 );
+            CHECK( clock.secondsOfDay() == 3600.0 );
+
+            // The same time of the next day is another place of the sun
+            CHECK( clock.follow( SimpleDate{ 31u, 12u }, 49.0 * 3600.0 ) );
+            CHECK( clock.dateTime().tm_mday == 2 );
+
+            CHECK( clock.follow( DATE, -3600.0 ) );
+            CHECK( clock.dateTime().tm_mday == 20 );
+            CHECK( clock.secondsOfDay() == 23.0 * 3600.0 );
+
+            // A clock that ran for a very long time
+            CHECK( clock.follow( DATE, 86400.0 * 365.0 * 1000.0 + 3600.0 ) );
+            CHECK( clock.dateTime().tm_mday == 21 );
+            CHECK( clock.secondsOfDay() == 3600.0 );
+        }
+        SECTION( "The day/night cycle goes on from it" )
+        {
+            SunClock clock;
+            clock.set( DATE, SimpleTime{ 9u, 0u } );
+            DIVIDE_UNUSED( clock.advance( 1.0 ) );
+            CHECK( clock.follow( DATE, 12.0 * 3600.0 ) );
+            CHECK( clock.advance( 500.0 ) );
+            CHECK( clock.secondsOfDay() == Catch::Approx( 12.0 * 3600.0 + 500.0 ).epsilon( 1e-9 ) );
+        }
+    }
+
     TEST_CASE( "The sun follows seconds and their fractions", "[sun]" )
     {
         std::tm dateTime = MakeSunDateTime( SimpleDate{ 20u, 3u }, SimpleTime{ 9u, 0u } );

@@ -66,11 +66,16 @@ namespace Divide {
         /// Runs on by this many seconds, or back if negative. True if the sun has to move, which it does before it falls behind by more
         /// than Config::DayNight::SUN_STEP_DEGREES. One move is never longer than that, unless this call alone is.
         [[nodiscard]] bool advance( D64 seconds ) noexcept;
+        /// Goes to the step of the sun nearest to this many seconds after midnight of the date, whatever the clock showed before.
+        /// The seconds can be negative or run past the end of the day. True if the sun has to move.
+        [[nodiscard]] bool follow( SimpleDate date, D64 secondsOfDay ) noexcept;
 
         /// As of the last move of the sun
         [[nodiscard]] const std::tm& dateTime() const noexcept { return _dateTime; }
         /// What is left after the whole seconds in dateTime(), 0 up to 1
         [[nodiscard]] D64 secondFraction() const noexcept { return _secondFraction; }
+        /// Since midnight, as of the last move of the sun
+        [[nodiscard]] D64 secondsOfDay() const noexcept;
 
     private:
         std::tm _dateTime{};

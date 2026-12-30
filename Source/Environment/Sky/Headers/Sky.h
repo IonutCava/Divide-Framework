@@ -33,6 +33,7 @@
 #ifndef DVD_SKY_H_
 #define DVD_SKY_H_
 
+#include "CloudDrift.h"
 #include "Sun.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Utility/Headers/Colours.h"
@@ -115,6 +116,8 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(F32, cloudShapeOffset, 0.f);
 
     void setAtmosphere(const Atmosphere& atmosphere);
+    void setCloudClock(std::optional<D64> seconds) noexcept; ///< See Scene::setCloudClock
+    void redrawCloudShadows() noexcept; ///< All of them in the next frame, for a sun or clouds that jumped
     void enableProceduralClouds(bool val);
     void useDaySkybox(bool val);
     void useNightSkybox(bool val);
@@ -179,8 +182,11 @@ protected:
     Handle<Texture> _perlWorlNoiseTex{ INVALID_HANDLE<Texture> };
     SamplerDescriptor _cloudSampler{};
     std::unique_ptr<CloudShadowMap> _cloudShadowMap;
+    CloudClock _cloudClock{};
+    std::optional<D64> _cloudSeconds{}; ///< Unset while the clouds follow the scene's own time
     Handle<Sphere3D> _sky{ INVALID_HANDLE<Sphere3D> };
     U32  _diameter{1u};
+    U32  _cloudJumps{0u};
     bool _atmosphereChanged{true};
 };
 

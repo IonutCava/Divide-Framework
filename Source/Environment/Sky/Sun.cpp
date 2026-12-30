@@ -183,6 +183,33 @@ bool SunClock::advance( const D64 seconds ) noexcept
     return true;
 }
 
+bool SunClock::follow( const SimpleDate date, const D64 secondsOfDay ) noexcept
+{
+    using Config::DayNight::SECONDS_PER_DAY;
+    constexpr D64 DAYS_PER_YEAR = 365.0; // The calendar has only Config::DayNight::SUN_YEAR
+    constexpr D64 STEPS_PER_DAY = to_D64( to_U32( 360.f / Config::DayNight::SUN_STEP_DEGREES + 0.5f ) );
+
+    const D64 steps        = std::round( secondsOfDay / SECONDS_PER_DAY * STEPS_PER_DAY );
+    const D64 rounded      = std::fmod( steps, DAYS_PER_YEAR * STEPS_PER_DAY ) * SECONDS_PER_DAY / STEPS_PER_DAY;
+    const D64 wholeSeconds = std::floor( rounded );
+    const D64 fraction     = rounded - wholeSeconds;
+
+    std::tm dateTime = MakeSunDateTime( date, SimpleTime{} );
+    dateTime.tm_sec  = to_I32( wholeSeconds );
+    NormalizeSunDateTime( dateTime );
+
+    const bool moves = TimeGM( &dateTime ) != TimeGM( &_dateTime ) || fraction != _secondFraction;
+    _dateTime        = dateTime;
+    _secondFraction  = fraction;
+    _pending         = 0.0;
+    return moves;
+}
+
+D64 SunClock::secondsOfDay() const noexcept
+{
+    return _dateTime.tm_hour * 3600.0 + _dateTime.tm_min * 60.0 + _dateTime.tm_sec + _secondFraction;
+}
+
 SunInfo SunPosition::CalculateSunPosition(const struct tm &dateTime, const Angle::DEGREES_F latitude, const Angle::DEGREES_F longitude, const D64 secondsAfter)
 {
     const Angle::DEGREES_D longit = to_D64(longitude);
