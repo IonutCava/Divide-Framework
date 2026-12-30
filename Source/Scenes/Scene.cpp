@@ -3372,7 +3372,7 @@ namespace Divide
         {
             frame._modulatedLightGUID = sun->getGUID();
             const Angle::RADIANS_F altitude = getCurrentSunDetails().altitude;
-            const F32 moonlight   = Sun::MoonlightVisibility( altitude, sun->directionCache() ) * moonlightIntensity();
+            const F32 moonlight   = getMoonlightVisibility() * moonlightIntensity();
             frame._intensityScale = Sun::LightVisibility( altitude, sun->directionCache() ) + moonlight;
             frame._ambientScale   = Sun::AmbientShare( altitude, sun->directionCache() ) + moonlight;
         }
@@ -3484,6 +3484,11 @@ namespace Divide
     F32 Scene::getDusk() const noexcept
     {
         return _dayNightData._sunLight != nullptr ? Sun::Dusk( getCurrentSunDetails().altitude, _dayNightData._sunLight->directionCache() ) : 0.f;
+    }
+
+    F32 Scene::getMoonlightVisibility() const noexcept
+    {
+        return _dayNightData._sunLight != nullptr ? Sun::MoonlightVisibility( getCurrentSunDetails().altitude, _dayNightData._sunLight->directionCache() ) : 0.f;
     }
 
     F32 Scene::getHazeDarkness() const noexcept
