@@ -148,14 +148,15 @@ float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float scene
 float StrideCoverage(in vec4 hitPQK, in vec4 dPQK, in float maxStrides, in float surfaceStep, in bool permute)
 {
     const float sampleCount = 4.f;
+    const float stepAllowance = min(surfaceStep, 0.5f * zThickness); // As in getSSRHitConfidence
 
     float covered = 0.f;
     for (float i = 1.f; i <= sampleCount; ++i) {
         const vec4 pqk = hitPQK + dPQK * min(i / sampleCount, maxStrides);
         const float sceneDepth = SceneDepth(pqk, permute);
         const float viewDistance = ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-        // The step allows for the depth buffer's staircase, as in getSSRHitConfidence
-        const bool behind = !IS_SKY_DEPTH(sceneDepth) && pqk.z / pqk.w <= surfaceStep - viewDistance * DEPTH_PRECISION_BIAS;
+        // The step allows for the depth buffer's staircase
+        const bool behind = !IS_SKY_DEPTH(sceneDepth) && pqk.z / pqk.w <= stepAllowance - viewDistance * DEPTH_PRECISION_BIAS;
         // An attached node hides the feature there, which is no sign of its end
         covered += behind || IsViewAttached(sceneDepth, projectionMatrix) ? 1.f : 0.f;
     }
