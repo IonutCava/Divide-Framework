@@ -131,6 +131,69 @@ namespace Divide
         CHECK_FALSE( Camera::IsMirroredView( Camera::LookAt( VECTOR3_ZERO, WORLD_Y_AXIS, WORLD_Z_AXIS ) ) );
     }
 
+    TEST_CASE( "Cropped projections draw part of the view across the whole viewport", "[camera][reflection]" )
+    {
+        Camera camera{ "camera-projection-crop-test", Camera::Mode::STATIC };
+        camera.lookAt( float3{ 2.f, 3.f, 8.f }, float3{ 0.f, 0.f, 0.f }, float3{ 0.f, 1.f, 0.f } );
+        camera.setProjection( 1.5f, 60.f, float2{ 0.1f, 100.f } );
+        REQUIRE( camera.updateLookAt() );
+
+        const auto clipOf = []( const mat4<F32>& viewProjection, const float3& point )
+        {
+            return viewProjection * float4{ point, 1.f };
+        };
+        const auto checkMatrix = []( const mat4<F32>& actual, const mat4<F32>& expected )
+        {
+            for ( size_t i = 0u; i < 16u; ++i )
+            {
+                CAPTURE( i );
+                CHECK( actual.mat[i] == Catch::Approx( expected.mat[i] ).margin( 0.0001f ) );
+            }
+        };
+
+        const mat4<F32> fullProjection = camera.projectionMatrix();
+        const mat4<F32> fullViewProjection = mat4<F32>::Multiply( fullProjection, camera.viewMatrix() );
+        const float3 point{ 0.3f, 0.6f, -0.2f };
+        const float4 fullClip = clipOf( fullViewProjection, point );
+
+        // Centred on (0, 0.5), with half extents of (0.5, 0.25)
+        camera.setProjectionCrop( float2{ -0.5f, 0.25f }, float2{ 0.5f, 0.75f } );
+        REQUIRE( camera.updateLookAt() );
+
+        // The crop rectangle's part of the view now spans the whole of NDC; depth and w do not change
+        const float4 croppedClip = clipOf( mat4<F32>::Multiply( camera.projectionMatrix(), camera.viewMatrix() ), point );
+        CHECK( croppedClip.x / croppedClip.w == Catch::Approx( (fullClip.x / fullClip.w - 0.f) / 0.5f ).margin( 0.0001f ) );
+        CHECK( croppedClip.y / croppedClip.w == Catch::Approx( (fullClip.y / fullClip.w - 0.5f) / 0.25f ).margin( 0.0001f ) );
+        CHECK( croppedClip.z == Catch::Approx( fullClip.z ).margin( 0.0001f ) );
+        CHECK( croppedClip.w == Catch::Approx( fullClip.w ).margin( 0.0001f ) );
+        checkMatrix( Camera::FullViewProjection( camera.snapshot() ), fullViewProjection );
+
+        // The frustum follows the crop: the view's centre lies below it
+        I8 planeCache = -1;
+        CHECK( camera.getFrustum().ContainsSphere( float3{ 0.f, 0.f, 0.f }, 0.01f, planeCache ) == FrustumCollision::FRUSTUM_OUT );
+
+        // A new crop replaces the old one rather than narrowing it further
+        camera.setProjectionCrop( float2{ -1.f, -1.f }, float2{ 0.f, 0.f } );
+        checkMatrix( camera.projectionMatrix(), mat4<F32>::Multiply( Camera::ProjectionCropMatrix( float4{ -1.f, -1.f, 0.f, 0.f } ), fullProjection ) );
+
+        // Rebuilding for a new aspect ratio keeps the crop
+        camera.setAspectRatio( 2.f );
+        REQUIRE( camera.updateLookAt() );
+        CHECK( camera.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
+        checkMatrix( camera.projectionMatrix(),
+                     mat4<F32>::Multiply( Camera::ProjectionCropMatrix( float4{ -1.f, -1.f, 0.f, 0.f } ), Camera::Perspective( 60.f, 2.f, 0.1f, 100.f ) ) );
+
+        // Copies keep it, and setting a projection clears it
+        Camera copy{ "camera-projection-crop-copy", Camera::Mode::STATIC };
+        copy.fromCamera( camera );
+        CHECK( copy.snapshot()._projectionCrop == float4{ -1.f, -1.f, 0.f, 0.f } );
+        checkMatrix( copy.projectionMatrix(), camera.projectionMatrix() );
+
+        camera.setProjection( 1.5f, 60.f, float2{ 0.1f, 100.f } );
+        CHECK( camera.snapshot()._projectionCrop == float4{ -1.f, -1.f, 1.f, 1.f } );
+        checkMatrix( camera.projectionMatrix(), fullProjection );
+    }
+
     TEST_CASE( "Frustum classification checks later planes after intersections", "[camera][frustum][render_smoke]" )
     {
         Frustum frustum;
