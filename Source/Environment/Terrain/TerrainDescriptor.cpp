@@ -428,7 +428,7 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
         entry._sheen     = ReadGrassLayerSheen( clutter, terrainDescriptorName );
         if ( const std::optional<std::string_view> flat = clutter.attribute( "flat" ); flat && !XML::ParseValue( *flat, entry._liesFlat ) )
         {
-            Console::warnfn( "A grassClutter card [ {} ] in terrain descriptor {} has flat [ {} ], which is neither true nor false. Keeping it upright.",
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_CLUTTER_CARD_FLAT_NOT_A_BOOLEAN" ),
                              entry._albedo,
                              terrainDescriptorName,
                              *flat );
@@ -453,7 +453,7 @@ void WarnIfGrassBillboardLiesFlat( const XML::Node& billboardNode, const std::st
 {
     if ( billboardNode.attribute( "flat" ) )
     {
-        Console::warnfn( "A grass billboard [ {} ] in terrain descriptor {} has a flat attribute, which only clutter cards take. Keeping it upright.",
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASS_BILLBOARD_CANNOT_BE_FLAT" ),
                          billboardNode.text(),
                          terrainDescriptorName );
     }
