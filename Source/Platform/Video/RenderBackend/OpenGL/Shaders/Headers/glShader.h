@@ -69,7 +69,6 @@ struct glShaderEntry
 {
     glShader* _shader{ nullptr };
     U64 _fileHash{ 0u };
-    U32 _generation{ 0u };
 };
 
 
@@ -80,17 +79,17 @@ class glShader final : public ShaderModule
    public:
     /// The shader's name is the period-separated list of properties, type is
     /// the render stage this shader is used for
-    explicit glShader(GFXDevice& context, const std::string_view name, const U32 generation);
+    explicit glShader(GFXDevice& context, const std::string_view name);
     ~glShader() override;
 
     /// programBinary is the cached program binary file for binaryKey, when one could be read
     [[nodiscard]] bool load(const ShaderProgram::ShaderLoadData& data, U64 binaryKey, vector<Byte>&& programBinary);
 
-    /// Add or refresh a shader from the cache
+    /// Shares the module of that name, or builds a new one for a reload
     [[nodiscard]] static glShaderEntry LoadShader(GFXDevice& context,
                                                   glShaderProgram* parent,
                                                   const std::string_view name,
-                                                  U32 targetGeneration,
+                                                  bool reload,
                                                   ShaderProgram::ShaderLoadData& data);
 
     /// Render thread only, with the context current and before the state tracker owns any binding.
