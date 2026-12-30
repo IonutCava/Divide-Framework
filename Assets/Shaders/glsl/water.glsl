@@ -355,7 +355,7 @@ void main()
 #endif
 
     const float daylight = WATER_DAYLIGHT(nightWeight);
-    const float moonlight = WATER_MOONLIGHT(nightWeight);
+    const float moonlight = dvd_sunIntensity > 0.f ? WATER_MOONLIGHT(nightWeight) : 0.f;
 
     // Hides the edges of the planar targets in the distance. As the sun sinks it takes the colour of the fog on the land there.
     const float fogDensity = smoothstep(_fogStartEndDistances.x, _fogStartEndDistances.y, length(VAR._vertexWV));

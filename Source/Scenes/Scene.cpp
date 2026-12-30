@@ -3402,7 +3402,7 @@ namespace Divide
     {
         if ( _dayNightData._sunLight != nullptr )
         {
-            return _dayNightData._skyInstance->getSunPosition( _dayNightData._sunLight->range() );
+            return -getSunDirection() * _dayNightData._sunLight->range();
         }
         return float3(500, 500, 500);
     }
