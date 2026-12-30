@@ -923,14 +923,14 @@ bool Terrain::load( PlatformContext& context )
         return shaderDescriptor;
     });
     
-    terrainMaterial->computeRenderStateCBK([]([[maybe_unused]] Material* material, const RenderStagePass stagePass, RenderStateBlock& blockInOut ) {
-        const bool isCubeReflectionPass = stagePass._stage == RenderStage::REFLECTION &&
-                                          stagePass._variant == static_cast<RenderStagePass::VariantType>( ReflectorType::CUBE );
-
-        blockInOut._tessControlPoints = 4;
-        blockInOut._cullMode = isCubeReflectionPass ? CullMode::FRONT : CullMode::BACK;
-        blockInOut._zFunc = IsDepthPass(stagePass) ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL;
-    });
+    terrainMaterial->computeRenderStateCBK( []( [[maybe_unused]] Material* material,
+                                                const RenderStagePass stagePass,
+                                                RenderStateBlock& blockInOut )
+    {
+        blockInOut._cullMode          = CullMode::BACK; // Cube captures only rotate the camera, so nothing is mirrored there
+        blockInOut._tessControlPoints = 4u;
+        blockInOut._zFunc             = IsDepthPass( stagePass ) ? ComparisonFunction::LEQUAL : ComparisonFunction::EQUAL;
+    } );
 
     AttributeMap vertexFormat{};
     auto& vertBindings = vertexFormat._vertexBindings.emplace_back();

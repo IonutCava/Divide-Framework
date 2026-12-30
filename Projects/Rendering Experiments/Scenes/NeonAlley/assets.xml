@@ -91,6 +91,7 @@
         <node name="Night1" type="TRANSFORM" />
         <node name="Night2" type="TRANSFORM" />
         <node name="Fire" type="PARTICLE_EMITTER" />
+        <node name="FireHaze" type="TRANSFORM" />
         <node name="Smoke" type="PARTICLE_EMITTER" />
         <node name="Sparks" type="PARTICLE_EMITTER" />
         <node name="Mist" type="PARTICLE_EMITTER" />
