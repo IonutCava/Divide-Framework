@@ -198,6 +198,7 @@ namespace Divide
         lightTagField._type = EditorComponentFieldType::PUSH_TYPE;
         lightTagField._readOnly = false;
         lightTagField._hexadecimal = true;
+        lightTagField._hidden = getLightType() == LightType::DIRECTIONAL; // "Use as sun" sets it
         lightTagField._basicType = PushConstantType::UINT;
 
         comp.registerField( MOV( lightTagField ) );
