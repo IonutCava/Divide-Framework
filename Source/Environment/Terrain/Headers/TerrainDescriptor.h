@@ -62,12 +62,9 @@ struct GrassLayerSheen
 {
     static constexpr F32 MIN_ROUGHNESS = 0.3f;
 
-    /// Share of the grazing sunlight the sheen returns, in [0, 1]. Zero turns the sheen off.
-    F32 _strength{ 0.f };
-    /// Width of the highlight, in [MIN_ROUGHNESS, 1]. A rougher sheen reaches further from the grazing angles.
-    F32 _roughness{ 0.6f };
-    /// How far the sheen takes the blade's own colour instead of the light's, in [0, 1]
-    F32 _tint{ 0.5f };
+    F32 _strength{ 0.f }; ///< Share of the grazing sunlight the sheen returns, in [0, 1]. Zero turns the sheen off.
+    F32 _roughness{ 0.6f }; ///< Width of the highlight, in [MIN_ROUGHNESS, 1]. A rougher sheen reaches further from the grazing angles.
+    F32 _tint{ 0.5f }; ///< How far the sheen takes the blade's own colour instead of the light's, in [0, 1]
 };
 
 /// A sparse card, such as flowers or weeds, that stands in for a share of the grass placements
@@ -85,8 +82,7 @@ struct GrassClutterEntry
     F32 _scale{ 1.f };
     /// How much of the wind sway and the view lean the card follows, in [0, 1]. Stiff plants use less than grass.
     F32 _bend{ 1.f };
-    /// The card's height as a multiple of what its scale gives it. Its width follows the scale alone.
-    F32 _heightScale{ 1.f };
+    F32 _heightScale{ 1.f }; ///< The card's height as a multiple of what its scale gives it. Its width follows the scale alone.
     /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
     F32 _patchSize{ 0.f };
 };
@@ -143,8 +139,7 @@ struct GrassBillboardLists
     string _albedo;
     string _normals; ///< Empty unless every billboard and card names a normal map, so its layers match the albedo list's
     string _orm; ///< Empty unless every billboard and card names a packed occlusion, roughness and metalness map
-    /// The sheen of each layer the lists hold
-    std::array<GrassLayerSheen, MAX_GRASS_BILLBOARD_LAYERS> _sheen{};
+    std::array<GrassLayerSheen, MAX_GRASS_BILLBOARD_LAYERS> _sheen{}; ///< The sheen of each layer the lists hold
     /// Scale of the grass billboard each layer draws. The lists skip the billboards a descriptor leaves unnamed, so a
     /// layer's number is not its billboard's: every per-billboard setting is gathered by layer here. Layers past the
     /// last billboard repeat it, because that is the billboard a clump rolled past the end draws.
