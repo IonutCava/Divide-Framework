@@ -499,14 +499,7 @@ namespace SSE
     template<typename T>
     bool mat2<T>::operator!=( const mat2& B ) const noexcept
     {
-        for ( U8 i = 0; i < 4; ++i )
-        {
-            if ( !COMPARE( mat[i], B.mat[i] ) )
-            {
-                return true;
-            }
-        }
-        return false;
+        return !(*this == B);
     }
 
     template<typename T>
@@ -527,14 +520,7 @@ namespace SSE
     template<typename U>
     bool mat2<T>::operator!=( const mat2<U>& B ) const noexcept
     {
-        for ( U8 i = 0; i < 4; ++i )
-        {
-            if ( !COMPARE( mat[i], B.mat[i] ) )
-            {
-                return true;
-            }
-        }
-        return false;
+        return !(*this == B);
     }
 
     template<typename T>
@@ -1118,29 +1104,13 @@ namespace SSE
     template<typename U>
     bool mat3<T>::operator!=( const mat3<U>& B ) const noexcept
     {
-        for ( U8 i = 0; i < 9; ++i )
-        {
-            if ( !COMPARE( mat[i], B.mat[i] ) )
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return !(*this == B);
     }
 
     template<typename T>
     bool mat3<T>::operator!=( const mat3& B ) const noexcept
     {
-        for ( U8 i = 0; i < 9; ++i )
-        {
-            if ( !COMPARE( mat[i], B.mat[i] ) )
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return !(*this == B);
     }
 
     template<typename T>
@@ -2058,15 +2028,7 @@ namespace SSE
     template<typename T>
     bool mat4<T>::operator!=( const mat4& B ) const noexcept
     {
-        for ( U8 i = 0u; i < 4u; ++i )
-        {
-            if ( _reg[i] != B._reg[i] )
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return !(*this == B);
     }
 
     template<typename T>
@@ -2088,15 +2050,7 @@ namespace SSE
     template<typename U>
     bool mat4<T>::operator!=( const mat4<U>& B ) const noexcept
     {
-        for ( U8 i = 0u; i < 16u; ++i )
-        {
-            if ( !COMPARE( mat[i], B.mat[i] ) )
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return !(*this == B);
     }
 
     template<typename T>
