@@ -862,6 +862,8 @@ namespace Divide
 
     TEST_CASE( "Camera animator rejects or clamps invalid timing values", "[camera][render_smoke]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const AnimatorScope scope{};
         Camera* camera = Camera::CreateCamera( "camera-animator-invalid-timing", Camera::Mode::FREE_FLY );
         SCOPE_EXIT { Camera::DestroyCamera( camera ); };

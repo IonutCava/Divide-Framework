@@ -49,15 +49,12 @@ namespace Util {
             Hash(buf, size);
         }
 
-        //=========================================
         /// implicit cast, so that you can do something like foo = CRC(dat,siz);
         operator U32() const  noexcept { return Get(); }
 
-        //=========================================
         /// getting the crc
         [[nodiscard]] U32 Get() const noexcept { return ~mCrc; }
 
-        //=========================================
         // HashBase stuff
         void Reset() noexcept { mCrc = to_U32(~0); }
         void Hash(const void* buf, size_t siz) noexcept;
@@ -66,7 +63,6 @@ namespace Util {
         U32 mCrc = to_U32(~0u);
         static U32 mTable[0x100];
 
-    //=========================================
     // internal support
     static U32 Reflect(U32 v, I32 bits) noexcept;
 };

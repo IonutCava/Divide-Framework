@@ -5,6 +5,7 @@
 #include "Environment/Vegetation/Headers/VegetationDescriptor.h"
 
 #include "Platform/File/Headers/FileManagement.h"
+#include "Utility/Headers/Localization.h"
 namespace Divide
 {
     namespace
@@ -107,7 +108,7 @@ bool ReadTerrainAltitudeRange( const XML::Node& descTree, float2& rangeOut, cons
             return true;
         }
 
-        Console::errorfn( "Terrain descriptor {} has a non-numeric altitude attribute at altitudeRange.{}", descriptorPath, name );
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_HAS_NON_NUMERIC_ALTITUDE" ), descriptorPath, name );
         return false;
     };
 
@@ -234,10 +235,21 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
             const F32 density = treeMesh.attribute( "density", 1.0f );
             if ( !std::isfinite( density ) || density < 0.f )
             {
-                Console::errorfn( "Invalid tree density for treeMesh{} in terrain descriptor {}", j, terrainDescriptorPath.string().c_str() );
+                Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_INVALID_TREE_DENSITY_TREEMESH_TERRAIN_DESCRIPTOR" ), j, terrainDescriptorPath.string().c_str() );
                 return false;
             }
             AddVariableF( descriptor, Util::StringFormat( "treeDensity{}", j ), density );
+            F32 radius = treeMesh.attribute( "trunkRadius", 0.f );
+            F32 height = treeMesh.attribute( "trunkHeight", 0.f );
+            if ( ( radius != 0.f || height != 0.f ) &&
+                 ( !std::isfinite( radius ) || !std::isfinite( height ) || radius <= 0.f || height <= 2.f * radius ) )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_IGNORING_INVALID_TRUNK_DIMENSIONS_TREEMESH" ), j, terrainDescriptorPath.string().c_str() );
+                radius = 0.f;
+                height = 0.f;
+            }
+            AddVariableF( descriptor, Util::StringFormat( "trunkRadius{}", j ), radius );
+            AddVariableF( descriptor, Util::StringFormat( "trunkHeight{}", j ), height );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationX{}", j ), treeMesh.attribute( "rotate_x", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationY{}", j ), treeMesh.attribute( "rotate_y", 0.0f ) );
             AddVariableF( descriptor, Util::StringFormat( "treeRotationZ{}", j ), treeMesh.attribute( "rotate_z", 0.0f ) );
@@ -311,7 +323,7 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
     {
         if ( mapsOut.size() == MAX_GRASS_MAP_LAYERS )
         {
-            Console::errorfn( "Terrain descriptor {} defines more than {} grassMap layers.", terrainDescriptorName, MAX_GRASS_MAP_LAYERS );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_DEFINES_MORE_THAN_GRASSMAP" ), terrainDescriptorName, MAX_GRASS_MAP_LAYERS );
             return false;
         }
 
@@ -319,12 +331,12 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
         const U32 channelMask = grassMap.attribute<U32>( "channelMask", 15u );
         if ( file.empty() )
         {
-            Console::errorfn( "A grassMap layer in terrain descriptor {} has no image file.", terrainDescriptorName );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_GRASSMAP_LAYER_TERRAIN_DESCRIPTOR_HAS_NO" ), terrainDescriptorName );
             return false;
         }
         if ( channelMask > 15u )
         {
-            Console::errorfn( "Grass channel masks must be RGBA bit masks (0-15) in terrain descriptor {}.", terrainDescriptorName );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_GRASS_CHANNEL_MASKS_MUST_BE_RGBA" ), terrainDescriptorName );
             return false;
         }
 
@@ -333,7 +345,7 @@ bool ParseGrassMaps( const XML::Node& vegetationNode, TerrainDescriptor::GrassMa
 
     if ( mapsOut.empty() )
     {
-        Console::errorfn( "Terrain descriptor {} needs at least one grassMap layer.", terrainDescriptorName );
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_NEEDS_LEAST_ONE_GRASSMAP" ), terrainDescriptorName );
         return false;
     }
 

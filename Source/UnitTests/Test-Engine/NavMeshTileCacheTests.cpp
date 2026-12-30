@@ -274,6 +274,8 @@ namespace Divide::AI::Navigation
 
     TEST_CASE( "Tile cache persists layers and rebuilds Detour tiles", "[navmesh][tilecache]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const F32 slope = GENERATE( 0.f, 45.f );
         const SamplePolyAreas area = GENERATE( SamplePolyAreas::SAMPLE_POLYAREA_GROUND, SamplePolyAreas::SAMPLE_AREA_OBSTACLE );
         NavModelData data;

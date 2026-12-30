@@ -39,7 +39,7 @@ namespace Divide
     {
         if ( !_bufferImpl->waitForLockedRange( range ) )
         {
-            Console::errorfn( "Vulkan: failed to wait for a shader buffer write" );
+            Console::errorfn( LOCALE_STR( "ERROR_VK_VULKAN_FAILED_WAIT_SHADER_BUFFER_WRITE" ) );
             return {};
         }
 

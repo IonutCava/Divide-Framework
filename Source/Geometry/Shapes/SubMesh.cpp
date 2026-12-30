@@ -9,6 +9,7 @@
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Physics/Headers/CollisionGeometry.h"
 #include "Platform/Video/Headers/RenderPackage.h"
 #include "Geometry/Animations/Headers/SceneAnimator.h"
 #include "ECS/Components/Headers/AnimationComponent.h"
@@ -44,6 +45,31 @@ VertexBuffer* SubMesh::geometryBuffer()
 bool SubMesh::hasGeometryBuffer() const noexcept
 {
     return _parentMesh != nullptr && _parentMesh->hasGeometryBuffer();
+}
+
+CollisionGeometry SubMesh::collisionGeometry() const
+{
+    if ( _boneCount > 0u )
+    {
+        return {};
+    }
+
+    CollisionGeometry geometry{ ._shape = CollisionShape::MESH };
+    if ( !hasGeometryBuffer() )
+    {
+        return geometry;
+    }
+
+    const VertexBuffer& buffer = *_parentMesh->geometryBuffer();
+    const U16 partition        = getGeometryPartitionID( 0u );
+    if ( partition < buffer.partitionCount() )
+    {
+        geometry._vertices    = &buffer.getVertices();
+        geometry._indices     = &buffer.getIndices();
+        geometry._indexOffset = buffer.getPartitionOffset( partition );
+        geometry._indexCount  = buffer.getPartitionIndexCount( partition );
+    }
+    return geometry;
 }
 
 void ChangeAnimationForAllChildren(SceneGraphNode* parentNode, const U32 animationIndex, const bool playInReverse)
@@ -95,6 +121,11 @@ void SyncAnimationForAllChildren(SceneGraphNode* parentNode, const D64 parentTim
 
 void SubMesh::onAnimationChange(SceneGraphNode* sgn, const U32 newIndex, const bool applyToAllSiblings, const bool playInReverse)
 {
+    if ( sgn->parent() == nullptr )
+    {
+        return; // Shown without its mesh. The bounds follow the nodes in the scene
+    }
+
     computeBBForAnimation(sgn, newIndex);
 
     if ( applyToAllSiblings )
