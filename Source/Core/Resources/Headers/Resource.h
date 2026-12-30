@@ -66,6 +66,13 @@ namespace Divide
         COUNT
     };
 
+    [[nodiscard]] constexpr bool IsLoading( const ResourceState state ) noexcept
+    {
+        return state == ResourceState::RES_CREATED ||
+               state == ResourceState::RES_LOADING ||
+               state == ResourceState::RES_THREAD_LOADED;
+    }
+
     class Resource : public GUIDWrapper
     {
       public:

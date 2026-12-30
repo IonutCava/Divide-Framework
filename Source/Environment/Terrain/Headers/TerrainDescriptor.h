@@ -115,6 +115,7 @@ struct PropertyDescriptor<Terrain>
     U8                   _ringCount{4u};
     U8                   _textureLayers{1u};
     bool                 _active{false};
+    bool                 _layerLookup{false}; // <alphaMaps layerLookup="true">, needed by Terrain::dominantLayer()
 };
 
 using TerrainDescriptor = PropertyDescriptor<Terrain>;
@@ -140,24 +141,18 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 struct GrassBillboardLists
 {
     string _albedo;
-    /// Empty unless every billboard and card names a normal map, so its layers line up with the albedo list's
-    string _normals;
-    /// Empty unless every billboard and card names a packed occlusion, roughness and metalness map
-    string _orm;
+    string _normals; ///< Empty unless every billboard and card names a normal map, so its layers match the albedo list's
+    string _orm; ///< Empty unless every billboard and card names a packed occlusion, roughness and metalness map
+    /// The sheen of each layer the lists hold
+    std::array<GrassLayerSheen, MAX_GRASS_BILLBOARD_LAYERS> _sheen{};
     /// Scale of the grass billboard each layer draws. The lists skip the billboards a descriptor leaves unnamed, so a
     /// layer's number is not its billboard's: every per-billboard setting is gathered by layer here. Layers past the
     /// last billboard repeat it, because that is the billboard a clump rolled past the end draws.
     float4 _scales{ 1.f };
-    /// Share of the placement's lean each layer's grass billboard takes, gathered like the scales
-    float4 _leans{ 1.f };
-    /// Height scale of each layer's grass billboard, gathered like the scales
-    float4 _heightScales{ 1.f };
-    /// Layer of the first clutter card: the number of grass billboards the descriptor names
-    U8 _clutterFirstLayer{ 0u };
-    /// The sheen of each layer the lists hold
-    std::array<GrassLayerSheen, MAX_GRASS_BILLBOARD_LAYERS> _sheen{};
-    /// How many of the descriptor's clutter cards the lists hold: none when it names no grass billboard
-    U8 _clutterCount{ 0u };
+    float4 _leans{ 1.f }; ///< Share of the placement's lean each layer's grass billboard takes, gathered like the scales
+    float4 _heightScales{ 1.f }; ///< Height scale of each layer's grass billboard, gathered like the scales
+    U8 _clutterFirstLayer{ 0u }; ///< Layer of the first clutter card: the number of grass billboards the descriptor names
+    U8 _clutterCount{ 0u }; ///< How many clutter cards the lists hold: none when the descriptor names no grass billboard
 };
 /// Reads the `heightScale` attribute of a `<grassBillboardN>` or `<grassClutter>` node: its cards' height as a multiple of
 /// what the clump's scale gives them. One when absent or unreadable, and clamped to Config::Vegetation's bounds.
@@ -174,6 +169,12 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] U32    MaxNodesPerStage( const TerrainDescriptor& descriptor ) noexcept;
 [[nodiscard]] U8     TileRingCount( const TerrainDescriptor& descriptor, const U8 index ) noexcept;
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
+
+[[nodiscard]] vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor ); // Four per blend map, empty without a material
+/// The ground material of every texture array slice, each listed once
+[[nodiscard]] vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor );
+/// GLSL: the slice of every blend map channel, and weights that hide the channels without a material
+[[nodiscard]] string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor );
 
 /// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
 [[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;

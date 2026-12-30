@@ -120,23 +120,31 @@ namespace Divide {
             const bool isSubMesh = node.type() == SceneNodeType::TYPE_SUBMESH;
             const bool isRoot = sgn->parent() == nullptr;
 
-            ImGui::Text(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
+            ImGui::TextUnformatted(Util::StringFormat("{} [{}]", getIconForNode(sgn), sgn->name()).c_str());
             ImGui::Separator();
+            // Reset restores local transforms, not parents, so a reparent made while playing could not be undone by Stop
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
             // Scene loading finds a generated node under the parent that generated it (SceneGraphNode::findGeneratedChild)
             const bool isGenerated = sgn->generated();
-            if (isSubMesh || isGenerated) {
+            const bool reparentBlocked = isSubMesh || isGenerated || simulationPlaying;
+            if ( reparentBlocked )
+            {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_USERS" Change Parent")) {
-                _childNode = sgn;
+                _childNodeGUID           = sgn->getGUID();
                 _reparentSelectRequested = true;
             }
-            if (isSubMesh || isGenerated) {
+            if ( reparentBlocked )
+            {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip(isSubMesh ? "Can't re-parent sub-meshes!" : "Can't re-parent nodes that a model generates!");
+                    ImGui::SetTooltip( isSubMesh     ? "Can't re-parent sub-meshes!"
+                                       : isGenerated ? "Can't re-parent nodes that a model generates!"
+                                                     : "Pause or stop the simulation to re-parent nodes" );
                 }
             }
+            ImGui::BeginDisabled( simulationPlaying );
             if (ImGui::Selectable(ICON_FK_CHILD"  Add Child")) {
                 g_particleSettings = {};
 
@@ -144,15 +152,14 @@ namespace Divide {
                 Util::StringFormatTo( g_nodeDescriptor._name, "New_Child_Node_{}", sgn->getGUID());
                 g_nodeDescriptor._componentMask = to_U32(ComponentType::TRANSFORM);
                 g_currentNodeType = SceneNodeType::TYPE_TRANSFORM;
-                _parentNode = sgn;
+                _parentNodeGUID                 = sgn->getGUID();
+            }
+            ImGui::EndDisabled();
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
+            {
+                ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
             }
             ImGui::Separator();
-
-            bool physicsDebugDraw = context().pfx().debugDrawEnabled();
-            if (ImGui::Checkbox("Physics colliders", &physicsDebugDraw))
-            {
-                context().pfx().debugDrawEnabled(physicsDebugDraw);
-            }
 
             if (ImGui::Selectable(ICON_FK_LOCATION_ARROW"  Go To")) {
                 goToNode(sgn);
@@ -167,16 +174,21 @@ namespace Divide {
             }
             ImGui::NewLine();
             ImGui::Separator();
-            if (isRoot || isGenerated) {
+            const bool removeBlocked = isRoot || isGenerated || simulationPlaying;
+            if ( removeBlocked )
+            {
                 ImGui::BeginDisabled();
             }
             if (ImGui::Selectable(ICON_FK_TRASH"  Remove")) {
                 _nodeToRemove = sgn->getGUID();
             }
-            if (isRoot || isGenerated) {
+            if ( removeBlocked )
+            {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip(isRoot ? "Can't remove the root node!" : "Can't remove nodes that a model generates!");
+                    ImGui::SetTooltip( isRoot        ? "Can't remove the root node!"
+                                       : isGenerated ? "Can't remove nodes that a model generates!"
+                                                     : "Pause or stop the simulation to remove nodes" );
                 }
             }
             ImGui::EndPopup();
@@ -210,12 +222,7 @@ namespace Divide {
         ImGuiTreeNodeFlags node_flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_SpanAvailWidth;
                                         //Conflicts with "Teleport to node on double click"
                                         // | ImGuiTreeNodeFlags_OpenOnDoubleClick;
-        const bool wasSelected = secondaryView ? _tempParent != nullptr && _tempParent->getGUID() == sgn->getGUID() : sgn->hasFlag(SceneGraphNode::Flags::SELECTED);
-
-        if (sgn->hasFlag(SceneGraphNode::Flags::SELECTED))
-        {
-            Attorney::EditorGeneralWidget::setPreviewNode(_parent, sgn);
-        }
+            const bool wasSelected = secondaryView ? _tempParentGUID == sgn->getGUID() : sgn->hasFlag(SceneGraphNode::Flags::SELECTED);
 
         if (open) {
             node_flags |= ImGuiTreeNodeFlags_DefaultOpen;
@@ -245,15 +252,21 @@ namespace Divide {
             const bool isHovered = sgn->hasFlag(SceneGraphNode::Flags::HOVERED);
 
             const bool isRoot = sgn->parent() == nullptr;
+            const bool isActive = sgn->hasFlag( SceneGraphNode::Flags::ACTIVE );
+            ImGui::PushStyleColor( ImGuiCol_Text, ImGui::GetStyleColorVec4( isActive ? ImGuiCol_Text : ImGuiCol_TextDisabled ) );
             const bool nodeOpen = ImGui::TreeNodeEx((void*)(intptr_t)sgn->getGUID(),
                                                     node_flags,
-                                                    "%s [%d] %s %s %s",
+                                                    "%s %s %s %s",
                                                     icon == nullptr ? ICON_FK_QUESTION : icon,
-                                                    nodeIDX,
                                                     sgn->name().c_str(), 
                                                     (modifierPressed && !isRoot) ? ICON_FK_CHECK_SQUARE_O : "",
                                                     (wasSelected ? ICON_FK_CHEVRON_CIRCLE_LEFT : isHovered ? ICON_FK_CHEVRON_LEFT : ""));
-            
+            ImGui::PopStyleColor();
+            if ( !isRoot && ImGui::IsItemHovered( ImGuiHoveredFlags_DelayNormal ) )
+            {
+                ImGui::SetTooltip( "Child %d of %s%s", nodeIDX, sgn->parent()->name().c_str(), isActive ? "" : "\nHidden" );
+            }
+
             if (!secondaryView && wasSelected)
             {
                 drawContextMenu(sgn);
@@ -263,7 +276,7 @@ namespace Divide {
             {
                 if (secondaryView)
                 {
-                    _tempParent = sgn;
+                    _tempParentGUID = sgn->getGUID();
                 }
                 else
                 {
@@ -340,11 +353,15 @@ namespace Divide {
         if (_content == Content::Diagnostics)
         {
             sampleFrameTime();
-            drawDiagnostics(activeScene);
+            drawDiagnostics();
+            return;
+        }
+        if (_content == Content::DayNight)
+        {
+            drawDayNight(activeScene);
             return;
         }
 
-        Attorney::EditorGeneralWidget::setPreviewNode(_parent, nullptr);
         drawHierarchy(projectManager, activeScene, sceneValid);
 
         drawRemoveNodeDialog();
@@ -368,7 +385,7 @@ namespace Divide {
         ImGui::PushID("GraphSearchFilter");
         const ImGuiStyle& style = ImGui::GetStyle();
         const F32 visibilityToggleWidth = ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(ICON_FK_EYE).x;
-        _filter.Draw("##FindNode", std::max(1.f, ImGui::GetContentRegionAvail().x - visibilityToggleWidth - style.ItemSpacing.x));
+        Util::DrawTextFilter(_filter, "##FindNode", std::max(1.f, ImGui::GetContentRegionAvail().x - visibilityToggleWidth - style.ItemSpacing.x));
         if (ImGui::IsItemHovered())
         {
             ImGui::SetTooltip("Find node");
@@ -386,9 +403,6 @@ namespace Divide {
         {
             if ( sceneValid )
             {
-
-                ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, ImGui::GetFontSize() * 3); // Increase spacing to differentiate leaves from expanded contents.
-
                 // UI-only group: the cameras are not scene graph nodes and the group never changes the scene graph.
                 std::array<Camera*, 2u + Config::MAX_LOCAL_PLAYER_COUNT> cameras{};
                 size_t cameraCount = 0u;
@@ -424,7 +438,6 @@ namespace Divide {
                     SceneGraphNode* root = activeScene->sceneGraph()->getRoot();
                     printSceneGraphNode(projectManager, root, 0, true, false, modifierPressed);
                 }
-                ImGui::PopStyleVar();
             }
 
             ImGui::TreePop();
@@ -437,7 +450,7 @@ namespace Divide {
         }
     }
 
-    void SolutionExplorerWindow::drawDiagnostics(Scene* activeScene)
+    void SolutionExplorerWindow::drawDiagnostics()
     {
         if (!ImGui::BeginChild("DiagnosticsContent", ImVec2(0.f, 0.f)))
         {
@@ -622,6 +635,47 @@ namespace Divide {
             ImGui::NewLine();
             ImGui::Text("GPU Frame Time: %.2f ms", perfMetrics._gpuTimeInMS);
             ImGui::NewLine();
+
+            static Time::MainThreadTimings::Report mainThread{};
+            constexpr U32 mainThreadRefreshFrames = 16u;
+            if (_frameTimeIndex % mainThreadRefreshFrames == 0u)
+            {
+                mainThread = context().kernel().mainThreadTimings().report();
+            }
+            ImGui::Text("Main Thread: %.2f ms (99%%: %.2f ms)", mainThread._frame._medianMS, mainThread._frame._p99MS);
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Median over the last %u frames, then the time 99%% of them stay under.", mainThread._frameCount);
+            }
+            ImGui::Indent();
+            for (size_t i = 0u; i < mainThread._phases.size(); ++i)
+            {
+                ImGui::Text("%s: %.2f ms (99%%: %.2f ms)", Time::Names::mainThreadPhase[i], mainThread._phases[i]._medianMS, mainThread._phases[i]._p99MS);
+            }
+            ImGui::Unindent();
+            if (mainThread._inputAgeCount > 0u)
+            {
+                ImGui::Text("Input Age: %.2f ms (99%%: %.2f ms)", mainThread._inputAge._medianMS, mainThread._inputAge._p99MS);
+            }
+            else
+            {
+                ImGui::TextUnformatted("Input Age: not available");
+            }
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("Time from reading the input a frame uses until the GPU finishes that frame.");
+            }
+            bool lowLatency = context().gfx().framesInFlight() <= Config::LOW_LATENCY_FRAMES_IN_FLIGHT;
+            if ( ImGui::Checkbox( "Low Latency", &lowLatency ) )
+            {
+                context().gfx().framesInFlight( lowLatency ? Config::LOW_LATENCY_FRAMES_IN_FLIGHT : Config::MAX_FRAMES_IN_FLIGHT );
+            }
+            if ( ImGui::IsItemHovered() )
+            {
+                ImGui::SetTooltip( "Lets at most one frame wait for the GPU, so input reaches the screen sooner. Can lower the frame rate.\n"
+                                   "Lasts until another project loads. The project's config.xml sets the default (lowLatency)." );
+            }
+            ImGui::NewLine();
             bool pipelineStats = context().gfx().queryPipelineStatistics();
             if (!pipelineStats)
             {
@@ -687,13 +741,13 @@ namespace Divide {
             const F32 speedWidth = std::max(1.f, ImGui::GetContentRegionAvail().x - resetWidth - style.ItemSpacing.x);
             const bool showSteps = speedWidth >= ImGui::GetFrameHeight() * 2.f + ImGui::CalcTextSize("0.00").x + style.ItemInnerSpacing.x * 2.f;
             ImGui::SetNextItemWidth(speedWidth);
-            const bool entered = ImGui::InputFloat("##SimulationSpeed", &simSpeed, showSteps ? 0.1f : 0.f, showSteps ? 1.0f : 0.f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue);
+            const bool entered = Util::InputFloat("##SimulationSpeed", &simSpeed, showSteps ? 0.1f : 0.f, showSteps ? 1.0f : 0.f, "%.2f", ImGuiInputTextFlags_EnterReturnsTrue);
             const bool committed = entered || ImGui::IsItemDeactivatedAfterEdit();
             if (ImGui::IsItemHovered())
             {
                 ImGui::SetTooltip("Physics-only speed multiplier (does not affect the game clock).\n0 pauses physics, 1 is real-time.\nHigh values increase physics cost.");
             }
-            if (committed && std::isfinite(simSpeed))
+            if (committed)
             {
                 context().pfx().updateTimeStep(simSpeed);
             }
@@ -703,97 +757,113 @@ namespace Divide {
                 context().pfx().updateTimeStep(1.f);
             }
         }
+        ImGui::EndChild();
+    }
 
-        if (ImGui::CollapsingHeader( ICON_FK_SUN_O " / " ICON_FK_MOON_O " Day/Night Settings", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanAvailWidth))
+    void SolutionExplorerWindow::drawDayNight(Scene* activeScene)
+    {
+        if (!ImGui::BeginChild("DayNightContent", ImVec2(0.f, 0.f)))
         {
-            const ImGuiStyle& style = ImGui::GetStyle();
-            const F32 labelWidth = std::max(ImGui::CalcTextSize("Longitude").x, ImGui::CalcTextSize("Time factor").x);
-            ImGui::PushItemWidth(std::max(1.f, ImGui::GetContentRegionAvail().x - labelWidth - style.ItemInnerSpacing.x));
-            bool dayNightEnabled = activeScene->dayNightCycleEnabled();
-            const char* cycleLabel = ImGui::GetContentRegionAvail().x >= ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Enable day/night cycle").x
-                                   ? "Enable day/night cycle###DayNightCycle" : "Day/night###DayNightCycle";
-            if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
-            {
-                activeScene->dayNightCycleEnabled(dayNightEnabled);
-            }
-
-            ImGui::Text(ICON_FK_CLOCK_O" Time of Day:");
-            SimpleTime time = activeScene->getTimeOfDay();
-            SimpleLocation location = activeScene->getGeographicLocation();
-
-            constexpr U8 min = 0u;
-            constexpr U8 maxHour = 23u;
-            constexpr U8 maxMinute = 59u;
-
-            const bool hourChanged = ImGui::SliderScalar("Hour", ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
-            const bool minutesChanged = ImGui::SliderScalar("Minute", ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
-            if (hourChanged || minutesChanged)
-            {
-                activeScene->setTimeOfDay(time);
-            }
-
-            SimpleDate date = activeScene->getSunDate();
-            constexpr U8 minDate = 1u;
-            constexpr U8 maxDay = 31u;
-            constexpr U8 maxMonth = 12u;
-            const bool dayChanged = ImGui::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
-            const bool monthChanged = ImGui::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
-            if (dayChanged || monthChanged)
-            {
-                activeScene->setSunDate(date);
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
-            }
-            F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
-            if (ImGui::InputFloat("Time factor", &timeFactor))
-            {
-                activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
-            }
-
-            ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
-            const bool latitudeChanged = ImGui::SliderFloat("Latitude", &location._latitude, -90.f, 90.f, "%.6f");
-            const bool longitudeChanged = ImGui::SliderFloat("Longitude", &location._longitude, -180.f, 180.f, "%.6f");
-            if (latitudeChanged || longitudeChanged)
-            {
-                activeScene->setGeographicLocation(location);
-            }
-
-            if ( ImGui::CollapsingHeader( "Day/Night details", ImGuiTreeNodeFlags_SpanAvailWidth ) )
-            {
-                const SunInfo sun = activeScene->getCurrentSunDetails();
-                const float3 sunPosition = activeScene->getSunPosition();
-                const float3 sunDirection = activeScene->getSunDirection();
-
-                const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( sun.altitude );
-                const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( sun.azimuth );
-                const Angle::DEGREES_F twilightDegrees{ -18.f };
-                const Angle::DEGREES_F sunriseAzimuth{ 70.f };
-                const Angle::DEGREES_F sunsetAzimuth{ 280.f };
-                const bool isNight = sunAltitude < twilightDegrees;
-                const bool isTwilight = IS_IN_RANGE_INCLUSIVE( sunAltitude, twilightDegrees, Angle::DEGREES_F{0.f} );
-                const bool isDawn = isTwilight && sunAzimuth < sunriseAzimuth;
-                const bool isDusk = isTwilight && sunAzimuth > sunsetAzimuth;
-
-                {
-                    ImGui::TextWrapped(ICON_FK_CLOCK_O" Sunset: %02d:%02d | Sunrise: %02d:%02d | Noon: %02d:%02d",
-                                       sun.sunsetTime._hour, sun.sunsetTime._minutes,
-                                       sun.sunriseTime._hour, sun.sunriseTime._minutes,
-                                       sun.noonTime._hour, sun.noonTime._minutes);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun Pos|Dir: (%1.2f, %1.2f, %1.2f) | (%1.2f, %1.2f, %1.2f)", sunPosition.x, sunPosition.y,sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun altitude | Max altitude : (%3.2f | %3.2f) degrees", sunAltitude.value, sun.altitudeMax.value);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_SUN_O" Sun azimuth | Declination : (%3.2f | %3.2f) degrees", sunAzimuth.value, sun.declination.value);
-                }
-                {
-                    ImGui::TextWrapped(ICON_FK_MOON_O" Time of day: %s", isNight ? "Night" : isDawn ? "Dawn" : isDusk ? "Dusk" : "Day");
-                }
-            }
-            ImGui::PopItemWidth();
+            ImGui::EndChild();
+            return;
         }
+
+        const ImGuiStyle& style = ImGui::GetStyle();
+        const F32 labelWidth = std::max(ImGui::CalcTextSize("Longitude").x, ImGui::CalcTextSize("Time factor").x);
+        ImGui::PushItemWidth(std::max(1.f, ImGui::GetContentRegionAvail().x - labelWidth - style.ItemInnerSpacing.x));
+        bool dayNightEnabled = activeScene->dayNightCycleEnabled();
+        const char* cycleLabel = ImGui::GetContentRegionAvail().x >= ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Enable day/night cycle").x
+                               ? "Enable day/night cycle###DayNightCycle" : "Day/night###DayNightCycle";
+        if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
+        {
+            activeScene->dayNightCycleEnabled(dayNightEnabled);
+            Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+        }
+
+        ImGui::Text(ICON_FK_CLOCK_O" Time of Day:");
+        SimpleTime time = activeScene->getTimeOfDay();
+        SimpleLocation location = activeScene->getGeographicLocation();
+
+        constexpr U8 min = 0u;
+        constexpr U8 maxHour = 23u;
+        constexpr U8 maxMinute = 59u;
+
+        const bool hourChanged = Util::SliderScalar("Hour", ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
+        const bool minutesChanged = Util::SliderScalar("Minute", ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
+        if (hourChanged || minutesChanged)
+        {
+            activeScene->setTimeOfDay(time);
+            Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                 hourChanged ? SceneDefaultsField::TIME_HOUR
+                                                                             : SceneDefaultsField::TIME_MINUTE );
+        }
+
+        SimpleDate date = activeScene->getSunDate();
+        constexpr U8 minDate = 1u;
+        constexpr U8 maxDay = 31u;
+        constexpr U8 maxMonth = 12u;
+        const bool dayChanged = Util::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
+        const bool monthChanged = Util::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
+        if (dayChanged || monthChanged)
+        {
+            activeScene->setSunDate(date);
+            Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                 dayChanged ? SceneDefaultsField::SUN_DAY
+                                                                            : SceneDefaultsField::SUN_MONTH );
+        }
+        F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
+        if (Util::InputFloat("Time factor", &timeFactor))
+        {
+            activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
+            Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
+                                                                 SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR );
+        }
+
+        ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
+        const bool latitudeChanged = Util::SliderFloat("Latitude", &location._latitude, -90.f, 90.f, "%.6f");
+        const bool longitudeChanged = Util::SliderFloat("Longitude", &location._longitude, -180.f, 180.f, "%.6f");
+        if (latitudeChanged || longitudeChanged)
+        {
+            activeScene->setGeographicLocation(location);
+            Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+        }
+
+        if ( ImGui::CollapsingHeader( "Day/Night details", ImGuiTreeNodeFlags_SpanAvailWidth ) )
+        {
+            const SunInfo sun = activeScene->getCurrentSunDetails();
+            const float3 sunPosition = activeScene->getSunPosition();
+            const float3 sunDirection = activeScene->getSunDirection();
+
+            const Angle::DEGREES_F sunAltitude = Angle::to_DEGREES( sun.altitude );
+            const Angle::DEGREES_F sunAzimuth  = Angle::to_DEGREES( sun.azimuth );
+            const Angle::DEGREES_F twilightDegrees{ -18.f };
+            const Angle::DEGREES_F sunriseAzimuth{ 70.f };
+            const Angle::DEGREES_F sunsetAzimuth{ 280.f };
+            const bool isNight = sunAltitude < twilightDegrees;
+            const bool isTwilight = IS_IN_RANGE_INCLUSIVE( sunAltitude, twilightDegrees, Angle::DEGREES_F{0.f} );
+            const bool isDawn = isTwilight && sunAzimuth < sunriseAzimuth;
+            const bool isDusk = isTwilight && sunAzimuth > sunsetAzimuth;
+
+            {
+                ImGui::TextWrapped(ICON_FK_CLOCK_O" Sunset: %02d:%02d | Sunrise: %02d:%02d | Noon: %02d:%02d",
+                                   sun.sunsetTime._hour, sun.sunsetTime._minutes,
+                                   sun.sunriseTime._hour, sun.sunriseTime._minutes,
+                                   sun.noonTime._hour, sun.noonTime._minutes);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_SUN_O" Sun Pos|Dir: (%1.2f, %1.2f, %1.2f) | (%1.2f, %1.2f, %1.2f)", sunPosition.x, sunPosition.y,sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_SUN_O" Sun altitude | Max altitude : (%3.2f | %3.2f) degrees", sunAltitude.value, sun.altitudeMax.value);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_SUN_O" Sun azimuth | Declination : (%3.2f | %3.2f) degrees", sunAzimuth.value, sun.declination.value);
+            }
+            {
+                ImGui::TextWrapped(ICON_FK_MOON_O" Time of day: %s", isNight ? "Night" : isDawn ? "Dawn" : isDusk ? "Dusk" : "Day");
+            }
+        }
+        ImGui::PopItemWidth();
         ImGui::EndChild();
     }
 
@@ -826,7 +896,7 @@ namespace Divide {
         ImGui::BeginDisabled(!limitEnabled);
         I32 fpsLimit = limitEnabled ? configuredLimit : _frameRateLimitState.lastPositiveLimit();
         ImGui::SetNextItemWidth(std::max(1.f, availableWidth - checkboxWidth - numberWidth - spacing * 2.f));
-        if (ImGui::SliderInt("##FPSLimitSlider", &fpsLimit, FrameRateLimitState::MIN_FPS, FrameRateLimitState::MAX_FPS, "", ImGuiSliderFlags_AlwaysClamp))
+        if (Util::SliderInt("##FPSLimitSlider", &fpsLimit, FrameRateLimitState::MIN_FPS, FrameRateLimitState::MAX_FPS, "", ImGuiSliderFlags_AlwaysClamp))
         {
             configChanged |= _frameRateLimitState.setValue(fpsLimit, configuredLimit);
         }
@@ -837,7 +907,13 @@ namespace Divide {
         ImGui::SameLine(0.f, spacing);
         ImGui::SetNextItemWidth(numberWidth);
         fpsLimit = limitEnabled ? configuredLimit : _frameRateLimitState.lastPositiveLimit();
-        const bool entered = ImGui::InputInt("##FPSLimitValue", &fpsLimit, 0, 0, ImGuiInputTextFlags_EnterReturnsTrue);
+        const bool entered = Util::InputScalar("##FPSLimitValue",                     //label
+                                               ImGuiDataType_S32,                     //dataType
+                                               &fpsLimit,                             //data
+                                               nullptr,                               //step
+                                               nullptr,                               //stepFast
+                                               nullptr,                               //format
+                                               ImGuiInputTextFlags_EnterReturnsTrue); //flags
         if (entered || ImGui::IsItemDeactivatedAfterEdit())
         {
             configChanged |= _frameRateLimitState.setValue(fpsLimit, configuredLimit);
@@ -864,7 +940,8 @@ namespace Divide {
 
         if (ImGui::BeginPopupModal("Confirm Remove", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Are you sure you want remove the selected node [ %zu ]?", _nodeToRemove);
+            const SceneGraphNode* node = context().kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph()->findNodeByGUID( _nodeToRemove );
+            ImGui::Text( "Are you sure you want to remove [ %s ]?", node != nullptr ? node->name().c_str() : "" );
             ImGui::Separator();
 
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
@@ -874,15 +951,35 @@ namespace Divide {
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+            ImGui::BeginDisabled( simulationPlaying );
+            const bool confirmed = Util::DangerButton( "Yes", ImVec2( 120, 0 ) );
+            ImGui::EndDisabled();
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-
+                ImGui::SetTooltip( "Pause or stop the simulation to remove nodes" );
+            }
+            if ( confirmed )
+            {
                 ImGui::CloseCurrentPopup();
                 Attorney::EditorSolutionExplorerWindow::queueRemoveNode(_parent, _nodeToRemove);
                 _nodeToRemove = -1;
             }
             ImGui::EndPopup();
         }
+    }
+
+    SceneGraphNode* SolutionExplorerWindow::resolveNode( const I64 guid ) const
+    {
+        if ( guid == -1 )
+        {
+            return nullptr;
+        }
+        ProjectManager* projectManager = context().kernel().projectManager().get();
+        Scene*          scene          = projectManager != nullptr && projectManager->activeProject() != nullptr
+                                             ? projectManager->activeProject()->getActiveScene()
+                                             : nullptr;
+        return scene != nullptr ? scene->sceneGraph()->findNodeByGUID( guid ) : nullptr;
     }
 
     void SolutionExplorerWindow::drawReparentNodeDialog()
@@ -892,12 +989,31 @@ namespace Divide {
             return;
         }
 
+        SceneGraphNode* childNode  = resolveNode( _childNodeGUID );
+        SceneGraphNode* tempParent = resolveNode( _tempParentGUID );
+        if ( childNode == nullptr || tempParent == nullptr || tempParent->simulationSpawned() ||
+             childNode->parent() == nullptr )
+        {
+            Util::OpenCenteredPopup( "Confirm Re-parent" );
+            if ( ImGui::BeginPopupModal( "Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            _childNodeGUID            = -1;
+            _tempParentGUID           = -1;
+            _reparentConfirmRequested = false;
+            return;
+        }
+
         Util::OpenCenteredPopup("Confirm Re-parent");
 
         if (ImGui::BeginPopupModal("Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text("Are you sure you want change the selected node's [ %s ] parent?", _childNode->name().c_str());
-            ImGui::Text("Old Parent [ %s ] | New Parent [ %s ]", _childNode->parent()->name().c_str(), _tempParent->name().c_str());
+            ImGui::Text( "Are you sure you want change the selected node's [ %s ] parent?", childNode->name().c_str() );
+            ImGui::Text( "Old Parent [ %s ] | New Parent [ %s ]",
+                         childNode->parent()->name().c_str(),
+                         tempParent->name().c_str() );
             ImGui::Separator();
 
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
@@ -907,12 +1023,28 @@ namespace Divide {
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
-            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+            ImGui::BeginDisabled( simulationPlaying );
+            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
+            ImGui::EndDisabled();
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                _childNode->setParent(_tempParent, true);
-                _childNode = nullptr;
-                _tempParent = nullptr;
-                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
+                ImGui::SetTooltip( "Pause or stop the simulation to re-parent nodes" );
+            }
+            if ( confirmed )
+            {
+                bool canReparent = childNode != tempParent && childNode->parent() != tempParent;
+                for ( const SceneGraphNode* ancestor = tempParent; canReparent && ancestor != nullptr;
+                      ancestor                       = ancestor->parent() )
+                {
+                    canReparent = ancestor != childNode;
+                }
+                if ( canReparent )
+                {
+                    childNode->setParent( tempParent, true, true );
+                }
+                _childNodeGUID  = -1;
+                _tempParentGUID = -1;
                 ImGui::CloseCurrentPopup();
                 _reparentConfirmRequested = false;
             }
@@ -922,27 +1054,42 @@ namespace Divide {
 
     void SolutionExplorerWindow::drawAddNodeDialog()
     {
-        if (_parentNode == nullptr)
+        if ( _parentNodeGUID == -1 )
         {
+            return;
+        }
+
+        SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
+        if ( parentNode == nullptr || parentNode->simulationSpawned() )
+        {
+            Util::OpenCenteredPopup( "Create New Node" );
+            if ( ImGui::BeginPopupModal( "Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+            {
+                ImGui::CloseCurrentPopup();
+                ImGui::EndPopup();
+            }
+            _parentNodeGUID = -1;
             return;
         }
 
         Util::OpenCenteredPopup("Create New Node");
 
         if (ImGui::BeginPopupModal("Create New Node", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::Text("Creating a child node for SGN [ %d ][ %s ]?", _parentNode->getGUID(), _parentNode->name().c_str());
+            ImGui::Text( "Creating a child node for SGN [ %d ][ %s ]?",
+                         parentNode->getGUID(),
+                         parentNode->name().c_str() );
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.0f);
             ImGui::BeginChild("Node Properties", ImVec2(0, 400), true, 0);
 
             static char buf[64];
             ImGui::Text( "Name:" ); ImGui::SameLine();
-            if (ImGui::InputText("##Name:", &buf[0], 61))
+            if (Util::InputText("##Name:", &buf[0], 61))
             {
                 g_nodeDescriptor._name = buf;
             }
 
             const char* currentType = Names::sceneNodeType[to_base(g_currentNodeType)];
-            if (ImGui::BeginCombo("Node Type", currentType, ImGuiComboFlags_PopupAlignLeft))
+            if (Util::BeginCombo("Node Type", currentType, ImGuiComboFlags_PopupAlignLeft))
             {
                 for (U8 t = 0; t < to_U8(SceneNodeType::COUNT); ++t)
                 {
@@ -1057,29 +1204,26 @@ namespace Divide {
             if (Util::CancelButton("Cancel", ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
-                _parentNode = nullptr;
+                _parentNodeGUID = -1;
             }
             ImGui::SetItemDefaultFocus();
             ImGui::SameLine();
 
             const bool particleSettingsValid = g_currentNodeType != SceneNodeType::TYPE_PARTICLE_EMITTER ||
                                                ValidateParticleEmitterSettings(g_particleSettings);
-            if (!particleSettingsValid)
+            const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
+            ImGui::BeginDisabled( !particleSettingsValid || simulationPlaying );
+            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
+            ImGui::EndDisabled();
+            if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::BeginDisabled();
+                ImGui::SetTooltip( "Pause or stop the simulation to add nodes" );
             }
-            if (Util::ConfirmButton("Yes", ImVec2(120, 0)))
+            if ( confirmed && resolveNode( _parentNodeGUID ) != nullptr && createNode() )
             {
-                if (createNode())
-                {
-                    Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
-                    ImGui::CloseCurrentPopup();
-                    _parentNode = nullptr;
-                }
-            }
-            if (!particleSettingsValid)
-            {
-                ImGui::EndDisabled();
+                Attorney::EditorGeneralWidget::registerUnsavedSceneChanges( _context.editor() );
+                ImGui::CloseCurrentPopup();
+                _parentNodeGUID = -1;
             }
             ImGui::EndPopup();
         }
@@ -1092,14 +1236,14 @@ namespace Divide {
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 5.f);
             ImGui::BeginChild("Type Specific Properties", ImVec2(0, 200), true, 0);
             ImGui::Checkbox("Enabled", &g_particleSettings._enabled);
-            ImGui::InputScalar("Capacity", ImGuiDataType_U32, &g_particleSettings._capacity);
-            ImGui::InputFloat("Emission rate", &g_particleSettings._rate);
-            ImGui::InputScalar("Seed", ImGuiDataType_U32, &g_particleSettings._seed);
-            ImGui::InputFloat2("Lifetime (s)", &g_particleSettings._lifetime.x);
-            ImGui::InputFloat2("Size", &g_particleSettings._size.x);
+            Util::InputScalar("Capacity", ImGuiDataType_U32, &g_particleSettings._capacity);
+            Util::InputFloat("Emission rate", &g_particleSettings._rate);
+            Util::InputScalar("Seed", ImGuiDataType_U32, &g_particleSettings._seed);
+            Util::InputScalarN("Lifetime (s)", ImGuiDataType_Float, &g_particleSettings._lifetime.x, 2);
+            Util::InputScalarN("Size", ImGuiDataType_Float, &g_particleSettings._size.x, 2);
             std::array<char, 256> texture{};
             eastl::copy(g_particleSettings._texture.begin(), g_particleSettings._texture.end(), texture.begin());
-            if (ImGui::InputText("Texture", texture.data(), texture.size()))
+            if (Util::InputText("Texture", texture.data(), texture.size()))
             {
                 g_particleSettings._texture = texture.data();
             }
@@ -1113,7 +1257,7 @@ namespace Divide {
     }
     void SolutionExplorerWindow::goToNode(const SceneGraphNode* sgn) const
     {
-        Attorney::EditorSolutionExplorerWindow::teleportToNode(_parent, _parent.editorCamera(), sgn);
+        Attorney::EditorSolutionExplorerWindow::showNode(_parent, sgn);
     }
 
     void SolutionExplorerWindow::saveNode(const SceneGraphNode* sgn) const
@@ -1138,10 +1282,23 @@ namespace Divide {
                 }
                 ProjectManager* manager = context().kernel().projectManager().get();
                 Scene* scene = manager->activeProject()->getActiveScene();
-                if (scene->addParticleEmitter(g_nodeDescriptor._name.c_str(), g_particleSettings, _parentNode, &g_nodeDescriptor) == nullptr)
+                SceneGraphNode* parentNode = resolveNode( _parentNodeGUID );
+                if ( parentNode == nullptr || parentNode->simulationSpawned() )
                 {
                     return false;
                 }
+                g_nodeDescriptor._persistOnReset  = true;
+                const SceneGraphNode* emitterNode = scene->addParticleEmitter( g_nodeDescriptor._name.c_str(),
+                                                                               g_particleSettings,
+                                                                               parentNode,
+                                                                               &g_nodeDescriptor );
+                if ( emitterNode == nullptr )
+                {
+                    return false;
+                }
+                Attorney::EditorGeneralWidget::OnNodeTransformEdited( _context.editor(),
+                                                                      *emitterNode,
+                                                                      to_base( TransformType::ALL ) );
                 g_particleSettings = {};
                 return true;
             }
@@ -1170,23 +1327,33 @@ namespace Divide {
             if (ImGui::BeginPopupModal("Select New Parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             {
                 ProjectManager* projectManager = context().kernel().projectManager().get();
+                SceneGraphNode* childNode      = resolveNode( _childNodeGUID );
+                if ( childNode == nullptr )
+                {
+                    ImGui::CloseCurrentPopup();
+                    ImGui::EndPopup();
+                    _childNodeGUID           = -1;
+                    _tempParentGUID          = -1;
+                    _reparentSelectRequested = false;
+                    return;
+                }
                 SceneGraphNode* root = projectManager->activeProject()->getActiveScene()->sceneGraph()->getRoot();
 
-                ImGui::Text("Selecting a new parent for SGN [ %d ][ %s ]?", _childNode->getGUID(), _childNode->name().c_str());
+                ImGui::Text( "Selecting a new parent for SGN [ %d ][ %s ]?",
+                             childNode->getGUID(),
+                             childNode->name().c_str() );
 
                 if (ImGui::BeginChild("SceneGraph", ImVec2(0, 400), true, 0))
                 {
-                    ImGui::PushStyleVar(ImGuiStyleVar_IndentSpacing, ImGui::GetFontSize() * 3); // Increase spacing to differentiate leaves from expanded contents.
                     printSceneGraphNode(projectManager, root, 0, true, true, false);
-                    ImGui::PopStyleVar();
 
                     ImGui::EndChild();
                 }
 
                 if (Util::CancelButton("Cancel", ImVec2(120, 0)))
                 {
-                    _childNode = nullptr;
-                    _tempParent = nullptr;
+                    _childNodeGUID  = -1;
+                    _tempParentGUID = -1;
 
                     ImGui::CloseCurrentPopup();
                     _reparentSelectRequested = false;
