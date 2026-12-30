@@ -130,7 +130,7 @@ namespace Divide
             return windSpeed;
         }
 
-        Console::warnfn( "Wind setting [ windSpeed ] = [ {} ] must be zero or more. Using [ {} ].", windSpeed, corrected );
+        Console::warnfn( LOCALE_STR( "WARN_SCENE_WIND_SPEED_NEGATIVE" ), windSpeed, corrected );
         return corrected;
     }
 
@@ -145,7 +145,7 @@ namespace Divide
             }
 
             const F32 corrected = std::isfinite( value ) ? std::clamp( value, minValue, maxValue ) : fallback;
-            Console::warnfn( "Wind gust setting [ {} ] = [ {} ] is outside [ {}, {} ]. Using [ {} ].", name, value, minValue, maxValue, corrected );
+            Console::warnfn( LOCALE_STR( "WARN_SCENE_WIND_GUST_OUTSIDE_RANGE" ), name, value, minValue, maxValue, corrected );
             return corrected;
         };
 
