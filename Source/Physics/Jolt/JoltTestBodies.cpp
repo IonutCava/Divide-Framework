@@ -3,8 +3,8 @@
 
 #if defined( ENABLE_UNIT_TESTING )
 #include "Headers/Jolt.h"
+#include "Headers/JoltFluidVolumes.h"
 #include "Headers/JoltLayers.h"
-#include "Headers/JoltWaterVolumes.h"
 
 JPH_SUPPRESS_WARNING_PUSH
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
@@ -60,9 +60,9 @@ namespace Divide
                 settings.mMotionType  = JPH::EMotionType::Static;
                 settings.mObjectLayer = Layers::NON_MOVING;
             } break;
-            case JoltTestBodyKind::DEBRIS:
+            case JoltTestBodyKind::NON_BLOCKING:
             {
-                settings.mObjectLayer = Layers::DEBRIS;
+                settings.mObjectLayer = Layers::NON_BLOCKING;
             } break;
             case JoltTestBodyKind::SENSOR:
             {
@@ -111,7 +111,7 @@ namespace Divide
         return counter._contacts.load();
     }
 
-    U32 JoltTestBodies::tickInWater( JoltWaterVolumes& volumes, const U32 count )
+    U32 JoltTestBodies::tickInFluid( JoltFluidVolumes& volumes, const U32 count )
     {
         JPH::PhysicsSystem& system = *_backend._physicsSystem;
         U32 pushes = 0u;

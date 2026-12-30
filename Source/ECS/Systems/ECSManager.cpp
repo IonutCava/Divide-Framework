@@ -9,6 +9,7 @@
 #include "ECS/Systems/Headers/AnimationSystem.h"
 #include "ECS/Systems/Headers/BoundsSystem.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
+#include "ECS/Systems/Headers/HeatHazeSystem.h"
 #include "ECS/Systems/Headers/RenderingSystem.h"
 #include "ECS/Systems/Headers/SelectionSystem.h"
 #include "ECS/Systems/Headers/TransformSystem.h"
@@ -64,6 +65,7 @@ ECSManager::ECSManager(PlatformContext& context, ECS::ECSEngine& engine)
     auto* UnitSys = _ecsEngine.GetSystemManager()->AddSystem<UnitSystem>(_ecsEngine);
     auto* ProbeSys = _ecsEngine.GetSystemManager()->AddSystem<EnvironmentProbeSystem>(_ecsEngine, _context);
     auto* DecalSys = _ecsEngine.GetSystemManager()->AddSystem<DecalSystem>(_ecsEngine);
+    auto* HazeSys = _ecsEngine.GetSystemManager()->AddSystem<HeatHazeSystem>(_ecsEngine, _context);
     
     ASys->AddDependencies(TSys);
     BSys->AddDependencies(ASys);
@@ -83,6 +85,7 @@ ECSManager::ECSManager(PlatformContext& context, ECS::ECSEngine& engine)
     SelSys->AddDependencies(UnitSys);
     ProbeSys->AddDependencies(UnitSys);
     DecalSys->AddDependencies(TSys);
+    HazeSys->AddDependencies(TSys);
 
     _ecsEngine.GetSystemManager()->UpdateSystemWorkOrder();
 }

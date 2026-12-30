@@ -171,6 +171,7 @@ SingleShadowMapGenerator::SingleShadowMapGenerator(GFXDevice& context)
 
 SingleShadowMapGenerator::~SingleShadowMapGenerator()
 {
+    DIVIDE_EXPECTED_CALL( _context.renderTargetPool().deallocateRT(_blurBuffer) );
     DIVIDE_EXPECTED_CALL( _context.renderTargetPool().deallocateRT(_drawBufferDepth) );
 
     DestroyResource( _blurDepthMapShader );

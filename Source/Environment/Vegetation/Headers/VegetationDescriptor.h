@@ -34,6 +34,7 @@
 
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {

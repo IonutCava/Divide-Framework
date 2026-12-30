@@ -12,9 +12,11 @@
 #include "Core/Time/Headers/ApplicationTimer.h"
 #include "Core/Time/Headers/ProfileTimer.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
+#include "ECS/Components/Headers/DirectionalLightComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "Editor/Headers/Editor.h"
+#include "Environment/Sky/Headers/Sky.h"
 
 #include "GUI/Headers/GUI.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -24,6 +26,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/CommandBufferPool.h"
+#include "Platform/Video/Headers/PlanarTargets.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
 #include "Rendering/Headers/Renderer.h"
@@ -285,6 +288,11 @@ void RenderPassManager::render(const RenderParams& params)
     GFXDevice& gfx = _context;
     PlatformContext& context = parent().platformContext();
     ProjectManager* projectManager = parent().projectManager().get();
+    // Commands of an earlier view stay queued until the end of the frame, so its targets must live that long
+    if ( params._playerPass == 0u && gfx.updatePlanarTargets( RenderingComponent::GetPlanarTargetDemand() ) )
+    {
+        RenderingComponent::DropPlanarTextures();
+    }
     // The in-game and editor interfaces cover the whole window, so each is drawn once per frame, after the last view
     U8 viewCount = projectManager->activePlayerCount();
     if constexpr ( Config::Build::ENABLE_EDITOR )
@@ -352,6 +360,7 @@ void RenderPassManager::render(const RenderParams& params)
             probes->publishProbeLayers( gfx );
             gfx.updateSceneDescriptorSet(*skyLightRenderBuffer, memCmd );
             Attorney::ProjectManagerRenderPass::decalPool( projectManager ).prepareFrame( *skyLightRenderBuffer, memCmd );
+            Sky::PrepareCloudShadows( scene.dayNightData()._skyInstance, scene.dayNightData()._sunLight, scene.sceneRuntimeUS(), *skyLightRenderBuffer );
             SceneEnvironmentProbePool::UpdateSkyLight( gfx, *skyLightRenderBuffer, memCmd );
             probes->prepareDebugData();
         }

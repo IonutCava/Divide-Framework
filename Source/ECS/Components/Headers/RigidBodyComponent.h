@@ -34,6 +34,7 @@ OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #define DVD_RIGID_BODY_COMPONENT_H_
 
 #include "SGNComponent.h"
+#include "Physics/Headers/ManualCollider.h"
 #include "Physics/Headers/PhysicsAsset.h"
 
 namespace Divide {
@@ -46,9 +47,9 @@ class SceneGraph;
         GROUP_RAGDOL,
         GROUP_VEHICLE,
         GROUP_IGNORE,
-        /// Simulated like GROUP_DYNAMIC, but only static bodies and water affect it. No other body, character, collision
+        /// Simulated like GROUP_DYNAMIC, but only static bodies and fluid volumes affect it. No other body, character, collision
         /// callback or default query notices it, so nothing that matters to a simulation may depend on it.
-        GROUP_DEBRIS,
+        GROUP_NON_BLOCKING,
         GROUP_COUNT
     };
 
@@ -75,12 +76,18 @@ class SceneGraph;
         ~RigidBodyComponent() override;
 
         void physicsCollisionGroup(PhysicsGroup group);
+
+        /// Replaces the node's own shape. The body becomes static and ignores the node's transform.
+        /// Call it on the main thread, outside a physics step. The old body stays until the next frame start.
+        void manualColliders( vector<ManualCollider> colliders );
+        [[nodiscard]] std::span<const ManualCollider> manualColliders() const noexcept { return _manualColliders; }
+
         void loadFromXML(const XML::Node& pt) override;
 
         /// Write-back generation in which the simulation last moved this node's body; 0 without a body
         [[nodiscard]] U64 simulationMoveGeneration() const noexcept;
         /// Whether a scene ray should test this node's bounds. Active colliders answer through the physics query instead
-        /// unless includeActiveColliders is set, and debris is never picked.
+        /// unless includeActiveColliders is set, and non-blocking bodies are never picked.
         [[nodiscard]] bool isPickedByBounds( bool includeActiveColliders ) const noexcept;
         [[nodiscard]] bool hasActiveCollider() const noexcept { return _rigidBody != nullptr && _rigidBody->isInWorld(); }
         /// Backend handle of the node's dynamic body while it is in the world, or U32_MAX
@@ -111,8 +118,8 @@ class SceneGraph;
             friend class PhysicsJolt;
             friend class JoltTerrainColliderGate;
             friend class Terrain;
-            static bool terrainGeometryRejected(const RigidBodyComponent& body) noexcept { return body._terrainGeometryRejected; }
-            static void rejectTerrainGeometry(RigidBodyComponent& body, const bool rejected = true) noexcept { body._terrainGeometryRejected = rejected; }
+            static bool geometryRejected( const RigidBodyComponent& body ) noexcept { return body._geometryRejected; }
+            static void rejectGeometry( RigidBodyComponent& body, const bool rejected = true ) noexcept { body._geometryRejected = rejected; }
             /// Returns whether the body was already rejected. Only a rejected terrain allocates the record.
             static bool setTerrainTransformRejected(RigidBodyComponent& body, const bool rejected, const TerrainPoseKey& pose = {}, const U64 heightRevision = 0u)
             {
@@ -156,9 +163,11 @@ class SceneGraph;
 
       private:
         bool filterCollision(const RigidBodyComponent& collider);
+        [[nodiscard]] bool isAlwaysStatic() const;
 
       private:
         DELEGATE<void, const RigidBodyComponent&> _collisionCbk;
+        vector<ManualCollider> _manualColliders;
         PhysicsAsset_uptr _rigidBody;
         /// Set only while a terrain collider is rejected for its transform, so other bodies pay one pointer
         std::unique_ptr<TerrainPoseRejection> _terrainPoseRejection;
@@ -166,7 +175,8 @@ class SceneGraph;
         /// Group last applied to _rigidBody; RigidBodySystem applies changes at frame start
         PhysicsGroup _appliedCollisionGroup = PhysicsGroup::GROUP_COUNT;
         U8 _rejectedSubmeshColliderModes = 0u;
-        bool _terrainGeometryRejected = false;
+        bool _geometryRejected = false;
+        bool _rebuildBody = false;
         bool _nonStaticTerrainGroupLogged = false;
     END_COMPONENT(RigidBody)
 

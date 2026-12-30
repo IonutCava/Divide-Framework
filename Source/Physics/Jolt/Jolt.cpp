@@ -1,9 +1,6 @@
 #include "Headers/Jolt.h"
 #include "Headers/JoltLayers.h"
 #include "Headers/JoltRayTest.h"
-#include "Environment/Terrain/Headers/Terrain.h"
-#include "Environment/Vegetation/Headers/Vegetation.h"
-#include "Environment/Water/Headers/Water.h"
 #include "ECS/Components/Headers/BoundsComponent.h"
 
 #include "Physics/Headers/PXDevice.h"
@@ -48,9 +45,8 @@ JPH_SUPPRESS_WARNING_POP
 #include "Platform/Headers/PlatformRuntime.h"
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
-#include "Geometry/Shapes/Headers/SubMesh.h"
+#include "Physics/Headers/CollisionGeometry.h"
 #include "Geometry/Shapes/Headers/Object3DTriangleList.h"
-#include "Geometry/Shapes/Predefined/Headers/Quad3D.h"
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "ECS/Components/Headers/TransformComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
@@ -61,6 +57,7 @@ JPH_SUPPRESS_WARNING_POP
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/IMPrimitive.h"
 #include "Platform/Video/Shaders/Headers/ShaderProgram.h"
+#include "Utility/Headers/Localization.h"
 
 #if defined(ENABLE_UNIT_TESTING)
 #include <ECS/ComponentManager.h>
@@ -83,7 +80,7 @@ static void TraceImpl(const char* inFMT, ...)
     vsnprintf(buffer, sizeof(buffer) - 1, inFMT, list);
     va_end(list);
 
-    Divide::Console::printfn("JoltPhysics: {}", buffer);
+    Divide::Console::printfn( LOCALE_STR( "LOG_PHYSICS_JOLTPHYSICS" ), buffer );
 }
 
 #ifdef JPH_ENABLE_ASSERTS
@@ -116,7 +113,7 @@ namespace Divide
             descriptor._stateBlock._cullMode = CullMode::NONE;
             descriptor._stateBlock._depthTestEnabled = true;
             descriptor._stateBlock._depthWriteEnabled = false;
-            descriptor._shaderProgramHandle = gfx.imShaders()->imShaderNoTexture();
+            descriptor._shaderProgramHandle = gfx.imShaders()->imOverlayShaderNoTexture();
             _primitive->setPipelineDescriptor(descriptor);
         }
 
@@ -171,7 +168,7 @@ namespace Divide
             bool _allColliders = false;
         };
 
-        void draw( JPH::PhysicsSystem& physics, const JoltWaterVolumes& waterVolumes, const float3& cameraPosition, const bool allColliders,
+        void draw( JPH::PhysicsSystem& physics, const JoltFluidVolumes& fluidVolumes, const float3& cameraPosition, const bool allColliders,
                    GFX::CommandBuffer& bufferInOut, GFX::MemoryBarrierCommand& memCmdInOut )
         {
             SetCameraPos(JPH::RVec3(cameraPosition.x, cameraPosition.y, cameraPosition.z));
@@ -186,7 +183,7 @@ namespace Divide
             settings.mDrawVelocity = true;
             const ColliderDrawFilter filter( *this, allColliders );
             physics.DrawBodies(settings, this, &filter);
-            waterVolumes.forEachActive( [this, allColliders]( const float3& min, const float3& max, const bool shown )
+            fluidVolumes.forEachActive( [this, allColliders]( const float3& min, const float3& max, const bool shown )
             {
                 if ( allColliders || shown )
                 {
@@ -223,8 +220,8 @@ namespace Divide
             case Layers::NON_MOVING:
                 return inObject2 != Layers::NON_MOVING;
             case Layers::MOVING:
-                return inObject2 != Layers::DEBRIS;
-            case Layers::DEBRIS:
+                return inObject2 != Layers::NON_BLOCKING;
+            case Layers::NON_BLOCKING:
                 return inObject2 == Layers::NON_MOVING;
             default:
                 JPH_ASSERT(false);
@@ -243,7 +240,7 @@ namespace Divide
             // Create a mapping table from object to broad phase layer
             mObjectToBroadPhase[Layers::NON_MOVING] = BroadPhaseLayers::NON_MOVING;
             mObjectToBroadPhase[Layers::MOVING] = BroadPhaseLayers::MOVING;
-            mObjectToBroadPhase[Layers::DEBRIS] = BroadPhaseLayers::DEBRIS;
+            mObjectToBroadPhase[Layers::NON_BLOCKING] = BroadPhaseLayers::NON_BLOCKING;
         }
 
         virtual JPH::uint GetNumBroadPhaseLayers() const override
@@ -264,7 +261,7 @@ namespace Divide
             {
             case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::NON_MOVING:	return "NON_MOVING";
             case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::MOVING:		return "MOVING";
-            case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::DEBRIS:		return "DEBRIS";
+            case (JPH::BroadPhaseLayer::Type)BroadPhaseLayers::NON_BLOCKING:		return "NON_BLOCKING";
             default:													JPH_ASSERT(false); return "INVALID";
             }
         }
@@ -285,8 +282,8 @@ namespace Divide
             case Layers::NON_MOVING:
                 return inLayer2 != BroadPhaseLayers::NON_MOVING;
             case Layers::MOVING:
-                return inLayer2 != BroadPhaseLayers::DEBRIS;
-            case Layers::DEBRIS:
+                return inLayer2 != BroadPhaseLayers::NON_BLOCKING;
+            case Layers::NON_BLOCKING:
                 return inLayer2 == BroadPhaseLayers::NON_MOVING;
             default:
                 JPH_ASSERT(false);
@@ -522,7 +519,7 @@ namespace Divide
         JPH::ShapeRefC rejectFile(const ResourcePath& path, const char* reason)
         {
             ++_counters._diskRejects;
-            Console::warnfn("PhysicsJolt: ignoring collision shape cache file [ {} ]: {}; the shape will be recooked",
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_IGNORING_COLLISION_SHAPE_CACHE_FILE" ),
                             path.fileSystemPath().filename().string().c_str(), reason);
             return {};
         }
@@ -678,7 +675,7 @@ namespace Divide
                 DIVIDE_UNUSED(removeError);
                 if (!_writeWarned)
                 {
-                    Console::warnfn("PhysicsJolt: could not write collision shape cache file under [ {} ]; shapes are cooked in memory only",
+                    Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_COULD_NOT_WRITE_COLLISION_SHAPE" ),
                                     _directory.string().c_str());
                     _writeWarned = true;
                 }
@@ -715,7 +712,7 @@ namespace Divide
         }
         static void rejectGeometry(RigidBodyComponent& body) noexcept
         {
-            RigidBodyComponent::Attorney::rejectTerrainGeometry(body);
+            RigidBodyComponent::Attorney::rejectGeometry( body );
         }
     };
 
@@ -728,7 +725,7 @@ namespace Divide
             const U32 clamped = std::clamp(capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY);
             if (clamped != capacity)
             {
-                Console::errorfn("PhysicsJolt: physics.{} value [ {} ] is outside [ {} - {} ]; clamping to [ {} ]",
+                Console::errorfn(LOCALE_STR( "ERROR_PHYSICS_PHYSICSJOLT_PHYSICS_VALUE_OUTSIDE_CLAMPING" ),
                                  settingName, capacity, Config::Physics::MIN_CAPACITY, Config::Physics::MAX_CAPACITY, clamped);
                 capacity = clamped;
             }
@@ -816,17 +813,17 @@ namespace Divide
         {
         public:
             explicit QueryScopeFilter( const PhysicsQueryScope scope ) noexcept
-                : _includesDebris( scope == PhysicsQueryScope::WITH_DEBRIS )
+                : _includesNonBlocking( scope == PhysicsQueryScope::WITH_NON_BLOCKING )
             {
             }
 
             bool ShouldCollide( const JPH::BroadPhaseLayer layer ) const override
             {
-                return _includesDebris || layer != BroadPhaseLayers::DEBRIS;
+                return _includesNonBlocking || layer != BroadPhaseLayers::NON_BLOCKING;
             }
 
         private:
-            bool _includesDebris = false;
+            bool _includesNonBlocking = false;
         };
 
         /// Clears scratch, collects every ray hit (and the bodies at the original origin when the interval
@@ -980,29 +977,14 @@ namespace Divide
             return cache->acquire(builder.finish(), JPH::EShapeSubType::Mesh, [&]() { return CookMeshTriangles(triangles); });
         }
 
-        bool SelectSubmeshPartition(SubMesh& mesh, VertexBuffer*& buffer, U16& partition)
+        JPH::ShapeRefC CookStaticMesh( JoltShapeCache* cache, const CollisionGeometry& mesh )
         {
-            Object3D& geometry = mesh;
-            if (!geometry.hasGeometryBuffer())
-            {
-                return false;
-            }
-            buffer = geometry.geometryBuffer();
-            partition = mesh.getGeometryPartitionID(0u);
-            return partition < buffer->partitionCount();
-        }
-
-        JPH::ShapeRefC CookStaticMesh(JoltShapeCache* cache, SubMesh& mesh)
-        {
-            VertexBuffer* buffer = nullptr;
-            U16 partition = 0u;
-            if (!SelectSubmeshPartition(mesh, buffer, partition))
+            if ( mesh._vertices == nullptr )
             {
                 return {};
             }
 
-            return AcquireStaticMesh(cache, buffer->getVertices(), buffer->getIndices(), buffer->getPartitionOffset(partition),
-                                     buffer->getPartitionIndexCount(partition));
+            return AcquireStaticMesh( cache, *mesh._vertices, *mesh._indices, mesh._indexOffset, mesh._indexCount );
         }
 
         bool BuildHullPoints(const vector<VertexBuffer::Vertex>& vertices, const vector<U32>& sourceIndices,
@@ -1137,17 +1119,14 @@ namespace Divide
             return cache->acquire(builder.finish(), JPH::EShapeSubType::ConvexHull, [&]() { return CookHullPoints(points); });
         }
 
-        JPH::ShapeRefC CookStaticConvexHull(JoltShapeCache* cache, SubMesh& mesh)
+        JPH::ShapeRefC CookStaticConvexHull( JoltShapeCache* cache, const CollisionGeometry& mesh )
         {
-            VertexBuffer* buffer = nullptr;
-            U16 partition = 0u;
-            if (!SelectSubmeshPartition(mesh, buffer, partition))
+            if ( mesh._vertices == nullptr )
             {
                 return {};
             }
 
-            return AcquireStaticConvexHull(cache, buffer->getVertices(), buffer->getIndices(), buffer->getPartitionOffset(partition),
-                                           buffer->getPartitionIndexCount(partition));
+            return AcquireStaticConvexHull( cache, *mesh._vertices, *mesh._indices, mesh._indexOffset, mesh._indexCount );
         }
 
         JPH::ShapeRefC AcquireTerrainHeightfield(JoltShapeCache* cache, const vector<VertexBuffer::Vertex>& vertices,
@@ -1424,14 +1403,14 @@ namespace Divide
             return TerrainSyncOrder::DetachUpdate;
         }
 
-        [[nodiscard]] JPH::ShapeSettings::ShapeResult CookStaticTrunks( const std::span<const TrunkCollider> trunks )
+        [[nodiscard]] JPH::ShapeSettings::ShapeResult CookManualColliders( const std::span<const ManualCollider> colliders )
         {
             JPH::StaticCompoundShapeSettings settings;
-            settings.mSubShapes.reserve( trunks.size() );
-            for ( const TrunkCollider& trunk : trunks )
+            settings.mSubShapes.reserve( colliders.size() );
+            for ( const ManualCollider& collider : colliders )
             {
-                settings.AddShape( toJoltVec3( trunk._centre ), JPH::Quat::sIdentity(),
-                                   new JPH::CapsuleShape( trunk._halfCylinderHeight, trunk._radius ) );
+                settings.AddShape( toJoltVec3( collider._centre ), JPH::Quat::sIdentity(),
+                                   new JPH::CapsuleShape( collider._halfCylinderHeight, collider._radius ) );
             }
             return settings.Create();
         }
@@ -1465,21 +1444,15 @@ namespace Divide
             }
         }
 
-        JPH::ShapeRefC CreateShapeForNode(const SceneGraphNode& node, const BoundingBox& localBounds, const float3& scale)
+        JPH::ShapeRefC CreatePrimitiveShape( const CollisionGeometry& geometry, const float3& scale )
         {
-            const SceneNodeType nodeType = node.handle()._type;
-            if (nodeType != SceneNodeType::TYPE_SPHERE_3D &&
-                nodeType != SceneNodeType::TYPE_BOX_3D &&
-                nodeType != SceneNodeType::TYPE_QUAD_3D)
+            if ( geometry._shape != CollisionShape::SPHERE && geometry._shape != CollisionShape::BOX )
             {
                 return nullptr;
             }
 
-            const BoundingBox shapeBounds = nodeType == SceneNodeType::TYPE_QUAD_3D
-                ? QuadColliderBounds(localBounds, Quad3D::BOUNDS_DEPTH_MARGIN)
-                : localBounds;
-            const float3 halfExtent = shapeBounds.getHalfExtent();
-            const bool isSphere = nodeType == SceneNodeType::TYPE_SPHERE_3D;
+            const float3 halfExtent = geometry._bounds.getHalfExtent();
+            const bool isSphere = geometry._shape == CollisionShape::SPHERE;
             const F32 radius = isSphere ? ScaledSphereRadius(halfExtent, scale) : 0.f;
             if (isSphere && radius <= 0.001f)
             {
@@ -1503,7 +1476,7 @@ namespace Divide
             // shape offset so that it lines up with the rendered geometry
             constexpr F32 minShapeOffset = 0.001f;
             float3 shapeOffset;
-            if (ScaledShapeOffset(shapeBounds.getCenter(), scale, minShapeOffset, shapeOffset))
+            if (ScaledShapeOffset(geometry._bounds.getCenter(), scale, minShapeOffset, shapeOffset))
             {
                 shape = new JPH::RotatedTranslatedShape(toJoltVec3(shapeOffset), JPH::Quat::sIdentity(), shape);
             }
@@ -1588,7 +1561,7 @@ namespace Divide
             , _cookedHeightRevision(cookedHeightRevision)
             , _bodyID(bodyID)
             , _terrainCollider(_cookedStaticShape != nullptr && _cookedStaticShape->GetSubType() == JPH::EShapeSubType::HeightField)
-            , _worldSpaceCollider( parent.parentSGN() != nullptr && parent.parentSGN()->handle()._type == SceneNodeType::TYPE_VEGETATION )
+            , _worldSpaceCollider( !parent.manualColliders().empty() )
         {
         }
 
@@ -1604,10 +1577,10 @@ namespace Divide
 
         void physicsCollisionGroup( const PhysicsGroup group ) override
         {
-            const bool changesDebris = acceptsCollisionGroup( group ) &&
+            const bool changesBlocking = acceptsCollisionGroup( group ) &&
                                        _inWorld &&
-                                       ( _group == PhysicsGroup::GROUP_DEBRIS ) != ( group == PhysicsGroup::GROUP_DEBRIS );
-            if ( !changesDebris )
+                                       ( _group == PhysicsGroup::GROUP_NON_BLOCKING ) != ( group == PhysicsGroup::GROUP_NON_BLOCKING );
+            if ( !changesBlocking )
             {
                 assignCollisionGroup( group );
                 return;
@@ -1664,7 +1637,7 @@ namespace Divide
                 case PhysicsGroup::GROUP_DYNAMIC:
                 case PhysicsGroup::GROUP_RAGDOL:
                 case PhysicsGroup::GROUP_VEHICLE:
-                case PhysicsGroup::GROUP_DEBRIS:
+                case PhysicsGroup::GROUP_NON_BLOCKING:
                 {
                     // The node may have moved since the last sync; the simulation owns the body from here on.
                     // Pending values, because the resolved world transform can still be a frame behind here.
@@ -1675,7 +1648,7 @@ namespace Divide
                         recordSyncState();
                     }
                     // Ragdoll and vehicle bodies are simulated as plain dynamic bodies for now
-                    bodyInterface.SetObjectLayer( _bodyID, group == PhysicsGroup::GROUP_DEBRIS ? Layers::DEBRIS : Layers::MOVING );
+                    bodyInterface.SetObjectLayer( _bodyID, group == PhysicsGroup::GROUP_NON_BLOCKING ? Layers::NON_BLOCKING : Layers::MOVING );
                     bodyInterface.SetMotionType(_bodyID, JPH::EMotionType::Dynamic, JPH::EActivation::Activate);
                     // Continuous collision, so fast small bodies cannot tunnel through thin colliders such as quads
                     bodyInterface.SetMotionQuality(_bodyID, JPH::EMotionQuality::LinearCast);
@@ -2139,7 +2112,7 @@ namespace Divide
                 const char* nodeName = getParent().parentSGN() != nullptr
                     ? getParent().parentSGN()->name().c_str()
                     : "tick-pose-test";
-                Console::warnfn("PhysicsJolt: suspending terrain collider [ {} ] with invalid transform", nodeName);
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_SUSPENDING_TERRAIN_COLLIDER_WITH_INVALI" ), nodeName);
                 _terrainPoseSuspended = true;
             }
             removeFromWorld(bodyInterface);
@@ -2155,7 +2128,7 @@ namespace Divide
             }
 
 #if defined(ENABLE_UNIT_TESTING)
-            // Harness injects clear/reload without a Terrain SceneGraphNode.
+            // Harness injects clear/reload without a heightfield node.
             if (_testClearHeightData)
             {
                 if (_cookedStaticShape != nullptr)
@@ -2176,7 +2149,8 @@ namespace Divide
 #endif
 
             const SceneGraphNode* node = getParent().parentSGN();
-            if (node == nullptr || node->handle()._type != SceneNodeType::TYPE_TERRAIN)
+            const CollisionGeometry geometry = node != nullptr ? node->getNode().collisionGeometry() : CollisionGeometry{};
+            if ( geometry._shape != CollisionShape::HEIGHTFIELD )
             {
 #if defined(ENABLE_UNIT_TESTING)
                 return _cookedStaticShape != nullptr;
@@ -2185,9 +2159,8 @@ namespace Divide
 #endif
             }
 
-            const Terrain& terrain = node->getNode<Terrain>();
-            const U64 revision = terrain.collisionHeightRevision();
-            if (!terrain.hasCollisionHeightData())
+            const U64 revision = geometry._revision;
+            if ( geometry._vertices == nullptr )
             {
                 if (_cookedStaticShape != nullptr)
                 {
@@ -2203,7 +2176,7 @@ namespace Divide
                 return true;
             }
 
-            _cookedStaticShape = AcquireTerrainHeightfield(_shapeCache, terrain.getVerts(), terrain.getDimensions());
+            _cookedStaticShape = AcquireTerrainHeightfield( _shapeCache, *geometry._vertices, geometry._gridSize );
             _cookedHeightRevision = revision;
             _cookedShapeDirty = true;
             return _cookedStaticShape != nullptr;
@@ -2265,8 +2238,8 @@ namespace Divide
             bodyInterface.RemoveBody(_bodyID);
             _inWorld = false;
 
-            // Bodies sleeping on this one lost their support; nothing rests on debris
-            if ( _group != PhysicsGroup::GROUP_DEBRIS )
+            // Bodies sleeping on this one lost their support; nothing rests on a non-blocking one
+            if ( _group != PhysicsGroup::GROUP_NON_BLOCKING )
             {
                 wakeBodiesAround( bodyInterface, previousBounds );
             }
@@ -2418,7 +2391,7 @@ namespace Divide
 
             const JPH::ShapeRefC shape = _cookedStaticShape != nullptr
                 ? ScaleStaticShape(*_cookedStaticShape.GetPtr(), worldScale)
-                : CreateShapeForNode(*node, localBounds, worldScale);
+                : CreatePrimitiveShape( node->getNode().collisionGeometry(), worldScale );
             _shapeSuspended = shape == nullptr;
             if (_shapeSuspended)
             {
@@ -2459,7 +2432,7 @@ namespace Divide
         bool _syncRecorded = false;
         bool _cookedShapeDirty = false;
         const bool _terrainCollider;
-        bool _worldSpaceCollider;
+        const bool _worldSpaceCollider;
         bool _terrainPoseSuspended = false;
 #if defined(ENABLE_UNIT_TESTING)
         /// Stands in for the scene node in tests: the node's local pose under a fixed parent world pose or under another test body's node
@@ -2492,11 +2465,11 @@ namespace Divide
 #endif
     };
 
-    /// Water nodes own a buoyancy volume instead of a body, so they use no body capacity and are invisible to queries
-    class PhysicsWaterVolumeJolt final : public PhysicsAsset
+    /// Fluid nodes own a buoyancy volume instead of a body, so they use no body capacity and are invisible to queries
+    class PhysicsFluidVolumeJolt final : public PhysicsAsset
     {
     public:
-        PhysicsWaterVolumeJolt(RigidBodyComponent& parent, JoltWaterVolumes& volumes)
+        PhysicsFluidVolumeJolt(RigidBodyComponent& parent, JoltFluidVolumes& volumes)
             : PhysicsAsset(parent)
             , _volumes(volumes)
             , _slot(volumes.acquire())
@@ -2506,7 +2479,7 @@ namespace Divide
             syncShapeFromSceneNode();
         }
 
-        ~PhysicsWaterVolumeJolt() override
+        ~PhysicsFluidVolumeJolt() override
         {
             _volumes.release(_slot);
         }
@@ -2519,11 +2492,17 @@ namespace Divide
                 return;
             }
 
-            PhysicsFluidSettings settings = node->getNode<WaterPlane>().fluidSettings();
+            const CollisionGeometry geometry = node->getNode().collisionGeometry();
+            if ( geometry._fluid == nullptr )
+            {
+                return;
+            }
+
+            PhysicsFluidSettings settings = *geometry._fluid;
             const bool corrected = SanitizePhysicsFluidSettings(settings);
             if (corrected && !_settingsWarned)
             {
-                Console::warnfn("PhysicsJolt: water [ {} ] has out-of-range buoyancy settings; using corrected values", node->name().c_str());
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_FLUID_VOLUME_HAS_OUT_RANGE_BUOYANCY" ), node->name().c_str());
             }
             _settingsWarned = corrected;
             _volumes.setShown( _slot, getParent().showCollider() );
@@ -2546,7 +2525,7 @@ namespace Divide
         }
 
     private:
-        JoltWaterVolumes& _volumes;
+        JoltFluidVolumes& _volumes;
         U32 _slot = 0u;
         bool _ignored = false;
         bool _sceneActive = true;
@@ -2858,7 +2837,7 @@ namespace Divide
             const bool corrected = SanitizePhysicsCharacterSettings(requested);
             if (corrected && !_settingsWarned)
             {
-                Console::warnfn("PhysicsJolt: character [ {} ] has out-of-range controller settings; using corrected values", nodeName());
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CHARACTER_HAS_OUT_RANGE_CONTROLLER" ), nodeName());
             }
             _settingsWarned = corrected;
             applySettings(requested);
@@ -3472,7 +3451,7 @@ namespace Divide
                          ToGroundState(_character->GetGroundState()),
                          float3(normal.GetX(), normal.GetY(), normal.GetZ()),
                          float3(groundVelocity.GetX(), groundVelocity.GetY(), groundVelocity.GetZ()),
-                         _backend._waterVolumes.submergedFraction(_lastPosition, _settings._height));
+                         _backend._fluidVolumes.submergedFraction(_lastPosition, _settings._height));
         }
 
         PhysicsJolt& _backend;
@@ -3619,7 +3598,7 @@ namespace Divide
             _broadPhaseDirty = false;
         }
 
-        noteBuoyantBodies(_waterVolumes.applyBuoyancy(*_physicsSystem,
+        noteBuoyantBodies(_fluidVolumes.applyBuoyancy(*_physicsSystem,
                                                       _physicsSystem->GetDefaultBroadPhaseLayerFilter(Layers::NON_MOVING),
                                                       _physicsSystem->GetDefaultLayerFilter(Layers::NON_MOVING),
                                                       deltaTimeSec));
@@ -3747,7 +3726,7 @@ namespace Divide
             ._pairCap = _maxBodyPairs,
             ._contactCap = _maxContactConstraints,
             ._tempAllocatorMiB = _tempAllocatorMiB,
-            ._waterVolumes = _waterVolumes.activeCount(),
+            ._fluidVolumes = _fluidVolumes.activeCount(),
             ._characters = to_U32(_characters.size()),
             ._groundedCharacters = to_U32(std::count_if(_characters.begin(), _characters.end(), [](const PhysicsCharacterJolt* character)
             {
@@ -4040,7 +4019,7 @@ namespace Divide
         {
             _debugRenderer = std::make_unique<JoltDebugRenderer>(context().gfx());
         }
-        _debugRenderer->draw( *_physicsSystem, _waterVolumes, cameraPosition, allColliders, bufferInOut, memCmdInOut );
+        _debugRenderer->draw( *_physicsSystem, _fluidVolumes, cameraPosition, allColliders, bufferInOut, memCmdInOut );
     }
 
     bool PhysicsJolt::supportsRigidActor(const SceneGraphNode* node) const
@@ -4050,36 +4029,25 @@ namespace Divide
             return false;
         }
 
-        switch (node->handle()._type)
+        const auto* body = node->get<RigidBodyComponent>();
+        if ( body != nullptr && !body->manualColliders().empty() )
         {
-            case SceneNodeType::TYPE_SPHERE_3D:
-            case SceneNodeType::TYPE_BOX_3D:
-            case SceneNodeType::TYPE_QUAD_3D:
+            return !RigidBodyComponent::Attorney::geometryRejected( *body );
+        }
+
+        const CollisionGeometry geometry = node->getNode().collisionGeometry();
+        switch ( geometry._shape )
+        {
+            case CollisionShape::SPHERE:
+            case CollisionShape::BOX:
                 return true;
-            case SceneNodeType::TYPE_VEGETATION:
-            {
-                const auto* body = node->get<RigidBodyComponent>();
+            case CollisionShape::FLUID_VOLUME:
+                return body != nullptr && geometry._fluid != nullptr;
+            case CollisionShape::HEIGHTFIELD:
                 return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
-                       !RigidBodyComponent::Attorney::terrainGeometryRejected( *body ) &&
-                       !node->getNode<Vegetation>().trunkColliders( node->dataFlag() ).empty();
-            }
-            case SceneNodeType::TYPE_TERRAIN:
+                       geometry._vertices != nullptr && !RigidBodyComponent::Attorney::geometryRejected( *body );
+            case CollisionShape::MESH:
             {
-                const auto* body = node->get<RigidBodyComponent>();
-                const auto& terrain = node->getNode<Terrain>();
-                return body != nullptr && body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
-                       terrain.getState() == ResourceState::RES_LOADED && terrain.hasCollisionHeightData() &&
-                       !RigidBodyComponent::Attorney::terrainGeometryRejected(*body);
-            }
-            case SceneNodeType::TYPE_WATER:
-            {
-                return node->get<RigidBodyComponent>() != nullptr &&
-                       node->getNode<WaterPlane>().getState() == ResourceState::RES_LOADED;
-            }
-            case SceneNodeType::TYPE_SUBMESH:
-            {
-                const auto* body = node->get<RigidBodyComponent>();
-                const auto& mesh = node->getNode<SubMesh>();
                 const StaticSubmeshCollider collider = body != nullptr
                     ? body->staticSubmeshCollider()
                     : StaticSubmeshCollider::NONE;
@@ -4087,7 +4055,7 @@ namespace Divide
                        to_U32(collider) > to_U32(StaticSubmeshCollider::NONE) &&
                        to_U32(collider) < to_U32(StaticSubmeshCollider::COUNT) &&
                        body->physicsCollisionGroup() == PhysicsGroup::GROUP_STATIC &&
-                       mesh.boneCount() == 0u && node->instanceCount() == 1u &&
+                       node->instanceCount() == 1u &&
                        !RigidBodyComponent::Attorney::submeshColliderGeometryRejected(*body, collider);
             }
             default:
@@ -4102,9 +4070,11 @@ namespace Divide
             return nullptr;
         }
 
-        if (node->handle()._type == SceneNodeType::TYPE_WATER)
+        const std::span<const ManualCollider> manualColliders = parentComp.manualColliders();
+        const CollisionGeometry geometry = node->getNode().collisionGeometry();
+        if ( manualColliders.empty() && geometry._shape == CollisionShape::FLUID_VOLUME )
         {
-            return new PhysicsWaterVolumeJolt(parentComp, _waterVolumes);
+            return new PhysicsFluidVolumeJolt(parentComp, _fluidVolumes);
         }
 
         // Checked before any shape is built, so nodes past the capacity cost no allocations while they wait
@@ -4121,37 +4091,49 @@ namespace Divide
 
         // Bodies are created at frame start, possibly before TransformSystem has resolved this node's
         // world transform for the first time, so compose it from the pending local values instead
-        const bool            vegetationNode = node->handle()._type == SceneNodeType::TYPE_VEGETATION;
-        const TransformValues worldTransform = vegetationNode ? TransformValues{} : PendingWorldTransform( *tComp );
+        const TransformValues worldTransform = manualColliders.empty() ? PendingWorldTransform( *tComp ) : TransformValues{};
         const BoundingBox localBounds = node->getNode().getBounds();
 
-        const bool staticMesh = node->handle()._type == SceneNodeType::TYPE_SUBMESH;
-        const bool terrainNode = node->handle()._type == SceneNodeType::TYPE_TERRAIN;
+        const bool staticMesh = geometry._shape == CollisionShape::MESH;
+        const bool heightfield = geometry._shape == CollisionShape::HEIGHTFIELD;
         JPH::ShapeRefC cookedStaticShape;
         JPH::ShapeRefC shape;
         U64 cookedHeightRevision = 0u;
-        if (terrainNode)
+        if ( !manualColliders.empty() )
+        {
+            const auto cooked = CookManualColliders( manualColliders );
+            if ( !cooked.IsValid() )
+            {
+                Console::warnfn( LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CANNOT_BUILD_MANUAL_COLLIDERS" ),
+                                 node->name().c_str(),
+                                 cooked.GetError().c_str() );
+                RigidBodyComponent::Attorney::rejectGeometry( parentComp );
+                return nullptr;
+            }
+            cookedStaticShape = cooked.Get().GetPtr();
+            shape             = cookedStaticShape;
+        }
+        else if (heightfield)
         {
             if (_shapeCache != nullptr)
             {
                 _shapeCache->configure(Paths::g_collisionMeshCacheLocation, true);
             }
-            const Terrain& terrain = node->getNode<Terrain>();
-            cookedHeightRevision = terrain.collisionHeightRevision();
+            cookedHeightRevision = geometry._revision;
             const auto start = std::chrono::steady_clock::now();
             const TerrainCreateResult prepared = PrepareTerrainCollider(parentComp, worldTransform, cookedHeightRevision, cookedStaticShape,
                                                                         [&]()
                                                                         {
-                                                                            return AcquireTerrainHeightfield(_shapeCache.get(), terrain.getVerts(), terrain.getDimensions());
+                                                                            return AcquireTerrainHeightfield( _shapeCache.get(), *geometry._vertices, geometry._gridSize );
                                                                         });
             switch (prepared)
             {
                 case TerrainCreateResult::READY: break;
                 case TerrainCreateResult::GEOMETRY_REJECTED:
-                    Console::warnfn("PhysicsJolt: invalid heightfield grid on terrain [ {} ]", node->name().c_str());
+                    Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_INVALID_HEIGHTFIELD_GRID_TERRAIN" ), node->name().c_str());
                     return nullptr;
                 case TerrainCreateResult::POSE_REJECTED:
-                    Console::warnfn("PhysicsJolt: terrain collider [ {} ] has an invalid transform", node->name().c_str());
+                    Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_TERRAIN_COLLIDER_HAS_INVALID_TRANSFORM" ), node->name().c_str());
                     return nullptr;
                 case TerrainCreateResult::SKIPPED:
                 case TerrainCreateResult::POSE_STILL_REJECTED:
@@ -4160,21 +4142,9 @@ namespace Divide
             }
 
             const auto duration = std::chrono::duration<D64, std::milli>(std::chrono::steady_clock::now() - start);
-            Console::printfn("PhysicsJolt: terrain [ {} ] heightfield ready in {:.2f} ms, cooked bytes={}",
+            Console::printfn(LOCALE_STR( "LOG_PHYSICS_PHYSICSJOLT_TERRAIN_HEIGHTFIELD_READY_MS_COOKED" ),
                               node->name().c_str(), duration.count(), cookedStaticShape->GetStats().mSizeBytes);
             shape = ScaleStaticShape(*cookedStaticShape.GetPtr(), worldTransform._scale);
-        }
-        else if ( vegetationNode )
-        {
-            const auto trunks = CookStaticTrunks( node->getNode<Vegetation>().trunkColliders( node->dataFlag() ) );
-            if ( !trunks.IsValid() )
-            {
-                Console::warnfn( "PhysicsJolt: cannot build the tree trunks of [ {} ]: {}", node->name().c_str(), trunks.GetError().c_str() );
-                RigidBodyComponent::Attorney::rejectTerrainGeometry( parentComp );
-                return nullptr;
-            }
-            cookedStaticShape = trunks.Get().GetPtr();
-            shape             = cookedStaticShape;
         }
         else if (staticMesh)
         {
@@ -4192,10 +4162,10 @@ namespace Divide
             switch (collider)
             {
                 case StaticSubmeshCollider::TRIANGLE_MESH:
-                    cookedStaticShape = CookStaticMesh(_shapeCache.get(), node->getNode<SubMesh>());
+                    cookedStaticShape = CookStaticMesh( _shapeCache.get(), geometry );
                     break;
                 case StaticSubmeshCollider::CONVEX_HULL:
-                    cookedStaticShape = CookStaticConvexHull(_shapeCache.get(), node->getNode<SubMesh>());
+                    cookedStaticShape = CookStaticConvexHull( _shapeCache.get(), geometry );
                     break;
                 default:
                     break;
@@ -4205,7 +4175,7 @@ namespace Divide
                 const char* failureHint = collider == StaticSubmeshCollider::CONVEX_HULL
                     ? "check indices, finite positions, volume, and Jolt's 256-point limit"
                     : "check indices and finite positions";
-                Console::warnfn("PhysicsJolt: failed to cook {} collider geometry on submesh [ {} ]; {}",
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_FAILED_COOK_COLLIDER_GEOMETRY_SUBMESH" ),
                                 SubmeshColliderName(collider), node->name().c_str(), failureHint);
                 RigidBodyComponent::Attorney::rejectSubmeshColliderGeometry(parentComp, collider);
                 return nullptr;
@@ -4214,7 +4184,7 @@ namespace Divide
         }
         else
         {
-            shape = CreateShapeForNode(*node, localBounds, worldTransform._scale);
+            shape = CreatePrimitiveShape( geometry, worldTransform._scale );
         }
         if (shape == nullptr)
         {
@@ -4227,7 +4197,7 @@ namespace Divide
                                            JPH::EMotionType::Static,
                                            Layers::NON_MOVING);
         // Static bodies keep mass properties around so they can be switched to dynamic later
-        settings.mAllowDynamicOrKinematic = !staticMesh && !terrainNode && !vegetationNode;
+        settings.mAllowDynamicOrKinematic = !staticMesh && !heightfield && manualColliders.empty();
 
         JPH::BodyInterface& bodyInterface = _physicsSystem->GetBodyInterface();
         const JPH::BodyID bodyID = bodyInterface.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
@@ -4252,7 +4222,7 @@ namespace Divide
         {
             if (!_capacityWarned)
             {
-                Console::warnfn("PhysicsJolt: body capacity [ {} ] reached; [ {} ] and further nodes get no collider until bodies are freed",
+                Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_BODY_CAPACITY_REACHED_AND_FURTHER" ),
                                 _physicsSystem->GetMaxBodies(), nodeName);
                 _capacityWarned = true;
             }
@@ -4268,7 +4238,7 @@ namespace Divide
         noteCharacterContactOverflow();
         if (!_contactOverflowWarned)
         {
-            Console::warnfn("PhysicsJolt: character [ {} ] touches more surfaces than a saved state can hold; restoring it may differ slightly", nodeName);
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CHARACTER_TOUCHES_MORE_SURFACES_THAN" ), nodeName);
             _contactOverflowWarned = true;
         }
     }
@@ -4278,7 +4248,7 @@ namespace Divide
         noteCharacterContactReject();
         if (!_contactRejectWarned)
         {
-            Console::warnfn("PhysicsJolt: the saved contacts of character [ {} ] are damaged or from another physics world; searching for them again", nodeName);
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_SAVED_CONTACTS_CHARACTER_DAMAGED_OR" ), nodeName);
             _contactRejectWarned = true;
         }
     }
@@ -4306,7 +4276,7 @@ namespace Divide
         const bool corrected = SanitizePhysicsCharacterSettings(settings);
         if (corrected)
         {
-            Console::warnfn("PhysicsJolt: character [ {} ] has out-of-range controller settings; using corrected values", node->name().c_str());
+            Console::warnfn(LOCALE_STR( "WARN_PHYSICS_PHYSICSJOLT_CHARACTER_HAS_OUT_RANGE_CONTROLLER" ), node->name().c_str());
         }
 
         return new PhysicsCharacterJolt(parentComp, *this, settings, corrected, world._translation, world._orientation);
@@ -4388,43 +4358,6 @@ namespace Divide
                 hitsOut.push_back({ to_I64(it - bodyIDs.begin()), hit.dist, hit.inside, true, nullptr });
             }
         });
-        return true;
-    }
-
-    bool PhysicsJoltRayTestAccess::intersectTrunks( PhysicsJolt& backend,
-                                                    const std::span<const TrunkCollider> trunks,
-                                                    const Ray& ray,
-                                                    RayResult& resultOut )
-    {
-        const auto shape = CookStaticTrunks( trunks );
-        if ( !shape.IsValid() )
-        {
-            return false;
-        }
-
-        const JPH::BodyCreationSettings settings( shape.Get().GetPtr(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
-                                                  JPH::EMotionType::Static, Layers::NON_MOVING );
-        auto&             bodies = backend._physicsSystem->GetBodyInterface();
-        const JPH::BodyID id     = bodies.CreateAndAddBody( settings, JPH::EActivation::DontActivate );
-        if ( id.IsInvalid() )
-        {
-            return false;
-        }
-        SCOPE_EXIT
-        {
-            bodies.RemoveBody( id );
-            bodies.DestroyBody( id );
-        };
-
-        resultOut = {};
-        JoltRayQueryScratch scratch;
-        CastRay( *backend._physicsSystem, ray, { 0.f, 20.f }, scratch, [id, &resultOut]( const JPH::BodyID hitID, const RayResult& hit )
-        {
-            if ( hitID == id )
-            {
-                resultOut = hit;
-            }
-        } );
         return true;
     }
 
@@ -5725,7 +5658,7 @@ namespace Divide
         return bodies.GetLinearVelocity(bodyID).GetY();
     }
 
-    PhysicsJoltRayTestAccess::WaterProbe PhysicsJoltRayTestAccess::probeWaterVolume(PhysicsJolt& backend, const WaterProbeSetup& setup)
+    PhysicsJoltRayTestAccess::FluidProbe PhysicsJoltRayTestAccess::probeFluidVolume(PhysicsJolt& backend, const FluidProbeSetup& setup)
     {
         if (backend._physicsSystem == nullptr)
         {
@@ -5747,19 +5680,19 @@ namespace Divide
             return {};
         }
 
-        const U32 slot = backend._waterVolumes.acquire();
+        const U32 slot = backend._fluidVolumes.acquire();
         SCOPE_EXIT
         {
-            backend._waterVolumes.release(slot);
+            backend._fluidVolumes.release(slot);
             bodies.RemoveBody(bodyID);
             bodies.DestroyBody(bodyID);
         };
-        auto valid = backend._waterVolumes.update(slot, BoundingBox(setup._volumeMin, setup._volumeMax), setup._fluid);
+        auto valid = backend._fluidVolumes.update(slot, BoundingBox(setup._volumeMin, setup._volumeMax), setup._fluid);
         DIVIDE_UNUSED(valid);
-        backend._waterVolumes.setActive(slot, setup._volumeActive);
+        backend._fluidVolumes.setActive(slot, setup._volumeActive);
 
-        WaterProbe result;
-        result._activeVolumes = backend.bodyCounts()._waterVolumes;
+        FluidProbe result;
+        result._activeVolumes = backend.bodyCounts()._fluidVolumes;
         const U32 buoyantBefore = backend._perfBuoyantBodies;
         for (U32 tick = 0u; tick < setup._ticks; ++tick)
         {
@@ -5769,7 +5702,7 @@ namespace Divide
         if (setup._raiseSurfaceBy != 0.f)
         {
             const float3 raisedMax{ setup._volumeMax.x, setup._volumeMax.y + setup._raiseSurfaceBy, setup._volumeMax.z };
-            valid = backend._waterVolumes.update(slot, BoundingBox(setup._volumeMin, raisedMax), setup._fluid);
+            valid = backend._fluidVolumes.update(slot, BoundingBox(setup._volumeMin, raisedMax), setup._fluid);
             DIVIDE_UNUSED(valid);
             for (U32 tick = 0u; tick < setup._ticksAfterRaise; ++tick)
             {
@@ -5796,7 +5729,7 @@ namespace Divide
 
         JPH::BodyInterface& bodies = backend._physicsSystem->GetBodyInterface();
         vector<JPH::BodyID> boxIDs;
-        U32 waterSlot = U32_MAX;
+        U32 fluidSlot = U32_MAX;
         std::unique_ptr<SceneNode> querySceneNode;
         ECS::ECSEngine engine;
         SceneGraphNodeDescriptor queryNodeDescriptor{};
@@ -5823,9 +5756,9 @@ namespace Divide
         SCOPE_EXIT
         {
             character.reset();
-            if (waterSlot != U32_MAX)
+            if (fluidSlot != U32_MAX)
             {
-                backend._waterVolumes.release(waterSlot);
+                backend._fluidVolumes.release(fluidSlot);
             }
             for (const JPH::BodyID bodyID : boxIDs)
             {
@@ -5841,7 +5774,7 @@ namespace Divide
         {
             const bool kinematic = !box._dynamic && box._velocity != float3{};
             const JPH::ObjectLayer solidLayer = box._dynamic || kinematic ? Layers::MOVING : Layers::NON_MOVING;
-            const JPH::ObjectLayer layer = box._debris ? Layers::DEBRIS : solidLayer;
+            const JPH::ObjectLayer layer = box._nonBlocking ? Layers::NON_BLOCKING : solidLayer;
             const JPH::ShapeRefC shape = new JPH::BoxShape(JPH::Vec3(box._halfExtents.x, box._halfExtents.y, box._halfExtents.z),
                                                            std::min(JPH::cDefaultConvexRadius, 0.5f * std::min({ box._halfExtents.x, box._halfExtents.y, box._halfExtents.z })));
             const JPH::BodyCreationSettings settings(shape.GetPtr(), JPH::RVec3(box._center.x, box._center.y, box._center.z),
@@ -5865,12 +5798,12 @@ namespace Divide
         }
         backend._physicsSystem->OptimizeBroadPhase();
 
-        if (setup._water)
+        if (setup._hasFluid)
         {
-            waterSlot = backend._waterVolumes.acquire();
-            auto valid = backend._waterVolumes.update(waterSlot, BoundingBox(setup._waterMin, setup._waterMax), setup._fluid);
+            fluidSlot = backend._fluidVolumes.acquire();
+            auto valid = backend._fluidVolumes.update(fluidSlot, BoundingBox(setup._fluidMin, setup._fluidMax), setup._fluid);
             DIVIDE_UNUSED(valid);
-            backend._waterVolumes.setActive(waterSlot, true);
+            backend._fluidVolumes.setActive(fluidSlot, true);
         }
 
         auto* controller = engine.GetComponentManager()->AddComponent<CharacterControllerComponent>(entityId, queryNode, backend.context());
@@ -6453,7 +6386,6 @@ namespace Divide
             asset._testNode._local  = defaultLocals[i];
             asset._testNode._parent = i == 1u ? assets[0].get() : nullptr;
             asset.physicsCollisionGroup( PhysicsGroup::GROUP_DYNAMIC );
-            asset._worldSpaceCollider = setup._worldSpaceCollider;
         }
         backend._physicsSystem->OptimizeBroadPhase();
 

@@ -6,6 +6,8 @@
 
 #include "Core/Headers/PlatformContextComponent.h"
 #include "Editor/Widgets/Headers/DockedWindow.h"
+#include "Editor/Widgets/Headers/MaterialImagePicker.h"
+#include "Editor/Widgets/Headers/MaterialPreview.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Material/Headers/MaterialAppearance.h"
 
@@ -31,11 +33,15 @@ namespace Divide
         MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor );
 
         /// The shading mode as the window shows it
-        [[nodiscard]] static const char* ShadingName( const Material& material ) noexcept;
+        [[nodiscard]] static const char* ShadingName( const Material& material );
 
+        /// Gives the chosen images that finished loading to their materials
+        void update();
         void onRemoveComponent( const EditorComponent& comp ) override;
         /// Lets go of the copied material, whose images may only live as long as the scene
-        void onUnloadScene() noexcept;
+        void onUnloadScene();
+
+        [[nodiscard]] MaterialPreview& preview() noexcept { return _preview; }
 
         /// Shows the material of the node and brings the window to the front
         void editMaterial( I64 nodeGUID );
@@ -85,10 +91,16 @@ namespace Divide
         void drawHeader( Material& material );
         void drawSharing( Material& material );
         void drawPastePopup( const Material& material );
+        /// Beside the fields if there is room, or else above them
+        void drawPreview( const Material& material );
         void drawApplyPopup( const Material& material );
         void drawSurface( const Material& material );
         void drawImages( Material& material );
         [[nodiscard]] bool drawImage( Material& material, TextureSlot slot );
+        void drawThumbnail( Handle<Texture> image, TextureSlot slot );
+        [[nodiscard]] bool drawImageButtons( Material& material, TextureSlot slot );
+        [[nodiscard]] bool drawPlacement( Material& material, TextureSlot slot );
+        [[nodiscard]] bool drawSampler( Material& material, TextureSlot slot );
         void drawTransparencyAndRelief();
         void drawRendering();
         void drawShaderProgram( Material& material );
@@ -111,13 +123,16 @@ namespace Divide
         void registerLookUndo( const char* name, U64 settings );
         /// One undo step for all nodes together
         void applyLook( const char* name, const Look& look, U64 settings, std::span<const I64> nodeGUIDs );
+        void useImage( const MaterialImagePicker::Image& image );
 
     private:
+        MaterialPreview _preview;
         vector<SavedLook> _savedLooks;
         vector<I64> _selection;
         vector<I64> _targets; ///< The nodes with materials in the selection
         vector<I64> _recipients; ///< The nodes that the open popup is about
         PendingEdit _pendingEdit;
+        MaterialImagePicker _imagePicker;
         Look _before; ///< The material before the pending edit
         Look _saved;
         Look _copied;

@@ -673,6 +673,7 @@ namespace Divide
 
         setTextureOperationLocked( textureUsageSlot, hasTexture ? op : TextureOperation::NONE );
 
+        texInfo._revision += texInfo._ptr != texture ? 1u : 0u;
         DestroyResource( texInfo._ptr );
         texInfo._srgb = hasTexture && resource->descriptor()._packing == GFXImagePacking::NORMALIZED_SRGB;
         texInfo._useInGeometryPasses = hasTexture && useInGeometryPasses;
@@ -1217,6 +1218,21 @@ namespace Divide
         return shadersOutdated() ||
                pending( shaderInfo( renderStagePass ) ) ||
                (s_debugViewRequired && usesDebugProgram( renderStagePass ) && pending( debugShaderInfo( renderStagePass ) ));
+    }
+
+    bool Material::shaderRequested( const RenderStagePass renderStagePass ) const
+    {
+        return shaderInfo( renderStagePass )._shaderCompStage.load( std::memory_order_acquire ) != ShaderBuildStage::COUNT;
+    }
+
+    bool Material::updatePending() const noexcept
+    {
+        return properties()._transparencyUpdated ||
+               properties()._cullUpdated ||
+               properties()._extensionsUpdated ||
+               _extensionsDirty.load( std::memory_order_acquire ) ||
+               _renderStatesUpdated ||
+               shadersOutdated();
     }
 
     void Material::addShaderDefineInternal(const ShaderType type, const string& define, const bool addPrefix)
@@ -2754,22 +2770,34 @@ namespace Divide
 
                     TextureOperation& op = _textures[to_base( usage )]._operation;
                     bool& srgb = _textures[to_base(usage)]._srgb;
+                    const bool wasSRGB = srgb;
 
                     op = TypeUtil::StringToTextureOperation( textureNode.child( "usage" ).textOr( TypeUtil::TextureOperationToString( op ) ) );
                     srgb = textureNode.child("srgb").value<bool>(srgb);
 
                     const Handle<Texture> crtTex = _textures[to_base( usage )]._ptr;
+                    const TextureDescriptor wanted = textureDescriptor( usage, srgb );
+                    // The mips of a texture with transparency are built for one cutoff
+                    const auto fitsCutoff = [&wantedOptions = wanted._textureOptions]( const auto& options )
+                    {
+                        return !options._alphaChannelTransparency || !wantedOptions._alphaChannelTransparency || options._alphaCutoff == wantedOptions._alphaCutoff;
+                    };
                     // Saved entries load as 2D arrays, so they cannot replace a cube or volume that code has set
                     if ( crtTex != INVALID_HANDLE<Texture> &&
                          ( Get(crtTex)->descriptor()._texType != TextureType::TEXTURE_2D_ARRAY ||
-                           (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) ) )
+                           ( srgb == wasSRGB &&
+                             (Get(crtTex)->assetLocation() / Get(crtTex)->assetName()) == (texPath / texName) &&
+                             fitsCutoff( Get(crtTex)->descriptor()._textureOptions ) ) ) )
                     {
+                        if ( useInGeometryPasses != _textures[to_base( usage )]._useInGeometryPasses )
+                        {
+                            const bool reused = setTextureLocked( usage, GetResourceRef( crtTex ), sampler, op, useInGeometryPasses );
+                            DIVIDE_ASSERT( reused );
+                        }
                         continue;
                     }
 
-                    _textures[to_base( usage )]._useInGeometryPasses = useInGeometryPasses;
-
-                    ResourceDescriptor<Texture> texture( texName, textureDescriptor( usage, srgb ) );
+                    ResourceDescriptor<Texture> texture( texName, wanted );
                     texture.assetName( texName.c_str() );
                     texture.assetLocation( texPath );
                     texture.waitForReady( true );

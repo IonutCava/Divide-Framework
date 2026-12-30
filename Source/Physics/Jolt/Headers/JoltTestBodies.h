@@ -8,14 +8,14 @@
 namespace Divide
 {
 
-class JoltWaterVolumes;
+class JoltFluidVolumes;
 class PhysicsJolt;
 
 enum class JoltTestBodyKind : U8
 {
     FIXED = 0,
     MOVING,
-    DEBRIS,
+    NON_BLOCKING,
     /// Stays in place on the moving layer and only reports what overlaps it
     SENSOR
 };
@@ -40,8 +40,8 @@ public:
     void tick( U32 count );
     /// Ticks and returns how many contacts began meanwhile, those reported by sensors included
     [[nodiscard]] U32 tickCountingContacts( U32 count );
-    /// Ticks with these water volumes instead of the backend's own and returns how many pushes they gave
-    [[nodiscard]] U32 tickInWater( JoltWaterVolumes& volumes, U32 count );
+    /// Ticks with these fluid volumes instead of the backend's own and returns how many pushes they gave
+    [[nodiscard]] U32 tickInFluid( JoltFluidVolumes& volumes, U32 count );
 
 private:
     PhysicsJolt& _backend;

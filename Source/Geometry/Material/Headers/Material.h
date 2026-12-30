@@ -301,6 +301,7 @@ class Material final : public CachedResource {
         UVTransform _uvTransform{};
         /// Mapping the material held after import; scene XML writes defaults only when they override this
         UVTransform _importedUvTransform{};
+        U32 _revision{ 0u }; ///< Goes up with every new texture, and when it is removed
         TextureOperation _operation{ TextureOperation::NONE };
         U8 _uvSet{0u}; ///< The UV set the texture samples: 0 or 1
         U8 _importedUvSet{0u};
@@ -431,6 +432,10 @@ class Material final : public CachedResource {
     [[nodiscard]] bool isRefractive() const noexcept;
     [[nodiscard]] bool canDraw(RenderStagePass renderStagePass, bool& shaderJustFinishedLoading);
     [[nodiscard]] bool shaderPending(RenderStagePass renderStagePass) const;
+    /// False until the pass first tries to draw the material
+    [[nodiscard]] bool shaderRequested( RenderStagePass renderStagePass ) const;
+    /// True until update() has dealt with the latest change
+    [[nodiscard]] bool updatePending() const noexcept;
     [[nodiscard]] const ModuleDefines& shaderDefines(ShaderType type) const;
 
     // type == ShaderType::Count = add to all stages

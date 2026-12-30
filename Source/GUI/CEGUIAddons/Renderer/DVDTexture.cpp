@@ -38,7 +38,6 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Textures/Headers/Texture.h"
 
-// Start of CEGUI namespace section
 namespace CEGUI
 {
 
