@@ -83,11 +83,13 @@ struct Paths {
     static ResourcePath g_materialsLocation;
     static ResourcePath g_decalsLocation;
     static ResourcePath g_decalTexturesLocation;
+    static ResourcePath g_nodeTemplatesLocation;
     static ResourcePath g_soundsLocation;
     static ResourcePath g_musicLocation;
     static ResourcePath g_xmlDataLocation;
     static ResourcePath g_navMeshesLocation;
     static ResourcePath g_scenesLocation;
+    static ResourcePath g_projectLocalisationLocation;
     static ResourcePath g_projectsLocation;
     static ResourcePath g_userDataLocation;
     static ResourcePath g_saveLocation;

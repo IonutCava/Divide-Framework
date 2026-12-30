@@ -85,8 +85,8 @@ namespace
 
             Divide::Locale::LanguageData locale;
             if ( evaluations != 3 ||
-                 std::string_view( locale.get( 1u, false, "fallback" ) ) != "fallback" ||
-                 std::string_view( locale.get( 1u, false, nullptr ) ) != "MISSING_ENTRY_NO_DEFAULT" )
+                 std::string_view( locale.get( 1u, {}, false, "fallback" ) ) != "fallback" ||
+                 std::string_view( locale.get( 1u, {}, false, nullptr ) ) != Divide::Locale::MISSING_KEY_PLACEHOLDER )
             {
                 return 81;
             }

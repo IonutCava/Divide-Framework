@@ -17,6 +17,7 @@
 #include "ConcreteUpdaters/Headers/ParticleEulerUpdater.h"
 #include "ConcreteUpdaters/Headers/ParticleFloorUpdater.h"
 #include "ConcreteUpdaters/Headers/ParticleBasicColourUpdater.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -268,7 +269,7 @@ bool ParticleEmitter::applySettings(const ParticleEmitterSettings& settings)
 {
     if (!ValidateParticleEmitterSettings(settings))
     {
-        Console::errorfn("Invalid particle settings for [{}]; keeping previous settings", resourceName());
+        Console::errorfn(LOCALE_STR( "ERROR_PARTICLE_INVALID_PARTICLE_SETTINGS_KEEPING_PREVIOUS_SETTIN" ), resourceName());
         return false;
     }
     _settings = settings;
@@ -294,7 +295,7 @@ void ParticleEmitter::loadFromXML(const XML::Node& tree)
     ParticleEmitterSettings settings;
     if (!LoadParticleEmitterSettings(tree, settings) || !applySettings(settings))
     {
-        Console::errorfn("Invalid particle XML for [{}]; keeping previous settings", resourceName());
+        Console::errorfn(LOCALE_STR( "ERROR_PARTICLE_INVALID_PARTICLE_XML_KEEPING_PREVIOUS_SETTINGS" ), resourceName());
     }
 }
 
