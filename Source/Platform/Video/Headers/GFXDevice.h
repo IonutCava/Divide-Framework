@@ -78,6 +78,8 @@ class Quad3D;
 class Texture;
 class Object3D;
 class GFXRTPool;
+class PlanarTargets;
+struct PlanarTargetDemand;
 class IMPrimitive;
 class WindowManager;
 class ResourceCache;
@@ -222,6 +224,7 @@ struct ImShaders
     PROPERTY_R_IW( Handle<ShaderProgram>, imShaderNoTexture, INVALID_HANDLE<ShaderProgram> );
     PROPERTY_R_IW( Handle<ShaderProgram>, imWorldShader, INVALID_HANDLE<ShaderProgram> );
     PROPERTY_R_IW( Handle<ShaderProgram>, imWorldShaderNoTexture, INVALID_HANDLE<ShaderProgram> );
+    PROPERTY_R_IW( Handle<ShaderProgram>, imOverlayShaderNoTexture, INVALID_HANDLE<ShaderProgram> ); ///< editor and debug drawing, see overlayAlpha.cmn
     PROPERTY_R_IW( Handle<ShaderProgram>, imWorldOITShader, INVALID_HANDLE<ShaderProgram> );
     PROPERTY_R_IW( Handle<ShaderProgram>, imWorldOITShaderNoTexture, INVALID_HANDLE<ShaderProgram> );
 };
@@ -497,6 +500,10 @@ public:  // Accessors and Mutators
     static void OverrideGPUSelection(const GPUSelectionState& state);
     /// Saves 'adapter' (nullptr = automatic) as the GPU to use from the next start.
     static void SetPreferredGPU(Configuration& config, const GPUAdapterInfo* adapter);
+    /// Render aspect ratio with 'planeResolution' as the short side, clamped to [16, 4096] and to the render resolution's
+    [[nodiscard]] static vec2<U16> PlanarTargetResolution(vec2<U16> renderResolution, U16 planeResolution) noexcept;
+    /// See PlanarTargets::update
+    [[nodiscard]] bool updatePlanarTargets(const PlanarTargetDemand& demand);
 
     [[nodiscard]] static bool IsSubmitCommand(GFX::CommandType type) noexcept;
 
@@ -668,6 +675,7 @@ private:
     CameraSnapshot  _activeCameraSnapshot;
 
     std::unique_ptr<GFXRTPool> _rtPool;
+    std::unique_ptr<PlanarTargets> _planarTargets;
 
     static constexpr U8 s_invalidQueueSampleCount = 255u;
     U8 _queuedScreenSampleChange = s_invalidQueueSampleCount;
