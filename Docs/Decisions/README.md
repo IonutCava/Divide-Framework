@@ -58,8 +58,11 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0061 · Packed network datagrams](0061-packed-network-datagrams.md)
 - [0064 · Sessions without rendering](0064-sessions-without-rendering.md)
 - [0065 · Depth pass for alpha-tested geometry](0065-alpha-tested-depth-pass.md)
+- [0066 · Screen-space sun shadows](0066-screen-space-sun-shadows.md)
 - [0067 · Low-latency mode](0067-low-latency-mode.md)
 - [0068 · Post effects per local player](0068-post-effects-per-player.md)
+- [0071 · Adding scene nodes from the editor](0071-adding-scene-nodes.md)
+- [0073 · Localised refraction](0073-localised-refraction.md)
 - [0078 · Materials are edited per object](0078-materials-per-object.md)
 
 ## Recording a decision
