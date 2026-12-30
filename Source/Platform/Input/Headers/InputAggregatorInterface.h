@@ -209,6 +209,8 @@ struct InputAggregatorInterface
     /// and keeps its own button state in step, so a release during the lock does not leave a button stuck down.
     virtual void onLockedOutMouseMoved([[maybe_unused]] MouseMoveEvent& argInOut) {}
     virtual void onLockedOutMouseButton([[maybe_unused]] MouseButtonEvent& argInOut) {}
+    /// Returns true for the repeats and the release of a key this consumer took before the lock
+    [[nodiscard]] virtual bool onLockedOutKey([[maybe_unused]] KeyEvent& argInOut) { return false; }
 
 protected:
     /// Keyboard: return true if input was consumed

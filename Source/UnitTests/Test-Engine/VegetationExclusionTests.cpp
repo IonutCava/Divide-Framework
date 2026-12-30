@@ -352,4 +352,51 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "A cached placement notices which of the descriptor's exclusion and rock maps could be read", "[vegetation][placement][exclusion]" )
+    {
+        const auto imageOf = []( const std::array<Byte, 4u>& texels )
+        {
+            auto picture = std::make_shared<ImageTools::ImageData>();
+            REQUIRE( picture->loadFromMemory( texels, vec3<U16>( 2u, 2u, 1u ), 1u, 1u ) );
+            return picture;
+        };
+        const auto image = imageOf( { Byte{ 0u }, Byte{ 255u }, Byte{ 0u }, Byte{ 255u } } );
+        const auto other = imageOf( { Byte{ 255u }, Byte{ 0u }, Byte{ 0u }, Byte{ 255u } } );
+
+        constexpr U64 before = 7u;
+        const auto hashOf = [&image]( const U8 source )
+        {
+            const std::array<PlacementExclusionMap, 1u> maps{ PlacementExclusionMap{ ._image = image, ._source = source } };
+            return HashPlacementExclusionMaps( maps, before );
+        };
+
+        // The same picture under the first entry's name and then under the second's: the rules did not change
+        CHECK( hashOf( 0u ) == hashOf( 0u ) );
+        CHECK( hashOf( 0u ) != hashOf( 1u ) );
+        CHECK( hashOf( 0u ) != before );
+        CHECK( HashPlacementExclusionMaps( {}, before ) == before );
+
+        // Two maps that swap both their pictures and their places keep the pictures in order but change what each keeps out
+        const auto pairHashOf = [&image, &other]( const bool treesFirst )
+        {
+            const std::array<PlacementExclusionMap, 2u> maps
+            {
+                PlacementExclusionMap{ ._image = image, ._source = 0u, ._trees = treesFirst, ._grass = !treesFirst },
+                PlacementExclusionMap{ ._image = other, ._source = 1u, ._trees = !treesFirst, ._grass = treesFirst }
+            };
+            return HashPlacementExclusionMaps( maps, before );
+        };
+        CHECK( pairHashOf( true ) != pairHashOf( false ) );
+
+        const auto rockHashOf = [&image]( const U8 source )
+        {
+            const std::array<PlacementRockImage, 1u> maps{ PlacementRockImage{ ._image = image, ._source = source } };
+            return HashPlacementRockMaps( maps, before );
+        };
+        CHECK( rockHashOf( 0u ) == rockHashOf( 0u ) );
+        CHECK( rockHashOf( 0u ) != rockHashOf( 1u ) );
+        CHECK( rockHashOf( 0u ) != hashOf( 0u ) );
+        CHECK( HashPlacementRockMaps( {}, before ) == before );
+    }
+
 } //namespace Divide
