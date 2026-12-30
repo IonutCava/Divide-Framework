@@ -39,6 +39,7 @@
 #include "ECS/Components/Headers/TransformComponent.h"
 
 #include <bit>
+#include <numeric>
 
 namespace Divide
 {
