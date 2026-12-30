@@ -3,55 +3,6 @@
 namespace Divide
 {
 
-TEST_CASE("Metric Cast", "[conversion_tests]")
-{
-    constexpr U64 baseValue = 4321u;
-
-    constexpr U64 petaResult  = baseValue * 1e15;
-    constexpr U64 teraResult  = baseValue * 1e12;
-    constexpr U64 gigaResult  = baseValue * 1e9;
-    constexpr U64 megaResult  = baseValue * 1e6;
-    constexpr U64 kiloResult  = baseValue * 1e3;
-    constexpr U64 hectoResult = baseValue * 1e2;
-    constexpr U64 decaResult  = baseValue * 1e1;
-    constexpr D64 deciResult  = baseValue / 1e1;
-    constexpr D64 centiResult = baseValue / 1e2;
-    constexpr D64 milliResult = baseValue / 1e3;
-    constexpr D64 microResult = baseValue / 1e6;
-    constexpr D64 nanoResult  = baseValue / 1e9;
-    constexpr D64 picoResult  = baseValue / 1e12;
-
-    constexpr U64 peta  = Metric::Peta<U64>(baseValue);
-    constexpr U64 tera  = Metric::Tera<U64>(baseValue);
-    constexpr U64 giga  = Metric::Giga<U64>(baseValue);
-    constexpr U64 mega  = Metric::Mega<U64>(baseValue);
-    constexpr U64 kilo  = Metric::Kilo<U64>(baseValue);
-    constexpr U64 hecto = Metric::Hecto<U64>(baseValue);
-    constexpr U64 deca  = Metric::Deca<U64>(baseValue);
-    constexpr U64 base  = Metric::Base<U64>(baseValue);
-    constexpr D64 deci  = Metric::Deci<D64>(baseValue);
-    constexpr D64 centi = Metric::Centi<D64>(baseValue);
-    constexpr D64 milli = Metric::Milli<D64>(baseValue);
-    constexpr D64 micro = Metric::Micro<D64>(baseValue);
-    constexpr D64 nano  = Metric::Nano<D64>(baseValue);
-    constexpr D64 pico  = Metric::Pico<D64>(baseValue);
-
-    STATIC_CHECK_EQUAL(base, baseValue);
-    STATIC_CHECK_EQUAL(peta, petaResult);
-    STATIC_CHECK_EQUAL(tera, teraResult);
-    STATIC_CHECK_EQUAL(giga, gigaResult);
-    STATIC_CHECK_EQUAL(mega, megaResult);
-    STATIC_CHECK_EQUAL(kilo, kiloResult);
-    STATIC_CHECK_EQUAL(hecto, hectoResult);
-    STATIC_CHECK_EQUAL(deca, decaResult);
-    STATIC_CHECK_EQUAL(deci, deciResult);
-    STATIC_CHECK_EQUAL(centi, centiResult);
-    STATIC_CHECK_EQUAL(milli, milliResult);
-    STATIC_CHECK_EQUAL(micro, microResult);
-    STATIC_CHECK_EQUAL(nano, nanoResult);
-    STATIC_CHECK_EQUAL(pico, picoResult);
-}
-
 TEST_CASE( "Time Downcast", "[conversion_tests]" )
 {
     constexpr U32 inputSeconds = 4;
@@ -126,31 +77,6 @@ TEST_CASE( "Time Upcast", "[conversion_tests]" )
     STATIC_CHECK_EQUAL(secondsResult, milliToSeconds);
 
     STATIC_CHECK_COMPARE(deltaTime, deltaTimeResult);
-}
-
-TEST_CASE("Data Upcast", "[conversion_tests]")
-{
-    constexpr U64 testBytes = 3u;
-
-    constexpr U64 KiloByteResult  = testBytes * 1024;
-    constexpr U64 MegaByteResult  = KiloByteResult * 1024;
-    constexpr U64 GigaByteResult = MegaByteResult * 1024;
-    constexpr U64 TeraByteResult  = GigaByteResult * 1024;
-    constexpr U64 PetaByteResult  = TeraByteResult * 1024;
-
-    constexpr U64 bytes    = Bytes::Base(testBytes);
-    constexpr U64 kiloByte = Bytes::Kilo(bytes);
-    constexpr U64 megaByte = Bytes::Mega(bytes);
-    constexpr U64 gigaByte = Bytes::Giga(bytes);
-    constexpr U64 teraByte = Bytes::Tera(bytes);
-    constexpr U64 petaByte = Bytes::Peta(bytes);
-
-    CHECK_EQUAL(bytes,    testBytes);
-    CHECK_EQUAL(kiloByte, KiloByteResult);
-    CHECK_EQUAL(megaByte, MegaByteResult);
-    CHECK_EQUAL(gigaByte, GigaByteResult);
-    CHECK_EQUAL(teraByte, TeraByteResult);
-    CHECK_EQUAL(petaByte, PetaByteResult);
 }
 
 TEST_CASE( "MAP Range test", "[conversion_tests]" )

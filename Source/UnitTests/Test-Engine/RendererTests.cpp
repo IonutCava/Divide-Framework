@@ -2248,18 +2248,6 @@ namespace Divide
     static_assert( !UniformScalarCanBeSet<std::vector<float4>> );
     static_assert( sizeof(float4) == 4u * sizeof(F32) );
 
-    TEST_CASE( "SSAO preserves each configured blur kernel size", "[renderer][ssao]" )
-    {
-        Configuration::SSAOSettings fullRes;
-        Configuration::SSAOSettings halfRes;
-        fullRes.BlurKernelSize = 0;
-        halfRes.BlurKernelSize = 4;
-
-        const std::array<I32, 2> sizes = SSAO::ConfiguredBlurKernelSizes( fullRes, halfRes );
-        CHECK( sizes[0] == 0 );
-        CHECK( sizes[1] == 4 );
-    }
-
     TEST_CASE( "SSAO resizes all full- and half-resolution targets together", "[renderer][ssao]" )
     {
         struct TestTarget

@@ -7,82 +7,11 @@
 namespace Divide
 {
 
-TEST_CASE( "Vec Size Tests", "[math_vectors_test]" )
-{   
-    const vec2<I8>  a1;
-    const vec2<U8>  a2;
-    const vec2<I16> a3;
-    const vec2<U16> a4;
-    const int2 a5;
-    const uint2 a6;
-    const vec2<I64> a7;
-    const vec2<U64> a8;
-    const float2 a9;
-    const vec2<D64> a10;
-
-    CHECK_EQUAL(sizeof(a5), (32 * 2) / 8);
-
-    CHECK_EQUAL(sizeof(a1),  sizeof(I8)  * 2);
-    CHECK_EQUAL(sizeof(a2),  sizeof(U8)  * 2);
-    CHECK_EQUAL(sizeof(a3),  sizeof(I16) * 2);
-    CHECK_EQUAL(sizeof(a4),  sizeof(U16) * 2);
-    CHECK_EQUAL(sizeof(a5),  sizeof(I32) * 2);
-    CHECK_EQUAL(sizeof(a6),  sizeof(U32) * 2);
-    CHECK_EQUAL(sizeof(a7),  sizeof(I64) * 2);
-    CHECK_EQUAL(sizeof(a8),  sizeof(U64) * 2);
-    CHECK_EQUAL(sizeof(a9),  sizeof(F32) * 2);
-    CHECK_EQUAL(sizeof(a10), sizeof(D64) * 2);
-    CHECK_EQUAL(sizeof(a10), sizeof(a9)  * 2);
-
-    const vec3<I8>  b1;
-    const vec3<U8>  b2;
-    const vec3<I16> b3;
-    const vec3<U16> b4;
-    const int3 b5;
-    const uint3 b6;
-    const vec3<I64> b7;
-    const vec3<U64> b8;
-    const float3 b9;
-    const vec3<D64> b10;
-
-    CHECK_EQUAL(sizeof(b5), (32 * 3) / 8);
-
-    CHECK_EQUAL(sizeof(b1),  sizeof(I8)  * 3);
-    CHECK_EQUAL(sizeof(b2),  sizeof(U8)  * 3);
-    CHECK_EQUAL(sizeof(b3),  sizeof(I16) * 3);
-    CHECK_EQUAL(sizeof(b4),  sizeof(U16) * 3);
-    CHECK_EQUAL(sizeof(b5),  sizeof(I32) * 3);
-    CHECK_EQUAL(sizeof(b6),  sizeof(U32) * 3);
-    CHECK_EQUAL(sizeof(b7),  sizeof(I64) * 3);
-    CHECK_EQUAL(sizeof(b8),  sizeof(U64) * 3);
-    CHECK_EQUAL(sizeof(b9),  sizeof(F32) * 3);
-    CHECK_EQUAL(sizeof(b10), sizeof(D64) * 3);
-    CHECK_EQUAL(sizeof(b10), sizeof(b9)  * 2);
-
-    const vec4<I8>  c1;
-    const vec4<U8>  c2;
-    const vec4<I16> c3;
-    const vec4<U16> c4;
-    const int4 c5;
-    const uint4 c6;
-    const vec4<I64> c7;
-    const vec4<U64> c8;
-    const float4 c9;
-    const vec4<D64> c10;
-
-    CHECK_EQUAL(sizeof(c5), (32 * 4) / 8);
-
-    CHECK_EQUAL(sizeof(c1),  sizeof(I8)  * 4);
-    CHECK_EQUAL(sizeof(c2),  sizeof(U8)  * 4);
-    CHECK_EQUAL(sizeof(c3),  sizeof(I16) * 4);
-    CHECK_EQUAL(sizeof(c4),  sizeof(U16) * 4);
-    CHECK_EQUAL(sizeof(c5),  sizeof(I32) * 4);
-    CHECK_EQUAL(sizeof(c6),  sizeof(U32) * 4);
-    CHECK_EQUAL(sizeof(c7),  sizeof(I64) * 4);
-    CHECK_EQUAL(sizeof(c8),  sizeof(U64) * 4);
-    CHECK_EQUAL(sizeof(c9),  sizeof(F32) * 4);
-    CHECK_EQUAL(sizeof(c10), sizeof(D64) * 4);
-    CHECK_EQUAL(sizeof(c10), sizeof(c9)  * 2);
+TEMPLATE_TEST_CASE( "Vectors are tightly packed", "[math_vectors_test]", I8, U8, I16, U16, I32, U32, I64, U64, F32, D64 )
+{
+    STATIC_CHECK( sizeof(vec2<TestType>) == sizeof(TestType) * 2u );
+    STATIC_CHECK( sizeof(vec3<TestType>) == sizeof(TestType) * 3u );
+    STATIC_CHECK( sizeof(vec4<TestType>) == sizeof(TestType) * 4u );
 }
 
 TEST_CASE( "SIMD-backed vectors keep SIMD alignment inside packed declarations", "[math_vectors_test]" )
