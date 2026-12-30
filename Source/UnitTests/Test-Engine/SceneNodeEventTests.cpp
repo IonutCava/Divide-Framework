@@ -1559,6 +1559,7 @@ namespace Divide
                 parent->get<TransformComponent>()->setRotationY( Angle::DEGREES_F{ 180.f } );
                 update();
                 CHECK( scene.getSunDirection().compare( sunDirection(), TOLERANCE ) );
+                CHECK( Normalized( scene.getSunPosition() ).compare( -sunDirection(), TOLERANCE ) );
                 CHECK( SceneEnvironmentProbePool::SkyLightNeedsRefresh() );
             }
 
