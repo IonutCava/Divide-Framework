@@ -178,6 +178,7 @@ BEGIN_COMPONENT_EXT1(Transform, ComponentType::TRANSFORM, ITransform)
      void setTransforms(const mat4<F32>& transform);
 
      [[nodiscard]] TransformValues getLocalValues() const;
+     [[nodiscard]] TransformValues getInterpolatedWorldValues( F32 factor ) const; ///< 0: previous tick, 1: current tick
 
      void pushTransforms();
      bool popTransforms();

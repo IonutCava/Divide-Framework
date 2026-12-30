@@ -1270,9 +1270,8 @@ namespace Divide
                                                      GFX::MemoryBarrierCommand& memCmdInOut )
     {
         // The pose drawn this frame, as RenderPassExecutor::processVisibleNodeTransform blends it
-        const TransformComponent::Values& world = _parentSGN->get<TransformComponent>()->world();
         const F32 blend = to_F32( GFXDevice::FrameInterpolationFactor() );
-        const TransformValues pose = Lerp( world._previousValues, world._values, blend );
+        const TransformValues pose = _parentSGN->get<TransformComponent>()->getInterpolatedWorldValues( blend );
         const BoundingBox& localBounds = _parentSGN->getNode().getBounds();
         const Plane<F32> mirrorPlane = PlanarReflector::FacePlane( pose._translation,
                                                                    pose._orientation,
