@@ -446,6 +446,39 @@ namespace Divide::XML
         return std::nullopt;
     }
 
+    vector<std::string_view> Node::unknownAttributes( const std::span<const std::string_view> known ) const
+    {
+        vector<std::string_view> unknown;
+        if ( !valid() )
+        {
+            return unknown;
+        }
+
+        for ( pugi::xml_attribute attribute = pugi::xml_node( _node ).first_attribute(); attribute; attribute = attribute.next_attribute() )
+        {
+            const std::string_view name{ attribute.name() };
+            if ( std::ranges::none_of( known, [this, name]( const std::string_view knownName ) { return namesMatch( name, knownName ); } ) )
+            {
+                unknown.push_back( name );
+            }
+        }
+        return unknown;
+    }
+
+    vector<Node> Node::unknownChildren( const std::span<const std::string_view> known ) const
+    {
+        vector<Node> unknown;
+        for ( const Node child : children() )
+        {
+            const std::string_view name = child.name();
+            if ( std::ranges::none_of( known, [this, name]( const std::string_view knownName ) { return namesMatch( name, knownName ); } ) )
+            {
+                unknown.push_back( child );
+            }
+        }
+        return unknown;
+    }
+
     Node Node::appendChild( const std::string_view name ) const
     {
         if ( !valid() )
@@ -556,7 +589,7 @@ namespace Divide::XML
         }
 
         auto parsed = std::make_unique<pugi::xml_document>();
-        const pugi::xml_parse_result result = parsed->load_file( path.string().c_str(), ParseFlags( whitespace ) );
+        const pugi::xml_parse_result result = parsed->load_file( path.fileSystemPath().c_str(), ParseFlags( whitespace ) );
         if ( result )
         {
             return finishParse( parsed, whitespace );
@@ -568,9 +601,8 @@ namespace Divide::XML
             return false;
         }
 
-        string contents;
-        const FileNameAndPath file = splitPathToNameAndLocation( path );
-        if ( readFile( file._path, file._fileName, FileType::BINARY, contents ) != FileError::NONE )
+        std::string contents;
+        if ( readFile( path, FileType::BINARY, contents ) != FileError::NONE )
         {
             contents.clear();
         }
@@ -603,7 +635,7 @@ namespace Divide::XML
 
     bool Document::save( const ResourcePath& path, const Indent indent ) const
     {
-        if ( !_document || !_document->save_file( path.string().c_str(), IndentString( indent ), pugi::format_default, pugi::encoding_utf8 ) )
+        if ( !_document || !_document->save_file( path.fileSystemPath().c_str(), IndentString( indent ), pugi::format_default, pugi::encoding_utf8 ) )
         {
             Console::errorfn( "Failed to write XML file '{}'", path );
             return false;
