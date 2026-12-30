@@ -170,7 +170,7 @@ class VertexBuffer final : public GUIDWrapper, public GraphicsResource
 
     U16 partitionBuffer();
 
-    size_t getPartitionIndexCount(const U16 partitionID);
+    size_t getPartitionIndexCount(const U16 partitionID) const;
 
     [[nodiscard]] size_t getPartitionOffset(const U16 partitionID) const;
 
