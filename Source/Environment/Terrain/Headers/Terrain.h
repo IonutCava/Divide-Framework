@@ -50,14 +50,6 @@ T TER_COORD(T x, T y, T width) noexcept {
     return x + width * y;
 }
 
-enum class TerrainTextureChannel : U8 {
-    TEXTURE_RED_CHANNEL = 0,
-    TEXTURE_GREEN_CHANNEL = 1,
-    TEXTURE_BLUE_CHANNEL = 2,
-    TEXTURE_ALPHA_CHANNEL = 3,
-    COUNT
-};
-
 class Vegetation;
 class VertexBuffer;
 class TerrainChunk;
@@ -88,7 +80,7 @@ struct TessellationParams
     void fromDescriptor(const TerrainDescriptor& descriptor) noexcept;
 };
 
-/// Display and shadow passes tessellate the terrain from the player's eye, so shadow casters match the visible surface.
+/// Display and shadow passes tessellate the terrain from the displayed camera's eye, so shadow casters match the visible surface.
 /// Other stages tessellate from their own camera.
 [[nodiscard]] constexpr bool TerrainTessFromPlayerEye( const RenderStage stage ) noexcept
 {
@@ -118,6 +110,14 @@ struct TerrainHeightSample
 /// Source RAW sample for decoded-grid vertex (width, height). Reads the true edge; flipHeight maps rows without clamping.
 [[nodiscard]] U32 TerrainDecodedRawSampleIndex( U32 width, U32 height, U32 terrainWidth, U32 terrainHeight, bool flipHeight ) noexcept;
 
+/// Rows and columns this close to the edge of the decoded grid take their normal and tangent from the nearest computed one
+constexpr U32 TERRAIN_NORMAL_SAMPLE_REACH = 2u;
+
+/// Computes the normal and tangent of every vertex in the decoded-grid rows [firstRow, lastRow) from the vertices
+/// TERRAIN_NORMAL_SAMPLE_REACH away. Rows and columns within that reach of the edge keep their values. Any row range
+/// is valid, so a parallel loop can hand each partition its own rows.
+void TerrainComputeNormalRows( std::span<VertexBuffer::Vertex> vertices, U32 terrainWidth, U32 terrainHeight, U32 firstRow, U32 lastRow ) noexcept;
+
 /// Bytes read from a heightfield RAW and whether the file matched the expected size exactly.
 /// Oversized files keep the leading expectedBytes and short files are zero-filled to expectedBytes for CPU consumers;
 /// only exact-size files feed Jolt.
@@ -145,6 +145,25 @@ struct TerrainCollisionRawUpdate
 /// Grids above Config::Terrain::PARALLEL_TRIANGLE_VERTEX_THRESHOLD are generated in row partitions on 'pool' when it has at least
 /// two running workers; the output is identical to the serial path. The calling thread must not hold locks that task work needs.
 [[nodiscard]] vector<uint3> GenerateTerrainTriangles( U16 width, U16 height, TaskPool* pool );
+
+[[nodiscard]] U8 TerrainDominantLayer( std::span<const FColour4> blendWeights, std::span<const string> channelMaterials ) noexcept;
+
+[[nodiscard]] float2 TerrainMapCoordinates( float2 position, float2 centre, const vec2<U16>& size ) noexcept; // X and Z to 0..1
+
+class TerrainLayerMap
+{
+  public:
+    static constexpr U8 NO_LAYER = U8_MAX;
+
+    TerrainLayerMap() = default;
+    TerrainLayerMap( vector<U8>&& layers, U16 size ) noexcept;
+
+    [[nodiscard]] U8 at( F32 u, F32 v ) const noexcept;
+
+  private:
+    vector<U8> _layers;
+    U16 _size = 0u;
+};
 
 DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 {
@@ -206,6 +225,9 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     [[nodiscard]] const vector<TerrainChunk*>& terrainChunks() const noexcept { return _terrainChunks; }
     [[nodiscard]] const TerrainDescriptor& descriptor() const noexcept { return _descriptor; }
 
+    [[nodiscard]] U8 dominantLayer( F32 x, F32 z ) const noexcept; // index into layerNames(), needs layerLookup
+    [[nodiscard]] std::span<const string> layerNames() const noexcept { return _layerNames; }
+
     void saveToXML(const XML::Node& pt) const override;
     void loadFromXML(const XML::Node& pt)  override;
 
@@ -231,6 +253,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
      void onEditorChange(std::string_view field);
 
      void createVegetation( PlatformContext& context );
+     void bakeLayerMap( PlatformContext& context, std::span<const string> blendMaps );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
@@ -274,6 +297,8 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
     Handle<Vegetation> _vegetation = INVALID_HANDLE<Vegetation>;
     /// Vegetation settings from the node XML, applied when the vegetation is created. See VegetationSavedSettings().
     XML::Document _savedVegetationSettings;
+    vector<string> _layerNames;
+    TerrainLayerMap _layerMap;
 };
 
 inline size_t GetHash( Terrain* terrain ) noexcept
