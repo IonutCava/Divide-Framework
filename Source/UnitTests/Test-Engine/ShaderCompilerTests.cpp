@@ -8,12 +8,17 @@
 
 #include "UnitTests/unitTestCommon.h"
 
+#include "Core/Headers/Application.h"
 #include "Core/Headers/Configuration.h"
+#include "Core/Headers/Kernel.h"
+#include "Core/Headers/PlatformContext.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
+#include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
+#include "Platform/Video/RenderBackend/None/Headers/NonePlaceholderObjects.h"
 #include "Platform/Video/RenderBackend/OpenGL/Shaders/Headers/glShader.h"
 #include "Platform/Video/RenderBackend/Vulkan/Headers/vkResources.h"
 #include "Platform/Video/Shaders/Headers/GLSLToSPIRV.h"
@@ -268,6 +273,7 @@ namespace
         {
             return input + direct + material._emissive;
         }
+        F32 getHazeLight( const vec3&, F32 ) { return 1.f; }
 
 #define _MATERIAL_DATA_FRAG_
 #define _LIGHTING_CALC_FRAG_
@@ -676,6 +682,72 @@ TEST_CASE( "Shader recompiles skip programs that are no longer registered", "[sh
     std::array<std::byte, 1u> placeholder{};
     const ShaderProgram* const unloaded = reinterpret_cast<const ShaderProgram*>( &placeholder[0] );
     CHECK( Attorney::ShaderProgramTestAccess::RetainRegisteredProgram( unloaded ) == INVALID_HANDLE<ShaderProgram> );
+}
+
+namespace
+{
+    class CountedShaderModule final : public ShaderModule
+    {
+      public:
+        CountedShaderModule( GFXDevice& context, const std::string_view name, U32& liveCount )
+            : ShaderModule( context, name )
+            , _liveCount( liveCount )
+        {
+            ++_liveCount;
+        }
+
+        ~CountedShaderModule() override
+        {
+            --_liveCount;
+        }
+
+        static ShaderModule* Store( GFXDevice& context, const std::string_view name, U32& liveCount )
+        {
+            LockGuard<SharedMutex> lock( s_shaderNameLock );
+            return StoreLocked( _ID( name ), std::make_unique<CountedShaderModule>( context, name, liveCount ) );
+        }
+
+      private:
+        U32& _liveCount;
+    };
+}
+
+TEST_CASE( "A replaced shader module stays alive until the last program using it lets go", "[shader]" )
+{
+    platformInitRunListener::PlatformInit();
+    const platformInitRunListener::LocalizationScope localization{};
+    Application app;
+    Kernel kernel{ EngineCommandLine{}, app };
+    PlatformContext& context = kernel.platformContext();
+    U32 liveCount = 0u;
+    SCOPE_EXIT
+    {
+        ShaderModule::DestroyStaticData();
+        Attorney::KernelTestAccess::ReleaseUninitializedManagers( kernel );
+        context.terminate();
+    };
+
+    constexpr std::string_view NAME = "replaced-shader-module-test";
+    noShaderProgram reloaded{ context, ResourceDescriptor<ShaderProgram>{ "reloaded" } };
+    noShaderProgram untouched{ context, ResourceDescriptor<ShaderProgram>{ "untouched" } };
+
+    ShaderModule* const oldModule = CountedShaderModule::Store( context.gfx(), NAME, liveCount );
+    oldModule->registerParent( &reloaded );
+    oldModule->registerParent( &untouched );
+
+    ShaderModule* const newModule = CountedShaderModule::Store( context.gfx(), NAME, liveCount );
+    newModule->registerParent( &reloaded );
+    REQUIRE( liveCount == 2u );
+    CHECK( newModule->generation() == oldModule->generation() + 1u );
+
+    oldModule->deregisterParent( &reloaded );
+    ShaderModule::Idle( false );
+    REQUIRE( liveCount == 2u );
+
+    oldModule->deregisterParent( &untouched );
+    ShaderModule::Idle( false );
+    CHECK( liveCount == 1u );
+    CHECK( ShaderModule::GetShader( NAME ) == newModule );
 }
 
 TEST_CASE( "Only the indirect term carries ambient occlusion: direct light, emission and fog are not dimmed", "[shader][ssao]" )
@@ -1732,7 +1804,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             #define unpackNormal(N) vec3(N, 1.f)
             DESCRIPTOR_SET_RESOURCE(PER_PASS, SCENE_NORMALS) uniform sampler2D texSceneNormals;
             #define dvd_CameraPosition vec3(0.f, 2.f, 6.f)
-            layout(location = 0) in Vertex { vec4 _vertexW; } VAR;
+            layout(location = 0) in Vertex { vec4 _vertexW; flat uint _viewAttached; } VAR;
             layout(location = 0) out vec2 visibility;
             #include "shadowMapping.frag"
             void main()
@@ -2431,6 +2503,33 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( Reflection::SamplesNon2DTexture( stage ) );
     }
 
+    TEST_CASE( "A separable fallback exposes only linked stages until a complete reload", "[shader][warmup]" )
+    {
+        using Mask = gl46core::UseProgramStageMask;
+        ShaderProgram::ShaderLoadData stages{};
+        auto& vertex    = stages[to_base( ShaderType::VERTEX )];
+        auto& fragment  = stages[to_base( ShaderType::FRAGMENT )];
+        vertex._type    = ShaderType::VERTEX;
+        fragment._type  = ShaderType::FRAGMENT;
+        vertex._compiled = true;
+        using Usage = Reflection::PushConstantsState;
+        vertex._reflectionData._pushConstantsState   = Usage::USED_SLOT_1;
+        fragment._reflectionData._pushConstantsState = Usage::USED_SLOT_2;
+
+        const auto partial = glShader::LinkedStages( stages );
+        CHECK_FALSE( partial.complete() );
+        CHECK( partial._pushConstants == Usage::USED_SLOT_1 );
+        CHECK( partial._linked == Mask::GL_VERTEX_SHADER_BIT );
+        CHECK( partial._missing == Mask::GL_FRAGMENT_SHADER_BIT );
+
+        fragment._compiled = true;
+        const auto full = glShader::LinkedStages( stages );
+        CHECK( full.complete() );
+        CHECK( full._pushConstants == Usage::USED_BOTH );
+        CHECK( full._linked == ( Mask::GL_VERTEX_SHADER_BIT | Mask::GL_FRAGMENT_SHADER_BIT ) );
+        CHECK( full._missing == Mask::GL_NONE_BIT );
+    }
+
     TEST_CASE( "OpenGL programs hand all their stages to the driver as SPIR-V or none of them", "[shader][opengl_spirv]" )
     {
         const auto addSampler = []( ShaderProgram::LoadData& stage, const TextureType type )
@@ -2532,6 +2631,9 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
             return ShaderCache::ValidateBinary( candidate, driverHash, contentKey, ignoredFormat ).empty();
         };
 
+        // Legacy OpenGL binaries may contain a subset of the stages under the original content key.
+        CHECK( glShader::ProgramBinaryKey( 0u ) == 0u );
+        CHECK( rejected( file, driver, glShader::ProgramBinaryKey( content ) ) );
         CHECK( rejected( file, driver + 1u, content ) );
         CHECK( rejected( file, driver, content + 1u ) );
         CHECK( rejected( {}, driver, content ) );
