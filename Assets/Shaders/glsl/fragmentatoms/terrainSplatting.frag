@@ -72,7 +72,7 @@ vec4 applyShoreWetness( in vec4 surface, in float sandShare )
 // where distant terrain is coarsely tessellated.
 vec3 GetTerrainSurfaceNormalWV()
 {
-    // Copy out of the coherent buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
+    // Copy out of the buffer first: NVIDIA's GLSL compiler rejects passing its members to unqualified parameters (C1317)
     TransformData nodeTransform = dvd_Transforms[TRANSFORM_IDX]._transform;
     return normalize(mat3(dvd_ViewMatrix) * getNormal(VAR._texCoord, nodeTransform));
 }
@@ -271,14 +271,14 @@ vec4 GetTerrainNormalWVAndRoughness()
 }
 
 #else //MAIN_DISPLAY_PASS && PRE_PASS
-vec4 getUnderwaterAlbedo(in vec2 uv, in float waterDepth) {
+vec4 getUnderwaterAlbedo(in vec2 uv, in float causticsStrength) {
     const float time2 = MSToSeconds(dvd_GameTimeMS) * 0.1f;
     const vec4 uvNormal = vec4(uv + time2.xx, uv + vec2(-time2, time2));
 
-    return vec4(mix(0.5f * (GetCaustics(vec3(uvNormal.xy, 0)).rgb + texture(texSpecular, vec3(uvNormal.zw, 0)).rgb),
-                    GetCaustics(vec3(uv, 1)).rgb,
-                    waterDepth),
-                DRY_SAND_ROUGHNESS);
+    const vec3 sand = GetCaustics(vec3(uv, 1)).rgb;
+    const vec3 caustics = GetCaustics(vec3(uvNormal.xy, 0)).rgb + GetCaustics(vec3(uvNormal.zw, 0)).rgb;
+    // Each layer averages about 0.5, so the bed keeps its brightness
+    return vec4(sand * mix(vec3(1.f), caustics, causticsStrength), DRY_SAND_ROUGHNESS);
 }
 
 // Colour passes only: the depth pre-pass does not bind the mask

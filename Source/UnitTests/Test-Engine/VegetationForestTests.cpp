@@ -400,6 +400,49 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "The last grass billboard's rule holds for every clump that lands on it", "[vegetation][placement][forest]" )
+    {
+        const auto ruleFor = []( const U8 slot, const bool clutter, const F32 fullTo )
+        {
+            GrassSlotRule rule{ ._slot = slot, ._clutter = clutter };
+            rule._habitat.push_back( PlacementResponse{ ._fullTo = fullTo, ._zeroAbove = 1.f, ._field = PlacementField::CANOPY } );
+            return rule;
+        };
+        VegetationPlacementRules rules{};
+        rules._grass._slots.push_back( ruleFor( 0u, false, 0.1f ) );
+        rules._grass._slots.push_back( ruleFor( 1u, false, 0.2f ) );
+        rules._grass._slots.push_back( ruleFor( 2u, false, 0.3f ) );
+        rules._grass._slots.push_back( ruleFor( 0u, true, 0.4f ) );
+        rules._grass._slots.push_back( ruleFor( 1u, true, 0.5f ) );
+
+        SECTION( "Rules past the terrain's billboards and cards go, and the last billboard's repeats for the rolls past it" )
+        {
+            ResolveGrassSlotRules( rules, 2u, 1u );
+            GrassSlotRules expected{};
+            expected.push_back( ruleFor( 0u, false, 0.1f ) );
+            expected.push_back( ruleFor( 1u, false, 0.2f ) );
+            expected.push_back( ruleFor( 0u, true, 0.4f ) );
+            expected.push_back( ruleFor( 2u, false, 0.2f ) );
+            expected.push_back( ruleFor( 3u, false, 0.2f ) );
+            CHECK( rules._grass._slots == expected );
+        }
+
+        SECTION( "A terrain with every billboard keeps its rules" )
+        {
+            const GrassSlotRules before = rules._grass._slots;
+            ResolveGrassSlotRules( rules, MAX_GRASS_BILLBOARDS, 2u );
+            CHECK( rules._grass._slots == before );
+        }
+
+        SECTION( "Without a rule for the last billboard there is nothing to repeat" )
+        {
+            rules._grass._slots.resize( 2u );
+            const GrassSlotRules before = rules._grass._slots;
+            ResolveGrassSlotRules( rules, 3u, 0u );
+            CHECK( rules._grass._slots == before );
+        }
+    }
+
     TEST_CASE( "Every billboard layer has a place in the vectors that hold one value per layer", "[vegetation][placement][forest]" )
     {
         constexpr U8 LAST_LAYER = MAX_GRASS_BILLBOARD_LAYERS - 1u;
