@@ -360,8 +360,8 @@ namespace Divide
             REQUIRE( picture->loadFromMemory( texels, vec3<U16>( 2u, 2u, 1u ), 1u, 1u ) );
             return picture;
         };
-        const auto image = imageOf( { Byte{ 0u }, Byte{ 255u }, Byte{ 0u }, Byte{ 255u } } );
-        const auto other = imageOf( { Byte{ 255u }, Byte{ 0u }, Byte{ 0u }, Byte{ 255u } } );
+        const auto image = imageOf( std::array{ Byte{ 0u }, Byte{ 255u }, Byte{ 0u }, Byte{ 255u } } );
+        const auto other = imageOf( std::array{ Byte{ 255u }, Byte{ 0u }, Byte{ 0u }, Byte{ 255u } } );
 
         constexpr U64 before = 7u;
         const auto hashOf = [&image]( const U8 source )
