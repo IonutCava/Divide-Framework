@@ -65,6 +65,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0066 · Screen-space sun shadows](0066-screen-space-sun-shadows.md)
 - [0067 · Low-latency mode](0067-low-latency-mode.md)
 - [0068 · Post effects per local player](0068-post-effects-per-player.md)
+- [0073 · Localised refraction](0073-localised-refraction.md)
 - [0074 · Sky openness map of a terrain](0074-sky-openness-map.md)
 - [0075 · Ground decals from terrain data](0075-ground-decals-from-terrain-data.md)
 - [0078 · Materials are edited per object](0078-materials-per-object.md)

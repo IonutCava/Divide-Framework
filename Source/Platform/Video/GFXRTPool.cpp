@@ -53,6 +53,15 @@ bool GFXRTPool::deallocateRT(RenderTargetHandle& handle)
     return false;
 }
 
+size_t GFXRTPool::liveTargetCount() const noexcept
+{
+    SharedLock<SharedMutex> r_lock( _renderTargetLock );
+    return static_cast<size_t>( std::ranges::count_if( _renderTargets, []( const RenderTarget_uptr& target ) noexcept
+    {
+        return target != nullptr;
+    } ) );
+}
+
 RenderTarget* GFXRTPool::getRenderTarget(const RenderTargetID target) const
 {
     DIVIDE_ASSERT(target != INVALID_RENDER_TARGET_ID && _renderTargets.size() > target);
