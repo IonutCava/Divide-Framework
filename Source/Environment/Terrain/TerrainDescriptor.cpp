@@ -407,6 +407,10 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
         entry._bend      = readTuning( "bend", defaults._bend, 0.f, 1.f );
         entry._heightScale = ReadGrassHeightScale( clutter, terrainDescriptorName );
         entry._patchSize = readTuning( "patchSize", defaults._patchSize, 0.f, F32_MAX );
+        if ( entry._patchSize > 0.f )
+        {
+            entry._patchSize = readTuning( "patchSize", defaults._patchSize, GrassClutterEntry::MIN_PATCH_SIZE, F32_MAX );
+        }
         entry._sheen     = ReadGrassLayerSheen( clutter, terrainDescriptorName );
         totalShare += entry._share;
     }
