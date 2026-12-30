@@ -4,8 +4,10 @@
 #ifndef _LIGHTING_CALC_FRAG_
 #define _LIGHTING_CALC_FRAG_
 
+#if !defined(NODE_PREVIEW_STUDIO)
 #include "lightInput.cmn"
 #include "spotAttenuation.cmn"
+#endif
 
 #include "IBL.frag"
 
@@ -19,6 +21,7 @@
 #define TanAcosNdL(NdL) (Saturate(sqrt(1.f - Squared(NdL)) / NdL))
 #define GetNdotL(N, L) clamp(dot(N, L), M_EPSILON, 1.f)
 
+#if !defined(NODE_PREVIEW_STUDIO)
 void rectangleAxes(in Light light, out vec3 halfU, out vec3 halfV)
 {
     const vec3 right = vec3(unpackHalf2x16(uint(light._options.z)), intBitsToFloat(light._options.w));
@@ -77,6 +80,23 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
     }
     return result;
 }
+
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+// A thin surface sends more of the light it passes on towards a viewer who faces the light than to the sides: this many
+// times the share it passes in every direction, in a lobe this tight around the light's direction.
+#define TRANSMISSION_FORWARD_GAIN 4.5f
+#define TRANSMISSION_FORWARD_POWER 6.f
+
+// Light that crosses a thin surface, such as a leaf, and leaves it on the far side. The vertex stage gives the share
+// passed in every direction. The surface is lit from either side, so the normal plays no part. radiance is the light
+// that reaches the surface, shadows included.
+vec3 getTransmittedLight(in PBRMaterial material, in vec3 lightVec, in vec3 V, in vec3 radiance)
+{
+    const float forward = pow(Saturate(dot(-V, lightVec)), TRANSMISSION_FORWARD_POWER);
+    return material._diffuseColour * radiance * (VAR._vertexTransmission * (1.f + TRANSMISSION_FORWARD_GAIN * forward) * INV_M_PI);
+}
+#endif //ENABLE_VERTEX_TRANSMISSION
+
 float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 positionDy)
 {
     float ret = 1.f;
@@ -87,7 +107,8 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const int shadowIndex = dvd_LightSource[lightIdx]._options.y;
-        ret *= (shadowIndex >= 0 ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), positionDx, positionDy) : 1.f);
+        ret *= (shadowIndex >= 0 ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(GetNdotL(normalWV, lightVec)), normalWV, positionDx, positionDy) : 1.f);
+        ret *= (IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f);
     }
 
     const uint cluster = GetClusterIndex(gl_FragCoord);
@@ -124,6 +145,7 @@ float getShadowMultiplier(in vec3 normalWV, in vec4 positionDx, in vec4 position
 
     return ret;
 }
+#endif
 
 #if defined( SURFACE_RELIEF_SHADOW )
 float surfaceShadow( vec3 lightWV );
@@ -139,7 +161,43 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 {
     radianceIn += material._emissive;
 
+#if defined(NODE_PREVIEW_STUDIO)
+    const float ndv           = max( abs( dot( N, V ) ), M_EPSILON );
+    const mat3  worldToView   = mat3( dvd_ViewMatrix );
+    const vec3  keyDirection  = normalize( worldToView * vec3( -0.45f, 0.72f, 0.52f ) );
+    const vec3  fillDirection = normalize( worldToView * vec3( 0.62f, 0.35f, 0.70f ) );
+    const vec3  rimDirection  = normalize( worldToView * vec3( 0.12f, 0.82f, -0.56f ) );
 #if defined(SHADING_MODE_FLAT)
+    radianceIn += material._diffuseColour * ( vec3( 1.0f, 0.91f, 0.78f ) * max( dot( N, keyDirection ), 0.f ) * 0.76f );
+    radianceIn += material._diffuseColour * ( vec3( 0.62f, 0.76f, 1.0f ) * max( dot( N, fillDirection ), 0.f ) * 0.37f );
+    radianceIn += material._diffuseColour * ( vec3( 1.0f ) * max( dot( N, rimDirection ), 0.f ) * 0.54f );
+#else
+    radianceIn += GetBRDF( keyDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 0.91f, 0.78f ),  //lightColour
+                           2.4f,                        //lightAttenuation
+                           GetNdotL( N, keyDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
+    radianceIn += GetBRDF( fillDirection,                //L
+                           V,                            //V
+                           N,                            //N
+                           vec3( 0.62f, 0.76f, 1.0f ),   //lightColour
+                           1.15f,                        //lightAttenuation
+                           GetNdotL( N, fillDirection ), //NdotL
+                           ndv,                          //NdotV
+                           material );                   //material
+    radianceIn += GetBRDF( rimDirection,                //L
+                           V,                           //V
+                           N,                           //N
+                           vec3( 1.0f, 1.0f, 1.0f ),    //lightColour
+                           1.7f,                        //lightAttenuation
+                           GetNdotL( N, rimDirection ), //NdotL
+                           ndv,                         //NdotV
+                           material );                  //material
+#endif
+#elif defined(SHADING_MODE_FLAT)
     radianceIn += material._diffuseColour * material._occlusion * (receivesShadows ? getShadowMultiplier(N, positionDx, positionDy) : 1.f);
 #else //SHADING_MODE_FLAT
 
@@ -150,9 +208,8 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         const vec3 lightVec = normalize(-light._directionWV.xyz);
         const float ndl = GetNdotL(N, lightVec);
         const int shadowIndex = light._options.y;
-        float shadowMultiplier = shadowIndex >= 0 && receivesShadows
-                               ? getShadowMultiplierDirectional( shadowIndex, TanAcosNdL( ndl ), positionDx, positionDy )
-                               : 1.f;
+        float shadowMultiplier = shadowIndex >= 0 && receivesShadows ? getShadowMultiplierDirectional(shadowIndex, TanAcosNdL(ndl), N, positionDx, positionDy) : 1.f;
+        shadowMultiplier *= receivesShadows && IsShadedByClouds(light) ? getCloudShadow(VAR._vertexW.xyz, lightVec) : 1.f;
 #if defined( MATERIAL_DEBUG_VIEWS )
         float reliefVisibility = 1.f;
 #endif
@@ -179,6 +236,10 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
         g_reliefVisibility = min( g_reliefVisibility, reliefVisibility );
 #endif
         radianceIn += GetBRDF(lightVec, V, N, light._colour.rgb, shadowMultiplier, ndl, ndv, material);
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+        // Sunlight only: the local lights do not pass through
+        radianceIn += getTransmittedLight(material, lightVec, V, light._colour.rgb * shadowMultiplier);
+#endif //ENABLE_VERTEX_TRANSMISSION
     }
 
     const LightGrid grid = lightGrid[GetClusterIndex(gl_FragCoord)];
@@ -251,6 +312,32 @@ vec3 getLightContribution(in PBRMaterial material, in vec3 N, in vec3 V, in bool
 #endif //SHADING_MODE_FLAT
 
     return radianceIn;
+}
+
+#define HAZE_CLOUD_SAMPLES 4
+#define HAZE_DIRECT_LIGHT_SHARE 0.6f // The rest comes from the sky
+#define HAZE_SHADE_FADE_START 0.02f // Thinner haze is too faint for its shade to show
+#define HAZE_SHADE_FADE_END 0.04f
+
+// What the clouds leave of the light on the haze between the camera and this pixel
+float getHazeLight( in vec3 cameraToPoint, in float hazeAmount )
+{
+    const vec3 toLightWV = getCloudShadedLightDirectionWV();
+    if ( !( hazeAmount > HAZE_SHADE_FADE_START ) || toLightWV == vec3( 0.f ) )
+    {
+        return 1.f;
+    }
+
+    const vec3 toLightW = mat3( dvd_InverseViewMatrix ) * toLightWV;
+    float visibility = 0.f;
+    for ( int i = 0; i < HAZE_CLOUD_SAMPLES; ++i )
+    {
+        const float rayShare = ( float( i ) + 0.5f ) / float( HAZE_CLOUD_SAMPLES );
+        visibility += getCloudShadowW( dvd_CameraPosition + cameraToPoint * rayShare, toLightW );
+    }
+
+    const float fade = smoothstep( HAZE_SHADE_FADE_START, HAZE_SHADE_FADE_END, hazeAmount );
+    return mix( 1.f, visibility / float( HAZE_CLOUD_SAMPLES ), HAZE_DIRECT_LIGHT_SHARE * fade );
 }
 
 vec3 computeViewDirectionWV()
