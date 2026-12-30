@@ -5,7 +5,7 @@
 
 // The grass cards' surface maps. The including stage defines USE_CUSTOM_TEXTURE_OMR before it includes materialData.frag
 // and declares the flat _layer, _variation and _groundBlend inputs before it includes this. Each stage calls
-// prepareGrassRootBlend() before it reads the surface, so the colour pass and the G-buffer agree on the foot of a card.
+// prepareGrassRootBlend() before it uses the surface, so the colour pass and the G-buffer agree on the foot of a card.
 
 // How far the blade normal map tilts the card normal across the card
 #define GRASS_BLADE_NORMAL_STRENGTH 0.6f
