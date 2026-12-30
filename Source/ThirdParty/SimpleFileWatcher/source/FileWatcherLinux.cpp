@@ -153,8 +153,10 @@ namespace FW
 			{
 				struct inotify_event *pevent = (struct inotify_event *)&buff[i];
 
-				WatchStruct* watch = mWatches[pevent->wd];
-				handleAction(watch, pevent->name, pevent->mask);
+				// Events of a removed watch can still be queued
+				WatchMap::iterator iter = mWatches.find(pevent->wd);
+				if (iter != mWatches.end())
+					handleAction(iter->second, pevent->name, pevent->mask);
 				i += sizeof(struct inotify_event) + pevent->len;
 			}
 		}
@@ -166,19 +168,22 @@ namespace FW
 		if(!watch->mListener)
 			return;
 
+		// The listener can remove the watch
+		const String dirName = watch->mDirName;
+
 		if(IN_CLOSE_WRITE & action)
 		{
-			watch->mListener->handleFileAction(watch->mWatchID, watch->mDirName, filename,
+			watch->mListener->handleFileAction(watch->mWatchID, dirName, filename,
 								Actions::Modified);
 		}
 		if(IN_MOVED_TO & action || IN_CREATE & action)
 		{
-			watch->mListener->handleFileAction(watch->mWatchID, watch->mDirName, filename,
+			watch->mListener->handleFileAction(watch->mWatchID, dirName, filename,
 								Actions::Add);
 		}
 		if(IN_MOVED_FROM & action || IN_DELETE & action)
 		{
-			watch->mListener->handleFileAction(watch->mWatchID, watch->mDirName, filename,
+			watch->mListener->handleFileAction(watch->mWatchID, dirName, filename,
 								Actions::Delete);
 		}
 	}

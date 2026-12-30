@@ -35,7 +35,9 @@ below.
 | `imgui-node-editor` | https://github.com/thedmd/imgui-node-editor | `c24a8a80484568ce85bd92cfcb5c24646b951ac4` (`v0.9.3`) | MIT (`LICENSE`) | Four implementation files and their headers |
 
 When updating SimpleFileWatcher, retain the [Linux destructor fix](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherLinux.cpp)
-that closes the inotify descriptor when a directory watcher shuts down.
+that closes the inotify descriptor when a directory watcher shuts down, and the changes in the
+[Windows](../Source/ThirdParty/SimpleFileWatcher/source/FileWatcherWin32.cpp) and Linux files that make removing a
+watch safe while changes are pending. The [watcher tests](../Source/UnitTests/Test-Platform/FileWatcherTests.cpp) cover them.
 
 ## Patched vcpkg ports
 

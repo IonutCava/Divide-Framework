@@ -47,6 +47,8 @@ namespace FW
 		LPARAM lParam;
 		DWORD mNotifyFilter;
 		bool mStopNow;
+		bool mIsReading;     ///< Windows still has to run WatchCallback for a started read
+		bool mIsDispatching; ///< WatchCallback is passing events to the listener
 		FileWatcherImpl* mFileWatcher;
 		FileWatchListener* mFileWatchListener;
 		char* mDirName;
@@ -57,7 +59,8 @@ namespace FW
 #pragma region Internal Functions
 
 	// forward decl
-	bool RefreshWatch(WatchStruct* pWatch, bool _clear = false);
+	bool RefreshWatch(WatchStruct* pWatch);
+	void FreeWatch(WatchStruct* pWatch);
 
 	/// Unpacks events and passes them to a user defined callback.
 	void CALLBACK WatchCallback(DWORD dwErrorCode, DWORD dwNumberOfBytesTransfered, LPOVERLAPPED lpOverlapped)
@@ -67,11 +70,14 @@ namespace FW
 		WatchStruct* pWatch = (WatchStruct*) lpOverlapped;
 		size_t offset = 0;
 
-		if(dwNumberOfBytesTransfered == 0)
+		pWatch->mIsReading = false;
+
+		if(dwNumberOfBytesTransfered == 0 || pWatch->mStopNow)
 			return;
 
 		if (dwErrorCode == ERROR_SUCCESS)
 		{
+			pWatch->mIsDispatching = true;
 			do
 			{
 				pNotify = (PFILE_NOTIFY_INFORMATION) &pWatch->mBuffer[offset];
@@ -93,43 +99,63 @@ namespace FW
 
 				pWatch->mFileWatcher->handleAction(pWatch, szFile, pNotify->Action);
 
-			} while (pNotify->NextEntryOffset != 0);
+			} while (pNotify->NextEntryOffset != 0 && !pWatch->mStopNow);
+			pWatch->mIsDispatching = false;
 		}
 
-		if (!pWatch->mStopNow)
+		if (pWatch->mStopNow)
+		{
+			// The listener removed this watch
+			FreeWatch(pWatch);
+		}
+		else
 		{
 			RefreshWatch(pWatch);
 		}
 	}
 
 	/// Refreshes the directory monitoring.
-	bool RefreshWatch(WatchStruct* pWatch, bool _clear)
+	bool RefreshWatch(WatchStruct* pWatch)
 	{
-		return ReadDirectoryChangesW(
+		pWatch->mIsReading = ReadDirectoryChangesW(
 			pWatch->mDirHandle, pWatch->mBuffer, sizeof(pWatch->mBuffer), pWatch->mIsRecursive,
-			pWatch->mNotifyFilter, NULL, &pWatch->mOverlapped, _clear ? 0 : WatchCallback) != 0;
+			pWatch->mNotifyFilter, NULL, &pWatch->mOverlapped, WatchCallback) != 0;
+		return pWatch->mIsReading;
 	}
 
-	/// Stops monitoring a directory.
+	void FreeWatch(WatchStruct* pWatch)
+	{
+		CloseHandle(pWatch->mOverlapped.hEvent);
+		CloseHandle(pWatch->mDirHandle);
+		delete[] pWatch->mDirName;
+		HeapFree(GetProcessHeap(), 0, pWatch);
+	}
+
+	/// Stops monitoring a directory. Must run on the thread that added the watch, as only that thread gets the callback.
 	void DestroyWatch(WatchStruct* pWatch)
 	{
 		if (pWatch)
 		{
-			pWatch->mStopNow = TRUE;
+			pWatch->mStopNow = true;
 
-			CancelIo(pWatch->mDirHandle);
-
-			RefreshWatch(pWatch, true);
-
-			if (!HasOverlappedIoCompleted(&pWatch->mOverlapped))
+			if (pWatch->mIsDispatching)
 			{
-				SleepEx(5, TRUE);
+				// WatchCallback is further up the stack and frees the watch when the listener returns
+				return;
 			}
 
-			CloseHandle(pWatch->mOverlapped.hEvent);
-			CloseHandle(pWatch->mDirHandle);
-			delete pWatch->mDirName;
-			HeapFree(GetProcessHeap(), 0, pWatch);
+			if (pWatch->mIsReading)
+			{
+				CancelIo(pWatch->mDirHandle);
+
+				// The callback also runs for a cancelled read and uses the watch
+				while (pWatch->mIsReading)
+				{
+					SleepEx(INFINITE, TRUE);
+				}
+			}
+
+			FreeWatch(pWatch);
 		}
 	}
 
@@ -179,6 +205,11 @@ namespace FW
 		WatchMap::iterator iter = mWatches.begin();
 		WatchMap::iterator end = mWatches.end();
 		for(; iter != end; ++iter)
+		{
+			// Waiting for one watch can run the callbacks of the others
+			iter->second->mStopNow = true;
+		}
+		for(iter = mWatches.begin(); iter != end; ++iter)
 		{
 			DestroyWatch(iter->second);
 		}
