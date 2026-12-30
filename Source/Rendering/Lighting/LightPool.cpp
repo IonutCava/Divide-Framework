@@ -72,6 +72,12 @@ namespace Divide
             }
         }
 
+        /// A light removed during play stays in the pool until the simulation resets.
+        [[nodiscard]] bool IsRemoved( const Light& light )
+        {
+            return light.sgn() != nullptr && light.sgn()->simulationRemoved();
+        }
+
         void ReleaseShadowSlots( Light& light, const U8 firstView )
         {
             if ( light.hasShadowArrayOffset( firstView ) )
@@ -658,7 +664,7 @@ namespace Divide
         SharedLock<SharedMutex> r_lock( _lightLock );
         return FindScreenSpaceShadowLight( _lights[to_U32( LightType::DIRECTIONAL )],
                                            lightTypeEnabled( LightType::DIRECTIONAL ),
-                                           [this]( const Light& light ) { return contribution( light ); } );
+                                           [this]( const Light& light ) { return IsRemoved( light ) ? LightContribution{} : contribution( light ); } );
     }
 
     bool LightPool::screenSpaceShadowDirection( float3& directionToLightOut ) const
@@ -700,8 +706,7 @@ namespace Divide
             const LightType type = light->getLightType();
             const U32 typeIndex = to_U32( type );
 
-            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f &&
-                 ( light->sgn() == nullptr || !light->sgn()->simulationRemoved() ) )
+            if ( _lightTypeState[typeIndex] && light->enabled() && light->range() > 0.f && !IsRemoved( *light ) )
             {
                 const bool isDir = type == LightType::DIRECTIONAL;
                 const LightContribution output = contribution( *light );

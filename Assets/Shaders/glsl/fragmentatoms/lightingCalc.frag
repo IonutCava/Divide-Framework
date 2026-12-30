@@ -89,7 +89,8 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
 #define SCREEN_SPACE_SHADOW_SHARE 1.f
 #endif //ALPHA_TEST_DEPTH_READY
 #endif //!SCREEN_SPACE_SHADOW_SHARE
-#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) ? mix(1.f, SampleScreenTexture(texSSAO).g, SCREEN_SPACE_SHADOW_SHARE) : 1.f)
+// A held item takes no part, not even in a multisampled pixel that it shares with the world behind it
+#define GetScreenSpaceShadow(LIGHT) (HasScreenSpaceShadow(LIGHT) && VAR._viewAttached == 0u ? mix(1.f, SampleScreenTexture(texSSAO).g, SCREEN_SPACE_SHADOW_SHARE) : 1.f)
 #else //MAIN_DISPLAY_PASS...
 #define GetScreenSpaceShadow(LIGHT) 1.f
 #endif //MAIN_DISPLAY_PASS...
