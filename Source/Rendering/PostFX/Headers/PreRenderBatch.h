@@ -82,6 +82,8 @@ class PreRenderBatch {
     void update(U64 deltaTimeUS) noexcept;
 
     void prePass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
+    /// Runs after prePass, once alpha-tested geometry is in the depth buffer and before anything is lit
+    void lightingPass(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
     void execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const SceneToneMapSettings& sceneSettings, U32 filterStack, GFX::CommandBuffer& bufferInOut);
     void reshape(U16 width, U16 height);
 
@@ -98,7 +100,8 @@ class PreRenderBatch {
     /// The player's adapted luminance: a single texel
     [[nodiscard]] Handle<Texture> luminanceTex(PlayerIndex idx) const noexcept;
     [[nodiscard]] Handle<Texture> ssrTexture(bool enabled) const noexcept;
-    /// When SSAO is off its result target is never written, so lighting reads a white (unoccluded) texel instead
+    /// Red: SSAO. Green: the sun's screen-space visibility. With both effects off nothing writes the target, so lighting
+    /// reads a white (unoccluded) texel instead.
     [[nodiscard]] Handle<Texture> ssaoTexture(bool enabled) const noexcept;
 
     [[nodiscard]] PreRenderOperator* getOperator(FilterType type) const;
@@ -125,6 +128,9 @@ class PreRenderBatch {
             case FilterType::FILTER_SS_AMBIENT_OCCLUSION:
             case FilterType::FILTER_SS_REFLECTIONS:
                 return FilterSpace::FILTER_SPACE_PRE_PASS;
+
+            case FilterType::FILTER_SS_SHADOWS:
+                return FilterSpace::FILTER_SPACE_LIGHTING;
 
             case FilterType::FILTER_VOLUMETRIC_SCATTERING:
             case FilterType::FILTER_BLOOM:
@@ -155,6 +161,9 @@ class PreRenderBatch {
 
     /// Writes the current scene depth, in metres, to the linear depth target
     void lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut);
+
+    /// Runs the active operators of a space that writes its own targets instead of the screen
+    void executeOffscreen(FilterSpace space, PlayerIndex idx, const CameraSnapshot& cameraSnapshot, U32 filterStack, GFX::CommandBuffer& bufferInOut);
 
     [[nodiscard]] RenderTargetHandle getTarget(bool hdr, bool swapped) const noexcept;
 
