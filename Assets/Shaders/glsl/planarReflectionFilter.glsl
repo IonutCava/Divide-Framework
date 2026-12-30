@@ -18,7 +18,7 @@ float getContactSharpness(in vec2 uv)
     const vec3 ray = vec3((uv * 2.f - 1.f) * tanHalfFoV, -1.f);
     const float approach = -dot(planeNormalV, ray);
     // Above the horizon of the mirror plane the ray never reaches it. That and the sky are as far as anything gets.
-    if (approach <= 0.f || IS_SKY_DEPTH(depth))
+    if (planeDistance <= 0.f || approach <= 0.f || IS_SKY_DEPTH(depth))
     {
         return 1.f;
     }
@@ -99,6 +99,7 @@ vec4 filterReflection(in vec2 uv, in float roughness)
     vec4 sum = vec4(0.f);
     float coveredWeight = 0.f;
     float totalWeight = 0.f;
+    const float lastLod = float(textureQueryLevels(sourceImage) - 1);
     for (uint i = 0u; i < NUM_SAMPLES; ++i)
     {
         const vec3 H = importanceSampleGGX(hammersley(i, NUM_SAMPLES), roughness, N);
@@ -123,7 +124,7 @@ vec4 filterReflection(in vec2 uv, in float roughness)
         const float NoH = Saturate(dot(N, H));
         const float pdf = D_GGX(NoH, roughness) * NoH / (4.f * VoH) + 0.001f;
         const float sampleSolidAngle = 1.f / (float(NUM_SAMPLES) * pdf);
-        const float lod = max(0.5f * log2(sampleSolidAngle / getTexelSolidAngle(imagePlane, texelArea)), 0.f);
+        const float lod = clamp(0.5f * log2(sampleSolidAngle / getTexelSolidAngle(imagePlane, texelArea)), 0.f, lastLod);
 
         // The same weight as the BRDF lookup table this image is multiplied with (irradianceCalc.glsl)
         const float weight = V_SmithGGXCorrelated(NoV, NoL, roughness) * VoH * NoL / max(NoH, 0.001f);
@@ -143,7 +144,7 @@ vec4 filterReflection(in vec2 uv, in float roughness)
         return sum / coveredWeight;
     }
     // The whole lobe missed the reflection: fall back to the average of all of it
-    return textureLod(sourceImage, uv, float(textureQueryLevels(sourceImage) - 1));
+    return textureLod(sourceImage, uv, lastLod);
 }
 
 layout(local_size_x = LOCAL_SIZE, local_size_y = LOCAL_SIZE, local_size_z = 1) in;
