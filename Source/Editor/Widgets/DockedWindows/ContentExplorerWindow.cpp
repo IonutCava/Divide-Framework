@@ -3,6 +3,7 @@
 #include "Headers/ContentExplorerWindow.h"
 
 #include "Editor/Headers/Editor.h"
+#include "Editor/Headers/NodeCreator.h"
 #include "Editor/Headers/Utils.h"
 #include "Core/Headers/Kernel.h"
 #include "Managers/Headers/ProjectManager.h"
@@ -17,6 +18,7 @@
 #include "Graphs/Headers/SceneGraphNode.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Scenes/Headers/Scene.h"
+#include "Scenes/Headers/SceneAssetIdentity.h"
 
 #include <IconsForkAwesome.h>
 #include <imgui_internal.h>
@@ -633,43 +635,26 @@ namespace Divide {
                         const U16 h = Get(icon)->height();
                         const F32 aspect = w / to_F32(h);
 
-                        const bool modifierPressed = imguiContext.IO.KeyShift;
-                        ImVec4 bgColour{ 0.f, 0.f, 0.f, 0.f };
-                        if ( modifierPressed )
-                        {
-                            bgColour = ImVec4( 1.f, 0.f, 0.f, 1.f );
-                        }
-                        else if ( _selectedMesh == &file )
-                        {
-                            bgColour = ImGui::GetStyleColorVec4( ImGuiCol_HeaderActive );
-                        }
+                        const ImVec4 bgColour = _selectedMesh == &file ? ImGui::GetStyleColorVec4( ImGuiCol_HeaderActive ) : ImVec4{ 0.f, 0.f, 0.f, 0.f };
                         const bool clicked = ImGui::ImageButton(Util::StringFormat("{}_{}", _geometryIconNames[to_base(format)], imageButtonIndex++).c_str(), to_TexID(icon), ImVec2(buttonSize, buttonSize / aspect), uv0, uv1, bgColour, ImVec4(1, 1, 1, 1));
                         const bool doubleClicked = isDoubleClick( clicked, file );
-                        if ( clicked )
+                        if ( doubleClicked )
                         {
-                            if ( doubleClicked && _parent.simulationState() == SimulationState::PLAYING )
-                            {
-                                Attorney::EditorGeneralWidget::showStatusMessage( _parent,
-                                                                                  "Pause or stop the simulation to spawn meshes",
-                                                                                  Time::SecondsToMilliseconds<F32>( 3 ),
-                                                                                  true );
-                            }
-                            else if ( doubleClicked )
-                            {
-                                Attorney::EditorGeneralWidget::requestModelSpawn( _parent, ModelAssetName( dir._path, file._path.string() ), !imguiContext.IO.KeyShift );
-                            }
-                            else if ( _selectedMesh != &file ||
-                                      ( previewMeshNode() == nullptr && _requestedPreviewDir == nullptr && _pendingPreviewMesh == INVALID_HANDLE<Mesh> ) )
-                            {
-                                clearPreview();
-                                _selectedMesh        = &file;
-                                _requestedPreviewDir = &dir;
-                            }
+                            addModel( ModelAssetName( dir._path, file._path.string() ) );
+                        }
+                        else if ( clicked &&
+                                  ( _selectedMesh != &file ||
+                                    ( previewMeshNode() == nullptr && _requestedPreviewDir == nullptr && _pendingPreviewMesh == INVALID_HANDLE<Mesh> ) ) )
+                        {
+                            clearPreview();
+                            _selectedMesh        = &file;
+                            _requestedPreviewDir = &dir;
                         }
                         hasTooltip = true;
                         if (ImGui::IsItemHovered())
                         {
-                            ImGui::SetTooltip( "Click to preview\nDouble-click to add to the scene\nHold [Shift] as well to add it at the camera position without asking" );
+                            const SceneGraphNode* target = Attorney::EditorGeneralWidget::nodeCreator( _parent ).targetParent();
+                            ImGui::SetTooltip( "Click to preview\nDouble-click to add to %s", target != nullptr && target->parent() != nullptr ? target->name().c_str() : "the scene root" );
                         }
                     }
                     else if (isSoundFile(file._extension.c_str()))
@@ -771,12 +756,35 @@ namespace Divide {
 
     Handle<Mesh> ContentExplorerWindow::LoadModel( const string& assetName, std::atomic_uint& taskCounter )
     {
-        ResourceDescriptor<Mesh> model( assetName );
-        model.assetLocation( Paths::g_modelsLocation );
-        model.assetName( assetName.c_str() );
-        model.flag( true );
+        ResourceDescriptor<Mesh> model = XMLModelDescriptor<Mesh>( assetName );
         model.waitForReady( false );
 
         return CreateResource( model, taskCounter );
+    }
+
+    void ContentExplorerWindow::addModel( const string& assetName ) const
+    {
+        NodeCreator& creator = Attorney::EditorGeneralWidget::nodeCreator( _parent );
+        const SceneGraphNode* target = creator.targetParent();
+        const char* blockedReason = nullptr;
+        if ( target == nullptr )
+        {
+            blockedReason = "No scene is open";
+        }
+        else if ( assetName.empty() || assetName.starts_with( "../" ) )
+        {
+            blockedReason = "Models must be in Assets/Models to be added to a scene";
+        }
+        else
+        {
+            blockedReason = NodeKindBlockedReason( NodeKind::MODEL, creator.addContext( *target ) );
+        }
+
+        if ( blockedReason != nullptr )
+        {
+            Attorney::EditorGeneralWidget::showStatusMessage( _parent, blockedReason, Time::SecondsToMilliseconds<F32>( 3 ), true );
+            return;
+        }
+        creator.addModel( assetName, target->getGUID() );
     }
 } //namespace Divide
