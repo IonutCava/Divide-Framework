@@ -2613,6 +2613,22 @@ namespace Divide
         CHECK( settings._layerDryness[0].z == Catch::Approx( 1.f ) );
     }
 
+    TEST_CASE( "A terrain takes no more blend maps than its layer data holds", "[terrain][serialization]" )
+    {
+        const auto countOf = []( const U32 listed )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "nImages", listed );
+            return ReadBlendMapCount( node.root(), "test" );
+        };
+        CHECK( countOf( 2u ) == 2u );
+        CHECK( countOf( 8u ) == 8u );
+        CHECK( countOf( 9u ) == 8u );
+        CHECK( countOf( 300u ) == 8u );
+        CHECK( TerrainDescriptor{}._groundVariation._layerDryness.size() == MAX_TERRAIN_BLEND_MAPS );
+        CHECK( TerrainDescriptor{}._layerDataEntries.size() == MAX_TERRAIN_BLEND_MAPS );
+    }
+
     TEST_CASE( "Grass coverage counts only the channels a layer's mask selects", "[vegetation]" )
     {
         std::array<GrassPlacementSample, 2> samples{};

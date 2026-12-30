@@ -300,7 +300,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         DIVIDE_UNUSED( alphaRead );
         const XML::Node alphaData = alphaDocument.root().child( "AlphaData" );
 
-        const U8 numLayers = alphaData.child( "nImages" ).value<U8>( 0u );
+        const U8 numLayers = ReadBlendMapCount( alphaData, terrainDescriptorPath.string() );
         const U8 numImages = alphaData.child( "nLayers" ).value<U8>( 0u );
         if ( numLayers == 0 || numImages == 0 )
         {
@@ -312,6 +312,10 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         I32 i = 0;
         for ( const XML::Node image : alphaData.child( "ImageList" ).children() )
         {
+            if ( i == numLayers )
+            {
+                break;
+            }
             const string layerOffsetStr = Util::to_string( i++ );
             AddVariable( descriptor, "blendMap" + layerOffsetStr, stripQuotes( string{ image.child( "FileName" ).text() }.c_str() ) );
 
@@ -326,6 +330,17 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
     }
 
     return true;
+}
+
+U8 ReadBlendMapCount( const XML::Node& alphaData, const std::string_view source )
+{
+    const U32 count = alphaData.child( "nImages" ).value<U32>( 0u );
+    if ( count > MAX_TERRAIN_BLEND_MAPS )
+    {
+        Console::errorfn( "Terrain descriptor {} lists {} blend maps, more than the {} a terrain can use. Ignoring the rest.", source, count, MAX_TERRAIN_BLEND_MAPS );
+        return MAX_TERRAIN_BLEND_MAPS;
+    }
+    return to_U8( count );
 }
 
 GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, const std::string_view source )
