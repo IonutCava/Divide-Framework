@@ -1,0 +1,321 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Divide tree pack extractor",
+  "copyright": "LOLIPOP (https://sketchfab.com/lolipop_1707), CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+  "extras": {
+   "author": "LOLIPOP (https://sketchfab.com/lolipop_1707)",
+   "license": "CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)",
+   "source": "https://sketchfab.com/3d-models/maple-trees-pack-lowpoly-game-ready-lods-b5d2833c258f4054a01ee2b4ef85adf0",
+   "title": "Maple trees pack (lowpoly, game ready, LODs)",
+   "changes": "Single tree 'Acer_medium_2' (bark from Acer_medium_2_LOD0, leaf cards from Acer_medium_2_LOD1) extracted from the pack; node transforms baked into the vertices, second UV set dropped, leaf cards alpha-tested; reshaped as a tree grown in a dense forest: crown narrowed by moving branches and leaf cards towards the trunk, lowest branches moved up the trunk and their lowest leaf cards removed, short dead snags added, bare branch ends cut; bark rebuilt from the pack's rings with fewer sides, new bark UVs and tangents, trunk base given a root flare that runs under the ground; materials and textures as for maple_large_03.gltf."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "maple_medium_02",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "maple_medium_02",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 1,
+      "NORMAL": 2,
+      "TANGENT": 3,
+      "TEXCOORD_0": 4
+     },
+     "indices": 0,
+     "material": 0,
+     "mode": 4
+    },
+    {
+     "attributes": {
+      "POSITION": 6,
+      "NORMAL": 7,
+      "TANGENT": 8,
+      "TEXCOORD_0": 9
+     },
+     "indices": 5,
+     "material": 1,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "maple_bark",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.01,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.3
+    }
+   }
+  },
+  {
+   "name": "maple_leaves",
+   "doubleSided": true,
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 3
+    },
+    "metallicFactor": 0.01,
+    "metallicRoughnessTexture": {
+     "index": 4
+    }
+   },
+   "occlusionTexture": {
+    "index": 4
+   },
+   "normalTexture": {
+    "index": 5
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularColorFactor": [
+      1.0,
+      1.0,
+      1.0
+     ],
+     "specularFactor": 0.15591576468668217
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  },
+  {
+   "sampler": 0,
+   "source": 3
+  },
+  {
+   "sampler": 0,
+   "source": 4
+  },
+  {
+   "sampler": 0,
+   "source": 5
+  }
+ ],
+ "images": [
+  {
+   "uri": "maple_bark_baseColor.jpg"
+  },
+  {
+   "uri": "maple_bark_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "maple_bark_normal.jpg"
+  },
+  {
+   "uri": "maple_leaves_baseColor.png"
+  },
+  {
+   "uri": "maple_leaves_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "maple_leaves_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5123,
+   "count": 7416,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2075,
+   "type": "VEC3",
+   "min": [
+    -1.966817855834961,
+    -0.5,
+    -1.7901614904403687
+   ],
+   "max": [
+    2.565234661102295,
+    12.61838150024414,
+    2.6971912384033203
+   ]
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2075,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2075,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 2075,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5123,
+   "count": 4818,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 1680,
+   "type": "VEC3",
+   "min": [
+    -3.1193177700042725,
+    5.691247463226318,
+    -3.2320313453674316
+   ],
+   "max": [
+    4.089047431945801,
+    13.404520988464355,
+    3.7574071884155273
+   ]
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 1680,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 1680,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5126,
+   "count": 1680,
+   "type": "VEC2"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 14832,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 14832,
+   "byteLength": 24900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 39732,
+   "byteLength": 24900,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 64632,
+   "byteLength": 33200,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 97832,
+   "byteLength": 16600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 114432,
+   "byteLength": 9636,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 124068,
+   "byteLength": 20160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 144228,
+   "byteLength": 20160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 164388,
+   "byteLength": 26880,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 191268,
+   "byteLength": 13440,
+   "target": 34962
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 204708,
+   "uri": "maple_medium_02.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

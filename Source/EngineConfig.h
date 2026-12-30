@@ -523,6 +523,10 @@ namespace Camera
 
 namespace ColourGrading
 {
+    /// Limits of the darkest light adaptive exposure tells apart, as powers of two
+    constexpr F32 LOWEST_MIN_LOG_LUMINANCE = -16.f;
+    constexpr F32 HIGHEST_MIN_LOG_LUMINANCE = 0.f;
+    constexpr F32 LEAST_LOG_LUMINANCE_RANGE = 1.f;
     /// Limits of the colour grading controls. Resolved values are clamped to them and the editor sliders stop at them.
     constexpr F32 MIN_LIFT = -0.5f;
     constexpr F32 MAX_LIFT = 0.5f;

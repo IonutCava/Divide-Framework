@@ -1,0 +1,189 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "Undergrowth asset builder",
+  "copyright": "ambientCG; Yughues (Nobiax), CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+  "extras": {
+   "author": "ambientCG; Yughues (Nobiax)",
+   "license": "CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/)",
+   "source": "https://ambientcg.com/a/LeafSet017, https://ambientcg.com/a/LeafSet029, https://opengameart.org/content/tiny-weeds-3",
+   "changes": "Leaf scans layered over the ivy sheet of Tiny weeds 3 into four mats, colour set in linear light; the mesh is made by script."
+  }
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "ivy_carpet_01",
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "ivy_carpet_01",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0,
+     "mode": 4
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "ivy_carpet",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "occlusionTexture": {
+    "index": 1
+   },
+   "normalTexture": {
+    "index": 2
+   },
+   "doubleSided": true,
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "extensions": {
+    "KHR_materials_specular": {
+     "specularFactor": 0.05
+    }
+   }
+  }
+ ],
+ "textures": [
+  {
+   "sampler": 0,
+   "source": 0
+  },
+  {
+   "sampler": 0,
+   "source": 1
+  },
+  {
+   "sampler": 0,
+   "source": 2
+  }
+ ],
+ "images": [
+  {
+   "uri": "ivy_carpet_baseColor.png"
+  },
+  {
+   "uri": "ivy_carpet_occlusionRoughnessMetallic.jpg"
+  },
+  {
+   "uri": "ivy_carpet_normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 900,
+   "type": "VEC3",
+   "min": [
+    -1.2703816890716553,
+    -0.029750000685453415,
+    -1.4180469512939453
+   ],
+   "max": [
+    1.4291660785675049,
+    0.19564789533615112,
+    1.313915729522705
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 900,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 900,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 900,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5123,
+   "count": 2160,
+   "type": "SCALAR"
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 10800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 10800,
+   "byteLength": 10800,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 21600,
+   "byteLength": 14400,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 36000,
+   "byteLength": 7200,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 43200,
+   "byteLength": 4320,
+   "target": 34963
+  }
+ ],
+ "buffers": [
+  {
+   "byteLength": 47520,
+   "uri": "ivy_carpet_01.bin"
+  }
+ ],
+ "extensionsUsed": [
+  "KHR_materials_specular"
+ ]
+}

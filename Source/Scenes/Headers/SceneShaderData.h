@@ -67,7 +67,7 @@ class SceneShaderData
         // See WindGustShaderData
         float4 _windGust = VECTOR4_ZERO;
         float4 _windGustRange = VECTOR4_ZERO;
-        // x - sun intensity, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - unused
+        // x - sun intensity, y - parallax quality in bits 0-1, self-shadow enable in bit 2, z - dusk (see Sun::Dusk), w - darkness (see Sun::Darkness)
         float4 _sunDetails = VECTOR4_ZERO;
         FogDetails _fogDetails{};
         WaterBodyData _waterEntities[GLOBAL_WATER_BODIES_COUNT] = {};
@@ -137,11 +137,12 @@ class SceneShaderData
         }
     }
 
-    void dusk( const F32 dusk ) noexcept
+    void nightfall( const F32 dusk, const F32 darkness ) noexcept
     {
-        if ( !COMPARE( _sceneBufferData._sunDetails.z, dusk ) )
+        if ( !COMPARE( _sceneBufferData._sunDetails.z, dusk ) || !COMPARE( _sceneBufferData._sunDetails.w, darkness ) )
         {
             _sceneBufferData._sunDetails.z = dusk;
+            _sceneBufferData._sunDetails.w = darkness;
             _sceneDataDirty = true;
         }
     }

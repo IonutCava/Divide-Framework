@@ -84,6 +84,7 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
 // times the share it passes in every direction, in a lobe this tight around the light's direction.
 #define TRANSMISSION_FORWARD_GAIN 4.5f
 #define TRANSMISSION_FORWARD_POWER 6.f
+#define TRANSMISSION_COLOUR vec3(1.f, 1.05f, 0.7f) // A leaf holds back blue
 
 // Light that crosses a thin surface, such as a leaf, and leaves it on the far side. The vertex stage gives the share
 // passed in every direction. The surface is lit from either side, so the normal plays no part. radiance is the light
@@ -91,7 +92,7 @@ vec3 rectangleContribution(in Light light, in vec3 toCentre, in vec3 halfU, in v
 vec3 getTransmittedLight(in PBRMaterial material, in vec3 lightVec, in vec3 V, in vec3 radiance)
 {
     const float forward = pow(Saturate(dot(-V, lightVec)), TRANSMISSION_FORWARD_POWER);
-    return material._diffuseColour * radiance * (VAR._vertexTransmission * (1.f + TRANSMISSION_FORWARD_GAIN * forward) * INV_M_PI);
+    return material._diffuseColour * TRANSMISSION_COLOUR * radiance * (VAR._vertexTransmission * (1.f + TRANSMISSION_FORWARD_GAIN * forward) * INV_M_PI);
 }
 #endif //ENABLE_VERTEX_TRANSMISSION
 

@@ -2205,6 +2205,22 @@ namespace Divide
         CHECK( VegetationTreeCullRadius( BoundingBox{ float3{ -1.f }, float3{ 1.f } } ) == Catch::Approx( std::sqrt( 3.f ) ) );
     }
 
+    TEST_CASE( "Only a plant that stands has leaves that face down", "[vegetation]" )
+    {
+        using glm::mix;
+        using glm::smoothstep;
+
+        const auto rootFacesUp = []( const F32 radius, const F32 height )
+        {
+            return TREE_CANOPY_DIRECTION_UP( TREE_CANOPY_HEIGHT_RATIO( 0.f, radius, height ) ) > 0.f;
+        };
+        CHECK( rootFacesUp( 1.4f, 0.2f ) );
+        CHECK_FALSE( rootFacesUp( 1.8f, 2.3f ) );
+        CHECK_FALSE( rootFacesUp( 4.f, 12.f ) );
+        // A standing plant keeps the height of each leaf
+        CHECK( TREE_CANOPY_HEIGHT_RATIO( 3.f, 4.f, 12.f ) == Catch::Approx( 0.25f ) );
+    }
+
     TEST_CASE( "Tree canopy sky visibility stays a fraction and never closes going up or out", "[vegetation]" )
     {
         using glm::smoothstep;

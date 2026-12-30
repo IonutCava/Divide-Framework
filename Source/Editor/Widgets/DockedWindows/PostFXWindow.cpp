@@ -193,6 +193,7 @@ namespace
             overrideColour( "Gain", grading._gain, fallback._gain, MIN_GAIN, MAX_GAIN );
             ImGui::PopID();
         };
+        overrideValue( "Min log luminance (day)", settings._minLogLuminance, global.minLogLuminance, LOWEST_MIN_LOG_LUMINANCE, HIGHEST_MIN_LOG_LUMINANCE );
         overrideGrading( "day", settings._grading, inherited._grading );
         if ( ImGui::TreeNode( "Night" ) )
         {
@@ -881,7 +882,7 @@ namespace
                 }
                 dirty |= ImGui::SliderFloat( "Manual exposure", &global.manualExposureFactor, 0.01f, 100.f );
                 dirty |= ImGui::Checkbox( "Adaptive exposure", &global.adaptive );
-                dirty |= ImGui::SliderFloat( "Min Log Luminance", &global.minLogLuminance, -16.f, 0.f );
+                dirty |= ImGui::SliderFloat( "Min Log Luminance", &global.minLogLuminance, Config::ColourGrading::LOWEST_MIN_LOG_LUMINANCE, Config::ColourGrading::HIGHEST_MIN_LOG_LUMINANCE );
                 dirty |= ImGui::SliderFloat( "Max Log Luminance", &global.maxLogLuminance, 0.f, 16.f );
                 dirty |= ImGui::SliderFloat( "Tau", &global.tau, 0.1f, 2.f );
 

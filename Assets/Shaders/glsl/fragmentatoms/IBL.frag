@@ -32,6 +32,9 @@
 #include "iblComposition.cmn"
 #include "skyGround.cmn"
 #include "skyHorizon.cmn"
+#if defined(ENABLE_VERTEX_OCCLUSION) || defined(ENABLE_VERTEX_TRANSMISSION)
+#include "crownLight.frag"
+#endif //ENABLE_VERTEX_OCCLUSION || ENABLE_VERTEX_TRANSMISSION
 
 //Global sky light layer index: SKY_LIGHT_LAYER_IDX
 // eg: vec4 skyIrradiance = texture(texEnvIrradiance, vec4(coords, SKY_LIGHT_LAYER_IDX));
@@ -218,12 +221,13 @@ vec3 getSharedSkyLight( in PBRMaterial material, in vec3 normalWV, in vec3 posit
     const vec3  normalW       = normalize( mat3( dvd_InverseViewMatrix ) * normalWV );
     const vec3  upNormalW     = normalW.y < 0.f ? -normalW : normalW;
     const vec3  skyIrradiance = textureLod( texEnvIrradiance, vec4( upNormalW, float( SKY_LIGHT_LAYER_IDX ) ), 0.f ).rgb;
-    const float skyShare      = mix( SKY_LIGHT_SHARE, DUSK_SKY_LIGHT_SHARE, dvd_dusk ) * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
+    const float shade         = 1.f - SKY_LIGHT_OPENNESS( positionW );
+    const float skyShare      = mix( SKY_LIGHT_SHARE, DUSK_SKY_LIGHT_SHARE, SKY_FILL( shade ) ) * worldAOSkyVisibility( positionW, WORLD_AO_DEPTH_BIAS );
     const float groundLight   = getGroundLight( positionW );
     const vec3  lostLight     = getGroundRadianceLostToClouds( groundLight ) * GROUND_SHARE_OF_IRRADIANCE( upNormalW.y );
     const vec3  skyLight      = max( skyIrradiance - lostLight, vec3( 0.f ) );
     const vec3  irradiance    = mix( getFlatAmbient( groundLight ), skyLight, skyShare );
-    return irradiance * material._diffuseColour * getIndirectOcclusion( material ) * SKY_LIGHT_OPENNESS( positionW );
+    return irradiance * material._diffuseColour * getIndirectOcclusion( material ) * ( 1.f - CROWN_SHADE_NOW( shade ) );
 }
 
 #define ApplyIBL(M,V,N,nDv,P,ID,DX,DY,G) getSharedSkyLight( M, N, P )
@@ -261,7 +265,8 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
     const float viewNdotV = NdotV;
 #endif //USE_SHARED_FACE_NORMAL
     const float groundLight = probeID == SKY_LIGHT_LAYER_IDX ? getGroundLight( positionW ) : 1.f;
-    vec3 irradiance         = getFlatAmbient( groundLight );
+    const vec3 flatAmbient  = getFlatAmbient( groundLight );
+    vec3 irradiance         = flatAmbient;
     vec3 reflectedRadiance  = irradiance;
     if (skyVisibility > 0.f)
     {
@@ -276,6 +281,16 @@ vec3 ApplyIBL(in PBRMaterial material, in vec3 viewDirectionWV, in vec3 normalWV
         irradiance = mix( irradiance, max( probeIrradiance - lostRadiance * irradianceShare, vec3( 0.f ) ), skyVisibility );
         reflectedRadiance = mix( reflectedRadiance, max( probeRadiance - lostRadiance * radianceShare, vec3( 0.f ) ), skyVisibility );
     }
+#if defined(ENABLE_VERTEX_OCCLUSION)
+    irradiance = getCrownIrradiance( flatAmbient, irradiance, VAR._vertexSkyShare );
+    reflectedRadiance *= VAR._vertexSkyShare * VAR._vertexSkyShare;
+#endif //ENABLE_VERTEX_OCCLUSION
+#if defined(ENABLE_VERTEX_TRANSMISSION)
+    const float underside     = getLeafUnderside( viewDirectionWV ) * VAR._vertexTransmission;
+    const vec3 lightFromAbove = textureLod( texEnvIrradiance, vec4( WORLD_Y_AXIS, float( probeID ) ), 0.f ).rgb * skyVisibility;
+    irradiance         = mix( irradiance, dot( lightFromAbove, CROWN_LIGHT_WEIGHTS ) * LEAF_UNDERSIDE_LIGHT, underside );
+    reflectedRadiance *= mix( 1.f, LEAF_UNDERSIDE_REFLECTION, underside );
+#endif //ENABLE_VERTEX_TRANSMISSION
 
     const float occlusion = getIndirectOcclusion(material);
     // A screen-space hit already traced visibility, so occlusion only applies to the probe radiance it replaces.

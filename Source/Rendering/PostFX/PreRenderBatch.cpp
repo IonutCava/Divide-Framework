@@ -606,7 +606,8 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
     const U16 width = screenRT()._rt->getWidth();
     const U16 height = screenRT()._rt->getHeight();
     const auto& global = _context.context().config().rendering.postFX.toneMap;
-    const F32 logLumRange = global.maxLogLuminance - global.minLogLuminance;
+    const ToneMapParams toneMap = ResolveToneMap( _context.context().config(), sceneSettings, darkness );
+    const F32 logLumRange = global.maxLogLuminance - toneMap._minLogLuminance;
     RTAttachment* screenAtt = screenRT()._rt->getAttachment(RTAttachmentType::COLOUR, GFXDevice::ScreenTargets::ALBEDO);
 
     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>(bufferInOut)->_scopeName = "Compute Adaptive Exposure";
@@ -628,7 +629,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         }
 
         PushConstantsStruct& params = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        params.data[0]._vec[0].set( global.minLogLuminance,
+        params.data[0]._vec[0].set( toneMap._minLogLuminance,
                                     1.f / logLumRange,
                                     to_F32( width ),
                                     to_F32( height ) );
@@ -681,7 +682,7 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
         const F32 adaptation = continuous ? CLAMPED_01( 1.0f - std::exp( -Time::MicrosecondsToSeconds<F32>( _lastDeltaTimeUS ) * global.tau ) ) : 1.f;
 
         PushConstantsStruct& params = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
-        params.data[0]._vec[0].set(global.minLogLuminance,
+        params.data[0]._vec[0].set(toneMap._minLogLuminance,
                                     logLumRange,
                                     adaptation,
                                     to_F32( width ) * height );
@@ -820,7 +821,6 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
             }
         }
 
-        const ToneMapParams toneMap = ResolveToneMap( _context.context().config(), sceneSettings, darkness );
         const auto mappingFunction = to_base( _context.materialDebugFlag() == MaterialDebugFlag::COUNT ? toneMap._function : ToneMapFunction::NONE );
 
         PushConstantsStruct& pushData = GFX::EnqueueCommand<GFX::SendPushConstantsCommand>( bufferInOut )->_fastData;
