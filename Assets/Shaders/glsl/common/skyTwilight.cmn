@@ -9,13 +9,78 @@
 #ifndef SKY_SMOOTHSTEP
 #define SKY_SMOOTHSTEP(LO, HI, X) smoothstep((LO), (HI), (X))
 #endif
+#ifndef SKY_MAX
+#define SKY_MAX( A, B ) max( (A), (B) )
+#endif
+#ifndef SKY_EXP
+#define SKY_EXP( X ) exp( (X) )
+#endif
 
 // Share of the night sky: 0 while the sun stands higher than about 9 degrees, 1 once it is about 11 degrees below the
 // horizon. SUN_HEIGHT is the sine of its altitude. Guess work based on what "looks right".
 #define SKY_NIGHT_WEIGHT(SUN_HEIGHT) SKY_SATURATE(2.95f * (0.15f - (SUN_HEIGHT)))
 // The skybox pictures have a fixed brightness, so each fades with the sun instead of appearing or vanishing at once.
-// The day picture is gone at 5 degrees above the horizon. The night picture starts at 4 degrees and is complete just below it.
+// The day picture is gone at 5 degrees above the horizon. The night picture comes out with the stars (SKY_STAR_WEIGHT).
 #define SKY_DAY_PICTURE_WEIGHT(NIGHT_WEIGHT) (1.f - SKY_SMOOTHSTEP(0.f, 0.2f, NIGHT_WEIGHT))
-#define SKY_NIGHT_PICTURE_WEIGHT(NIGHT_WEIGHT) SKY_SMOOTHSTEP(0.25f, 0.5f, NIGHT_WEIGHT)
+
+// 1 while the sun is up. Falls slowly once it has set.
+#define SKY_SUN_FADE( SUN_HEIGHT ) ( 1.f - SKY_SATURATE( 1.f - SKY_EXP( SUN_HEIGHT ) ) )
+// The atmosphere's light is raised to this power, which is steepest where that light is close to 0
+#define SKY_LIGHT_POWER( SUN_HEIGHT ) ( 1.f / ( 1.2f + 1.2f * SKY_SUN_FADE( SUN_HEIGHT ) ) )
+
+// Afterglow. SUN_HEIGHT is the sine of the sun's altitude here too. A sun higher than SKY_TWILIGHT_HEIGHT lights the
+// sky as if there were no afterglow. Only two rules reach further up: neither stars nor the night picture show by
+// day, and thick clouds keep a least light (SKY_CLOUD_SHARE).
+#define SKY_TWILIGHT_HEIGHT 0.0349f // 2 degrees
+#define SKY_NIGHT_HEIGHT -0.18898f // SKY_NIGHT_WEIGHT reaches 1
+#define SKY_CLOUD_DUSK_HEIGHT -0.0872f // -5 degrees
+// Share between LOW and SKY_TWILIGHT_HEIGHT, squared, so it fades fast at first and ends without an edge
+#define SKY_TWILIGHT_SHARE( SUN_HEIGHT, LOW ) \
+    SKY_SATURATE( ( ( SUN_HEIGHT ) - ( LOW ) ) / ( SKY_TWILIGHT_HEIGHT - ( LOW ) ) )
+#define SKY_TWILIGHT_FADE( SUN_HEIGHT, LOW ) \
+    ( SKY_TWILIGHT_SHARE( SUN_HEIGHT, LOW ) * SKY_TWILIGHT_SHARE( SUN_HEIGHT, LOW ) )
+// The atmosphere's curves fall to 0 at the horizon, and most steeply right there. So a sun below SKY_TWILIGHT_HEIGHT
+// keeps the light it had there, scaled down until the night is complete. Direct sunlight leaves the clouds earlier.
+#define SKY_LIT_SUN_HEIGHT( SUN_HEIGHT ) SKY_MAX( SUN_HEIGHT, SKY_TWILIGHT_HEIGHT )
+#define SKY_AFTERGLOW( SUN_HEIGHT ) SKY_TWILIGHT_FADE( SUN_HEIGHT, SKY_NIGHT_HEIGHT )
+#define SKY_CLOUD_AFTERGLOW( SUN_HEIGHT ) SKY_TWILIGHT_FADE( SUN_HEIGHT, SKY_CLOUD_DUSK_HEIGHT )
+// What is left of green and blue in that sunlight: the lower the sun, the redder
+#define SKY_CLOUD_AFTERGLOW_TINT( SUN_HEIGHT ) SKY_TWILIGHT_SHARE( SUN_HEIGHT, SKY_CLOUD_DUSK_HEIGHT )
+// The glow lasts longest low over the place where the sun has set. SUN_COSINE: cosine of the angle between the view and
+// the sun. The tint is for shaders only: C++ includers have no vec3().
+#define SKY_GLOW_TINT vec3( 1.7f, 1.f, 0.65f )
+#define SKY_GLOW_WEIGHT( SUN_HEIGHT, VIEW_HEIGHT, SUN_COSINE ) \
+    ( ( 1.f - SKY_TWILIGHT_SHARE( SUN_HEIGHT, SKY_NIGHT_HEIGHT ) ) * \
+      SKY_SATURATE( 1.f - 3.f * SKY_MAX( VIEW_HEIGHT, -( VIEW_HEIGHT ) ) ) * \
+      SKY_SATURATE( SUN_COSINE ) )
+// 0 for a sun above SKY_TWILIGHT_HEIGHT, 1 once it has set
+#define SKY_SUNSET_WEIGHT( SUN_HEIGHT ) ( 1.f - SKY_SMOOTHSTEP( 0.f, SKY_TWILIGHT_HEIGHT, SUN_HEIGHT ) )
+// Stars and the night picture come out after sunset and are complete at 6 degrees below the horizon
+#define SKY_STAR_WEIGHT( SUN_HEIGHT ) ( 1.f - SKY_SMOOTHSTEP( -0.1045f, 0.f, SUN_HEIGHT ) )
+// A night picture is brighter than the plain night colour, on average by about this much
+#define SKY_CLOUD_NIGHT_LIGHT( SUN_HEIGHT ) ( 1.f + 0.3f * SKY_STAR_WEIGHT( SUN_HEIGHT ) )
+// The least light a cloud shows, as a share of the clear sky's. A low sun no longer gets through a thick cloud, while
+// the sky is still bright. So the share grows as the sun sinks, about as fast as the sky darkens, and the cloud keeps
+// an even light until sunset. After sunset the clouds turn darker than the sky, so their shapes stay readable at night.
+// The share falls until the night is complete, because the night sky still brightens until then.
+#define SKY_CLOUD_DIM_HEIGHT -0.0175f // -1 degree
+#define SKY_CLOUD_DIM_SHARE( SUN_HEIGHT ) \
+    SKY_SATURATE( ( ( SUN_HEIGHT ) - SKY_NIGHT_HEIGHT ) / ( SKY_CLOUD_DIM_HEIGHT - SKY_NIGHT_HEIGHT ) )
+#define SKY_CLOUD_SHARE( SUN_HEIGHT ) \
+    ( ( 0.5f + 0.5f * SKY_CLOUD_DIM_SHARE( SUN_HEIGHT ) * SKY_CLOUD_DIM_SHARE( SUN_HEIGHT ) ) * \
+      SKY_EXP( -10.8f * SKY_MAX( SUN_HEIGHT, 0.f ) ) )
+// How much light of the clear sky a cloud needs to get there. The two luminances are the cloud's own, already
+// multiplied by its alpha, and the clear sky's. LEAST_SHARE is SKY_CLOUD_SHARE times that alpha. The fill ends
+// gradually where the cloud has twice its least light. A hard maximum would draw an edge inside the cloud.
+#define SKY_CLOUD_GAP( CLOUD_LUMINANCE, CLEAR_LUMINANCE, LEAST_SHARE ) \
+    SKY_SATURATE( 1.f - 0.5f * ( CLOUD_LUMINANCE ) / SKY_MAX( ( LEAST_SHARE ) * ( CLEAR_LUMINANCE ), 0.00001f ) )
+#define SKY_CLOUD_FILL( CLOUD_LUMINANCE, CLEAR_LUMINANCE, LEAST_SHARE ) \
+    ( ( LEAST_SHARE ) * SKY_CLOUD_GAP( CLOUD_LUMINANCE, CLEAR_LUMINANCE, LEAST_SHARE ) * \
+                        SKY_CLOUD_GAP( CLOUD_LUMINANCE, CLEAR_LUMINANCE, LEAST_SHARE ) )
+// How far that light takes the colour of the sunlight in the cloud. It turns to the sky's as the sunlight leaves, and
+// where hardly any gets through.
+#define SKY_CLOUD_WARMTH( CLOUD_LUMINANCE, CLEAR_LUMINANCE, SUN_HEIGHT ) \
+    ( SKY_CLOUD_AFTERGLOW( SUN_HEIGHT ) * ( CLOUD_LUMINANCE ) / \
+      SKY_MAX( ( CLOUD_LUMINANCE ) + 0.05f * ( CLEAR_LUMINANCE ), 0.00001f ) )
 
 #endif //_SKY_TWILIGHT_CMN_
