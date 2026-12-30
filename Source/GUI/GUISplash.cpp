@@ -15,14 +15,6 @@
 
 namespace Divide {
 
-namespace
-{
-    [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
-    {
-        return value <= 0.04045f ? value / 12.92f : std::pow( ( value + 0.055f ) / 1.055f, 2.4f );
-    }
-}
-
 Rect<I32> ComputeSplashViewport( const vec2<U16>& image, const vec2<U16>& drawable )
 {
     if ( image.width == 0u || image.height == 0u || drawable.width == 0u || drawable.height == 0u )
@@ -105,9 +97,9 @@ void GUISplash::render( GFXDevice& context,
     FColour4 clearColour{ backgroundColour.x, backgroundColour.y, backgroundColour.z, 1.f };
     if ( GFXDevice::GetDeviceInformation()._screenSRGB )
     {
-        clearColour.x = SRGBToLinear( clearColour.x );
-        clearColour.y = SRGBToLinear( clearColour.y );
-        clearColour.z = SRGBToLinear( clearColour.z );
+        clearColour.x = Util::SRGBToLinear( clearColour.x );
+        clearColour.y = Util::SRGBToLinear( clearColour.y );
+        clearColour.z = Util::SRGBToLinear( clearColour.z );
     }
 
     Handle<GFX::CommandBuffer> handle = GFX::AllocateCommandBuffer("Splash Screen", 16u);

@@ -117,11 +117,6 @@ namespace Divide
             }
         }
 
-        [[nodiscard]] F32 SRGBToLinear( const F32 value ) noexcept
-        {
-            return value <= 0.04045f ? value / 12.92f : std::pow( (value + 0.055f) / 1.055f, 2.4f );
-        }
-
         inline void Reset( Editor::FocusedWindowState& state ) noexcept
         {
             state = {};
@@ -2319,9 +2314,9 @@ namespace Divide
             if ( !g_imguiTargetIsLinearScreen )
             {
                 // ImGui colours are sRGB authored, but clear values get encoded to sRGB by the screen (same as our shader outputs)
-                windowBGColour.x = SRGBToLinear( windowBGColour.x );
-                windowBGColour.y = SRGBToLinear( windowBGColour.y );
-                windowBGColour.z = SRGBToLinear( windowBGColour.z );
+                windowBGColour.x = Util::SRGBToLinear( windowBGColour.x );
+                windowBGColour.y = Util::SRGBToLinear( windowBGColour.y );
+                windowBGColour.z = Util::SRGBToLinear( windowBGColour.z );
             }
 
             auto beginRenderPassCmd = GFX::EnqueueCommand<GFX::BeginRenderPassCommand>( bufferInOut );
