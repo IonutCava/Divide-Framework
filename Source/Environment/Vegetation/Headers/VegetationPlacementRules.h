@@ -268,6 +268,10 @@ struct VegetationPlacementRules
 /// Such a rule does nothing.
 void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, size_t treeMeshCount, size_t billboardCount, size_t clutterCount, std::string_view source );
 
+/// Drops the grass rules past the counts the terrain has. A clump that rolls past the last billboard draws that one, so
+/// the last billboard's rule is repeated for those rolls.
+void ResolveGrassSlotRules( VegetationPlacementRules& rulesInOut, size_t billboardCount, size_t clutterCount );
+
 /// Mixes into hash everything in the rules that decides where grass grows, how large and as what. Call only for
 /// enabled rules. Rules that read the canopy mix in the tree rules as well: the caller adds the trees' own identity.
 [[nodiscard]] U64 HashGrassPlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept;
