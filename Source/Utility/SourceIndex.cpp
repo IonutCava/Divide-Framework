@@ -65,7 +65,8 @@ namespace
 
         if ( !working.empty() && path.is_absolute() )
         {
-            const std::filesystem::path relative = path.lexically_relative( working.fileSystemPath() );
+            // The working directory can itself be a symlink or junction, so both sides must be resolved to compare them
+            const std::filesystem::path relative = ResourcePath{ path }.getRelative( working ).fileSystemPath();
             if ( !relative.empty() && *relative.begin() != ".." )
             {
                 path = relative;

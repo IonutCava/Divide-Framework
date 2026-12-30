@@ -9,5 +9,6 @@ namespace Divide::GFX
 {
     class CommandBuffer;
 
-    void RecordBlurDrawCommands( CommandBuffer& buffer, PushConstantsStruct pushData, bool gaussian, U8 layerCount );
+    /// Sends the pass's push constants, then draws the fullscreen triangle that reads them
+    void RecordBlurDrawCommands( CommandBuffer& buffer, const PushConstantsStruct& pushData );
 }
