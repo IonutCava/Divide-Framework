@@ -485,6 +485,8 @@ namespace
                     {
                         prevPipeline = nullptr;
                     }
+                    prevViewportRect = nullptr; // A new pass covers its whole target
+                    prevScissorRect = nullptr;
                 } break;
                 case CommandType::BIND_PIPELINE:
                 {
@@ -574,6 +576,11 @@ namespace
                     {
                         erase = true;
                     }
+                } break;
+                case CommandType::PUSH_VIEWPORT:
+                case CommandType::POP_VIEWPORT:
+                {
+                    prevViewportRect = nullptr;
                 } break;
                 default: break;
             };
