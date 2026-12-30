@@ -37,9 +37,14 @@ DESCRIPTOR_SET_RESOURCE(PER_DRAW, TEX_0) uniform sampler2D texDepth;
 // Share of the sun's light that arrives
 layout(location = 0) out float _sunVisibility;
 
+float sceneDepth(in vec2 uv, in vec2 resolution)
+{
+    return texelFetch(texDepth, ivec2(uv * resolution), 0).r;
+}
+
 float sceneDistance(in vec2 uv, in vec2 resolution)
 {
-    return ViewDistanceFromDepth(texelFetch(texDepth, ivec2(uv * resolution), 0).r, projectionMatrix);
+    return ViewDistanceFromDepth(sceneDepth(uv, resolution), projectionMatrix);
 }
 
 float interleavedGradientNoise(in vec2 pixel)
@@ -56,12 +61,10 @@ vec3 viewPosition(in vec2 uv, in float viewDistance)
 // The visible surface under one texel, rebuilt from the depth of the texels around it
 struct Surface
 {
-    // Points to the camera's side. Zero where the depth gives none.
-    vec3 normal;
+    vec3 normal; // Points to the camera's side. Zero where the depth gives none
     float viewDistance;
     vec2 uv;
-    // How much the view distance changes from this texel to the next, both axes together
-    float texelDepth;
+    float texelDepth; // How much the view distance changes from this texel to the next, both axes together
 };
 
 Surface rebuildSurface(in vec2 uv, in float viewDistance, in vec2 resolution)
@@ -135,7 +138,9 @@ float marchRay(in Surface surface, in vec3 direction, in float jitter, in vec2 r
         const float s = limit * (i + jitter) / samples;
         const vec2 sampleUV = uv + uvStep * s;
         const float rayDistance = 1.f / mix(invStart, invEnd, s);
-        const float behind = rayDistance - sceneDistance(sampleUV, resolution);
+        const float depth = sceneDepth(sampleUV, resolution);
+        // Nothing is known of the scene behind a held item
+        const float behind = IsViewAttached(depth, projectionMatrix) ? 0.f : rayDistance - ViewDistanceFromDepth(depth, projectionMatrix);
         if (behind <= bias)
         {
             wasInFront = wasInFront || behind < -bias;
@@ -181,7 +186,7 @@ void main()
 
     const vec2 resolution = vec2(textureSize(texDepth, 0));
     const float depth = texelFetch(texDepth, ivec2(gl_FragCoord.xy), 0).r;
-    if (IS_SKY_DEPTH(depth))
+    if (IS_SKY_DEPTH(depth) || IsViewAttached(depth, projectionMatrix))
     {
         return;
     }

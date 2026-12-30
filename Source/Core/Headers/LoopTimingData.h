@@ -39,6 +39,8 @@ namespace Divide
 constexpr U32 TICKS_PER_SECOND = Config::TARGET_FRAME_RATE / Config::TICK_DIVISOR;
 constexpr U64 FIXED_UPDATE_RATE_US = Time::SecondsToMicroseconds<U64>( 1 ) / TICKS_PER_SECOND;
 constexpr U64 MAX_FRAME_TIME_US = Time::MillisecondsToMicroseconds<U64>( 250 );
+constexpr U8 MAX_TICKS_PER_FRAME = 6u; // Real time down to 10 fps at 60 Hz; below that the simulation slows down
+constexpr F32 MAX_TICK_RATE_CHANGE = 0.05f; // Either side of 1
 
 struct LoopTimingData
 {
@@ -52,12 +54,30 @@ struct LoopTimingData
 
     PROPERTY_RW( U64, accumulator, 0ULL );
 
+    /// Fixed ticks per FIXED_UPDATE_RATE_US of real time. With 1.01 they come 1% faster, so that a simulation can fall in step with
+    /// one on another machine. Each of them still simulates FIXED_UPDATE_RATE_US, and frame deltas stay as they are. Fixed-step
+    /// captures and editor steps count ticks themselves and ignore the rate.
+    PROPERTY_R( F32, tickRate, 1.f );
+
     PROPERTY_RW( U8, updateLoops, 0u );
     PROPERTY_RW( bool, freezeGameTime, true );  //Pause scene processing
+
+    /// Kept within MAX_TICK_RATE_CHANGE of 1. Holds until the next call.
+    void tickRate( F32 rate ) noexcept;
 
     [[nodiscard]] F32 alpha() const noexcept;
 
     void update( U64 elapsedTimeUSApp, U64 fixedGameTickDurationUS ) noexcept;
+
+    /// Counts a tick that ran. False once the frame has had MAX_TICKS_PER_FRAME, which leaves at most one tick for the next frame
+    [[nodiscard]] bool finishTick() noexcept;
+
+    /// How long a loop that draws nothing can sleep without delaying a tick. `elapsedUS` is the time since this frame's update().
+    /// Never longer than a frame at TARGET_FRAME_RATE, because the network is served once per loop
+    [[nodiscard]] U64 waitForNextTickUS( U64 elapsedUS ) const noexcept;
+
+private:
+    D64 _tickRateFractionUS = 0.0; // What the last update rounded away
 };
 
 } //namespace Divide
