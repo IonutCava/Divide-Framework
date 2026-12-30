@@ -274,6 +274,8 @@ namespace Util {
     /// The image file that was dropped on the current table row in this frame. Empty if there is none
     [[nodiscard]] ResourcePath ImageFileDroppedOnRow();
 
+    /// Stays on the line unless the next item needs more room
+    void SameLineIfRoom( F32 width );
     void CenterNextWindow( ImGuiCond condition = ImGuiCond_Always );
     void OpenCenteredPopup(const char* name, ImGui::ImGuiPopupFlags popup_flags = 0);
     void PrintColouredText(const std::string_view text, const ImVec4& colour);

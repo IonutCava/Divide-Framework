@@ -1855,7 +1855,8 @@ namespace Divide
                     ._camera = nodePreviewCamera(),
                     ._detachedRoot = previewMeshNode(),
                     ._nodeGUID = _previewNodeGUID,
-                    ._target = _nodePreviewRTHandle._targetID
+                    ._target = _nodePreviewRTHandle._targetID,
+                    ._background = nodePreviewBGColour()
                 };
             }
             Attorney::ProjectManagerEditor::editorPreviewNode( sMgr.get(), _previewView._nodeGUID );

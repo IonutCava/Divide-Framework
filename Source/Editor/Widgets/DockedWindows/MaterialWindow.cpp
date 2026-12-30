@@ -371,16 +371,6 @@ namespace Divide
             return true;
         }
 
-        /// Stays on the line unless the next item needs more room
-        void SameLineIfRoom( const F32 width )
-        {
-            ImGui::SameLine();
-            if ( ImGui::GetContentRegionAvail().x < width )
-            {
-                ImGui::NewLine();
-            }
-        }
-
         void DrawLabel( const char* label, const char* tooltip, const bool changed )
         {
             ImGui::TableNextRow();
@@ -811,7 +801,7 @@ namespace Divide
         if ( changes > 0 )
         {
             const string text = Util::StringFormat( LOCALE_TEXT( "EDITOR_MAT_CHANGED_SINCE_SAVE" ), changes );
-            SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
+            Util::SameLineIfRoom( ImGui::CalcTextSize( text.c_str() ).x );
             ImGui::TextColored( Util::ThemeColours::Current()._accent, "%s", text.c_str() );
         }
         if ( _locked )
@@ -845,7 +835,7 @@ namespace Divide
         }
         Tooltip( LOCALE_TEXT( "EDITOR_MAT_TIP_COPY" ) );
 
-        SameLineIfRoom( buttonWidth( pasteLabel.c_str() ) );
+        Util::SameLineIfRoom( buttonWidth( pasteLabel.c_str() ) );
         ImGui::BeginDisabled( _locked || _copied == nullptr );
         if ( ImGui::Button( pasteLabel.c_str() ) )
         {
@@ -863,7 +853,7 @@ namespace Divide
         ImGui::EndDisabled();
         Tooltip( _copied == nullptr ? LOCALE_TEXT( "EDITOR_MAT_TIP_COPY_FIRST" ) : LOCALE_TEXT( "EDITOR_MAT_TIP_PASTE" ) );
 
-        SameLineIfRoom( buttonWidth( applyLabel ) );
+        Util::SameLineIfRoom( buttonWidth( applyLabel ) );
         ImGui::BeginDisabled( _locked );
         if ( ImGui::Button( applyLabel ) )
         {
@@ -881,7 +871,7 @@ namespace Divide
         ImGui::EndDisabled();
         Tooltip( LOCALE_TEXT( "EDITOR_MAT_TIP_APPLY_ALL" ) );
 
-        SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( uniqueLabel ).x );
+        Util::SameLineIfRoom( ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize( uniqueLabel ).x );
         ImGui::BeginDisabled( _locked || !_isSaved );
         bool unique = material.unique();
         if ( ImGui::Checkbox( uniqueLabel, &unique ) )
@@ -925,7 +915,7 @@ namespace Divide
                                     : ImGui::BeginChild( "##previewAbove", ImVec2( 0.f, fontSize * 16.f ), ImGuiChildFlags_ResizeY, FLAGS );
         if ( visible )
         {
-            _preview.draw( *activeScene().sceneGraph(), material, *_saved );
+            _preview.draw( *materialOwner( _targetNode )->parentSGN(), material, *_saved );
         }
         ImGui::EndChild();
         if ( beside )
