@@ -174,8 +174,8 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 MSAASamples = 0u;
         U8 maxAnisotropicFilteringLevel = 16;
-        U16 reflectionProbeResolution = 256;
-        U16 reflectionPlaneResolution = 512;
+        U16 reflectionProbeResolution = 256; ///< Face size of probe and cube reflector captures, rounded up to a power of two
+        U16 reflectionPlaneResolution = 1024; ///< Short side of planar targets. See GFXDevice::PlanarTargetResolution
         struct Reflection
         {
             // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
@@ -259,14 +259,14 @@ struct Configuration final : XML::IXMLSerializable {
                 bool enabled = true;
                 F32 maxDistance = 200.f;
                 F32 jitterAmount = 1.f;
-                F32 stride = 8.f;
-                F32 zThickness = 1.5f;
+                F32 stride = 8.f; ///< Extra pixels per step at the camera, none at strideZCutoff
+                F32 zThickness = 1.5f; ///< Half of it must cover a grazing floor's depth step per texel
                 F32 strideZCutoff = 100.f;
                 F32 screenEdgeFadeStart = 0.75f;
                 F32 eyeFadeStart = 0.5f;
                 F32 eyeFadeEnd = 1.f;
                 U16 maxSteps = 256u;
-                U8 binarySearchIterations = 4u;
+                U8 binarySearchIterations = 4u; ///< Enough halvings to narrow 1 + stride pixels below one
             } ssr;
             struct MotionBlur
             {
@@ -291,6 +291,10 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 exposure = 0.2f;
                 U8 sampleCount = 64u;
             } godRays;
+            struct HeatHaze
+            {
+                bool enabled = true;
+            } heatHaze;
             struct VolumetricScattering
             {
                 // Long enough for scene depth, short enough that distant lit haze does not wash out nearby shafts.

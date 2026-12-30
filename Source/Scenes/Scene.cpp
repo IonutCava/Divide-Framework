@@ -30,6 +30,7 @@
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Decals/Headers/DecalPool.h"
 #include "ECS/Systems/Headers/DecalSystem.h"
+#include "ECS/Systems/Headers/HeatHazeSystem.h"
 
 #include <ECS/SystemManager.h>
 
@@ -202,7 +203,7 @@ namespace Divide
 
         PipelineDescriptor pipeDesc;
         pipeDesc._stateBlock._depthTestEnabled = false;
-        pipeDesc._shaderProgramHandle = _context.gfx().imShaders()->imShaderNoTexture();
+        pipeDesc._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
         _linesPrimitive->setPipelineDescriptor( pipeDesc );
     }
 
@@ -2582,6 +2583,10 @@ namespace Divide
             decals->syncToPool( *_decalPool );
         }
         streamScatteredDecals();
+        if ( HeatHazeSystem* heatHaze = _sceneGraph->GetECSEngine().GetSystemManager()->GetSystem<HeatHazeSystem>() )
+        {
+            heatHaze->gatherVolumes( _heatHazeVolumes );
+        }
 
         _sceneGraph->updateStaticGeometryBounds();
         _aiManager->update( deltaTimeUS );
