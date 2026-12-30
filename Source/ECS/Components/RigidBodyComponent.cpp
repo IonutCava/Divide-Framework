@@ -7,6 +7,7 @@
 #include "Utility/Headers/XMLNode.h"
 #include "Graphs/Headers/SceneGraph.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -134,7 +135,7 @@ namespace Divide {
         {
             if (!std::exchange(_nonStaticTerrainGroupLogged, true))
             {
-                Console::warnfn("RigidBodyComponent: terrain node [ {} ] ignored non-static collision group [ {} ]; terrain heightfield bodies are always static",
+                Console::warnfn(LOCALE_STR( "WARN_ECS_RIGIDBODYCOMPONENT_TERRAIN_NODE_IGNORED_NON_STATIC" ),
                                 parentSGN()->name().c_str(),
                                 to_U32(group) < to_U32(PhysicsGroup::GROUP_COUNT) ? g_physicsGroupNames[to_U32(group)] : "Invalid");
             }

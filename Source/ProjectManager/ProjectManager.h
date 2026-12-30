@@ -39,28 +39,14 @@ struct SDL_Texture;
 struct SDL_Surface;
 struct SDL_Renderer;
 
-constexpr const char* COPYRIGHT_NOTICE = "Copyright (c) 2018 DIVIDE-Studio\nCopyright (c) 2009 Ionut Cava";
-
-constexpr const char* WINDOW_TITLE = "Divide-Framework project manager";
-constexpr const char* CLANG_PREFIX = "clang";
-constexpr const char* CLANG_NAME = "Clang";
-constexpr const char* MSVC_PREFIX = "msvc";
-constexpr const char* MSVC_NAME = "MSVC";
-
+constexpr const char* WINDOW_TITLE_FALLBACK = "Divide-Framework project manager";
 constexpr const char* ASSETS_FOLDER_NAME = "Assets";
 constexpr const char* ICONS_FOLDER_NAME = "Icons";
 constexpr const char* CONFIG_FOLDER_NAME = "Config";
 constexpr const char* USER_DATA_FOLDER_NAME = "UserData";
 constexpr const char* EDITOR_FOLDER_NAME = "Editor";
-constexpr const char* BUILD_FOLDER_NAME = "Build";
 constexpr const char* PROJECTS_FOLDER_NAME = "Projects";
-constexpr const char* DELETE_MODAL_NAME = "Delete selected project?";
-constexpr const char* DUPLICATE_MODAL_NAME = "Duplicate existing project?";
-constexpr const char* CREATE_MODAL_NAME = "Create new project?";
-constexpr const char* MODEL_NO_BUTTON_LABEL = "Cancel";
-constexpr const char* MODEL_YES_BUTTON_LABEL = "YES!";
 constexpr const char* PROJECT_CONFIG_FILE_NAME = Divide::Config::PROJECT_CONFIG_FILE_NAME;
-
 
 enum LaunchMode : uint8_t
 {
@@ -74,61 +60,6 @@ constexpr const char* ENGINE_EXECUTABLE_NAME = "Divide-Framework.exe";
 constexpr const char* ENGINE_EXECUTABLE_NAME = "Divide-Framework";
 #endif //IS_WINDOWS_BUILD
 
-constexpr const char* BUILD_TOOLSET = "Build Toolset:";
-constexpr const char* BUILD_TYPE = "Build Type:";
-
-constexpr const char* TARGET_PROJECT_NAME = "Target project name:";
-
-constexpr const char* CREATE_DESCRIPTION = "Are you sure you want to create a new project?";
-constexpr const char* DELETE_DESCRIPTION = "Are you sure you want to delete the following project : [{}] ?";
-constexpr const char* DUPLICATE_DESCRIPTION = "Are you sure you want to duplicate the following project: [ {} ]?\nAll scenes and assets will be copied across!";
-
-constexpr const char* DUPLICATE_ENTRY_ERROR = "Failed to create new project! [ {} ] already exists!";
-
 constexpr const char* DEFAULT_ICON_NAME = "box-unpacking.png";
-
-constexpr const char* TOOLTIPS[] = 
-{
-    /*00*/ "No prebuild editor executables detected! Build a configuration first!",
-    /*01*/ "No prebuild game executables detected! Build a configuration first!",
-    /*02*/ "No prebuild MSVC executables detected! Build a MSVC configuration first!",
-    /*03*/ "No prebuild Clang executables detected! Build a Clang configuration first!",
-    /*04*/ "Some build types are not available for this toolset!",
-    /*05*/ "Create a new project.\nThis will automatically add a default empty scene to the project!",
-    /*06*/ "Open project [ {} ]\n{}",
-    /*07*/ "This project [ {} ] is invalid as it doesn't contain any scenes!",
-    /*08*/ "Change the size of the icons in the project list",
-    /*09*/ "Delete selected project",
-    /*10*/ "Duplicate selected project",
-    /*11*/ "Open the workspace in a detected editor or the file manager.",
-    /*12*/ "Launch the selected project in the editor.",
-    /*13*/ "Play the selected project.",
-    /*14*/ "\nScene list: \n",
-    /*15*/ "Scene [ {} ] is not launchable: {}",
-    /*16*/ "Scene to launch.\nOnly scenes that have both a folder and a matching XML file can be launched.\nThis does not guarantee that the scene's assets load.",
-    /*17*/ "Select a project and a launchable scene first!",
-    /*18*/ "Scene [ {} ]\nNot launchable: {}"
-};
-
-constexpr const char* LAUNCH_ENGINE_MSG = "Started {} for project [ {} ], scene [ {} ], {}.\nThe process started; the scene load is not confirmed. Check Output/Logs/errors.log and Output/Logs/console.log.";
-constexpr const char* EDITOR_MODE_LABEL = "Editor Mode";
-constexpr const char* GAME_MODE_LABEL = "Game Mode";
-
-constexpr const char* ERRORS[] = 
-{
-    /*0*/ "Error: failed to launch [ {} ]:\n{}",
-    /*1*/ "Error finding directory: {}",
-    /*2*/ "Error listing project directory: {}.\n[ {} ]",
-    /*3*/ "Error: SDL Init failed. %s\n",
-    /*4*/ "Error: SDL_CreateWindow(): %s\n",
-    /*5*/ "Error creating SDL_Renderer: %s\n",
-    /*6*/ "Failed to duplicate project [ {} ]\n{}",
-    /*7*/ "Failed to parse XML file: [ {} ]\n{}",
-    /*8*/ "Failed to save to XML file: [ {} ]\n{}",
-    /*9*/ "Generic SDL error: [ {} ]\n",
-    /*10*/ "Error: cannot locate the manager directory: {}",
-    /*11*/ "Error: the engine executable was not found next to the manager:\n{}",
-    /*12*/ "Error: failed to start [ {} ]:\n{}"
-};
 
 #endif //DVD_PROJECTMANAGER_H

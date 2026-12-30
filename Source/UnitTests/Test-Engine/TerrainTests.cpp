@@ -124,6 +124,8 @@ namespace Divide
 
     TEST_CASE("Grass camera push settings round-trip and reject invalid values", "[vegetation][serialization]")
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         GrassCameraPushSettings settings{};
         settings._enabled = false;
         settings._radius = 2.5f;
@@ -170,6 +172,8 @@ namespace Divide
 
     TEST_CASE( "Out-of-range vegetation tuning is clamped instead of failing the load", "[vegetation][serialization]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         CHECK( ClampVegetationTuning( "frequency", 2.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 2.f ) );
         CHECK( ClampVegetationTuning( "frequency", 4.f, 1.f, 1.f, 3.5f, "test" ) == Catch::Approx( 3.5f ) );
         CHECK( ClampVegetationTuning( "radius", -1.f, 1.75f, GrassCameraPushSettings::MIN_RADIUS, F32_MAX, "test" ) == Catch::Approx( GrassCameraPushSettings::MIN_RADIUS ) );
@@ -740,6 +744,8 @@ namespace Divide
 
     TEST_CASE( "Grass map parsing keeps its order, applies defaults and enforces the layer cap", "[terrain][vegetation]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         const auto addGrassMap = []( const XML::Node& node, const std::string& file, const I32 mask )
         {
             const XML::Node child = node.appendChild( "grassMap" );
