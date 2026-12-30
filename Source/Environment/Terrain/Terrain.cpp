@@ -25,6 +25,7 @@
 #include "ECS/Components/Headers/BoundsComponent.h"
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
+#include "Physics/Headers/CollisionGeometry.h"
 
 #include "Geometry/Material/Headers/Material.h"
 #include "Platform/Headers/PlatformDefines.h"
@@ -32,6 +33,7 @@
 #include "Platform/Video/Buffers/VertexBuffer/Headers/VertexBuffer.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/RenderPackage.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -792,7 +794,7 @@ void Terrain::bakeLayerMap( PlatformContext& context, const std::span<const stri
     {
         if ( !blendImages[i].loadFromFile( context, false, 0u, 0u, terrainLocation, blendMaps[i], options ) || blendImages[i].imageLayers().empty() )
         {
-            Console::warnfn( "Terrain [ {} ] does not know its texture layers: cannot read blend map [ {} ]", resourceName().c_str(), blendMaps[i] );
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_DOES_NOT_KNOW_ITS_TEXTURE" ), resourceName().c_str(), blendMaps[i] );
             return;
         }
     }
@@ -865,12 +867,12 @@ bool Terrain::loadResources( PlatformContext& context )
         _collisionHeightDataValid = loaded._collisionHeightDataValid;
         if ( loaded._hadTrailingBytes )
         {
-            Console::warnfn( "Terrain [ {} ] RAW [ {} ] has trailing bytes; CPU samples kept, Jolt collider disabled",
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_RAW_HAS_TRAILING_BYTES_CPU" ),
                              resourceName().c_str(), terrainRawFile.string().c_str() );
         }
         else if ( loaded._truncated )
         {
-            Console::warnfn( "Terrain [ {} ] RAW [ {} ] is shorter than expected; missing samples zero-filled, Jolt collider disabled",
+            Console::warnfn( LOCALE_STR( "WARN_TERRAIN_RAW_SHORTER_THAN_EXPECTED_MISSING" ),
                              resourceName().c_str(), terrainRawFile.string().c_str() );
         }
         for ( const U8 value : raw )
@@ -881,7 +883,7 @@ bool Terrain::loadResources( PlatformContext& context )
     _heightfieldContentHash = rawHash;
     if ( !_collisionHeightDataValid )
     {
-        Console::warnfn( "Terrain [ {} ] has no collider: expected {} bytes in [ {} ]",
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_HAS_NO_COLLIDER_EXPECTED_BYTES" ),
                          resourceName().c_str(), rawSize, terrainRawFile.string().c_str() );
     }
 
@@ -1008,7 +1010,7 @@ bool Terrain::loadResources( PlatformContext& context )
             }
             else
             {
-                Console::warnfn( "Terrain [ {} ] could not write its height cache", resourceName().c_str() );
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_COULD_NOT_WRITE_ITS_HEIGHT" ), resourceName().c_str() );
             }
         }
     }
@@ -1055,6 +1057,9 @@ void Terrain::createVegetation( PlatformContext& context )
             vegDetails.treeMeshes.push_back( currentMesh );
             vegDetails.treeScales[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeScale{}", i ) );
             vegDetails.treeDensities[meshIndex] = GetVariableF( _descriptor, Util::StringFormat( "treeDensity{}", i ) );
+            vegDetails.trunkDimensions[meshIndex].set(
+                GetVariableF( _descriptor, Util::StringFormat( "trunkRadius{}", i ) ),
+                GetVariableF( _descriptor, Util::StringFormat( "trunkHeight{}", i ) ) );
             vegDetails.treeRotations[meshIndex].set(
                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationX{}", i ) ),
                 GetVariableF( _descriptor, Util::StringFormat( "treeRotationY{}", i ) ),
@@ -1134,11 +1139,22 @@ void Terrain::createVegetation( PlatformContext& context )
     }
 }
 
+CollisionGeometry Terrain::collisionGeometry() const
+{
+    const bool usable = _collisionHeightDataValid && getState() == ResourceState::RES_LOADED;
+    return {
+        ._vertices = usable ? &getVerts() : nullptr,
+        ._revision = _collisionHeightRevision,
+        ._gridSize = getDimensions(),
+        ._shape    = CollisionShape::HEIGHTFIELD,
+    };
+}
+
 void Terrain::clearGeometryRejection(SceneGraphNode& node)
 {
     if (RigidBodyComponent* body = node.get<RigidBodyComponent>())
     {
-        RigidBodyComponent::Attorney::rejectTerrainGeometry(*body, false);
+        RigidBodyComponent::Attorney::rejectGeometry( *body, false );
     }
 }
 
@@ -1346,16 +1362,23 @@ void Terrain::addVegetationNodes( SceneGraphNode* sgn )
     vegetationNodeDescriptor._serialize = false;
     vegetationNodeDescriptor._persistOnReset = true;
     vegetationNodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
-    vegetationNodeDescriptor._componentMask = to_base( ComponentType::TRANSFORM ) |
-                                              to_base( ComponentType::BOUNDS ) |
-                                              to_base( ComponentType::RENDERING );
+    constexpr auto CHUNK_COMPONENTS = to_base( ComponentType::TRANSFORM ) |
+                                      to_base( ComponentType::BOUNDS ) |
+                                      to_base( ComponentType::RENDERING );
 
     for ( const TerrainChunk* chunk : _terrainChunks )
     {
+        const VegetationInstance* instance = Attorney::TerrainChunkVegetation::getVegetation( *chunk );
+        vegetationNodeDescriptor._componentMask = CHUNK_COMPONENTS;
+        if ( instance != nullptr && instance->hasTrunkColliders() )
+        {
+            vegetationNodeDescriptor._componentMask |= to_base( ComponentType::RIGID_BODY );
+        }
         vegetationNodeDescriptor._nodeHandle = FromSharedHandle( _vegetation );
         Util::StringFormatTo( vegetationNodeDescriptor._name, "Vegetation_chunk_{}", chunk->id() );
         vegetationNodeDescriptor._dataFlag = chunk->id();
-        vegParent->addChildNode( vegetationNodeDescriptor );
+        SceneGraphNode* chunkNode = vegParent->addChildNode( vegetationNodeDescriptor );
+        chunkNode->get<BoundsComponent>()->collisionsEnabled( false ); // the box covers the whole chunk
     }
 }
 

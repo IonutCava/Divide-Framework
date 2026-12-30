@@ -595,12 +595,13 @@ set( NETWORKING_SOURCE Networking/BitPacket.cpp
                        Networking/WireDelta.cpp
 )
 
-set( PHYSICS_SOURCE_HEADERS Physics/Headers/PhysicsAPIWrapper.h
+set( PHYSICS_SOURCE_HEADERS Physics/Headers/CollisionGeometry.h
+                            Physics/Headers/ManualCollider.h
+                            Physics/Headers/PhysicsAPIWrapper.h
                             Physics/Headers/PhysicsAsset.h
                             Physics/Headers/PhysicsCharacter.h
                             Physics/Headers/PhysicsCharacterSettings.h
                             Physics/Headers/PhysicsCharacterState.h
-                            Physics/Headers/PhysicsSceneInterface.h
                             Physics/Headers/PhysicsSceneSettings.h
                             Physics/Headers/PhysicsFluidSettings.h
                             Physics/Headers/PXDevice.h
@@ -623,11 +624,11 @@ set ( PHYSICS_NONE_SOURCE_HEADERS Physics/None/Headers/None.h
 )
 
 set ( JOLT_SOURCE Physics/Jolt/Jolt.cpp
-                  Physics/Jolt/JoltWaterVolumes.cpp
+                  Physics/Jolt/JoltFluidVolumes.cpp
 )
 
 set ( JOLT_SOURCE_HEADERS Physics/Jolt/Headers/Jolt.h
-                          Physics/Jolt/Headers/JoltWaterVolumes.h
+                          Physics/Jolt/Headers/JoltFluidVolumes.h
 )
 
 set( PHYSICS_SOURCE ${PHYSICS_SOURCE}
@@ -951,6 +952,7 @@ set( RENDERING_SOURCE_HEADERS Rendering/Camera/Headers/Camera.h
                               Rendering/PostFX/Headers/DepthOfFieldBlur.h
                               Rendering/PostFX/Headers/ViewEffects.h
                               Rendering/RenderPass/Headers/NodeBufferedData.h
+                              Rendering/RenderPass/Headers/PlanarReflector.h
                               Rendering/RenderPass/Headers/RenderBin.h
                               Rendering/RenderPass/Headers/PassFeatures.h
                               Rendering/RenderPass/Headers/RenderPass.h
@@ -995,6 +997,7 @@ set( RENDERING_SOURCE Rendering/Renderer.cpp
                       Rendering/PostFX/CustomOperators/SSRPreRenderOperator.cpp
                       Rendering/PostFX/CustomOperators/VolumetricScatterPreRenderOperator.cpp
                       Rendering/RenderPass/NodeBufferedData.cpp
+                      Rendering/RenderPass/PlanarReflector.cpp
                       Rendering/RenderPass/RenderBin.cpp
                       Rendering/RenderPass/RenderPass.cpp
                       Rendering/RenderPass/RenderPassCuller.cpp
@@ -1094,6 +1097,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/ConsoleScope.h
                         UnitTests/Test-Engine/AnimationTestAccess.h
                         UnitTests/Test-Engine/BitPacketTests.cpp
+                        UnitTests/Test-Engine/BoxTestNode.h
                         UnitTests/Test-Engine/KernelTestAccess.h
                         UnitTests/Test-Engine/LightPoolTestAccess.h
                         UnitTests/Test-Engine/AIMessageInboxTests.cpp
@@ -1143,6 +1147,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/KernelShutdownTests.cpp
                         UnitTests/Test-Engine/KernelTests.cpp
                         UnitTests/Test-Engine/LightingTests.cpp
+                        UnitTests/Test-Engine/LocalizationTests.cpp
                         UnitTests/Test-Engine/LoopTimingTests.cpp
                         UnitTests/Test-Engine/MainThreadTimingsTests.cpp
                         UnitTests/Test-Engine/MaterialAppearanceTests.cpp

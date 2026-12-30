@@ -29,7 +29,7 @@ namespace Divide
     };
 
     /// Shown to the user. nullptr if the images can be used
-    [[nodiscard]] const char* GroundMaterialProblem( const GroundMaterialSettings& settings ) noexcept;
+    [[nodiscard]] const char* GroundMaterialProblem( const GroundMaterialSettings& settings );
     /// Shown to the user. nullptr if a new ground material can have this name
     [[nodiscard]] const char* GroundMaterialNameProblem( std::string_view name );
 

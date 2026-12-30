@@ -3,6 +3,8 @@
 
 #include "Headers/SolutionExplorerWindow.h"
 #include "Editor/Headers/Utils.h"
+#include "Editor/Widgets/Headers/ImGuiExtensions.h"
+#include "Utility/Headers/Localization.h"
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/NodeCreator.h"
@@ -138,7 +140,7 @@ namespace Divide {
             {
                 ImGui::BeginDisabled();
             }
-            if (ImGui::Selectable(ICON_FK_USERS" Change Parent")) {
+            if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_USERS, LOCALE_TEXT("EDITOR_SE_CHANGE_PARENT")).c_str())) {
                 _childNodeGUID           = sgn->getGUID();
                 _reparentSelectRequested = true;
             }
@@ -146,27 +148,27 @@ namespace Divide {
             {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip( isSubMesh     ? "Can't re-parent sub-meshes!"
-                                       : isGenerated ? "Can't re-parent nodes that a model generates!"
-                                                     : "Pause or stop the simulation to re-parent nodes" );
+                    ImGui::SetTooltip( "%s", isSubMesh     ? LOCALE_TEXT( "EDITOR_SE_TIP_REPARENT_SUBMESH" )
+                                             : isGenerated ? LOCALE_TEXT( "EDITOR_SE_TIP_REPARENT_GENERATED" )
+                                                           : LOCALE_TEXT( "EDITOR_SE_TIP_REPARENT_SIM_PLAYING" ) );
                 }
             }
-            if ( ImGui::BeginMenu( ICON_FK_PLUS"  Add" ) )
+            if ( ImGui::BeginMenu( ImGui::LocalisedIconLabel( ICON_FK_PLUS, LOCALE_TEXT( "EDITOR_ADD_NODE_MENU" ), "Add" ).c_str() ) )
             {
                 Attorney::EditorGeneralWidget::addNodeMenu( _parent ).drawEntries( sgn );
                 ImGui::EndMenu();
             }
             ImGui::Separator();
 
-            if (ImGui::Selectable(ICON_FK_LOCATION_ARROW"  Go To")) {
+            if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_LOCATION_ARROW, LOCALE_TEXT("EDITOR_SE_GO_TO")).c_str())) {
                 goToNode(sgn);
             }
             ImGui::Separator();
 
-            if (ImGui::Selectable(ICON_FK_FLOPPY_O"  Save Changes")) {
+            if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_FLOPPY_O, LOCALE_TEXT("EDITOR_SE_SAVE_CHANGES")).c_str())) {
                 saveNode(sgn);
             }
-            if (ImGui::Selectable(ICON_FK_FILE"  Load from file")) {
+            if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_FILE, LOCALE_TEXT("EDITOR_SE_LOAD_FROM_FILE")).c_str())) {
                 loadNode(sgn);
             }
             ImGui::NewLine();
@@ -176,16 +178,16 @@ namespace Divide {
             {
                 ImGui::BeginDisabled();
             }
-            if (ImGui::Selectable(ICON_FK_TRASH"  Remove")) {
+            if (ImGui::Selectable(ImGui::LocalisedIconLabel(ICON_FK_TRASH, LOCALE_TEXT("EDITOR_SE_REMOVE")).c_str())) {
                 _nodeToRemove = sgn->getGUID();
             }
             if ( removeBlocked )
             {
                 ImGui::EndDisabled();
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::SetTooltip( isRoot        ? "Can't remove the root node!"
-                                       : isGenerated ? "Can't remove nodes that a model generates!"
-                                                     : "Pause or stop the simulation to remove nodes" );
+                    ImGui::SetTooltip( "%s", isRoot        ? LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_ROOT" )
+                                             : isGenerated ? LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_GENERATED" )
+                                                           : LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_SIM_PLAYING" ) );
                 }
             }
             ImGui::EndPopup();
@@ -266,7 +268,7 @@ namespace Divide {
             ImGui::PopStyleColor();
             if ( !isRoot && ImGui::IsItemHovered( ImGuiHoveredFlags_DelayNormal ) )
             {
-                ImGui::SetTooltip( "Child %d of %s%s", nodeIDX, sgn->parent()->name().c_str(), isActive ? "" : "\nHidden" );
+                ImGui::SetTooltip( isActive ? LOCALE_TEXT( "EDITOR_SE_NODE_TOOLTIP" ) : LOCALE_TEXT( "EDITOR_SE_NODE_TOOLTIP_HIDDEN" ), nodeIDX, sgn->parent()->name().c_str() );
             }
 
             if (!secondaryView && sgn == _nodeToReveal)
@@ -409,14 +411,14 @@ namespace Divide {
         Util::DrawTextFilter(_filter, "##FindNode", std::max(1.f, ImGui::GetContentRegionAvail().x - visibilityToggleWidth - style.ItemSpacing.x));
         if (ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip("Find node");
+            ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_FIND_NODE_TIP"));
         }
         ImGui::PopID();
         ImGui::SameLine();
         ImGui::Checkbox(ICON_FK_EYE, &s_onlyVisibleNodes);
         if (ImGui::IsItemHovered())
         {
-            ImGui::SetTooltip("Only visible nodes");
+            ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_ONLY_VISIBLE_TIP"));
         }
         ImGui::BeginChild("SceneGraph", ImVec2(0.f, 0.f), true, ImGuiWindowFlags_HorizontalScrollbar);
 
@@ -445,7 +447,7 @@ namespace Divide {
 
                 if (visibleCameraCount > 0u)
                 {
-                    if (ImGui::TreeNodeEx("##CamerasGroup", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth, "%s Cameras (%zu)", ICON_FK_CAMERA, cameraCount))
+                    if (ImGui::TreeNodeEx("##CamerasGroup", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth, LOCALE_TEXT("EDITOR_SE_CAMERAS_GROUP"), ICON_FK_CAMERA, cameraCount))
                     {
                         for (size_t i = 0u; i < cameraCount; ++i)
                         {
@@ -496,7 +498,7 @@ namespace Divide {
         ImGui::PushItemWidth(-1);
         {
             Str<64> overlay;
-            Util::StringFormatTo(overlay, "{:.3f} ms/frame ({:.1f} FPS)", _frameTimeAverage, _frameTimeAverage > 0.01f ? 1000.0f / _frameTimeAverage : 0.0f);
+            Util::StringFormatTo(overlay, LOCALE_TEXT("EDITOR_SE_FRAME_TIME_OVERLAY"), _frameTimeAverage, _frameTimeAverage > 0.01f ? 1000.0f / _frameTimeAverage : 0.0f);
             ImGui::PlotHistogram("##FPSHistogram",
                                  _frameTimeAverages.data(),
                                  _frameTimeAverageCount,
@@ -511,7 +513,7 @@ namespace Divide {
         drawFrameRateLimit();
         ImGui::Separator();
 
-        if (ImGui::CollapsingHeader(ICON_FK_TACHOMETER" Performance Stats"))
+        if (ImGui::CollapsingHeader(ImGui::LocalisedIconLabel(ICON_FK_TACHOMETER, LOCALE_TEXT("EDITOR_SE_PERF_STATS"), "Performance Stats").c_str()))
         {
             PROFILE_SCOPE("Get/Print Performance Stats", Profiler::Category::GUI);
             if (!context().gfx().queryPerformanceStats())
@@ -524,14 +526,14 @@ namespace Divide {
             struct StageColumn
             {
                 RenderStage stage;
-                const char* label;
+                U64         localeKey;
             };
             static constexpr StageColumn columns[] = {
-                { RenderStage::DISPLAY, "Display" },
-                { RenderStage::SHADOW, "Shadows" },
-                { RenderStage::REFLECTION, "Reflections" },
-                { RenderStage::REFRACTION, "Refractions" },
-                { RenderStage::NODE_PREVIEW, "Preview" }
+                { RenderStage::DISPLAY,      _ID( "EDITOR_SE_STAGE_DISPLAY" ) },
+                { RenderStage::SHADOW,       _ID( "EDITOR_SE_STAGE_SHADOWS" ) },
+                { RenderStage::REFLECTION,   _ID( "EDITOR_SE_STAGE_REFLECTIONS" ) },
+                { RenderStage::REFRACTION,   _ID( "EDITOR_SE_STAGE_REFRACTIONS" ) },
+                { RenderStage::NODE_PREVIEW, _ID( "EDITOR_SE_STAGE_PREVIEW" ) }
             };
             static_assert( std::size( columns ) == to_base( RenderStage::COUNT ) );
             static_assert( []()
@@ -582,10 +584,11 @@ namespace Divide {
             }
 
             ImGui::NewLine();
-            F32 columnWidth = ImGui::CalcTextSize("Data").x;
+            const char* dataHeader = LOCALE_TEXT("EDITOR_SE_PERF_DATA");
+            F32 columnWidth = ImGui::CalcTextSize(dataHeader).x;
             for (const auto& column : columns)
             {
-                columnWidth = std::max(columnWidth, ImGui::CalcTextSize(column.label).x);
+                columnWidth = std::max(columnWidth, ImGui::CalcTextSize(Locale::Get(column.localeKey, false)).x);
             }
             const ImGuiStyle& style = ImGui::GetStyle();
             const F32 gridWidth = (columnWidth + style.ItemSpacing.x * 2.f) * to_F32(std::size(columns) + 1u);
@@ -595,11 +598,11 @@ namespace Divide {
             ImGui::Columns( to_I32( std::size( columns ) + 1u ), "draw_call_columns" );
             ImGui::Separator();
 
-            ImGui::TextUnformatted( "Data" );
+            ImGui::TextUnformatted( dataHeader );
             ImGui::NextColumn();
             for ( const auto& column : columns )
             {
-                ImGui::TextUnformatted( column.label );
+                ImGui::TextUnformatted( Locale::Get( column.localeKey, false ) );
                 ImGui::NextColumn();
             }
             ImGui::Separator();
@@ -607,15 +610,15 @@ namespace Divide {
             static bool maxCalls = false;
             if (maxCalls)
             {
-                ImGui::Text(ICON_FK_PENCIL" (Max)");
+                ImGui::TextUnformatted(ImGui::LocalisedIconLabel(ICON_FK_PENCIL, LOCALE_TEXT("EDITOR_SE_PERF_MAX_TAG")).c_str());
             }
             else
             {
-                ImGui::Text(ICON_FK_PENCIL);
+                ImGui::TextUnformatted(ICON_FK_PENCIL);
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip( "Recorded draw commands for this stage. Click to toggle current and peak counts." );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_SE_PERF_DRAW_CMDS_TIP" ) );
             }
             if (ImGui::IsItemClicked())
             {
@@ -631,15 +634,15 @@ namespace Divide {
                 ImGui::Text( "%d", maxCalls ? peak : current );
                 if ( ImGui::IsItemHovered() )
                 {
-                    ImGui::SetTooltip( maxCalls ? "Current calls: %d" : "Max calls: %d", maxCalls ? current : peak );
+                    ImGui::SetTooltip( maxCalls ? LOCALE_TEXT( "EDITOR_SE_PERF_CURRENT_CALLS" ) : LOCALE_TEXT( "EDITOR_SE_PERF_MAX_CALLS" ), maxCalls ? current : peak );
                 }
                 ImGui::NextColumn();
             }
 
-            ImGui::Text(ICON_FK_EYE);
+            ImGui::TextUnformatted(ICON_FK_EYE);
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip( "Render-bin entries for the last view of each stage, before GPU occlusion culling." );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_SE_PERF_BIN_ENTRIES_TIP" ) );
             }
             ImGui::NextColumn();
 
@@ -661,14 +664,14 @@ namespace Divide {
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Enable / Disable GPU Hi-Z occlusion culling");
+                ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_PERF_HIZ_TIP"));
             }
             ImGui::PopID();
             ImGui::SameLine();
-            ImGui::Text("HiZ Cull Counts: %d | %d | %d | %d", cullCount.x, cullCount.y, cullCount.z, cullCount.w);
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_HIZ_COUNTS"), cullCount.x, cullCount.y, cullCount.z, cullCount.w);
             
             ImGui::NewLine();
-            ImGui::Text("GPU Frame Time: %.2f ms", perfMetrics._gpuTimeInMS);
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_GPU_FRAME_TIME"), perfMetrics._gpuTimeInMS);
             ImGui::NewLine();
 
             static Time::MainThreadTimings::Report mainThread{};
@@ -677,38 +680,37 @@ namespace Divide {
             {
                 mainThread = context().kernel().mainThreadTimings().report();
             }
-            ImGui::Text("Main Thread: %.2f ms (99%%: %.2f ms)", mainThread._frame._medianMS, mainThread._frame._p99MS);
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_MAIN_THREAD"), mainThread._frame._medianMS, mainThread._frame._p99MS);
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Median over the last %u frames, then the time 99%% of them stay under.", mainThread._frameCount);
+                ImGui::SetTooltip(LOCALE_TEXT("EDITOR_SE_PERF_MAIN_THREAD_TIP"), mainThread._frameCount);
             }
             ImGui::Indent();
             for (size_t i = 0u; i < mainThread._phases.size(); ++i)
             {
-                ImGui::Text("%s: %.2f ms (99%%: %.2f ms)", Time::Names::mainThreadPhase[i], mainThread._phases[i]._medianMS, mainThread._phases[i]._p99MS);
+                ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_PHASE_TIMING"), Time::Names::mainThreadPhase[i], mainThread._phases[i]._medianMS, mainThread._phases[i]._p99MS);
             }
             ImGui::Unindent();
             if (mainThread._inputAgeCount > 0u)
             {
-                ImGui::Text("Input Age: %.2f ms (99%%: %.2f ms)", mainThread._inputAge._medianMS, mainThread._inputAge._p99MS);
+                ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_INPUT_AGE"), mainThread._inputAge._medianMS, mainThread._inputAge._p99MS);
             }
             else
             {
-                ImGui::TextUnformatted("Input Age: not available");
+                ImGui::TextUnformatted(LOCALE_TEXT("EDITOR_SE_PERF_INPUT_AGE_NA"));
             }
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Time from reading the input a frame uses until the GPU finishes that frame.");
+                ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_PERF_INPUT_AGE_TIP"));
             }
             bool lowLatency = context().gfx().framesInFlight() <= Config::LOW_LATENCY_FRAMES_IN_FLIGHT;
-            if ( ImGui::Checkbox( "Low Latency", &lowLatency ) )
+            if ( ImGui::Checkbox( LOCALE_TEXT( "EDITOR_SE_PERF_LOW_LATENCY" ), &lowLatency ) )
             {
                 context().gfx().framesInFlight( lowLatency ? Config::LOW_LATENCY_FRAMES_IN_FLIGHT : Config::MAX_FRAMES_IN_FLIGHT );
             }
             if ( ImGui::IsItemHovered() )
             {
-                ImGui::SetTooltip( "Lets at most one frame wait for the GPU, so input reaches the screen sooner. Can lower the frame rate.\n"
-                                   "Lasts until another project loads. The project's config.xml sets the default (lowLatency)." );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_SE_PERF_LOW_LATENCY_TIP" ) );
             }
             ImGui::NewLine();
             bool pipelineStats = context().gfx().queryPipelineStatistics();
@@ -718,7 +720,7 @@ namespace Divide {
             }
             const bool externallyEnabledPipelineStats = pipelineStats && !_panelEnabledPipelineStats;
             ImGui::BeginDisabled(externallyEnabledPipelineStats);
-            if (ImGui::Checkbox("Pipeline Statistics", &pipelineStats))
+            if (ImGui::Checkbox(LOCALE_TEXT("EDITOR_SE_PERF_PIPELINE_STATS"), &pipelineStats))
             {
                 _panelEnabledPipelineStats = pipelineStats;
                 context().gfx().queryPipelineStatistics(pipelineStats);
@@ -726,36 +728,36 @@ namespace Divide {
             ImGui::EndDisabled();
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             {
-                ImGui::SetTooltip(externallyEnabledPipelineStats
-                    ? "Pipeline statistics are requested outside this panel."
-                    : "Query vertex/primitive/tessellation counts (OpenGL only). Very expensive: can multiply GPU frame time.");
+                ImGui::SetTooltip("%s", externallyEnabledPipelineStats
+                    ? LOCALE_TEXT("EDITOR_SE_PERF_PIPELINE_STATS_EXT_TIP")
+                    : LOCALE_TEXT("EDITOR_SE_PERF_PIPELINE_STATS_TIP"));
             }
-            ImGui::Text("Submitted Vertices: %s", Util::commaprint(perfMetrics._verticesSubmitted));
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_VERTICES"), Util::commaprint(perfMetrics._verticesSubmitted));
             ImGui::NewLine();
-            ImGui::Text("Primitves Generated: %s", Util::commaprint(perfMetrics._primitivesGenerated));
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_PRIMITIVES"), Util::commaprint(perfMetrics._primitivesGenerated));
             ImGui::NewLine();
-            ImGui::Text("Tessellation Patches: %s", Util::commaprint(perfMetrics._tessellationPatches));
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_TESS_PATCHES"), Util::commaprint(perfMetrics._tessellationPatches));
             ImGui::NewLine();
-            ImGui::Text("Tessellation Invocations: %s", Util::commaprint(perfMetrics._tessellationInvocations));
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_TESS_INVOCATIONS"), Util::commaprint(perfMetrics._tessellationInvocations));
             ImGui::NewLine();
-            ImGui::Text("Generated Render Targets: %d", perfMetrics._generatedRenderTargetCount);
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_RENDER_TARGETS"), perfMetrics._generatedRenderTargetCount);
             ImGui::NewLine();
-            ImGui::Text("Queued GPU Frames: %d", perfMetrics._queuedGPUFrames);
-            ImGui::NewLine();  
-            ImGui::Text("Shader uniform upload arena allocation: %.2f KiB", (perfMetrics._uniformBufferVRAMUsage / 1024.f));
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_QUEUED_FRAMES"), perfMetrics._queuedGPUFrames);
             ImGui::NewLine();
-            ImGui::Text("Total buffers VRAM usage: %.2f Mb", (perfMetrics._bufferVRAMUsage.load( std::memory_order_relaxed ) / 1024.f / 1024.f));
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_UNIFORM_ARENA"), (perfMetrics._uniformBufferVRAMUsage / 1024.f));
             ImGui::NewLine();
-            ImGui::Text("Buffer objects in flight: %zu", perfMetrics._gpuBufferCount.load( std::memory_order_relaxed ));
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_VRAM_USAGE"), (perfMetrics._bufferVRAMUsage.load( std::memory_order_relaxed ) / 1024.f / 1024.f));
             ImGui::NewLine();
-            ImGui::Text("Sync objects in flight : %d / %d / %d   Max: %d", cachedSyncCount[0], cachedSyncCount[1], cachedSyncCount[2], _maxLocksInFlight);
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_BUFFERS_IN_FLIGHT"), perfMetrics._gpuBufferCount.load( std::memory_order_relaxed ));
+            ImGui::NewLine();
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_SYNC_IN_FLIGHT"), cachedSyncCount[0], cachedSyncCount[1], cachedSyncCount[2], _maxLocksInFlight);
 
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("[ Current Frame - 2 ] / [ Current Frame - 1] / [ Current Frame ]");
+                ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_PERF_SYNC_TIP"));
             }
 
-            ImGui::Text("Cam Buffer Writes: %d | Render Buffer Writes: %d", cachedCamWrites[0], cachedCamWrites[1]);
+            ImGui::Text(LOCALE_TEXT("EDITOR_SE_PERF_BUFFER_WRITES"), cachedCamWrites[0], cachedCamWrites[1]);
 
             ImGui::NewLine();
             ImGui::Separator();
@@ -766,11 +768,11 @@ namespace Divide {
             releasePerformanceQueries();
         }
 
-        if (ImGui::CollapsingHeader("Physics", ImGuiTreeNodeFlags_SpanAvailWidth))
+        if (ImGui::CollapsingHeader(ImGui::LocalisedLabel(LOCALE_TEXT("EDITOR_SE_PHYSICS"), "Physics").c_str(), ImGuiTreeNodeFlags_SpanAvailWidth))
         {
             // Session-only: deliberately does not touch Configuration::Runtime::simSpeed.
             F32 simSpeed = context().pfx().simulationSpeed();
-            ImGui::TextUnformatted("Simulation speed");
+            ImGui::TextUnformatted(LOCALE_TEXT("EDITOR_SE_SIM_SPEED"));
             const ImGuiStyle& style = ImGui::GetStyle();
             const F32 resetWidth = ImGui::CalcTextSize("1x").x + style.FramePadding.x * 2.f;
             const F32 speedWidth = std::max(1.f, ImGui::GetContentRegionAvail().x - resetWidth - style.ItemSpacing.x);
@@ -780,7 +782,7 @@ namespace Divide {
             const bool committed = entered || ImGui::IsItemDeactivatedAfterEdit();
             if (ImGui::IsItemHovered())
             {
-                ImGui::SetTooltip("Physics-only speed multiplier (does not affect the game clock).\n0 pauses physics, 1 is real-time.\nHigh values increase physics cost.");
+                ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_SIM_SPEED_TIP"));
             }
             if (committed)
             {
@@ -804,18 +806,22 @@ namespace Divide {
         }
 
         const ImGuiStyle& style = ImGui::GetStyle();
-        const F32 labelWidth = std::max(ImGui::CalcTextSize("Longitude").x, ImGui::CalcTextSize("Time factor").x);
+        const char* longitudeLabel = LOCALE_TEXT("EDITOR_SE_LONGITUDE");
+        const char* timeFactorLabel = LOCALE_TEXT("EDITOR_SE_TIME_FACTOR");
+        const F32 labelWidth = std::max(ImGui::CalcTextSize(longitudeLabel).x, ImGui::CalcTextSize(timeFactorLabel).x);
         ImGui::PushItemWidth(std::max(1.f, ImGui::GetContentRegionAvail().x - labelWidth - style.ItemInnerSpacing.x));
         bool dayNightEnabled = activeScene->dayNightCycleEnabled();
-        const char* cycleLabel = ImGui::GetContentRegionAvail().x >= ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize("Enable day/night cycle").x
-                               ? "Enable day/night cycle###DayNightCycle" : "Day/night###DayNightCycle";
-        if (ImGui::Checkbox(cycleLabel, &dayNightEnabled))
+        const char* enableDayNightText = LOCALE_TEXT("EDITOR_SE_ENABLE_DAY_NIGHT");
+        const Str<256> cycleLabel = ImGui::GetContentRegionAvail().x >= ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + ImGui::CalcTextSize(enableDayNightText).x
+                                  ? ImGui::LocalisedLabel(enableDayNightText, "DayNightCycle")
+                                  : ImGui::LocalisedLabel(LOCALE_TEXT("EDITOR_SE_DAY_NIGHT_SHORT"), "DayNightCycle");
+        if (ImGui::Checkbox(cycleLabel.c_str(), &dayNightEnabled))
         {
             activeScene->dayNightCycleEnabled(dayNightEnabled);
             Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
         }
 
-        ImGui::Text(ICON_FK_CLOCK_O" Time of Day:");
+        ImGui::TextUnformatted(ImGui::LocalisedIconLabel(ICON_FK_CLOCK_O, LOCALE_TEXT("EDITOR_SE_TIME_OF_DAY")).c_str());
         SimpleTime time = activeScene->getTimeOfDay();
         SimpleLocation location = activeScene->getGeographicLocation();
 
@@ -823,8 +829,8 @@ namespace Divide {
         constexpr U8 maxHour = 23u;
         constexpr U8 maxMinute = 59u;
 
-        const bool hourChanged = Util::SliderScalar("Hour", ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
-        const bool minutesChanged = Util::SliderScalar("Minute", ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
+        const bool hourChanged = Util::SliderScalar(LOCALE_TEXT("EDITOR_SE_HOUR"), ImGuiDataType_U8, &time._hour, &min, &maxHour, "%02d");
+        const bool minutesChanged = Util::SliderScalar(LOCALE_TEXT("EDITOR_SE_MINUTE"), ImGuiDataType_U8, &time._minutes, &min, &maxMinute, "%02d");
         if (hourChanged || minutesChanged)
         {
             activeScene->setTimeOfDay(time);
@@ -837,8 +843,8 @@ namespace Divide {
         constexpr U8 minDate = 1u;
         constexpr U8 maxDay = 31u;
         constexpr U8 maxMonth = 12u;
-        const bool dayChanged = Util::SliderScalar("Day", ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
-        const bool monthChanged = Util::SliderScalar("Month", ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
+        const bool dayChanged = Util::SliderScalar(LOCALE_TEXT("EDITOR_SE_DAY"), ImGuiDataType_U8, &date._day, &minDate, &maxDay, "%02d");
+        const bool monthChanged = Util::SliderScalar(LOCALE_TEXT("EDITOR_SE_MONTH"), ImGuiDataType_U8, &date._month, &minDate, &maxMonth, "%02d");
         if (dayChanged || monthChanged)
         {
             activeScene->setSunDate(date);
@@ -847,23 +853,23 @@ namespace Divide {
                                                                             : SceneDefaultsField::SUN_MONTH );
         }
         F32 timeFactor = activeScene->getDayNightCycleTimeFactor();
-        if (Util::InputFloat("Time factor", &timeFactor))
+        if (Util::InputFloat(timeFactorLabel, &timeFactor))
         {
             activeScene->setDayNightCycleTimeFactor(CLAMPED(timeFactor, -500.f, 500.f));
             Attorney::EditorGeneralWidget::OnSceneDefaultEdited( _context.editor(),
                                                                  SceneDefaultsField::DAY_NIGHT_SPEED_FACTOR );
         }
 
-        ImGui::Text(ICON_FK_GLOBE_W" Global positioning:");
-        const bool latitudeChanged = Util::SliderFloat("Latitude", &location._latitude, -90.f, 90.f, "%.6f");
-        const bool longitudeChanged = Util::SliderFloat("Longitude", &location._longitude, -180.f, 180.f, "%.6f");
+        ImGui::TextUnformatted(ImGui::LocalisedIconLabel(ICON_FK_GLOBE_W, LOCALE_TEXT("EDITOR_SE_GLOBAL_POS")).c_str());
+        const bool latitudeChanged = Util::SliderFloat(LOCALE_TEXT("EDITOR_SE_LATITUDE"), &location._latitude, -90.f, 90.f, "%.6f");
+        const bool longitudeChanged = Util::SliderFloat(longitudeLabel, &location._longitude, -180.f, 180.f, "%.6f");
         if (latitudeChanged || longitudeChanged)
         {
             activeScene->setGeographicLocation(location);
             Attorney::EditorGeneralWidget::registerUnsavedSceneChanges(_context.editor());
         }
 
-        if ( ImGui::CollapsingHeader( "Day/Night details", ImGuiTreeNodeFlags_SpanAvailWidth ) )
+        if ( ImGui::CollapsingHeader( ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_SE_DAY_NIGHT_DETAILS" ), "Day/Night details" ).c_str(), ImGuiTreeNodeFlags_SpanAvailWidth ) )
         {
             const SunInfo sun = activeScene->getCurrentSunDetails();
             const float3 sunPosition = activeScene->getSunPosition();
@@ -880,22 +886,28 @@ namespace Divide {
             const bool isDusk = isTwilight && sunAzimuth > sunsetAzimuth;
 
             {
-                ImGui::TextWrapped(ICON_FK_CLOCK_O" Sunset: %02d:%02d | Sunrise: %02d:%02d | Noon: %02d:%02d",
+                ImGui::TextWrapped(LOCALE_TEXT("EDITOR_SE_SUN_TIMES"),
+                                   ICON_FK_CLOCK_O,
                                    sun.sunsetTime._hour, sun.sunsetTime._minutes,
                                    sun.sunriseTime._hour, sun.sunriseTime._minutes,
                                    sun.noonTime._hour, sun.noonTime._minutes);
             }
             {
-                ImGui::TextWrapped(ICON_FK_SUN_O" Sun Pos|Dir: (%1.2f, %1.2f, %1.2f) | (%1.2f, %1.2f, %1.2f)", sunPosition.x, sunPosition.y,sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
+                ImGui::TextWrapped(LOCALE_TEXT("EDITOR_SE_SUN_POS_DIR"), ICON_FK_SUN_O, sunPosition.x, sunPosition.y, sunPosition.z, sunDirection.x, sunDirection.y, sunDirection.z);
             }
             {
-                ImGui::TextWrapped(ICON_FK_SUN_O" Sun altitude | Max altitude : (%3.2f | %3.2f) degrees", sunAltitude.value, sun.altitudeMax.value);
+                ImGui::TextWrapped(LOCALE_TEXT("EDITOR_SE_SUN_ALTITUDE"), ICON_FK_SUN_O, sunAltitude.value, sun.altitudeMax.value);
             }
             {
-                ImGui::TextWrapped(ICON_FK_SUN_O" Sun azimuth | Declination : (%3.2f | %3.2f) degrees", sunAzimuth.value, sun.declination.value);
+                ImGui::TextWrapped(LOCALE_TEXT("EDITOR_SE_SUN_AZIMUTH"), ICON_FK_SUN_O, sunAzimuth.value, sun.declination.value);
             }
             {
-                ImGui::TextWrapped(ICON_FK_MOON_O" Time of day: %s", isNight ? "Night" : isDawn ? "Dawn" : isDusk ? "Dusk" : "Day");
+                ImGui::TextWrapped(LOCALE_TEXT("EDITOR_SE_SUN_TIME_PERIOD"),
+                                   ICON_FK_MOON_O,
+                                   isNight ? LOCALE_TEXT("EDITOR_SE_PERIOD_NIGHT")
+                                           : isDawn ? LOCALE_TEXT("EDITOR_SE_PERIOD_DAWN")
+                                                    : isDusk ? LOCALE_TEXT("EDITOR_SE_PERIOD_DUSK")
+                                                             : LOCALE_TEXT("EDITOR_SE_PERIOD_DAY"));
             }
         }
         ImGui::PopItemWidth();
@@ -915,16 +927,18 @@ namespace Divide {
         const F32 spacing = style.ItemSpacing.x;
         const F32 minimumSliderWidth = ImGui::GetFontSize() * 2.f;
         const F32 labelBudget = availableWidth - numberWidth - minimumSliderWidth - spacing * 2.f - ImGui::GetFrameHeight() - style.ItemInnerSpacing.x;
-        const char* checkboxLabel = labelBudget >= ImGui::CalcTextSize("Limit FPS").x ? "Limit FPS###LimitFPS"
-                                  : labelBudget >= ImGui::CalcTextSize("FPS").x ? "FPS###LimitFPS"
-                                  : "###LimitFPS";
-        if (ImGui::Checkbox(checkboxLabel, &limitEnabled))
+        const char* limitFPSText = LOCALE_TEXT("EDITOR_SE_LIMIT_FPS");
+        const char* fpsShortText = LOCALE_TEXT("EDITOR_SE_FPS_SHORT");
+        const Str<256> checkboxLabel = labelBudget >= ImGui::CalcTextSize(limitFPSText).x ? ImGui::LocalisedLabel(limitFPSText, "LimitFPS")
+                                     : labelBudget >= ImGui::CalcTextSize(fpsShortText).x ? ImGui::LocalisedLabel(fpsShortText, "LimitFPS")
+                                     : Str<256>{ "###LimitFPS" };
+        if (ImGui::Checkbox(checkboxLabel.c_str(), &limitEnabled))
         {
             configChanged = _frameRateLimitState.setEnabled(limitEnabled, configuredLimit);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         {
-            ImGui::SetTooltip("Limit FPS. Disabling retains the last positive cap for this editor session.");
+            ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_LIMIT_FPS_TIP"));
         }
         const F32 checkboxWidth = ImGui::GetItemRectSize().x;
         ImGui::SameLine(0.f, spacing);
@@ -937,7 +951,7 @@ namespace Divide {
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         {
-            ImGui::SetTooltip("FPS limit: 10-320");
+            ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_FPS_LIMIT_RANGE_TIP"));
         }
         ImGui::SameLine(0.f, spacing);
         ImGui::SetNextItemWidth(numberWidth);
@@ -955,7 +969,7 @@ namespace Divide {
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         {
-            ImGui::SetTooltip("FPS limit: 10-320. Enter a value and press Enter or leave the field to apply.");
+            ImGui::SetTooltip("%s", LOCALE_TEXT("EDITOR_SE_FPS_LIMIT_INPUT_TIP"));
         }
         ImGui::EndDisabled();
         if (configChanged)
@@ -971,15 +985,16 @@ namespace Divide {
             return;
         }
 
-        Util::OpenCenteredPopup("Confirm Remove");
+        const Str<256> popupTitle = ImGui::LocalisedLabel(LOCALE_TEXT("EDITOR_SE_POPUP_CONFIRM_REMOVE"), "Confirm Remove");
+        Util::OpenCenteredPopup(popupTitle.c_str());
 
-        if (ImGui::BeginPopupModal("Confirm Remove", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        if (ImGui::BeginPopupModal(popupTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
             const SceneGraphNode* node = context().kernel().projectManager()->activeProject()->getActiveScene()->sceneGraph()->findNodeByGUID( _nodeToRemove );
-            ImGui::Text( "Are you sure you want to remove [ %s ]?", node != nullptr ? node->name().c_str() : "" );
+            ImGui::Text( LOCALE_TEXT( "EDITOR_SE_REMOVE_PROMPT" ), node != nullptr ? node->name().c_str() : "" );
             ImGui::Separator();
 
-            if (Util::CancelButton("Cancel", ImVec2(120, 0)))
+            if (Util::CancelButton(LOCALE_TEXT("EDITOR_COMMON_CANCEL"), ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
                 _nodeToRemove = -1;
@@ -988,11 +1003,11 @@ namespace Divide {
             ImGui::SameLine();
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
             ImGui::BeginDisabled( simulationPlaying );
-            const bool confirmed = Util::DangerButton( "Yes", ImVec2( 120, 0 ) );
+            const bool confirmed = Util::DangerButton( LOCALE_TEXT( "EDITOR_COMMON_YES" ), ImVec2( 120, 0 ) );
             ImGui::EndDisabled();
             if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip( "Pause or stop the simulation to remove nodes" );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_SE_TIP_REMOVE_SIM_PLAYING" ) );
             }
             if ( confirmed )
             {
@@ -1024,13 +1039,14 @@ namespace Divide {
             return;
         }
 
+        const Str<256> popupTitle = ImGui::LocalisedLabel( LOCALE_TEXT( "EDITOR_SE_POPUP_CONFIRM_REPARENT" ), "Confirm Re-parent" );
         SceneGraphNode* childNode  = resolveNode( _childNodeGUID );
         SceneGraphNode* tempParent = resolveNode( _tempParentGUID );
         if ( childNode == nullptr || tempParent == nullptr || tempParent->simulationSpawned() ||
              childNode->parent() == nullptr )
         {
-            Util::OpenCenteredPopup( "Confirm Re-parent" );
-            if ( ImGui::BeginPopupModal( "Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
+            Util::OpenCenteredPopup( popupTitle.c_str() );
+            if ( ImGui::BeginPopupModal( popupTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize ) )
             {
                 ImGui::CloseCurrentPopup();
                 ImGui::EndPopup();
@@ -1041,17 +1057,17 @@ namespace Divide {
             return;
         }
 
-        Util::OpenCenteredPopup("Confirm Re-parent");
+        Util::OpenCenteredPopup(popupTitle.c_str());
 
-        if (ImGui::BeginPopupModal("Confirm Re-parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        if (ImGui::BeginPopupModal(popupTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
         {
-            ImGui::Text( "Are you sure you want change the selected node's [ %s ] parent?", childNode->name().c_str() );
-            ImGui::Text( "Old Parent [ %s ] | New Parent [ %s ]",
+            ImGui::Text( LOCALE_TEXT( "EDITOR_SE_REPARENT_PROMPT" ), childNode->name().c_str() );
+            ImGui::Text( LOCALE_TEXT( "EDITOR_SE_REPARENT_DETAIL" ),
                          childNode->parent()->name().c_str(),
                          tempParent->name().c_str() );
             ImGui::Separator();
 
-            if (Util::CancelButton("Cancel", ImVec2(120, 0)))
+            if (Util::CancelButton(LOCALE_TEXT("EDITOR_COMMON_CANCEL"), ImVec2(120, 0)))
             {
                 ImGui::CloseCurrentPopup();
                 _reparentConfirmRequested = false;
@@ -1060,11 +1076,11 @@ namespace Divide {
             ImGui::SameLine();
             const bool simulationPlaying = _parent.simulationState() == SimulationState::PLAYING;
             ImGui::BeginDisabled( simulationPlaying );
-            const bool confirmed = Util::ConfirmButton( "Yes", ImVec2( 120, 0 ) );
+            const bool confirmed = Util::ConfirmButton( LOCALE_TEXT( "EDITOR_COMMON_YES" ), ImVec2( 120, 0 ) );
             ImGui::EndDisabled();
             if ( simulationPlaying && ImGui::IsItemHovered( ImGuiHoveredFlags_AllowWhenDisabled ) )
             {
-                ImGui::SetTooltip( "Pause or stop the simulation to re-parent nodes" );
+                ImGui::SetTooltip( "%s", LOCALE_TEXT( "EDITOR_SE_TIP_REPARENT_SIM_PLAYING" ) );
             }
             if ( confirmed )
             {
@@ -1106,9 +1122,10 @@ namespace Divide {
     {
         if (_reparentSelectRequested)
         {
-            Util::OpenCenteredPopup("Select New Parent");
+            const Str<256> popupTitle = ImGui::LocalisedLabel(LOCALE_TEXT("EDITOR_SE_POPUP_SELECT_PARENT"), "Select New Parent");
+            Util::OpenCenteredPopup(popupTitle.c_str());
 
-            if (ImGui::BeginPopupModal("Select New Parent", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+            if (ImGui::BeginPopupModal(popupTitle.c_str(), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
             {
                 ProjectManager* projectManager = context().kernel().projectManager().get();
                 SceneGraphNode* childNode      = resolveNode( _childNodeGUID );
@@ -1123,9 +1140,12 @@ namespace Divide {
                 }
                 SceneGraphNode* root = projectManager->activeProject()->getActiveScene()->sceneGraph()->getRoot();
 
-                ImGui::Text( "Selecting a new parent for SGN [ %d ][ %s ]?",
-                             childNode->getGUID(),
-                             childNode->name().c_str() );
+                Str<256> promptText;
+                Util::StringFormatTo( promptText,
+                                      LOCALE_TEXT( "EDITOR_SE_SELECT_PARENT_PROMPT" ),
+                                      childNode->getGUID(),
+                                      childNode->name().c_str() );
+                ImGui::TextUnformatted( promptText.c_str() );
 
                 if (ImGui::BeginChild("SceneGraph", ImVec2(0, 400), true, 0))
                 {
@@ -1134,7 +1154,7 @@ namespace Divide {
                     ImGui::EndChild();
                 }
 
-                if (Util::CancelButton("Cancel", ImVec2(120, 0)))
+                if (Util::CancelButton(LOCALE_TEXT("EDITOR_COMMON_CANCEL"), ImVec2(120, 0)))
                 {
                     _childNodeGUID  = -1;
                     _tempParentGUID = -1;
@@ -1144,7 +1164,7 @@ namespace Divide {
                 }
 
                 ImGui::SameLine();
-                if (Util::ConfirmButton("Done", ImVec2(120, 0)))
+                if (Util::ConfirmButton(LOCALE_TEXT("EDITOR_COMMON_DONE"), ImVec2(120, 0)))
                 {
                     _reparentConfirmRequested = true;
 

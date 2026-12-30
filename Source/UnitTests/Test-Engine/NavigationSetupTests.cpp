@@ -342,6 +342,7 @@ namespace Divide
     TEST_CASE( "NavigationComponent fields round-trip through scene XML", "[navmesh][serialization]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         Application app;
         PlatformContext context{ app };
         EditorComponent component{ context, ComponentType::NAVIGATION, "NAVIGATION" };

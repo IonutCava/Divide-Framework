@@ -53,7 +53,7 @@ namespace Divide
     };
 
     /// Shown to the user. nullptr if a terrain can be made from the settings
-    [[nodiscard]] const char* TerrainSettingsProblem( const TerrainSettings& settings ) noexcept;
+    [[nodiscard]] const char* TerrainSettingsProblem( const TerrainSettings& settings );
     /// Sorted
     [[nodiscard]] vector<string> SubfolderNames( const ResourcePath& folder );
     /// Shown to the user. nullptr if every system can have a folder with this name and it is not one of the taken ones

@@ -7,6 +7,7 @@
 #include "EngineConfig.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Utility/Headers/ImageTools.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -48,12 +49,12 @@ namespace Divide
             }
             if ( !loaded )
             {
-                errorOut = Util::StringFormat( "Couldn't read the image [ {} ]", file );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_GROUND_ERR_READ_IMAGE" ), file );
                 return false;
             }
             if ( imageOut._side != height )
             {
-                errorOut = Util::StringFormat( "[ {} ] has {} x {} pixels. Ground images must be square", file, imageOut._side, height );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_GROUND_ERR_IMAGE_SHAPE" ), file, imageOut._side, height );
                 return false;
             }
             return true;
@@ -185,16 +186,16 @@ namespace Divide
         }
     }
 
-    const char* GroundMaterialProblem( const GroundMaterialSettings& settings ) noexcept
+    const char* GroundMaterialProblem( const GroundMaterialSettings& settings )
     {
-        return settings._colourFile.empty() ? "Choose a colour image" : nullptr;
+        return settings._colourFile.empty() ? LOCALE_TEXT( "EDITOR_GROUND_PROBLEM_NO_COLOUR" ) : nullptr;
     }
 
     const char* GroundMaterialNameProblem( const std::string_view name )
     {
         if ( Util::CompareIgnoreCase( name, "none" ) )
         {
-            return "This name stands for a channel without a material";
+            return LOCALE_TEXT( "EDITOR_GROUND_PROBLEM_NAME_NONE" );
         }
         for ( const ResourcePath& location : { Paths::g_climatesLowResLocation, Paths::g_climatesMedResLocation, Paths::g_climatesHighResLocation } )
         {
@@ -227,7 +228,7 @@ namespace Divide
         {
             if ( pathExists( folder._path ) )
             {
-                errorOut = Util::StringFormat( "[ {} ] already exists", folder._path.string() );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_EXISTS" ), folder._path.string() );
                 return false;
             }
         }
@@ -243,7 +244,7 @@ namespace Divide
             const auto failed = std::ranges::find_if( folderFiles, []( const TerrainFile& file ) { return file._bytes.empty(); } );
             if ( failed != folderFiles.end() )
             {
-                errorOut = Util::StringFormat( "Couldn't make the image [ {} ]. There may be too little memory", failed->_name );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_MAKE_IMAGE" ), failed->_name );
                 return false;
             }
         }
@@ -257,7 +258,7 @@ namespace Divide
             }
             if ( !isNew )
             {
-                errorOut = Util::StringFormat( "Couldn't create the folder [ {} ]", folders[i]._path.string() );
+                errorOut = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_CREATE_FOLDER" ), folders[i]._path.string() );
             }
             for ( const GroundMaterialFolder& folder : folders.first( isNew ? i + 1u : i ) )
             {

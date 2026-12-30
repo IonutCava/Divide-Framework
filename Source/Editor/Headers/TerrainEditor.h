@@ -34,9 +34,9 @@ namespace Divide
                      I64 nodeGUID );
 
         /// Shown to the user. nullptr if a terrain can be changed now
-        [[nodiscard]] const char* blockedReason() const noexcept;
+        [[nodiscard]] const char* blockedReason() const;
         /// Shown to the user. nullptr if no change is about to add its own undo entry or to give a node another folder
-        [[nodiscard]] const char* undoBlockedReason() const noexcept;
+        [[nodiscard]] const char* undoBlockedReason() const;
         /// Shown to the user. nullptr unless this was the last change from a form and it failed
         [[nodiscard]] const char* failure( const string& folder, const TerrainSettings& settings ) const noexcept;
         [[nodiscard]] bool creating() const noexcept;

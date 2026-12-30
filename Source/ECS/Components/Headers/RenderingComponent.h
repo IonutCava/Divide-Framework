@@ -53,6 +53,7 @@ struct NodeMaterialData;
 class Sky;
 class SubMesh;
 class Material;
+class PlanarReflector;
 class GFXDevice;
 struct PlanarTargetDemand;
 class RenderBin;
@@ -264,7 +265,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
 
     [[nodiscard]] inline const NodeDrawCommands& drawCommands() const noexcept { return _drawCommands; }
 
-    /// An empty callback stops the node from drawing that view
+    /// An empty callback stops the node from drawing that view, unless its material makes it a mirror
     void setReflectionCallback(const RenderCallback& cbk);
     void setRefractionCallback(const RenderCallback& cbk);
 
@@ -359,6 +360,11 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
                                         GFX::CommandBuffer& bufferInOut,
                                         GFX::MemoryBarrierCommand& memCmdInOut);
 
+    /// Mirrors the view about the node's local +Y face. Returns false when the camera is behind it.
+    [[nodiscard]] bool renderPlanarReflection( const RenderCbkParams& params,
+                                               GFX::CommandBuffer& bufferInOut,
+                                               GFX::MemoryBarrierCommand& memCmdInOut );
+
     void updateNearestProbes(const float3& position);
     /// Redraws cached shadows and world ambient occlusion around this node
     void invalidateSceneLighting() const;
@@ -367,6 +373,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void OnData(const ECS::CustomEvent& data) override;
 
    private:
+    [[nodiscard]] bool isMirror() const;
+    void updateViewUse();
     void updatePlanarUser(bool reflects, bool refracts);
     void dropPlanarTextures(bool reflection, bool refraction);
 
@@ -385,6 +393,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     PlayerIndex _hiddenFromPlayer = ViewAttachment::NO_PLAYER;
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
+    std::unique_ptr<PlanarReflector> _mirrorPass;
 
     IM::LineDescriptor _axisGizmoLinesDescriptor;
     IM::LineDescriptor _skeletonLinesDescriptor;
@@ -420,6 +429,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     bool _selectionGizmoDirty{ true };
     bool _planarReflector{ false };
     bool _planarRefractor{ false };
+    NodeViews _listedViews{ NodeViews::NONE };
     std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
     std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };

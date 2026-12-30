@@ -12,6 +12,7 @@
 #include "Graphs/Headers/SceneGraph.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Scenes/Headers/Scene.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -26,8 +27,6 @@ namespace Divide
             UNDO,
             REDO
         };
-
-        constexpr const char* WAIT_REASON = "Wait until the last terrain change is done";
 
         /// The vegetation nodes a terrain adds to its own node. Returns false if there are none
         bool RemoveOwnChildren( const SceneGraphNode& terrainNode )
@@ -97,7 +96,7 @@ namespace Divide
         job->_nodeGUID       = parentGUID;
         job->_kind           = JobKind::CREATE;
         _jobs.push_back( job );
-        showMessage( Util::StringFormat( "Creating [ {} ] ...", folder ), false );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_CREATING" ), folder ), false );
     }
 
     void TerrainEditor::apply( const string& folder, const TerrainSettings& oldSettings, const TerrainSettings& settings )
@@ -108,7 +107,7 @@ namespace Divide
         job->_oldSettings    = oldSettings;
         job->_settings       = settings;
         _jobs.push_back( job );
-        showMessage( Util::StringFormat( "Changing [ {} ] ...", folder ), false );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_CHANGING" ), folder ), false );
     }
 
     void TerrainEditor::saveAs( const string& folder,
@@ -126,25 +125,25 @@ namespace Divide
         job->_nodeGUID       = nodeGUID;
         job->_kind           = JobKind::SAVE_AS;
         _jobs.push_back( job );
-        showMessage( Util::StringFormat( "Creating [ {} ] ...", newFolder ), false );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_CREATING" ), newFolder ), false );
     }
 
-    const char* TerrainEditor::blockedReason() const noexcept
+    const char* TerrainEditor::blockedReason() const
     {
         if ( _parent.simulationState() == SimulationState::PLAYING )
         {
-            return "Pause or stop the simulation to change terrains";
+            return LOCALE_TEXT( "EDITOR_TERRAIN_BLOCKED_PLAYING" );
         }
-        return _jobs.empty() && _reloads.empty() ? nullptr : WAIT_REASON;
+        return _jobs.empty() && _reloads.empty() ? nullptr : LOCALE_TEXT( "EDITOR_TERRAIN_BLOCKED_BUSY" );
     }
 
-    const char* TerrainEditor::undoBlockedReason() const noexcept
+    const char* TerrainEditor::undoBlockedReason() const
     {
         const bool changing = std::ranges::any_of( _jobs, []( const std::shared_ptr<Job>& job )
         {
             return job->_kind != JobKind::UNDO && job->_kind != JobKind::REDO;
         } );
-        return changing || std::ranges::any_of( _reloads, &Reload::_newFolder ) ? WAIT_REASON : nullptr;
+        return changing || std::ranges::any_of( _reloads, &Reload::_newFolder ) ? LOCALE_TEXT( "EDITOR_TERRAIN_BLOCKED_BUSY" ) : nullptr;
     }
 
     const char* TerrainEditor::failure( const string& folder, const TerrainSettings& settings ) const noexcept
@@ -169,7 +168,7 @@ namespace Divide
         TerrainSettings    current;
         if ( ( job._kind == JobKind::SAVE_AS || job._kind == JobKind::APPLY ) && !( LoadTerrainSettings( source, current ) && current == job._oldSettings ) )
         {
-            job._error = Util::StringFormat( "The files in [ {} ] changed outside the editor. Try again to use your settings, or Revert to see theirs", source.string() );
+            job._error = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_FILES_CHANGED" ), source.string() );
             return;
         }
         if ( job._kind == JobKind::SAVE_AS )
@@ -180,7 +179,7 @@ namespace Divide
         }
         if ( job._kind == JobKind::CREATE && pathExists( folder ) )
         {
-            job._error = Util::StringFormat( "[ {} ] already exists", folder.string() );
+            job._error = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_EXISTS" ), folder.string() );
             return;
         }
         if ( ( job._kind == JobKind::CREATE || job._kind == JobKind::APPLY ) && !BuildTerrainFiles( folder, job._settings, files._other, job._error ) )
@@ -253,10 +252,12 @@ namespace Divide
         if ( !job._error.empty() )
         {
             // The entry moved to the other list when it queued this job
-            const char* retry = job._kind == JobKind::UNDO   ? ". Redo and then Undo tries again"
-                                : job._kind == JobKind::REDO ? ". Undo and then Redo tries again"
-                                                             : "";
-            showMessage( Util::StringFormat( "ERROR: {}{}", job._error, job._abandoned ? "" : retry ), true );
+            const bool  undoFailed = !job._abandoned && job._kind == JobKind::UNDO;
+            const bool  redoFailed = !job._abandoned && job._kind == JobKind::REDO;
+            const char* message    = undoFailed   ? LOCALE_TEXT( "EDITOR_TERRAIN_ERR_UNDO" )
+                                     : redoFailed ? LOCALE_TEXT( "EDITOR_TERRAIN_ERR_REDO" )
+                                                  : LOCALE_TEXT( "EDITOR_TERRAIN_ERR" );
+            showMessage( Util::StringFormat( message, job._error ), true );
         }
         if ( job._abandoned )
         {
@@ -289,7 +290,7 @@ namespace Divide
             const SceneGraphNode* node = scene.sceneGraph()->findNodeByGUID( _nodeCreator.currentGUID( job._nodeGUID ) );
             if ( node == nullptr )
             {
-                showMessage( "ERROR: The terrain is no longer in the scene", true );
+                showMessage( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_GONE" ), true );
                 return;
             }
             if ( job._kind == JobKind::SAVE_AS )
@@ -301,7 +302,7 @@ namespace Divide
         }
         if ( job._files->_other.empty() )
         {
-            showMessage( Util::StringFormat( "[ {} ] already has these settings", folder ), false );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_UNCHANGED" ), folder ), false );
             return;
         }
         if ( job._kind == JobKind::APPLY )
@@ -333,7 +334,7 @@ namespace Divide
         auto descriptor = TerrainResourceDescriptor( nodeState.root(), terrain.resourceName().c_str(), ++_revision );
         if ( !descriptor )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't read the terrain in [ {} ]", folder ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_READ_NODE" ), folder ), true );
             return;
         }
 
@@ -354,7 +355,7 @@ namespace Divide
         }
         if ( GetPreloadState( reload._terrain, _loadTasks ) != PreloadState::READY )
         {
-            showMessage( Util::StringFormat( "ERROR: Couldn't load the changed files of [ {} ]. The scene keeps the old terrain", node->name() ), true );
+            showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_ERR_RELOAD" ), node->name() ), true );
             return true;
         }
         if ( RemoveOwnChildren( *node ) )
@@ -377,14 +378,14 @@ namespace Divide
         {
             Attorney::EditorTerrainEditor::registerUnsavedSceneChanges( _parent );
         }
-        showMessage( Util::StringFormat( "Changed [ {} ]", node->name() ), false );
+        showMessage( Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_CHANGED" ), node->name() ), false );
         return true;
     }
 
     void TerrainEditor::registerUndo( const Scene& scene, const std::shared_ptr<Files>& files )
     {
         UndoEntry<bool> undo = {};
-        undo._name      = Util::StringFormat( "Change {}", files->_folder );
+        undo._name      = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_UNDO_CHANGE" ), files->_folder );
         undo._ownerGUID = scene.getGUID();
         undo._oldVal    = false;
         undo._newVal    = true;
@@ -401,7 +402,7 @@ namespace Divide
     void TerrainEditor::registerFolderUndo( const Scene& scene, const string& oldFolder, const string& newFolder, const I64 nodeGUID )
     {
         UndoEntry<string> undo = {};
-        undo._name      = Util::StringFormat( "Save {} as {}", oldFolder, newFolder );
+        undo._name      = Util::StringFormat( LOCALE_TEXT( "EDITOR_TERRAIN_UNDO_SAVE_AS" ), oldFolder, newFolder );
         undo._ownerGUID = scene.getGUID();
         undo._oldVal    = oldFolder;
         undo._newVal    = newFolder;
