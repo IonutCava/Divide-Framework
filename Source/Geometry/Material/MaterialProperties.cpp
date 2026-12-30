@@ -250,11 +250,6 @@ void Material::Properties::multipliesByVertexColour(const bool state) noexcept
 
 void Material::Properties::dielectricSpecular(const MaterialExtensions::DielectricSpecular& value) noexcept
 {
-    if (_dielectricSpecular == value)
-    {
-        return;
-    }
-
     if (_dielectricSpecular.isDefault() != value.isDefault())
     {
         _needsNewShader = true;

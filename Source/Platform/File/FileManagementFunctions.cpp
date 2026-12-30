@@ -934,6 +934,9 @@ FileError copyFileIntoFolder( const ResourcePath& source, const ResourcePath& fo
     const string stem = wanted.stem().string().c_str();
     const string extension = wanted.extension().string().c_str();
     const std::span<const Byte> bytes{ reinterpret_cast<const Byte*>( content.data() ), content.size() };
+    // Another copy of the same file that is only half written would look like a different file
+    NO_DESTROY static Mutex s_CopyLock;
+    LockGuard<Mutex> w_lock( s_CopyLock );
     for ( U32 number = 1u;; ++number )
     {
         const FileError error = writeNewFile( folder, nameInOut, bytes );
