@@ -713,59 +713,53 @@ namespace Divide
             _cache.clear();
         }
 
-        gl46core::GLuint glTextureViewCache::allocate( const bool retry )
-        {
-            return allocate( 0u, retry ).first;
-        }
-
-        std::pair<gl46core::GLuint, bool> glTextureViewCache::allocate( const size_t hash, const bool retry )
+        std::pair<gl46core::GLuint, bool> glTextureViewCache::allocate( const size_t hash )
         {
             PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
+
+            LockGuard<SharedMutex> w_lock( _lock );
+
+            if ( hash != 0u && hash != SIZE_MAX )
             {
-                LockGuard<SharedMutex> w_lock( _lock );
-
-                if ( hash != 0u && hash != SIZE_MAX)
+                U32 idx = U32_MAX;
+                for ( const CacheEntry& entry : _cache )
                 {
-                    U32 idx = U32_MAX;
-                    for ( const CacheEntry& entry : _cache )
+                    if ( entry._hash == hash )
                     {
-                        if ( entry._hash == hash )
-                        {
-                            idx = entry._idx;
-                            break;
-                        }
-                    }
-
-                    if ( idx != U32_MAX )
-                    {
-                        DIVIDE_ASSERT( _usageMap[idx] != State::FREE );
-                        _usageMap[idx] = State::USED;
-                        _lifeLeft[idx] += 1;
-                        return std::make_pair( _handles[idx], true );
+                        idx = entry._idx;
+                        break;
                     }
                 }
 
-                const U32 count = to_U32( _handles.size() );
-                for ( U32 i = 0u; i < count; ++i )
+                if ( idx != U32_MAX )
                 {
-                    if ( _usageMap[i] == State::FREE )
-                    {
-                        _usageMap[i] = State::USED;
-                        _lifeLeft[i] = 1u;
-                        _cache.emplace_back(hash, i);
-
-                        return std::make_pair( _handles[i], false );
-                    }
+                    DIVIDE_ASSERT( _usageMap[idx] != State::FREE );
+                    _usageMap[idx] = State::USED;
+                    _lifeLeft[idx] += 1;
+                    return std::make_pair( _handles[idx], true );
                 }
             }
 
-            if ( !retry )
+            const size_t count = _handles.size();
+            size_t slot = 0u;
+            while ( slot < count && _usageMap[slot] != State::FREE )
             {
-                onFrameEnd();
-                return allocate( hash, true );
+                ++slot;
+            }
+            if ( slot == count )
+            {
+                const size_t newCount = std::max<size_t>( count * 2u, 1u );
+                _usageMap.resize( newCount, State::FREE );
+                _handles.resize( newCount, 0u );
+                _lifeLeft.resize( newCount, 0u );
+                _tempBuffer.resize( newCount, 0u );
+                gl46core::glGenTextures( static_cast<gl46core::GLsizei>( newCount - count ), &_handles[count] );
             }
 
-            DIVIDE_UNEXPECTED_CALL();
+            _usageMap[slot] = State::USED;
+            _lifeLeft[slot] = 1u;
+            _cache.emplace_back( hash, to_U32( slot ) );
+            return std::make_pair( _handles[slot], false );
         }
 
         void glTextureViewCache::deallocate( const gl46core::GLuint handle, const U32 frameDelay )

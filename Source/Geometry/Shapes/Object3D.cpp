@@ -253,7 +253,11 @@ bool Object3D::loadCache(ByteBuffer& inputBuffer)
         {
             string tempName = {};
             inputBuffer >> tempName;
-            DIVIDE_ASSERT(tempName == resourceName().c_str());
+            if (tempName != resourceName().c_str())
+            {
+                // The node uses another model since the state was saved
+                return false;
+            }
         }
 
         return true;
@@ -278,19 +282,15 @@ void Object3D::saveToXML(const XML::Node& pt) const
 
 void Object3D::loadFromXML(const XML::Node& pt)
 {
-    string temp;
-    if (IsPrimitive(type()))
-    {
-        temp = string{ pt.child("model").textOr(Names::sceneNodeType[to_base( type() )]) };
-        DIVIDE_ASSERT(temp == Names::sceneNodeType[to_base( type() )]);
-    }
-    else
-    {
-        temp = string{ pt.child("model").textOr(resourceName().c_str()) };
-        DIVIDE_ASSERT(temp == resourceName().c_str());
-    }
+    DIVIDE_ASSERT( !pt.child( "model" ).valid() || matchesXML( pt ) );
 
     SceneNode::loadFromXML(pt);
+}
+
+bool Object3D::matchesXML( const XML::Node& pt ) const
+{
+    const std::string_view model = IsPrimitive( type() ) ? Names::sceneNodeType[to_base( type() )] : resourceName().c_str();
+    return pt.child( "model" ).text() == model;
 }
 
 };
