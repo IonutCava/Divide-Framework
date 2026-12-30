@@ -34,6 +34,7 @@
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
 #include "UnitTests/Test-Engine/LightPoolTestAccess.h"
 #include "UnitTests/Test-Engine/TransformTestHelpers.h"
+#include "Utility/Headers/ImageTools.h"
 #include "Utility/Headers/XMLNode.h"
 
 namespace Divide
@@ -819,6 +820,14 @@ namespace Divide
                 Attorney::GFXDeviceTestAccess::DestroyNoneAPIIfUninitialized( context.gfx() );
             };
             context.config().rendering.decals.enabled = true;
+
+            // Cooks the missing-texture image
+            TaskPool& conversionPool = context.taskPool( ImageTools::DDSCache::ConversionPool() );
+            REQUIRE( conversionPool.init( 1u ) );
+            SCOPE_EXIT
+            {
+                conversionPool.shutdown();
+            };
 
             Scene scene{ context, project, SceneEntry{ ._name = "DecalSlotTest" } };
             SceneGraph& graph = *scene.sceneGraph();
