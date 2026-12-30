@@ -14,10 +14,8 @@ namespace Divide
 /// looks at a cell sees the same candidate.
 struct TreeCandidate
 {
-    /// The candidate's rank: where two are too close, the higher one stands
-    U64 _priority = 0u;
-    /// Seeds the streams of the rules, as a chunk's placement seed does for grass, with _cellZ as the point
-    U64 _columnSeed = 0u;
+    U64 _priority = 0u;   ///< The candidate's rank: where two are too close, the higher one stands
+    U64 _columnSeed = 0u; ///< Seeds the streams of the rules, as a chunk's placement seed does for grass, with _cellZ as the point
     float2 _position;
     I32 _cellX = 0;
     I32 _cellZ = 0;
@@ -41,22 +39,17 @@ struct TreeCandidate
 /// The tree that grows at a candidate
 struct TreeGrowth
 {
-    /// Multiple of the mesh's scale
-    F32 _size = 1.f;
-    /// Radius in metres of the crown at that size
-    F32 _crownRadius = 0.f;
+    F32 _size = 1.f;        ///< Multiple of the mesh's scale
+    F32 _crownRadius = 0.f; ///< Radius in metres of the crown at that size
     U32 _mesh = 0u;
 };
 
 /// What a candidate finds where it would stand
 struct TreeSite
 {
-    /// The position as fractions of the terrain's width and length
-    float2 _uv;
-    /// Share of forest, one on a terrain without a forest mask
-    F32 _forestShare = 1.f;
-    /// The size the painted tree map asks for, as a multiple of the mesh's scale
-    F32 _paintedSize = 1.f;
+    float2 _uv;             ///< The position as fractions of the terrain's width and length
+    F32 _forestShare = 1.f; ///< Share of forest, one on a terrain without a forest mask
+    F32 _paintedSize = 1.f; ///< The size the painted tree map asks for, as a multiple of the mesh's scale
 };
 
 /// Multiplies a mesh's weight at a position by its clumping: a power of two that swings with a slow noise of the
