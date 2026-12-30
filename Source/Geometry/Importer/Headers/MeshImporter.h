@@ -314,6 +314,10 @@ namespace Divide {
             }
         };
 
+        [[nodiscard]] ResourceDescriptor<SubMesh> SubMeshDescriptor( const SubMeshData& data,
+                                                                     U64 ownerHash,
+                                                                     U8 boneCount );
+
         struct ImportData
         {
             ImportData(ResourcePath modelPath, const std::string_view modelName) noexcept

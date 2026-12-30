@@ -92,9 +92,7 @@ namespace Divide
 
     bool ScreenSpaceShadowPreRenderOperator::ready() const noexcept
     {
-        return _marchShader != INVALID_HANDLE<ShaderProgram> && Get( _marchShader )->getState() == ResourceState::RES_LOADED &&
-               _filterShader != INVALID_HANDLE<ShaderProgram> && Get( _filterShader )->getState() == ResourceState::RES_LOADED &&
-               PreRenderOperator::ready();
+        return IsLoaded( _marchShader ) && IsLoaded( _filterShader ) && PreRenderOperator::ready();
     }
 
     void ScreenSpaceShadowPreRenderOperator::reshape( const U16 width, const U16 height )

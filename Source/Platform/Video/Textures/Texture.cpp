@@ -42,7 +42,7 @@ namespace Divide
     SamplerDescriptor Texture::s_defaultSampler;
     Handle<Texture> Texture::s_defaultTexture2D = INVALID_HANDLE<Texture>;
     Handle<Texture> Texture::s_defaultTexture2DArray = INVALID_HANDLE<Texture>;
-    std::array<Handle<Texture>, to_base( TextureType::COUNT ) * 4u> Texture::s_defaultTextures;
+    std::array<Handle<Texture>, to_base( TextureType::COUNT ) * 4u> Texture::s_defaultTextures = create_array<to_base( TextureType::COUNT ) * 4u>( INVALID_HANDLE<Texture> );
     bool Texture::s_useDDSCache = true;
 
     void Texture::OnStartup()
@@ -361,6 +361,11 @@ namespace Divide
         return true;
     }
 
+    bool Texture::CoversAllLayers( const U16 textureLayers, const SubRange requested ) noexcept
+    {
+        return requested._offset == 0u && requested._count >= textureLayers;
+    }
+
     bool Texture::loadInternal()
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::Streaming );
@@ -393,6 +398,7 @@ namespace Divide
                 transparency = {};
                 hasValidEntries = false;
                 laterLayerFailed = false;
+                _isPlaceholder = false;
                 GFXImageFormat layerFormat = GFXImageFormat::COUNT;
                 GFXDataFormat layerDataType = GFXDataFormat::COUNT;
 
@@ -498,6 +504,7 @@ namespace Divide
             {
                 return false;
             }
+            _isPlaceholder = true;
         }
 
         return CheckTextureTransparency( _context.context(), _descriptor._textureOptions._alphaChannelTransparency,

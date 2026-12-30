@@ -25,7 +25,7 @@ namespace Divide
     [[nodiscard]] CloudDrift LoadCloudDrift( const XML::Node& sceneTree );
     void SaveCloudDrift( const XML::Node& sceneTree, const CloudDrift& drift );
 
-    /// Advances the coverage by one step. It turns around once it is past a bound, so coverage that starts outside the
+    /// Advances the coverage by one step. It stops at a bound and turns around there. Coverage that starts outside the
     /// range moves back into it instead of jumping.
     [[nodiscard]] F32 DriftCloudCoverage( F32 coverage, const CloudDrift& drift, bool& increasing, F32 deltaSeconds ) noexcept;
 } // namespace Divide
