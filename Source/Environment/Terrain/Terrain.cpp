@@ -1410,14 +1410,14 @@ bool Terrain::loadResources( PlatformContext& context, TerrainMapImages& maps )
             Attorney::TerrainChunkVegetation::placeGrass( *chunks[i] );
         }
     } );
-    // Nothing reads what the placement rules were measured from once every chunk is placed. The census and the grass
-    // buffers both take what was placed
+    // Nothing reads what the placement rules were measured from once every chunk is placed. The census and the
+    // instance buffers take what was placed
     if ( Vegetation* vegetationPtr = Get( _vegetation ) )
     {
         vegetationPtr->releasePlacementFields();
+        vegetationPtr->allocateInstanceBuffers( context );
         vegetationPtr->takeCensus();
         vegetationPtr->shadeGround();
-        vegetationPtr->allocateGrassBuffers( context );
     }
     layGroundDecals( context, maps );
 

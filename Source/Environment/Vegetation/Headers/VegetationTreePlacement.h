@@ -84,8 +84,8 @@ struct TreeSite
                                                          float2 uv,
                                                          F32 waterDepth = F32_LOWEST ) noexcept;
 
-/// The distance in metres two trees keep: the layout's share of the sum of their crown radii, and never less than
-/// Config::Vegetation::TREE_MIN_TRUNK_SPACING, so meshes without a crown radius do not grow into each other
+/// The distance in metres two trees keep: the layout's share of the sum of their crown radii, and never less than its
+/// least distance, so meshes without a crown radius do not grow into each other
 [[nodiscard]] F32 TreeSpacing( const TreeLayoutSettings& layout, F32 crownRadiusA, F32 crownRadiusB ) noexcept;
 /// Radius in metres of the largest crown, or footprint, a layer's rules allow
 [[nodiscard]] F32 LargestCrownRadius( const TreePlacementRules& rules, TreeLayer layer ) noexcept;
@@ -102,8 +102,11 @@ struct PlacedTree
 /// and densities hold one entry for each mesh, in mesh order.
 [[nodiscard]] std::array<F32, MAX_PLACEMENT_TREE_RULES> LayerDensities( const TreePlacementRules& rules, std::span<const F32> densities, TreeLayer layer ) noexcept;
 
-/// True when undergrowth with a footprint of footprintRadius metres at position would touch one of trees' trunks
-[[nodiscard]] bool UndergrowthMeetsTrunk( std::span<const PlacedTree> trees, float2 position, F32 footprintRadius ) noexcept;
+/// Metres undergrowth keeps from the middle of a trunk: the layout's share of its footprint and the ground a trunk needs
+[[nodiscard]] F32 UndergrowthTrunkDistance( const TreeLayoutSettings& layout, F32 footprintRadius ) noexcept;
+/// True when one of trees' trunks stands closer to position than distance metres. The trees come by row of their
+/// lattice, as PlaceTrees returns them, and cellSize is that lattice's.
+[[nodiscard]] bool UndergrowthMeetsTrunk( std::span<const PlacedTree> trees, F32 cellSize, float2 position, F32 distance ) noexcept;
 
 /// The turn from upright that lays undergrowth against ground of this normal: none of it at an align of zero, all of
 /// it at one
@@ -217,7 +220,7 @@ template<typename GrowTreeAt, typename GrowUndergrowthAt>
     const bool undergrowth = std::ranges::any_of( rules, []( const TreePlacementRule& rule ) { return rule._layer == TreeLayer::UNDERGROWTH; } );
     const F32 undergrowthReach = undergrowth ? TreeSpacingReach( rules, undergrowthLayout, TreeLayer::UNDERGROWTH ) : 0.f;
     // The furthest trunk a candidate of the undergrowth asked about can touch
-    const F32 trunkHalo = undergrowth ? undergrowthReach + LargestCrownRadius( rules, TreeLayer::UNDERGROWTH ) + Config::Vegetation::UNDERGROWTH_TRUNK_CLEARANCE : 0.f;
+    const F32 trunkHalo = undergrowth ? undergrowthReach + UndergrowthTrunkDistance( undergrowthLayout, LargestCrownRadius( rules, TreeLayer::UNDERGROWTH ) ) : 0.f;
     const float2 halo{ trunkHalo, trunkHalo };
 
     vector<PlacedTree> trees = PlaceTrees( treeLayout,                            //layout
@@ -231,10 +234,15 @@ template<typename GrowTreeAt, typename GrowUndergrowthAt>
         return trees;
     }
 
-    const auto growBetween = [&trees, &growUndergrowthAt]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
+    const auto growBetween = [&trees, &treeLayout, &undergrowthLayout, &growUndergrowthAt]( const TreeCandidate& candidate ) -> std::optional<TreeGrowth>
     {
         const std::optional<TreeGrowth> growth = growUndergrowthAt( candidate );
-        return growth && !UndergrowthMeetsTrunk( trees, candidate._position, growth->_crownRadius ) ? growth : std::nullopt;
+        if ( !growth )
+        {
+            return std::nullopt;
+        }
+        const F32 distance = UndergrowthTrunkDistance( undergrowthLayout, growth->_crownRadius );
+        return UndergrowthMeetsTrunk( trees, treeLayout._cellSize, candidate._position, distance ) ? std::nullopt : growth;
     };
     const vector<PlacedTree> between = PlaceTrees( undergrowthLayout,                                          //layout
                                                    terrainSeed ^ Config::Vegetation::UNDERGROWTH_LATTICE_SALT, //terrainSeed

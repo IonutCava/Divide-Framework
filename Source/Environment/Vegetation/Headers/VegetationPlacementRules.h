@@ -214,7 +214,7 @@ struct PlacementRockMap
 using PlacementRockMaps = fixed_vector<PlacementRockMap, MAX_PLACEMENT_ROCK_MAPS, false>;
 
 /// Tree mesh rules one terrain can list
-constexpr U8 MAX_PLACEMENT_TREE_RULES = 24u;
+constexpr U8 MAX_PLACEMENT_TREE_RULES = 32u;
 
 /// What a tree mesh is to its terrain. Each layer stands on a lattice of its own. See Docs/Decisions/0040.
 enum class TreeLayer : U8
@@ -270,16 +270,15 @@ using TreePlacementRules = fixed_vector<TreePlacementRule, MAX_PLACEMENT_TREE_RU
 /// The `<trees>` or `<undergrowth>` of a terrain's `<placement>`: how close that layer can stand
 struct TreeLayoutSettings
 {
-    static constexpr F32 MIN_CELL_SIZE = 3.f;
+    static constexpr F32 MIN_CELL_SIZE = 1.f;
     static constexpr F32 MAX_CELL_SIZE = 64.f;
     static constexpr F32 MAX_SPACING = 2.f;
 
-    /// Metres along each side of a cell of the tree lattice. Each cell offers one tree, and the terrain's tree buffers
-    /// hold a slot for each.
+    /// Metres along each side of a cell of the tree lattice. Each cell offers one tree.
     F32 _cellSize = 6.f;
-    /// The distance two trees keep, as a share of the sum of their crown radii: at one their crowns only touch. Trunks
-    /// keep Config::Vegetation::TREE_MIN_TRUNK_SPACING however small the share or the crowns.
+    /// The distance two trees keep, as a share of the sum of their crown radii: at one their crowns only touch
     F32 _spacing = 0.6f;
+    F32 _leastDistance = Config::Vegetation::TREE_MIN_TRUNK_SPACING; ///< Metres two plants always keep
 
     [[nodiscard]] bool operator==( const TreeLayoutSettings& ) const = default;
 };
@@ -332,7 +331,9 @@ struct VegetationPlacementRules
     TerrainFieldSettings _fields{};
     TreePlacementRules _trees{};
     TreeLayoutSettings _treeLayout{};
-    TreeLayoutSettings _undergrowthLayout{ ._cellSize = 4.f, ._spacing = 1.f };
+    TreeLayoutSettings _undergrowthLayout{ ._cellSize = 4.f,
+                                           ._spacing = 1.f,
+                                           ._leastDistance = Config::Vegetation::UNDERGROWTH_MIN_SPACING };
     bool _enabled = false;
 
     [[nodiscard]] bool operator==( const VegetationPlacementRules& ) const = default;
