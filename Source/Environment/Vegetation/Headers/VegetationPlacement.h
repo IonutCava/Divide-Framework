@@ -166,12 +166,9 @@ inline constexpr std::array<std::array<F32, MAX_GRASS_BILLBOARDS>, 4u> GRASS_BIL
 /// What stands at a placement point
 struct GrassClump
 {
-    /// The clump's size as a multiple of its unit cards, before the terrain's slope thins it
-    F32 _scale = 1.f;
-    /// Share of the placement's lean the clump takes, in [0, 1]
-    F32 _leanShare = 1.f;
-    /// The clump's layer in the billboard texture arrays
-    U8 _layer = 0u;
+    F32 _scale = 1.f; ///< The clump's size as a multiple of its unit cards, before the terrain's slope thins it
+    F32 _leanShare = 1.f; ///< Share of the placement's lean the clump takes, in [0, 1]
+    U8 _layer = 0u; ///< The clump's layer in the billboard texture arrays
 };
 
 /// How much the terrain's rules for single grass billboards and clutter cards make of each at one point, in [0, 1].

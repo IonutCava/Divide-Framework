@@ -46,18 +46,22 @@ namespace Divide
         _parentPool( parentPool ),
         _type( type )
     {
-        _shadowProperties._lightDetails.z = 0.005f;
-        _shadowProperties._lightDetails.w = 1.0f;
+        _shadowDetails.x = to_F32( type );
+        _shadowDetails.z = 0.005f;
+        _shadowDetails.w = 1.0f;
+
+        _shadowViews.resize( type == LightType::DIRECTIONAL ? Config::MAX_LOCAL_PLAYER_COUNT : 1u );
+        for ( ShadowView& view : _shadowViews )
+        {
+            for ( U8 i = 0u; i < 6u; ++i )
+            {
+                view._properties._lightVP[i].identity();
+                view._properties._lightPosition[i].w = F32_MAX;
+            }
+        }
+        shadowView( 0u );
 
         DIVIDE_EXPECTED_CALL( _parentPool.addLight( *this ) );
-
-        for ( U8 i = 0u; i < 6u; ++i )
-        {
-            _shadowProperties._lightVP[i].identity();
-            _shadowProperties._lightPosition[i].w = F32_MAX;
-        }
-
-        _shadowProperties._lightDetails.x = to_F32( type );
         setDiffuseColour( DefaultColours::WHITE.rgb );
 
         const ECS::CustomEvent evt = {
@@ -83,8 +87,7 @@ namespace Divide
         if ( !COMPARE( _range, value ) )
         {
             _range = value;
-            staticShadowsDirty( true );
-            dynamicShadowsDirty( true );
+            invalidateShadows();
         }
     }
 
@@ -172,7 +175,7 @@ namespace Divide
 
         EditorComponentField shadowBiasField = {};
         shadowBiasField._name = "Shadow Bias";
-        shadowBiasField._data = &_shadowProperties._lightDetails.z;
+        shadowBiasField._data = &_shadowDetails.z;
         shadowBiasField._type = EditorComponentFieldType::SLIDER_TYPE;
         shadowBiasField._readOnly = false;
         shadowBiasField._format = "%.5f";
@@ -182,7 +185,7 @@ namespace Divide
 
         EditorComponentField shadowStrengthField = {};
         shadowStrengthField._name = "Shadow Strength";
-        shadowStrengthField._data = &_shadowProperties._lightDetails.w;
+        shadowStrengthField._data = &_shadowDetails.w;
         shadowStrengthField._type = EditorComponentFieldType::SLIDER_TYPE;
         shadowStrengthField._readOnly = false;
         shadowStrengthField._range = { EPSILON_F32, 10.0f };
@@ -224,8 +227,7 @@ namespace Divide
 
         if ( transformChanged )
         {
-            staticShadowsDirty( true );
-            dynamicShadowsDirty( true );
+            invalidateShadows();
         }
     }
 

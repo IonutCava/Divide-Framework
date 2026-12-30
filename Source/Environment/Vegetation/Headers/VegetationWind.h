@@ -18,26 +18,16 @@ struct GrassWindSettings
     static constexpr F32 MAX_FREQUENCY    = 8.f;
     static constexpr F32 MAX_VARIETY      = 0.9f;
 
-    /// How far a blade bows downwind in a full gust
-    F32 _lean = 22.f;
-    /// Share of the lean that remains in a lull, 0 to 1
-    F32 _calm = 0.15f;
-    /// How far a blade swings about its lean in a full gust
-    F32 _sway = 2.f;
-    /// Swings per second of an average blade. Limp blades swing slower and stiff ones faster.
-    F32 _swayFrequency = 0.8f;
-    /// How far the upper blade trembles in a full gust
-    F32 _flutter = 1.2f;
-    /// Trembles per second of an average blade
-    F32 _flutterFrequency = 1.9f;
-    /// Share of the sway that remains in a lull, 0 to 1. The flutter dies away completely.
-    F32 _lullSway = 0.5f;
-    /// How much blades differ in stiffness, rhythm and strength, from 0 (all alike)
-    F32 _variety = 0.3f;
-    /// How much stiffer the stem is than the tip: 0 bends evenly from root to tip, 1 keeps the bend in the upper blade
-    F32 _stiffness = 0.7f;
-    /// How much brighter the upper blades of a bowed clump read in a full gust, as a share of their colour
-    F32 _gustHighlight = 0.35f;
+    F32 _lean = 22.f; ///< How far a blade bows downwind in a full gust
+    F32 _calm = 0.15f; ///< Share of the lean that remains in a lull, 0 to 1
+    F32 _sway = 2.f; ///< How far a blade swings about its lean in a full gust
+    F32 _swayFrequency = 0.8f; ///< Swings per second of an average blade. Limp blades swing slower and stiff ones faster.
+    F32 _flutter = 1.2f; ///< How far the upper blade trembles in a full gust
+    F32 _flutterFrequency = 1.9f; ///< Trembles per second of an average blade
+    F32 _lullSway = 0.5f; ///< Share of the sway that remains in a lull, 0 to 1. The flutter dies away completely.
+    F32 _variety = 0.3f; ///< How much blades differ in stiffness, rhythm and strength, from 0 (all alike)
+    F32 _stiffness = 0.7f; ///< How much stiffer the stem is than the tip: 0 bends evenly from root to tip, 1 keeps the bend in the upper blade
+    F32 _gustHighlight = 0.35f; ///< How much brighter the upper blades of a bowed clump read in a full gust, as a share of their colour
 
     bool operator==( const GrassWindSettings& ) const = default;
 };
@@ -51,24 +41,15 @@ struct TreeWindSettings
     static constexpr F32 MAX_FREQUENCY = 8.f;
     static constexpr F32 MAX_VARIETY   = 0.9f;
 
-    /// How far the top of a tree leans downwind in a full gust
-    F32 _lean = 0.012f;
-    /// Share of the lean that remains in a lull, 0 to 1
-    F32 _calm = 0.25f;
-    /// How far the top swings about its lean in a full gust
-    F32 _sway = 0.006f;
-    /// Swings per second of an average tree
-    F32 _swayFrequency = 0.3f;
-    /// How far the outer branches bob on their own
-    F32 _branch = 0.008f;
-    /// Bobs per second of a branch
-    F32 _branchFrequency = 0.45f;
-    /// How far leaves and twigs tremble in a full gust
-    F32 _flutter = 0.0016f;
-    /// Trembles per second of a leaf
-    F32 _flutterFrequency = 2.6f;
-    /// How much trees differ in stiffness and rhythm, from 0 (all alike)
-    F32 _variety = 0.3f;
+    F32 _lean = 0.012f; ///< How far the top of a tree leans downwind in a full gust
+    F32 _calm = 0.25f; ///< Share of the lean that remains in a lull, 0 to 1
+    F32 _sway = 0.006f; ///< How far the top swings about its lean in a full gust
+    F32 _swayFrequency = 0.3f; ///< Swings per second of an average tree
+    F32 _branch = 0.008f; ///< How far the outer branches bob on their own
+    F32 _branchFrequency = 0.45f; ///< Bobs per second of a branch
+    F32 _flutter = 0.0016f; ///< How far leaves and twigs tremble in a full gust
+    F32 _flutterFrequency = 2.6f; ///< Trembles per second of a leaf
+    F32 _variety = 0.3f; ///< How much trees differ in stiffness and rhythm, from 0 (all alike)
 
     bool operator==( const TreeWindSettings& ) const = default;
 };
