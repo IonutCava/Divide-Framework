@@ -2175,18 +2175,24 @@ namespace Divide
         _grassSuitability.reset();
     }
 
-    vector<U32> PackGrassChunks( const std::span<const U32> placedCounts )
+    vector<U32> PackGrassChunks( const std::span<const U32> placedCounts, const U32 elementAlignment )
     {
         vector<U32> bases( placedCounts.size() + 1u, 0u );
         size_t next = 0u;
         for ( size_t i = 0u; i < placedCounts.size(); ++i )
         {
             bases[i] = to_U32( next );
-            next += placedCounts[i];
+            next = Util::GetAlignmentCorrected( next + placedCounts[i], to_size( elementAlignment ) );
         }
         DIVIDE_ASSERT( next <= U32_MAX, "A terrain's grass outgrew the element indices of its buffers" );
         bases.back() = to_U32( next );
         return bases;
+    }
+
+    U32 VegetationChunkAlignment( const size_t offsetAlignment ) noexcept
+    {
+        const size_t bytes = std::max( offsetAlignment, size_t{ 1u } );
+        return to_U32( bytes / std::gcd( bytes, sizeof( VegetationData ) ) );
     }
 
     U32 Vegetation::grassChunkBase( const U32 chunkID ) const
@@ -2209,17 +2215,17 @@ namespace Divide
                 placedCounts[chunkID] = to_U32( instance->_grassCandidates.size() );
             }
         }
-        _grassChunkBases = PackGrassChunks( placedCounts );
+        _grassChunkBases = PackGrassChunks( placedCounts, VegetationChunkAlignment( GFXDevice::GetDeviceInformation()._offsetAlignmentBytesSSBO ) );
 
-        const U32 placed = _grassChunkBases.back();
-        if ( placed == 0u )
+        const U32 elementCount = _grassChunkBases.back();
+        if ( elementCount == 0u )
         {
             return;
         }
 
         ShaderBufferDescriptor bufferDescriptor = {};
         bufferDescriptor._elementSize = sizeof( VegetationData );
-        bufferDescriptor._elementCount = placed;
+        bufferDescriptor._elementCount = elementCount;
         bufferDescriptor._usageType = BufferUsageType::UNBOUND_BUFFER;
         bufferDescriptor._updateFrequency = BufferUpdateFrequency::OCCASIONAL;
         bufferDescriptor._name = "Grass_data";
@@ -2240,7 +2246,7 @@ namespace Divide
         constexpr D64 MiB = 1024. * 1024.;
         const D64 clumpBytes = 2. * sizeof( VegetationData );
         Console::printfn( "Vegetation [ {} ] holds {} grass clumps of {} chunks in {:.1f} MiB of buffers ({:.1f} MiB if every chunk filled its pattern)",
-                          resourceName().c_str(), placed, chunkCount, placed * clumpBytes / MiB,
+                          resourceName().c_str(), std::accumulate( placedCounts.begin(), placedCounts.end(), 0u ), chunkCount, elementCount * clumpBytes / MiB,
                           to_D64( _maxGrassInstances ) * to_D64( chunkCount ) * clumpBytes / MiB );
     }
 
