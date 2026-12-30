@@ -26,6 +26,7 @@
 
 #define _WIN32_WINNT 0x0550
 #include <windows.h>
+#include <cassert>
 
 #if defined(_MSC_VER)
 #pragma comment(lib, "comctl32.lib")
@@ -46,6 +47,7 @@ namespace FW
 		BYTE mBuffer[32 * 1024];
 		LPARAM lParam;
 		DWORD mNotifyFilter;
+		DWORD mThreadId;
 		bool mStopNow;
 		bool mIsReading;     ///< Windows still has to run WatchCallback for a started read
 		bool mIsDispatching; ///< WatchCallback is passing events to the listener
@@ -72,12 +74,21 @@ namespace FW
 
 		pWatch->mIsReading = false;
 
-		if(dwNumberOfBytesTransfered == 0 || pWatch->mStopNow)
+		if (pWatch->mStopNow)
 			return;
 
-		if (dwErrorCode == ERROR_SUCCESS)
+		// No data means that more changed than fits in the buffer, unless there is an error, such as a deleted directory
+		const bool hasData = dwNumberOfBytesTransfered != 0;
+		if (!hasData && dwErrorCode != ERROR_SUCCESS && dwErrorCode != ERROR_NOTIFY_ENUM_DIR)
+			return;
+
+		pWatch->mIsDispatching = true;
+		if (!hasData)
 		{
-			pWatch->mIsDispatching = true;
+			pWatch->mFileWatchListener->handleMissedChanges(pWatch->mWatchid, pWatch->mDirName);
+		}
+		else if (dwErrorCode == ERROR_SUCCESS)
+		{
 			do
 			{
 				pNotify = (PFILE_NOTIFY_INFORMATION) &pWatch->mBuffer[offset];
@@ -100,8 +111,8 @@ namespace FW
 				pWatch->mFileWatcher->handleAction(pWatch, szFile, pNotify->Action);
 
 			} while (pNotify->NextEntryOffset != 0 && !pWatch->mStopNow);
-			pWatch->mIsDispatching = false;
 		}
+		pWatch->mIsDispatching = false;
 
 		if (pWatch->mStopNow)
 		{
@@ -146,6 +157,7 @@ namespace FW
 
 			if (pWatch->mIsReading)
 			{
+				assert(pWatch->mThreadId == GetCurrentThreadId());
 				CancelIo(pWatch->mDirHandle);
 
 				// The callback also runs for a cancelled read and uses the watch
@@ -174,6 +186,7 @@ namespace FW
 		{
 			pWatch->mOverlapped.hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
 			pWatch->mNotifyFilter = mNotifyFilter;
+			pWatch->mThreadId = GetCurrentThreadId();
 			pWatch->mIsRecursive = recursive;
 
 			if (RefreshWatch(pWatch))
@@ -202,18 +215,20 @@ namespace FW
 	//--------
 	FileWatcherWin32::~FileWatcherWin32()
 	{
-		WatchMap::iterator iter = mWatches.begin();
-		WatchMap::iterator end = mWatches.end();
+		// Waiting for one watch can run the callbacks of the others, and of other watchers, which find nothing to remove here
+		WatchMap watches;
+		watches.swap(mWatches);
+
+		WatchMap::iterator iter = watches.begin();
+		WatchMap::iterator end = watches.end();
 		for(; iter != end; ++iter)
 		{
-			// Waiting for one watch can run the callbacks of the others
 			iter->second->mStopNow = true;
 		}
-		for(iter = mWatches.begin(); iter != end; ++iter)
+		for(iter = watches.begin(); iter != end; ++iter)
 		{
 			DestroyWatch(iter->second);
 		}
-		mWatches.clear();
 	}
 
 	//--------

@@ -14,7 +14,6 @@ namespace Divide
     {
         constexpr U32 MAX_UPDATES = 500u;
 
-        /// Counts the changes of each directory
         struct ChangeCounter
         {
             [[nodiscard]] size_t operator[]( const std::string& directory ) const
@@ -35,6 +34,26 @@ namespace Divide
                 _lastFile = file;
                 ++_changes[std::string{ directory }]; // The name has to outlive a removed watch
             } };
+        };
+
+        struct MissedChangeCounter final : FW::FileWatchListener
+        {
+            void handleFileAction( [[maybe_unused]] const FW::WatchID watchID,
+                                   [[maybe_unused]] const FW::String& directory,
+                                   const FW::String& fileName,
+                                   [[maybe_unused]] const FW::Action action ) override
+            {
+                _lastFile = fileName;
+            }
+
+            void handleMissedChanges( [[maybe_unused]] const FW::WatchID watchID,
+                                      [[maybe_unused]] const FW::String& directory ) override
+            {
+                ++_missed;
+            }
+
+            std::string _lastFile;
+            size_t _missed = 0u;
         };
 
         [[nodiscard]] std::string MakeDirectory( const TemporaryDirectory& root, const std::string_view name )
@@ -119,6 +138,37 @@ namespace Divide
         AddFile( kept, "last" );
     }
 
+    TEST_CASE( "A directory watch goes on after more changes than it can hold", "[file_watcher]" )
+    {
+        const TemporaryDirectory root{ "file-watcher" };
+        const std::string directory = MakeDirectory( root, "a" );
+
+        MissedChangeCounter counter;
+        FW::FileWatcher watcher;
+        watcher.addWatch( directory, &counter );
+
+        // About three times the 32 KB that Windows gets
+        const std::string longName( 100u, 'x' );
+        for ( U32 i = 0u; i < 400u; ++i )
+        {
+            WriteBinary( ResourcePath{ directory }, longName + std::to_string( i ), "x" );
+        }
+
+        U32 lateFiles = 0u;
+        UpdateUntil( watcher, [&]()
+        {
+            if ( counter._lastFile.starts_with( "late" ) )
+            {
+                return true;
+            }
+            AddFile( directory, "late" + std::to_string( lateFiles++ ) );
+            return false;
+        } );
+#if defined(IS_WINDOWS_BUILD)
+        CHECK( counter._missed > 0u );
+#endif //IS_WINDOWS_BUILD
+    }
+
     TEST_CASE( "A file listener can remove its own directory watch", "[file_watcher]" )
     {
         const TemporaryDirectory root{ "file-watcher" };
@@ -159,6 +209,33 @@ namespace Divide
         watcher.update();
         CHECK( ( counter[a] == 0u ) != ( counter[b] == 0u ) );
     }
+
+#if defined(IS_WINDOWS_BUILD)
+    TEST_CASE( "A file listener can use another watcher that is being destroyed", "[file_watcher]" )
+    {
+        const TemporaryDirectory root{ "file-watcher" };
+        const std::string a = MakeDirectory( root, "a" );
+        const std::string b = MakeDirectory( root, "b" );
+
+        ChangeCounter counter;
+        FW::FileWatcher watcher;
+        watcher.addWatch( a, &counter._listener );
+
+        // Only the destructor of the other watcher waits here, so only it can pass the change on
+        for ( U32 i = 0u; i < MAX_UPDATES && counter[a] == 0u; ++i )
+        {
+            auto destroyed = std::make_unique<FW::FileWatcher>();
+            destroyed->addWatch( b, &counter._listener );
+            counter._onChange = [&b, other = destroyed.get()]( [[maybe_unused]] const std::string_view name ) { other->removeWatch( b ); };
+
+            AddFile( a, std::to_string( i ) );
+            destroyed.reset();
+            counter._onChange = {};
+        }
+        CHECK( counter[a] > 0u );
+        CHECK( counter[b] == 0u );
+    }
+#endif //IS_WINDOWS_BUILD
 } // namespace Divide
 
 #endif //!IS_MACOS_BUILD
