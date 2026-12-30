@@ -169,8 +169,7 @@ namespace Divide
         TerrainSettings    current;
         if ( ( job._kind == JobKind::SAVE_AS || job._kind == JobKind::APPLY ) && !( LoadTerrainSettings( source, current ) && current == job._oldSettings ) )
         {
-            job._error    = Util::StringFormat( "The files in [ {} ] changed outside the editor. Check the settings and try again", source.string() );
-            job._settings = MOV( current );
+            job._error = Util::StringFormat( "The files in [ {} ] changed outside the editor. Try again to use your settings, or Revert to see theirs", source.string() );
             return;
         }
         if ( job._kind == JobKind::SAVE_AS )

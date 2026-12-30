@@ -207,7 +207,7 @@ namespace Divide
             return true;
         }
 
-        [[nodiscard]] bool ReadBlendImage( const ResourcePath& file, BlendImage& imageOut, string& errorOut )
+        [[nodiscard]] bool ReadBlendImage( const ResourcePath& file, const bool imported, BlendImage& imageOut, string& errorOut )
         {
             const FileNameAndPath source       = splitPathToNameAndLocation( file );
             U8                    channelCount = 0u;
@@ -220,6 +220,11 @@ namespace Divide
             {
                 errorOut = Util::StringFormat( "Couldn't read the blend map [ {} ]", file.string() );
                 return false;
+            }
+
+            if ( !imported )
+            {
+                return true;
             }
 
             // The decoder repeats grey in every colour and makes images without alpha opaque, which would paint those layers everywhere
@@ -276,7 +281,8 @@ namespace Divide
                 {
                     continue;
                 }
-                if ( !ReadBlendImage( blendMap._source.empty() ? folder / blendMap._file : ResourcePath{ blendMap._source }, image, errorOut ) )
+                const bool imported = !blendMap._source.empty();
+                if ( !ReadBlendImage( imported ? ResourcePath{ blendMap._source } : folder / blendMap._file, imported, image, errorOut ) )
                 {
                     return false;
                 }
@@ -312,7 +318,9 @@ namespace Divide
                 }
 
                 TerrainBlendMap& blendMap = settings._blendMaps[i];
-                if ( !hasExtension( blendMap._file, "png" ) )
+                const auto usesFile = [&blendMap]( const TerrainBlendMap& other ) { return Util::CompareIgnoreCase( other._file, blendMap._file ); };
+                const bool isShared = std::ranges::count_if( settings._blendMaps, usesFile ) > 1;
+                if ( isShared || !hasExtension( blendMap._file, "png" ) )
                 {
                     blendMap._file = NewBlendMapName( settings._blendMaps, folder );
                 }
@@ -356,8 +364,9 @@ namespace Divide
                 current._exists = fileExists( folder / file._name );
                 if ( current._exists )
                 {
-                    string content;
-                    if ( readFile( folder, file._name, FileType::BINARY, content ) != FileError::NONE )
+                    string          content;
+                    const FileError read = readFile( folder, file._name, FileType::BINARY, content );
+                    if ( read != FileError::NONE && read != FileError::FILE_EMPTY )
                     {
                         return false;
                     }
@@ -367,14 +376,43 @@ namespace Divide
             return true;
         }
 
-        [[nodiscard]] bool PutFile( const ResourcePath& folder, const TerrainFile& file )
+        [[nodiscard]] string StagedName( const TerrainFile& file )
+        {
+            return file._name + ".staged";
+        }
+
+        /// Writes the file next to the one it replaces
+        [[nodiscard]] bool StageFile( const ResourcePath& folder, const TerrainFile& file )
+        {
+            if ( !file._exists )
+            {
+                return true;
+            }
+            if ( file._bytes.empty() )
+            {
+                return createFile( folder / StagedName( file ), true );
+            }
+            const std::array<std::span<const Byte>, 1u> parts{ { std::span{ file._bytes.data(), file._bytes.size() } } };
+            return writeFileReplacing( folder, StagedName( file ), parts ) == FileError::NONE;
+        }
+
+        [[nodiscard]] bool PutStagedFile( const ResourcePath& folder, const TerrainFile& file )
         {
             if ( file._exists )
             {
-                const std::array<std::span<const Byte>, 1u> parts{ { std::span{ file._bytes.data(), file._bytes.size() } } };
-                return writeFileReplacing( folder, file._name, parts ) == FileError::NONE;
+                return moveFile( folder, StagedName( file ), folder, file._name ) == FileError::NONE;
             }
             return !fileExists( folder / file._name ) || deleteFile( folder, file._name ) == FileError::NONE;
+        }
+
+        void DeleteStagedFile( const ResourcePath& folder, const TerrainFile& file )
+        {
+            const ResourcePath staged = folder / StagedName( file );
+            if ( fileExists( staged ) )
+            {
+                const FileError deleted = deleteFile( staged );
+                DIVIDE_UNUSED( deleted );
+            }
         }
 
         [[nodiscard]] vector<string> SubfolderNames( const ResourcePath& folder )
@@ -716,8 +754,14 @@ namespace Divide
             return false;
         }
 
+        // A full disk stops the change before anything is replaced
+        size_t staged = 0u;
+        while ( staged < files.size() && StageFile( folder, files[staged] ) )
+        {
+            ++staged;
+        }
         size_t written = 0u;
-        while ( written < files.size() && PutFile( folder, files[written] ) )
+        while ( staged == files.size() && written < files.size() && PutStagedFile( folder, files[written] ) )
         {
             ++written;
         }
@@ -727,16 +771,26 @@ namespace Divide
             return true;
         }
 
-        bool restored = true;
-        for ( size_t i = 0u; i < written; ++i )
-        {
-            restored = PutFile( folder, previous[i] ) && restored;
-        }
+        errorOut = Util::StringFormat( "Couldn't write [ {} ] in [ {} ]", files[staged == files.size() ? written : staged]._name, folder.string() );
         if ( isNew )
         {
-            restored = removeDirectory( folder ) == FileError::NONE;
+            if ( removeDirectory( folder ) != FileError::NONE )
+            {
+                errorOut += " or remove the folder";
+            }
+            return false;
         }
-        errorOut = Util::StringFormat( "Couldn't write [ {} ] in [ {} ]{}", files[written]._name, folder.string(), restored ? "" : " or put back the old files" );
+        for ( size_t i = written; i < files.size(); ++i )
+        {
+            DeleteStagedFile( folder, files[i] );
+        }
+        for ( size_t i = 0u; i < written; ++i )
+        {
+            if ( !StageFile( folder, previous[i] ) || !PutStagedFile( folder, previous[i] ) )
+            {
+                errorOut += Util::StringFormat( ", or put back the old [ {} ]. If there is a [ {} ], it is the old file", previous[i]._name, StagedName( previous[i] ) );
+            }
+        }
         return false;
     }
 

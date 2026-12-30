@@ -74,6 +74,39 @@ std::string TerrainHeightCacheName( const std::string_view descriptorPath,
     return name;
 }
 
+bool SameTerrainHeightSource( std::string_view cacheName, std::string_view otherCacheName ) noexcept
+{
+    const auto sourceHash = []( std::string_view name )
+    {
+        for ( U8 i = 0u; i < 2u; ++i ) // The content and the flip come after it
+        {
+            name = name.substr( 0u, std::min( name.rfind( '_' ), name.size() ) );
+        }
+        return name.substr( name.rfind( '_' ) + 1u );
+    };
+    return sourceHash( cacheName ) == sourceHash( otherCacheName );
+}
+
+namespace
+{
+    /// One takes about 144 MB for 2048 x 2048 samples
+    void DeleteOldHeightCaches( const std::string_view currentName )
+    {
+        FileList   caches;
+        const bool hasFolders = getAllFilesInDirectory( Paths::g_terrainCacheLocation, caches, "cache" );
+        DIVIDE_UNUSED( hasFolders );
+        for ( const FileEntry& cache : caches )
+        {
+            const string name = cache._name.string();
+            if ( name != currentName && SameTerrainHeightSource( name, currentName ) )
+            {
+                const FileError deleted = deleteFile( Paths::g_terrainCacheLocation, name );
+                DIVIDE_UNUSED( deleted );
+            }
+        }
+    }
+}
+
 TerrainHeightSample TerrainHeightSampleAt( const F32 coordinate, const U32 sampleCount ) noexcept
 {
     DIVIDE_ASSERT( sampleCount > 1u );
@@ -978,6 +1011,7 @@ bool Terrain::loadResources( PlatformContext& context )
             {
                 Console::warnfn( "Terrain [ {} ] could not write its height cache", resourceName().c_str() );
             }
+            DeleteOldHeightCaches( heightCacheName );
         }
     }
 

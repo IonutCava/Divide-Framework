@@ -195,8 +195,9 @@ namespace Divide
             TerrainSettings saved;
             _editable = LoadTerrainSettings( Paths::g_heightmapLocation / folder, saved );
 
-            const bool succeeded = std::exchange( _isApplying, false ) && _terrainEditor.failure( folder, _edited._settings ) == nullptr;
-            if ( succeeded || folder != _editedFolder || saved != _saved )
+            const bool wasApplying = std::exchange( _isApplying, false );
+            const bool refused     = _terrainEditor.failure( folder, _edited._settings ) != nullptr;
+            if ( folder != _editedFolder || ( !refused && ( wasApplying || saved != _saved ) ) )
             {
                 _edited.reset( saved );
             }
@@ -245,7 +246,7 @@ namespace Divide
         {
             DrawProblem( reason );
         }
-        ImGui::TextWrapped( "Apply changes the files in Assets/Terrain/%s at once, for every scene that uses them.", folder.c_str() );
+        ImGui::TextWrapped( "Apply changes the files in Assets/Terrain/%s at once, for every scene that uses them. It resets changes made in the Material window.", folder.c_str() );
         ImGui::PopID();
 
         if ( applied )

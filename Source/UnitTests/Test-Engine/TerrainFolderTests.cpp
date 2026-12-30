@@ -167,6 +167,52 @@ namespace Divide
             TerrainSettings kept;
             REQUIRE( LoadTerrainSettings( folder._path, kept ) );
             CHECK( kept._altitudeRange == settings._altitudeRange );
+            FileList   staged;
+            const bool hasFolders = getAllFilesInDirectory( folder._path, staged, "staged" );
+            DIVIDE_UNUSED( hasFolders );
+            CHECK( staged.empty() );
+        }
+
+        SECTION( "An empty file comes back when its change is undone" )
+        {
+            REQUIRE( createFile( folder._path / "heightfield.raw", true ) );
+            loaded._heightSource = TerrainHeightSource::FLAT;
+            REQUIRE( BuildTerrainFiles( folder._path, loaded, files, error ) );
+            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            CHECK_FALSE( fileIsEmpty( folder._path / "heightfield.raw" ) );
+            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            CHECK( fileExists( folder._path / "heightfield.raw" ) );
+            CHECK( fileIsEmpty( folder._path / "heightfield.raw" ) );
+        }
+
+        SECTION( "Blend maps that share an image get their own when one changes" )
+        {
+            loaded._blendMaps.push_back( loaded._blendMaps[0] );
+            loaded._blendMaps[1]._index = U32_MAX;
+            REQUIRE( BuildTerrainFiles( folder._path, loaded, files, error ) );
+            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            REQUIRE( LoadTerrainSettings( folder._path, loaded ) );
+            REQUIRE( loaded._blendMaps.size() == 2u );
+            REQUIRE( loaded._blendMaps[0]._file == loaded._blendMaps[1]._file );
+
+            const TemporaryFolder images;
+            for ( const U8 value : { to_U8( 50u ), to_U8( 100u ) } )
+            {
+                const string name = Util::StringFormat( "{}.png", value );
+                Write( images._path, name, ImageTools::EncodeRGBA8PNG( vector<U8>( 8u * 8u * 4u, value ), 8u, 8u ) );
+                loaded._blendMaps[value == 50u ? 0u : 1u]._source = ( images._path / name ).string();
+            }
+            REQUIRE( BuildTerrainFiles( folder._path, loaded, files, error ) );
+            REQUIRE( SwapTerrainFiles( folder._path, files, error ) );
+            REQUIRE( LoadTerrainSettings( folder._path, loaded ) );
+            for ( const U8 value : { to_U8( 50u ), to_U8( 100u ) } )
+            {
+                vector<U8> pixels;
+                U16        width  = 0u;
+                U16        height = 0u;
+                REQUIRE( ImageTools::LoadRGBA8( folder._path, loaded._blendMaps[value == 50u ? 0u : 1u]._file, pixels, width, height ) );
+                CHECK( std::ranges::all_of( pixels, [value]( const U8 pixel ) { return pixel == value; } ) );
+            }
         }
 
         SECTION( "A terrain that isn't square is refused" )
@@ -334,6 +380,16 @@ namespace Divide
             wrong += pixels[i] != U8_MAX || ( pixels[i + 1u] | pixels[i + 2u] | pixels[i + 3u] ) != 0u ? 1u : 0u;
         }
         CHECK( wrong == 0u );
+
+        // The engine shows an image without alpha as opaque, so resizing it for a larger one keeps it opaque
+        Write( terrain, loaded._blendMaps[1]._file, ImageTools::EncodeGrey16PNG( vector<U16>( 16u * 16u, U16_MAX ), 16u, 16u ) );
+        Write( folder._path, "large.png", ImageTools::EncodeRGBA8PNG( vector<U8>( 32u * 32u * 4u, 100u ), 32u, 32u ) );
+        loaded._blendMaps[0]._source = ( folder._path / "large.png" ).string();
+        REQUIRE( BuildTerrainFiles( terrain, loaded, files, error ) );
+        REQUIRE( SwapTerrainFiles( terrain, files, error ) );
+        REQUIRE( ImageTools::LoadRGBA8( terrain, loaded._blendMaps[1]._file, pixels, width, height ) );
+        CHECK( width == 32u );
+        CHECK( std::ranges::all_of( pixels, []( const U8 value ) { return value == U8_MAX; } ) );
     }
 
     TEST_CASE( "The engine loads a terrain folder the editor wrote", "[terrain][serialization]" )

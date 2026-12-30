@@ -1048,7 +1048,7 @@ namespace Divide
                     sceneChanged = drawStaticToggle( *sgnNode ) || sceneChanged;
                     sceneChanged = drawSunToggle( *sgnNode ) || sceneChanged;
                     ImGui::Separator();
-                    if ( sgnNode->getNode().type() == SceneNodeType::TYPE_TERRAIN )
+                    if ( crtSelections._selectionCount == 1u && sgnNode->getNode().type() == SceneNodeType::TYPE_TERRAIN )
                     {
                         Attorney::EditorGeneralWidget::terrainWidget( _parent ).drawProperties( GetVariable( sgnNode->getNode<Terrain>().descriptor(), "descriptor" ), sgnNode->getGUID() );
                     }

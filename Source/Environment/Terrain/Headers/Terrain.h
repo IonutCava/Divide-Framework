@@ -92,6 +92,8 @@ struct TessellationParams
                                                   std::string_view heightfieldFile,
                                                   vec2<U16> dimensions,
                                                   float2 altitudeRange, U64 rawHash, bool flipHeight );
+/// True for the cache names of one terrain folder, whatever its heights and altitude range
+[[nodiscard]] bool SameTerrainHeightSource( std::string_view cacheName, std::string_view otherCacheName ) noexcept;
 
 /// Where a coordinate in [0, 1] across the terrain falls between two neighbouring height samples of one axis
 struct TerrainHeightSample

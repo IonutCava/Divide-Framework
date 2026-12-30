@@ -67,7 +67,7 @@ namespace Divide
     [[nodiscard]] bool LoadTerrainSettings( const ResourcePath& folder, TerrainSettings& settingsOut );
     /// Lists every file of the folder that the settings change, with its new content. Writes nothing. Slow: call it from a task
     [[nodiscard]] bool BuildTerrainFiles( const ResourcePath& folder, const TerrainSettings& settings, vector<TerrainFile>& filesOut, string& errorOut );
-    /// Puts the files in the folder and leaves what they replaced in files. Puts the old files back if it fails
+    /// Puts the files in the folder and leaves what they replaced in files. Puts the old files back if it fails, or names the ones it can't
     [[nodiscard]] bool SwapTerrainFiles( const ResourcePath& folder, vector<TerrainFile>& files, string& errorOut );
     /// Makes a new folder from the source folder and the settings. Leaves nothing behind if it fails. Slow: call it from a task
     [[nodiscard]] bool CopyTerrainFolder( const ResourcePath& source, const ResourcePath& target, const TerrainSettings& settings, string& errorOut );
