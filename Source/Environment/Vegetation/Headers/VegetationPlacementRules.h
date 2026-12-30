@@ -275,24 +275,8 @@ struct VegetationPlacementRules
     [[nodiscard]] bool operator==( const VegetationPlacementRules& ) const = default;
 };
 
-/// Reads the `<placement>` child of a terrain descriptor's `<vegetation>` node:
-///
-///     <placement smoothing="12">
-///         <water level="0" reach="40" rise="6"/>
-///         <exclusion channelMask="7" threshold="0.5" trunkClearance="1.5" trees="true" grass="true">roads.png</exclusion>
-///         <forest channelMask="7" blur="12" wobble="8" wobbleSize="60" clearings="0.3" clearingSize="140" habitatPush="6">forest.png</forest>
-///         <trees cellSize="6" spacing="0.6"/>
-///         <treeRule mesh="1" crownRadius="6" clump="0.8" clumpSize="60" sizeMin="0.6" sizeMax="1.1">
-///             <habitat field="slope" fullTo="14" zeroAbove="30"/>
-///             <size field="edge" zeroBelow="-4" fullFrom="14"/>
-///         </treeRule>
-///         <grass sizeMin="0.5">
-///             <density field="slope" fullTo="24" zeroAbove="38"/>
-///             <size field="slope" zeroBelow=".." fullFrom=".." fullTo="14" zeroAbove="38" weight="0.6"/>
-///         </grass>
-///         <grassRule billboard="2"><habitat field="canopy" fullTo="0.2" zeroAbove="0.6"/></grassRule>
-///         <grassRule clutter="5"><habitat field="canopy" zeroBelow="0.2" fullFrom="0.6"/></grassRule>
-///     </placement>
+/// Reads the `<placement>` child of a terrain descriptor's `<vegetation>` node. Assets/Terrain/placementfixture and
+/// Assets/Terrain/main show its elements in use.
 ///
 /// smoothing, reach and rise are metres and level is a terrain height. Without `<water>` the terrain has no water.
 /// Each `<exclusion>` names an image beside the descriptor, up to MAX_PLACEMENT_EXCLUSIONS of them. One without a
