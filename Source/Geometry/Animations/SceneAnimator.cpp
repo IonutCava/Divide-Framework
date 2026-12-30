@@ -244,13 +244,13 @@ void SceneAnimator::buildFlatAnimationData()
 
     if (!Animation::BuildSkeleton(*_skeleton, animatedNameHashes, _flatSkeleton, _skeletonBuildStats))
     {
-        Console::errorfn("SceneAnimator: could not build a flat skeleton from '{}' ({} nodes)", _skeleton->name(), _skeleton->hierarchyDepth() + 1u);
+        Console::errorfn(LOCALE_STR( "ERROR_ANIM_SCENEANIMATOR_COULD_NOT_BUILD_FLAT_SKELETON" ), _skeleton->name(), _skeleton->hierarchyDepth() + 1u);
         return;
     }
 
     if (_skeletonBuildStats._shearedJointCount > 0u)
     {
-        Console::warnfn("SceneAnimator: {} joints under '{}' have shear or a zero scale in their bind pose, which joint transforms cannot hold",
+        Console::warnfn(LOCALE_STR( "WARN_ANIM_SCENEANIMATOR_JOINTS_UNDER_HAVE_SHEAR_OR" ),
                         _skeletonBuildStats._shearedJointCount, _skeleton->name());
     }
 
