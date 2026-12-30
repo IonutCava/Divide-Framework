@@ -39,12 +39,17 @@ layout(location = 0) out float _sunVisibility;
 
 float sceneDepth(in vec2 uv, in vec2 resolution)
 {
-    return texelFetch(texDepth, ivec2(uv * resolution), 0).r;
+    return texelFetch(texDepth, clamp(ivec2(uv * resolution), ivec2(0), ivec2(resolution) - 1), 0).r;
 }
 
-float sceneDistance(in vec2 uv, in vec2 resolution)
+// How far a ray has passed behind the scene. Nothing lies behind the sky, and nothing is known of the scene behind a held item.
+float distanceBehind(in float depth, in float rayDistance)
 {
-    return ViewDistanceFromDepth(sceneDepth(uv, resolution), projectionMatrix);
+    if (IS_SKY_DEPTH(depth))
+    {
+        return -rayDistance;
+    }
+    return IsViewAttached(depth, projectionMatrix) ? 0.f : rayDistance - ViewDistanceFromDepth(depth, projectionMatrix);
 }
 
 float interleavedGradientNoise(in vec2 pixel)
@@ -56,6 +61,24 @@ vec3 viewPosition(in vec2 uv, in float viewDistance)
 {
     const vec2 focal = vec2(projectionMatrix[0][0], projectionMatrix[1][1]);
     return vec3((2.f * uv - 1.f + projectionMatrix[2].xy) * viewDistance / focal, -viewDistance);
+}
+
+// The step along one axis to the neighbour that more likely belongs to the same surface: the one closer in depth. A texel in
+// the outermost row or column is its own neighbour on one side. It wins that test unless the other side is exactly level, so
+// it gets no normal. Neither does a texel between two held items.
+vec3 surfaceStep(in vec3 position, in vec2 lower, in vec2 upper, in vec2 resolution)
+{
+    const float lowerDepth = sceneDepth(lower, resolution);
+    const float upperDepth = sceneDepth(upper, resolution);
+    const bool lowerHeld = IsViewAttached(lowerDepth, projectionMatrix);
+    const bool upperHeld = IsViewAttached(upperDepth, projectionMatrix);
+    if (lowerHeld && upperHeld)
+    {
+        return vec3(0.f);
+    }
+    const vec3 toLower = position - viewPosition(lower, ViewDistanceFromDepth(lowerDepth, projectionMatrix));
+    const vec3 toUpper = viewPosition(upper, ViewDistanceFromDepth(upperDepth, projectionMatrix)) - position;
+    return upperHeld || (!lowerHeld && abs(toLower.z) < abs(toUpper.z)) ? toLower : toUpper;
 }
 
 // The visible surface under one texel, rebuilt from the depth of the texels around it
@@ -74,15 +97,8 @@ Surface rebuildSurface(in vec2 uv, in float viewDistance, in vec2 resolution)
     const vec2 upper = min(uv + texel, 1.f - 0.5f * texel);
 
     const vec3 position = viewPosition(uv, viewDistance);
-    const vec3 toLeft   = position - viewPosition(vec2(lower.x, uv.y), sceneDistance(vec2(lower.x, uv.y), resolution));
-    const vec3 toRight  = viewPosition(vec2(upper.x, uv.y), sceneDistance(vec2(upper.x, uv.y), resolution)) - position;
-    const vec3 toLower  = position - viewPosition(vec2(uv.x, lower.y), sceneDistance(vec2(uv.x, lower.y), resolution));
-    const vec3 toUpper  = viewPosition(vec2(uv.x, upper.y), sceneDistance(vec2(uv.x, upper.y), resolution)) - position;
-
-    // On each axis the neighbour closer in depth more likely belongs to the same surface. A texel in the outermost row or
-    // column is its own neighbour on one side. It wins that test unless the other side is exactly level, so it gets no normal.
-    const vec3 horizontal = abs(toLeft.z) < abs(toRight.z) ? toLeft : toRight;
-    const vec3 vertical = abs(toLower.z) < abs(toUpper.z) ? toLower : toUpper;
+    const vec3 horizontal = surfaceStep(position, vec2(lower.x, uv.y), vec2(upper.x, uv.y), resolution);
+    const vec3 vertical = surfaceStep(position, vec2(uv.x, lower.y), vec2(uv.x, upper.y), resolution);
     const vec3 normal = cross(horizontal, vertical);
     const float towardsCamera = dot(normal, position) > 0.f ? -1.f : 1.f;
 
@@ -138,9 +154,7 @@ float marchRay(in Surface surface, in vec3 direction, in float jitter, in vec2 r
         const float s = limit * (i + jitter) / samples;
         const vec2 sampleUV = uv + uvStep * s;
         const float rayDistance = 1.f / mix(invStart, invEnd, s);
-        const float depth = sceneDepth(sampleUV, resolution);
-        // Nothing is known of the scene behind a held item
-        const float behind = IsViewAttached(depth, projectionMatrix) ? 0.f : rayDistance - ViewDistanceFromDepth(depth, projectionMatrix);
+        const float behind = distanceBehind(sceneDepth(sampleUV, resolution), rayDistance);
         if (behind <= bias)
         {
             wasInFront = wasInFront || behind < -bias;
