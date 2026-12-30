@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<static>true</static>
+<TRANSFORM>
+    <Transform>
+        <position x="3" y="0.0100007057" z="5" />
+        <orientation x="-90" y="0" z="0" />
+        <scale x="3" y="3" z="3" />
+    </Transform>
+</TRANSFORM>
+<NETWORKING />
+<DECAL>
+    <Definition>greybox_checker</Definition>
+    <Size x="1" y="1" z="0.5" />
+    <Tint r="1" g="1" b="1" />
+    <Opacity>1</Opacity>
+    <Variant>0</Variant>
+</DECAL>
+<BOUNDS />

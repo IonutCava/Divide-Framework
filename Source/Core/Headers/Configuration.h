@@ -175,8 +175,8 @@ struct Configuration final : XML::IXMLSerializable {
     {
         U8 MSAASamples = 0u;
         U8 maxAnisotropicFilteringLevel = 16;
-        U16 reflectionProbeResolution = 256;
-        U16 reflectionPlaneResolution = 512;
+        U16 reflectionProbeResolution = 256; ///< Face size of probe and cube reflector captures, rounded up to a power of two
+        U16 reflectionPlaneResolution = 1024; ///< Short side of planar targets. See GFXDevice::PlanarTargetResolution
         struct Reflection
         {
             // Viewer-relative distance caps (world units) for vegetation in planar reflection/refraction passes. 0 = use scene distance.
@@ -257,14 +257,14 @@ struct Configuration final : XML::IXMLSerializable {
                 bool enabled = true;
                 F32 maxDistance = 200.f;
                 F32 jitterAmount = 1.f;
-                F32 stride = 8.f;
-                F32 zThickness = 1.5f;
+                F32 stride = 8.f; ///< Extra pixels per step at the camera, none at strideZCutoff
+                F32 zThickness = 1.5f; ///< Half of it must cover a grazing floor's depth step per texel
                 F32 strideZCutoff = 100.f;
                 F32 screenEdgeFadeStart = 0.75f;
                 F32 eyeFadeStart = 0.5f;
                 F32 eyeFadeEnd = 1.f;
                 U16 maxSteps = 256u;
-                U8 binarySearchIterations = 4u;
+                U8 binarySearchIterations = 4u; ///< Enough halvings to narrow 1 + stride pixels below one
             } ssr;
             struct MotionBlur
             {
@@ -289,6 +289,10 @@ struct Configuration final : XML::IXMLSerializable {
                 F32 exposure = 0.2f;
                 U8 sampleCount = 64u;
             } godRays;
+            struct HeatHaze
+            {
+                bool enabled = true;
+            } heatHaze;
             struct VolumetricScattering
             {
                 // Long enough for scene depth, short enough that distant lit haze does not wash out nearby shafts.
@@ -309,6 +313,17 @@ struct Configuration final : XML::IXMLSerializable {
                 SSAOSettings FullRes;
                 SSAOSettings HalfRes;
             } ssao;
+            /// Contact shadows from the sun, traced through the depth buffer. Scenes can override strength and reach.
+            struct ScreenSpaceShadows
+            {
+                F32 strength = 0.6f; ///< Share of the sun's light a full shadow removes. Below 1, as leaves let light through
+                F32 reach = 0.5f; ///< Longest shadow ray, in metres
+                F32 thickness = 0.1f; ///< Assumed depth of an occluder, in metres. Thicker adds halos behind thin geometry
+                F32 fadeDistance = 40.f; ///< View distance at which the effect has faded out, in metres
+                U8 sampleCount = 8u; ///< Most depth samples per ray. More rays need fewer samples each
+                U8 rayCount = 4u; ///< Rays per pixel. The main quality and cost control
+                bool enabled = true;
+            } screenSpaceShadows;
         } postFX = {};
         struct ShadowMapping
         {
