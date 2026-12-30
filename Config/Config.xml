@@ -152,7 +152,7 @@
 			<toneMap>
 				<adaptive>true</adaptive>
 				<manualExposureFactor>3.273</manualExposureFactor>
-				<minLogLuminance>-4</minLogLuminance>
+				<minLogLuminance>-5</minLogLuminance>
 				<maxLogLuminance>3</maxLogLuminance>
 				<tau>1.10000002</tau>
 				<!-- REINHARD, REINHARD_MODIFIED, GT, ACES, UNREAL_ACES, AMD_ACES, GT_DIFF_PARAMETERS, UNCHARTED_2, ACES_PER_CHANNEL, NONE -->
@@ -202,6 +202,16 @@
 				<debugFocus>false</debugFocus>
 				<!-- Manual dof calculation -->
 				<manualDoF>false</manualDoF>
+				<!-- STANDARD: an even blur. BOKEH: bright points open into discs in the shape of the lens -->
+				<blurType>STANDARD</blurType>
+				<!-- BOKEH: how much bright points win over darker surroundings, 0 to 1 -->
+				<highlights>0.5</highlights>
+				<!-- BOKEH: how much brighter discs are at their edge, 0 to 1 -->
+				<discRim>0</discRim>
+				<!-- BOKEH: how much discs narrow towards the corners of the view, 0 to 1 -->
+				<catEye>0</catEye>
+				<!-- BOKEH: aperture blades, 5 to 8, or 0 for round discs -->
+				<blades>0</blades>
 			</dof>
 			<ssr>
 				<enabled>true</enabled>

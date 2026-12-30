@@ -22,16 +22,11 @@ namespace Divide
 
     struct ScreenSpaceShadowParams
     {
-        /// Share of the sun's direct light a full shadow removes
-        F32 _strength = 0.f;
-        /// How far from a surface an occluder can shadow it, in metres
-        F32 _reach = 0.f;
-        /// Assumed depth of whatever the depth buffer shows, in metres
-        F32 _thickness = 0.f;
-        /// View distance at which the effect has faded out, in metres
-        F32 _fadeDistance = 0.f;
-        /// Most depth samples per ray
-        U8 _sampleCount = 0u;
+        F32 _strength = 0.f; ///< Share of the sun's direct light a full shadow removes
+        F32 _reach = 0.f; ///< How far from a surface an occluder can shadow it, in metres
+        F32 _thickness = 0.f; ///< Assumed depth of whatever the depth buffer shows, in metres
+        F32 _fadeDistance = 0.f; ///< View distance at which the effect has faded out, in metres
+        U8 _sampleCount = 0u; ///< Most depth samples per ray
         U8 _rayCount = 0u;
 
         bool operator==( const ScreenSpaceShadowParams& ) const = default;

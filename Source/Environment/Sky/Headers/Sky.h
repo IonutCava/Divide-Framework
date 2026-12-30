@@ -106,12 +106,10 @@ DEFINE_NODE_TYPE( Sky, SceneNodeType::TYPE_SKY )
     PROPERTY_R(bool, useNightSkybox, true);
     PROPERTY_R(F32,  moonScale, 0.5f);
     PROPERTY_R(F32,  exposure, 0.11f);
-    /// Share of the sun light's intensity that the full moon gives the scene
-    PROPERTY_R(F32,  moonlightIntensity, Config::DayNight::DEFAULT_MOONLIGHT_INTENSITY);
+    PROPERTY_R(F32,  moonlightIntensity, Config::DayNight::DEFAULT_MOONLIGHT_INTENSITY); ///< Share of the sun light's intensity that the full moon gives
     PROPERTY_R(U16,  rayCount, 128u);
     PROPERTY_R(FColour4, moonColour, DefaultColours::WHITE);
-    /// Multiplied by the moon's own colour, so a scene with a black moon has no moonlight
-    PROPERTY_R(FColour4, moonlightColour, (FColour4{ 0.55f, 0.75f, 1.f, 1.f }));
+    PROPERTY_R(FColour4, moonlightColour, (FColour4{ 0.55f, 0.75f, 1.f, 1.f })); ///< Multiplied by the moon's own colour, so a black moon gives no light
     PROPERTY_R(FColour4, nightSkyColour, DefaultColours::BLACK);
     /// Tints the visible sky below the horizon
     PROPERTY_R(FColour4, groundColour, DefaultColours::WHITE);
