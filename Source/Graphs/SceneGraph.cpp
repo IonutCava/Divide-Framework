@@ -186,12 +186,16 @@ namespace Divide
         _staticGeometryRevision.fetch_add( 1u, std::memory_order_relaxed );
     }
 
-    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node ) noexcept
+    void SceneGraph::invalidateWorldAO( const SceneGraphNode& node, const bool previouslyStatic ) noexcept
     {
         const RenderingComponent* rendering = node.get<RenderingComponent>();
-        if (rendering != nullptr && rendering->worldAOContributor())
+        if (rendering != nullptr && rendering->affectsWorldAO())
         {
             invalidateWorldAO();
+        }
+        if ( (previouslyStatic || node.usageContext() == NodeUsageContext::NODE_STATIC) && IsShadowCaster( node ) )
+        {
+            invalidateStaticShadows();
         }
     }
 
@@ -218,7 +222,7 @@ namespace Divide
         {
             return;
         }
-        invalidateWorldAO(node);
+        invalidateWorldAO( node, previousStatic );
         const BoundsComponent* bounds = node.get<BoundsComponent>();
         if ( bounds != nullptr && IsShadowCaster(node, previouslyCastShadows) )
         {
@@ -652,7 +656,7 @@ namespace Divide
         updateCollisionRegistration( *newNode );
         if ( reparented )
         {
-            invalidateWorldAO();
+            newNode->invalidateWorldAO();
             invalidateStaticGeometryBounds();
         }
         else
@@ -894,7 +898,7 @@ namespace Divide
             Attorney::SceneGraph::onNodeAdd( &parentScene(), &node, false );
         }
         invalidateStructure();
-        invalidateWorldAO();
+        node.invalidateWorldAO();
         invalidateStaticGeometryBounds();
         _nodeListChanged = true;
 

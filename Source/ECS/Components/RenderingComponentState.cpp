@@ -118,6 +118,12 @@ bool RenderingComponent::worldAOContributor() const
     {
         return false;
     }
+    const BoundsComponent* bounds = _parentSGN->get<BoundsComponent>();
+    if (bounds != nullptr && !_parentSGN->hasFlag(SceneGraphNode::Flags::VISIBILITY_LOCKED) &&
+        bounds->getBoundingBox().getExtent().maxComponent() < Config::Lighting::WORLD_AO_MIN_CASTER_EXTENT)
+    {
+        return false;
+    }
     bool defaultState = DrawsInWorldAO(type) &&
                         !_parentSGN->hasFlag(SceneGraphNode::Flags::IS_CONTAINER) &&
                         !RenderPassCuller::CullGeometryCategory(ShadowMap::WorldAOCullFlags(),

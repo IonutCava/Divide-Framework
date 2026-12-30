@@ -164,6 +164,13 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
 
 void SceneGraphNode::RemoveComponents(const U32 componentMask)
 {
+    constexpr U32 DRAWN_COMPONENTS = to_base(ComponentType::RENDERING) | to_base(ComponentType::ANIMATION);
+    const BoundsComponent* bounds = get<BoundsComponent>();
+    if (_sceneGraph != nullptr && bounds != nullptr && (componentMask & DRAWN_COMPONENTS) != 0u)
+    {
+        _sceneGraph->invalidateShadowBounds(*this, bounds->getBoundingSphere(), usageContext() == NodeUsageContext::NODE_STATIC);
+    }
+
     for (auto i = 1u; i < to_base(ComponentType::COUNT) + 1; ++i)
     {
         const U32 componentBit = 1 << i;
@@ -267,6 +274,10 @@ void SceneGraphNode::invalidateWorldAO() const noexcept
     if (_sceneGraph != nullptr && !isDetached())
     {
         _sceneGraph->invalidateWorldAO();
+        if (usageContext() == NodeUsageContext::NODE_STATIC)
+        {
+            _sceneGraph->invalidateStaticShadows();
+        }
     }
 }
 

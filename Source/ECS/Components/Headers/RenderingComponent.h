@@ -281,6 +281,8 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void setDrawStateOverride(RenderStagePass stagePass, bool state);
     void clearDrawStateOverride(RenderStagePass stagePass);
     [[nodiscard]] bool worldAOContributor() const;
+    /// Also true while world AO can still hold the node from before it stopped contributing
+    [[nodiscard]] bool affectsWorldAO() const { return _worldAOParticipant || worldAOContributor(); }
     [[nodiscard]] bool hasTransparency() const;
 
     /// Applies to this node and, with recursive, to every renderable node that is below it now. Call it again once a model has
