@@ -37,10 +37,9 @@ namespace Divide
 
         refreshComponentCache();
 
-        bool slotReleased = false;
         if ( _reconciledGeneration != _componentsGeneration )
         {
-            slotReleased = releaseOrphanedSlots( store );
+            releaseOrphanedSlots( store );
             _reconciledGeneration = _componentsGeneration;
         }
 
@@ -53,7 +52,6 @@ namespace Divide
                 DIVIDE_UNUSED( ret );
                 _ownedSlots.reset( slot );
                 slot = Decals::INVALID_SLOT;
-                slotReleased = true;
             }
         };
 
@@ -127,7 +125,7 @@ namespace Divide
             }
         }
 
-        if ( _awaitingSlots && slotReleased )
+        if ( _awaitingSlots && store.freeAuthoredCount() > 0u )
         {
             // Components that found the slots full wait for a free one: queue every unregistered component again,
             // including this sync's new ones, so they keep their path order
@@ -209,7 +207,7 @@ namespace Divide
         namesOut.erase( eastl::unique( namesOut.begin(), namesOut.end(), nameEqual ), namesOut.end() );
     }
 
-    bool DecalSystem::releaseOrphanedSlots( Decals::DecalStore& store )
+    void DecalSystem::releaseOrphanedSlots( Decals::DecalStore& store )
     {
         std::bitset<Decals::DecalStore::AUTHORED_SLOT_COUNT> referenced{};
         for ( DecalComponent* comp : _componentCache )
@@ -224,7 +222,7 @@ namespace Divide
         const std::bitset<Decals::DecalStore::AUTHORED_SLOT_COUNT> orphaned = _ownedSlots & ~referenced;
         if ( orphaned.none() )
         {
-            return false;
+            return;
         }
 
         for ( size_t slot = 0u; slot < orphaned.size(); ++slot )
@@ -236,7 +234,6 @@ namespace Divide
             }
         }
         _ownedSlots &= referenced;
-        return true;
     }
 
 } // namespace Divide

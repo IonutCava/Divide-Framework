@@ -2,39 +2,12 @@
 
 #include "UnitTests/unitTestCommon.h"
 #include "Core/Headers/Application.h"
+#include "Utility/Headers/XMLNode.h"
 #include "Core/Headers/PlatformContext.h"
-#include "ECS/Systems/Headers/AnimationSystem.h"
-#include "Geometry/Animations/Headers/SceneAnimator.h"
+#include "UnitTests/Test-Engine/AnimationTestAccess.h"
 
 namespace Divide
 {
-    namespace Attorney
-    {
-        class AnimationSystemTestAccess
-        {
-        public:
-            static void SetComponents(AnimationSystem& system, const vector<AnimationComponent*>& components)
-            {
-                system._componentCache = components;
-            }
-
-            [[nodiscard]] static D64 CurrentTimeStamp(const AnimationComponent& component) noexcept
-            {
-                return component._currentTimeStamp;
-            }
-
-            static void SetCurrentTimeStamp(AnimationComponent& component, const D64 value) noexcept
-            {
-                component._currentTimeStamp = value;
-            }
-
-            static void SetFrame(AnimationComponent& component, const AnimEvaluator::FrameIndex frame) noexcept
-            {
-                component._frameIndex = frame;
-            }
-        };
-    }
-
     TEST_CASE("An inactive animation does not prevent later components from updating", "[animation][render_smoke]")
     {
         platformInitRunListener::PlatformInit();
@@ -71,6 +44,25 @@ namespace Divide
             system.Update(0.f);
             CHECK(Attorney::AnimationSystemTestAccess::CurrentTimeStamp(second) == 200.0);
         }
+    }
+
+    TEST_CASE("Paused and reversed animations stay that way after a save and load", "[animation][serialization]")
+    {
+        platformInitRunListener::PlatformInit();
+
+        Application app;
+        PlatformContext context{ app };
+        AnimationComponent animation{ nullptr, context };
+
+        XML::Document file;
+        animation.playAnimations(false);
+        animation.playInReverse(true);
+        animation.saveToXML(file.root());
+        animation.playAnimations(true);
+        animation.playInReverse(false);
+        animation.loadFromXML(file.root());
+        CHECK_FALSE(animation.playAnimations());
+        CHECK(animation.playInReverse());
     }
 
     TEST_CASE("A playing component whose animator has no clips updates without a clip", "[animation]")

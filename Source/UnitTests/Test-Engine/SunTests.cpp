@@ -168,6 +168,24 @@ namespace Divide
         CHECK( declination( SimpleDate{ 20u, 3u }, noon ) == Catch::Approx( 0.f ).margin( 0.5f ) );
     }
 
+    TEST_CASE( "The haze turns dark before the sun sets", "[sun][sky]" )
+    {
+        const auto darkness = []( const F32 degrees )
+        {
+            return Sun::HazeDarkness( Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) );
+        };
+        CHECK( darkness( 90.f ) == 0.f );
+        CHECK( darkness( 9.f ) == 0.f );
+        CHECK( darkness( 5.f ) > 0.8f );
+        CHECK( darkness( 5.f ) < 1.f );
+        CHECK( darkness( 2.f ) == 1.f );
+        CHECK( darkness( -90.f ) == 1.f );
+        for ( I32 degrees = 90; degrees > -90; --degrees )
+        {
+            CHECK( darkness( to_F32( degrees - 1 ) ) >= darkness( to_F32( degrees ) ) );
+        }
+    }
+
     TEST_CASE( "The glow in the haze is warmest for a low sun and neutral for the moon", "[sun][sky][fog]" )
     {
         const auto redOverBlue = []( const F32 degrees )
@@ -275,24 +293,6 @@ namespace Divide
         }
     }
 
-    TEST_CASE( "The haze turns dark before the sun sets", "[sun][sky]" )
-    {
-        const auto darkness = []( const F32 degrees )
-        {
-            return Sun::HazeDarkness( Angle::to_RADIANS( Angle::DEGREES_F{ degrees } ) );
-        };
-        CHECK( darkness( 90.f ) == 0.f );
-        CHECK( darkness( 9.f ) == 0.f );
-        CHECK( darkness( 5.f ) > 0.8f );
-        CHECK( darkness( 5.f ) < 1.f );
-        CHECK( darkness( 2.f ) == 1.f );
-        CHECK( darkness( -90.f ) == 1.f );
-        for ( I32 degrees = 90; degrees > -90; --degrees )
-        {
-            CHECK( darkness( to_F32( degrees - 1 ) ) >= darkness( to_F32( degrees ) ) );
-        }
-    }
-
     TEST_CASE( "Sunrise, noon and sunset are clock times at every longitude and latitude", "[sun][determinism]" )
     {
         const SimpleTime noon{ 12u, 0u };
@@ -392,6 +392,38 @@ namespace Divide
         const D64 behind = std::abs( std::remainder( SecondsOfDay( clock ) - 18.0 * 3600.0, 86400.0 ) );
         CHECK( behind <= Config::DayNight::SUN_STEP_DEGREES * 240.0 * 1.01 );
         CHECK( clock.dateTime().tm_mday == ( speed > 0.f ? 21 : 19 ) );
+    }
+
+    TEST_CASE( "A change of the day/night speed does not make the sun jump", "[sun]" )
+    {
+        constexpr D64 TICK = 1.0 / 30.0;
+        constexpr U32 TICKS_BEFORE = 141u; // Almost a whole step pending at real-time speed
+        constexpr U32 TICKS_AFTER  = 60u;
+
+        const auto [before, after] = GENERATE( std::pair{ 1.0, 72.0 }, std::pair{ 72.0, 1.0 }, std::pair{ -1.0, -72.0 }, std::pair{ 1.0, -72.0 } );
+        CAPTURE( before, after );
+
+        SunClock clock;
+        clock.set( SimpleDate{ 20u, 3u }, SimpleTime{ 18u, 0u } );
+        Sun sun;
+        sun.SetLocation( 0.f, 0.f );
+
+        float3 shown = SunDirection( sun, clock );
+        F32 largest  = 0.f;
+        for ( U32 tick = 0u; tick < TICKS_BEFORE + TICKS_AFTER; ++tick )
+        {
+            if ( clock.advance( ( tick < TICKS_BEFORE ? before : after ) * TICK ) )
+            {
+                const float3 next = SunDirection( sun, clock );
+                largest           = std::max( largest, DegreesBetween( shown, next ) );
+                shown             = next;
+            }
+        }
+        CHECK( largest > 0.f );
+        CHECK( largest <= Config::DayNight::SUN_STEP_DEGREES * 1.01f );
+
+        const D64 expected = 18.0 * 3600.0 + ( before * TICKS_BEFORE + after * TICKS_AFTER ) * TICK;
+        CHECK( std::abs( SecondsOfDay( clock ) - expected ) <= Config::DayNight::SUN_STEP_DEGREES * 240.0 * 1.01 );
     }
 
     TEST_CASE( "The sun moves on every tick of a very fast cycle and never without one", "[sun]" )

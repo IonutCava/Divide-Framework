@@ -413,10 +413,8 @@ share is the part of the plants or edge sites that get the decal. Sizes, offsets
          which the exclusion above keeps clear. Ground painted only by the layers of alpha_maps_Alpha2.png, such as sand,
          pebbles and grey cliffs, grows none. How many trees stand, and how large, is up to the rules. -->
     <treeMap>alpha_maps_Alpha1.png</treeMap>
-    <!-- Tree meshes are in metres with Y up and the trunk base at the origin. The scales bring oaks to about 14-19 m,
-         birches to 10-13 m and maples to 12-16 m, before the size a treeRule gives each tree. Density weighs each mesh in the
-         mix on ground it likes. Clumping multiplies that weight by far more, so the birches' small density still gives
-         them the hearts of their groves, about one tree in eight. -->
+    <!-- Tree meshes are in metres with Y up and the trunk base at the origin. Density weighs each mesh in the mix on ground
+         it likes. Clumping multiplies that weight by far more. -->
     <!-- How bark, rock and wood meet the ground: ground is the height in metres over which a mesh's foot takes the ground's
          colour and roughness, and moss (0 to 1) how much of it grows where little sky light arrives, most on what faces up
          and near the ground. Both are off when absent. tile is the size of the moss texture in metres. -->

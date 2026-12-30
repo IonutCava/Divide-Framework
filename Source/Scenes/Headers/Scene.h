@@ -124,6 +124,12 @@ struct Selections
     std::array<I64, MAX_SELECTIONS> _selections = create_array<MAX_SELECTIONS, I64>(-1);
     U8 _selectionCount = 0u;
 
+    [[nodiscard]] bool contains(const I64 guid) const noexcept
+    {
+        const auto end = _selections.cbegin() + _selectionCount;
+        return std::find(_selections.cbegin(), end, guid) != end;
+    }
+
     /// Removes every entry for guid; the last entry fills each gap, so order is not kept
     void remove(const I64 guid) noexcept
     {
@@ -216,6 +222,8 @@ class Scene : public Resource, public PlatformContextComponent {
         [[nodiscard]] inline const Project& parent() const noexcept { return _parent; }
 
         [[nodiscard]] bool setScreenFade( bool toBlack, D64 durationMS );
+        /// The post effects of one player's view, or nullptr if this scene has no such player
+        [[nodiscard]] ViewEffects* playerViewEffects( PlayerIndex idx ) noexcept;
 
 #pragma region Logic Loop
         virtual void processInput(PlayerIndex idx, U64 gameDeltaTimeUS, U64 appDeltaTimeUS );
@@ -224,6 +232,10 @@ class Scene : public Resource, public PlatformContextComponent {
         /// The application has lost or gained focus
         virtual void onChangeFocus(bool hasFocus);
         virtual void updateSceneStateInternal(U64 deltaTimeUS);
+        /// Once per player per present, paused or not, after look input and before that player's view is built. A camera
+        /// that follows simulated state goes here, interpolated by GFXDevice::FrameInterpolationFactor(). The player pass
+        /// is already idx. Use playerCamera(idx, true): playerCamera(idx) returns the scene's override camera while one is set.
+        virtual void updatePlayerCamera(PlayerIndex idx);
         /// Update animations, network data, sounds, triggers etc.
         void updateSceneState(U64 deltaTimeUS);
 
@@ -244,8 +256,10 @@ class Scene : public Resource, public PlatformContextComponent {
         bool setSelected(PlayerIndex idx, const vector<SceneGraphNode*>& SGNs, bool recursive, vector<SceneGraphNode*>* committedOut = nullptr);
 
         void beginDragSelection(PlayerIndex idx, int2 mousePos);
-        /// True while the player's physics play tool takes mouse presses, and the cursor is not over an editor window
+        [[nodiscard]] bool physicsToolsAvailable() const;
+        /// True while the player's physics play tool takes the mouse: with the cursor off the editor windows, or anywhere during a grab
         [[nodiscard]] bool physicsToolsOwnMouse(PlayerIndex idx) const;
+        [[nodiscard]] bool physicsGrabActive(PlayerIndex idx) const;
         [[nodiscard]] bool physicsToolsCanSpawn() const;
         /// Returns true if the gesture left the player with a selection it made or confirmed.
         bool endDragSelection(PlayerIndex idx, bool applySelection);
@@ -291,7 +305,7 @@ class Scene : public Resource, public PlatformContextComponent {
 
         /// Where the sky has its sun, by night too, when the scene's directional light is the moon's
         [[nodiscard]] float3  getSunPosition() const;
-        [[nodiscard]] float3  getSunDirection() const;
+        [[nodiscard]] float3  getSunDirection() const; ///< The way sunlight travels, turned with the parent of the scene's directional light
         [[nodiscard]] SunInfo    getCurrentSunDetails() const noexcept;
         /// See Sun::Darkness. Always 0 without a sky.
         [[nodiscard]] F32        getDarkness() const noexcept;
@@ -308,6 +322,8 @@ class Scene : public Resource, public PlatformContextComponent {
 #pragma region Player Camera
         [[nodiscard]] Camera* playerCamera(const bool skipOverride = false) const;
         [[nodiscard]] Camera* playerCamera(U8 index, const bool skipOverride = false) const;
+        [[nodiscard]] Camera* displayCamera() const noexcept;
+        [[nodiscard]] Camera* displayCamera( PlayerIndex index ) const noexcept;
         enum class CameraUnlockCursor : U8
         {
             RESTORE_LOOK_START,
@@ -337,10 +353,15 @@ class Scene : public Resource, public PlatformContextComponent {
         void rebaseSimulationDefault( const SceneGraphNode&  node,
                                       U32                    transformPartsMask,
                                       const TransformValues& values );
-        /// Keeps the authored world pose, whatever the simulation did to either parent
-        void rebaseReparentedSimulationDefault( const SceneGraphNode& node, const SceneGraphNode* oldParent );
+        /// Local values that keep the node's authored places under another parent, whatever the simulation did to either parent.
+        /// False if there are none, for example because that parent has a scale of zero
+        [[nodiscard]] bool tryReparentAuthoredTransform( const SceneGraphNode& node,
+                                                         const SceneGraphNode& newParent,
+                                                         AuthoredTransform&    authoredOut ) const;
+        void onNodeReparented( const SceneGraphNode& node, const AuthoredTransform& authored );
         /// The node's default local values, or its pending local values when no baseline holds them
         [[nodiscard]] TransformValues simulationDefaultTransform( const SceneGraphNode& node ) const;
+        [[nodiscard]] AuthoredTransform authoredTransform( const SceneGraphNode& node ) const;
         void rebaseSimulationSceneDefault( SceneDefaultsField field );
 #pragma endregion
 
@@ -389,7 +410,6 @@ class Scene : public Resource, public PlatformContextComponent {
         void       onNodeMoved(const SceneGraphNode& node);
         void       onNodeSpatialChange(const SceneGraphNode& node);
         void       onNodeRemoved( SceneGraphNode* node );
-        void       clearFlashlight( PlayerIndex idx );
         void       onNodeDestroy(SceneGraphNode* node);
         /// Runs on the thread destroying the node, before its components and children are destroyed
         virtual void onNodeDestroyInternal(SceneGraphNode& node);
@@ -409,7 +429,7 @@ class Scene : public Resource, public PlatformContextComponent {
 
         /// Builds every scene XML file in memory. Reads live scene state, so call it on the main thread outside the
         /// scene update; XML::writeSnapshot() can then write the files on any thread.
-        [[nodiscard]] virtual bool saveXML(XML::SaveSnapshot& snapshotOut) const;
+        [[nodiscard]] virtual bool saveXML(const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) const;
 
         [[nodiscard]]         bool saveNodeToXML(const SceneGraphNode* node) const;
         [[nodiscard]] NodeLoadResult loadNodeFromXML( SceneGraphNode* node, bool rebaseDefault );
@@ -429,7 +449,6 @@ class Scene : public Resource, public PlatformContextComponent {
         /// Editor rules in the editor's edit mode, gameplay rules otherwise
         [[nodiscard]] PickQuery selectionQuery() const;
         void clearHoverTarget(PlayerIndex idx);
-        void toggleFlashlight(PlayerIndex idx);
 
         void addPlayerInternal(bool queue);
         void removePlayerInternal(PlayerIndex idx);
@@ -438,7 +457,7 @@ class Scene : public Resource, public PlatformContextComponent {
         void currentPlayerPass( PlayerIndex idx);
 
         [[nodiscard]] U8          getSceneIndexForPlayer(PlayerIndex idx) const;
-        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const;
+        [[nodiscard]] Player*     getPlayerForIndex(PlayerIndex idx) const; ///< nullptr if that player left
         [[nodiscard]] PlayerIndex getPlayerIndexForDevice(Input::InputDeviceType deviceType, U32 deviceIndex) const;
 #pragma endregion
 
@@ -462,24 +481,24 @@ class Scene : public Resource, public PlatformContextComponent {
         void tintSkyLight( bool sunMoved ) noexcept;
         [[nodiscard]] F32 moonlightIntensity() const noexcept;
         [[nodiscard]] SkyLightSource skyLightSource() const noexcept;
-        [[nodiscard]] Camera* cameraForInput(PlayerIndex idx) const;
         /// Returns true if the camera was moved/rotated/etc
         bool updateCameraControls(PlayerIndex idx) const;
         void updateSelectionData(PlayerIndex idx, DragSelectData& data);
         void queueDirtyNodeEvent(const SceneGraphNode& node, U8 eventMask);
         void flushDirtySceneData();
-        /// Gives the scattered decals near every active player a slot
         void streamScatteredDecals();
         void resetWaterBodySlots();
         void rebuildWaterBodySlots();
         void removeWaterBodySlot(I64 guid);
         void upsertWaterBodySlot(const SceneGraphNode& node);
-        [[nodiscard]] bool checkCameraUnderwater(PlayerIndex idx) const;
         [[nodiscard]] bool checkCameraUnderwater(const Camera& camera) const noexcept;
         void               applySimulationReset();
+        [[nodiscard]] ResourceDescriptor<Sky> makeSkyDescriptor( const SceneGraphNode& parentNode, const Str<64>& nodeName ) const;
         size_t             restoreSimulationTransforms();
         void               updateDayNight( U64 gameDeltaTimeUS );
-        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode* node, TransformValues& worldOut ) const;
+        [[nodiscard]] bool authoredWorldTransform( const SceneGraphNode*                node,
+                                                   TransformValues AuthoredTransform::* source,
+                                                   TransformValues&                     worldOut ) const;
 
     protected:
         Project&         _parent;
@@ -497,13 +516,13 @@ class Scene : public Resource, public PlatformContextComponent {
         std::array<Selections,      Config::MAX_LOCAL_PLAYER_COUNT> _tempSelection;
         std::array<I64,             Config::MAX_LOCAL_PLAYER_COUNT> _currentHoverTarget;
         std::array<DragSelectData,  Config::MAX_LOCAL_PLAYER_COUNT> _dragSelectData;
-        std::array<SceneGraphNode*, Config::MAX_LOCAL_PLAYER_COUNT> _flashLight;
-        std::array<U32,             Config::MAX_LOCAL_PLAYER_COUNT> _cameraUpdateListeners;
         /// One bit per player slot that a queued add has claimed but the project manager has not filled yet
         U8 _reservedPlayerSlots = 0u;
         static_assert( Config::MAX_LOCAL_PLAYER_COUNT <= 8u, "_reservedPlayerSlots holds one bit per local player" );
 
     private:
+        std::string _icon;
+
         SharedMutex          _tasksMutex;
         vector<Task*>        _tasks;
         vector<PickHit> _rectPickHits;
@@ -674,8 +693,8 @@ class SceneLoadSave {
         return scene->loadNodeFromXML(node, rebaseDefault);
     }  
     
-    static bool saveXML(const Scene* scene, XML::SaveSnapshot& snapshotOut) {
-        return scene->saveXML(snapshotOut);
+    static bool saveXML(const Scene* scene, const Str<256>& sceneName, XML::SaveSnapshot& snapshotOut) {
+        return scene->saveXML(sceneName, snapshotOut);
     }
 
     friend class Divide::LoadSave;
