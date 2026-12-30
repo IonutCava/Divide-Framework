@@ -76,7 +76,11 @@ namespace Divide
                                              flags,
                                              initialData,
                                              true);
-        DIVIDE_GPU_ASSERT( _memoryBlock._ptr != nullptr && _memoryBlock._size >= _params._dataSize && "PersistentBuffer::Create error: Can't mapped persistent buffer!" );
+        if ( !hasPersistentMapping() ) [[unlikely]]
+        {
+            return;
+        }
+        DIVIDE_GPU_ASSERT( _memoryBlock._size >= _params._dataSize && "PersistentBuffer::Create error: Can't mapped persistent buffer!" );
 
         if ( !Runtime::isMainThread() && _lockManager != nullptr )
         {
@@ -102,7 +106,10 @@ namespace Divide
 
     BufferLock glBufferImpl::writeOrClearBytes( const size_t offsetInBytes, const size_t rangeInBytes, const bufferPtr data )
     {
-        DIVIDE_GPU_ASSERT(_memoryBlock._ptr != nullptr);
+        if ( !hasPersistentMapping() ) [[unlikely]]
+        {
+            return {};
+        }
         DIVIDE_ASSERT( rangeInBytes > 0u && offsetInBytes + rangeInBytes <= _memoryBlock._size );
 
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
@@ -122,7 +129,8 @@ namespace Divide
             ._buffer = this,
         };
 
-        if ( _params._updateFrequency != BufferUpdateFrequency::ONCE) [[likely]]
+        // Buffers created as ONCE have no fences: new data may only go to memory that the GPU does not use yet.
+        if ( data != nullptr || _params._updateFrequency != BufferUpdateFrequency::ONCE ) [[likely]]
         {
             LockGuard<Mutex> w_lock(_dataLock);
         
@@ -151,6 +159,11 @@ namespace Divide
         PROFILE_SCOPE_AUTO( Profiler::Category::Graphics );
 
         DIVIDE_ASSERT(_params._hostVisible);
+        if ( !hasPersistentMapping() ) [[unlikely]]
+        {
+            memset( outData.first, 0, std::min( rangeInBytes, outData.second ) );
+            return;
+        }
         DIVIDE_GPU_ASSERT(outData.second >= rangeInBytes && _memoryBlock._size >= offsetInBytes + rangeInBytes);
 
         if ( !waitForLockedRange( {offsetInBytes, rangeInBytes} ) ) [[unlikely]]
@@ -171,7 +184,7 @@ namespace Divide
             {
                 GLUtil::createAndAllocateBuffer(_copyBufferTarget,
                                                 Util::StringFormat("COPY_BUFFER_{}", _memoryBlock._bufferHandle).c_str(),
-                                                gl46core::GL_DYNAMIC_STORAGE_BIT,
+                                                gl46core::GL_MAP_READ_BIT,
                                                 rangeInBytes,
                                                 {nullptr, 0u},
                                                 false);
@@ -183,9 +196,20 @@ namespace Divide
             gl46core::glCopyNamedBufferSubData( _memoryBlock._bufferHandle, _copyBufferTarget, _memoryBlock._offset + offsetInBytes, 0u, rangeInBytes );
 
             const Byte* bufferData = (Byte*)gl46core::glMapNamedBufferRange( _copyBufferTarget, 0u, rangeInBytes, gl46core::MapBufferAccessMask::GL_MAP_READ_BIT );
-            DIVIDE_ASSERT( bufferData != nullptr );
-            memcpy( outData.first, bufferData, rangeInBytes );
-            gl46core::glUnmapNamedBuffer( _copyBufferTarget );
+            if ( bufferData == nullptr ) [[unlikely]]
+            {
+                GLUtil::GLMemory::ReportAllocationFailure( rangeInBytes );
+                memset( outData.first, 0, rangeInBytes );
+
+                GLUtil::freeBuffer( _copyBufferTarget );
+                _context.getPerformanceMetrics()._bufferVRAMUsage -= _copyBufferSize;
+                _copyBufferSize = 0u;
+            }
+            else
+            {
+                memcpy( outData.first, bufferData, rangeInBytes );
+                gl46core::glUnmapNamedBuffer( _copyBufferTarget );
+            }
 
             _context.getPerformanceMetrics()._gpuBufferCount = GLUtil::GLMemory::TotalBufferCount();
         }
@@ -208,7 +232,7 @@ namespace Divide
 
     gl46core::GLuint glBufferImpl::getBufferHandle() const
     {
-        return _memoryBlock._bufferHandle;
+        return hasPersistentMapping() ? _memoryBlock._bufferHandle : 0u; // Binding GL_NULL_HANDLE would raise an error
     }
 
 }; //namespace Divide
