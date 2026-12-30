@@ -1427,16 +1427,22 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     {
         AssignTreeRules( vegDetails.placementRules, TreeMeshNumbers( _descriptor ), resourceName().c_str() );
         WarnAboutUnusedPlacementRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size(), resourceName().c_str() );
+        ResolveGrassSlotRules( vegDetails.placementRules, billboards._clutterFirstLayer, vegDetails.grassClutter.size() );
     }
 
     const ResourcePath terrainLocation{ Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" ) };
 
     for ( const GrassMapEntry& grassMap : _descriptor._grassMaps )
     {
+        std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, grassMap._file );
+        if ( image == nullptr )
+        {
+            Console::errorfn( "Terrain [ {} ] cannot read its grass map [ {} ]. No grass grows from it.", resourceName().c_str(), grassMap._file );
+            continue;
+        }
         GrassMapLayer& layer = vegDetails.grassMaps.emplace_back();
-        layer._image = maps.load( context, terrainLocation, grassMap._file );
+        layer._image = MOV( image );
         layer._channelMask = grassMap._channelMask;
-        DIVIDE_ASSERT( layer._image != nullptr, "Terrain::createVegetation: cannot read a grass map" );
     }
     // Placement only reads its maps, so a tree map that is also a grass, exclusion or forest map is one image
     vegDetails.treeMap = maps.load( context, terrainLocation, GetVariable( _descriptor, "treeMap" ) );

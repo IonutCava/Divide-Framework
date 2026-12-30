@@ -455,12 +455,21 @@ void main (void){
 
 #if !defined(PRE_PASS)
     // Added with the emissive light, so the radiance clamp and fog apply to it like the rest of the lighting
-    // The foot is ground, which passes no light on, and so is the ground behind a flat card
+    // The foot is ground, which passes no light on, and so is the ground behind a flat card, which keeps only its sheen
 #if defined(GRASS_FLAT_LAYERS)
-    if (!GRASS_LAYER_FLAT(_layer))
+    const bool passesLight = !GRASS_LAYER_FLAT(_layer);
+#else //GRASS_FLAT_LAYERS
+    const bool passesLight = true;
 #endif //GRASS_FLAT_LAYERS
+#if defined(GRASS_SHEEN_LAYERS)
+    const bool hasSheen = any(greaterThan(_grassSheen.rgb, vec3(0.f)));
+#else //GRASS_SHEEN_LAYERS
+    const bool hasSheen = false;
+#endif //GRASS_SHEEN_LAYERS
+    if (passesLight || hasSheen)
     {
-        material._emissive += (1.f - grassRootFade()) * grassTransmission(material._diffuseColour, viewVec, dvd_ReceivesShadows(data), positionDx, positionDy);
+        const vec3 passedColour = passesLight ? material._diffuseColour : vec3(0.f);
+        material._emissive += (1.f - grassRootFade()) * grassTransmission(passedColour, viewVec, dvd_ReceivesShadows(data), positionDx, positionDy);
     }
 #endif //!PRE_PASS
 
