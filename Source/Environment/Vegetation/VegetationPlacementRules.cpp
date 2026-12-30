@@ -527,6 +527,25 @@ namespace Divide
         }
     }
 
+    void ResolveGrassSlotRules( VegetationPlacementRules& rulesInOut, const size_t billboardCount, const size_t clutterCount )
+    {
+        GrassSlotRules& rules = rulesInOut._grass._slots;
+        erase_if( rules, [billboardCount, clutterCount]( const GrassSlotRule& rule ) { return rule._slot >= (rule._clutter ? clutterCount : billboardCount); } );
+
+        const auto isLastBillboard = [billboardCount]( const GrassSlotRule& rule ) { return !rule._clutter && rule._slot + 1u == billboardCount; };
+        const auto last = std::ranges::find_if( rules, isLastBillboard );
+        if ( last == rules.end() )
+        {
+            return;
+        }
+        GrassSlotRule repeated = *last;
+        for ( size_t slot = billboardCount; slot < MAX_GRASS_BILLBOARDS; ++slot )
+        {
+            repeated._slot = to_U8( slot );
+            rules.push_back( repeated );
+        }
+    }
+
     U64 HashGrassPlacementRules( const VegetationPlacementRules& rules, U64 hash ) noexcept
     {
         // v2: ground at or below the water level and excluded ground grow nothing
