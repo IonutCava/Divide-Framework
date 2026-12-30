@@ -15,6 +15,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "UnitTests/Test-Engine/ConsoleScope.h"
 #include "UnitTests/Test-Engine/KernelTestAccess.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Platform/File/Headers/FileManagement.h"
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/OcclusionCullDispatch.h"
@@ -130,26 +131,6 @@ namespace Attorney
 
 namespace
 {
-    /// A uniquely named folder under the system temp directory, removed with everything in it
-    struct ScopedTempDirectory
-    {
-        explicit ScopedTempDirectory( const std::string_view prefix )
-            : _path( getTemporaryDirectory() / Util::StringFormat( "{}{}", prefix, std::chrono::steady_clock::now().time_since_epoch().count() ) )
-        {
-            REQUIRE( createDirectory( _path ) == FileError::NONE );
-        }
-
-        ~ScopedTempDirectory()
-        {
-            CHECK( removeDirectory( _path ) == FileError::NONE );
-        }
-
-        ScopedTempDirectory( const ScopedTempDirectory& ) = delete;
-        ScopedTempDirectory& operator=( const ScopedTempDirectory& ) = delete;
-
-        ResourcePath _path;
-    };
-
     struct NonInteractiveAssertions
     {
 #if defined(IS_WINDOWS_BUILD) && defined(_MSC_VER) && defined(_DEBUG)
@@ -1250,7 +1231,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         CHECK( atoms.contains( _ID( "missing-shader-test-atom.cmn" ) ) );
     }
 
-    const ScopedTempDirectory tempDir{ "divide-shader-includes-" };
+    const TemporaryDirectory tempDir{ "divide-shader-includes" };
     const ResourcePath oldLocation = Attorney::ShaderProgramTestAccess::CommonAtomLocation();
     SCOPE_EXIT
     {
@@ -2459,7 +2440,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
     {
         using Access = Attorney::ShaderProgramTestAccess;
 
-        const ScopedTempDirectory tempDir{ "divide-shader-hashes-" };
+        const TemporaryDirectory tempDir{ "divide-shader-hashes" };
         const ResourcePath& directory = tempDir._path;
         Access::ClearSourceHashes();
         SCOPE_EXIT
@@ -2765,7 +2746,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
         constexpr U64 content = 0x5555666677778888ull;
         constexpr U32 payloadFormat = 0x8740u;
 
-        const ScopedTempDirectory tempDir{ "divide-shader-binaries-" };
+        const TemporaryDirectory tempDir{ "divide-shader-binaries" };
 
         vector<Byte> payload( 1027u );
         for ( size_t i = 0u; i < payload.size(); ++i )
@@ -2887,7 +2868,7 @@ TEST_CASE( "Shader includes expand nested atoms, reload edited atoms and reject 
 
     TEST_CASE( "Cache pruning deletes only stale variant folders", "[shader][cache]" )
     {
-        const ScopedTempDirectory tempDir{ "divide-shader-variants-" };
+        const TemporaryDirectory tempDir{ "divide-shader-variants" };
         const ResourcePath& directory = tempDir._path;
 
         constexpr I64 hour = 60 * 60;

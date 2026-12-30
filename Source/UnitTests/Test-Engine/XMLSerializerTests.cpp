@@ -1,5 +1,6 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
+#include "UnitTests/Test-Platform/TemporaryDirectory.h"
 #include "Platform/File/Headers/FileManagement.h"
 
 #include "Core/Headers/Configuration.h"
@@ -661,14 +662,8 @@ namespace Divide
         const string swapped = SwapTagCase( original );
         REQUIRE( swapped != original );
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory = getTemporaryDirectory() / Util::StringFormat<string>( "divide-config-case-{}", suffix );
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-config-case" };
+        const ResourcePath& directory = temporary._path;
 
         REQUIRE( writeFile( directory, "original.xml", original.c_str(), original.size(), FileType::TEXT ) == FileError::NONE );
         REQUIRE( writeFile( directory, "swapped.xml", swapped.c_str(), swapped.size(), FileType::TEXT ) == FileError::NONE );
@@ -703,14 +698,8 @@ namespace Divide
         platformInitRunListener::PlatformInit();
         const platformInitRunListener::LocalizationScope localization{};
 
-        const auto suffix = std::chrono::steady_clock::now().time_since_epoch().count();
-        const ResourcePath directory = getTemporaryDirectory() / Util::StringFormat<string>( "divide-server-address-{}", suffix );
-        REQUIRE( createDirectory( directory ) == FileError::NONE );
-        SCOPE_EXIT
-        {
-            const FileError removeError = removeDirectory( directory );
-            DIVIDE_UNUSED( removeError );
-        };
+        const TemporaryDirectory temporary{ "divide-server-address" };
+        const ResourcePath& directory = temporary._path;
 
         constexpr std::string_view SHARED = "<config><serverAddress>192.0.2.7</serverAddress></config>";
         REQUIRE( writeFile( directory, "Config.xml", SHARED.data(), SHARED.size(), FileType::TEXT ) == FileError::NONE );
