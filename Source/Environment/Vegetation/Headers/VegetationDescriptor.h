@@ -57,6 +57,7 @@ struct PlacementExclusionMap
     F32 _threshold = 0.5f;
     F32 _trunkClearance = 0.f;
     U8 _channelMask = 7u;
+    U8 _source = 0u; ///< Which of the descriptor's exclusions it is. One whose image cannot be read leaves a gap.
     bool _trees = true;
     bool _grass = true;
 };

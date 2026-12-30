@@ -306,8 +306,9 @@ namespace
     {
         vector<PlacementExclusionMap> exclusionMaps;
         exclusionMaps.reserve( exclusions.size() );
-        for ( const PlacementExclusion& exclusion : exclusions )
+        for ( size_t i = 0u; i < exclusions.size(); ++i )
         {
+            const PlacementExclusion& exclusion = exclusions[i];
             std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, exclusion._file );
             if ( image == nullptr )
             {
@@ -320,6 +321,7 @@ namespace
                 ._threshold      = exclusion._threshold,
                 ._trunkClearance = exclusion._trunkClearance,
                 ._channelMask    = exclusion._channelMask,
+                ._source         = to_U8( i ),
                 ._trees          = exclusion._trees,
                 ._grass          = exclusion._grass
             } );

@@ -205,6 +205,10 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// so tuning them regenerates no cache.
 [[nodiscard]] U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor );
 
+/// Mixes the exclusion maps that were read into the key of a terrain's cached placements: their pixels and which of the
+/// descriptor's exclusions each one is. Without any map the hash stays as it is.
+[[nodiscard]] U64 HashPlacementExclusionMaps( std::span<const PlacementExclusionMap> maps, U64 hash );
+
 /// Reach of a grass instance from its origin: the blades bent by the wind, the view lean and the camera push
 /// (grass.glsl), and the sphere the cull shader tests half a blade above the origin.
 [[nodiscard]] inline F32 VegetationGrassReach( const float4& grassExtents,
