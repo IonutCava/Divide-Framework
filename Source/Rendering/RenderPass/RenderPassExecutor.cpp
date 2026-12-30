@@ -2176,6 +2176,7 @@ namespace Divide
         const Memory::ScopedAllocationTag allocationTag{ Memory::AllocationPhase::VIEW_RECORDING };
         PROFILE_SCOPE_AUTO( Profiler::Category::Scene );
         DIVIDE_ASSERT( params._stagePass._stage == _stage );
+        DIVIDE_ASSERT( !HasRenderArea( params ) || _stage == RenderStage::REFLECTION, "SampleScreenTexture needs a viewport that covers the target" );
         _lightDataBinding = lightData;
         const CameraSnapshot& activeCameraSnapshot =
             _parent.parent().projectManager()->activeProject()->getActiveScene()->displayCamera()->snapshot();

@@ -69,7 +69,7 @@ namespace Divide
         };
 
         FrustumClipPlanes _clippingPlanes;
-        Rect<I32> _renderArea{ 0, 0, 0, 0 }; ///< Draws only here unless empty, with a camera cropped to match
+        Rect<I32> _renderArea{ 0, 0, 0, 0 }; ///< Reflections only: draws only here unless empty, with a camera cropped to match
         float3 _minExtents{ 0.f, 0.f, 0.f };
         ShadowCasterBounds* _shadowBoundsFeedback{ nullptr };
         bool* _pendingShaderOut{ nullptr };
