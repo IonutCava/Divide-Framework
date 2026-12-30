@@ -132,44 +132,37 @@ namespace Divide
             return hash;
         }
 
+        [[nodiscard]] U64 MixPlacementImage( const std::shared_ptr<ImageTools::ImageData>& image, U64 hash )
+        {
+            if ( image == nullptr || image->layerCount() == 0u )
+            {
+                return (hash ^ 0u) * prime_64_const;
+            }
+            const ImageTools::LayerData* mip = image->imageLayers().front().getMip( 0u );
+            if ( mip == nullptr || mip->data() == nullptr || mip->_size == 0u )
+            {
+                return (hash ^ 0u) * prime_64_const;
+            }
+            // Placement samples by width and height, so a re-laid-out map with the same bytes must miss
+            hash = (hash ^ mip->_dimensions.width) * prime_64_const;
+            hash = (hash ^ mip->_dimensions.height) * prime_64_const;
+            hash = (hash ^ to_base( image->format() )) * prime_64_const;
+            hash = (hash ^ to_base( image->dataType() )) * prime_64_const;
+            return (hash ^ SourceIndex::HashBytes( static_cast<const U8*>( mip->data() ), mip->_size )) * prime_64_const;
+        }
+
         // Bind placement identity to the loaded heightfield and density-map snapshots, not a later disk rehash
         [[nodiscard]] U64 PlacementSourceHash( const VegetationDescriptor& descriptor, const Terrain& terrain, const std::span<const PlacementExclusionMap> exclusionMaps )
         {
             U64 hash = _ID( "vegetation-placement-sources-v2" );
             hash = (hash ^ terrain._heightfieldContentHash) * prime_64_const;
 
-            const auto mixImage = [&hash]( const std::shared_ptr<ImageTools::ImageData>& image )
-            {
-                if ( image == nullptr || image->layerCount() == 0u )
-                {
-                    hash = (hash ^ 0u) * prime_64_const;
-                    return;
-                }
-                const ImageTools::LayerData* mip = image->imageLayers().front().getMip( 0u );
-                if ( mip == nullptr || mip->data() == nullptr || mip->_size == 0u )
-                {
-                    hash = (hash ^ 0u) * prime_64_const;
-                    return;
-                }
-                // Placement samples by width and height, so a re-laid-out map with the same bytes must miss
-                hash = (hash ^ mip->_dimensions.width) * prime_64_const;
-                hash = (hash ^ mip->_dimensions.height) * prime_64_const;
-                hash = (hash ^ to_base( image->format() )) * prime_64_const;
-                hash = (hash ^ to_base( image->dataType() )) * prime_64_const;
-                hash = (hash ^ SourceIndex::HashBytes( static_cast<const U8*>( mip->data() ), mip->_size )) * prime_64_const;
-            };
-
-            mixImage( descriptor.treeMap );
+            hash = MixPlacementImage( descriptor.treeMap, hash );
             for ( const GrassMapLayer& layer : descriptor.grassMaps )
             {
-                mixImage( layer._image );
+                hash = MixPlacementImage( layer._image, hash );
             }
-            // Terrains without exclusion maps keep the hash they had before the maps existed
-            for ( const PlacementExclusionMap& map : exclusionMaps )
-            {
-                mixImage( map._image );
-            }
-            return hash;
+            return HashPlacementExclusionMaps( exclusionMaps, hash );
         }
 
         /// True when an exclusion source keeps this kind of vegetation off the ground at uv, a position over a terrain
@@ -384,6 +377,16 @@ namespace Divide
         {
             return Util::StringFormat( "{}_{}_grass_{}_{:016x}.cache", terrainName, vegetationName, chunkID, placementHash );
         }
+    }
+
+    U64 HashPlacementExclusionMaps( const std::span<const PlacementExclusionMap> maps, U64 hash )
+    {
+        for ( const PlacementExclusionMap& map : maps )
+        {
+            hash = (hash ^ (map._source + 1u)) * prime_64_const;
+            hash = MixPlacementImage( map._image, hash );
+        }
+        return hash;
     }
 
     U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor )
