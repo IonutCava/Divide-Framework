@@ -449,13 +449,18 @@ namespace Divide
         }
     }
 
-    void ShadowMapGenerator::blurLayers( const RenderTargetHandle& blurBuffer, Pipeline* pipeline, PushConstantsStruct constants, const U16 layerOffset, const U16 layerCount, GFX::CommandBuffer& bufferInOut ) const
+    void ShadowMapGenerator::blurLayers( const RenderTargetHandle& blurBuffer,
+                                         const std::span<const RTColourAttachmentSlot> colourSlots,
+                                         Pipeline* pipeline,
+                                         PushConstantsStruct constants,
+                                         const U16 layerOffset,
+                                         const U16 layerCount,
+                                         GFX::CommandBuffer& bufferInOut ) const
     {
-        constexpr U8 colourSlot = to_base( RTColourAttachmentSlot::SLOT_0 );
-        constexpr U8 depthSlot = to_base( ShadowMap::CSM_CASTER_DEPTH_SLOT );
+        constexpr std::array textureSlots{ PerDrawSlot::TEX_0, PerDrawSlot::TEX_1 };
+        DIVIDE_ASSERT( colourSlots.size() <= textureSlots.size() );
 
         const RenderTargetHandle& shadowMap = ShadowMap::getShadowMap( _type );
-        const bool hasCasterDepth = _type == ShadowType::CSM;
 
         for ( const bool vertical : { false, true } )
         {
@@ -466,29 +471,22 @@ namespace Divide
             GFX::BeginRenderPassCommand beginRenderPassCmd{};
             beginRenderPassCmd._target = vertical ? shadowMap._targetID : blurBuffer._targetID;
             beginRenderPassCmd._name = vertical ? "DO_SHADOW_BLUR_PASS_VERTICAL" : "DO_SHADOW_BLUR_PASS_HORIZONTAL";
-            beginRenderPassCmd._clearDescriptor[colourSlot] = { DefaultColours::WHITE, !vertical };
-            beginRenderPassCmd._descriptor._drawMask[colourSlot] = true;
-            beginRenderPassCmd._descriptor._writeLayers[colourSlot]._layer._count = ALL_LAYERS;
-            if ( hasCasterDepth )
+            for ( const RTColourAttachmentSlot slot : colourSlots )
             {
-                beginRenderPassCmd._clearDescriptor[depthSlot] = { DefaultColours::WHITE, !vertical };
-                beginRenderPassCmd._descriptor._drawMask[depthSlot] = true;
-                beginRenderPassCmd._descriptor._writeLayers[depthSlot]._layer._count = ALL_LAYERS;
+                beginRenderPassCmd._clearDescriptor[to_base( slot )] = { DefaultColours::WHITE, !vertical };
+                beginRenderPassCmd._descriptor._drawMask[to_base( slot )] = true;
+                beginRenderPassCmd._descriptor._writeLayers[to_base( slot )]._layer._count = ALL_LAYERS;
             }
             GFX::EnqueueCommand( bufferInOut, beginRenderPassCmd );
 
             GFX::EnqueueCommand<GFX::BindPipelineCommand>( bufferInOut )->_pipeline = pipeline;
             {
                 auto cmd = GFX::EnqueueCommand<GFX::BindShaderResourcesCommand>( bufferInOut );
-                const auto& colourAtt = source._rt->getAttachment( RTAttachmentType::COLOUR );
-                DescriptorSetBinding& binding = AddBinding( *cmd, PerDrawSlot::TEX_0, ShaderStageVisibility::FRAGMENT );
-                Set( binding._data, colourAtt->texture(), colourAtt->_descriptor._sampler );
-                if ( hasCasterDepth )
+                for ( size_t i = 0u; i < colourSlots.size(); ++i )
                 {
-                    // The horizontal pass never reads binding 1, but the shared layout needs it filled.
-                    const auto& depthAtt = source._rt->getAttachment( RTAttachmentType::COLOUR, ShadowMap::CSM_CASTER_DEPTH_SLOT );
-                    DescriptorSetBinding& depthBinding = AddBinding( *cmd, PerDrawSlot::TEX_1, ShaderStageVisibility::FRAGMENT );
-                    Set( depthBinding._data, depthAtt->texture(), depthAtt->_descriptor._sampler );
+                    const auto& attachment = source._rt->getAttachment( RTAttachmentType::COLOUR, colourSlots[i] );
+                    DescriptorSetBinding& binding = AddBinding( *cmd, textureSlots[i], ShaderStageVisibility::FRAGMENT );
+                    Set( binding._data, attachment->texture(), attachment->_descriptor._sampler );
                 }
             }
 

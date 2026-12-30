@@ -414,7 +414,15 @@ namespace Divide
             offsets *= blurScale;
         }
 
-        blurLayers( _blurBuffer, layerCount == 1u ? _blurPipelineAO : _blurPipelineCSM, constants, layerOffset, layerCount, bufferInOut );
+        // The horizontal pass never reads the caster depths, but the shared layout needs their binding filled.
+        constexpr std::array blurSlots{ RTColourAttachmentSlot::SLOT_0, ShadowMap::CSM_CASTER_DEPTH_SLOT };
+        blurLayers( _blurBuffer,                                             //blurBuffer
+                    blurSlots,                                               //colourSlots
+                    layerCount == 1u ? _blurPipelineAO : _blurPipelineCSM,   //pipeline
+                    constants,                                               //constants
+                    layerOffset,                                             //layerOffset
+                    layerCount,                                              //layerCount
+                    bufferInOut );                                           //bufferInOut
     }
 
     void CascadedShadowMapsGenerator::finishRender()

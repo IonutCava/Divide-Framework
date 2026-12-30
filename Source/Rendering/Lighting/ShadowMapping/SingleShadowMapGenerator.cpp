@@ -193,7 +193,14 @@ U32 SingleShadowMapGenerator::render( const Camera& playerCamera,
 
     if ( g_shadowSettings.spot.enableBlurring )
     {
-        blurLayers( _blurBuffer, _blurPipeline, _shaderConstants, light.getShadowArrayOffset(), 1u, bufferInOut );
+        constexpr std::array blurSlots{ RTColourAttachmentSlot::SLOT_0 };
+        blurLayers( _blurBuffer,                  //blurBuffer
+                    blurSlots,                    //colourSlots
+                    _blurPipeline,                //pipeline
+                    _shaderConstants,             //constants
+                    light.getShadowArrayOffset(), //layerOffset
+                    1u,                           //layerCount
+                    bufferInOut );                //bufferInOut
     }
 
     GFX::EnqueueCommand<GFX::EndDebugScopeCommand>(bufferInOut);

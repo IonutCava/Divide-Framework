@@ -136,8 +136,14 @@ protected:
     [[nodiscard]] RenderTargetHandle allocateDrawBuffer( const char* name, U8 msaaSamples ) const;
     [[nodiscard]] static SamplerDescriptor BlurSampler() noexcept;
     static void SetBlurOffsets( U16 resolution, PushConstantsStruct& constantsOut ) noexcept;
-    /// Blurs the shadow map layers horizontally into blurBuffer and vertically back.
-    void blurLayers( const RenderTargetHandle& blurBuffer, Pipeline* pipeline, PushConstantsStruct constants, U16 layerOffset, U16 layerCount, GFX::CommandBuffer& bufferInOut ) const;
+    /// Blurs the shadow map layers horizontally into blurBuffer and vertically back. The shader reads colourSlots from TEX_0 on, in order.
+    void blurLayers( const RenderTargetHandle& blurBuffer,
+                     std::span<const RTColourAttachmentSlot> colourSlots,
+                     Pipeline* pipeline,
+                     PushConstantsStruct constants,
+                     U16 layerOffset,
+                     U16 layerCount,
+                     GFX::CommandBuffer& bufferInOut ) const;
 
 protected:
     GFXDevice& _context;
