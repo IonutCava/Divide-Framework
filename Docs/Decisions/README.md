@@ -64,6 +64,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0071 · Adding scene nodes from the editor](0071-adding-scene-nodes.md)
 - [0073 · Localised refraction](0073-localised-refraction.md)
 - [0078 · Materials are edited per object](0078-materials-per-object.md)
+- [0079 · Even frame pacing](0079-even-frame-pacing.md)
 
 ## Recording a decision
 

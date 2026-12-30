@@ -42,6 +42,22 @@ constexpr U64 MAX_FRAME_TIME_US = Time::MillisecondsToMicroseconds<U64>( 250 );
 constexpr U8 MAX_TICKS_PER_FRAME = 6u; // Real time down to 10 fps at 60 Hz; below that the simulation slows down
 constexpr F32 MAX_TICK_RATE_CHANGE = 0.05f; // Either side of 1
 
+/// Hands out the time of evenly paced frames from the uneven times at which the main loop starts them.
+/// Stays close to the real time and never drifts from it.
+class SmoothFrameClock
+{
+public:
+    /// Never goes back, even if `nowUS` does.
+    [[nodiscard]] U64 advance( U64 nowUS ) noexcept;
+
+private:
+    D64 _averageFrameUS = 0.0;
+    D64 _behindUS       = 0.0; //< Real time still to be handed out
+    U64 _lastUS         = 0u;
+    U64 _smoothUS       = 0u;
+    U32 _unusualFrames  = 0u; //< In a row
+};
+
 struct LoopTimingData
 {
     PROPERTY_R( U64, appCurrentTimeUS, 0ULL );
