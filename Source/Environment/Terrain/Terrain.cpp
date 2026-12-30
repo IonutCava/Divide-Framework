@@ -881,9 +881,9 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
                                    const std::span<const string> blendMaps,
                                    const std::span<const string> channelMaterials )
 {
-    const auto fail = [this]( const std::string_view reason, const std::string_view file )
+    const auto fail = [this]( const char* message, const std::string_view file )
     {
-        Console::warnfn( "Terrain [ {} ] has no ground colour map: {} [ {} ]", resourceName().c_str(), reason, file );
+        Console::warnfn( message, resourceName().c_str(), file );
     };
 
     const ResourcePath terrainLocation = Paths::g_heightmapLocation / GetVariable( _descriptor, "descriptor" );
@@ -894,7 +894,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, blendMap );
         if ( image == nullptr )
         {
-            fail( "cannot read blend map", blendMap );
+            fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_READ_BLEND_MAP" ), blendMap );
             return;
         }
         blendImages.push_back( MOV( image ) );
@@ -923,7 +923,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
         }
         if ( !loaded )
         {
-            fail( "cannot read albedo layer", layer.string() );
+            fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_READ_ALBEDO_LAYER" ), layer.string() );
             return;
         }
         materialAverages.push_back( TerrainLayerAverage( pixels ) );
@@ -976,7 +976,7 @@ void Terrain::bakeGroundColourMap( PlatformContext& context,
          Get( _groundColourMap )->createWithData( std::as_bytes( std::span{ texels } ), vec3<U16>{ mapSize, mapSize, 1u }, {} ) == ImageUsage::UNDEFINED )
     {
         DestroyResource( _groundColourMap );
-        fail( "cannot create the texture", resourceName().c_str() );
+        fail( LOCALE_STR( "WARN_TERRAIN_GROUND_COLOUR_CANNOT_CREATE_TEXTURE" ), resourceName().c_str() );
     }
 }
 
@@ -1024,7 +1024,7 @@ bool Terrain::coverageTint( const TerrainCoverageTint& tint )
     }
 
     // Tells the editor the slot holds the mask, not ambient occlusion
-    material->setTextureLabel( TextureSlot::OCCLUSION, tint._label );
+    material->setTextureLabel( TextureSlot::OCCLUSION, tint._label != nullptr ? tint._label : LOCALE_TEXT( "TERRAIN_COVERAGE_TINT" ) );
     material->addShaderDefine( ShaderType::FRAGMENT, "HAS_COVERAGE_TINT" );
     _coverageTint.set( tint._colour, std::clamp( tint._strength, 0.f, 1.f ) );
     return true;
@@ -1319,7 +1319,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
         std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, grassMap._file );
         if ( image == nullptr )
         {
-            Console::errorfn( "Terrain [ {} ] cannot read its grass map [ {} ]. No grass grows from it.", resourceName().c_str(), grassMap._file );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_GRASS_MAP" ), resourceName().c_str(), grassMap._file );
             continue;
         }
         GrassMapLayer& layer = vegDetails.grassMaps.emplace_back();

@@ -362,14 +362,14 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
     {
         if ( clutterOut.size() == MAX_GRASS_CLUTTER_CARDS )
         {
-            Console::errorfn( "Terrain descriptor {} defines more than {} grassClutter cards.", terrainDescriptorName, MAX_GRASS_CLUTTER_CARDS );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_DESCRIPTOR_DEFINES_MORE_THAN_GRASSCLUTTER" ), terrainDescriptorName, MAX_GRASS_CLUTTER_CARDS );
             return false;
         }
 
         string file{ clutter.text() };
         if ( file.empty() )
         {
-            Console::errorfn( "A grassClutter card in terrain descriptor {} has no image file.", terrainDescriptorName );
+            Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_GRASSCLUTTER_CARD_HAS_NO_IMAGE" ), terrainDescriptorName );
             return false;
         }
 
@@ -396,7 +396,7 @@ bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::Gras
 
     if ( totalShare > 1.f )
     {
-        Console::warnfn( "The grassClutter shares in terrain descriptor {} add up to {}. Scaling them down to one.", terrainDescriptorName, totalShare );
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASSCLUTTER_SHARES_ABOVE_ONE" ), terrainDescriptorName, totalShare );
         for ( GrassClutterEntry& entry : clutterOut )
         {
             entry._share /= totalShare;
@@ -442,7 +442,7 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
     if ( lists._clutterFirstLayer == 0u && !descriptor._grassClutter.empty() )
     {
         // Clutter stands in for grass clumps, so without a grass billboard there is nothing for it to replace
-        Console::warnfn( "Terrain descriptor {} names grass clutter without a grass billboard. The clutter is ignored.", descriptor._name.c_str() );
+        Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASSCLUTTER_WITHOUT_BILLBOARD" ), descriptor._name.c_str() );
     }
     else
     {
@@ -459,7 +459,7 @@ GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descripto
         {
             if ( named )
             {
-                Console::warnfn( "Terrain descriptor {} names a grass billboard {} map for some billboards only. The grass ignores those maps.", descriptor._name.c_str(), attribute );
+                Console::warnfn( LOCALE_STR( "WARN_TERRAIN_GRASS_BILLBOARD_MAPS_INCOMPLETE" ), descriptor._name.c_str(), attribute );
             }
             list.clear();
         }
