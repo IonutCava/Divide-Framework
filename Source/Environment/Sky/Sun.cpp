@@ -171,10 +171,13 @@ bool SunClock::advance( const D64 seconds ) noexcept
         return false;
     }
 
-    const D64 passed = _secondFraction + _pending;
+    // The clock can speed up while time is pending. What does not fit into this move waits for the next
+    const D64 longestMove = std::max( SUN_STEP_SECONDS, std::abs( seconds ) );
+    const D64 move = std::clamp( _pending, -longestMove, longestMove );
+    const D64 passed = _secondFraction + move;
     const D64 wholeSeconds = std::floor( passed );
     _secondFraction = passed - wholeSeconds;
-    _pending = 0.0;
+    _pending -= move;
     _dateTime.tm_sec += to_I32( wholeSeconds );
     NormalizeSunDateTime( _dateTime );
     return true;

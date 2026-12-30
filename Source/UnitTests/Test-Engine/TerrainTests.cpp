@@ -4,6 +4,7 @@
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
 #include "Environment/Vegetation/Headers/Vegetation.h"
 #include "Environment/Vegetation/Headers/VegetationPlacement.h"
+#include "Platform/File/Headers/FileManagement.h"
 #include "Scenes/Headers/SceneWind.h"
 #include "UnitTests/Test-Engine/XMLTestHelpers.h"
 #include "../../../Assets/Shaders/glsl/common/renderClock.cmn"
@@ -11,6 +12,7 @@
 #include "../../../Assets/Shaders/glsl/common/vegetationCanopy.cmn"
 #include "../../../Assets/Shaders/glsl/common/terrainTessellation.cmn"
 
+#include <chrono>
 #include <glm/common.hpp>
 #include <sstream>
 
@@ -727,6 +729,63 @@ namespace Divide
         CHECK_FALSE( TerrainAltitudeRangeIsValid( float2{ 0.f, std::numeric_limits<F32>::infinity() } ) );
     }
 
+    TEST_CASE( "Terrain normals cover every row a partition hands over, including the partition at the grid's edge", "[terrain]" )
+    {
+        // A slope rising towards +Z, split into partitions like the terrain loader's parallel loop
+        constexpr U32 width = 6u;
+        constexpr U32 height = 70u;
+        constexpr U32 partitionRows = 64u;
+        vector<VertexBuffer::Vertex> vertices( to_size( width ) * height );
+        for ( U32 j = 0u; j < height; ++j )
+        {
+            for ( U32 i = 0u; i < width; ++i )
+            {
+                vertices[TER_COORD( i, j, width )]._position.set( to_F32( i ), 0.5f * to_F32( j ), to_F32( j ) );
+            }
+        }
+
+        for ( U32 start = 0u; start < height; start += partitionRows )
+        {
+            TerrainComputeNormalRows( vertices, width, height, start, std::min( start + partitionRows, height ) );
+        }
+
+        const float3 expected = Normalized( float3{ 0.f, 1.f, -0.5f } );
+        for ( U32 j = TERRAIN_NORMAL_SAMPLE_REACH; j + TERRAIN_NORMAL_SAMPLE_REACH < height; ++j )
+        {
+            for ( U32 i = TERRAIN_NORMAL_SAMPLE_REACH; i + TERRAIN_NORMAL_SAMPLE_REACH < width; ++i )
+            {
+                INFO( "row " << j << ", column " << i );
+                const float3 normal = Util::UNPACK_VEC3( vertices[TER_COORD( i, j, width )]._normal );
+                CHECK( Dot( normal, expected ) > 0.99f );
+            }
+        }
+    }
+
+    TEST_CASE( "Terrain normals leave grids too small for their sample reach untouched", "[terrain]" )
+    {
+        constexpr U32 small = 2u * TERRAIN_NORMAL_SAMPLE_REACH;
+        const F32 untouched = Util::PACK_VEC3( float3{ 0.25f, 0.5f, 0.75f } );
+        const std::array<std::pair<U32, U32>, 4> grids{ { { 3u, 3u }, { 3u, 70u }, { 70u, 3u }, { small, small } } };
+        for ( const auto& [width, height] : grids )
+        {
+            INFO( "grid " << width << " x " << height );
+            vector<VertexBuffer::Vertex> vertices( to_size( width ) * height );
+            for ( VertexBuffer::Vertex& vertex : vertices )
+            {
+                vertex._normal  = untouched;
+                vertex._tangent = untouched;
+            }
+
+            TerrainComputeNormalRows( vertices, width, height, 0u, height );
+
+            for ( const VertexBuffer::Vertex& vertex : vertices )
+            {
+                CHECK( vertex._normal == untouched );
+                CHECK( vertex._tangent == untouched );
+            }
+        }
+    }
+
     TEST_CASE( "Terrain altitude attributes reject malformed present values and default only when absent", "[terrain]" )
     {
         platformInitRunListener::PlatformInit();
@@ -804,20 +863,13 @@ namespace Divide
         reliefs[0][1] = TerrainLayerRelief{ ._depth = 0.5f, ._bottom = 0.25f, ._top = 0.75f };
         reliefs[1][0] = TerrainLayerRelief{ ._depth = 0.125f, ._bottom = 0.f, ._top = 0.5f };
 
-        const string source = BuildTerrainLayerReliefArray( reliefs, 2u );
-        CHECK( source.find( "TERRAIN_LAYER_RELIEF[8]" ) != string::npos );
+        const string source = BuildTerrainLayerReliefLookup( reliefs, 2u );
+        CHECK( source.find( "if ( layer == 1u ) return vec3( 0.500000, 0.250000, 0.750000 );" ) != string::npos );
+        CHECK( source.find( "if ( layer == 4u ) return vec3( 0.125000, 0.000000, 0.500000 );" ) != string::npos );
 
-        const auto entry = [&source]( const size_t index )
-        {
-            size_t position = source.find( "vec3(" );
-            for ( size_t i = 0u; i < index; ++i )
-            {
-                position = source.find( "vec3(", position + 1u );
-            }
-            return source.substr( position, source.find( ')', position ) - position + 1u );
-        };
-        CHECK( entry( 1u ) == "vec3(0.500000, 0.250000, 0.750000)" );
-        CHECK( entry( 4u ) == "vec3(0.125000, 0.000000, 0.500000)" );
+        const string defaultsOnly = BuildTerrainLayerReliefLookup( TerrainDescriptor::LayerReliefs{}, 2u );
+        CHECK( defaultsOnly.find( "if" ) == string::npos );
+        CHECK( defaultsOnly.find( "return vec3( " ) != string::npos );
     }
 
     TEST_CASE( "Terrain RAW load keeps a complete sample prefix when trailing bytes are present", "[terrain]" )
@@ -933,6 +985,64 @@ namespace Divide
         CHECK( UnitTests::GetXML<F32>( saved.root(), "underwaterTileScale" ) == Catch::Approx( 80.0f ) );
     }
 
+    TEST_CASE( "World positions map to the terrain's own width and depth", "[terrain]" )
+    {
+        const float2 centre{ 10.f, -20.f };
+        const vec2<U16> size{ 200u, 100u };
+        const TerrainLayerMap map{ vector<U8>{ 0u, 1u, 2u, 3u }, 2u };
+        const auto layerAt = [&centre, &size, &map]( const F32 x, const F32 z )
+        {
+            const float2 uv = TerrainMapCoordinates( { x, z }, centre, size );
+            return map.at( uv.x, uv.y );
+        };
+        const float2 uv = TerrainMapCoordinates( { 60.f, 5.f }, centre, size );
+        CHECK( uv.x == Catch::Approx( 0.75f ) );
+        CHECK( uv.y == Catch::Approx( 0.75f ) );
+        CHECK( layerAt( -80.f, -60.f ) == 0u );
+        CHECK( layerAt( 100.f, -60.f ) == 1u );
+        CHECK( layerAt( -80.f, 20.f ) == 2u );
+        CHECK( layerAt( 100.f, 20.f ) == 3u );
+        CHECK( layerAt( 10.f, 31.f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( layerAt( 111.f, -20.f ) == TerrainLayerMap::NO_LAYER );
+    }
+
+    TEST_CASE( "A terrain looks up texture layers only if its descriptor asks for it", "[terrain]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const ResourcePath source = Paths::g_heightmapLocation / "main";
+        const ResourcePath folder = getTemporaryDirectory() / Util::StringFormat( "divide-terrain-{}", std::chrono::steady_clock::now().time_since_epoch().count() );
+        REQUIRE( createDirectory( folder ) == FileError::NONE );
+        SCOPE_EXIT
+        {
+            CHECK( removeDirectory( folder ) == FileError::NONE );
+        };
+        REQUIRE( copyFile( source, "alpha_maps.xml", folder, "alpha_maps.xml", true ) == FileError::NONE );
+
+        const auto loadDescriptor = [&source, &folder]( const std::optional<bool> layerLookup )
+        {
+            XML::Document file;
+            REQUIRE( XML::readXML( source / "descriptor.xml", file ) );
+            if ( layerLookup.has_value() )
+            {
+                file.root().child( "alphaMaps" ).setAttribute( "layerLookup", *layerLookup );
+            }
+            REQUIRE( XML::writeXML( folder / "descriptor.xml", file ) );
+
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "descriptor", folder.string().c_str() );
+            TerrainDescriptor descriptor{};
+            Init( descriptor, "TerrainLayerLookup" );
+            REQUIRE( LoadFromXML( descriptor, node.root(), "TerrainLayerLookup" ) );
+            return descriptor;
+        };
+        const TerrainDescriptor missing = loadDescriptor( std::nullopt );
+        const TerrainDescriptor enabled = loadDescriptor( true );
+        CHECK_FALSE( missing._layerLookup );
+        CHECK_FALSE( loadDescriptor( false )._layerLookup );
+        CHECK( enabled._layerLookup );
+        CHECK( GetHash( missing ) != GetHash( enabled ) );
+    }
+
     TEST_CASE( "Every blend map channel reads the texture slice of its own ground material", "[terrain]" )
     {
         platformInitRunListener::PlatformInit();
@@ -946,6 +1056,7 @@ namespace Divide
             AddVariable( descriptor, "red1_mat", "grass" );
             AddVariable( descriptor, "green1_mat", "cliffs" );
 
+            CHECK( TerrainChannelMaterials( descriptor ) == vector<string>{ "", "grass", "", "mud", "grass", "cliffs", "", "" } );
             CHECK( TerrainSliceMaterials( descriptor ) == vector<string>{ "grass", "mud", "cliffs" } );
             const string lookup = BuildTerrainChannelLookup( descriptor );
             CHECK( lookup.contains( "if ( layer / 4u == 0u ) return ( 0x01000000u " ) );
@@ -2110,7 +2221,7 @@ namespace Divide
     TEST_CASE( "Grass chunks pack end to end in the buffers they share", "[vegetation][render_smoke]" )
     {
         constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
-        const vector<U32> bases = PackGrassChunks( placed );
+        const vector<U32> bases = PackGrassChunks( placed, 1u );
 
         // One entry per chunk, then the total the buffers are sized by
         REQUIRE( bases.size() == placed.size() + 1u );
@@ -2127,8 +2238,26 @@ namespace Divide
         CHECK_FALSE( Overlaps( GrassBufferRange( bases[0], placed[0] ), GrassBufferRange( bases[2], placed[2] ) ) );
 
         // A terrain that placed no grass asks for no buffer
-        CHECK( PackGrassChunks( {} ) == vector<U32>{ 0u } );
-        CHECK( PackGrassChunks( std::array<U32, 2u>{ 0u, 0u } ).back() == 0u );
+        CHECK( PackGrassChunks( {}, 4u ) == vector<U32>{ 0u } );
+        CHECK( PackGrassChunks( std::array<U32, 2u>{ 0u, 0u }, 4u ).back() == 0u );
+    }
+
+    TEST_CASE( "Grass chunks start where the device can bind and write", "[vegetation][render_smoke]" )
+    {
+        constexpr std::array<U32, 4u> placed{ 7u, 0u, 10u, 3u };
+        for ( const size_t offsetAlignment : { 0u, 4u, 16u, 32u, 64u, 256u } )
+        {
+            const vector<U32> bases = PackGrassChunks( placed, VegetationChunkAlignment( offsetAlignment ) );
+            for ( size_t i = 0u; i < placed.size(); ++i )
+            {
+                CHECK( bases[i] * sizeof( VegetationData ) % std::max( offsetAlignment, size_t{ 1u } ) == 0u );
+                CHECK( bases[i] + placed[i] <= bases[i + 1u] );
+            }
+            CHECK( bases.back() * sizeof( VegetationData ) % std::max( offsetAlignment, size_t{ 1u } ) == 0u );
+        }
+        // Devices whose alignment an instance already meets lose nothing to it
+        CHECK( VegetationChunkAlignment( 16u ) == 1u );
+        CHECK( VegetationChunkAlignment( 64u ) == 4u );
     }
 
     TEST_CASE( "Tree culling bounds enclose vertices around the instance origin", "[vegetation][render_smoke]" )
@@ -2588,6 +2717,22 @@ namespace Divide
         CHECK( settings._layerDryness[0].z == Catch::Approx( 1.f ) );
     }
 
+    TEST_CASE( "A terrain takes no more blend maps than its layer data holds", "[terrain][serialization]" )
+    {
+        const auto countOf = []( const U32 listed )
+        {
+            XML::Document node;
+            UnitTests::PutXML( node.root(), "nImages", listed );
+            return ReadBlendMapCount( node.root(), "test" );
+        };
+        CHECK( countOf( 2u ) == 2u );
+        CHECK( countOf( 8u ) == 8u );
+        CHECK( countOf( 9u ) == 8u );
+        CHECK( countOf( 300u ) == 8u );
+        CHECK( TerrainDescriptor{}._groundVariation._layerDryness.size() == MAX_TERRAIN_BLEND_MAPS );
+        CHECK( TerrainDescriptor{}._layerDataEntries.size() == MAX_TERRAIN_BLEND_MAPS );
+    }
+
     TEST_CASE( "Grass coverage counts only the channels a layer's mask selects", "[vegetation]" )
     {
         std::array<GrassPlacementSample, 2> samples{};
@@ -2645,5 +2790,33 @@ namespace Divide
             weights[1].a = 1.f;
             CHECK( TerrainGroundColourTexel( weights, { layers.data(), 4u } ) == UColour4{ 0u, 0u, 0u, 0u } );
         }
+    }
+
+    TEST_CASE( "A terrain knows the texture layer that covers most of each place", "[terrain]" )
+    {
+        vector<string> materials( 8u, string{ "grass" } );
+        std::array<FColour4, 2> weights{ FColour4{ 10.f, 40.f, 40.f, 0.f }, FColour4{ 0.f, 0.f, 0.f, 30.f } };
+        CHECK( TerrainDominantLayer( weights, materials ) == 1u );
+        weights[1].a = 41.f;
+        CHECK( TerrainDominantLayer( weights, materials ) == 7u );
+        // The shader hides channels without a material, and an image without alpha reads as fully painted there
+        materials[7].clear();
+        weights[1].a = 255.f;
+        CHECK( TerrainDominantLayer( weights, materials ) == 1u );
+        weights[0] = FColour4{ 0.f, 0.f, 0.f, 0.f };
+        CHECK( TerrainDominantLayer( weights, materials ) == TerrainLayerMap::NO_LAYER );
+        materials[7] = "grass";
+        weights.fill( FColour4{ 0.f, 0.f, 0.f, 0.f } );
+        CHECK( TerrainDominantLayer( weights, materials ) == TerrainLayerMap::NO_LAYER );
+
+        const TerrainLayerMap map{ vector<U8>{ 0u, 1u, 2u, 3u }, 2u };
+        CHECK( map.at( 0.f, 0.f ) == 0u );
+        CHECK( map.at( 0.49f, 0.49f ) == 0u );
+        CHECK( map.at( 0.51f, 0.f ) == 1u );
+        CHECK( map.at( 0.f, 0.51f ) == 2u );
+        CHECK( map.at( 1.f, 1.f ) == 3u );
+        CHECK( map.at( -0.01f, 0.5f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( map.at( 0.5f, 1.01f ) == TerrainLayerMap::NO_LAYER );
+        CHECK( TerrainLayerMap{}.at( 0.5f, 0.5f ) == TerrainLayerMap::NO_LAYER );
     }
 }

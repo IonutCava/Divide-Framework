@@ -8,7 +8,7 @@
 namespace Divide
 {
     /// Short shadow rays towards the sun through the completed depth buffer, for contact shadows finer than a cascade texel.
-    /// Writes the sun's visibility to the green channel of the SSAO result. See decision XXXX.
+    /// Writes the sun's visibility to the green channel of the SSAO result. See decision 0066.
     class ScreenSpaceShadowPreRenderOperator final : public PreRenderOperator
     {
       public:
@@ -20,8 +20,7 @@ namespace Divide
         void reshape( U16 width, U16 height ) override;
 
       private:
-        /// The march's jittered result, before the filter spreads it over neighbouring pixels
-        RenderTargetHandle _marchTarget;
+        RenderTargetHandle _marchTarget; ///< The march's jittered result, before the filter
         Handle<ShaderProgram> _marchShader = INVALID_HANDLE<ShaderProgram>;
         Handle<ShaderProgram> _filterShader = INVALID_HANDLE<ShaderProgram>;
         Pipeline* _marchPipeline = nullptr;

@@ -20,6 +20,11 @@ namespace Divide::Attorney
             kernelInOut.updateLoopTiming();
         }
 
+        static void ApplyPause( Kernel& kernelInOut )
+        {
+            kernelInOut.applyPause();
+        }
+
         static void PresentStartupScene( Kernel& kernel )
         {
             kernel.onSplashScenePresented();
@@ -58,6 +63,16 @@ namespace Divide::Attorney
         {
             SetActiveScene( managerInOut, scene );
             managerInOut._activeProject->startActiveScene( scene );
+        }
+
+        static void SetPlayerPass( ProjectManager& managerInOut, const PlayerIndex slot )
+        {
+            managerInOut._currentPlayerPass = slot;
+        }
+
+        static void RefreshPlayerPass( ProjectManager& managerInOut )
+        {
+            managerInOut.refreshPlayerPass();
         }
 
         [[nodiscard]] static bool SaveNode( ProjectManager& managerInOut, const SceneGraphNode& node )
