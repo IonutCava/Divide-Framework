@@ -175,6 +175,7 @@ void main (void){
     const vec4 positionDy = dFdy(VAR._vertexW);
     // Before any alpha discard: Specular AA needs defined screen-space derivatives.
     const float normalDerivativesSq = vertexNormalDerivativesSq();
+    readGrassSurfaceMaps( VAR._texCoord );
     NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
 
     vec4 albedo = texture(texDiffuse0, vec3(VAR._texCoord, _layer));
@@ -213,7 +214,7 @@ void main (void){
     }
 #endif //DEBUG_LODS
 
-    const vec3 normalWV = grassNormalWV(VAR._texCoord);
+    const vec3 normalWV = grassNormalWV();
     const vec3 viewVec = computeViewDirectionWV();
     const float NdotV = max(dot(normalWV, viewVec), 0.f);
     PBRMaterial material = initMaterialProperties(data, albedo.rgb, VAR._texCoord, normalWV, NdotV, normalDerivativesSq);
@@ -253,11 +254,12 @@ void main() {
 #else //ALPHA_TEST_DEPTH_PASS
 void main() {
     const float normalDerivativesSq = vertexNormalDerivativesSq();
+    readGrassSurfaceMaps( VAR._texCoord );
     if (texture(texDiffuse0, vec3(VAR._texCoord, _layer)).a * _alphaFactor < ALPHA_DISCARD_THRESHOLD) {
         discard;
     }
     const NodeMaterialData data = dvd_Materials[MATERIAL_IDX];
-    writeGBuffer(grassNormalWV(VAR._texCoord), getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq));
+    writeGBuffer(grassNormalWV(), getRoughness(data, VAR._texCoord, 0.f, normalDerivativesSq));
 }
 #endif //ALPHA_TEST_DEPTH_PASS
 
