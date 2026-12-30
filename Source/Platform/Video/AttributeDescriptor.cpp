@@ -29,11 +29,12 @@ namespace Divide
     [[nodiscard]] size_t GetHash( const AttributeMap& attributes )
     {
         size_t vertexFormatHash = 1337;
-        for ( const AttributeDescriptor& attrDescriptor : attributes._attributes )
+        for ( size_t location = 0u; location < attributes._attributes.size(); ++location )
         {
+            const AttributeDescriptor& attrDescriptor = attributes._attributes[location];
             if ( attrDescriptor._dataType != GFXDataFormat::COUNT )
             {
-                Util::Hash_combine( vertexFormatHash, GetHash( attrDescriptor ) );
+                Util::Hash_combine( vertexFormatHash, location, GetHash( attrDescriptor ) );
             }
         }
         for ( const VertexBinding& vertBinding : attributes._vertexBindings )

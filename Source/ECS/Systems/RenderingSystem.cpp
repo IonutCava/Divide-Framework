@@ -74,6 +74,7 @@ namespace Divide
         for ( RenderingComponent* comp : _componentCache )
         {
             comp->updateReflectRefractDescriptors( false, false );
+            comp->updateViewUse();
             const bool nodeChanged = comp->parentSGN()->getNode().rebuildDrawCommands();
             sceneNodeChanged = sceneNodeChanged || nodeChanged;
             if ( comp->rebuildDrawCommands() || nodeChanged )
