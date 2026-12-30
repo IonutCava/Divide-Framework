@@ -11,6 +11,11 @@ namespace Divide
     {
         constexpr U8 g_minTerrainSideLength = 8u;
         constexpr std::array<const char*, 4> CHANNEL_NAMES = { "red", "green", "blue", "alpha" };
+
+        [[nodiscard]] string ChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
+        {
+            return GetVariable( descriptor, Util::StringFormat( "{}{}_mat", CHANNEL_NAMES[channel], blendMap ) );
+        }
     }
 
 string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
@@ -18,93 +23,26 @@ string BuildTerrainTileFactorArrayHeader( const U8 layerCount )
     return Util::StringFormat( "const vec2 CURRENT_TILE_FACTORS[{}] = {{\n", layerCount * 4 );
 }
 
-string TerrainChannelMaterial( const TerrainDescriptor& descriptor, const U8 blendMap, const U8 channel )
+string BuildTerrainLayerReliefLookup( const TerrainDescriptor::LayerReliefs& reliefs, const U8 layerCount )
 {
-    return GetVariable( descriptor, Util::StringFormat( "{}{}_mat", CHANNEL_NAMES[channel], blendMap ) );
-}
-
-vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
-{
-    vector<string> materials;
-    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    const auto toVec3 = []( const TerrainLayerRelief& relief )
     {
-        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
-        {
-            string material = TerrainChannelMaterial( descriptor, blendMap, channel );
-            if ( !material.empty() && std::ranges::find( materials, material ) == materials.end() )
-            {
-                materials.push_back( MOV( material ) );
-            }
-        }
-    }
-    const string& cover = descriptor._coverLayer._material;
-    if ( !cover.empty() && std::ranges::find( materials, cover ) == materials.end() )
-    {
-        materials.push_back( cover );
-    }
-    return materials;
-}
+        return Util::StringFormat( "vec3( {:.6f}, {:.6f}, {:.6f} )", relief._depth, relief._bottom, relief._top );
+    };
 
-string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor )
-{
-    const vector<string> materials = TerrainSliceMaterials( descriptor );
-    string slices;
-    string masks;
-    string coverShares;
-    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
-    {
-        U32 packed = 0u;
-        std::array<U8, CHANNEL_NAMES.size()> painted{};
-        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
-        {
-            const auto it = std::ranges::find( materials, TerrainChannelMaterial( descriptor, blendMap, channel ) );
-            if ( it != materials.end() )
-            {
-                packed |= to_U32( it - materials.begin() ) << ( channel * 8u );
-                painted[channel] = 1u;
-            }
-        }
-        slices.append( Util::StringFormat( "    if ( layer / 4u == {}u ) return ( 0x{:08x}u >> ( ( layer & 3u ) * 8u ) ) & 255u;\n", blendMap, packed ) );
-        masks.append( Util::StringFormat( "    if ( blendMap == {} ) return vec4( {}, {}, {}, {} );\n", blendMap, painted[0], painted[1], painted[2], painted[3] ) );
-    }
-    if ( const auto it = std::ranges::find( materials, descriptor._coverLayer._material ); it != materials.end() )
-    {
-        slices.append( Util::StringFormat( "    if ( layer / 4u == {}u ) return {}u;\n", descriptor._textureLayers, it - materials.begin() ) );
-        for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
-        {
-            const float4& shares = descriptor._coverLayer._layerShares[blendMap];
-            coverShares.append( Util::StringFormat( "    if ( blendMap == {} ) return vec4( {:.3f}, {:.3f}, {:.3f}, {:.3f} );\n", //format
-                                                    blendMap,                                                                 //blendMap
-                                                    shares.x,                                                                 //red
-                                                    shares.y,                                                                 //green
-                                                    shares.z,                                                                 //blue
-                                                    shares.w ) );                                                             //alpha
-        }
-    }
-
-    // No constant arrays: AMD's Vulkan driver (32.0.32031.5009) can read the wrong entries from them in terrain shaders
-    return Util::StringFormat( "uint TerrainSlice( const uint layer )\n{{\n{}    return 0u;\n}}\n"
-                               "vec4 TerrainChannelMask( const int blendMap )\n{{\n{}    return vec4( 0.f );\n}}\n"
-                               "vec4 TerrainCoverShare( const int blendMap )\n{{\n{}    return vec4( 0.f );\n}}",
-                               slices,
-                               masks,
-                               coverShares );
-}
-
-string BuildTerrainLayerReliefArray( const TerrainDescriptor::LayerReliefs& reliefs, const U8 layerCount )
-{
-    string ret = Util::StringFormat( "const vec3 TERRAIN_LAYER_RELIEF[{}] = {{", layerCount * 4 );
-    const char* separator = "\n";
+    // Not a constant array, for the reason given in BuildTerrainChannelLookup
+    string ret = "vec3 TerrainLayerRelief( const uint layer )\n{\n";
     for ( U8 i = 0u; i < layerCount; ++i )
     {
-        for ( const TerrainLayerRelief& relief : reliefs[i] )
+        for ( U8 j = 0u; j < reliefs[i].size(); ++j )
         {
-            ret.append( separator );
-            ret.append( Util::StringFormat( "        vec3({:.6f}, {:.6f}, {:.6f})", relief._depth, relief._bottom, relief._top ) );
-            separator = ",\n";
+            if ( reliefs[i][j] != TerrainLayerRelief{} )
+            {
+                ret.append( Util::StringFormat( "    if ( layer == {}u ) return {};\n", i * 4u + j, toVec3( reliefs[i][j] ) ) );
+            }
         }
     }
-    ret.append( "\n};" );
+    ret.append( Util::StringFormat( "    return {};\n}}", toVec3( TerrainLayerRelief{} ) ) );
     return ret;
 }
 
@@ -169,6 +107,87 @@ TerrainCoverLayer ReadTerrainCoverLayer( const XML::Node& alphaMaps, const std::
         }
     }
     return layer;
+}
+
+vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor )
+{
+    vector<string> materials;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            materials.push_back( ChannelMaterial( descriptor, blendMap, channel ) );
+        }
+    }
+    return materials;
+}
+
+vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor )
+{
+    vector<string> materials;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            string material = ChannelMaterial( descriptor, blendMap, channel );
+            if ( !material.empty() && std::ranges::find( materials, material ) == materials.end() )
+            {
+                materials.push_back( MOV( material ) );
+            }
+        }
+    }
+    const string& cover = descriptor._coverLayer._material;
+    if ( !cover.empty() && std::ranges::find( materials, cover ) == materials.end() )
+    {
+        materials.push_back( cover );
+    }
+    return materials;
+}
+
+string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor )
+{
+    const vector<string> materials = TerrainSliceMaterials( descriptor );
+    string slices;
+    string masks;
+    string coverShares;
+    for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+    {
+        U32 packed = 0u;
+        std::array<U8, CHANNEL_NAMES.size()> painted{};
+        for ( U8 channel = 0u; channel < CHANNEL_NAMES.size(); ++channel )
+        {
+            const auto it = std::ranges::find( materials, ChannelMaterial( descriptor, blendMap, channel ) );
+            if ( it != materials.end() )
+            {
+                packed |= to_U32( it - materials.begin() ) << ( channel * 8u );
+                painted[channel] = 1u;
+            }
+        }
+        slices.append( Util::StringFormat( "    if ( layer / 4u == {}u ) return ( 0x{:08x}u >> ( ( layer & 3u ) * 8u ) ) & 255u;\n", blendMap, packed ) );
+        masks.append( Util::StringFormat( "    if ( blendMap == {} ) return vec4( {}, {}, {}, {} );\n", blendMap, painted[0], painted[1], painted[2], painted[3] ) );
+    }
+    if ( const auto it = std::ranges::find( materials, descriptor._coverLayer._material ); it != materials.end() )
+    {
+        slices.append( Util::StringFormat( "    if ( layer / 4u == {}u ) return {}u;\n", descriptor._textureLayers, it - materials.begin() ) );
+        for ( U8 blendMap = 0u; blendMap < descriptor._textureLayers; ++blendMap )
+        {
+            const float4& shares = descriptor._coverLayer._layerShares[blendMap];
+            coverShares.append( Util::StringFormat( "    if ( blendMap == {} ) return vec4( {:.3f}, {:.3f}, {:.3f}, {:.3f} );\n", //format
+                                                    blendMap,                                                                 //blendMap
+                                                    shares.x,                                                                 //red
+                                                    shares.y,                                                                 //green
+                                                    shares.z,                                                                 //blue
+                                                    shares.w ) );                                                             //alpha
+        }
+    }
+
+    // No constant arrays: AMD's Vulkan driver (32.0.32031.5009) can read the wrong entries from them in terrain shaders
+    return Util::StringFormat( "uint TerrainSlice( const uint layer )\n{{\n{}    return 0u;\n}}\n"
+                               "vec4 TerrainChannelMask( const int blendMap )\n{{\n{}    return vec4( 0.f );\n}}\n"
+                               "vec4 TerrainCoverShare( const int blendMap )\n{{\n{}    return vec4( 0.f );\n}}",
+                               slices,
+                               masks,
+                               coverShares );
 }
 
 bool TerrainAltitudeRangeIsValid( const float2 altitudeRange ) noexcept
@@ -381,6 +400,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         AddVariableF( descriptor, "heightBlend", alphaMaps.attribute( "heightBlend", false ) ? 1.f : 0.f );
         alphaMapDescriptor = ResourcePath{ alphaMaps.attribute( "file" ).value_or( "" ) };
         descriptor._coverLayer = ReadTerrainCoverLayer( alphaMaps, terrainDescriptorPath.string() );
+        descriptor._layerLookup = alphaMaps.attribute( "layerLookup", false );
         for ( const XML::Node layerData : alphaMaps.children( "tileFactor" ) )
         {
             const U8 matIndex = layerData.attribute<U8>( "material", 0u );
@@ -411,7 +431,7 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         DIVIDE_UNUSED( alphaRead );
         const XML::Node alphaData = alphaDocument.root().child( "AlphaData" );
 
-        const U8 numLayers = alphaData.child( "nImages" ).value<U8>( 0u );
+        const U8 numLayers = ReadBlendMapCount( alphaData, terrainDescriptorPath.string() );
         const U8 numImages = alphaData.child( "nLayers" ).value<U8>( 0u );
         if ( numLayers == 0 || numImages == 0 )
         {
@@ -428,6 +448,10 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
         I32 i = 0;
         for ( const XML::Node image : alphaData.child( "ImageList" ).children() )
         {
+            if ( i == numLayers )
+            {
+                break;
+            }
             const string layerOffsetStr = Util::to_string( i++ );
             AddVariable( descriptor, "blendMap" + layerOffsetStr, stripQuotes( string{ image.child( "FileName" ).text() }.c_str() ) );
 
@@ -442,6 +466,17 @@ bool LoadFromXML( TerrainDescriptor& descriptor, const XML::Node& pt, const std:
     }
 
     return true;
+}
+
+U8 ReadBlendMapCount( const XML::Node& alphaData, const std::string_view source )
+{
+    const U32 count = alphaData.child( "nImages" ).value<U32>( 0u );
+    if ( count > MAX_TERRAIN_BLEND_MAPS )
+    {
+        Console::errorfn( "Terrain descriptor {} lists {} blend maps, more than the {} a terrain can use. Ignoring the rest.", source, count, MAX_TERRAIN_BLEND_MAPS );
+        return MAX_TERRAIN_BLEND_MAPS;
+    }
+    return to_U8( count );
 }
 
 GroundVariationSettings ReadGroundVariation( const XML::Node& descTree, const std::string_view source )

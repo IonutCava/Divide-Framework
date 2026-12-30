@@ -216,6 +216,12 @@ inline void VegetationGrassCameraPushWeights( const CameraTrail& trail,
 /// so tuning them regenerates no cache.
 [[nodiscard]] U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor );
 
+/// Mixes the exclusion maps that were read into the key of a terrain's cached placements: their pixels and which of the
+/// descriptor's exclusions each one is. Without any map the hash stays as it is.
+[[nodiscard]] U64 HashPlacementExclusionMaps( std::span<const PlacementExclusionMap> maps, U64 hash );
+/// The same for the rock maps that were read
+[[nodiscard]] U64 HashPlacementRockMaps( std::span<const PlacementRockImage> maps, U64 hash );
+
 /// Whether grass placed by these rules may read and write its placement caches. Grass that answers to the canopy is
 /// what its cache says only when the trees it grew under were placed, so a run without them keeps what it places to
 /// itself.
@@ -441,6 +447,8 @@ struct VegetationWindState
 
 class VegetationInstance;
 
+[[nodiscard]] U8 VegetationDecalLayerMask( bool isTransparent, std::optional<U8> authoredMask ) noexcept;
+
 /// Generates grass and trees on the terrain.
 DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
 {
@@ -562,16 +570,14 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     std::shared_ptr<const VegetationPlacementFields> _placementFields;
     /// Empty until prepareGrassPlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const GrassSuitability> _grassSuitability;
-    /// Null until takeCensus
-    std::shared_ptr<const VegetationCensus> _census;
+    std::shared_ptr<const VegetationCensus> _census; ///< Null until takeCensus
 
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.
     bool _windAnimation = true;
     /// Whether any grass layer has sheen. Decides both the shader define and the uniform that goes with it.
     bool _grassSheenEnabled = false;
-    /// The billboard layers whose clutter cards lie flat, one bit per layer. Decides the GRASS_FLAT_LAYERS shader define.
-    U32 _grassFlatLayers = 0u;
+    U32 _grassFlatLayers = 0u; ///< The billboard layers whose clutter cards lie flat, one bit per layer. Decides the GRASS_FLAT_LAYERS shader define.
     /// Editor-controlled. Disabling it sends a zero bend angle to the grass shader.
     GrassCameraPushSettings _cameraPush{};
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.

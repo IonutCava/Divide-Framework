@@ -827,6 +827,7 @@ namespace Divide
             { "vec2"       , "_texCoord"},       
             { "flat uvec4" , "_indirectionIDs"}, 
             { "flat uint"  , "_LoDLevel"},       
+            { "flat uint"  , "_viewAttached"},
         };
 
         constexpr const char* crossTypeGLSLHLSL = "#define float2 vec2\n"
@@ -1099,15 +1100,15 @@ namespace Divide
         AppendToShaderHeader( ShaderType::COMPUTE, "#define COMP_ONLY_R ACCESS_R" );
         AppendToShaderHeader( ShaderType::COMPUTE, "#define COMP_ONLY_RW ACCESS_RW" );
 
-        AppendToShaderHeader( ShaderType::COUNT, "#define AND(a, b) (a * b)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define OR(a, b) min(a + b, 1.f)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define AND(a, b) ((a) * (b))" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define OR(a, b) min((a) + (b), 1.f)" );
 
-        AppendToShaderHeader( ShaderType::COUNT, "#define XOR(a, b) ((a + b) % 2)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define NOT(X) (1.f - X)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define Squared(X) (X * X)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define XOR(a, b) (((a) + (b)) % 2)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define NOT(X) (1.f - (X))" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define Squared(X) ((X) * (X))" );
         AppendToShaderHeader( ShaderType::COUNT, "#define Round(X) floor((X) + .5f)" );
         AppendToShaderHeader( ShaderType::COUNT, "#define Saturate(X) clamp(X, 0, 1)" );
-        AppendToShaderHeader( ShaderType::COUNT, "#define Mad(a, b, c) (a * b + c)" );
+        AppendToShaderHeader( ShaderType::COUNT, "#define Mad(a, b, c) ((a) * (b) + (c))" );
 
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_WATER_BODIES_COUNT " + Util::to_string( GLOBAL_WATER_BODIES_COUNT ) );
         AppendToShaderHeader( ShaderType::COUNT, "#define GLOBAL_PROBE_COUNT " + Util::to_string( GLOBAL_PROBE_COUNT ) );
@@ -1267,6 +1268,7 @@ namespace Divide
     std::atomic_bool ShaderModule::s_modulesRemoved;
     SharedMutex ShaderModule::s_shaderNameLock;
     NO_DESTROY ShaderModule::ShaderMap ShaderModule::s_shaderNameMap;
+    NO_DESTROY vector<ShaderModule_uptr> ShaderModule::s_retiredModules;
 
     void ShaderModule::Idle( const bool fast )
     {
@@ -1280,6 +1282,13 @@ namespace Divide
         if ( s_modulesRemoved.compare_exchange_strong(expected, false) )
         {
             LockGuard<SharedMutex> w_lock( s_shaderNameLock );
+            dvd_erase_if( s_retiredModules,
+                          []( const ShaderModule_uptr& module )
+                          {
+                              LockGuard<Mutex> parentLock( module->_parentLock );
+                              return module->_parents.empty();
+                          } );
+
             for ( auto it = s_shaderNameMap.begin(); it != s_shaderNameMap.end(); )
             {
                 ShaderModule* shaderModule = it->second.get();
@@ -1305,6 +1314,21 @@ namespace Divide
     {
         LockGuard<SharedMutex> w_lock( s_shaderNameLock );
         s_shaderNameMap.clear();
+        s_retiredModules.clear();
+    }
+
+    ShaderModule* ShaderModule::StoreLocked( const U64 nameHash, ShaderModule_uptr&& module )
+    {
+        ShaderModule_uptr& slot = s_shaderNameMap[nameHash];
+        if ( slot != nullptr )
+        {
+            module->_generation = slot->_generation + 1u;
+            s_retiredModules.push_back( MOV( slot ) );
+            s_modulesRemoved.store( true );
+        }
+
+        slot = MOV( module );
+        return slot.get();
     }
 
     ShaderModule* ShaderModule::GetShader( const std::string_view name )
@@ -1324,11 +1348,10 @@ namespace Divide
         return nullptr;
     }
 
-    ShaderModule::ShaderModule( GFXDevice& context, const std::string_view name, const U32 generation )
+    ShaderModule::ShaderModule( GFXDevice& context, const std::string_view name )
         : GUIDWrapper()
         , GraphicsResource( context, Type::SHADER, getGUID(), _ID( name ) )
         , _name( name )
-        , _generation( generation )
     {
     }
 

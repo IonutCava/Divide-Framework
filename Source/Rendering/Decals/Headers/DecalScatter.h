@@ -22,8 +22,7 @@ namespace Decals
     {
         float3 _position{ 0.f, 0.f, 0.f };
         float3 _normal{ 0.f, 1.f, 0.f };
-        /// Box size in metres: width, height and depth
-        float3 _size{ 1.f, 1.f, 1.f };
+        float3 _size{ 1.f, 1.f, 1.f }; ///< Box size in metres: width, height and depth
         Angle::RADIANS_F _spin{ 0.f }; ///< Turn about the normal
         F32 _brightness{ 1.f };        ///< Scales the definition's colour
         U16 _definition{ 0u };         ///< Index into the names the decal was added with
@@ -71,11 +70,9 @@ namespace Decals
         void gather( std::span<const float3> viewers );
 
         vector<Str<64>> _names;
-        /// Row by row of the grid once built
-        vector<ScatteredDecal> _decals;
+        vector<ScatteredDecal> _decals;  ///< Row by row of the grid once built
         vector<ScatterDefinition> _definitions;
-        /// Each cell's first decal, then their total
-        vector<U32> _cellStarts;
+        vector<U32> _cellStarts; ///< Each cell's first decal, then their total
         vector<U32> _slots;      ///< Per decal, its store slot or INVALID_SLOT
         vector<U32> _visits;     ///< Per decal, the last update that saw it in range
         vector<U32> _active;     ///< The decals that have a slot

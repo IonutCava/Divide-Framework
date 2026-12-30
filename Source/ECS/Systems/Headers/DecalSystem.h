@@ -103,8 +103,8 @@ namespace Divide
         void collectDefinitionNames(vector<Str<64>>& namesOut);
 
     private:
-        /// Releases slots held by components that no longer exist. True when it released any.
-        [[nodiscard]] bool releaseOrphanedSlots(Decals::DecalStore& store);
+        /// Releases slots held by components that no longer exist
+        void releaseOrphanedSlots(Decals::DecalStore& store);
 
     private:
         /// Slots this system registered, so the slots of destroyed components can be released
@@ -112,7 +112,7 @@ namespace Divide
         /// Components waiting for a slot in this sync, sorted by path before they register
         vector<DecalComponent*> _pendingRegistrations;
         U64 _reconciledGeneration{ U64_MAX };
-        /// Some components found the authored slots full and register when one is released
+        /// Some components found the authored slots full and register once one is free, whoever released it
         bool _awaitingSlots{ false };
         bool _reportedSlotsFull{ false };
     };
