@@ -43,6 +43,12 @@ bool resetMainThreadID() noexcept;
 
 [[nodiscard]] inline bool isMainThread() noexcept;
 
+/// CPU threads this process should size its thread pools for: the limit below, or all of the machine's. Never zero.
+[[nodiscard]] U32 logicalCoreCount() noexcept;
+/// Keeps the calling thread and every thread started later on the first count CPU threads. Call before starting any other thread.
+/// Returns false and changes nothing if this process may not use that many, or if the platform has no such limit (macOS).
+[[nodiscard]] bool limitLogicalCores( U32 count ) noexcept;
+
 }; // namespace Divide::Runtime
 
 #endif //DVD_PLATFORM_RUNTIME_H_

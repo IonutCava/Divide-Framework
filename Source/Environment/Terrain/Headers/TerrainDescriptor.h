@@ -69,6 +69,7 @@ struct PropertyDescriptor<Terrain>
     U8                   _ringCount{4u};
     U8                   _textureLayers{1u};
     bool                 _active{false};
+    bool                 _layerLookup{false}; // <alphaMaps layerLookup="true">, needed by Terrain::dominantLayer()
 };
 
 using TerrainDescriptor = PropertyDescriptor<Terrain>;
@@ -87,10 +88,8 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 struct GrassBillboardLists
 {
     string _albedo;
-    /// Empty unless every billboard names a normal map, so its layers line up with the albedo list's
-    string _normals;
-    /// Empty unless every billboard names a packed occlusion, roughness and metalness map
-    string _orm;
+    string _normals; ///< Empty unless every billboard names a normal map, so its layers match the albedo list's
+    string _orm; ///< Empty unless every billboard names a packed occlusion, roughness and metalness map
 };
 /// Logs once for a surface map that only some billboards name
 [[nodiscard]] GrassBillboardLists BuildGrassBillboardLists( const TerrainDescriptor& descriptor );
@@ -104,6 +103,12 @@ void AddVariableF( TerrainDescriptor& descriptor, std::string_view name, F32 val
 [[nodiscard]] U32    MaxNodesPerStage( const TerrainDescriptor& descriptor ) noexcept;
 [[nodiscard]] U8     TileRingCount( const TerrainDescriptor& descriptor, const U8 index ) noexcept;
 [[nodiscard]] string BuildTerrainTileFactorArrayHeader( U8 layerCount );
+
+[[nodiscard]] vector<string> TerrainChannelMaterials( const TerrainDescriptor& descriptor ); // Four per blend map, empty without a material
+/// The ground material of every texture array slice, each listed once
+[[nodiscard]] vector<string> TerrainSliceMaterials( const TerrainDescriptor& descriptor );
+/// GLSL: the slice of every blend map channel, and weights that hide the channels without a material
+[[nodiscard]] string BuildTerrainChannelLookup( const TerrainDescriptor& descriptor );
 
 /// Finite, ordered endpoints whose difference also fits in F32. Equal endpoints are flat terrain and stay valid.
 [[nodiscard]] bool TerrainAltitudeRangeIsValid( float2 altitudeRange ) noexcept;

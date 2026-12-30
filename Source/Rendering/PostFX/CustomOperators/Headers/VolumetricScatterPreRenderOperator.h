@@ -29,6 +29,7 @@ class VolumetricScatterPreRenderOperator final : public PreRenderOperator {
     [[nodiscard]] bool execute(PlayerIndex idx, const CameraSnapshot& cameraSnapshot, const RenderTargetHandle& input, const RenderTargetHandle& output, GFX::CommandBuffer& bufferInOut) override;
     void reshape(U16 width, U16 height) override;
     void onToggle(bool state) override;
+    void onCameraCut(PlayerIndex idx) override;
 
     /// Re-reads rendering.postFX.volumetricScattering from the configuration.
     void parametersChanged();
