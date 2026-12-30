@@ -6,6 +6,7 @@
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/Utils.h"
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Utility/Headers/Localization.h"
 
 #include <imgui_internal.h>
 
@@ -50,17 +51,16 @@ void StatusBar::draw(const bool readOnly) const
             }
 
             const vec2<U16> renderRes = _context.gfx().renderingResolution();
-            char resBuffer[32];
-            const auto resResult = std::format_to_n(resBuffer, sizeof(resBuffer) - 1u, "Render: {}x{}", renderRes.width, renderRes.height);
-            *resResult.out = '\0';
-            const F32 resWidth = ImGui::CalcTextSize(resBuffer, resResult.out).x;
+            Str<64> resBuffer;
+            Util::StringFormatTo( resBuffer, LOCALE_TEXT( "EDITOR_STATUS_RENDER_RES" ), renderRes.width, renderRes.height );
+            const F32 resWidth = ImGui::CalcTextSize( resBuffer.c_str(), resBuffer.c_str() + resBuffer.size() ).x;
             const F32 availWidth = ImGui::GetContentRegionAvail().x;
             if (availWidth > resWidth)
             {
                 ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (availWidth - resWidth));
             }
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-            ImGui::TextUnformatted(resBuffer, resResult.out);
+            ImGui::TextUnformatted( resBuffer.c_str(), resBuffer.c_str() + resBuffer.size() );
             ImGui::PopStyleColor();
 
             ImGui::EndMenuBar();
