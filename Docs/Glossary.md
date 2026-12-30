@@ -75,6 +75,7 @@ For source locations, use the [component map](Architecture/index.md).
 | `RenderBin` | A group of render items with a common ordering policy. |
 | `RenderPackage` | The draw or compute work and associated state prepared for submission. |
 | `GFXRTPool` | The graphics device's render target pool. |
+| `PlanarReflector` | Renders the scene mirrored about a plane into a planar reflection target, for water, mirrors and other flat reflectors. |
 | `DecalPool` | A scene's collection of projected decals and their shared definitions. |
 | Decal definition | The appearance and priority shared by a set of decals, described in one descriptor file. |
 | Decal placement | One oriented projection box that references a decal definition. |
@@ -82,6 +83,7 @@ For source locations, use the [component map](Architecture/index.md).
 | Environment field | A low-resolution map of one measure of a terrain, such as slope or wetness, built while vegetation is placed (`TerrainFields`). |
 | Placement rule | Terrain descriptor data that says how well vegetation does across the values of environment fields (`VegetationPlacementRules`). |
 | Suitability map | A placement rule's answer at every texel of the environment fields, from nothing grows to grows at its best. |
+| Heat haze volume | A box or sphere of shimmering air that bends the picture behind it (`HeatHazeComponent`). |
 | Reveal | The transition from the startup splash to the scene. |
 | Diagnostic run | A targeted smoke run for investigation or a quick PR check. |
 | Acceptance run | A full smoke run for merge validation under normal rendering conditions. |

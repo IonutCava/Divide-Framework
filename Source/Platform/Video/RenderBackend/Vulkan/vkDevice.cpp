@@ -776,7 +776,7 @@ namespace Divide
         finishSmokeDeviceLossCheck( operation, submitResult );
         if ( submitResult != VK_SUCCESS )
         {
-            Console::errorfn( "{} failed [queue={}, fence={}, waitSemaphores={}, commandBuffers={}, signalSemaphores={}]: {} ({})",
+            Console::errorfn( LOCALE_STR( "ERROR_VK_FAILED_QUEUE_FENCE_WAITSEMAPHORES_COMMANDBUFFERS_SIGNAL" ),
                               operation,
                               to_base( queue ),
                               fence,
