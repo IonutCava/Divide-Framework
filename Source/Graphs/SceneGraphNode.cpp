@@ -145,6 +145,13 @@ void SceneGraphNode::RemoveSGNComponentInternal(SGNComponent* comp)
             Attorney::SceneGraphSGN::onNodeCollisionRemoved(_sceneGraph, getGUID());
         }
     }
+    else if (comp->type() == ComponentType::DIRECTIONAL_LIGHT)
+    {
+        if (_sceneGraph != nullptr)
+        {
+            _sceneGraph->parentScene().onSunRemoved(*this);
+        }
+    }
     if (comp->type() == ComponentType::ANIMATION || comp->type() == ComponentType::RENDERING)
     {
         invalidateWorldAO();

@@ -330,7 +330,9 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Headers/EditorCameraControl.h
                            Editor/Headers/FieldEditStarts.h
                            Editor/Headers/GizmoSelectionRefresh.h
-                           Editor/Headers/ModelSpawnQueue.h
+                           Editor/Headers/NodeCatalogue.h
+                           Editor/Headers/NodeCreator.h
+                           Editor/Headers/NodeRequestQueue.h
                            Editor/Headers/OutputLogQueue.h
                            Editor/Headers/PreviewView.h
                            Editor/Headers/PropertyEditState.h
@@ -346,6 +348,7 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
                            Editor/Widgets/DockedWindows/Headers/PropertyWindow.h
                            Editor/Widgets/DockedWindows/Headers/SceneViewWindow.h
                            Editor/Widgets/DockedWindows/Headers/SolutionExplorerWindow.h
+                           Editor/Widgets/Headers/AddNodeMenu.h
                            Editor/Widgets/Headers/DockedWindow.h
                            Editor/Widgets/Headers/EditorOptionsWindow.h
                            Editor/Widgets/Headers/Gizmo.h
@@ -359,9 +362,11 @@ set( EDITOR_SOURCE_HEADERS Editor/Headers/Editor.h
 set( EDITOR_SOURCE Editor/Editor.cpp
                    Editor/EditorAppearance.cpp
                    Editor/EditorCameraControl.cpp
-                   Editor/ModelSpawnQueue.cpp
+                   Editor/NodeCatalogue.cpp
+                   Editor/NodeCreator.cpp
                    Editor/UndoManager.cpp
                    Editor/Utils.cpp
+                   Editor/Widgets/AddNodeMenu.cpp
                    Editor/Widgets/DockedWindow.cpp
                    Editor/Widgets/EditorOptionsWindow.cpp
                    Editor/Widgets/Gizmo.cpp
@@ -1143,6 +1148,7 @@ set( TEST_ENGINE_SOURCE UnitTests/unitTestCommon.h
                         UnitTests/Test-Engine/NetLinkTests.cpp
                         UnitTests/Test-Engine/UdpLinkTests.cpp
                         UnitTests/Test-Engine/NoneRendererTests.cpp
+                        UnitTests/Test-Engine/NodeCatalogueTests.cpp
                         UnitTests/Test-Engine/NodeEditorTests.cpp
                         UnitTests/Test-Engine/ObjectPoolTests.cpp
                         UnitTests/Test-Engine/ParallaxMathTests.cpp

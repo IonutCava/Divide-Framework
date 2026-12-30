@@ -375,6 +375,8 @@ TEST_CASE( "Locale::Get never asserts before Init, after Clear, or on missing ke
 
 TEST_CASE( "StringFormat and FrameFormat catch fmt::format_error and return the unformatted string", "[localization]" )
 {
+    platformInitRunListener::PlatformInit();
+
     // Proves fmt::format_error arrives in both Util::detail::vformat and FrameVFormat (never aborts).
     CHECK( Util::StringFormat( "{:+}", "text" ) == "{:+}" );
     CHECK( Util::StringFormat( "{:.3}", 42 ) == "{:.3}" );
@@ -669,6 +671,7 @@ TEST_CASE( "All localisation keys referenced in source and scripts exist in enGB
                 if ( inLocaleKeyTable ||
                      line.find( "Locale::Get(" ) != std::string_view::npos ||
                      line.find( "localeKey" ) != std::string_view::npos ||
+                     line.find( "_labelKey" ) != std::string_view::npos ||
                      line.find( "_tooltipKey" ) != std::string_view::npos )
                 {
                     CollectCallLiteralKeys( line, "_ID(", false, lineKeys );

@@ -1057,8 +1057,10 @@ namespace Divide
         const Angle::DEGREES_F sunAltitudeMax =                  ( activeScene->getCurrentSunDetails().altitudeMax );
         const Angle::DEGREES_F sunAltitude    = Angle::to_DEGREES( activeScene->getCurrentSunDetails().altitude );
         const Angle::DEGREES_F sunAzimuth     = Angle::to_DEGREES( activeScene->getCurrentSunDetails().azimuth );
+        // Without a sun, the light comes from straight above
+        const F32 altitudeShare = IS_ZERO( sunAltitudeMax.value ) ? 1.f : (sunAltitude / sunAltitudeMax).value;
 
-        sceneData->sunDetails( activeScene->getSunDirection(), sunColour, (sunAltitude / sunAltitudeMax), sunAzimuth);
+        sceneData->sunDetails( activeScene->getSunDirection(), sunColour, altitudeShare, sunAzimuth);
         sceneData->appData( _elapsedGameTimeMS, _elapsedAppTimeMS, gfx.materialDebugFlag() );
 
         const SceneRenderState& renderState = activeScene->state()->renderState();
