@@ -46,6 +46,11 @@ void ParticleSource::setBurst(const U32 count, const U64 periodUS, const U64 del
     _untilBurstUS = delayUS;
 }
 
+void ParticleSource::queueBurst( const U32 count ) noexcept
+{
+    _queuedBurstCount = SaturatingAdd( _queuedBurstCount, count );
+}
+
 void ParticleSource::setParticleSize(const F32 minSize, const F32 maxSize) noexcept
 {
     if (DIVIDE_ASSERT(std::isfinite(minSize) && minSize > 0.f && std::isfinite(maxSize) && maxSize >= minSize,
@@ -75,6 +80,7 @@ bool ParticleSource::attach() noexcept
 
 void ParticleSource::detach() noexcept
 {
+    cancelQueuedBurst();
     _attached = false;
     _emissionRemainder = 0.0;
 }
@@ -124,6 +130,8 @@ void ParticleSource::emit(const U64 deltaTimeUS, ParticleData& data)
             }
         }
     }
+
+    requested = SaturatingAdd( requested, std::exchange( _queuedBurstCount, 0u ) );
 
     const U32 startIndex = data.aliveCount();
     const U32 count = to_U32(std::min(requested, to_U64(data.totalCount() - startIndex)));

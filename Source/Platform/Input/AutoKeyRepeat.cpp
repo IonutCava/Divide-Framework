@@ -20,9 +20,12 @@ void AutoRepeatKey::begin(const KeyEvent &evt) noexcept {
     _delay = _initialDelay;
 }
 
-void AutoRepeatKey::end( [[maybe_unused]] const KeyEvent &evt ) noexcept
+void AutoRepeatKey::end( const KeyEvent &evt ) noexcept
 {
-    _key._key = KeyCode::KC_UNASSIGNED;
+    if ( evt._key == _key._key )
+    {
+        _key._key = KeyCode::KC_UNASSIGNED;
+    }
 }
 
 // Inject key repeats if the _repeatDelay expired between calls

@@ -31,6 +31,12 @@ namespace Divide
             return FStops::COUNT;
         }
 
+        F32 StringToAperture( const string& name )
+        {
+            const FStops stop = StringToFStops( name );
+            return g_FStopValues[to_base( stop == FStops::COUNT ? FStops::F_1_4 : stop )];
+        }
+
         const char* CameraModeToString( const Camera::Mode mode ) noexcept
         {
             return Names::cameraMode[to_base( mode )];
@@ -66,7 +72,6 @@ namespace Divide
 
     namespace
     {
-        /// No crop: the projection covers the whole view
         const float4 FULL_PROJECTION_CROP{ -1.f, -1.f, 1.f, 1.f };
 
         using CameraPool = eastl::list<CameraEntry>;
@@ -77,6 +82,23 @@ namespace Divide
         CameraListenerMap s_changeCameraListeners;
         CameraPool s_cameraPool;
         SharedMutex s_cameraPoolLock;
+
+        /// Turn, tilt and lean of a view, in that order: positive pitch looks down and pitch stays in [-90, 90]
+        [[nodiscard]] vec3<Angle::DEGREES_F> ViewAngles( const float3& forward, const float3& right ) noexcept
+        {
+            constexpr F32 VERTICAL = 1.f - 1e-6f;
+
+            // Looking straight up or down leaves no heading, so all of the turn counts as yaw
+            const float3 levelRight = std::abs( forward.y ) < VERTICAL ? Normalized( Cross( forward, WORLD_Y_AXIS ) )
+                                                                       : Normalized( float3{ right.x, 0.f, right.z } );
+            const float3 levelUp = Cross( levelRight, forward );
+
+            vec3<Angle::RADIANS_F> angles{};
+            angles.pitch = -std::asin( CLAMPED( forward.y, -1.f, 1.f ) );
+            angles.yaw = std::atan2( levelRight.z, levelRight.x );
+            angles.roll = std::atan2( -Dot( right, levelUp ), Dot( right, levelRight ) );
+            return Angle::to_DEGREES( angles );
+        }
 
         float3 ExtractCameraPos2( const mat4<F32>& a_modelView ) noexcept
         {
@@ -269,6 +291,22 @@ namespace Divide
         }
     }
 
+    void Camera::ReleaseTarget( const TransformComponent* target )
+    {
+        if ( target == nullptr )
+        {
+            return;
+        }
+
+        ForEachCamera( [target]( Camera& camera )
+        {
+            if ( camera._targetTransform == target )
+            {
+                camera.setTarget( nullptr );
+            }
+        } );
+    }
+
     bool Camera::RemoveChangeListener( const U32 id )
     {
         PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
@@ -367,31 +405,30 @@ namespace Divide
 
     void Camera::update() noexcept
     {
-        if ( (mode() == Mode::ORBIT || mode() == Mode::THIRD_PERSON) && _targetTransform != nullptr )
+        if ( !followsTarget() )
         {
-            PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
-
-            vec3<Angle::DEGREES_F> newTargetOrientation = Angle::to_DEGREES(_targetTransform->getWorldOrientation().getEuler());
-            newTargetOrientation.yaw = M_PI_f - newTargetOrientation.yaw;
-            setRotation(newTargetOrientation);
-
-            _minRadius = std::max( _minRadius, 0.01f );
-            if ( _minRadius > _maxRadius )
-            {
-                std::swap( _minRadius, _maxRadius );
-            }
-            CLAMP<F32>( _curRadius, _minRadius, _maxRadius );
-
-            const float3 targetPos = _targetTransform->getWorldPosition() + _offsetDir;
-            setEye( _data._viewMatrix.getForwardDirection() * _curRadius + targetPos );
-            _viewMatrixDirty = true;
+            return;
         }
+
+        PROFILE_SCOPE_AUTO( Profiler::Category::GameLogic );
+
+        if ( mode() == Mode::THIRD_PERSON )
+        {
+            setOrientation( _targetTransform->getWorldOrientation().inverse() );
+        }
+        _viewMatrixDirty = true;
+    }
+
+    bool Camera::followsTarget() const noexcept
+    {
+        return ( mode() == Mode::ORBIT || mode() == Mode::THIRD_PERSON ) && _targetTransform != nullptr;
     }
 
     void Camera::setTarget( TransformComponent* tComp, const float3& offsetDirection ) noexcept
     {
         _targetTransform = tComp;
         _offsetDir = Normalized( offsetDirection );
+        _viewMatrixDirty = true;
     }
 
     const mat4<F32>& Camera::lookAt( const mat4<F32>& viewMatrix )
@@ -579,8 +616,7 @@ namespace Divide
 
     void Camera::setProjectionCrop( const float2& ndcMin, const float2& ndcMax ) noexcept
     {
-        // Apply any pending rebuild first, so the crop replaces the current one rather than a stale matrix's
-        updateProjection();
+        updateProjection(); // The crop below replaces the one in the matrix, so that must be current
 
         const float4 crop{ ndcMin.x, ndcMin.y, ndcMax.x, ndcMax.y };
         if ( crop == _data._projectionCrop )
@@ -588,7 +624,6 @@ namespace Divide
             return;
         }
 
-        // Undo the current crop, then apply the new one. This also works for projections set directly as a matrix.
         CameraSnapshot uncropped{};
         uncropped._projectionCrop = _data._projectionCrop;
         uncropped._projectionMatrix = _data._projectionMatrix;
@@ -626,8 +661,7 @@ namespace Divide
 
     Angle::DEGREES_F Camera::getHorizontalFoV() const noexcept
     {
-        const Angle::RADIANS_F halfFoV = Angle::to_RADIANS( _data._fov ) * 0.5f;
-        return Angle::to_DEGREES(Angle::RADIANS_F(2.0f * std::atan( tan( halfFoV ) * _data._aspectRatio )));
+        return Angle::to_HorizontalFoV( _data._fov, to_D64( _data._aspectRatio ) );
     }
 
     void Camera::setRotation( const Angle::DEGREES_F yaw, const Angle::DEGREES_F pitch, const Angle::DEGREES_F roll ) noexcept
@@ -749,24 +783,24 @@ namespace Divide
         {
             if (_pitchLimits._enabled || _yawLimits._enabled || _rollLimits._enabled)
             {
-                const vec3<Angle::DEGREES_F> euler = Angle::to_DEGREES(_data._orientation.getEuler());
+                const vec3<Angle::DEGREES_F> angles = ViewAngles(worldForwardAxis() * _data._orientation, worldRightAxis() * _data._orientation);
 
                 if (_pitchLimits._enabled)
                 {
-                    _rotationAccumulator.pitch = std::max(_pitchLimits._limits.min - euler.pitch, _rotationAccumulator.pitch);
-                    _rotationAccumulator.pitch = std::min(_pitchLimits._limits.max - euler.pitch, _rotationAccumulator.pitch);
+                    _rotationAccumulator.pitch = std::max(_pitchLimits._limits.min - angles.pitch, _rotationAccumulator.pitch);
+                    _rotationAccumulator.pitch = std::min(_pitchLimits._limits.max - angles.pitch, _rotationAccumulator.pitch);
                 }
 
                 if (_yawLimits._enabled)
                 {
-                    _rotationAccumulator.yaw = std::max(_yawLimits._limits.min - euler.yaw, _rotationAccumulator.yaw);
-                    _rotationAccumulator.yaw = std::min(_yawLimits._limits.max - euler.yaw, _rotationAccumulator.yaw);
+                    _rotationAccumulator.yaw = std::max(_yawLimits._limits.min - angles.yaw, _rotationAccumulator.yaw);
+                    _rotationAccumulator.yaw = std::min(_yawLimits._limits.max - angles.yaw, _rotationAccumulator.yaw);
                 }
 
                 if (_rollLimits._enabled)
                 {
-                    _rotationAccumulator.roll = std::max(_rollLimits._limits.min - euler.roll, _rotationAccumulator.roll);
-                    _rotationAccumulator.roll = std::min(_rollLimits._limits.max - euler.roll, _rotationAccumulator.roll);
+                    _rotationAccumulator.roll = std::max(_rollLimits._limits.min - angles.roll, _rotationAccumulator.roll);
+                    _rotationAccumulator.roll = std::min(_rollLimits._limits.max - angles.roll, _rotationAccumulator.roll);
                 }
             }
 
@@ -782,6 +816,18 @@ namespace Divide
 
         _rotationAccumulator.reset();
         
+        if ( followsTarget() )
+        {
+            _minRadius = std::max( _minRadius, 0.01f );
+            if ( _minRadius > _maxRadius )
+            {
+                std::swap( _minRadius, _maxRadius );
+            }
+            CLAMP<F32>( _curRadius, _minRadius, _maxRadius );
+
+            _data._eye = _targetTransform->getWorldPosition() + _offsetDir - worldForwardAxis() * _data._orientation * _curRadius;
+        }
+
         // Reconstruct the view matrix.
         const quatf orientationInv = _data._orientation.inverse();
         _euler = Angle::to_DEGREES(_data._orientation.getEuler());
@@ -945,7 +991,7 @@ namespace Divide
         const float2 halfSize = (ndcRect.zw - ndcRect.xy) * 0.5f;
         const float2 centre = (ndcRect.zw + ndcRect.xy) * 0.5f;
 
-        // x' = (x - centre.x * w) / halfSize.x, likewise for y. Depth and w are unchanged.
+        // x' = (x - centre.x * w) / halfSize.x, likewise for y
         mat4<F32> ret;
         ret.identity();
         ret.m[0][0] = 1.f / halfSize.x;
