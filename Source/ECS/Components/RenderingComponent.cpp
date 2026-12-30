@@ -246,15 +246,14 @@ namespace Divide
     {
         g_renderPackageCount.fetch_sub( to_U32( _renderPackages.size() ), std::memory_order_relaxed );
 
-        auto ret = updatePlanarUser( false, false );
-        DIVIDE_UNUSED( ret );
+        updatePlanarUser( false, false );
         DestroyResource( _materialInstance );
         RenderPassExecutor::OnRenderingComponentDestruction( this );
     }
 
     bool RenderingComponent::isMirror() const
     {
-        if ( _reflectionCallback || _materialInstance == INVALID_HANDLE<Material> )
+        if ( _reflectionCallback || _materialInstance == INVALID_HANDLE<Material> || _parentSGN->isDetached() )
         {
             return false;
         }
@@ -264,17 +263,23 @@ namespace Divide
 
     void RenderingComponent::updateViewUse()
     {
-        if ( updatePlanarUser( _reflectionCallback || isMirror(), static_cast<bool>( _refractionCallback ) ) )
+        const bool mirror = isMirror();
+        updatePlanarUser( _reflectionCallback || mirror, static_cast<bool>( _refractionCallback ) );
+
+        const bool custom     = _reflectionCallback || _refractionCallback;
+        const NodeViews views = custom ? NodeViews::CUSTOM : mirror ? NodeViews::DEFAULT : NodeViews::NONE;
+        if ( views != _listedViews )
         {
-            _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, _planarReflector || _planarRefractor );
+            _listedViews = views;
+            _parentSGN->sceneGraph()->setNodeDrawsViews( _parentSGN, views );
         }
     }
 
-    bool RenderingComponent::updatePlanarUser( const bool reflects, const bool refracts )
+    void RenderingComponent::updatePlanarUser( const bool reflects, const bool refracts )
     {
         if ( reflects == _planarReflector && refracts == _planarRefractor )
         {
-            return false;
+            return;
         }
 
         LockGuard<Mutex> w_lock( g_planarUsers._lock );
@@ -294,7 +299,6 @@ namespace Divide
         dropPlanarTextures( _planarReflector && !reflects, _planarRefractor && !refracts ); // Another surface may take over the slot
         _planarReflector = reflects;
         _planarRefractor = refracts;
-        return true;
     }
 
     PlanarTargetDemand RenderingComponent::GetPlanarTargetDemand() noexcept
@@ -1190,7 +1194,7 @@ namespace Divide
                                                GFX::MemoryBarrierCommand& memCmdInOut )
     {
         const bool mirror = reflectorType == ReflectorType::PLANAR && isMirror();
-        RenderTargetID reflectRTID = INVALID_RENDER_TARGET_ID; // Kept if the surface loaded after the count
+        RenderTargetID reflectRTID = INVALID_RENDER_TARGET_ID;
         if ( inBudget )
         {
             reflectRTID = reflectorType == ReflectorType::PLANAR

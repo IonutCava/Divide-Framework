@@ -1706,6 +1706,7 @@ namespace Divide
                 return counted;
             };
 
+            const RenderCallback draw = []( auto&&... ) { return true; };
             CHECK_FALSE( isMirror() );
             properties.reflectorType( ReflectorType::PLANAR );
             REQUIRE( isMirror() );
@@ -1729,9 +1730,37 @@ namespace Divide
                 CHECK( Access::ReflectionTexture( rendering ) == INVALID_HANDLE<Texture> );
             }
 
+            SECTION( "Behind the nodes with a callback, which have no fallback without a render target" )
+            {
+                descriptor._name       = "Water";
+                descriptor._nodeHandle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ "Water" } ) );
+                SceneGraphNode* water  = graph.getRoot()->addChildNode( descriptor );
+                water->get<RenderingComponent>()->setReflectionCallback( draw );
+
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ water, node } );
+
+                rendering.setReflectionCallback( draw );
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ water, node } );
+                water->get<RenderingComponent>()->setReflectionCallback( {} );
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed == vector<SceneGraphNode*>{ node } );
+            }
+
+            SECTION( "Until it loses its rendering component" )
+            {
+                node->RemoveComponents( to_base( ComponentType::RENDERING ) );
+                vector<SceneGraphNode*> listed;
+                graph.getNodesDrawingViews( listed );
+                CHECK( listed.empty() );
+                CHECK( RenderingComponent::GetPlanarTargetDemand()._reflectors == others );
+            }
+
             SECTION( "Also after a callback of its own is cleared" )
             {
-                rendering.setReflectionCallback( []( RenderCbkParams&, GFX::CommandBuffer&, GFX::MemoryBarrierCommand& ) { return true; } );
+                rendering.setReflectionCallback( draw );
                 CHECK( isMirror() );
                 rendering.setReflectionCallback( {} );
                 CHECK( isMirror() );

@@ -372,9 +372,9 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     void OnData(const ECS::CustomEvent& data) override;
 
    private:
-    [[nodiscard]] bool isMirror() const; ///< Reflects PLANAR without a reflection callback
-    void updateViewUse(); ///< Main thread, outside the passes: the material can start or stop reflecting at any time
-    bool updatePlanarUser(bool reflects, bool refracts); ///< Returns true on a change
+    [[nodiscard]] bool isMirror() const;
+    void updateViewUse();
+    void updatePlanarUser(bool reflects, bool refracts);
     void dropPlanarTextures(bool reflection, bool refraction);
 
    protected:
@@ -392,7 +392,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     PlayerIndex _hiddenFromPlayer = ViewAttachment::NO_PLAYER;
     RenderCallback _reflectionCallback{};
     RenderCallback _refractionCallback{};
-    std::unique_ptr<PlanarReflector> _mirrorPass; ///< Created on a mirror's first reflection
+    std::unique_ptr<PlanarReflector> _mirrorPass;
 
     IM::LineDescriptor _axisGizmoLinesDescriptor;
     IM::LineDescriptor _skeletonLinesDescriptor;
@@ -428,6 +428,7 @@ BEGIN_COMPONENT(Rendering, ComponentType::RENDERING)
     bool _selectionGizmoDirty{ true };
     bool _planarReflector{ false };
     bool _planarRefractor{ false };
+    NodeViews _listedViews{ NodeViews::NONE };
     std::atomic<bool> _updateReflection{ false }; ///< Written with _renderPackagesLock held
     std::atomic<bool> _updateRefraction{ false }; ///< Written with _renderPackagesLock held
     U32 _materialUpdateMask{ to_base(MaterialUpdateResult::OK) };
