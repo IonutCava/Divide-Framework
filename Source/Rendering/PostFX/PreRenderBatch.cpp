@@ -16,12 +16,14 @@
 #include "Rendering/PostFX/CustomOperators/Headers/BloomPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/DoFPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/GodRaysPreRenderOperator.h"
+#include "Rendering/PostFX/CustomOperators/Headers/HeatHazePreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSRPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/MotionBlurPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/PostAAPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/ScreenSpaceShadowPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/SSAOPreRenderOperator.h"
 #include "Rendering/PostFX/CustomOperators/Headers/VolumetricScatterPreRenderOperator.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -137,7 +139,7 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         if ( _disabledSSR == INVALID_HANDLE<Texture> ||
              Get( _disabledSSR )->createWithData( transparentBlack, vec3<U16>( 1u ), {} ) != ImageUsage::SHADER_READ )
         {
-            Console::errorfn( "Failed to create the disabled SSR fallback texture." );
+            Console::errorfn( LOCALE_STR( "ERROR_POSTFX_FAILED_CREATE_DISABLED_SSR_FALLBACK_TEXTURE" ) );
             Console::Flush();
             std::abort();
         }
@@ -153,7 +155,7 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         if ( _disabledSSAO == INVALID_HANDLE<Texture> ||
              Get( _disabledSSAO )->createWithData( unoccluded, vec3<U16>( 1u ), {} ) != ImageUsage::SHADER_READ )
         {
-            Console::errorfn( "Failed to create the disabled SSAO fallback texture." );
+            Console::errorfn( LOCALE_STR( "ERROR_POSTFX_FAILED_CREATE_DISABLED_SSAO_FALLBACK_TEXTURE" ) );
             Console::Flush();
             std::abort();
         }
@@ -213,6 +215,9 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
                 break;
 
             // HDR
+            case FilterType::FILTER_HEAT_HAZE:
+                batch.emplace_back(std::make_unique<HeatHazePreRenderOperator>(_context, *this, loadTasks));
+                break;
             case FilterType::FILTER_VOLUMETRIC_SCATTERING:
                 batch.emplace_back(std::make_unique<VolumetricScatterPreRenderOperator>(_context, *this, loadTasks));
                 break;
@@ -527,6 +532,8 @@ void PreRenderBatch::onCameraCut(const PlayerIndex idx)
 
 void PreRenderBatch::lineariseDepth(const CameraSnapshot& cameraSnapshot, GFX::CommandBuffer& bufferInOut)
 {
+    _hasLinearDepth = true;
+
     GFX::BeginRenderPassCommand beginRenderPassCmd{};
     beginRenderPassCmd._name = "LINEARISE_DEPTH_BUFFER";
     beginRenderPassCmd._target = _linearDepthRT._targetID;
@@ -748,8 +755,8 @@ void PreRenderBatch::execute(const PlayerIndex idx, const CameraSnapshot& camera
 
     // Only now does the scene depth hold alpha-tested geometry. With the pre-pass depth, leaves would take the blur of what is behind them.
     const bool hasDepthOfField = !showWorldAO && (filterStack & (1u << to_U32( FilterType::FILTER_DEPTH_OF_FIELD ))) != 0u;
-    _hasLinearDepth = hasDepthOfField || _context.materialDebugFlag() == MaterialDebugFlag::DEPTH;
-    if ( _hasLinearDepth )
+    _hasLinearDepth = false;
+    if ( hasDepthOfField || _context.materialDebugFlag() == MaterialDebugFlag::DEPTH )
     {
         lineariseDepth( cameraSnapshot, bufferInOut );
     }

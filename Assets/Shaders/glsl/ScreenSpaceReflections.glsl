@@ -94,15 +94,20 @@ bool SamplePreviousFrame(in vec2 uv, in float expectedDepth, in float lod, out v
 
 #define DistanceSquared(A, B) dot((A-B),(A-B))
 
+float SceneDepth(in vec4 pqk, in bool permute)
+{
+    const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
+    return textureLod(texDepth, uv, 0.f).r;
+}
+
+const float DEPTH_PRECISION_BIAS = 1.0001f; // Keeps a ray that skims its own surface from counting as behind it
+
 // pqk holds the ray's pixel position (possibly permuted), its homogeneous camera-space z and 1/w.
-// The relative bias keeps depth precision from putting a ray that skims its own surface behind it.
 bool IsBehindScene(in vec4 pqk, in bool permute, out float sceneZ)
 {
-    const float depthPrecisionBias = 1.0001f;
-    const vec2 uv = clamp((permute ? pqk.yx : pqk.xy) / screenDimensions, 0.f, 1.f);
-    const float sceneDepth = textureLod(texDepth, uv, 0.f).r;
+    const float sceneDepth = SceneDepth(pqk, permute);
     sceneZ = -ViewDistanceFromDepth(sceneDepth, projectionMatrix);
-    return !IS_SKY_DEPTH(sceneDepth) && !IsViewAttached(sceneDepth, projectionMatrix) && pqk.z / pqk.w <= sceneZ * depthPrecisionBias;
+    return !IS_SKY_DEPTH(sceneDepth) && !IsViewAttached(sceneDepth, projectionMatrix) && pqk.z / pqk.w <= sceneZ * DEPTH_PRECISION_BIAS;
 }
 
 float PixelWorldSize(in float viewDistance)
@@ -129,14 +134,33 @@ float SurfaceStep(in vec2 pixel, in float centreDistance)
                                                   NeighbourDistance(texel + ivec2( 0,  1), size, centreDistance)));
 }
 
-float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd, in vec2 pixelAtEnd)
+float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd, in float surfaceStep)
 {
     const float minSurfaceSlope = 8.f; // Pixel widths of depth per pixel, for surfaces that SurfaceStep understates
     return getSSRHitConfidence(sceneZAtEnd - bracketEndZ,
                                abs(bracketEndZ - bracketStartZ),
-                               SurfaceStep(pixelAtEnd, -sceneZAtEnd),
+                               surfaceStep,
                                PixelWorldSize(-sceneZAtEnd) * minSurfaceSlope,
                                zThickness);
+}
+
+// Fades a hit on a feature thinner than one stride: whether a stride finds it depends on the jitter, which leaves teeth.
+float StrideCoverage(in vec4 hitPQK, in vec4 dPQK, in float maxStrides, in float surfaceStep, in bool permute)
+{
+    const float sampleCount = 4.f;
+    const float stepAllowance = min(surfaceStep, 0.5f * zThickness); // As in getSSRHitConfidence
+
+    float covered = 0.f;
+    for (float i = 1.f; i <= sampleCount; ++i) {
+        const vec4 pqk = hitPQK + dPQK * min(i / sampleCount, maxStrides);
+        const float sceneDepth = SceneDepth(pqk, permute);
+        const float viewDistance = ViewDistanceFromDepth(sceneDepth, projectionMatrix);
+        // The step allows for the depth buffer's staircase
+        const bool behind = !IS_SKY_DEPTH(sceneDepth) && pqk.z / pqk.w <= stepAllowance - viewDistance * DEPTH_PRECISION_BIAS;
+        // An attached node hides the feature there, which is no sign of its end
+        covered += behind || IsViewAttached(sceneDepth, projectionMatrix) ? 1.f : 0.f;
+    }
+    return smoothstep(0.5f, 1.f, covered / sampleCount);
 }
 
 //ref: http://casual-effects.blogspot.com/2014/08/screen-space-ray-tracing.html
@@ -274,7 +298,11 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
             progress = upperProgress;
         }
 
-        hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ, permute ? pqk.yx : pqk.xy);
+        const float surfaceStep = SurfaceStep(permute ? pqk.yx : pqk.xy, -upperSceneZ);
+        hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ, surfaceStep);
+        if (hitConfidence > 0.f) {
+            hitConfidence *= StrideCoverage(pqk, dPQK, progressLimit - progress, surfaceStep, permute);
+        }
         intersect = hitConfidence > 0.f;
     }
 

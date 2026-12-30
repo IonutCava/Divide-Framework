@@ -3,6 +3,7 @@
 #include "Headers/Quad3DGeometry.h"
 
 #include "Utility/Headers/XMLNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide::Quad3DGeometry
 {
@@ -65,7 +66,7 @@ namespace Divide::Quad3DGeometry
         const float2 size = Size( edges );
         if ( !( std::isfinite( size.x ) && std::isfinite( size.y ) && size.x > 0.f && size.y > 0.f ) )
         {
-            Console::errorfn( "Ignoring quad edges that do not enclose an area: left {} bottom {} right {} top {}",
+            Console::errorfn( LOCALE_STR( "ERROR_GEOM_IGNORING_QUAD_EDGES_THAT_DO_NOT" ),
                               edges._left, edges._bottom, edges._right, edges._top );
             return std::nullopt;
         }

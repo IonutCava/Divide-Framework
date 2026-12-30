@@ -472,6 +472,7 @@ namespace Divide
     TEST_CASE( "Scene physics settings are sanitized before saving", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         PhysicsSceneSettings invalid;
         invalid._gravity.x = std::numeric_limits<F32>::quiet_NaN();
         invalid._collisionStepsPerSecond = 0u;
@@ -490,6 +491,7 @@ namespace Divide
     TEST_CASE( "Scene physics settings clamp counts and reject malformed values without wrapping", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document tree;
         UnitTests::PutXML( tree.root(), "physics.collisionStepsPerSecond", -5 );
         UnitTests::PutXML( tree.root(), "physics.velocitySteps", "999999999999999999999" );
@@ -514,6 +516,7 @@ namespace Divide
     TEST_CASE( "Scene physics gravity resets to the default when malformed or non-finite", "[physics][scene-settings]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document tree;
         UnitTests::PutXML( tree.root(), "physics.gravity@y", -2.f );
         CHECK( LoadPhysicsSceneSettings( tree.root() )._gravity == float3{ DEFAULT_GRAVITY.x, -2.f, DEFAULT_GRAVITY.z } );

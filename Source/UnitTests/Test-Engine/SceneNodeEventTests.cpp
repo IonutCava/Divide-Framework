@@ -11,6 +11,8 @@
 #include "ECS/Components/Headers/RenderingComponent.h"
 #include "ECS/Components/Headers/RigidBodyComponent.h"
 #include "ECS/Components/Headers/TransformComponent.h"
+#include "Editor/Headers/NodeCreator.h"
+#include "Editor/Widgets/DockedWindows/Headers/PropertyWindowEdits.h"
 #include "Environment/Sky/Headers/Sky.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
@@ -1307,6 +1309,62 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "The editor keeps names, saved files and static nodes consistent", "[scene_graph][serialisation][editor]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "EditorNodeTest" } };
+            Scene scene{ context, project, SceneEntry{ ._name = "EditorNodeTest" } };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            const auto addNode = []( SceneGraphNode& parent, const char* name, const NodeUsageContext usage = NodeUsageContext::NODE_STATIC )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM );
+                descriptor._usageContext  = usage;
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode& root = *graph.getRoot();
+
+            SECTION( "A new node shares neither its name nor its saved file" )
+            {
+                const SceneGraphNode* parent = addNode( root, "A" );
+                SceneGraphNode* otherParent = addNode( root, "A_B" );
+                addNode( *otherParent, "C" );
+
+                CHECK( NodeCreator::IsNameTaken( graph, root, "c" ) );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "B_C" ) );
+                CHECK( NodeCreator::IsNameTaken( graph, *parent, "b_c" ) );
+                CHECK_FALSE( NodeCreator::IsNameTaken( graph, *parent, "B_C 2" ) );
+                CHECK_FALSE( NodeCreator::IsNameTaken( graph, *otherParent, "B_C" ) );
+            }
+
+            SECTION( "A node under one that moves can't be made static" )
+            {
+                SceneGraphNode* moving = addNode( root, "Moving", NodeUsageContext::NODE_DYNAMIC );
+                SceneGraphNode* child = addNode( *moving, "Child", NodeUsageContext::NODE_DYNAMIC );
+
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_STATIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_DYNAMIC );
+
+                SetUsageUnderParent( *moving, NodeUsageContext::NODE_STATIC );
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_STATIC );
+                CHECK( moving->usageContext() == NodeUsageContext::NODE_STATIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_STATIC );
+
+                SetUsageUnderParent( *child, NodeUsageContext::NODE_DYNAMIC );
+                CHECK( child->usageContext() == NodeUsageContext::NODE_DYNAMIC );
+            }
+        } );
+    }
+
     TEST_CASE( "A simulation reset restores only the nodes the scene still owns", "[scene_graph][simulation_reset]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )
@@ -1480,6 +1538,34 @@ namespace Divide
                 CHECK( graph.findNode( "Model" ) == nullptr );
                 CHECK( graph.findNode( "Model_0" ) == nullptr );
             }
+        } );
+    }
+
+    TEST_CASE( "A part shown without its model leaves the bounds it shares alone", "[scene_graph][animation]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "LonePartTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            SceneGraphNodeDescriptor descriptor{};
+            descriptor._name          = "Part";
+            descriptor._nodeHandle    = FromHandle( CreateResource( ResourceDescriptor<SubMesh>{ "Part" } ) );
+            descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+            SceneGraphNode* part = graph.createDetachedNode( descriptor );
+            REQUIRE( part != nullptr );
+
+            // This part has no animations, so looking up the bounds of one would fail
+            const BoundingBox bounds = part->getNode().getBounds();
+            part->SendEvent( ECS::CustomEvent{ ._type = ECS::CustomEvent::Type::AnimationChanged, ._flag = 0u } );
+            CHECK( part->getNode().getBounds() == bounds );
+            graph.destroySceneGraphNode( part );
         } );
     }
 
