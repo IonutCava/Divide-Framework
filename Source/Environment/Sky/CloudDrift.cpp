@@ -54,6 +54,6 @@ namespace Divide
         }
 
         const F32 step = drift._coveragePerSecond * deltaSeconds;
-        return coverage + (increasing ? step : -step);
+        return increasing ? std::min( coverage + step, drift._maxCoverage ) : std::max( coverage - step, drift._minCoverage );
     }
 } // namespace Divide
