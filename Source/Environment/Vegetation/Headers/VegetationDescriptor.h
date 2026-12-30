@@ -217,10 +217,8 @@ struct PropertyDescriptor<Vegetation>
     vector<Str<256>> treeMeshes;
     Str<256> name = "";
     string billboardTextureArray = "";
-    /// Per-layer tangent-space normal maps for the billboard cards, or empty
-    string billboardNormalArray = "";
-    /// Per-layer packed occlusion (R), roughness (G) and metalness (B) maps for the billboard cards, or empty
-    string billboardORMArray = "";
+    string billboardNormalArray = ""; ///< Per-layer tangent-space normal maps for the billboard cards, or empty
+    string billboardORMArray = ""; ///< Per-layer occlusion (R), roughness (G) and metalness (B) maps, or empty
     std::array<float3, MAX_VEGETATION_TREE_MESHES> treeRotations;
     float4 grassScales = VECTOR4_UNIT;
     fixed_vector<GrassClutterCard, MAX_GRASS_CLUTTER_CARDS, false> grassClutter;

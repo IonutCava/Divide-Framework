@@ -148,6 +148,12 @@ namespace Divide::AI::Navigation
         return _snapshot;
     }
 
+    bool NavigationMesh::isComplete() const noexcept
+    {
+        LockGuard<Mutex> r_lock( _navigationMeshLock );
+        return _snapshot != nullptr && !_snapshot->_incomplete;
+    }
+
     float3 NavigationMesh::getExtents() const noexcept
     {
         const NavMeshSnapshotPtr snapshot = getSnapshot();
@@ -583,7 +589,7 @@ namespace Divide::AI::Navigation
 
         StagedTiles staged;
         if ( !tileCache->stageTiles( data, fullRange, ctx, &_cancelBuild, staged ) ||
-             !tileCache->commitTiles( staged, *navMesh, nullptr ) )
+             tileCache->commitTiles( staged, *navMesh, nullptr ) != TileCommitResult::COMMITTED )
         {
             return GenerationResult::FAILED;
         }
@@ -663,6 +669,16 @@ namespace Divide::AI::Navigation
 
         _cancelBuild = false;
         const bool success = rebuildRegionInternal( changedBounds, sceneSnapshot );
+        if ( !success )
+        {
+            // The edit's region keeps old tiles. A later edit elsewhere would store them under the new geometry hash,
+            // so the next edit rebuilds everything instead.
+            LockGuard<Mutex> w_lock( _navigationMeshLock );
+            if ( _snapshot != nullptr )
+            {
+                _snapshot->_needsFullRebuild = true;
+            }
+        }
         _building = false;
         return success;
     }
@@ -718,6 +734,12 @@ namespace Divide::AI::Navigation
             return true;
         };
 
+        if ( snapshot->_needsFullRebuild )
+        {
+            Console::printfn( "An earlier navigation edit failed; running a full tiled rebuild." );
+            return rebuildFullMesh();
+        }
+
         if ( !GridContainsBounds( _tileCache->grid(), geometryMin, geometryMax ) )
         {
             Console::printfn( "Navigation geometry no longer fits the tile grid; running a full tiled rebuild." );
@@ -746,18 +768,26 @@ namespace Divide::AI::Navigation
                 return false;
             }
 
-            if ( !_tileCache->commitTiles( staged, *snapshot->_navMesh, &_navigationMeshLock ) )
+            const TileCommitResult commit = _tileCache->commitTiles( staged, *snapshot->_navMesh, &_navigationMeshLock );
+            if ( commit == TileCommitResult::REJECTED )
+            {
+                return false;
+            }
+            if ( commit == TileCommitResult::PARTIAL )
             {
                 {
                     LockGuard<Mutex> w_lock( _navigationMeshLock );
                     if (_snapshot.get() == snapshot.get())
                     {
                         _snapshot->_cacheValid = false;
+                        _snapshot->_needsFullRebuild = true;
+                        _snapshot->_incomplete = true;
                     }
                     _debugDrawInterface->setDirty( true );
                 }
-                Console::errorfn( "Navigation region rebuild failed while replacing tiles; the mesh may be incomplete until the next full rebuild." );
-                return false;
+                // The capture holds the whole source geometry, so replace the damaged mesh now rather than at the next edit.
+                Console::errorfn( "Navigation region rebuild failed while replacing tiles; running a full tiled rebuild." );
+                return rebuildFullMesh();
             }
         }
 
@@ -995,7 +1025,7 @@ namespace Divide::AI::Navigation
                   _polyMesh->nverts, _polyMesh->npolys );
 
         Console::printfn(
-            "[RC_LOG_PROGRESS] Polymesh: %d vertices  %d polygons %5.2f ms\n",
+            "[RC_LOG_PROGRESS] Polymesh: {} vertices  {} polygons {:5.2f} ms\n",
             _polyMesh->nverts, _polyMesh->npolys,
             to_F32( ctx->getAccumulatedTime( RC_TIMER_TOTAL ) / 1000.0f ) );
 
@@ -1228,7 +1258,7 @@ namespace Divide::AI::Navigation
         }
 
         LockGuard<Mutex> saveLock(_navigationMeshLock);
-        if (_snapshot == nullptr || !_snapshot->_cacheValid || _snapshot->_navMesh == nullptr || _tileCache == nullptr)
+        if (_snapshot == nullptr || !_snapshot->_cacheValid || _snapshot->_needsFullRebuild || _snapshot->_navMesh == nullptr || _tileCache == nullptr)
         {
             return false;
         }
