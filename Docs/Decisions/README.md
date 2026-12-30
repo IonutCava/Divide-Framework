@@ -64,6 +64,7 @@ Use these records for the reasons behind a choice. For current behaviour, follow
 - [0071 · Adding scene nodes from the editor](0071-adding-scene-nodes.md)
 - [0073 · Localised refraction](0073-localised-refraction.md)
 - [0078 · Materials are edited per object](0078-materials-per-object.md)
+- [00XX · Water in the navigation bake](00XX-water-in-the-navigation-bake.md)
 
 ## Recording a decision
 

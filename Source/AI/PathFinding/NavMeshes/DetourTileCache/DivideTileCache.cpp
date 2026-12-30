@@ -228,6 +228,14 @@ namespace Divide::AI::Navigation
         return to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_DISABLED );
     }
 
+    void MarkBlockedVolumes( rcContext& ctx, const NavModelData& data, rcCompactHeightfield& heightfieldInOut )
+    {
+        for ( const BoundingBox& volume : data._blockedVolumes )
+        {
+            rcMarkBoxArea( &ctx, volume._min._v, volume._max._v, RC_NULL_AREA, heightfieldInOut );
+        }
+    }
+
     bool CalcTileGrid( const F32* bmin, const F32* bmax, const F32 cellSize, const F32 cellHeight, const I32 tileSize, const I32 borderSize, TileGridInfo& gridOut ) noexcept
     {
         if ( !(cellSize > 0.f) || !(cellHeight > 0.f) || !std::isfinite( cellSize ) || !std::isfinite( cellHeight ) ||
@@ -589,6 +597,7 @@ namespace Divide::AI::Navigation
             Console::errorfn( LOCALE_STR( "ERROR_NAV_NAVIGATION_TILE_FAILED_BUILD_COMPACT_HEIGHTFIELD" ), tx, ty );
             return false;
         }
+        MarkBlockedVolumes( ctx, data, *compact );
         solid.reset();
 
         LayerSetPtr layerSet( rcAllocHeightfieldLayerSet(), &rcFreeHeightfieldLayerSet );

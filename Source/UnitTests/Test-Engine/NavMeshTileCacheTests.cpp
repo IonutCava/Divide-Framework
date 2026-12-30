@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #include "UnitTests/unitTestCommon.h"
 #include "AI/PathFinding/NavMeshes/DetourTileCache/Headers/DivideTileCache.h"
+#include "AI/PathFinding/NavMeshes/Headers/NavMesh.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshContext.h"
 #include "AI/PathFinding/NavMeshes/Headers/NavMeshLoader.h"
 #include "Platform/File/Headers/FileManagement.h"
@@ -65,6 +66,154 @@ namespace Divide::AI::Navigation
             header._payloadBytes = sizeof( TileCacheTileRecord ) + sizeof( dtTileCacheLayerHeader );
             fileSizeOut = sizeof( TileCacheFileHeader ) + header._payloadBytes;
             return header;
+        }
+
+        constexpr U32 BAY_CELLS     = 64u; ///< metres along each side
+        constexpr F32 WADING_DEPTH  = 1.f;
+        constexpr F32 WATER_BOTTOM  = -8.f;
+        constexpr F32 BAY_WEST      = 16.f;
+        constexpr F32 BAY_EAST      = 48.f;
+        constexpr F32 BAY_SHORE     = 52.f;
+        constexpr F32 BAY_BED_SLOPE = 0.25f;
+
+        /// The bed of a bay, up to 4 m under its water level at height 0. It opens at z = 0 and ends at BAY_SHORE.
+        [[nodiscard]] float3 BayGround( const F32 x, const F32 z ) noexcept
+        {
+            const F32 metresFromShore = std::min( { x - BAY_WEST, BAY_EAST - x, BAY_SHORE - z } );
+            return float3{ x, -BAY_BED_SLOPE * std::max( metresFromShore, 0.f ), z };
+        }
+
+        [[nodiscard]] NavigationMeshLoader::NavGeometryEntry MakeBayGround()
+        {
+            NavigationMeshLoader::NavGeometryEntry ground;
+            ground._areaType = SamplePolyAreas::SAMPLE_POLYAREA_GROUND;
+            constexpr U32 VERTICES_PER_SIDE = BAY_CELLS + 1u;
+            for ( U32 i = 0u; i < VERTICES_PER_SIDE * VERTICES_PER_SIDE; ++i )
+            {
+                const U32 column = i % VERTICES_PER_SIDE;
+                const U32 row    = i / VERTICES_PER_SIDE;
+                ground._positions.push_back( BayGround( to_F32( column ), to_F32( row ) ) );
+            }
+            for ( U32 i = 0u; i < BAY_CELLS * BAY_CELLS; ++i )
+            {
+                const U32 corner = i % BAY_CELLS + i / BAY_CELLS * VERTICES_PER_SIDE;
+                ground._triangles.emplace_back( corner, corner + VERTICES_PER_SIDE + 1u, corner + 1u );
+                ground._triangles.emplace_back( corner, corner + VERTICES_PER_SIDE, corner + VERTICES_PER_SIDE + 1u );
+            }
+            return ground;
+        }
+
+        [[nodiscard]] NavigationMeshLoader::NavGeometryEntry MakeBayWater( const NavigationMeshLoader::MeshDetailLevel detail )
+        {
+            const BoundingBox volume{ float3{ BAY_WEST, WATER_BOTTOM, 0.f }, float3{ BAY_EAST, 0.f, BAY_SHORE } };
+            NavigationMeshLoader::NavGeometryEntry water;
+            water._areaType    = SamplePolyAreas::SAMPLE_POLYAREA_WATER;
+            water._detailLevel = detail;
+            water._boxPoints   = volume.getPoints();
+            if ( detail == NavigationMeshLoader::MeshDetailLevel::MAXIMUM )
+            {
+                water._positions = { float3{ BAY_WEST, 0.f, 0.f }, float3{ BAY_WEST, 0.f, BAY_SHORE },
+                                     float3{ BAY_EAST, 0.f, BAY_SHORE }, float3{ BAY_EAST, 0.f, 0.f } };
+                water._triangles = { uint3{ 0u, 1u, 2u }, uint3{ 0u, 2u, 3u } };
+            }
+            return water;
+        }
+
+        [[nodiscard]] std::shared_ptr<NavMeshSnapshot> BakeBay( const NavigationMeshLoader::MeshDetailLevel waterDetail,
+                                                                const F32 wadingDepth )
+        {
+            NavigationMeshLoader::NavSceneSnapshot scene;
+            scene._entries.push_back( MakeBayGround() );
+            scene._entries.push_back( MakeBayWater( waterDetail ) );
+            NavModelData data;
+            REQUIRE( NavigationMeshLoader::BuildModelData( scene, data, wadingDepth ) );
+
+            rcConfig config{};
+            config.cs                     = 1.f;
+            config.ch                     = 0.5f;
+            config.walkableHeight         = 4;
+            config.walkableClimb          = 2;
+            config.walkableSlopeAngle     = 45.f;
+            config.maxSimplificationError = 1.3f;
+            config.tileSize               = 32;
+            rcCalcBounds( data.getVerts(), to_I32( data.getVertCount() ), config.bmin, config.bmax );
+
+            const std::unique_ptr<DivideTileCache> tileCache = DivideTileCache::Create( config );
+            REQUIRE( tileCache != nullptr );
+            const TileRange fullRange{ 0, 0, tileCache->grid()._tilesX - 1, tileCache->grid()._tilesY - 1 };
+            rcContextDivide context( false );
+            StagedTiles staged;
+            REQUIRE( tileCache->stageTiles( data, fullRange, context, nullptr, staged ) );
+            NavMeshPtr navMesh = tileCache->createNavMesh();
+            REQUIRE( navMesh != nullptr );
+            REQUIRE( tileCache->commitTiles( staged, *navMesh, nullptr ) == TileCommitResult::COMMITTED );
+
+            const auto snapshot = std::make_shared<NavMeshSnapshot>();
+            snapshot->_navMesh  = navMesh.release();
+            snapshot->_navQuery = dtAllocNavMeshQuery();
+            REQUIRE( dtStatusSucceed( snapshot->_navQuery->init( snapshot->_navMesh, 2048 ) ) );
+            return snapshot;
+        }
+
+        /// 0 when no polygon is within 2 m to the side and 1 m up or down
+        [[nodiscard]] dtPolyRef FindPolygon( const NavMeshSnapshot& snapshot, const float3& position )
+        {
+            const float3 extents{ 2.f, 1.f, 2.f };
+            const dtQueryFilter filter{};
+            dtPolyRef polygon = 0u;
+            const dtNavMeshQuery& query = *snapshot._navQuery;
+            REQUIRE( dtStatusSucceed( query.findNearestPoly( position._v, extents._v, &filter, &polygon, nullptr ) ) );
+            return polygon;
+        }
+
+        [[nodiscard]] U16 PolygonFlags( const NavMeshSnapshot& snapshot, const dtPolyRef polygon )
+        {
+            U16 flags = 0u;
+            REQUIRE( dtStatusSucceed( snapshot._navMesh->getPolyFlags( polygon, &flags ) ) );
+            return flags;
+        }
+
+        /// The largest z along the shortest path. Fails the test if the path does not reach its end.
+        [[nodiscard]] F32 PathDetour( const NavMeshSnapshot& snapshot, const float3& start, const float3& end )
+        {
+            const dtPolyRef startPolygon = FindPolygon( snapshot, start );
+            const dtPolyRef endPolygon   = FindPolygon( snapshot, end );
+            REQUIRE( startPolygon != 0u );
+            REQUIRE( endPolygon != 0u );
+
+            const dtQueryFilter filter{};
+            std::array<dtPolyRef, MAX_PATHPOLY> path{};
+            I32 pathLength = 0;
+            const dtStatus pathStatus = snapshot._navQuery->findPath( startPolygon,   //startRef
+                                                                      endPolygon,     //endRef
+                                                                      start._v,       //startPos
+                                                                      end._v,         //endPos
+                                                                      &filter,        //filter
+                                                                      path.data(),    //path
+                                                                      &pathLength,    //pathCount
+                                                                      MAX_PATHPOLY ); //maxPath
+            REQUIRE( dtStatusSucceed( pathStatus ) );
+            REQUIRE( pathLength > 0 );
+            REQUIRE( path[to_size( pathLength - 1 )] == endPolygon );
+
+            std::array<F32, MAX_PATHVERT * 3> corners{};
+            I32 cornerCount = 0;
+            const dtStatus cornerStatus = snapshot._navQuery->findStraightPath( start._v,       //startPos
+                                                                                end._v,         //endPos
+                                                                                path.data(),    //path
+                                                                                pathLength,     //pathSize
+                                                                                corners.data(), //straightPath
+                                                                                nullptr,        //straightPathFlags
+                                                                                nullptr,        //straightPathRefs
+                                                                                &cornerCount,   //straightPathCount
+                                                                                MAX_PATHVERT ); //maxStraightPath
+            REQUIRE( dtStatusSucceed( cornerStatus ) );
+            F32 largest = -F32_MAX;
+            for ( I32 i = 0; i < cornerCount; ++i )
+            {
+                largest = std::max( largest, corners[to_size( i ) * 3u + 2u] );
+            }
+            return largest;
         }
     }
 
@@ -396,6 +545,49 @@ namespace Divide::AI::Navigation
         std::memset( badLayer._data.get(), 0, sizeof( dtTileCacheLayerHeader ) );
         CHECK( tileCache->commitTiles( corrupt, *navMesh, nullptr ) == TileCommitResult::PARTIAL );
         CHECK( tileCache->compressedTileCount() < tilesBefore );
+    }
+
+    TEST_CASE( "Ground under deep water is not walkable", "[navmesh][tilecache]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        const float3 deepBed    = BayGround( 32.f, 10.f );
+        const float3 shallowBed = BayGround( BAY_WEST + 3.f, 10.f );
+        const float3 westShore  = BayGround( 4.f, 8.f );
+        const float3 eastShore  = BayGround( 60.f, 8.f );
+        const U16 walkFlags     = to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_WALK );
+        const U16 swimFlags     = to_U16( SamplePolyFlags::SAMPLE_POLYFLAGS_SWIM );
+
+        SECTION( "Paths go round it through the shallows" )
+        {
+            const auto snapshot = BakeBay( NavigationMeshLoader::MeshDetailLevel::BOUNDINGBOX, WADING_DEPTH );
+            CHECK( FindPolygon( *snapshot, deepBed ) == 0u );
+            const dtPolyRef shallows = FindPolygon( *snapshot, shallowBed );
+            REQUIRE( shallows != 0u );
+            CHECK( PolygonFlags( *snapshot, shallows ) == walkFlags );
+
+            // The bed is WADING_DEPTH deep 4 m from the shore. The contours are simplified by up to 1.3 m.
+            const F32 detour = PathDetour( *snapshot, westShore, eastShore );
+            CHECK( detour > BAY_SHORE - 6.f );
+            CHECK( detour < BAY_SHORE );
+        }
+
+        SECTION( "A larger wading depth keeps the whole bed" )
+        {
+            const auto snapshot = BakeBay( NavigationMeshLoader::MeshDetailLevel::BOUNDINGBOX, -deepBed.y + 1.f );
+            const dtPolyRef bed = FindPolygon( *snapshot, deepBed );
+            REQUIRE( bed != 0u );
+            CHECK( PolygonFlags( *snapshot, bed ) == walkFlags );
+        }
+
+        SECTION( "The full geometry of the water adds a surface for swimmers above it" )
+        {
+            const auto snapshot = BakeBay( NavigationMeshLoader::MeshDetailLevel::MAXIMUM, WADING_DEPTH );
+            CHECK( FindPolygon( *snapshot, deepBed ) == 0u );
+            const dtPolyRef surface = FindPolygon( *snapshot, float3{ deepBed.x, 0.f, deepBed.z } );
+            REQUIRE( surface != 0u );
+            CHECK( PolygonFlags( *snapshot, surface ) == swimFlags );
+        }
     }
 
     TEST_CASE( "Polygon flags follow the area id, with null areas disabled", "[navmesh][tilecache]" )
