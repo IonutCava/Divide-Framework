@@ -1363,6 +1363,57 @@ namespace Divide
         } );
     }
 
+    TEST_CASE( "A node that gets a new resource keeps its place, children and components", "[scene_graph][ecs]" )
+    {
+        WithEngine( []( PlatformContext& context, ProjectManager& manager )
+        {
+            Project project{ manager, ProjectID{ ._name = "ReplaceNodeTest" } };
+            DestroyRecordingScene scene{ context, project };
+            SceneGraph& graph = *scene.sceneGraph();
+            graph.load();
+            SCOPE_EXIT
+            {
+                graph.unload();
+            };
+
+            U32 released = 0u;
+            const auto makeNode = [&released]( const char* name )
+            {
+                SceneNodeHandle handle = FromHandle( CreateResource( ResourceDescriptor<TransformNode>{ name } ) );
+                handle._deleter = [&released, release = handle._deleter]()
+                {
+                    ++released;
+                    release();
+                };
+                return handle;
+            };
+            const auto addNode = [&makeNode]( SceneGraphNode& parent, const char* name )
+            {
+                SceneGraphNodeDescriptor descriptor{};
+                descriptor._name          = name;
+                descriptor._nodeHandle    = makeNode( name );
+                descriptor._componentMask = to_base( ComponentType::TRANSFORM ) | to_base( ComponentType::BOUNDS );
+                return parent.addChildNode( descriptor );
+            };
+            SceneGraphNode*           ground    = addNode( *graph.getRoot(), "Ground" );
+            const SceneGraphNode*     tree      = addNode( *ground, "Tree" );
+            const TransformComponent* transform = ground->get<TransformComponent>();
+
+            const SceneNodeHandle replacement = makeNode( "New" );
+            ground->replaceNode( replacement );
+            CHECK( released == 1u );
+            CHECK( &ground->getNode() == replacement._nodePtr );
+            CHECK( ground->parent() == graph.getRoot() );
+            CHECK( ground->getChildren()._count == 1u );
+            CHECK( tree->parent() == ground );
+            CHECK( ground->get<TransformComponent>() == transform );
+
+            REQUIRE( Attorney::SceneGraphTestAccess::FrameEnded( graph ) );
+            CHECK( scene._destroyed.empty() );
+            CHECK( graph.findNodeByGUID( ground->getGUID() ) == ground );
+        } );
+    }
+
     TEST_CASE( "A simulation reset restores only the nodes the scene still owns", "[scene_graph][simulation_reset]" )
     {
         WithEngine( []( PlatformContext& context, ProjectManager& manager )

@@ -253,6 +253,7 @@ DEFINE_3D_OBJECT_TYPE(Terrain, SceneNodeType::TYPE_TERRAIN)
 
      void createVegetation( PlatformContext& context );
      void bakeLayerMap( PlatformContext& context, std::span<const string> blendMaps );
+     void addVegetationNodes( SceneGraphNode* sgn );
 
      void clearGeometryRejection(SceneGraphNode& node);
      void clearLoadedGeometryRejection();
