@@ -159,8 +159,8 @@ class SceneGraph final : NonCopyable,
         }
     }
 
-    void setNodeDrawsViews(SceneGraphNode* node, bool drawsViews);
-    /// In the order they were listed, which decides who gets a render target. Leaves out nodes the simulation removed
+    void setNodeDrawsViews(SceneGraphNode* node, NodeViews views);
+    /// The order decides who gets a render target: as listed, but mirrors last. Leaves out nodes the simulation removed
     void getNodesDrawingViews(vector<SceneGraphNode*>& nodesOut) const;
 
     size_t getTotalNodeCount() const noexcept;
@@ -254,6 +254,7 @@ class SceneGraph final : NonCopyable,
     std::array<vector<SceneGraphNode*>, to_base(SceneNodeType::COUNT)> _nodesByType;
     hashMap<I64, SceneGraphNode*> _nodesByGUID;
     vector<SceneGraphNode*> _nodesDrawingViews; ///< Guarded by _nodesByTypeLock
+    vector<SceneGraphNode*> _mirrorNodes;       ///< Guarded by _nodesByTypeLock
 
     mutable Mutex _nodeCreateMutex;
     mutable SharedMutex _nodesByTypeLock;

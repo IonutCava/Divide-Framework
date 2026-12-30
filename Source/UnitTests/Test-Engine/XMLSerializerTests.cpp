@@ -5,6 +5,7 @@
 #include "Core/Headers/Configuration.h"
 #include "Platform/Video/Textures/Headers/SamplerDescriptor.h"
 #include "Rendering/Camera/Headers/Camera.h"
+#include "Rendering/PostFX/Headers/ScreenSpaceShadowSettings.h"
 #include "Rendering/PostFX/Headers/ToneMapSettings.h"
 #include "Utility/Headers/XMLNode.h"
 #include "Utility/Headers/XMLParser.h"
@@ -50,6 +51,8 @@ namespace Divide
             { "RenderStateBlock::SaveToXML", "Render state block stencil state round-trips through XML" },
             { "SamplerDescriptor::loadFromXML", "Sampler descriptors survive an XML round trip" },
             { "SamplerDescriptor::saveToXML", "Sampler descriptors survive an XML round trip" },
+            { "ScreenSpaceShadowSettings::LoadSceneScreenSpaceShadowSettings", "Scene screen-space shadow overrides round-trip and fall back to global settings" },
+            { "ScreenSpaceShadowSettings::SaveSceneScreenSpaceShadowSettings", "Scene screen-space shadow overrides round-trip and fall back to global settings" },
             { "SceneNode::loadEditorFieldsFromXML", "Sky XML saved by the editor loads back unchanged" },
             { "SceneNode::loadFromXML", "Water settings load from XML before graph insertion" },
             { "SceneNode::saveToXML", "Water settings load from XML before graph insertion" },
@@ -247,6 +250,69 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Scene screen-space shadow overrides round-trip and fall back to global settings", "[xml][postfx][screen_space_shadows]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
+        using namespace ScreenSpaceShadows;
+        Configuration config{};
+        auto& global = config.rendering.postFX.screenSpaceShadows;
+        global.strength = 0.6f;
+        global.reach = 0.3f;
+
+        const SceneScreenSpaceShadowSettings cases[] = { {}, { 0.25f, std::nullopt }, { std::nullopt, 1.5f }, { 0.f, 0.75f } };
+        for ( const SceneScreenSpaceShadowSettings& settings : cases )
+        {
+            XML::Document saved;
+            SaveSceneScreenSpaceShadowSettings( saved.root(), settings );
+            CHECK( saved.root().child( "postFX" ).valid() == ( settings != SceneScreenSpaceShadowSettings{} ) );
+
+            const SceneScreenSpaceShadowSettings loaded = LoadSceneScreenSpaceShadowSettings( saved.root() );
+            CHECK( loaded == settings );
+            const ScreenSpaceShadowParams params = Resolve( config, loaded );
+            CHECK( params._strength == settings._strength.value_or( global.strength ) );
+            CHECK( params._reach == settings._reach.value_or( global.reach ) );
+        }
+
+        // Clearing one effect's overrides leaves the other's in place
+        XML::Document shared;
+        SaveSceneToneMapSettings( shared.root(), { {}, 2.f, std::nullopt, std::nullopt } );
+        SaveSceneScreenSpaceShadowSettings( shared.root(), { 0.5f, std::nullopt } );
+        SaveSceneScreenSpaceShadowSettings( shared.root(), {} );
+        CHECK( LoadSceneToneMapSettings( shared.root() )._manualExposureFactor == 2.f );
+
+        XML::Document broken;
+        REQUIRE( broken.parse( "<postFX><screenSpaceShadows><strength>-1</strength><reach>wide</reach></screenSpaceShadows></postFX>", XML::Whitespace::KEEP, "broken scene" ) );
+        CHECK( LoadSceneScreenSpaceShadowSettings( broken.root() ) == SceneScreenSpaceShadowSettings{} );
+    }
+
+    TEST_CASE( "Screen-space shadows are skipped when their settings cannot darken anything", "[postfx][screen_space_shadows]" )
+    {
+        using namespace ScreenSpaceShadows;
+        Configuration config{};
+        auto& global = config.rendering.postFX.screenSpaceShadows;
+        CHECK( HasEffect( Resolve( config, {} ) ) );
+        CHECK_FALSE( HasEffect( Resolve( config, { 0.f, std::nullopt } ) ) );
+        CHECK_FALSE( HasEffect( Resolve( config, { std::nullopt, 0.f } ) ) );
+
+        global.strength = 7.f;
+        global.sampleCount = 0u;
+        global.rayCount = 0u;
+        CHECK( Resolve( config, {} )._strength == 1.f );
+        CHECK( Resolve( config, {} )._sampleCount == MIN_SAMPLE_COUNT );
+        CHECK( Resolve( config, {} )._rayCount == MIN_RAY_COUNT );
+        global.sampleCount = U8_MAX;
+        global.rayCount = U8_MAX;
+        CHECK( Resolve( config, {} )._sampleCount == MAX_SAMPLE_COUNT );
+        CHECK( Resolve( config, {} )._rayCount == MAX_RAY_COUNT );
+
+        global.fadeDistance = std::numeric_limits<F32>::quiet_NaN();
+        CHECK_FALSE( HasEffect( Resolve( config, {} ) ) );
+        global.fadeDistance = 40.f;
+        global.thickness = -1.f;
+        CHECK_FALSE( HasEffect( Resolve( config, {} ) ) );
+    }
+
     TEST_CASE( "Every tone map function survives a scene save and load", "[xml][postfx]" )
     {
         for ( U8 i = 0u; i < to_base( ToneMapFunction::COUNT ); ++i )
@@ -300,6 +366,7 @@ namespace Divide
     TEST_CASE( "Malformed tone mapping fields inherit without dropping valid siblings", "[xml][postfx]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document scene;
         const XML::Node toneMap = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" );
         toneMap.ensureChild( "mappingFunction" ).setText( "\xC3\x84" "CES" );
@@ -365,6 +432,7 @@ namespace Divide
     TEST_CASE( "Malformed and out-of-range grading values never reach the shader", "[xml][postfx]" )
     {
         platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         XML::Document scene;
         const XML::Node grading = scene.root().ensureChild( "postFX" ).ensureChild( "toneMap" ).ensureChild( "grading" );
         grading.ensureChild( "contrast" ).setText( "nan" );
@@ -508,6 +576,8 @@ namespace Divide
 
     TEST_CASE( "Sampler descriptors survive an XML round trip", "[xml][texture]" )
     {
+        platformInitRunListener::PlatformInit();
+        const platformInitRunListener::LocalizationScope localization{};
         SamplerDescriptor source{};
         source._customBorderColour = UColour4{ 12u, 34u, 56u, 78u };
         source._lod = { -4.f, 12.5f, 0.25f };

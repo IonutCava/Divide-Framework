@@ -43,6 +43,7 @@
 #include "ECS/Components/Headers/UnitComponent.h"
 
 #include "Environment/Terrain/Headers/Terrain.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide {
 
@@ -87,7 +88,7 @@ void WarScene::debugDraw(GFX::CommandBuffer& bufferInOut,
         {
             _targetLines = _context.gfx().newIMP("WarScene Target Lines");
             PipelineDescriptor pipelineDescriptor = {};
-            pipelineDescriptor._shaderProgramHandle = _context.gfx().imShaders()->imWorldShaderNoTexture();
+            pipelineDescriptor._shaderProgramHandle = _context.gfx().imShaders()->imOverlayShaderNoTexture();
 
             pipelineDescriptor._stateBlock = _context.gfx().getNoDepthTestBlock();
             _targetLines->setPipelineDescriptor(pipelineDescriptor);
@@ -428,13 +429,13 @@ void WarScene::postLoadMainThread() {
     const Rect<U16> targetRenderViewport = { 0u, 0u, screenResolution.width, screenResolution.height };
 
     GUIButton* btn = _GUI->addButton("Simulate",
-                                     "Simulate",
+                                     LOCALE_TEXT("WAR_BTN_SIMULATE"),
                                      pixelPosition(targetRenderViewport.sizeX - 220, 60),
                                      pixelScale(100, 25));
     btn->setEventCallback(GUIButton::Event::MouseClick, [this](const I64 btnGUID) { startSimulation(btnGUID); });
 
     btn = _GUI->addButton("TerrainMode",
-                          "Terrain Mode Toggle",
+                          LOCALE_TEXT("WAR_BTN_TERRAIN_MODE"),
                           pixelPosition(targetRenderViewport.sizeX - 240, 90),
                           pixelScale(120, 25));
     btn->setEventCallback(GUIButton::Event::MouseClick,
@@ -450,12 +451,12 @@ void WarScene::postLoadMainThread() {
                   pixelPosition(60, 83),
                   Font::DIVIDE_DEFAULT,
                   UColour4(255, 180, 180, 255),
-                  Util::StringFormat("Number of items in Render Bin: {}", 0)));
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_RENDER_BIN_COUNT"), 0)));
 
     backDiagnostic(_GUI->addText("camPosition", pixelPosition(60, 103),
                   Font::DIVIDE_DEFAULT,
                   UColour4(180, 255, 180, 255),
-                  Util::StringFormat("Position [ X: {:5.0f} | Y: {:5.0f} | Z: {:5.0f} ] [Pitch: {:5.2f} | Yaw: {:5.2f}]",
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_CAMERA_POSITION"),
                   0.0f, 0.0f, 0.0f, 0.0f, 0.0f)));
 
 
@@ -466,7 +467,7 @@ void WarScene::postLoadMainThread() {
                   pixelPosition(60, 123),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
                   UColour4(180, 255, 180, 255),// Colour
-                  Util::StringFormat("Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_SCORE_DISPLAY"),
                                      0, 0, _scoreLimit, 0, 0, 0, _timeLimitMinutes, 0, 0),
                   true));
 
@@ -474,7 +475,7 @@ void WarScene::postLoadMainThread() {
                   pixelPosition(60, 163),  // Position
                   Font::DIVIDE_DEFAULT,  // Font
                   UColour4(255, 180, 180, 255),// Colour
-                  Util::StringFormat("Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
+                  Util::StringFormat(LOCALE_TEXT("WAR_HUD_TERRAIN_INFO"),
                                      0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f, 0.f),
                   true));
 
@@ -485,7 +486,7 @@ void WarScene::postLoadMainThread() {
                   "",
                   true));
 
-    _infoBox = _GUI->addMsgBox("infoBox", "Info", "Blabla");
+    _infoBox = _GUI->addMsgBox("infoBox", LOCALE_TEXT("WAR_INFOBOX_DEFAULT_TITLE"), LOCALE_TEXT("WAR_INFOBOX_DEFAULT_BODY"));
 
     // Add a first person camera
     {
@@ -516,11 +517,11 @@ void WarScene::postLoadMainThread() {
                      const float3& euler = cam->euler();
                      static Str<512> line;
      
-                     Util::StringFormatTo(line, "Number of items in Render Bin: {}.",
+                     Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_RENDER_BIN_COUNT_UPDATED"),
                                          _context.kernel().renderPassManager()->getLastTotalBinSize(RenderStage::DISPLAY));
                      _GUI->modifyText("RenderBinCount", line.c_str(), false);
      
-                     Util::StringFormatTo(line, "Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ] [Pitch: {:5.2f} | Yaw: {:5.2f}]",
+                     Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_CAMERA_POSITION_PRECISE"),
                                                          eyePos.x, eyePos.y, eyePos.z, euler.pitch, euler.yaw);
                      _GUI->modifyText("camPosition", line.c_str(), false); 
          
@@ -548,7 +549,7 @@ void WarScene::postLoadMainThread() {
                          const float3 terPos = mat * terVert._position;
                          const float3& terNorm = terVert._normal;
                          const float3& terTan = terVert._tangent;
-                         Util::StringFormatTo(line, "Position [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nNormal [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]\nTangent [ X: {:5.2f} | Y: {:5.2f} | Z: {:5.2f} ]",
+                         Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_TERRAIN_INFO"),
                                                  terPos.x, terPos.y, terPos.z, 
                                                  terNorm.x, terNorm.y, terNorm.z,
                                                  terTan.x, terTan.y, terTan.z);
@@ -591,7 +592,7 @@ void WarScene::postLoadMainThread() {
                     U32 limitTimeMilliseconds = 0;
 
                     static Str<256> line;
-                    Util::StringFormatTo(line, "Score: A -  {} B - {} [Limit: {}]\nElapsed game time [ {}:{}:{} / {}:{}:{}]",
+                    Util::StringFormatTo(line, LOCALE_TEXT("WAR_HUD_SCORE_DISPLAY"),
                                             AI::WarSceneAIProcessor::getScore(0),
                                             AI::WarSceneAIProcessor::getScore(1),
                                             _scoreLimit,
@@ -615,7 +616,7 @@ void WarScene::onSetActive() {
 }
 
 void WarScene::weaponCollision(const RigidBodyComponent& collider) {
-    Console::d_printfn("Weapon touched [ {} ]", collider.parentSGN()->name().c_str());
+    Console::d_printfn(LOCALE_STR("WAR_LOG_WEAPON_TOUCHED"), collider.parentSGN()->name().c_str());
 }
 
 }

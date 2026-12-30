@@ -56,7 +56,6 @@
 
 namespace Divide {
 
-//--------------------------------------------------------------------------------------
 // Bounds computation utilities, similar to PointLightBounds.cpp
 inline
 void updateClipRegionRoot(

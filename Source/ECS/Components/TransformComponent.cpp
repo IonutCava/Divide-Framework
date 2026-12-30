@@ -5,6 +5,7 @@
 #include "Core/Headers/ByteBuffer.h"
 #include "ECS/Systems/Headers/TransformHierarchy.h"
 #include "Graphs/Headers/SceneGraphNode.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -642,7 +643,7 @@ namespace Divide
                     setTransform(values);
                     break;
                 case TransformEdit::LoadResult::OUTDATED:
-                    Console::printfn("Dropped the saved transform of node '{}': the scene file has changed it since.", _parentSGN->name().c_str());
+                    Console::printfn(LOCALE_STR( "LOG_ECS_DROPPED_SAVED_TRANSFORM_NODE_SCENE_FILE" ), _parentSGN->name().c_str());
                     break;
                 case TransformEdit::LoadResult::NONE:
                     break;

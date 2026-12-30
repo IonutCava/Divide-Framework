@@ -34,6 +34,7 @@
 
 #include "Core/Resources/Headers/ResourceCache.h"
 #include "Environment/Terrain/Headers/TerrainDescriptor.h"
+#include "Utility/Headers/Localization.h"
 
 namespace Divide
 {
@@ -226,6 +227,11 @@ struct PropertyDescriptor<Vegetation>
     GrassGroundBlendSettings grassGroundBlend{};
     float4 treeScales = VECTOR4_UNIT;
     float4 treeDensities = VECTOR4_UNIT;
+    std::array<float2, MAX_VEGETATION_TREE_MESHES> trunkDimensions{}; // radius and height at scale 1, zero for no collision
+    [[nodiscard]] bool hasTrunkCollision() const noexcept
+    {
+        return std::ranges::any_of( trunkDimensions, []( const float2 dimensions ) { return dimensions.x > 0.f; } );
+    }
     Terrain* parentTerrain = nullptr;
     U32 chunkSize = 0u;
 };

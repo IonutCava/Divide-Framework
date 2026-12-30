@@ -4,6 +4,19 @@
     <node name="ROOT" type="TRANSFORM">
         <node name="DefaultSky" type="SKY" />
         <node name="DefaultLight" type="TRANSFORM" />
-        <node name="Test_Probe" type="TRANSFORM" />
+        <node name="Floor" type="BOX_3D" />
+        <node name="RedColumn" type="BOX_3D" />
+        <node name="GreenColumn" type="BOX_3D" />
+        <node name="BlueColumn" type="BOX_3D" />
+        <node name="ChromeSphere" type="SPHERE_3D">
+            <node name="Probe" type="TRANSFORM" />
+        </node>
+        <node name="YellowBlock" type="BOX_3D" />
+        <node name="PurpleBlock" type="BOX_3D" />
+        <node name="OrangeBall" type="SPHERE_3D" />
+        <node name="MirrorStand" type="TRANSFORM">
+            <node name="Mirror" type="BOX_3D" />
+            <node name="MirrorFrame" type="BOX_3D" />
+        </node>
     </node>
 </entities>
