@@ -13,6 +13,7 @@
 
 #include "Editor/Headers/Editor.h"
 #include "Editor/Headers/FieldEditStarts.h"
+#include "Editor/Headers/NodeCreator.h"
 #include "Geometry/Material/Headers/Material.h"
 #include "Graphs/Headers/SceneNode.h"
 #include "Graphs/Headers/SceneGraph.h"
@@ -889,7 +890,7 @@ namespace Divide
             {
                 if ( SceneGraphNode* target = node( guid ) )
                 {
-                    target->changeUsageContext( value ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC );
+                    SetUsageUnderParent( *target, value ? NodeUsageContext::NODE_STATIC : NodeUsageContext::NODE_DYNAMIC );
                 }
             }
         };
@@ -928,18 +929,25 @@ namespace Divide
         undo._newVal = isSun ? sgnNode.getGUID() : I64{ -1 };
         undo._dataSetter = [this,
                             activeScene,
-                            becameSun    = isSun,
-                            lightGUID    = sgnNode.getGUID(),
-                            transform    = sgnNode.get<TransformComponent>()->getLocalValues(),
-                            colour       = light->getDiffuseColour(),
-                            castsShadows = light->castsShadows()]( const I64& sunGUID )
+                            becameSun     = isSun,
+                            lightGUID     = sgnNode.getGUID(),
+                            transform     = sgnNode.get<TransformComponent>()->getLocalValues(),
+                            colour        = light->getDiffuseColour(),
+                            castsShadows  = light->castsShadows(),
+                            oldSunGUID    = undo._oldVal,
+                            oldSunShadows = currentSun != nullptr && currentSun->castsShadows()]( const I64& sunGUID )
         {
-            const SceneGraphNode* sun = node( sunGUID );
-            if ( sun == nullptr && sunGUID == lightGUID )
+            const SceneGraphNode* sunNode = node( sunGUID );
+            if ( sunNode == nullptr && sunGUID == lightGUID )
             {
                 return;
             }
-            activeScene->setSun( sun != nullptr ? sun->get<DirectionalLightComponent>() : nullptr );
+            DirectionalLightComponent* sun = sunNode != nullptr ? sunNode->get<DirectionalLightComponent>() : nullptr;
+            activeScene->setSun( sun );
+            if ( sun != nullptr && sunGUID == oldSunGUID )
+            {
+                sun->castsShadows( oldSunShadows ); // The link to the sky turned them on
+            }
 
             // The day and night cycle changed these while the light was the sun
             const SceneGraphNode* formerSun = becameSun && sunGUID != lightGUID ? node( lightGUID ) : nullptr;
@@ -1146,7 +1154,7 @@ namespace Divide
     SceneGraphNode* PropertyWindow::node( const I64 guid ) const
     {
         Scene* activeScene = context().kernel().projectManager()->activeProject()->getActiveScene();
-        return activeScene->sceneGraph()->findNode( guid );
+        return activeScene->sceneGraph()->findNode( Attorney::EditorGeneralWidget::nodeCreator( _parent ).currentGUID( guid ) );
     }
 
     bool PropertyWindow::processField( EditorComponentField& field )

@@ -14,6 +14,7 @@ namespace Divide
     class BoundingBox;
     class Editor;
     class Scene;
+    class SceneGraph;
     class SceneGraphNode;
     struct TransformValues;
 
@@ -31,6 +32,10 @@ namespace Divide
         /// modelPath is relative to Paths::g_modelsLocation
         void addModel( std::string_view modelPath, I64 parentGUID );
         [[nodiscard]] I64 lastAddedGUID() const noexcept { return _lastAddedGUID; }
+        /// Redo gives a node a new GUID. Takes any GUID the node had
+        [[nodiscard]] I64 currentGUID( I64 nodeGUID ) const noexcept;
+        /// Two nodes can share neither their name nor the file that saves them
+        [[nodiscard]] static bool IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, std::string_view name );
 
         /// Call at the end of the frame. Nodes are only added or removed while the simulation doesn't play
         void processRequests();
@@ -48,8 +53,6 @@ namespace Divide
         void addNode( Scene& scene, const std::shared_ptr<AddedNode>& added );
         void removeNode( Scene& scene, AddedNode& added );
         void registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added );
-        /// Redo gives a node a new GUID, and its children in the history must find it
-        void renewParent( I64 oldGUID, I64 newGUID );
         static void AddGeometryBounds( const SceneGraphNode& node, const mat4<F32>& nodeMatrix, BoundingBox& boundsInOut );
         static void PlaceNode( const SceneGraphNode& node, NodePlacement placement, const float3& position );
         void selectNode( SceneGraphNode& node ) const;
@@ -59,7 +62,7 @@ namespace Divide
     private:
         PhysicsRayQueryScratch _rayScratch;
         vector<SGNRayResult> _rayHits;
-        vector<std::weak_ptr<AddedNode>> _history;
+        vector<std::pair<I64, I64>> _replacedGUIDs; ///< Old and new, oldest first
         RequestQueue _requests;
         Editor& _parent;
         std::atomic_uint _modelLoadTasks{ 0u };

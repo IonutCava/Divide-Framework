@@ -28,20 +28,6 @@ namespace Divide
     {
         constexpr U64 ADDED_NODE_LOAD_PATH = _ID( "EditorAddedNodes" );
 
-        [[nodiscard]] bool NodeNameTaken( const SceneGraph& sceneGraph, const std::string_view name )
-        {
-            for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
-            {
-                const vector<SceneGraphNode*>& nodes = sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) );
-                // Node names end up in file names, which ignore case on some systems
-                if ( std::ranges::any_of( nodes, [name]( const SceneGraphNode* node ) { return Util::CompareIgnoreCase( node->name().c_str(), name ); } ) )
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         [[nodiscard]] XML::SceneNode SceneNodeEntry( const Str<64>& name, const SceneNodeType type )
         {
             XML::SceneNode entry;
@@ -295,7 +281,7 @@ namespace Divide
         }
 
         const NodeKindInfo& info = GetNodeKindInfo( added->_kind );
-        SceneGraphNode* parent = sceneGraph.findNodeByGUID( added->_parentGUID );
+        SceneGraphNode* parent = sceneGraph.findNodeByGUID( currentGUID( added->_parentGUID ) );
         if ( parent == nullptr )
         {
             showMessage( "ERROR: The node to add to is no longer in the scene", true );
@@ -313,9 +299,9 @@ namespace Divide
 
         const string modelName = added->_kind == NodeKind::MODEL ? string{ ResourcePath{ added->_modelPath }.fileSystemPath().stem().string().c_str() } : string{};
         const string baseName = added->_wasAdded ? string{ added->_name.c_str() } : modelName.empty() ? string{ info._nodeName } : modelName;
-        added->_name = UniqueNodeName( baseName, [&sceneGraph]( const std::string_view name )
+        added->_name = UniqueNodeName( baseName, [&sceneGraph, parent]( const std::string_view name )
         {
-            return NodeNameTaken( sceneGraph, name );
+            return IsNameTaken( sceneGraph, *parent, name );
         } );
         added->_parentGUID = parent->getGUID();
         if ( !added->_wasAdded && parent->usageContext() == NodeUsageContext::NODE_DYNAMIC )
@@ -332,7 +318,10 @@ namespace Divide
             showMessage( Util::StringFormat( "ERROR: Couldn't add [ {} ]", added->_name ), true );
             return;
         }
-        renewParent( added->_nodeGUID, node->getGUID() );
+        if ( added->_wasAdded )
+        {
+            _replacedGUIDs.emplace_back( added->_nodeGUID, node->getGUID() );
+        }
         added->_nodeGUID = node->getGUID();
         added->_inScene = true;
         _lastAddedGUID = added->_nodeGUID;
@@ -363,7 +352,7 @@ namespace Divide
                 for ( size_t i = 0u; i < parts.size(); ++i )
                 {
                     parts[i]._node->loadFromXML( added->_parts[i]._state.root() );
-                    renewParent( added->_parts[i]._nodeGUID, parts[i]._node->getGUID() );
+                    _replacedGUIDs.emplace_back( added->_parts[i]._nodeGUID, parts[i]._node->getGUID() );
                 }
             }
             else
@@ -432,23 +421,37 @@ namespace Divide
         }
     }
 
-    void NodeCreator::renewParent( const I64 oldGUID, const I64 newGUID )
+    bool NodeCreator::IsNameTaken( const SceneGraph& sceneGraph, const SceneGraphNode& parent, const std::string_view name )
     {
-        for ( const std::weak_ptr<AddedNode>& entry : _history )
+        const string fileName = parent.saveLocation().child( name, false, 0u ).fileName();
+        // File names ignore case on some systems. Those of generated nodes are always unique
+        const auto isTakenBy = [name, &fileName]( const SceneGraphNode* node )
         {
-            const std::shared_ptr<AddedNode> added = entry.lock();
-            if ( added != nullptr && added->_parentGUID == oldGUID )
+            return Util::CompareIgnoreCase( node->name().c_str(), name ) ||
+                   ( !node->generated() && Util::CompareIgnoreCase( node->saveFileName(), fileName ) );
+        };
+
+        for ( U16 i = 0u; i < to_base( SceneNodeType::COUNT ); ++i )
+        {
+            if ( std::ranges::any_of( sceneGraph.getNodesByType( static_cast<SceneNodeType>( i ) ), isTakenBy ) )
             {
-                added->_parentGUID = newGUID;
+                return true;
             }
         }
+        return false;
+    }
+
+    I64 NodeCreator::currentGUID( I64 nodeGUID ) const noexcept
+    {
+        for ( const auto& [oldGUID, newGUID] : _replacedGUIDs )
+        {
+            nodeGUID = nodeGUID == oldGUID ? newGUID : nodeGUID;
+        }
+        return nodeGUID;
     }
 
     void NodeCreator::registerUndo( const Scene& scene, const std::shared_ptr<AddedNode>& added )
     {
-        dvd_erase_if( _history, []( const std::weak_ptr<AddedNode>& entry ) { return entry.expired(); } );
-        _history.push_back( added );
-
         UndoEntry<bool> undo = {};
         undo._name = Util::StringFormat( "Add {}", added->_name );
         undo._ownerGUID = scene.getGUID();
