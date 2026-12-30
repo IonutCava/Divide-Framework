@@ -33,8 +33,14 @@
 #ifndef DVD_CEGUI_INPUT_H_
 #define DVD_CEGUI_INPUT_H_
 
+#include "Core/Headers/KeyRouting.h"
 #include "Platform/Input/Headers/AutoKeyRepeat.h"
 #include "Platform/Input/Headers/InputAggregatorInterface.h"
+
+namespace CEGUI
+{
+    class Window;
+}
 
 namespace Divide {
 
@@ -48,8 +54,11 @@ class CEGUIInput final : public Input::InputAggregatorInterface,
    public:
     explicit CEGUIInput(GUI& parent) noexcept;
     void init(const Configuration& config) noexcept;
+    [[nodiscard]] bool isEditBoxFocused() const;
+    void releaseEditBoxFocus();
 
     [[nodiscard]] bool onKeyInternal(Input::KeyEvent& argInOut) override;
+    [[nodiscard]] bool onLockedOutKey(Input::KeyEvent& argInOut) override;
     [[nodiscard]] bool onMouseMovedInternal(Input::MouseMoveEvent& argInOut) override;
     [[nodiscard]] bool onMouseButtonInternal(Input::MouseButtonEvent& argInOut) override;
     [[nodiscard]] bool onJoystickButtonInternal(Input::JoystickEvent& argInOut) override;
@@ -63,7 +72,10 @@ class CEGUIInput final : public Input::InputAggregatorInterface,
 
    protected:
     GUI& _parent;
+    KeyRouting _keyRouting{};
     bool _enabled{ false };
+    bool _ignoreText{ false }; // the last key pressed closes the console
+    [[nodiscard]] CEGUI::Window* focusedEditBox() const;
     /// Called on key events: return true if the input was consumed
     bool injectKey(bool pressed, const Input::KeyEvent& evt);
     void repeatKey(const Input::KeyEvent& evt) override;

@@ -212,7 +212,11 @@ void GUIConsoleCommandParser::handleFOVCommand(const string& args) {
 
     const I32 FoV = CLAMPED<I32>(atoi(args.c_str()), 40, 140);
 
-    Attorney::ProjectManagerCameraAccessor::playerCamera(_context.kernel().projectManager().get())->setHorizontalFoV(Angle::DEGREES_F(FoV));
+    Camera* camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( _context.kernel().projectManager().get() );
+    if ( camera != nullptr )
+    {
+        camera->setHorizontalFoV( Angle::DEGREES_F( FoV ) );
+    }
 }
 
 void GUIConsoleCommandParser::handleInvalidCommand(const string& args) {
