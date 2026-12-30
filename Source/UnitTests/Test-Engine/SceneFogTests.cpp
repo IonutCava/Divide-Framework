@@ -46,4 +46,24 @@ namespace Divide
         defaults._colourAndDensity.rgb = { 1.f, 1.f, 1.f };
         CHECK( LoadSceneFog( tree.root(), defaults ) == fog );
     }
+
+    TEST_CASE( "Only a scene with a night fog colour changes its fog at night", "[scene][fog]" )
+    {
+        platformInitRunListener::PlatformInit();
+        const FColour3 day{ 0.5f, 0.6f, 0.7f };
+
+        XML::Document tree;
+        SaveSceneFog( tree.root(), MakeFog( 0.1f, 0.2f ) );
+        SaveSceneNightFogColour( tree.root(), std::nullopt );
+        CHECK_FALSE( LoadSceneNightFogColour( tree.root() ).has_value() );
+        CHECK( FogColourInDarkness( day, std::nullopt, 1.f ) == day );
+
+        SaveSceneNightFogColour( tree.root(), FColour3{ 0.f, 0.125f, 0.25f } );
+        const std::optional<FColour3> night = LoadSceneNightFogColour( tree.root() );
+        REQUIRE( night.has_value() );
+        CHECK( *night == FColour3{ 0.f, 0.125f, 0.25f } );
+        CHECK( FogColourInDarkness( day, night, 0.f ) == day );
+        CHECK( FogColourInDarkness( day, night, 1.f ) == *night );
+        CHECK( LoadSceneFog( tree.root(), FogDetails{} ) == MakeFog( 0.1f, 0.2f ) );
+    }
 }
