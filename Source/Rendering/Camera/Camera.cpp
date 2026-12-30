@@ -72,6 +72,8 @@ namespace Divide
 
     namespace
     {
+        const float4 FULL_PROJECTION_CROP{ -1.f, -1.f, 1.f, 1.f };
+
         using CameraPool = eastl::list<CameraEntry>;
 
         std::array<Camera*, to_base( Camera::UtilityCamera::COUNT )> _utilityCameras;
@@ -397,6 +399,7 @@ namespace Divide
         {
             setProjection( snapshot._aspectRatio, snapshot._fov, snapshot._zPlanes );
         }
+        setProjectionCrop( snapshot._projectionCrop.xy, snapshot._projectionCrop.zw );
         updateLookAt();
     }
 
@@ -543,6 +546,10 @@ namespace Divide
                                                        _data._zPlanes.x,
                                                        _data._zPlanes.y );
             }
+            if ( _data._projectionCrop != FULL_PROJECTION_CROP )
+            {
+                _data._projectionMatrix = mat4<F32>::Multiply( ProjectionCropMatrix( _data._projectionCrop ), _data._projectionMatrix );
+            }
             _data._projectionMatrix.getInverse( _data._invProjectionMatrix );
             _frustumDirty = true;
             _projectionDirty = false;
@@ -571,6 +578,7 @@ namespace Divide
 
         _data._zPlanes = zPlanes;
         _data._isOrthoCamera = false;
+        _data._projectionCrop = FULL_PROJECTION_CROP;
         _projectionDirty = true;
         updateProjection();
 
@@ -584,6 +592,7 @@ namespace Divide
         _data._zPlanes = zPlanes;
         _orthoRect = rect;
         _data._isOrthoCamera = true;
+        _data._projectionCrop = FULL_PROJECTION_CROP;
         _projectionDirty = true;
         updateProjection();
 
@@ -596,12 +605,34 @@ namespace Divide
 
         _data._projectionMatrix.set( projection );
         _data._projectionMatrix.getInverse( _data._invProjectionMatrix );
+        _data._projectionCrop = FULL_PROJECTION_CROP;
         _data._zPlanes = zPlanes;
         _projectionDirty = false;
         _frustumDirty = true;
         _data._isOrthoCamera = isOrtho;
 
         return _data._projectionMatrix;
+    }
+
+    void Camera::setProjectionCrop( const float2& ndcMin, const float2& ndcMax ) noexcept
+    {
+        updateProjection(); // The crop below replaces the one in the matrix, so that must be current
+
+        const float4 crop{ ndcMin.x, ndcMin.y, ndcMax.x, ndcMax.y };
+        if ( crop == _data._projectionCrop )
+        {
+            return;
+        }
+
+        CameraSnapshot uncropped{};
+        uncropped._projectionCrop = _data._projectionCrop;
+        uncropped._projectionMatrix = _data._projectionMatrix;
+        uncropped._viewMatrix.identity();
+
+        _data._projectionCrop = crop;
+        _data._projectionMatrix = mat4<F32>::Multiply( ProjectionCropMatrix( crop ), FullViewProjection( uncropped ) );
+        _data._projectionMatrix.getInverse( _data._invProjectionMatrix );
+        _frustumDirty = true;
     }
 
     void Camera::setAspectRatio( const F32 ratio ) noexcept
@@ -953,6 +984,38 @@ namespace Divide
     {
         // mat4::det() is the determinant of the rotation and scale part
         return viewMatrix.det() < 0.f;
+    }
+
+    mat4<F32> Camera::ProjectionCropMatrix( const float4& ndcRect ) noexcept
+    {
+        const float2 halfSize = (ndcRect.zw - ndcRect.xy) * 0.5f;
+        const float2 centre = (ndcRect.zw + ndcRect.xy) * 0.5f;
+
+        // x' = (x - centre.x * w) / halfSize.x, likewise for y
+        mat4<F32> ret;
+        ret.identity();
+        ret.m[0][0] = 1.f / halfSize.x;
+        ret.m[1][1] = 1.f / halfSize.y;
+        ret.m[3][0] = -centre.x / halfSize.x;
+        ret.m[3][1] = -centre.y / halfSize.y;
+        return ret;
+    }
+
+    mat4<F32> Camera::FullViewProjection( const CameraSnapshot& snapshot ) noexcept
+    {
+        const float4& crop = snapshot._projectionCrop;
+        const float2 halfSize = (crop.zw - crop.xy) * 0.5f;
+        const float2 centre = (crop.zw + crop.xy) * 0.5f;
+
+        // The inverse of ProjectionCropMatrix
+        mat4<F32> uncrop;
+        uncrop.identity();
+        uncrop.m[0][0] = halfSize.x;
+        uncrop.m[1][1] = halfSize.y;
+        uncrop.m[3][0] = centre.x;
+        uncrop.m[3][1] = centre.y;
+
+        return mat4<F32>::Multiply( uncrop, mat4<F32>::Multiply( snapshot._projectionMatrix, snapshot._viewMatrix ) );
     }
 
     mat4<F32> Camera::LookAt( const float3& eye, const float3& target, const float3& up ) noexcept
