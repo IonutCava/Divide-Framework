@@ -21,6 +21,7 @@
 #include "Platform/Video/Headers/GFXDevice.h"
 #include "Platform/Video/Headers/GFXRTPool.h"
 #include "Platform/Video/Headers/RenderPackage.h"
+#include "Platform/Video/Headers/UniformDataSnapshots.h"
 #include "Geometry/Shapes/Headers/Mesh.h"
 #include "Geometry/Shapes/Headers/SubMesh.h"
 #include "Geometry/Material/Headers/Material.h"
@@ -43,10 +44,10 @@ namespace Divide
 
     namespace
     {
-        constexpr U16 GRASS_CACHE_VERSION = 8u;
+        constexpr U16 GRASS_CACHE_VERSION = 12u;
         /// Camera speed, in metres per second, at which the grass behind it is fully released instead of pushed back.
         constexpr F32 g_grassCameraPushReleaseSpeed = 1.f;
-        constexpr U16 TREE_CACHE_VERSION = 10u;
+        constexpr U16 TREE_CACHE_VERSION = 14u;
         /// Rows from root to tip of each grass card. grass.glsl traces the bent blade one row at a time (GRASS_CARD_SEGMENTS).
         constexpr U8 g_grassCardSegments = 6u;
         /// Columns across each grass card in the nearest LoD. grass.glsl sways the inner columns as blade groups of their own
@@ -57,6 +58,13 @@ namespace Divide
         /// The fade ends where the cull shader hands the clump to the LoD without inner columns (instanceCullVegetation.glsl).
         constexpr F32 g_grassBladeFadeStart = 0.09f;
         constexpr F32 g_grassBladeFadeEnd = 0.15f;
+
+        /// Per-frame copies of the cull constants that recorded cull dispatches read. Shared by every vegetation node.
+        [[nodiscard]] UniformDataSnapshots& CullConstantSnapshots()
+        {
+            static UniformDataSnapshots s_snapshots{ 64u };
+            return s_snapshots;
+        }
 
         U8 TreeLoDCounterGroup()
         {
@@ -124,48 +132,39 @@ namespace Divide
             return hash;
         }
 
+        [[nodiscard]] U64 MixPlacementImage( const std::shared_ptr<ImageTools::ImageData>& image, U64 hash )
+        {
+            if ( image == nullptr || image->layerCount() == 0u )
+            {
+                return (hash ^ 0u) * prime_64_const;
+            }
+            const ImageTools::LayerData* mip = image->imageLayers().front().getMip( 0u );
+            if ( mip == nullptr || mip->data() == nullptr || mip->_size == 0u )
+            {
+                return (hash ^ 0u) * prime_64_const;
+            }
+            // Placement samples by width and height, so a re-laid-out map with the same bytes must miss
+            hash = (hash ^ mip->_dimensions.width) * prime_64_const;
+            hash = (hash ^ mip->_dimensions.height) * prime_64_const;
+            hash = (hash ^ to_base( image->format() )) * prime_64_const;
+            hash = (hash ^ to_base( image->dataType() )) * prime_64_const;
+            return (hash ^ SourceIndex::HashBytes( static_cast<const U8*>( mip->data() ), mip->_size )) * prime_64_const;
+        }
+
         // Bind placement identity to the loaded heightfield and density-map snapshots, not a later disk rehash
         [[nodiscard]] U64 PlacementSourceHash( const VegetationDescriptor& descriptor, const Terrain& terrain, const VegetationPlacementMaps& placementMaps )
         {
             U64 hash = _ID( "vegetation-placement-sources-v2" );
             hash = (hash ^ terrain._heightfieldContentHash) * prime_64_const;
 
-            const auto mixImage = [&hash]( const std::shared_ptr<ImageTools::ImageData>& image )
-            {
-                if ( image == nullptr || image->layerCount() == 0u )
-                {
-                    hash = (hash ^ 0u) * prime_64_const;
-                    return;
-                }
-                const ImageTools::LayerData* mip = image->imageLayers().front().getMip( 0u );
-                if ( mip == nullptr || mip->data() == nullptr || mip->_size == 0u )
-                {
-                    hash = (hash ^ 0u) * prime_64_const;
-                    return;
-                }
-                // Placement samples by width and height, so a re-laid-out map with the same bytes must miss
-                hash = (hash ^ mip->_dimensions.width) * prime_64_const;
-                hash = (hash ^ mip->_dimensions.height) * prime_64_const;
-                hash = (hash ^ to_base( image->format() )) * prime_64_const;
-                hash = (hash ^ to_base( image->dataType() )) * prime_64_const;
-                hash = (hash ^ SourceIndex::HashBytes( static_cast<const U8*>( mip->data() ), mip->_size )) * prime_64_const;
-            };
-
-            mixImage( descriptor.treeMap );
+            hash = MixPlacementImage( descriptor.treeMap, hash );
             for ( const GrassMapLayer& layer : descriptor.grassMaps )
             {
-                mixImage( layer._image );
+                hash = MixPlacementImage( layer._image, hash );
             }
-            // Terrains without exclusion maps or a forest mask keep the hash they had before those existed
-            for ( const PlacementExclusionMap& map : placementMaps._exclusions )
-            {
-                mixImage( map._image );
-            }
-            if ( placementMaps._forestMask != nullptr )
-            {
-                mixImage( placementMaps._forestMask );
-            }
-            return hash;
+            hash = HashPlacementExclusionMaps( placementMaps._exclusions, hash );
+            // Terrains without a forest mask keep the hash they had before the mask existed
+            return placementMaps._forestMask != nullptr ? MixPlacementImage( placementMaps._forestMask, hash ) : hash;
         }
 
         /// The painted share of forest at every texel of a terrain's fields: the strongest channel the mask selects
@@ -425,6 +424,16 @@ namespace Divide
         }
     }
 
+    U64 HashPlacementExclusionMaps( const std::span<const PlacementExclusionMap> maps, U64 hash )
+    {
+        for ( const PlacementExclusionMap& map : maps )
+        {
+            hash = (hash ^ (map._source + 1u)) * prime_64_const;
+            hash = MixPlacementImage( map._image, hash );
+        }
+        return hash;
+    }
+
     U64 VegetationGrassPlacementHash( const VegetationDescriptor& descriptor )
     {
         return GrassPlacementHash( descriptor );
@@ -580,6 +589,7 @@ namespace Divide
         windAnimationField._type = EditorComponentFieldType::SWITCH_TYPE;
         windAnimationField._basicType = PushConstantType::BOOL;
         windAnimationField._readOnly = false;
+        windAnimationField._serialise = false;
         _editorComponent->registerField( MOV( windAnimationField ) );
 
         EditorComponentField cameraPushField = {};
@@ -874,7 +884,7 @@ namespace Divide
             matPtr->setTexture( TextureSlot::UNIT0, grassBillboardArray, grassSampler, TextureOperation::REPLACE, true );
 
             // The surface maps share the albedo array's layers. grass.glsl reads them itself, so the material's bump method stays off.
-            const auto bindSurfaceMaps = [&]( const TextureSlot slot, const char* name, const string& maps, const bool isNormalMap )
+            const auto bindSurfaceMaps = [&billboardLocation, &grassSampler, &loadTasks, &matPtr]( const TextureSlot slot, const char* name, const string& maps, const bool isNormalMap )
             {
                 ResourceDescriptor<Texture> surfaceMaps( name );
                 surfaceMaps.assetLocation( billboardLocation );
@@ -1049,11 +1059,13 @@ namespace Divide
     void Vegetation::saveSettingsToXML( const XML::Node& pt ) const
     {
         _cameraPush.saveToXML( pt );
+        pt.ensureChild( "vegetation" ).ensureChild( "windAnimation" ).setValue( _windAnimation );
     }
 
     void Vegetation::loadSettingsFromXML( const XML::Node& pt )
     {
         _cameraPush.loadFromXML( pt );
+        _windAnimation = pt.child( "vegetation" ).child( "windAnimation" ).value( _windAnimation );
     }
 
     void Vegetation::postLoad( SceneGraphNode* sgn )
@@ -1233,6 +1245,16 @@ namespace Divide
         _appliedWindAnimation.store( windAnimation, std::memory_order_relaxed );
     }
 
+    U8 VegetationDecalLayerMask( const bool isTransparent, const std::optional<U8> authoredMask ) noexcept
+    {
+        if ( isTransparent )
+        {
+            // Wind-animated leaf cards would swim through world-space decal boxes
+            return 0u;
+        }
+        return authoredMask.value_or( Config::Decals::VEGETATION_LAYER_MASK );
+    }
+
     Handle<Material> Vegetation::treeMaterialFor( const Handle<Material> source )
     {
         LockGuard<Mutex> w_lock( _treeMaterialLock );
@@ -1272,9 +1294,19 @@ namespace Divide
                                                            wind._branch, wind._branchFrequency, wind._flutter, wind._flutterFrequency ) );
             material->addShaderDefine( ShaderType::VERTEX, Util::StringFormat( "TREE_WIND_VARIETY {:.6f}", wind._variety ) );
         }
-        // Wind-animated leaf cards would swim through world-space decal boxes
-        material->addShaderDefine( "NO_DECALS" );
-        material->properties().decalLayerMask( 0u );
+        // tree.glsl works out how much of the sky each vertex sees through the canopy (vegetationCanopy.cmn). That stands
+        // in for the top-down sky test, which resolves roofs and has no trees in its map.
+        material->addShaderDefine( "USE_VERTEX_OCCLUSION" );
+        material->addShaderDefine( "USE_VERTEX_TINT" );
+        material->addShaderDefine( ShaderType::FRAGMENT, "DISABLE_WORLD_AO" );
+        if ( material->hasTransparency() )
+        {
+            // Cutout surfaces are the leaves. tree.glsl turns their normals to face out of the canopy, for both faces.
+            material->addShaderDefine( ShaderType::VERTEX, "TREE_CANOPY_LEAVES" );
+            material->addShaderDefine( ShaderType::FRAGMENT, "USE_SHARED_FACE_NORMAL" );
+            // Leaves pass sunlight through. tree.glsl gives each vertex its share (vegetationCanopy.cmn).
+            material->addShaderDefine( "USE_VERTEX_TRANSMISSION" );
+        }
         if ( !_appliedWindAnimation.load( std::memory_order_relaxed ) )
         {
             material->addShaderDefine( g_windDisabledDefine );
@@ -1283,8 +1315,14 @@ namespace Divide
         material->properties().isStatic( false );
         // Leaf cards are cutouts: they must occlude each other through the depth buffer, which blended OIT cannot do.
         material->properties().alphaTested( true );
-        const U32 updateResult = material->update( 0u );
+        const U32 updateResult = material->update( 0u ); // settles hasTransparency()
         DIVIDE_UNUSED( updateResult );
+        auto& properties = material->properties();
+        const auto authoredLayers = properties.decalLayerMaskAuthored() ? std::optional<U8>{ properties.decalLayerMask() } : std::nullopt;
+        const U8 decalLayers = VegetationDecalLayerMask( material->hasTransparency(), authoredLayers );
+        properties.decalLayerMask( decalLayers );
+        const bool decalsChanged = material->setShaderDefine( ShaderType::COUNT, "NO_DECALS", decalLayers == 0u );
+        DIVIDE_UNUSED( decalsChanged );
         _treeMaterials.emplace_back( source, variant );
         return MOV(variant);
     }
@@ -1338,6 +1376,7 @@ namespace Divide
             nodeDescriptor._componentMask = normalMask;
             nodeDescriptor._usageContext = NodeUsageContext::NODE_STATIC;
             nodeDescriptor._serialize = false;
+            nodeDescriptor._persistOnReset = true;
             nodeDescriptor._instanceCount = range._count;
             nodeDescriptor._nodeHandle = FromSharedHandle( crtMesh );
             Util::StringFormatTo( nodeDescriptor._name, "Trees_chunk_{}_species_{}", ID, meshID );
@@ -1388,9 +1427,20 @@ namespace Divide
                 }
             } );
             DIVIDE_ASSERT( cullRadius > 0.f, "Tree mesh has no valid culling bounds" );
-            DIVIDE_ASSERT( height > 0.f, "Tree mesh has no height above its root" );
+            const F32 shaderHeight = VegetationTreeShaderHeight( height, cullRadius );
+            if ( shaderHeight > height )
+            {
+                // Every chunk that plants the species gets here: report the mesh once.
+                static_assert( MAX_VEGETATION_TREE_MESHES <= 8u, "One reported bit per tree species" );
+                const U8 meshBit = to_U8( 1u << meshID );
+                if ( (_flatTreeMeshesReported.fetch_or( meshBit, std::memory_order_relaxed ) & meshBit) == 0u )
+                {
+                    Console::errorfn( "Tree mesh {} has no height above its root. Its wind sway and canopy shading use a placeholder height",
+                                      meshName.c_str() );
+                }
+            }
             range._cullRadius = cullRadius;
-            range._height = height;
+            range._height = shaderHeight;
         }
     }
 
@@ -1591,7 +1641,7 @@ namespace Divide
                 UniformData* uniforms = cullConstantsCmd._uniformData;
                 const float3& rangeCameraEye = VegetationRangeEye( renderStagePass._stage,
                                                                    cameraSnapshot._eye,
-                                                                   sgn->sceneGraph()->parentScene().playerCamera()->snapshot()._eye );
+                                                                   sgn->sceneGraph()->parentScene().displayCamera()->snapshot()._eye );
                 const auto& renderingConfig = instance->context().config().rendering;
                 const F32 effectiveGrassDistance = VegetationEffectiveGrassDistance(
                     renderStagePass,
@@ -1627,8 +1677,14 @@ namespace Divide
                     uniforms->set( _ID( "dvd_treeRangeOffsets" ), PushConstantType::UVEC4, treeRangeOffsets );
                     uniforms->set( _ID( "dvd_treeRangeCounts" ), PushConstantType::UVEC4, treeRangeCounts );
                 }
+                // mat4 'a * b' composes as b·a, so name the order: the cull shader expects P·V, as GFXDevice::occlusionCull passes it
                 uniforms->set( _ID( "dvd_occlusionViewProjection" ), PushConstantType::MAT4,
-                               cameraSnapshot._projectionMatrix * cameraSnapshot._viewMatrix );
+                               mat4<F32>::Multiply( cameraSnapshot._projectionMatrix, cameraSnapshot._viewMatrix ) );
+                // The dispatch runs after every local player's pass is recorded, and each pass prepares this package again
+                CullConstantSnapshots().record( GFXDevice::FrameCount(), *uniforms, [&cullConstantsCmd]( UniformData& snapshot )
+                {
+                    cullConstantsCmd._uniformData = &snapshot;
+                } );
 
                 // Cull in every pass that can still draw the instances, even at zero distance: the dispatch then writes
                 // an empty visible count that replaces the previous results. Grass never draws into shadow maps and
@@ -1772,7 +1828,7 @@ namespace Divide
                     std::min(sceneState.renderState().treeVisibility(), sceneState.renderState().generalVisibility());
                 if (nearTreeRange > 0.f)
                 {
-                    const BoundingSphere nearBounds{sceneState.parentScene().playerCamera()->snapshot()._eye, nearTreeRange};
+                    const BoundingSphere nearBounds{sceneState.parentScene().displayCamera()->snapshot()._eye, nearTreeRange};
                     lights.invalidateShadowLayers(bounds, 1u, LightType::POINT, nearBounds);
                     lights.invalidateShadowLayers(bounds, 1u, LightType::SPOT, nearBounds);
                 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 
 #include "Headers/RenderPass.h"
+#include "Rendering/RenderPass/Headers/PassFeatures.h"
 #include "Headers/NodeBufferedData.h"
 
 #include "Core/Headers/Kernel.h"
@@ -12,6 +13,7 @@
 #include "Managers/Headers/ProjectManager.h"
 
 #include "Platform/Video/Headers/GFXDevice.h"
+#include "Platform/Video/Shaders/Headers/WarmupRevealGate.h"
 
 #include "Rendering/Lighting/Headers/LightPool.h"
 #include "Rendering/Camera/Headers/Camera.h"
@@ -103,6 +105,12 @@ namespace Divide
 
                 params._targetHIZ = RenderTargetNames::UTILS.HI_Z;
                 params._clearDescriptorMainPass[RT_DEPTH_ATTACHMENT_IDX]._enabled = false;
+                // Behind the splash the backend may skip draws into this target, and a multisampled colour attachment
+                // starts undefined. Clear it so skipped pixels never reach SSR, which feeds the lit colour back.
+                if ( Warmup::GetRevealGate().armed() )
+                {
+                    params._clearDescriptorMainPass[to_base( GFXDevice::ScreenTargets::ALBEDO )] = { DefaultColours::BLACK, true };
+                }
 
                 //Not everything gets drawn during the depth PrePass (E.g. sky)
                 params._clearDescriptorPrePass[RT_DEPTH_ATTACHMENT_IDX] = DEFAULT_DEPTH_CLEAR_ENTRY;
@@ -114,9 +122,10 @@ namespace Divide
 
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Main Display Pass";
 
-                Camera* playerCamera = Attorney::ProjectManagerCameraAccessor::playerCamera( _parent.parent().projectManager().get() );
-                _parent.doCustomPass( playerCamera, params, bufferInOut, memCmdInOut );
-                const CameraSnapshot& camSnapshot = playerCamera->snapshot();
+                const auto& manager   = _parent.parent().projectManager();
+                Camera* displayCamera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( manager.get() );
+                _parent.doCustomPass( displayCamera, params, bufferInOut, memCmdInOut );
+                const CameraSnapshot& camSnapshot = displayCamera->snapshot();
 
                 GFX::EnqueueCommand<GFX::PushCameraCommand>( bufferInOut )->_cameraSnapshot = camSnapshot;
 
@@ -146,13 +155,15 @@ namespace Divide
                 {
                     PROFILE_SCOPE( "RenderPass - Node Preview", Profiler::Category::Scene );
                     const Editor& editor = _context.context().editor();
-                    if (editor.running() && editor.nodePreviewWindowVisible())
+                    if ( editor.running() && editor.nodePreviewWindowVisible() && editor.nodePreviewHasNode() )
                     {
                         RenderPassParams params = {};
                         SetDefaultDrawDescriptor(params);
 
                         params._singleNodeRenderGUID = renderState.singleNodeRenderGUID();
-                        params._singleNodeIncludeSky = editor.nodePreviewRenderSky();
+                        params._singleNodeRoot       = editor.previewMeshNode();
+                        params._singleNodeIncludeSky = false;
+                        params._refreshLightData     = FeaturesForStage( _stageFlag )._sceneLighting;
                         params._minExtents.set( 1.0f );
                         params._stagePass = { _stageFlag, RenderPassType::COUNT };
                         params._target = editor.getNodePreviewTarget()._targetID;
@@ -189,7 +200,7 @@ namespace Divide
                     ProjectManager* mgr = _parent.parent().projectManager().get();
                     LightPool& lightPool = Attorney::ProjectManagerRenderPass::lightPool( mgr );
 
-                    const Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                    const Camera* camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
 
                     GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Shadow Render Stage";
                     lightPool.sortLightData( RenderStage::SHADOW, camera->snapshot() );
@@ -201,14 +212,14 @@ namespace Divide
 
             case RenderStage::REFLECTION:
             {
-                ProjectManager* mgr = _parent.parent().projectManager().get();
-                Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                ProjectManager* mgr    = _parent.parent().projectManager().get();
+                Camera*         camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
 
                 _parent.beginViewBatch( _stageFlag, idx, bufferInOut );
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Reflection Pass";
                 {
                     PROFILE_SCOPE( "RenderPass - Probes", Profiler::Category::Scene );
-                    SceneEnvironmentProbePool::Prepare( bufferInOut );
+                    SceneEnvironmentProbePool::Prepare();
 
                     SceneEnvironmentProbePool* envProbPool = Attorney::SceneRenderPass::getEnvProbes( mgr->activeProject()->getActiveScene() );
                     envProbPool->lockProbeList();
@@ -261,6 +272,8 @@ namespace Divide
                         }
                     }
                 }
+                // The views are only queued so far, but every reflector has its texture, which is all the later stages wait for.
+                _parent.releaseDependentStages( _stageFlag );
                 _parent.finishViewBatch( _stageFlag, memCmdInOut );
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
 
@@ -274,8 +287,8 @@ namespace Divide
                 GFX::EnqueueCommand<GFX::BeginDebugScopeCommand>( bufferInOut )->_scopeName = "Refraction Pass";
 
                 PROFILE_SCOPE( "RenderPass - Refraction", Profiler::Category::Scene );
-                const ProjectManager* mgr = _parent.parent().projectManager().get();
-                Camera* camera = Attorney::ProjectManagerCameraAccessor::playerCamera( mgr );
+                const ProjectManager* mgr    = _parent.parent().projectManager().get();
+                Camera*               camera = Attorney::ProjectManagerCameraAccessor::DisplayCamera( mgr );
                 {
                     mgr->getSortedRefractiveNodes( camera, true, s_Nodes );
                     // While in budget, update refractions
@@ -310,6 +323,8 @@ namespace Divide
                     }
                 }
 
+                // As for reflections: every refractor has its texture now.
+                _parent.releaseDependentStages( _stageFlag );
                 _parent.finishViewBatch( _stageFlag, memCmdInOut );
                 GFX::EnqueueCommand<GFX::EndDebugScopeCommand>( bufferInOut );
 

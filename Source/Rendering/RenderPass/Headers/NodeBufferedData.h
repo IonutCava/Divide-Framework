@@ -79,7 +79,7 @@ namespace Divide {
 
     struct TransformData
     {
-        float4 _position; //(w - unused)
+        float4 _position; //(w - view-attached nodes only: projection scale, otherwise 0)
         float4 _scale; //(w - unused)
         float4 _rotation;
     };
@@ -87,9 +87,9 @@ namespace Divide {
     struct NodeTransformData
     {
         TransformData _transform;
-        TransformData _prevTransform;
+        TransformData _prevTransform; //_scale.w = animation frame drawn in the previous render frame
         float4        _boundingSphere;
-        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, selection flag, casts local shadows, unused
+        float4        _data; //x = animation frame, y = bone count, z = LoDLevel, w = 4x8u: occlusion cull flag, unused, casts local shadows, unused
     };
 
     struct NodeMaterialData
