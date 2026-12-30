@@ -95,7 +95,11 @@ namespace Divide
     {
         DestroyResource( _resampleShader );
         DestroyResource( _filterShader );
+        releaseTargets();
+    }
 
+    void PlanarReflectionFilter::releaseTargets()
+    {
         const auto release = [this]( RenderTargetHandle& handle )
         {
             if ( handle._rt != nullptr )
@@ -108,6 +112,7 @@ namespace Divide
             release( target );
         }
         release( _source );
+        _requestedSlots.store( 0u, std::memory_order_relaxed );
     }
 
     const RTAttachment* PlanarReflectionFilter::filteredAttachment( const U16 slot ) const
@@ -165,22 +170,6 @@ namespace Divide
             {
                 Util::StringFormatTo( descriptor._name, "Reflection_Planar_Filtered_{}", slot );
                 _filteredTargets[slot] = pool.allocateRT( descriptor );
-            }
-        }
-    }
-
-    void PlanarReflectionFilter::updateResolution( const vec2<U16> planarResolution )
-    {
-        if ( _source._rt != nullptr )
-        {
-            const vec2<U16> sourceResolution = SourceResolution( planarResolution );
-            _source._rt->resize( sourceResolution.width, sourceResolution.height );
-        }
-        for ( const RenderTargetHandle& target : _filteredTargets )
-        {
-            if ( target._rt != nullptr )
-            {
-                target._rt->resize( planarResolution.width, planarResolution.height );
             }
         }
     }

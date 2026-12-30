@@ -82,6 +82,8 @@ namespace XML
     {
         [[nodiscard]] const char* FStopsToString( FStops stop ) noexcept;
         [[nodiscard]] FStops StringToFStops( const string& name );
+        /// Unknown names give the widest aperture
+        [[nodiscard]] F32 StringToAperture( const string& name );
     };
 
     using CameraListener = DELEGATE<void, const Camera&>;
@@ -186,11 +188,8 @@ namespace XML
         const mat4<F32>& setProjection( Angle::DEGREES_F verticalFoV, float2 zPlanes );
         const mat4<F32>& setProjection( F32 aspectRatio, Angle::DEGREES_F verticalFoV, float2 zPlanes );
         const mat4<F32>& setProjection( const float4& rect, float2 zPlanes );
-        const mat4<F32>& setProjection( const mat4<F32>& projection, float2 zPlanes, bool isOrtho ) noexcept;
-        /// Narrows the projection to part of the view, given in the uncropped view's normalised device coordinates. The camera then
-        /// draws that part across its whole viewport. The crop lasts until the next setProjection call. A projection rebuilt for a new
-        /// aspect ratio, field of view or depth range keeps it.
-        void setProjectionCrop( const float2& ndcMin, const float2& ndcMax ) noexcept;
+        const mat4<F32>& setProjection( const mat4<F32>& projection, float2 zPlanes, bool isOrtho ) noexcept; ///< Until a rebuild
+        void setProjectionCrop( const float2& ndcMin, const float2& ndcMax ) noexcept; ///< In uncropped NDC, until setProjection
 
         /// Offset direction is a (eventually normalized) vector that is scaled by curRadius and applied to the camera's eye position
         void setTarget( TransformComponent* tComp, const float3& offsetDirection = VECTOR3_ZERO ) noexcept;
@@ -256,16 +255,18 @@ namespace XML
         [[nodiscard]] static mat4<F32> FrustumMatrix( F32 left, F32 right, F32 bottom, F32 top, F32 nearVal, F32 farVal ) noexcept;
         /// A reflected view (see setReflection) reverses the winding of every triangle it projects
         [[nodiscard]] static bool IsMirroredView( const mat4<F32>& viewMatrix ) noexcept;
-        /// Maps the clip space of a view onto that of its part 'ndcRect' (min xy, max xy), so that the part spans the whole viewport
-        [[nodiscard]] static mat4<F32> ProjectionCropMatrix( const float4& ndcRect ) noexcept;
-        /// The view-projection of the uncropped view, for code that maps clip space onto the whole target, such as Hi-Z culling
-        [[nodiscard]] static mat4<F32> FullViewProjection( const CameraSnapshot& snapshot ) noexcept;
+        [[nodiscard]] static mat4<F32> ProjectionCropMatrix( const float4& ndcRect ) noexcept; ///< 'ndcRect' is min xy, max xy
+        [[nodiscard]] static mat4<F32> FullViewProjection( const CameraSnapshot& snapshot ) noexcept; ///< Ignores the crop
 
     protected:
         bool updateFrustum();
         bool updateViewMatrix() noexcept;
         bool updateProjection() noexcept;
         void update() noexcept;
+        void requestProjectionRebuild() noexcept; ///< Gives up a matrix that was set directly
+        void applySnapshot( const CameraSnapshot& snapshot, const float4* orthoRect ); ///< nullptr: read from the matrix
+
+        [[nodiscard]] bool followsTarget() const noexcept;
 
         [[nodiscard]] float3 worldForwardAxis() const noexcept;
         [[nodiscard]] float3 worldUpAxis()      const noexcept;
@@ -310,6 +311,8 @@ namespace XML
         static Camera* FindCamera( const U64 nameHash );
         /// Calls the visitor for every pooled camera while holding the pool's read lock. The visitor must not create or destroy cameras.
         static void ForEachCamera( const CameraVisitor& visitor );
+        /// Must be called before the target is destroyed
+        static void ReleaseTarget( const TransformComponent* target );
 
         static bool RemoveChangeListener( U32 id );
         static U32  AddChangeListener( const CameraListener& f );
