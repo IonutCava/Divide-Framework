@@ -1539,7 +1539,7 @@ namespace Divide
             _cameraDragButtons = 0u;
             // The menu bar is the drag area of a borderless window, and it is gone while the editor is closed
             _context.mainWindow().customChromeDragArea( {} );
-            static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->clearMeshPreview();
+            static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() )->clearPreview();
             _context.kernel().applyMainWindowChrome( false );
             // Held keys keep their owner; the Kernel routes a closed editor's key events to settle them
             _keyRouting.suspend();
@@ -2496,6 +2496,12 @@ namespace Divide
         return explorer != nullptr ? explorer->previewMeshNode() : nullptr;
     }
 
+    Handle<Texture> Editor::previewTexture() const noexcept
+    {
+        const auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() );
+        return explorer != nullptr ? explorer->previewTexture() : INVALID_HANDLE<Texture>;
+    }
+
     void Editor::selectionChangeCallback( const PlayerIndex idx, const std::span<SceneGraphNode* const> nodes )
     {
         if ( idx != 0 )
@@ -2514,7 +2520,7 @@ namespace Divide
         }
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
         {
-            explorer->clearMeshPreview();
+            explorer->clearPreview();
         }
         _previewNodeGUID = -1;
         for ( SceneGraphNode* node : nodes )
@@ -3744,7 +3750,7 @@ namespace Divide
         }
         if ( auto* explorer = static_cast<ContentExplorerWindow*>( _dockedWindows[to_base( WindowType::ContentExplorer )].get() ) )
         {
-            explorer->clearMeshPreview();
+            explorer->clearPreview();
             explorer->frameEnded();
         }
     }
