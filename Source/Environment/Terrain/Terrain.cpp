@@ -1434,7 +1434,7 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
     }
     if ( vegDetails.treeMap == nullptr && ( !treeMap.empty() || !vegDetails.treeMeshes.empty() ) )
     {
-        Console::errorfn( "Terrain [ {} ] cannot read its tree map [ {} ]. It grows no trees.", resourceName().c_str(), treeMap );
+        Console::errorfn( LOCALE_STR( "ERROR_TERRAIN_CANNOT_READ_TREE_MAP" ), resourceName().c_str(), treeMap );
         vegDetails.treeMeshes.clear();
     }
 

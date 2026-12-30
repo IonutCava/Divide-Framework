@@ -2098,7 +2098,7 @@ namespace Divide
                                                  &habitat );
         }
         fields->_trees = BuildTreeSuitability( fields->_treeRules, fields->grids(), FIELD_SIZE, FIELD_SIZE );
-        Console::printfn( "Vegetation [ {} ] measured its terrain and forest for the placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_MEASURED_TERRAIN_AND_FOREST" ), resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return fields;
     }
 
@@ -2147,7 +2147,7 @@ namespace Divide
         }
 
         std::shared_ptr<const GrassSuitability> suitability = std::make_shared<const GrassSuitability>( BuildGrassSuitability( rules._grass, grids, FIELD_SIZE, FIELD_SIZE ) );
-        Console::printfn( "Vegetation [ {} ] answered the grass placement rules in {:.1f} ms", resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
+        Console::printfn( LOCALE_STR( "LOG_VEGETATION_ANSWERED_GRASS_RULES" ), resourceName().c_str(), Time::App::ElapsedMilliseconds() - startTime );
         return suitability;
     }
 

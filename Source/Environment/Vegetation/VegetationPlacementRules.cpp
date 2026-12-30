@@ -89,7 +89,7 @@ namespace Divide
             }
             if ( (available & PlacementFieldBit( response._field )) == 0u )
             {
-                Console::warnfn( "Vegetation placement in {} has a <{}> response to [ {} ], a field this rule cannot read: forest and edge need a <forest> with a mask, canopy needs a <treeRule> with a crownRadius, and trees, which make the canopy, never read it. Ignoring the response.", source, node.name(), fieldName );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_RESPONSE_FIELD_MISSING" ), source, node.name(), fieldName );
                 return std::nullopt;
             }
 
@@ -580,7 +580,7 @@ namespace Divide
             const auto number = std::ranges::find( meshNumbers, rule._mesh );
             if ( number == meshNumbers.end() )
             {
-                Console::warnfn( "Vegetation placement in {} has a <treeRule> for mesh {}, but the terrain names no <treeMesh{}>. Ignoring the rule.", source, rule._mesh + 1u, rule._mesh + 1u );
+                Console::warnfn( LOCALE_STR( "WARN_VEGETATION_PLACEMENT_TREE_RULE_UNUSED" ), source, rule._mesh + 1u, rule._mesh + 1u );
                 continue;
             }
             assigned.push_back( rule );
