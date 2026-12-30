@@ -1320,10 +1320,15 @@ void Terrain::createVegetation( PlatformContext& context, TerrainMapImages& maps
 
     for ( const GrassMapEntry& grassMap : _descriptor._grassMaps )
     {
+        std::shared_ptr<ImageTools::ImageData> image = maps.load( context, terrainLocation, grassMap._file );
+        if ( image == nullptr )
+        {
+            Console::errorfn( "Terrain [ {} ] cannot read its grass map [ {} ]. No grass grows from it.", resourceName().c_str(), grassMap._file );
+            continue;
+        }
         GrassMapLayer& layer = vegDetails.grassMaps.emplace_back();
-        layer._image = maps.load( context, terrainLocation, grassMap._file );
+        layer._image = MOV( image );
         layer._channelMask = grassMap._channelMask;
-        DIVIDE_ASSERT( layer._image != nullptr, "Terrain::createVegetation: cannot read a grass map" );
     }
     DIVIDE_EXPECTED_CALL( vegDetails.treeMap->loadDataMap( context, terrainLocation, treeMap ) );
 
