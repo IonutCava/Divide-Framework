@@ -65,11 +65,6 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
 
     Handle<Quad3D> getQuad() const noexcept { return _plane; }
 
-    void updatePlaneEquation(const SceneGraphNode* sgn,
-                             Plane<F32>& plane,
-                             bool reflection,
-                             F32 offset) const;
-
     // width, length, depth
     const vec3<U32>& getDimensions() const noexcept;
 
@@ -98,6 +93,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_RW(bool, blurReflections, true);
     PROPERTY_RW(bool, blurRefractions, true);
 
+    [[nodiscard]] CollisionGeometry collisionGeometry() const override;
     /// Buoyancy volume tuning read by the physics backend at frame start
     [[nodiscard]] const PhysicsFluidSettings& fluidSettings() const noexcept { return _fluidSettings; }
     void fluidSettings(const PhysicsFluidSettings& settings) noexcept { _fluidSettings = settings; }

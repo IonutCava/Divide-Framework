@@ -1,7 +1,7 @@
 // Copyright (c) 2026 DIVIDE-Studio
 #pragma once
-#ifndef DVD_PHYSICS_JOLT_WATER_VOLUMES_H_
-#define DVD_PHYSICS_JOLT_WATER_VOLUMES_H_
+#ifndef DVD_PHYSICS_JOLT_FLUID_VOLUMES_H_
+#define DVD_PHYSICS_JOLT_FLUID_VOLUMES_H_
 
 #include "Physics/Headers/PhysicsFluidSettings.h"
 
@@ -15,7 +15,7 @@ class BoundingBox;
 /// Axis-aligned buoyancy volumes for the Jolt backend. A slot stays valid from acquire() to release().
 /// Each Kernel tick, applyBuoyancy() pushes the awake dynamic bodies overlapping each active volume with Jolt's buoyancy
 /// impulse. Sleeping bodies are left asleep; they are woken only when a volume's box, settings or active state changes.
-class JoltWaterVolumes
+class JoltFluidVolumes
 {
 public:
     [[nodiscard]] U32 acquire();
@@ -78,4 +78,4 @@ private:
 
 } // namespace Divide
 
-#endif //DVD_PHYSICS_JOLT_WATER_VOLUMES_H_
+#endif //DVD_PHYSICS_JOLT_FLUID_VOLUMES_H_

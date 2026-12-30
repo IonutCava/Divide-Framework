@@ -8,6 +8,7 @@
 #include "Geometry/Material/Headers/Material.h"
 #include "Geometry/Shapes/Headers/Object3D.h"
 #include "Managers/Headers/ProjectManager.h"
+#include "Physics/Headers/CollisionGeometry.h"
 #include "Utility/Headers/XMLNode.h"
 
 #include "ECS/Components/Headers/BoundsComponent.h"
@@ -216,6 +217,11 @@ U8 SceneNode::dirtyFlushMaskForEvent( const U8 eventMask ) const noexcept
 
 void SceneNode::flushSceneData( [[maybe_unused]] SceneGraphNode* sgn, [[maybe_unused]] SceneState& sceneState )
 {
+}
+
+CollisionGeometry SceneNode::collisionGeometry() const
+{
+    return {};
 }
 
 bool SceneNode::extractWaterBodyData( [[maybe_unused]] const SceneGraphNode* sgn, [[maybe_unused]] WaterBodyData& dataOut ) const

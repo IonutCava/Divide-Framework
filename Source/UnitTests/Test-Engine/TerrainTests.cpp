@@ -33,6 +33,20 @@ namespace Divide
         }
     }
 
+    TEST_CASE( "Trunk colliders stand on their tree and scale with it", "[vegetation][physics]" )
+    {
+        VegetationData tree{};
+        tree._positionAndScale = float4{ 3.f, 4.f, 5.f, 2.f };
+        CHECK_FALSE( BuildTrunkCollider( tree, {} ) );
+        CHECK_FALSE( BuildTrunkCollider( tree, { 1.f, 1.f } ) );
+
+        const auto trunk = BuildTrunkCollider( tree, { 0.25f, 2.f } );
+        REQUIRE( trunk.has_value() );
+        CHECK( trunk->_centre == float3{ 3.f, 6.f, 5.f } );
+        CHECK( trunk->_radius == Catch::Approx( 0.5f ) );
+        CHECK( trunk->_halfCylinderHeight == Catch::Approx( 1.5f ) );
+    }
+
     TEST_CASE("Tree wind keeps the trunk still and sways the canopy inside conservative culling bounds", "[vegetation][wind]")
     {
         using std::sin;
