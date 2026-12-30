@@ -352,6 +352,7 @@ namespace Divide
     MaterialWindow::MaterialWindow( Editor& parent, PlatformContext& context, const Descriptor& descriptor )
         : DockedWindow( parent, descriptor )
         , PlatformContextComponent( context )
+        , _preview( parent )
         , _imagePicker( context )
     {
     }
@@ -642,6 +643,7 @@ namespace Divide
         ImGui::PushID( to_I32( _targetNode ) );
         drawHeader( material );
         ImGui::PopID();
+        drawPreview( material );
 
         // Open groups stay open for the next object, but the field that is being edited doesn't carry over to it
         const auto drawGroup = [this]( const char* label, const ImGuiTreeNodeFlags flags, const auto& drawContent )
@@ -836,6 +838,36 @@ namespace Divide
 
         drawPastePopup( material );
         drawApplyPopup( material );
+    }
+
+    void MaterialWindow::drawPreview( const Material& material )
+    {
+        if ( material.hasOwnShaders() )
+        {
+            ImGui::TextDisabled( "No preview: this object has its own shaders" );
+            return;
+        }
+
+        const F32 fontSize = ImGui::GetFontSize();
+        const F32 width = ImGui::GetContentRegionAvail().x;
+        const bool beside = width >= fontSize * 46.f;
+        if ( !beside && !ImGui::CollapsingHeader( "Preview", ImGuiTreeNodeFlags_DefaultOpen ) )
+        {
+            return;
+        }
+
+        constexpr ImGuiWindowFlags FLAGS = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        const bool visible = beside ? ImGui::BeginChild( "##previewBeside", ImVec2( width * 0.36f, 0.f ), ImGuiChildFlags_ResizeX, FLAGS )
+                                    : ImGui::BeginChild( "##previewAbove", ImVec2( 0.f, fontSize * 16.f ), ImGuiChildFlags_ResizeY, FLAGS );
+        if ( visible )
+        {
+            _preview.draw( *activeScene().sceneGraph(), material, *_saved );
+        }
+        ImGui::EndChild();
+        if ( beside )
+        {
+            ImGui::SameLine();
+        }
     }
 
     void MaterialWindow::drawPastePopup( const Material& material )

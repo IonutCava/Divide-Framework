@@ -111,15 +111,32 @@ float PixelWorldSize(in float viewDistance)
     return projectionMatrix[3][3] == 0.f ? viewDistance * unitsPerPixel : unitsPerPixel;
 }
 
-// A ray that really reaches a surface is behind it by no more than the ray and the surface move in depth across
-// the refined bracket. A ray that passes behind a surface is much deeper than that. zThickness caps the result:
-// it is the most any surface is assumed to extend behind the depth buffer.
-// The surface term allows for a slope of this many pixel widths of depth per pixel.
-float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd)
+float NeighbourDistance(in ivec2 texel, in ivec2 size, in float centreDistance)
 {
-    const float maxSurfaceSlope = 8.f;
-    const float tolerance = min(zThickness, abs(bracketEndZ - bracketStartZ) + PixelWorldSize(-sceneZAtEnd) * maxSurfaceSlope);
-    return 1.f - smoothstep(0.5f * tolerance, tolerance, sceneZAtEnd - bracketEndZ);
+    const float depth = texelFetch(texDepth, clamp(texel, ivec2(0), size - 1), 0).r;
+    // An attached node is no part of the surface, so it adds no step
+    return IsViewAttached(depth, projectionMatrix) ? centreDistance : ViewDistanceFromDepth(depth, projectionMatrix);
+}
+
+// The change in view distance across the depth texel at an unpermuted pixel position
+float SurfaceStep(in vec2 pixel, in float centreDistance)
+{
+    const ivec2 size = textureSize(texDepth, 0);
+    const ivec2 texel = clamp(ivec2(pixel / screenDimensions * vec2(size)), ivec2(0), size - 1);
+    return getSSRSurfaceStep(centreDistance, vec4(NeighbourDistance(texel + ivec2(-1,  0), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 1,  0), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 0, -1), size, centreDistance),
+                                                  NeighbourDistance(texel + ivec2( 0,  1), size, centreDistance)));
+}
+
+float HitConfidence(in float bracketStartZ, in float bracketEndZ, in float sceneZAtEnd, in vec2 pixelAtEnd)
+{
+    const float minSurfaceSlope = 8.f; // Pixel widths of depth per pixel, for surfaces that SurfaceStep understates
+    return getSSRHitConfidence(sceneZAtEnd - bracketEndZ,
+                               abs(bracketEndZ - bracketStartZ),
+                               SurfaceStep(pixelAtEnd, -sceneZAtEnd),
+                               PixelWorldSize(-sceneZAtEnd) * minSurfaceSlope,
+                               zThickness);
 }
 
 //ref: http://casual-effects.blogspot.com/2014/08/screen-space-ray-tracing.html
@@ -257,7 +274,7 @@ bool FindSSRHit(in vec3 csOrig,       // Camera-space ray origin, which must be 
             progress = upperProgress;
         }
 
-        hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ);
+        hitConfidence = HitConfidence(lower.z / lower.w, pqk.z / pqk.w, upperSceneZ, permute ? pqk.yx : pqk.xy);
         intersect = hitConfidence > 0.f;
     }
 

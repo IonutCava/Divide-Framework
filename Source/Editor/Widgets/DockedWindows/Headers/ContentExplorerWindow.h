@@ -104,7 +104,12 @@ namespace Divide {
         {
             return _clearPreviewQueued ? nullptr : _previewMeshNode;
         }
-        void clearMeshPreview() noexcept;
+        /// The image shown in Node Preview
+        [[nodiscard]] Handle<Texture> previewTexture() const noexcept
+        {
+            return _previewTexture;
+        }
+        void clearPreview() noexcept;
 
         /// The path below the models folder, with forward slashes
         [[nodiscard]] static string ModelAssetName( const ResourcePath& modelPath, std::string_view modelName );
@@ -130,7 +135,7 @@ namespace Divide {
         ImGuiTextFilter _filter;
         const Directory* _selectedDir = nullptr;
         const Directory* _dirToExpand = nullptr;
-        const File* _clickedModel = nullptr; ///< The model that got the last click of the current click sequence
+        const File* _clickedFile = nullptr; ///< The model or image that got the last click of the current click sequence
         vector<Directory> _currentDirectories;
         vector<FileSearchResult> _searchResults;
         size_t _matchCount = 0u;
@@ -138,6 +143,7 @@ namespace Divide {
         hashMap<size_t, Handle<Texture>> _loadedTextures;
 
         Handle<Texture> _previewTexture     = INVALID_HANDLE<Texture>;
+        Handle<Texture> _popupTexture       = INVALID_HANDLE<Texture>;
         Handle<Mesh>    _pendingPreviewMesh = INVALID_HANDLE<Mesh>;
         std::atomic_uint _pendingPreviewLoadTasks{ 0u };
         SceneGraph*     _previewSceneGraph  = nullptr;
