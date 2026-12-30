@@ -2591,11 +2591,15 @@ namespace Divide
     {
         std::array<float3, Config::MAX_LOCAL_PLAYER_COUNT> viewers{};
         size_t viewerCount = 0u;
+        const Camera* previous = nullptr;
         for ( U8 i = 0u; i < Config::MAX_LOCAL_PLAYER_COUNT; ++i )
         {
-            if ( const Camera* camera = playerCamera( i ) )
+            const Camera* camera = displayCamera( i );
+            // The editor shows the same camera for every player
+            if ( camera != nullptr && camera != previous )
             {
                 viewers[viewerCount++] = camera->snapshot()._eye;
+                previous = camera;
             }
         }
         _decalPool->updateScatter( { viewers.data(), viewerCount } );
