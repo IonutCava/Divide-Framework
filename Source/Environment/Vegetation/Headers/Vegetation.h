@@ -538,16 +538,14 @@ DEFINE_NODE_TYPE(Vegetation, SceneNodeType::TYPE_VEGETATION)
     std::shared_ptr<const ForestFields> _forestFields;
     /// Empty until prepareGrassPlacement or a chunk needs it and again after releasePlacementFields
     std::shared_ptr<const GrassSuitability> _grassSuitability;
-    /// Null until takeCensus
-    std::shared_ptr<const VegetationCensus> _census;
+    std::shared_ptr<const VegetationCensus> _census; ///< Null until takeCensus
 
     VegetationWindState _windShadowState;
     /// Editor-controlled. Disabling it compiles wind out of the vegetation shaders and keeps every shadow static.
     bool _windAnimation = true;
     /// Whether any grass layer has sheen. Decides both the shader define and the uniform that goes with it.
     bool _grassSheenEnabled = false;
-    /// The billboard layers whose clutter cards lie flat, one bit per layer. Decides the GRASS_FLAT_LAYERS shader define.
-    U32 _grassFlatLayers = 0u;
+    U32 _grassFlatLayers = 0u; ///< The billboard layers whose clutter cards lie flat, one bit per layer. Decides the GRASS_FLAT_LAYERS shader define.
     /// Editor-controlled. Disabling it sends a zero bend angle to the grass shader.
     GrassCameraPushSettings _cameraPush{};
     /// State currently applied to the vegetation materials. Written on the main thread by applyWindAnimation.

@@ -90,8 +90,7 @@ struct GrassClutterCard
     F32 _patchSize = 0.f;
     /// The card's layer in the billboard texture arrays
     U8 _layer = 0u;
-    /// The card lies on the ground, takes none of the placement's lean and does not move (decision 0054)
-    bool _liesFlat = false;
+    bool _liesFlat = false; ///< The card lies on the ground, takes none of the placement's lean and does not move (decision 0054)
 };
 
 /// Cell hashes in [0, 1], smoothly interpolated, with one feature per unit of p. The hashes are integers, so the noise

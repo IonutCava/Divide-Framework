@@ -89,8 +89,7 @@ struct GrassClutterEntry
     F32 _heightScale{ 1.f }; ///< The card's height as a multiple of what its scale gives it. Its width follows the scale alone.
     /// Size in metres of the patches the card gathers in. Zero spreads it evenly.
     F32 _patchSize{ 0.f };
-    /// The card lies on the ground instead of standing up: as wide as it stands, as long as it stands tall (decision 0054)
-    bool _liesFlat{ false };
+    bool _liesFlat{ false }; ///< The card lies on the ground instead of standing up: as wide as it stands, as long as it stands tall (decision 0054)
 };
 
 template<>
@@ -137,10 +136,9 @@ void Init( TerrainDescriptor& descriptor, std::string_view name );
 /// Reads the `sheen`, `sheenRoughness` and `sheenTint` attributes of a grass billboard or clutter card. Missing ones keep
 /// their defaults, so a layer without a `sheen` has none. Out-of-range tuning is clamped.
 [[nodiscard]] GrassLayerSheen ReadGrassLayerSheen( const XML::Node& layerNode, std::string_view terrainDescriptorName );
-/// Reads every `<grassClutter share=".." scale=".." bend=".." patchSize=".." flat=".." normal=".." orm="..">file</grassClutter>`
-/// child of the `<vegetation>` node, in order, with its sheen. Out-of-range tuning is clamped, a flat that is neither true
-/// nor false keeps the card upright, and shares that sum to more than one are scaled down together. Fails on a card
-/// without an image and on more than MAX_GRASS_CLUTTER_CARDS cards.
+/// Reads every `<grassClutter>` child of the `<vegetation>` node, in order. Out-of-range tuning is clamped, an unreadable
+/// flat keeps the card upright, and shares that sum to more than one are scaled down together. Fails on a card without an
+/// image and on more than MAX_GRASS_CLUTTER_CARDS cards.
 [[nodiscard]] bool ParseGrassClutter( const XML::Node& vegetationNode, TerrainDescriptor::GrassClutter& clutterOut, std::string_view terrainDescriptorName );
               void SaveToXML( const TerrainDescriptor& descriptor, const XML::Node& pt);
 
