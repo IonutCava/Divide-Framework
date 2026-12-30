@@ -104,7 +104,7 @@ class SceneShaderData
     void sunDetails(const float3& sunDirection, const FColour3& colour, const F32 altitude, const F32 azimuth) noexcept
     {
         if (_sceneBufferData._sunDirection.xyz != sunDirection ||
-            _sceneBufferData._sunColour.xyz != colour ||
+            _sceneBufferData._sunColour.rgb != colour ||
             !COMPARE(_sceneBufferData._sunDirection.w, altitude) ||
             !COMPARE(_sceneBufferData._sunColour.w, azimuth))
         {

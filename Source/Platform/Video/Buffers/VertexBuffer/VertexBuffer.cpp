@@ -295,7 +295,12 @@ void VertexBuffer::modifyPositionValue(const U32 index, const F32 x, const F32 y
     _refreshQueued = true;
 }
 
-VertexBuffer::Colour VertexBuffer::PackColour(const float4& colour) noexcept
+VertexBuffer::Colour VertexBuffer::PackColour(const FColour3& colour) noexcept
+{
+    return PackColour(FColour4{ colour, 1.f });
+}
+
+VertexBuffer::Colour VertexBuffer::PackColour(const FColour4& colour) noexcept
 {
     const auto channel = [](const F32 value) noexcept
     {

@@ -1422,7 +1422,7 @@ void OptimiseSubMeshGeometry( vector<U32>& indices, vector<Import::SubMeshData::
             { &first.position.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.normal.x,    3u * sizeof( F32 ), kVertexStride },
             { &first.tangent.x,   4u * sizeof( F32 ), kVertexStride },
-            { &first.colour.x,    4u * sizeof( F32 ), kVertexStride },
+            { &first.colour.r,    4u * sizeof( F32 ), kVertexStride },
             { &first.texcoord.x,  3u * sizeof( F32 ), kVertexStride },
             { &first.texcoord1.x, 2u * sizeof( F32 ), kVertexStride },
             { &first.weights.x,   4u * sizeof( F32 ), kVertexStride },

@@ -276,9 +276,9 @@ PreRenderBatch::PreRenderBatch(GFXDevice& context, PostFX& parent)
         toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeSceneRow1 PushData0[3].xyz" );
         toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeVibrance PushData0[3].w" );
         toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeSceneRow2 PushData1[0].xyz" );
-        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeLift PushData1[1].xyz" );
-        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeInverseGamma PushData1[2].xyz" );
-        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeGain PushData1[3].xyz" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeLift PushData1[1].rgb" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeInverseGamma PushData1[2].rgb" );
+        toneMap._propertyDescriptor._globalDefines.emplace_back( "gradeGain PushData1[3].rgb" );
         toneMap.waitForReady(false);
         _toneMap = CreateResource( toneMap, loadTasks);
     }

@@ -985,7 +985,7 @@ namespace Divide
 
                 material._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transform._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( material._albedo.w == 4.f );
+                CHECK( material._albedo.a == 4.f );
                 CHECK( transform._transform._position.w == 8.f );
             }
         }
@@ -1006,7 +1006,7 @@ namespace Divide
                 REQUIRE( IsSimdAligned( &transforms[i]._transform._position ) );
                 materials[i]._albedo.set( 1.f, 2.f, 3.f, 4.f );
                 transforms[i]._transform._position.set( 5.f, 6.f, 7.f, 8.f );
-                CHECK( materials[i]._albedo.w == 4.f );
+                CHECK( materials[i]._albedo.a == 4.f );
                 CHECK( transforms[i]._transform._position.w == 8.f );
             }
         }
