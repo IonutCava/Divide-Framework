@@ -68,10 +68,10 @@ float g_terrainReliefDepth;
 
 float terrainHeight( vec2 uv, vec2 uvDx, vec2 uvDy )
 {
-    float depth = terrainCarvedDepth( climateHeight( g_heightLayers.x, uv, uvDx, uvDy ), TERRAIN_LAYER_RELIEF[g_heightLayers.x] );
+    float depth = terrainCarvedDepth( climateHeight( g_heightLayers.x, uv, uvDx, uvDy ), TerrainLayerRelief( g_heightLayers.x ) );
     if ( g_secondHeightWeight > 0.f )
     {
-        const float second = terrainCarvedDepth( climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), TERRAIN_LAYER_RELIEF[g_heightLayers.y] );
+        const float second = terrainCarvedDepth( climateHeight( g_heightLayers.y, uv, uvDx, uvDy ), TerrainLayerRelief( g_heightLayers.y ) );
         depth = mix( depth, second, g_secondHeightWeight );
     }
     return 1.f - depth / g_terrainReliefDepth;
@@ -156,7 +156,7 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
     const vec2 uvDy = dFdy( baseUV );
     for ( int i = 0; i < MAX_TEXTURE_LAYERS; ++i )
     {
-        g_terrainWeights[i] = texture( texOpacityMap, vec3( splatUV, i ) ) * TerrainChannelMask( i );
+        g_terrainWeights[i] = GetBlend( vec3( splatUV, i ) );
     }
     // Outer rings use different tile transforms. Keep their painted weights.
     if ( ring != 0u )
@@ -220,8 +220,8 @@ vec2 terrainDetailUV( vec2 baseUV, vec2 splatUV, vec3 eyeTS, float submerged, fl
 
     vec2 uv = baseUV;
 #if defined( TERRAIN_POM )
-    g_terrainReliefDepth = mix( TERRAIN_LAYER_RELIEF[g_heightLayers.x].x,
-                                TERRAIN_LAYER_RELIEF[g_heightLayers.y].x,
+    g_terrainReliefDepth = mix( TerrainLayerRelief( g_heightLayers.x ).x,
+                                TerrainLayerRelief( g_heightLayers.y ).x,
                                 g_secondHeightWeight );
     if ( fade > 0.f && g_terrainReliefDepth > 0.f )
     {

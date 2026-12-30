@@ -127,12 +127,9 @@ struct GrassPlacementRules
     static constexpr F32 MIN_SIZE = 0.1f;
 
     GrassSlotRules _slots;
-    /// Share of the grass placements that grow, where the terrain's grass maps place any
-    PlacementResponses _density;
-    /// How large a clump grows, between _sizeMin of its scale and all of it
-    PlacementResponses _size;
-    /// The share of its scale a clump keeps where its size responses answer nothing
-    F32 _sizeMin = 0.5f;
+    PlacementResponses _density; ///< Share of the grass placements that grow, where the terrain's grass maps place any
+    PlacementResponses _size; ///< How large a clump grows, between _sizeMin of its scale and all of it
+    F32 _sizeMin = 0.5f; ///< The share of its scale a clump keeps where its size responses answer nothing
 
     [[nodiscard]] bool operator==( const GrassPlacementRules& ) const = default;
 };
@@ -149,13 +146,9 @@ struct PlacementExclusion
     static constexpr F32 MAX_TRUNK_CLEARANCE = 16.f;
 
     string _file;
-    /// Share of a channel's range, in (0, 1], from which the ground counts as excluded
-    F32 _threshold = 0.5f;
-    /// Metres a tree's trunk keeps from excluded ground. Its crown may hang over that ground.
-    F32 _trunkClearance = 1.5f;
-    /// RGBA bit mask: 1 = red, 2 = green, 4 = blue, 8 = alpha. Alpha counts only when asked for: an image without
-    /// an alpha channel reads as opaque everywhere, which would exclude the whole terrain.
-    U8 _channelMask = 7u;
+    F32 _threshold = 0.5f; ///< Share of a channel's range, in (0, 1], from which the ground counts as excluded
+    F32 _trunkClearance = 1.5f; ///< Metres a tree's trunk keeps from excluded ground. Its crown may hang over that ground.
+    U8 _channelMask = 7u; ///< RGBA bit mask: 1 = red, 2 = green, 4 = blue, 8 = alpha. Alpha counts only when asked for: an image without an alpha channel reads as opaque everywhere, which would exclude the whole terrain.
     bool _trees = true;
     bool _grass = true;
 
@@ -252,12 +245,9 @@ struct TreePlacementRule
     F32 _clump = 0.f;
     /// Metres from one stand of the mesh to the next
     F32 _clumpSize = 60.f;
-    /// How far undergrowth turns from upright towards the ground's normal, in [0, 1]
-    F32 _align = 0.f;
-    /// Metres undergrowth at its mesh's scale sinks into the ground. A smaller one sinks less.
-    F32 _sink = 0.f;
-    /// The tree mesh, counted from zero in the order the descriptor's slots name them
-    U8 _mesh = 0u;
+    F32 _align = 0.f; ///< How far undergrowth turns from upright towards the ground's normal, in [0, 1]
+    F32 _sink = 0.f;  ///< Metres undergrowth at its mesh's scale sinks into the ground. A smaller one sinks less.
+    U8 _mesh = 0u; ///< The number of its `<treeMeshN>`, counted from zero, until AssignTreeRules turns it into an index among the terrain's meshes
     TreeLayer _layer = TreeLayer::TREES;
 
     [[nodiscard]] bool operator==( const TreePlacementRule& ) const = default;
@@ -329,30 +319,8 @@ struct VegetationPlacementRules
     [[nodiscard]] bool operator==( const VegetationPlacementRules& ) const = default;
 };
 
-/// Reads the `<placement>` child of a terrain descriptor's `<vegetation>` node:
-///
-///     <placement smoothing="12">
-///         <water level="0" reach="40" rise="6"/>
-///         <exclusion channelMask="7" threshold="0.5" trunkClearance="1.5" trees="true" grass="true">roads.png</exclusion>
-///         <rock channelMask="4">blend.png</rock>
-///         <forest channelMask="7" blur="12" wobble="8" wobbleSize="60" clearings="0.3" clearingSize="140" habitatPush="6">forest.png</forest>
-///         <trees cellSize="6" spacing="0.6"/>
-///         <undergrowth cellSize="4" spacing="1"/>
-///         <treeRule mesh="1" crownRadius="6" clump="0.8" clumpSize="60" sizeMin="0.6" sizeMax="1.1">
-///             <habitat field="slope" fullTo="14" zeroAbove="30"/>
-///             <size field="edge" zeroBelow="-4" fullFrom="14"/>
-///         </treeRule>
-///         <treeRule mesh="2" layer="undergrowth" crownRadius="1" align="0.8" sink="0.2">
-///             <habitat field="rock" zeroBelow="0.1" fullFrom="0.5"/>
-///         </treeRule>
-///         <grass sizeMin="0.5">
-///             <density field="slope" fullTo="24" zeroAbove="38"/>
-///             <density field="rock" fullTo="0.3" zeroAbove="0.8"/>
-///             <size field="slope" zeroBelow=".." fullFrom=".." fullTo="14" zeroAbove="38" weight="0.6"/>
-///         </grass>
-///         <grassRule billboard="2"><habitat field="canopy" fullTo="0.2" zeroAbove="0.6"/></grassRule>
-///         <grassRule clutter="5"><habitat field="canopy" zeroBelow="0.2" fullFrom="0.6"/></grassRule>
-///     </placement>
+/// Reads the `<placement>` child of a terrain descriptor's `<vegetation>` node. Assets/Terrain/placementfixture and
+/// Assets/Terrain/main show its elements in use.
 ///
 /// smoothing, reach and rise are metres and level is a terrain height. Without `<water>` the terrain has no water.
 /// Each `<exclusion>` names an image beside the descriptor, up to MAX_PLACEMENT_EXCLUSIONS of them. One without a
@@ -372,9 +340,17 @@ struct VegetationPlacementRules
 /// the rules silently.
 [[nodiscard]] VegetationPlacementRules ReadVegetationPlacementRules( const XML::Node& vegetationNode, std::string_view source );
 
-/// Warns about every rule that names a tree mesh, grass billboard or clutter card past the counts the terrain has.
-/// Such a rule does nothing.
-void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, size_t treeMeshCount, size_t billboardCount, size_t clutterCount, std::string_view source );
+/// Points each `<treeRule>`, read with the number of its `<treeMeshN>`, at that mesh's place among the meshes the terrain
+/// has. meshNumbers holds their numbers, counted from zero. A rule for a mesh that is not there is logged and dropped.
+void AssignTreeRules( VegetationPlacementRules& rulesInOut, std::span<const U8> meshNumbers, std::string_view source );
+
+/// Warns about every rule that names a grass billboard or clutter card past the counts the terrain has. Such a rule does
+/// nothing.
+void WarnAboutUnusedPlacementRules( const VegetationPlacementRules& rules, size_t billboardCount, size_t clutterCount, std::string_view source );
+
+/// Drops the grass rules past the counts the terrain has. A clump that rolls past the last billboard draws that one, so
+/// the last billboard's rule is repeated for those rolls.
+void ResolveGrassSlotRules( VegetationPlacementRules& rulesInOut, size_t billboardCount, size_t clutterCount );
 
 /// Mixes into hash everything in the rules that decides where grass grows, how large and as what. Call only for
 /// enabled rules. Where grassFollowsTrees(), they mix in the tree rules as well: the caller adds the trees' own identity.
