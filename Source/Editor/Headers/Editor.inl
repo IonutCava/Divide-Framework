@@ -61,13 +61,22 @@ inline const TransformSettings& Editor::getTransformSettings() const noexcept
 
 inline bool Editor::simulationPaused() const noexcept
 {
-    return _simulationPaused;
+    return _simulationState != SimulationState::PLAYING;
+}
+
+inline SimulationState Editor::simulationState() const noexcept
+{
+    return _simulationState;
 }
 
 template<typename T>
 void Editor::registerUndoEntry(const UndoEntry<T>& entry)
 {
     _undoManager->registerUndoEntry(entry);
+    if (entry._editsScene)
+    {
+        unsavedSceneChanges(true);
+    }
 }
 
 inline size_t Editor::UndoStackSize() const noexcept

@@ -44,7 +44,6 @@ class Texture;
 class Pipeline;
 class StaticCamera;
 class ShaderProgram;
-class PlanarReflector;
 
 namespace Attorney
 {
@@ -90,6 +89,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     PROPERTY_RW(F32, foamWidth, 0.5f);
     /// 0 disables the foam
     PROPERTY_RW(F32, foamIntensity, 0.5f);
+    PROPERTY_RW(F32, waveHeightScale, 0.5f); ///< 1 matches the slopes of the wave normal map, 0 keeps the surface flat
     PROPERTY_RW(float2, noiseTile);
     PROPERTY_RW(float2, noiseFactor);
     PROPERTY_RW(float2, fogStartEnd);
@@ -142,7 +142,7 @@ DEFINE_NODE_TYPE(WaterPlane, SceneNodeType::TYPE_WATER)
     Handle<Quad3D> _plane{ INVALID_HANDLE<Quad3D> };
     Handle<ShaderProgram> _foamEdgeProgram{ INVALID_HANDLE<ShaderProgram> };
     Pipeline* _foamEdgePipeline{ nullptr };
-    std::unique_ptr<PlanarReflector> _reflector;
+    Camera* _reflectionCam{ nullptr };
 };
 
 TYPEDEF_SMART_POINTERS_FOR_TYPE(WaterPlane);
